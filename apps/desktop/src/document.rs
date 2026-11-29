@@ -1,4 +1,4 @@
-//! The document view itself: one tab's view and how it is built. Each of its
+//! A document tab: its view and how it is built. Each of its
 //! jobs has its own file under `document/`, its drawing `view.rs`; the
 //! window-level [`crate::workspace::Workspace`] owns these views.
 use crate::{

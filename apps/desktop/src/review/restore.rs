@@ -1,6 +1,7 @@
-//! The AI return journey: Copy for AI adds a placeholder notice; Paste AI
-//! Response saves the reply to the Vault and shows it restored on its Reply
-//! page (`workspace::replies`); the clipboard actions.
+//! The round trip to an AI app and back: Copy for AI, which adds a
+//! placeholder notice, with its refusal and its step; Paste AI Response,
+//! which saves the reply to the Vault and shows it restored on its Reply
+//! page (`workspace::replies`); and Pseudonymize and Restore Clipboard.
 use super::text;
 use crate::{
     document::{DocumentView, Inspector},

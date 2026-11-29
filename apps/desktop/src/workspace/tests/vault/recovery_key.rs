@@ -1,4 +1,4 @@
-//! The recovery key (#1091 Decision 22) through the window, with an
+//! The recovery key through the window, with an
 //! injected Vault and key store: Settings › Vault shows it, the bell nudges
 //! once after the first Project, and the wrong-key screen opens a Vault
 //! sealed with another key and keeps that key.

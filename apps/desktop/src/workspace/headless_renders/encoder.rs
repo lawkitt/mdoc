@@ -1,4 +1,5 @@
-//! A bounded PNG queue overlaps encoding with subsequent offscreen frames.
+//! The renders' PNG encoder: a bounded queue that encodes one image while
+//! the next offscreen frame draws.
 use super::{Result, write_png};
 use image::RgbaImage;
 use std::{

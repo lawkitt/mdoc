@@ -1,7 +1,7 @@
 //! Why Copy for AI or a shelf row refuses a document, and the one step that
-//! resolves it (#1209, decision 13). GPUI-free, so the editor's notice and
-//! Share tab and the shelf's rows say the same; a selection's "Replace N and
-//! Copy" (Vault & Projects item 43) is to reuse [`Step::ReplaceAndCopy`].
+//! resolves it. GPUI-free, so the editor's notice and Share tab and the
+//! shelf's rows say the same; a selection's "Replace N and Copy" is to reuse
+//! [`Step::ReplaceAndCopy`].
 //!
 //! A step never hands text out by itself: "Replace N and copy" replaces the
 //! pending names as Apply does and then asks Copy for AI, whose readiness

@@ -1,5 +1,5 @@
 //! The DOCX Source pane of the Russian demo: its ruble signs draw as ₽, not
-//! as empty boxes, where the substituted fonts lack them (#305).
+//! as empty boxes, where the substituted fonts lack them.
 use crate::workspace::headless_renders::{Driver, Result};
 use std::{path::PathBuf, sync::Arc};
 

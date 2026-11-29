@@ -1,5 +1,7 @@
-//! Dev-only screen evidence. TestPlatform owns every window: no native window,
-//! application event loop, activation, clipboard or OS prompt is used.
+//! The headless renders, in dev builds only: every screen drawn offscreen,
+//! light and dark, with its Tab walk and frame costs. TestPlatform owns
+//! every window: no native window, application event loop, activation,
+//! clipboard or OS prompt is used.
 //!
 //! Scenes live in one module per feature; `scenarios` runs them in order, in
 //! each theme. Every screen a scene captures is listed in
@@ -19,7 +21,7 @@
 //! cache paths before building app state, injects a temporary Vault and
 //! refuses OS key access (no Keychain, no DPAPI). The Vault's new ids
 //! follow each scene's name, not chance, so a Project's colour and a
-//! tie's order are the same in every run (#1339). It reads only public
+//! tie's order are the same in every run. It reads only public
 //! fixtures, never the real profile, clipboard or installed models, and
 //! downloads nothing: every app HTTP entry point rejects requests. The
 //! integration test (`tests/headless_renders.rs`) checks the files and the

@@ -1,4 +1,6 @@
-//! Immutable local QA input. These results never enter the document/review owners.
+//! What the Model comparison runs, with no window: one captured input,
+//! frozen, each model's settings and result, and the report it exports.
+//! These results never enter the document/review owners.
 use crate::document::text;
 use mdoc_import::ocr;
 use mdoc_store::settings::{OcrConfig, PiiConfig};

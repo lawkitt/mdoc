@@ -1,9 +1,9 @@
-//! The window's writes into the Vault, one job at a time (ADR 0130): every
-//! save, move, delete, export, import and reply, and the quit last. At most
-//! one job per target waits, so a later request of a target replaces the
-//! one waiting. Generic over the job, so the queue rules run without a
-//! window or a Vault; the workspace view runs each job when it reaches the
-//! head, reading what it writes then, and reports when it ends.
+//! The window's writes into the Vault, one job at a time: every save, move,
+//! delete, export, import and reply, and the quit last. At most one job per
+//! target waits, so a later request of a target replaces the one waiting.
+//! Generic over the job, so the queue rules run without a window or a
+//! Vault; the workspace view runs each job when it reaches the head,
+//! reading what it writes then, and reports when it ends.
 use mdoc_store::document_id::DocumentId;
 use std::collections::VecDeque;
 

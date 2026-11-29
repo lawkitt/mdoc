@@ -1,7 +1,7 @@
-//! A document's private notes (#1091 Decision 3), in the Inspector's Notes
-//! tab: kept with the Vault document, saved as the text is once typing
-//! pauses, and never part of what leaves for an AI. Also the header's
-//! "From AI reply" line of a document promoted from a saved reply.
+//! A document's private notes, in the Inspector's Notes tab: kept with the
+//! Vault document, saved as the text is once typing pauses, and never part
+//! of what leaves for an AI. Also the header's "From AI reply" line of a
+//! document promoted from a saved reply.
 use super::{AUTOSAVE_DELAY, DocumentView, Inspector};
 use crate::document::text;
 use crate::{ui, workspace};

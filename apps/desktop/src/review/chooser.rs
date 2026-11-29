@@ -1,4 +1,5 @@
-//! Lazy list for multiple hidden fields sharing a containing visual row.
+//! The field chooser: when several hidden fields share one row, a list to
+//! pick one of them.
 use super::text;
 use super::{APPLIED_ID, Popup};
 use crate::{

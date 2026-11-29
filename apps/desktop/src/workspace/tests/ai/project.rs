@@ -1,4 +1,4 @@
-//! The AI project in the window (Milestone 2 item 8): the share prompt,
+//! The AI project in the window: the share prompt,
 //! the indicator with Stop sharing, the scan on entry and the Project
 //! page's AI activity, all only with "AI connector (preview)" on. An AI
 //! app's calls go through the handler the connector's listener runs.

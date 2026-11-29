@@ -1,6 +1,5 @@
-//! Export Project… (#1091 Decision 22): the folder picker, then a job on
-//! the writer (ADR 0130) writes what the Project's open members show, and
-//! the Vault writes the Project's Markdown and originals into a new folder
+//! Export Project…: the folder picker, then a job on the writer writes
+//! what the Project's open members show, and the Vault writes the Project's Markdown and originals into a new folder
 //! in the one picked, off the main thread
 //! ([`mdoc_vault::Vault::export_project`]), with nothing else writing
 //! meanwhile. A notice says what was written, and what could not be.

@@ -1,6 +1,6 @@
-//! `mdoc --mdoc-companion-probe` (debug builds, Windows; item 17): the
-//! native check of the companion window's focus and capture exclusion,
-//! run from a terminal with another app in front and `MDOC_DEV_PROFILE`
+//! `mdoc --mdoc-companion-probe` (debug builds, Windows): the native
+//! check of the companion window's focus and capture exclusion, run
+//! from a terminal with another app in front and `MDOC_DEV_PROFILE`
 //! set to a new folder. It opens a window the way the companion opens
 //! ([`super::open`]), clicks it with real input (`SendInput`; the pointer
 //! goes back where it was), closes it and opens it again, as the tray

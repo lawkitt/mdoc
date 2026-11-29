@@ -1,7 +1,8 @@
-//! The window: the `Workspace` struct with its tabs and the events its
-//! documents send it (`TabEvent`); its render is in `view.rs`, what it carries
-//! out in `actions.rs`. Each initialized tab owns a retained document view;
-//! unopened session records allocate no editor, PDF, or conversion worker.
+//! The window: the `Workspace` struct, which holds each owner's state and
+//! the window's handles, and the events its documents send it (`TabEvent`);
+//! its render is in `view.rs`, what it carries out in `actions.rs`. Each
+//! initialized tab owns a retained document view; unopened session records
+//! allocate no editor, PDF, or conversion worker.
 use crate::{
     document::{DocumentView, OcrState, known_ocr_state},
     ui::style::{self, Theme},

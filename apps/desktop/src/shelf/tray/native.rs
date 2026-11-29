@@ -1,4 +1,4 @@
-//! The tray icon's Win32 calls (Windows), per the item 4 spike (#1164):
+//! The tray icon's Win32 calls (Windows):
 //!
 //! - **The owner.** A hidden top-level window of its own class, never
 //!   shown, made on GPUI's thread. GPUI's message loop dispatches its

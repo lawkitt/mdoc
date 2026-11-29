@@ -1,5 +1,5 @@
-//! The pseudonymization review UI. The review model is `mdoc_pii`; offline
-//! detection and its setup are `mdoc_detect`.
+//! The pseudonymization review on a document tab. The review model is
+//! `mdoc_pii`; offline detection and its setup are `mdoc_detect`.
 //! The review's state on a tab, its popup and its keys; what it does is
 //! in `actions`, its highlights in `highlights`, its toolbar in `view`.
 mod actions;

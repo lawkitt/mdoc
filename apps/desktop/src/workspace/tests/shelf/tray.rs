@@ -1,4 +1,4 @@
-//! The tray on Windows (Milestone 2 item 17): only while "AI connector
+//! The tray on Windows: only while "AI connector
 //! (preview)" is on, with "Keep mdoc in the system tray" on, does the icon
 //! show; its click toggles the companion (never the shelf), and closing
 //! the window hides it there. With the preview off, Windows is as before.

@@ -1,4 +1,5 @@
-//! Panel keyboard, panel selection and shared decision keys.
+//! The Replacements panel's keys: moving and selecting in it, and the
+//! decision keys it shares with the replacement popup.
 use super::{DropTarget, PanelCursor, PanelDrag, panel::PanelItem, popup::Scope};
 use crate::{
     document::DocumentView,

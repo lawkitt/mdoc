@@ -1,14 +1,13 @@
-//! mdoc's end of the AI connector (ADR 0126; Milestone 2 items 7 and 8):
-//! while "AI connector (preview)" is on and the Vault is open, the
-//! connector service and an owner-only listener for the `mdoc-mcp` shim
-//! (`mdoc_mcp::ipc`). Each call is answered by `mdoc_connector::serve`,
-//! so every read and delivery is the service's. With the setting off
-//! there is no service and no listener at all.
+//! mdoc's end of the AI connector: while "AI connector (preview)" is on and
+//! the Vault is open, the connector service and an owner-only listener for
+//! the `mdoc-mcp` shim (`mdoc_mcp::ipc`). Each call is answered by
+//! `mdoc_connector::serve`, so every read and delivery is the service's.
+//! With the setting off there is no service and no listener at all.
 //!
 //! Each call also tells the window what it needs to know ([`Event`]): an
-//! AI app asked while nothing is shared (the share prompt, item 8), a read
-//! or delivery was recorded (the Project page's AI activity), or a document
-//! it asked for needs review (item 9's notifications).
+//! AI app asked while nothing is shared (the share prompt), a read or
+//! delivery was recorded (the Project page's AI activity), or a document it
+//! asked for needs review (the notifications).
 pub(crate) mod setup;
 
 pub(crate) use crate::ai::text::failed_start;

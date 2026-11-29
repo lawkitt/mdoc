@@ -1,4 +1,4 @@
-//! One ordering rule for Vault operations (ADR 0130). Random interleavings
+//! One ordering rule for Vault operations. Random interleavings
 //! of saves (keystrokes and names in the editor, notes, the reply box),
 //! moves, Move to New Project, deletes (a Project, Unfiled documents),
 //! Export Project and the quit, on gpui's seeded scheduler: after each run

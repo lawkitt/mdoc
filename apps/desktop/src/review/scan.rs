@@ -1,4 +1,5 @@
-//! Immutable scan jobs and generation/revision/configuration validation.
+//! Scanning a document for names: each scan job, fixed when it starts, and
+//! the check that the text and settings it ran on are still current.
 use crate::document::DocumentView;
 use gpui::Context;
 use mdoc_pii::Category;

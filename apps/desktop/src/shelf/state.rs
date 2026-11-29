@@ -9,7 +9,7 @@
 //! row is ready only once the Vault's outbound check passes
 //! (`Vault::text_for_ai`), whose text is all a row hands out; rows and
 //! exports carry pseudonymized text only; an export's name holds nothing
-//! of the title (#1208); no document text goes to app data, and exports
+//! of the title; no document text goes to app data, and exports
 //! live in a private temporary folder until quit.
 
 use super::preview::{Preview, preview_lines};

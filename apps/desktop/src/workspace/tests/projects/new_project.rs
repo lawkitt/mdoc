@@ -1,4 +1,4 @@
-//! New Project (item 31): the Project menu, the palette and the tree's
+//! New Project: the Project menu, the palette and the tree's
 //! Projects header ask for a name, make an empty Project and open its page.
 use crate::workspace::NewProject;
 use crate::workspace::tests::*;

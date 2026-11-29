@@ -1,9 +1,9 @@
-//! Shared chrome controls, one file per kind: buttons, menus, the popover
-//! menu, cards, the Copied feedback, the modal sheet and the title bar,
-//! beside the style and the confirm dialog. Here stay what every kind builds
-//! on: focus and keyboard reach, status and spoken text, icons, the popover
-//! surface and page ranges. GPUI activates focused click controls with
-//! Enter/Space.
+//! The controls several screens share, one file per kind: buttons, menus,
+//! the popover menu, cards, the Copied feedback, the modal sheet and the
+//! title bar, beside the style and the confirm dialog. Here stay what every
+//! kind builds on: focus and keyboard reach, status and spoken text, icons,
+//! the popover surface and page ranges. GPUI activates focused click
+//! controls with Enter/Space.
 mod buttons;
 mod cards;
 pub(crate) mod confirm_dialog;

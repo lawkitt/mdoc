@@ -1,7 +1,8 @@
 //! The words the app's own parts say: the crash report and its issue, the
-//! updater's reasons and failures, the downloadable models' names and the
-//! packaged self-test's verdicts, each a constant or a function. Also the
-//! signature requirement `codesign` reads, which is no screen word.
+//! updater's reasons and failures, the downloadable models' names, the
+//! packaged self-test's verdicts and the launch's terminal lines, each a
+//! constant or a function. Also the signature requirement `codesign` reads,
+//! which is no screen word.
 use super::updater::Ineligible;
 use mdoc_import::ocr;
 use mdoc_store::crash::safe_message;
@@ -209,4 +210,34 @@ pub(crate) const OCR_DID_NOT_RUN: &str = "OCR did not run.";
 pub(crate) const CONVERTED_WITHOUT_OCR: &str = "The document converted without OCR.";
 pub(crate) fn text_differs(markdown: impl Display) -> String {
     format!("Recognized text differs:\n{}", markdown)
+}
+
+// ---- The launch, in a terminal ------------------------------------------------
+
+/// Why mdoc stops at launch: its window did not open.
+pub(crate) const WINDOW_DID_NOT_OPEN: &str = "Could not open the editor window";
+pub(crate) const SELF_TEST_USAGE: &str = "usage: mdoc --mdoc-self-test <pdf> <expected.txt>";
+pub(crate) fn self_test_failed(error: impl Display) -> String {
+    format!("mdoc self-test failed: {error}")
+}
+pub(crate) fn self_update_failed(error: impl Display) -> String {
+    format!("mdoc self-update failed: {error}")
+}
+/// A dev build's line naming the profile folder it uses.
+pub(crate) fn dev_profile_in(folder: impl Display) -> String {
+    format!("mdoc: dev profile in {}", folder)
+}
+#[cfg(all(
+    debug_assertions,
+    feature = "headless-renders",
+    any(target_os = "macos", target_os = "windows")
+))]
+pub(crate) const RENDERS_USAGE: &str = "usage: mdoc --headless-renders <new-output-directory>";
+#[cfg(all(
+    debug_assertions,
+    feature = "headless-renders",
+    any(target_os = "macos", target_os = "windows")
+))]
+pub(crate) fn renders_failed(error: impl Display) -> String {
+    format!("headless renders failed: {error}")
 }

@@ -1,7 +1,9 @@
-//! The in-app confirm dialog every `window.prompt` uses. The
-//! platform prompt titles itself from its level on Windows ("Warning",
-//! "Information"); this one is a dialog named by its question on every
-//! platform, keeps Tab inside, and gives focus back where it was.
+//! The confirm dialog: the question mdoc asks before an action, drawn in
+//! the window in place of the system's prompt. The platform prompt titles
+//! itself from its level on Windows ("Warning", "Information"); this one is
+//! a dialog named by its question on every platform, drawn on the modal
+//! sheet (`ui::sheet`, which keeps Tab inside), and gives focus back where
+//! it was.
 //!
 //! Callers list the default button first; the dialog lays the buttons out in
 //! the platform's order and fills the default.

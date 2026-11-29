@@ -1,4 +1,4 @@
-//! A refused Copy for AI (#1209): the "Not copied" notice with each step
+//! A refused Copy for AI: the "Not copied" notice with each step
 //! ("Replace 2 and copy", "Review", "Find names") and with none (excluded
 //! from AI, still checking), and the Share tab's button showing the step
 //! before the click. The shelf's rows are in `shelf`.

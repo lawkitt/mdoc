@@ -1,6 +1,5 @@
-//! The AI project in the window (ADR 0126; #1164 Decisions 2, 5 and 25;
-//! Milestone 2 item 8), all of it only while "AI connector (preview)" is
-//! on:
+//! The AI project in the window: the one Project AI apps read, only while
+//! "AI connector (preview)" is on.
 //!
 //! - the AI project is always shown: the sidebar's foot (or the rail) and
 //!   its Project page name it, with Stop sharing;
@@ -12,7 +11,7 @@
 //! - the Project page lists its AI activity.
 //!
 //! Notifications, the badge and where a delivery lands are
-//! `deliveries.rs` (item 9).
+//! `deliveries.rs`.
 //!
 //! The share lives in the connector, in memory only; nothing here writes
 //! the Vault.

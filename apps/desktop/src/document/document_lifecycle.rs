@@ -1,8 +1,9 @@
-//! A document view's lifecycle: loading its
-//! Markdown and whether that failed, whether it shows only a source still to
-//! convert, whether it is a generated conversion nobody edited yet or a blank
-//! Home placeholder, and whether a dialog of its own is open. Documents save
-//! themselves (the workspace's autosave); this owner only tracks the view.
+//! Where a document tab stands, from load to close: loading its Markdown
+//! and whether that failed, whether it shows only a source still to
+//! convert, whether it is a generated conversion nobody edited yet or a
+//! blank Home placeholder, and whether a dialog of its own is open.
+//! Documents save themselves (the workspace's autosave); this owner only
+//! tracks the view.
 
 /// What the document view carries out for a lifecycle transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

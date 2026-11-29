@@ -37,7 +37,7 @@ pub(crate) const THEME_SYSTEM: &str = "Theme: System";
 pub(crate) const THEME_LIGHT: &str = "Theme: Light";
 pub(crate) const THEME_DARK: &str = "Theme: Dark";
 
-/// The Vault's nudge and Settings › Vault (#1319 decision 6).
+/// The Vault's nudge and Settings › Vault.
 pub(crate) const SHOW_RECOVERY_KEY: &str = "Show Recovery Key";
 
 /// A download card's progress.
@@ -74,21 +74,25 @@ pub(crate) fn unavailable(reason: impl std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
-    //! The sentence test (#1319, decision 6).
+    //! The sentence test.
     use std::path::{Path, PathBuf};
 
     /// Owner folders (and root files) not checked for sentences yet. An owner
     /// item that gives its folder a `text.rs` deletes its line here. The
     /// window's owners are named `workspace/<owner>`; `workspace` alone is the
     /// window's own root files.
-    const EXEMPT: &[&str] = &["main", "workspace/headless_renders"];
+    const EXEMPT: &[&str] = &[];
 
-    /// Test-only files not named `tests.rs`, never checked.
+    /// Test-only files not named `tests.rs`, never checked; a folder's
+    /// entry covers every file under it. The headless renders are dev-only
+    /// scenes, so their fixture text is test text.
     const TEST_FILES: &[&str] = &[
         "exits.rs",
         "perf_tests.rs",
         "test_support.rs",
         "review/mapping/decision_tests.rs",
+        "workspace/headless_renders.rs",
+        "workspace/headless_renders",
     ];
 
     /// CONTEXT.md's avoided words the check skips: their bans are about naming
@@ -281,7 +285,7 @@ mod tests {
             .into_iter()
             .filter(|path| {
                 let rel = path.strip_prefix(src()).unwrap();
-                !TEST_FILES.iter().any(|file| Path::new(file) == rel)
+                !TEST_FILES.iter().any(|file| rel.starts_with(file))
             })
             .map(|path| {
                 let text = std::fs::read_to_string(&path).unwrap();
@@ -403,9 +407,8 @@ mod tests {
         })
     }
 
-    /// Done when (#1319 item 11): a sentence in a view file of a folder not
-    /// exempt, or a synonym CONTEXT.md forbids in a string the app shows,
-    /// fails this test.
+    /// A sentence in a view file of a folder not exempt, or a synonym
+    /// CONTEXT.md forbids in a string the app shows, fails this test.
     #[test]
     fn views_hold_no_sentences_and_strings_no_forbidden_synonyms() {
         let avoided = avoided();

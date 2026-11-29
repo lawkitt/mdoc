@@ -1,5 +1,5 @@
-//! New Project (Vault & Projects item 31): from the Project menu, the
-//! palette or the "+" on the tree's Projects header. A sheet asks for the
+//! New Project: from the Project menu, the palette or the "+" on the
+//! tree's Projects header. A sheet asks for the
 //! name, as both phones do; Create queues one job on the window's writer,
 //! which makes the empty Project at the head of the queue and then opens
 //! its page.

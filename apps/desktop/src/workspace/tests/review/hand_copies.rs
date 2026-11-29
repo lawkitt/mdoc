@@ -1,4 +1,4 @@
-//! A selection copied by hand (#1209, Vault & Projects item 43): marked as
+//! A selection copied by hand: marked as
 //! a restored reply's copy is unless the core finds it clean, in Edit,
 //! Original, Pseudonymized and Side by side; "Replace N and Copy" in the
 //! right-click menu while proposals are pending in it. Hand copies are the

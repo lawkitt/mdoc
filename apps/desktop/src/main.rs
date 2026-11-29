@@ -1,4 +1,5 @@
-//! A file-based Markdown editor with side-by-side PDF and DOCX preview.
+//! The mdoc desktop app: it prepares legal documents for AI on the user's
+//! own computer.
 #![cfg_attr(
     all(target_os = "windows", not(debug_assertions)),
     windows_subsystem = "windows"
@@ -57,11 +58,11 @@ fn main() {
         {
             let result = match args.as_slice() {
                 [_, _, out] => workspace::headless_renders::run(std::path::Path::new(out)),
-                _ => Err("usage: mdoc --headless-renders <new-output-directory>".into()),
+                _ => Err(app::text::RENDERS_USAGE.into()),
             };
             match result {
                 Ok(()) => return,
-                Err(error) => eprintln!("headless renders failed: {error}"),
+                Err(error) => eprintln!("{}", app::text::renders_failed(error)),
             }
         }
         #[cfg(not(all(
@@ -116,13 +117,13 @@ fn main() {
     }
     if args.get(1).is_some_and(|arg| arg == "--mdoc-self-test") {
         let (Some(pdf), Some(expected)) = (args.get(2), args.get(3)) else {
-            eprintln!("usage: mdoc --mdoc-self-test <pdf> <expected.txt>");
+            eprintln!("{}", app::text::SELF_TEST_USAGE);
             std::process::exit(2);
         };
         match app::self_test::run(std::path::Path::new(pdf), std::path::Path::new(expected)) {
             Ok(()) => println!("mdoc self-test passed"),
             Err(error) => {
-                eprintln!("mdoc self-test failed: {error}");
+                eprintln!("{}", app::text::self_test_failed(error));
                 std::process::exit(1);
             }
         }
@@ -133,14 +134,14 @@ fn main() {
         match app::updater::self_update() {
             Ok(message) => println!("{message}"),
             Err(error) => {
-                eprintln!("mdoc self-update failed: {error}");
+                eprintln!("{}", app::text::self_update_failed(error));
                 std::process::exit(1);
             }
         }
         return;
     }
     if let Some(profile) = dev_profile {
-        eprintln!("mdoc: dev profile in {}", profile.display());
+        eprintln!("{}", app::text::dev_profile_in(profile.display()));
     }
     // Started by the AI connector's shim (mdoc_mcp::launch): nothing to
     // open, and mdoc stays in the background, already running or not.
@@ -248,7 +249,7 @@ fn main() {
                     })
                 },
             )
-            .expect("Could not open the editor window");
+            .expect(app::text::WINDOW_DID_NOT_OPEN);
         let pending = std::mem::take(&mut *pending_url.borrow_mut());
         if !pending.is_empty() {
             let _ = handle.update(cx, |workspace, window, cx| {

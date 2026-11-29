@@ -1,8 +1,8 @@
-//! Settings › AI connector (Milestone 2 item 11): the "AI connector
-//! (preview)" switch, and with it on, "Open deliveries when they arrive",
-//! the companion's shortcut (macOS; item 15), adding mdoc to Claude
-//! Desktop and to ChatGPT through their config files, and Test
-//! connection. With the switch off the page shows the switch alone.
+//! Settings › AI connector: the "AI connector (preview)" switch, and with
+//! it on, "Open deliveries when they arrive", the companion's shortcut
+//! (macOS), adding mdoc to Claude Desktop and to ChatGPT through their
+//! config files, and Test connection. With the switch off the page shows
+//! the switch alone.
 //!
 //! Every button that writes shows a consent card first: the file, and the
 //! exact entry added or removed (`crate::ai::connector::setup`). Nothing is

@@ -1,4 +1,6 @@
-//! Shared occurrence selection, explicit mutation scopes and draft lifecycle.
+//! What the replacement popup changes: the mentions its scope reaches (This
+//! mention, Same wording or Entire entity), the alias it picks, and its
+//! draft until the change lands.
 use super::{Applying, MappingAction, Selection};
 use crate::review::text;
 use crate::{

@@ -1,11 +1,10 @@
 //! The shelf's rows: pseudonymized documents as small previews to open,
 //! drag out or Copy for AI, with the drag hint under them, or the empty
 //! line. A view of its own: the shelf popup hosts it, and so does the
-//! companion window ([ADR 0128](../../docs/adr/0128-floating-companion-window.md))
-//! in its place. What follows a row's use is the host's: it hears
-//! [`ShelfRowsEvent`]s, and it owns the keys and the drop target, calling
-//! in here. `view.rs` and `row.rs` draw the rows; `actions.rs` carries out
-//! what they do.
+//! companion window in its place. What follows a row's use is the host's:
+//! it hears [`ShelfRowsEvent`]s, and it owns the keys and the drop target,
+//! calling in here. `view.rs` and `row.rs` draw the rows; `actions.rs`
+//! carries out what they do.
 //!
 //! Only ready documents copy or drag; previews and exports hold
 //! pseudonymized text only (the menu bar shows in screen shares). A row

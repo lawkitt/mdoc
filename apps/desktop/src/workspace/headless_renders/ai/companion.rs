@@ -1,4 +1,4 @@
-//! The companion window (Milestone 2 items 14 and 16): nothing shared; a
+//! The companion window: nothing shared; a
 //! Project shared with documents in each state; the latest reply hidden,
 //! then shown with the pointer over it; a review request with its
 //! proposals hidden, then shown with the pointer over them, Ready after

@@ -1,4 +1,5 @@
-//! Word-anchored editor for the shared replacement workspace.
+//! How the replacement popup draws, anchored at its word: its alias field,
+//! its menus and its scope control.
 use super::{
     Applying, MappingAction,
     popup::{self, Scope, Step},

@@ -1,6 +1,5 @@
-//! Settings › Vault: the recovery key (#1091 Decision 22), the Vault key
-//! as text and a QR, so a reinstalled system or a new computer can open
-//! the documents. The window reads the key only when Show is clicked; the
+//! Settings › Vault: the recovery key, the Vault key as text and a QR, so
+//! a reinstalled system or a new computer can open the documents. The window reads the key only when Show is clicked; the
 //! panel holds it in memory while the page shows and wipes it when the
 //! page goes. mdoc never writes it to a file, a log or the clipboard.
 use super::{Event, Panel, text};
