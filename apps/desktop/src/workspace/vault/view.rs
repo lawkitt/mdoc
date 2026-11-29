@@ -5,7 +5,6 @@
 use super::text;
 use super::{OpenWithRecoveryKey, RECOVERY_FIELD};
 use crate::document::markdown_search::SearchInput;
-use crate::settings::Category;
 use crate::workspace::Workspace;
 use crate::{
     ui,
@@ -595,13 +594,7 @@ impl Workspace {
                                 v.debug_selector(|| "recovery-nudge-show".into())
                             })
                             .on_click(cx.listener(
-                                |this, _, window, cx| {
-                                    this.title.notices_open.set(false);
-                                    this.settings.update(cx, |panel, cx| {
-                                        panel.show_category(Category::Vault, window, cx)
-                                    });
-                                    this.show_recovery_key(cx);
-                                },
+                                |this, _, window, cx| this.show_recovery_key_from_nudge(window, cx),
                             )),
                         ),
                 )
