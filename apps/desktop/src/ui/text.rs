@@ -79,21 +79,23 @@ mod tests {
     /// window's owners are named `workspace/<owner>`; `workspace` alone is the
     /// window's own root files.
     const EXEMPT: &[&str] = &[
-        "main",
         "workspace/ai",
-        "workspace/headless_renders",
         "workspace/projects",
         "workspace/replies",
         "workspace/saving",
         "workspace/vault",
     ];
 
-    /// Test-only files not named `tests.rs`, never checked.
+    /// Test-only files not named `tests.rs`, never checked; a folder's
+    /// entry covers every file under it. The headless renders are dev-only
+    /// scenes, so their fixture text is test text.
     const TEST_FILES: &[&str] = &[
         "exits.rs",
         "perf_tests.rs",
         "test_support.rs",
         "review/mapping/decision_tests.rs",
+        "workspace/headless_renders.rs",
+        "workspace/headless_renders",
     ];
 
     /// CONTEXT.md's avoided words the check skips: their bans are about naming
@@ -286,7 +288,7 @@ mod tests {
             .into_iter()
             .filter(|path| {
                 let rel = path.strip_prefix(src()).unwrap();
-                !TEST_FILES.iter().any(|file| Path::new(file) == rel)
+                !TEST_FILES.iter().any(|file| rel.starts_with(file))
             })
             .map(|path| {
                 let text = std::fs::read_to_string(&path).unwrap();
