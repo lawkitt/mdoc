@@ -247,14 +247,14 @@ pub(super) struct Workspace {
     sidebar: sidebar::Sidebar<gpui::FocusHandle>,
     /// The sidebar's focus handles, scrolls and open menus.
     sidebar_controls: sidebar::SidebarControls,
-    menu_focus: gpui::FocusHandle,
+    /// The anchored menus' shared focus group, and where focus returns.
+    menus: crate::ui::MenuFocus,
     /// The Keychain explainer's Continue, focused when it opens.
     explainer_focus: gpui::FocusHandle,
     explainer_focus_pending: bool,
     /// The explainer's focus group, and where focus returns when it closes.
     explainer_group: gpui::FocusHandle,
     explainer_return: Option<gpui::FocusHandle>,
-    menu_return: Option<gpui::FocusHandle>,
     /// The tree's expansion, Show all and Unfiled selection.
     tree: sidebar::tree::VaultTree,
     /// The recency switcher while ⌃Tab holds it open.
@@ -494,13 +494,12 @@ impl Workspace {
             tab_subscriptions: std::collections::HashMap::new(),
             sidebar,
             sidebar_controls: sidebar::SidebarControls::new(cx),
-            menu_focus: cx.focus_handle(),
+            menus: crate::ui::MenuFocus::new(cx),
             // Continue's own handle, so it must say it is a Tab stop.
             explainer_focus: cx.focus_handle().tab_stop(true),
             explainer_focus_pending: false,
             explainer_group: cx.focus_handle(),
             explainer_return: None,
-            menu_return: None,
             tree: Default::default(),
             switcher: None,
             preferences,
