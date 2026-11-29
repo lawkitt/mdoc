@@ -1,7 +1,7 @@
 //! The palette's and the shortcuts sheet's own words: each string a user
 //! reads in them is a constant or a function here, with the palette's
 //! document count worded only here, except the commands' names, which come
-//! from the command table.
+//! from the command table, and the Reply page's actions, in its own words.
 
 /// The search field's placeholder.
 pub(crate) const SEARCH_OR_RUN: &str = "Search or run an action…";
@@ -46,10 +46,10 @@ pub(crate) fn documents(n: usize) -> String {
     }
 }
 
-/// The Page rows of the Reply page.
-pub(crate) const COPY_REPLY: &str = "Copy reply";
-pub(crate) const PROMOTE_TO_DOCUMENT: &str = "Promote to Document";
-pub(crate) const DELETE_REPLY: &str = "Delete reply…";
+/// The Page rows of the Reply page, in the Reply page's words.
+pub(crate) const COPY_REPLY: &str = crate::workspace::replies::text::COPY_REPLY;
+pub(crate) const PROMOTE_TO_DOCUMENT: &str = crate::workspace::replies::text::PROMOTE_TO_DOCUMENT;
+pub(crate) const DELETE_REPLY: &str = crate::workspace::replies::text::DELETE_REPLY;
 
 /// The shortcuts sheet's title, also its name for a screen reader.
 pub(crate) const KEYBOARD_SHORTCUTS_TITLE: &str = "Keyboard Shortcuts";

@@ -185,8 +185,8 @@ impl ClipboardRestore {
 // ---- The footer, Restart to update and the tray's menu ----------------------
 
 pub(crate) const OPEN_MDOC: &str = "Open mdoc";
-pub(crate) const SETTINGS: &str = "Settings";
-pub(crate) const QUIT: &str = "Quit";
+pub(crate) const SETTINGS: &str = crate::commands::table::SETTINGS.label;
+pub(crate) const QUIT: &str = crate::commands::table::QUIT.label;
 /// The row above the Clipboard section once an update is ready.
 pub(crate) fn restart_to_update(version: impl Display) -> String {
     format!("Restart to update to {version}")
