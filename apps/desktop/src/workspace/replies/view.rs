@@ -154,7 +154,7 @@ impl Workspace {
                     .child(
                         control(
                             "reply-page-copy",
-                            ui::copy_label(page.copied, text::COPY_REPLY).into(),
+                            ui::copy_label(page.copied.is_some(), text::COPY_REPLY).into(),
                             &page.copy_focus,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.copy_saved_reply(cx))),
