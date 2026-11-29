@@ -37,7 +37,7 @@ pub(crate) const THEME_SYSTEM: &str = "Theme: System";
 pub(crate) const THEME_LIGHT: &str = "Theme: Light";
 pub(crate) const THEME_DARK: &str = "Theme: Dark";
 
-/// The Vault's nudge and Settings › Vault (#1319 decision 6).
+/// The Vault's nudge and Settings › Vault.
 pub(crate) const SHOW_RECOVERY_KEY: &str = "Show Recovery Key";
 
 /// A download card's progress.
@@ -407,9 +407,8 @@ mod tests {
         })
     }
 
-    /// Done when (#1319 item 11): a sentence in a view file of a folder not
-    /// exempt, or a synonym CONTEXT.md forbids in a string the app shows,
-    /// fails this test.
+    /// A sentence in a view file of a folder not exempt, or a synonym
+    /// CONTEXT.md forbids in a string the app shows, fails this test.
     #[test]
     fn views_hold_no_sentences_and_strings_no_forbidden_synonyms() {
         let avoided = avoided();
