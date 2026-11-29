@@ -80,10 +80,8 @@ mod tests {
     /// window's own root files.
     const EXEMPT: &[&str] = &[
         "main",
-        "workspace/ai",
         "workspace/headless_renders",
         "workspace/projects",
-        "workspace/replies",
         "workspace/saving",
         "workspace/vault",
     ];
