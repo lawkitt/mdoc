@@ -335,7 +335,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.project_ui.explainer {
+        if !self.keychain.explainer {
             return None;
         }
         self.take_explainer_focus(window, cx);
@@ -399,15 +399,15 @@ impl Workspace {
                             .on_action(|_: &RetryDocument, _, _| {})
                             // Tab cycles only its own buttons.
                             .key_context("UiPanel")
-                            .track_focus(&self.explainer_group)
+                            .track_focus(&self.keychain.explainer_group)
                             .tab_group()
                             .tab_stop(false)
                             .on_action(cx.listener(|this, _: &ui::NextControl, window, cx| {
-                                ui::cycle(window, cx, Some(&this.explainer_group), false);
+                                ui::cycle(window, cx, Some(&this.keychain.explainer_group), false);
                                 cx.stop_propagation();
                             }))
                             .on_action(cx.listener(|this, _: &ui::PreviousControl, window, cx| {
-                                ui::cycle(window, cx, Some(&this.explainer_group), true);
+                                ui::cycle(window, cx, Some(&this.keychain.explainer_group), true);
                                 cx.stop_propagation();
                             }))
                             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
@@ -484,7 +484,7 @@ impl Workspace {
                                         .when(cfg!(test), |v| {
                                             v.debug_selector(|| "keychain-continue".into())
                                         })
-                                        .track_focus(&self.explainer_focus)
+                                        .track_focus(&self.keychain.explainer_focus)
                                         .on_click(
                                             cx.listener(|this, _, window, cx| {
                                                 this.continue_unlock(window, cx)

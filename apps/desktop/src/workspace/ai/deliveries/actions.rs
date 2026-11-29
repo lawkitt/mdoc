@@ -205,7 +205,7 @@ impl Workspace {
             || window.has_active_prompt()
             || self.project_ui.new_project.is_some()
             || self.project_ui.folder_sheets.open()
-            || self.project_ui.explainer
+            || self.keychain.explainer
     }
 
     /// The badge's click, and the rail's while it counts: the newest

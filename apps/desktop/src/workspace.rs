@@ -249,12 +249,6 @@ pub(super) struct Workspace {
     sidebar_controls: sidebar::SidebarControls,
     /// The anchored menus' shared focus group, and where focus returns.
     menus: crate::ui::MenuFocus,
-    /// The Keychain explainer's Continue, focused when it opens.
-    explainer_focus: gpui::FocusHandle,
-    explainer_focus_pending: bool,
-    /// The explainer's focus group, and where focus returns when it closes.
-    explainer_group: gpui::FocusHandle,
-    explainer_return: Option<gpui::FocusHandle>,
     /// The tree's expansion, Show all and Unfiled selection.
     tree: sidebar::tree::VaultTree,
     /// The recency switcher while ⌃Tab holds it open.
@@ -282,22 +276,16 @@ pub(super) struct Workspace {
     /// The Reply page, when it shows: view state only.
     reply_page: Option<replies::ReplyPage>,
     projects: projects::Projects,
-    /// The running job started reloads and ends once they have (ADR 0130).
-    reloads_hold_writer: bool,
-    /// Projects a document's save is writing off the main thread: their
-    /// names are not the Vault's until it ends.
-    projects_saving: std::collections::HashSet<String>,
-    /// The quit at the head of the queue waits for a tab list write.
-    quit_waits_for_session: bool,
     /// Tests only: moves run in the order ADR 0130 forbids.
     #[cfg(test)]
     broken_order: bool,
-    /// Moves and deletes in the writer's queue are numbered.
-    next_op: u64,
     /// The window, for writes that end after the call that queued them.
     window_handle: gpui::AnyWindowHandle,
     /// The Vault, once the key opened it.
     vault: vault::VaultState,
+    /// The Keychain explainer: whether it shows, what runs after it, and
+    /// its focus.
+    keychain: vault::KeychainExplainer,
     /// The window's AI: the connector, the AI project, deliveries and Ask.
     ai: ai::WindowAi,
     /// Settings › Vault's key, the first-Project nudge and the wrong-key
@@ -311,14 +299,6 @@ pub(super) struct Workspace {
     /// Viewing copies of originals: an app-private cache folder, one
     /// subfolder per tab, removed when the tab closes and cleared at launch.
     viewing_root: Option<PathBuf>,
-    /// Tabs whose close waits for their last text to be written: a write
-    /// that fails keeps the tab and its edit.
-    closing_after_write: std::collections::HashSet<u64>,
-    /// Of those, the ones eviction closes: viewing one again keeps it.
-    evicting: std::collections::HashSet<u64>,
-    /// Views whose last write failed: their edit is in no file, so eviction
-    /// keeps them.
-    unsaved: std::collections::HashSet<u64>,
     /// What the window keeps for the shelf and its Copy for AI.
     shelf_source: shelf_source::ShelfSource,
     /// One admission at a time, so a repeat waits for the import before it.
@@ -495,11 +475,6 @@ impl Workspace {
             sidebar,
             sidebar_controls: sidebar::SidebarControls::new(cx),
             menus: crate::ui::MenuFocus::new(cx),
-            // Continue's own handle, so it must say it is a Tab stop.
-            explainer_focus: cx.focus_handle().tab_stop(true),
-            explainer_focus_pending: false,
-            explainer_group: cx.focus_handle(),
-            explainer_return: None,
             tree: Default::default(),
             switcher: None,
             preferences,
@@ -527,21 +502,15 @@ impl Workspace {
             project_ui: projects::ProjectsState::new(cx),
             reply_page: None,
             projects: Default::default(),
-            reloads_hold_writer: false,
-            projects_saving: Default::default(),
-            quit_waits_for_session: false,
             #[cfg(test)]
             broken_order: false,
-            next_op: 0,
             window_handle: window.window_handle(),
             vault: Default::default(),
+            keychain: vault::KeychainExplainer::new(cx),
             ai: Default::default(),
             recovery: Default::default(),
             document_writer: Default::default(),
             admitted_from: Default::default(),
-            closing_after_write: Default::default(),
-            evicting: Default::default(),
-            unsaved: Default::default(),
             shelf_source: Default::default(),
             admitting: false,
             admit_queue: Default::default(),
@@ -673,7 +642,7 @@ impl Workspace {
     /// Project's sheet keeps focus until answered.
     fn dialog_up(&self, window: &Window) -> bool {
         window.has_active_prompt()
-            || self.project_ui.explainer
+            || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
     }
@@ -799,7 +768,7 @@ impl Workspace {
         if self.showing_overview(cx)
             || self.settings.read(cx).open
             || self.project_ui.list_open
-            || self.project_ui.explainer
+            || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
             || self.palette.palette.is_some()

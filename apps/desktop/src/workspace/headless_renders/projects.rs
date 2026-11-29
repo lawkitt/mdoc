@@ -109,8 +109,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
     d.change(|w, window, cx| w.activate(w.tabs.active(), window, cx))?;
     d.change(|w, _, cx| {
         // Preview only. Continue is never invoked and no OS key is read.
-        w.project_ui.explainer = true;
-        w.explainer_focus_pending = true;
+        w.keychain.explainer = true;
+        w.keychain.explainer_focus_pending = true;
         cx.notify();
     })?;
     d.capture("keychain-explainer")?;

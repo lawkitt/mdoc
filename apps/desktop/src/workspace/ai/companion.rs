@@ -344,8 +344,8 @@ impl Workspace {
             return;
         }
         self.ai.project.reply_saving(id);
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         self.queue_write(target, Write::Promote(id.to_string()), window, cx);
         crate::shelf::menu_bar::companion_changed(cx);
         cx.notify();

@@ -239,8 +239,10 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 // Published before a quit waiting at the head, the quit
                 // being the last job: a cancelled quit loses nothing.
-                this.next_op += 1;
-                let target = crate::workspace::saving::document_writer::Target::Op(this.next_op);
+                this.document_writer.next_op += 1;
+                let target = crate::workspace::saving::document_writer::Target::Op(
+                    this.document_writer.next_op,
+                );
                 let staged = Staged { steps, project };
                 this.queue_write(
                     target,
