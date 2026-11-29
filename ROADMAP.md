@@ -405,12 +405,6 @@ Done when: no view file in the folder calls the Vault or the writer; no
 `state.rs` imports GPUI; the folder is off item 11's exemption list; and
 none of the owner's flags is a field of `Workspace`.
 
-21. **[Desktop] One sheet.** *From [#1319](https://github.com/lawkitt/mdoc/issues/1319),
-    decision 5.* The five modal sheets built by hand (the shortcuts sheet,
-    New Project, the Keychain explainer, the folder sheet, the confirm
-    dialog) use one component in `ui/`. *Blocked by:* items 13, 14 and 15.
-    *Done when:* one place draws a sheet's scrim and keeps Tab inside, and
-    the five render as before.
 25. **[Desktop] Headers say what each module owns.** *From
     [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 2, 7, 8 and 12.* Every
     module's first sentence says what it owns in the user's words. *Blocked
