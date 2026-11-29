@@ -140,8 +140,38 @@ pub(crate) fn is_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// The dev renderer's id seed and how many ids each seed has made.
+#[cfg(feature = "headless-renders")]
+static RENDER_IDS: std::sync::Mutex<Option<(String, std::collections::HashMap<String, u64>)>> =
+    std::sync::Mutex::new(None);
+
+/// Dev renders only: from now on, each new id is the SHA-256 of `seed` and
+/// how many ids `seed` has made, not random, so a Project's colour and a
+/// tie's order are the same in every run. A seed's count never restarts,
+/// so no id repeats.
+#[cfg(feature = "headless-renders")]
+pub fn seed_ids_for_renders(seed: &str) {
+    let mut ids = RENDER_IDS.lock().unwrap_or_else(|e| e.into_inner());
+    match ids.as_mut() {
+        Some((current, _)) => *current = seed.into(),
+        None => *ids = Some((seed.into(), std::collections::HashMap::new())),
+    }
+}
+
 /// A new random id: 16 random bytes in lowercase hex.
 pub(crate) fn new_id() -> io::Result<String> {
+    #[cfg(feature = "headless-renders")]
+    if let Some((seed, counts)) = RENDER_IDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        use sha2::Digest;
+        let count = counts.entry(seed.clone()).or_default();
+        *count += 1;
+        let digest = sha2::Sha256::digest(format!("{seed}/{count}"));
+        return Ok(digest[..16].iter().map(|b| format!("{b:02x}")).collect());
+    }
     use aes_gcm::aead::Generate;
     let bytes =
         <[u8; 16]>::try_generate().map_err(|_| io::Error::other("Could not generate an id"))?;

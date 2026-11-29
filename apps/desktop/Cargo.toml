@@ -10,7 +10,7 @@ publish = false
 
 [features]
 # The entry point and runner are additionally gated by debug_assertions.
-headless-renders = ["mdoc-store/headless-renders", "gpui/test-support", "gpui_platform/test-support", "gpui_windows/test-support"]
+headless-renders = ["mdoc-store/headless-renders", "mdoc-vault/headless-renders", "gpui/test-support", "gpui_platform/test-support", "gpui_windows/test-support"]
 
 [dependencies]
 regex = "1"
