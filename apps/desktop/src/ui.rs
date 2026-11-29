@@ -1,14 +1,16 @@
 //! Shared chrome controls, one file per kind: buttons, menus, the popover
-//! menu, cards, the Copied feedback and the title bar, beside the style and
-//! the confirm dialog. Here stay what every kind builds on: focus and
-//! keyboard reach, status and spoken text, icons, the popover surface and
-//! page ranges. GPUI activates focused click controls with Enter/Space.
+//! menu, cards, the Copied feedback, the modal sheet and the title bar,
+//! beside the style and the confirm dialog. Here stay what every kind builds
+//! on: focus and keyboard reach, status and spoken text, icons, the popover
+//! surface and page ranges. GPUI activates focused click controls with
+//! Enter/Space.
 mod buttons;
 mod cards;
 pub(crate) mod confirm_dialog;
 mod copied;
 mod menus;
 mod popover;
+mod sheet;
 pub(crate) mod style;
 pub(crate) mod text;
 mod title_bar;
@@ -33,6 +35,7 @@ pub use copied::{copied_look, copy_label};
 pub use gpui_pdf::FocusRing as Control;
 pub use menus::{menu_divider, menu_row, menu_row_because};
 pub use popover::{MenuFocus, MenuPanel, Placement, popover};
+pub use sheet::{sheet_panel, sheet_scrim};
 pub use title_bar::{no_drag, notice_bell, title_bar, title_drag};
 
 /// The one keyboard focus indicator.
