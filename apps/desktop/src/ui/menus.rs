@@ -1,4 +1,5 @@
-//! Popover menu rows and their divider.
+//! A popover menu's rows: a row with its shortcut and tick, one that says
+//! why it is off, and the divider.
 
 use crate::ui::{Control, Icon, focus_ring, style::Theme};
 use gpui::{div, prelude::*, px};

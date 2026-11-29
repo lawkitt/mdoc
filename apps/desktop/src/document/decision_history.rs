@@ -1,6 +1,6 @@
 //! The header's clock button and its What you did popover: one
 //! line per pseudonymization decision; a click travels the undo history to
-//! it. Keyboard reach and Esc follow the More menu.
+//! it. Keyboard reach and Esc follow the ⋯ menu.
 use super::DocumentView;
 use crate::document::text;
 use crate::ui;
