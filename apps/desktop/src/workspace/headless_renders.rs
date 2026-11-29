@@ -17,7 +17,9 @@
 //!
 //! Each run makes and removes a temporary profile, redirects the app data and
 //! cache paths before building app state, injects a temporary Vault and
-//! refuses OS key access (no Keychain, no DPAPI). It reads only public
+//! refuses OS key access (no Keychain, no DPAPI). The Vault's new ids
+//! follow each screen's name, not chance, so a Project's colour and a
+//! tie's order are the same in every run (#1339). It reads only public
 //! fixtures, never the real profile, clipboard or installed models, and
 //! downloads nothing: every app HTTP entry point rejects requests. The
 //! integration test (`tests/headless_renders.rs`) checks the files and the
@@ -178,6 +180,8 @@ impl Driver {
 
     /// Settles, records the screen's state, its PNG and its Tab walk.
     fn capture(&mut self, name: &str) -> Result<()> {
+        // Ids made from here to the next screen follow its name.
+        mdoc_vault::seed_ids_for_renders(name);
         let out = self.out.clone();
         eprintln!(
             "Rendering {}/{name}",
@@ -498,6 +502,7 @@ pub(crate) fn run(out: &Path) -> Result<()> {
         // The fixture saves itself as scenes edit it: each theme starts
         // from the public text.
         std::fs::write(&path, &text).map_err(|e| e.to_string())?;
+        mdoc_vault::seed_ids_for_renders(tag);
         let mut cx = HeadlessAppContext::with_platform(text_system.clone(), Arc::new(()), || {
             #[cfg(target_os = "macos")]
             {
