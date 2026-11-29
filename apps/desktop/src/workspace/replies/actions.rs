@@ -125,7 +125,8 @@ impl Workspace {
         let tab = match &save {
             ReplySave::Box { tab, .. } | ReplySave::Pasted { tab, .. } => *tab,
         };
-        let moving = (self.tab_document(tab, cx)).is_some_and(|d| self.projects.moving.contains(&d));
+        let moving =
+            (self.tab_document(tab, cx)).is_some_and(|d| self.projects.moving.contains(&d));
         if !moving && let Err(error) = self.write_tab_now(tab, &vault, cx) {
             self.unsaved.insert(tab);
             let open = match &save {
