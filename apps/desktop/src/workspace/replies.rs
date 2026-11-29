@@ -12,7 +12,7 @@ use mdoc_store::document_id::VaultId;
 use mdoc_vault::Reply;
 
 mod actions;
-mod text;
+pub(super) mod text;
 mod view;
 
 pub(super) use view::reply_detail;
