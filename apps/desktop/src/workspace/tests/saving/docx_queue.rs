@@ -133,5 +133,5 @@ fn a_docx_source_notes_its_approximate_preview_without_a_notice(cx: &mut TestApp
         );
     });
     assert!(cx.debug_bounds("header-notices").is_none());
-    cx.update(|_, cx| assert_eq!(tabs.read(cx).title.notices.get(), 0));
+    cx.update(|_, cx| assert_eq!(tabs.read(cx).window.title.notices.get(), 0));
 }

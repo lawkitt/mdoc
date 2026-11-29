@@ -38,7 +38,7 @@ impl Render for Workspace {
         if !cx.has_active_drag() && self.sidebar.dragging() {
             self.clear_file_drag(window, cx);
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let home = self.showing_overview(cx);
         let title = self
@@ -47,15 +47,15 @@ impl Render for Workspace {
             .map(|view| view.read(cx).window_title())
             .unwrap_or_else(|| "mdoc".into());
         let title = window_title(title, mdoc_store::app_paths::dev_profile().is_some());
-        if title != self.window_title {
+        if title != self.window.window_title {
             window.set_window_title(&title);
-            self.window_title = title;
+            self.window.window_title = title;
         }
         // Window lists the live views: the menu bar is set again only when
         // they change, and not while this window is borrowed.
         let views = self.live_view_items(cx);
-        if views != self.live_view_menu {
-            self.live_view_menu = views.clone();
+        if views != self.window.live_view_menu {
+            self.window.live_view_menu = views.clone();
             cx.defer(move |cx| crate::commands::menus::set_live_views(&views, cx));
         }
         if !cx.has_active_drag() && self.home.drop.is_some() {
@@ -70,7 +70,7 @@ impl Render for Workspace {
         if let Some(effect) = effect {
             self.carry_out_notices(effect);
         }
-        self.title.notices.set(notices);
+        self.window.title.notices.set(notices);
         // A crash report says what the window showed (no text, no names).
         crate::app::crash::note_state(text::crash_state(
             (!home).then(|| {
@@ -85,15 +85,15 @@ impl Render for Workspace {
         ));
         // Collapsed, headers join the title row: they leave room for the
         // traffic lights and the expand toggle that sit in it.
-        self.title.detached.set(!self.sidebar.visible());
-        self.title.inset.set(if self.sidebar.visible() {
+        self.window.title.detached.set(!self.sidebar.visible());
+        self.window.title.inset.set(if self.sidebar.visible() {
             0.
         } else {
             (style::TRAFFIC_LIGHT_INSET + style::WORKSPACE_NAV_WIDTH + 12. - RAIL_WIDTH - 16.)
                 .max(0.)
         });
         div()
-            .track_focus(&self.focus)
+            .track_focus(&self.window.focus)
             .key_context("Workspace")
             .relative()
             .size_full()
@@ -117,7 +117,7 @@ impl Render for Workspace {
                 this.escape_to_editor(window, cx)
             }))
             .on_action(cx.listener(|this, _: &notices::CloseNotices, window, cx| {
-                if this.title.notices_open.get() {
+                if this.window.title.notices_open.get() {
                     this.close_notices(window, cx);
                 } else {
                     cx.propagate();
@@ -160,7 +160,10 @@ impl Render for Workspace {
                 this.paste_as_new_tab(window, cx)
             }))
             .on_action(cx.listener(|this, _: &ToggleNotices, _, cx| {
-                this.title.notices_open.set(!this.title.notices_open.get());
+                this.window
+                    .title
+                    .notices_open
+                    .set(!this.window.title.notices_open.get());
                 cx.notify();
             }))
             .on_action(cx.listener(|this, action: &PiiApplyAll, window, cx| {
@@ -232,7 +235,7 @@ impl Render for Workspace {
             // Esc closes Notices first, wherever focus is: a drop's notice
             // opens while the document keeps focus.
             .capture_action(cx.listener(|this, _: &mdoc_editor::Dismiss, window, cx| {
-                if this.title.notices_open.get() {
+                if this.window.title.notices_open.get() {
                     this.close_notices(window, cx);
                     cx.stop_propagation();
                 }
@@ -262,7 +265,7 @@ impl Render for Workspace {
                                 margin: None,
                             },
                             1,
-                            ui::panel("document-context-menu", self.theme.get())
+                            ui::panel("document-context-menu", self.window.theme.get())
                                 .when(cfg!(test), |v| {
                                     v.debug_selector(|| "document-context-menu".into())
                                 })
@@ -320,7 +323,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let content = if self.reply_page.is_some() {
             self.reply_page_view(window, cx)
         } else if self.project_ui.page.is_some() {

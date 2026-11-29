@@ -34,7 +34,7 @@ pub(super) fn repeated_import(d: &mut Driver, folder: &Path) -> Result<()> {
     let open_tabs = {
         let both = both.clone();
         move |w: &Workspace| -> Vec<u64> {
-            (w.admitted_from.iter())
+            (w.intake.admitted_from.iter())
                 .filter(|(_, from)| both.contains(from))
                 .map(|(id, _)| *id)
                 .collect()
@@ -51,7 +51,7 @@ pub(super) fn repeated_import(d: &mut Driver, folder: &Path) -> Result<()> {
             .flat_map(|vault| vault.documents())
             .map(|summary| summary.title)
             .collect();
-        !w.admitting
+        !w.intake.admitting
             && ["Engagement letter", "Board minutes"]
                 .iter()
                 .all(|title| titles.iter().filter(|t| t == title).count() == 1)
@@ -162,7 +162,7 @@ pub(super) fn unavailable_home(d: &mut Driver) -> Result<()> {
     })?;
     d.capture("home-vault-unavailable")?;
     d.change(|w, _, cx| {
-        w.title.notices_open.set(true);
+        w.window.title.notices_open.set(true);
         cx.notify();
     })?;
     d.capture("home-vault-unavailable-notice")?;
@@ -210,7 +210,7 @@ pub(super) fn recovery_key(d: &mut Driver) -> Result<()> {
         // Every other scene renders with the nudge closed.
         w.update_general(|g| g.recovery_key_nudge_dismissed = false, cx)
             .map_err(|e| e.to_string())?;
-        w.title.notices_open.set(true);
+        w.window.title.notices_open.set(true);
         cx.notify();
         Ok::<_, String>((vault, id))
     })??;

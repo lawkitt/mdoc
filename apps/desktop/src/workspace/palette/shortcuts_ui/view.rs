@@ -13,7 +13,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let sheet = self.palette.shortcuts.as_ref()?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let groups = visible(sheet.filter.read(cx).value());
         let mut list = ui::focus_ring("shortcuts-list", theme)

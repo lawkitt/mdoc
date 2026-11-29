@@ -88,6 +88,7 @@ impl Workspace {
             .unwrap_or_default();
         let name = name.strip_suffix(".md").unwrap_or(&name).to_string();
         let skip = self
+            .window
             .preferences
             .borrow()
             .current
@@ -136,6 +137,7 @@ impl Workspace {
         };
         let name = name.strip_suffix(".md").unwrap_or(&name).to_string();
         let skip = self
+            .window
             .preferences
             .borrow()
             .current
@@ -454,7 +456,7 @@ impl Workspace {
     /// catches that.
     pub(in crate::workspace::projects) fn broken_order(&self) -> bool {
         #[cfg(test)]
-        return self.broken_order;
+        return self.test_only.broken_order;
         #[cfg(not(test))]
         false
     }

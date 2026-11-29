@@ -13,7 +13,7 @@ impl Workspace {
         if count == 0 {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         Some(
             // A control on the accent: its own hover, not the grey one.
             ui::focus_ring("ai-badge", theme)
@@ -45,7 +45,7 @@ impl Workspace {
         if count == 0 {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         Some(
             div()
                 .when(cfg!(test), |v| v.debug_selector(|| "rail-ai-badge".into()))

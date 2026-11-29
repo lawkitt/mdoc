@@ -105,7 +105,8 @@ impl Workspace {
     pub(in crate::workspace) fn open_tab_for(&self, path: &Path, cx: &gpui::App) -> Option<u64> {
         // A Vault document opened from `path` this session.
         let admitted = || {
-            self.admitted_from
+            self.intake
+                .admitted_from
                 .iter()
                 .find(|(_, from)| from.as_path() == path)
                 .map(|(id, _)| *id)
@@ -315,6 +316,7 @@ impl Workspace {
             // Made by a job on the writer, like every Vault write (ADR 0130).
             None => {
                 let skip = self
+                    .window
                     .preferences
                     .borrow()
                     .current

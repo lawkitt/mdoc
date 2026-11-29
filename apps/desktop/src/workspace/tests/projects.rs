@@ -1809,7 +1809,7 @@ fn move_to_new_project_writes_its_settings_with_the_move(cx: &mut TestAppContext
     });
     let stored = vault(&tabs, cx).project(&project).unwrap();
     let skip = cx.update(|_, cx| {
-        let preferences = tabs.read(cx).preferences.borrow();
+        let preferences = tabs.read(cx).window.preferences.borrow();
         preferences
             .current
             .as_ref()

@@ -29,7 +29,7 @@ impl Workspace {
         {
             window.focus(row, cx);
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let (fill, mark) = theme.checkbox();
         let rows = sheet.rows().iter().enumerate().map(|(index, row)| {

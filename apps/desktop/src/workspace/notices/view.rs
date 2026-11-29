@@ -15,7 +15,7 @@ impl Workspace {
             .notices
             .crash()
             .map(|(report, open)| (report.to_owned(), open))?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let accent = style::markdown_style(theme).alert_warning;
         let action = |id: &'static str, label: &'static str| {
@@ -103,8 +103,8 @@ impl Workspace {
 
     pub(in crate::workspace) fn notice_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.notices.message().map(str::to_owned).map(|notice| {
-            let palette = self.theme.get().pdf_style();
-            let accent = style::markdown_style(self.theme.get()).alert_warning;
+            let palette = self.window.theme.get().pdf_style();
+            let accent = style::markdown_style(self.window.theme.get()).alert_warning;
             div()
                 .flex()
                 .flex_col()
@@ -122,26 +122,29 @@ impl Workspace {
                         .child(div().text_color(accent).child("ⓘ"))
                         .child(div().flex_1().min_w_0().child(notice))
                         .child(
-                            crate::ui::focus_ring("dismiss-session-notice", self.theme.get())
-                                .when(cfg!(test), |v| {
-                                    v.debug_selector(|| "dismiss-session-notice".into())
-                                })
-                                .flex_shrink_0()
-                                .role(gpui::Role::Button)
-                                .aria_label(text::DISMISS_NOTICE)
-                                .key_context("UiControl")
-                                .tab_index(0)
-                                .aria_label(text::DISMISS_NOTICE)
-                                .px_2()
-                                .py_1()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .hover(|v| v.bg(palette.placeholder_bg))
-                                .child("×")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.notices.dismiss();
-                                    cx.notify();
-                                })),
+                            crate::ui::focus_ring(
+                                "dismiss-session-notice",
+                                self.window.theme.get(),
+                            )
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "dismiss-session-notice".into())
+                            })
+                            .flex_shrink_0()
+                            .role(gpui::Role::Button)
+                            .aria_label(text::DISMISS_NOTICE)
+                            .key_context("UiControl")
+                            .tab_index(0)
+                            .aria_label(text::DISMISS_NOTICE)
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(|v| v.bg(palette.placeholder_bg))
+                            .child("×")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.notices.dismiss();
+                                cx.notify();
+                            })),
                         ),
                 )
                 .into_any_element()
@@ -155,10 +158,10 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.title.notices_open.get() {
+        if !self.window.title.notices_open.get() {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let cards: Vec<AnyElement> = [
             self.project_key_bar(cx),
@@ -196,7 +199,7 @@ impl Workspace {
                             .when(cfg!(test), |v| {
                                 v.debug_selector(|| "notices-popover".into())
                             })
-                            .track_focus(&self.notices_focus)
+                            .track_focus(&self.window.notices_focus)
                             .key_context("UiPanel UiMenu")
                             .on_action(cx.listener(|this, _: &ui::CloseMenu, window, cx| {
                                 this.close_notices(window, cx);
@@ -212,10 +215,16 @@ impl Workspace {
                             .on_mouse_down_out(cx.listener(
                                 |this, event: &gpui::MouseDownEvent, _, cx| {
                                     // A press on the bell is its toggle's to handle.
-                                    if this.title.notices_bell.get().contains(&event.position) {
+                                    if this
+                                        .window
+                                        .title
+                                        .notices_bell
+                                        .get()
+                                        .contains(&event.position)
+                                    {
                                         return;
                                     }
-                                    this.title.notices_open.set(false);
+                                    this.window.title.notices_open.set(false);
                                     cx.notify();
                                 },
                             ))
@@ -259,7 +268,7 @@ impl Workspace {
         if banner.kind == BannerKind::Updated {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let accent = theme.search_accent();
         let version = banner.version.clone();

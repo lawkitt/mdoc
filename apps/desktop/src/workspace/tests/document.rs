@@ -33,7 +33,7 @@ fn copy_markdown_button_uses_active_tab_without_editor_focus(cx: &mut TestAppCon
     cx.run_until_parked();
     let second = active(&tabs, cx);
     cx.simulate_input("second tab");
-    cx.update(|window, cx| window.focus(&tabs.read(cx).focus.clone(), cx));
+    cx.update(|window, cx| window.focus(&tabs.read(cx).window.focus.clone(), cx));
     more(cx, "more-copy-markdown");
     cx.update(|_, cx| {
         assert_eq!(
@@ -45,7 +45,7 @@ fn copy_markdown_button_uses_active_tab_without_editor_focus(cx: &mut TestAppCon
     });
     tabs.update_in(cx, |tabs, window, cx| tabs.show_next_recent(window, cx));
     cx.run_until_parked();
-    cx.update(|window, cx| window.focus(&tabs.read(cx).focus.clone(), cx));
+    cx.update(|window, cx| window.focus(&tabs.read(cx).window.focus.clone(), cx));
     more(cx, "more-copy-markdown");
     cx.update(|_, cx| {
         assert_eq!(
@@ -110,7 +110,7 @@ fn toolbar_preview_toggle_works_without_editor_focus(cx: &mut TestAppContext) {
         assert!(view.read(cx).preview.visible());
         assert_eq!(view.read(cx).preview.pdf(), Some(&pdf));
     });
-    cx.update(|window, cx| window.focus(&tabs.read(cx).focus.clone(), cx));
+    cx.update(|window, cx| window.focus(&tabs.read(cx).window.focus.clone(), cx));
     click_toolbar(cx, "header-source");
     cx.update(|_, cx| {
         assert!(!view.read(cx).preview.visible());
@@ -131,7 +131,7 @@ fn detached_header_routes_preview_and_document_shortcuts(cx: &mut TestAppContext
     collapse(&tabs, cx);
     for theme in [Theme::Dark, Theme::Light] {
         tabs.update(cx, |tabs, cx| {
-            tabs.theme.set(theme);
+            tabs.window.theme.set(theme);
             cx.notify();
         });
         click_toolbar(cx, "header-source");
@@ -262,7 +262,7 @@ fn document_header_keeps_its_actions_in_a_narrow_window_in_both_themes(cx: &mut 
         for expanded in [false, true] {
             for source_only in [false, true] {
                 tabs.update(cx, |tabs, cx| {
-                    tabs.theme.set(theme);
+                    tabs.window.theme.set(theme);
                     tabs.sidebar.choose(Some(expanded));
                     cx.notify();
                 });

@@ -230,7 +230,7 @@ pub(in crate::workspace) fn can_drop_files(
 
 impl Workspace {
     pub(in crate::workspace) fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let expanded = self.sidebar.visible();
         let revealed = !expanded && self.sidebar.reveal() != Reveal::Hidden;
         let panel_width = self.sidebar.width();
@@ -339,7 +339,7 @@ impl Workspace {
                     div()
                         .flex_shrink_0()
                         .h(px(style::CARD_MARGIN + style::HEADER_HEIGHT)),
-                    self.title.armed.clone(),
+                    self.window.title.armed.clone(),
                 ))
                 .child(
                     div()
@@ -588,14 +588,14 @@ impl Workspace {
                 .pt(px(style::CARD_MARGIN))
                 .pl(px(style::TRAFFIC_LIGHT_INSET))
                 .pr_2(),
-            self.title.armed.clone(),
+            self.window.title.armed.clone(),
         )
         .child(ui::no_drag(div().child(toggle)))
         .into_any_element()
     }
     /// Search ⌘K and Home under the top row.
     pub(in crate::workspace) fn sidebar_nav(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let home = self.showing_home(cx);
         div()
@@ -650,7 +650,7 @@ impl Workspace {
     }
     /// A small section label, e.g. "Open" over tabs without a Project.
     pub(in crate::workspace) fn section_label(&self, label: &'static str) -> AnyElement {
-        let p = self.theme.get().pdf_style();
+        let p = self.window.theme.get().pdf_style();
         div()
             .px_2()
             .pt_3()
@@ -662,9 +662,9 @@ impl Workspace {
     }
     /// The update card and the Settings · theme · Help row.
     pub(in crate::workspace) fn sidebar_foot(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let theme_icon = match self.theme_choice {
+        let theme_icon = match self.window.theme_choice {
             ThemeChoice::System => ui::Icon::ThemeSystem,
             ThemeChoice::Light => ui::Icon::Sun,
             ThemeChoice::Dark => ui::Icon::Moon,
@@ -689,7 +689,7 @@ impl Workspace {
                     .gap_1()
                     .child(
                         nav_row("Settings", ui::Icon::Settings, text::SETTINGS, theme, false)
-                            .track_focus(&self.settings_focus)
+                            .track_focus(&self.window.settings_focus)
                             .flex_1()
                             .when(dot, |v| {
                                 v.child(
@@ -709,7 +709,7 @@ impl Workspace {
                     .child(
                         ui::header_icon_untipped(
                             "theme-toggle",
-                            style::theme_label(self.theme_choice),
+                            style::theme_label(self.window.theme_choice),
                             theme_icon,
                             theme,
                             false,
@@ -717,8 +717,9 @@ impl Workspace {
                         // Clicking changes the choice under the pointer; the
                         // tooltip follows it instead of the value at hover.
                         .tooltip({
-                            self.theme_tip.set(self.theme_choice);
-                            let (choice, theme) = (self.theme_tip.clone(), self.theme.clone());
+                            self.window.theme_tip.set(self.window.theme_choice);
+                            let (choice, theme) =
+                                (self.window.theme_tip.clone(), self.window.theme.clone());
                             style::live_tooltip(move || {
                                 (style::theme_label(choice.get()).into(), theme.get())
                             })
@@ -742,7 +743,7 @@ impl Workspace {
     /// The collapsed rail's foot: Settings only, an update shown as a dot on
     /// it. Theme and Help live in the open sidebar.
     pub(in crate::workspace) fn rail_foot(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let update = crate::app::updater::state(cx).marks_settings();
         div()
             .flex()

@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 impl Workspace {
     pub(super) fn refresh_model_settings(&mut self, cx: &mut Context<Self>) {
-        let config = match self.preferences.borrow().snapshot() {
+        let config = match self.window.preferences.borrow().snapshot() {
             Ok(p) => p.ocr,
             Err(e) => {
                 self.notices.post(e.to_string());
@@ -50,7 +50,7 @@ impl Workspace {
         }
         // Parameter-only changes reuse the already checked model; setup publishes
         // its checked paths directly, so it cannot race a consent continuation.
-        if let OcrState::Ready(installed) = &self.ocr_state
+        if let OcrState::Ready(installed) = &self.intake.ocr_state
             && installed.config.model == config.model
         {
             let mut installed = installed.clone();
@@ -81,6 +81,7 @@ impl Workspace {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 if this
+                    .window
                     .preferences
                     .borrow()
                     .snapshot()
@@ -114,7 +115,7 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let defaults = match self.preferences.borrow().snapshot() {
+        let defaults = match self.window.preferences.borrow().snapshot() {
             Ok(p) => p,
             Err(e) => {
                 self.notices.post(e.to_string());
@@ -161,7 +162,7 @@ impl Workspace {
         self.settings
             .update(cx, |panel, cx| panel.close(window, cx));
         let owner = cx.entity().downgrade();
-        let theme = self.theme.clone();
+        let theme = self.window.theme.clone();
         let panel = self.settings.clone();
         let source_for_worker = source.clone();
         if let Some(source) = source {
@@ -337,13 +338,14 @@ impl Workspace {
     /// Resolve the theme choice against the OS appearance and repaint every
     /// open document when the result changes.
     pub(super) fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let theme = style::resolve(self.theme_choice, window.appearance());
-        self.settings
-            .update(cx, |panel, cx| panel.sync_theme(self.theme_choice, cx));
-        if theme == self.theme.get() {
+        let theme = style::resolve(self.window.theme_choice, window.appearance());
+        self.settings.update(cx, |panel, cx| {
+            panel.sync_theme(self.window.theme_choice, cx)
+        });
+        if theme == self.window.theme.get() {
             return;
         }
-        self.theme.set(theme);
+        self.window.theme.set(theme);
         for tab in &self.tabs {
             if let Some(view) = tab.view() {
                 view.update(cx, |view, cx| {
@@ -362,12 +364,12 @@ impl Workspace {
     /// appearance observer: setting the appearance notifies it.
     pub(super) fn sync_app_appearance(&self, cx: &App) {
         #[cfg(target_os = "macos")]
-        cx.set_window_appearance(style::app_appearance(self.theme_choice));
+        cx.set_window_appearance(style::app_appearance(self.window.theme_choice));
         #[cfg(not(target_os = "macos"))]
         let _ = cx;
     }
     pub(super) fn cycle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_theme(self.theme_choice.next(), window, cx);
+        self.select_theme(self.window.theme_choice.next(), window, cx);
     }
     pub(super) fn select_theme(
         &mut self,
@@ -375,7 +377,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.theme_choice = choice;
+        self.window.theme_choice = choice;
         self.sync_app_appearance(cx);
         self.apply_theme(window, cx);
         self.checkpoint(window, cx);

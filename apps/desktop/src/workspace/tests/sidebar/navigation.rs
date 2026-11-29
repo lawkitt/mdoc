@@ -68,7 +68,7 @@ fn back_forward_revisits_tabs_home_and_projects_without_key_or_member_reads(
     cx.run_until_parked();
     let before = tabs.read_with(cx, |w, _| w.project_ui.member_reads);
     cx.update(|window, cx| {
-        let focus = tabs.read(cx).focus.clone();
+        let focus = tabs.read(cx).window.focus.clone();
         window.focus(&focus, cx);
     });
     draw(cx);
@@ -83,7 +83,7 @@ fn back_forward_revisits_tabs_home_and_projects_without_key_or_member_reads(
     assert_eq!(tabs.read_with(cx, |w, _| w.tabs.active()), first);
     // Windows/Linux traversal is chrome-only; tab navigation focused the editor.
     cx.update(|window, cx| {
-        let focus = tabs.read(cx).focus.clone();
+        let focus = tabs.read(cx).window.focus.clone();
         window.focus(&focus, cx);
     });
     draw(cx);
@@ -175,7 +175,7 @@ fn alt_arrows_keep_word_moves_in_editor_and_do_not_navigate_from_text_fields(
     cx.simulate_keystrokes("alt-left");
     assert!(!tabs.read_with(cx, |w, cx| w.showing_home(cx)));
     cx.update(|window, cx| {
-        let focus = tabs.read(cx).focus.clone();
+        let focus = tabs.read(cx).window.focus.clone();
         window.focus(&focus, cx);
     });
     draw(cx);

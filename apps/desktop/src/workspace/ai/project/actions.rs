@@ -22,7 +22,7 @@ static DEV_SHARED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 impl Workspace {
     /// "AI connector (preview)" as Settings holds it.
     pub(in crate::workspace) fn ai_setting(&self) -> AiConnectorConfig {
-        (self.preferences.borrow().current.as_ref())
+        (self.window.preferences.borrow().current.as_ref())
             .map(|preferences| preferences.ai_connector)
             .unwrap_or_default()
     }
@@ -70,7 +70,7 @@ impl Workspace {
         };
         let setting = self.ai_setting();
         #[cfg(test)]
-        if let Some(endpoint) = self.ai_endpoint.clone() {
+        if let Some(endpoint) = self.test_only.ai_endpoint.clone() {
             let started = crate::ai::connector::start(vault, &setting, Some(&endpoint));
             self.ai_started(started, window, cx);
             return;

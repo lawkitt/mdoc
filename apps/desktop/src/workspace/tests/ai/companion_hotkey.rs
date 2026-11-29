@@ -32,7 +32,14 @@ fn apply(
     change: impl FnOnce(&mut settings::Preferences),
 ) {
     tabs.update(cx, |tabs, cx| {
-        change(tabs.preferences.borrow_mut().current.as_mut().unwrap());
+        change(
+            tabs.window
+                .preferences
+                .borrow_mut()
+                .current
+                .as_mut()
+                .unwrap(),
+        );
         tabs.settings
             .update(cx, |_, cx| cx.emit(crate::settings::Event::Applied));
     });

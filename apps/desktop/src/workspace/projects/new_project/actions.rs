@@ -19,7 +19,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.ready || self.quit_flow.quitting() {
+        if !self.window.ready || self.quit_flow.quitting() {
             return;
         }
         if let Some(sheet) = &self.project_ui.new_project {
@@ -44,7 +44,7 @@ impl Workspace {
         let return_focus = window.focused(cx);
         let input = cx.new(|cx| {
             SearchInput::new(cx)
-                .with_theme(self.theme.clone())
+                .with_theme(self.window.theme.clone())
                 .with_key_context("ProjectName")
                 .with_placeholder(text::PROJECT_NAME)
                 .with_label(text::NAME)
@@ -121,7 +121,7 @@ impl Workspace {
         let name = unused_name(&job.name, &taken);
         // Its categories start from Settings › Detection, as Move to New
         // Project's do.
-        let skip = (self.preferences.borrow().current.as_ref())
+        let skip = (self.window.preferences.borrow().current.as_ref())
             .map(|p| p.categories.skip.clone())
             .unwrap_or_default();
         let new = mdoc_vault::NewProject {

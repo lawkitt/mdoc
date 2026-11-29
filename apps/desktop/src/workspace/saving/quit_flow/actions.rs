@@ -24,7 +24,7 @@ impl Workspace {
     }
 
     pub(crate) fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ready || !self.quit_flow.may_quit() {
+        if !self.window.ready || !self.quit_flow.may_quit() {
             return;
         }
         if self.tabs.iter().any(|tab| {
@@ -250,7 +250,7 @@ impl Workspace {
             }
         }
         // Viewing copies leave with the window; launch clears any it misses.
-        if let Some(root) = &self.viewing_root {
+        if let Some(root) = &self.tabs.viewing_root {
             let _ = std::fs::remove_dir_all(root);
         }
         for handle in cx

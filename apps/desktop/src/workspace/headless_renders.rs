@@ -101,7 +101,7 @@ impl Driver {
         let out = self.out.clone();
         let rest = format!("focus-{name}-rest.png");
         let focused = format!("focus-{name}.png");
-        self.change(|w, window, cx| window.focus(&w.focus, cx))?;
+        self.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
         self.settle()?;
         self.png(&out.join(&rest))?;
         self.change(|_, window, cx| window.focus(&target, cx))?;
@@ -218,7 +218,7 @@ impl Driver {
                     "settings_theme_choice": w.settings.read(cx).selected_theme(),
                     "appearance_in_view": w.settings.read(cx).appearance_in_view(),
                     "settings_scroll_cues": w.settings.read(cx).open.then(|| w.settings.read(cx).scroll_cues()),
-                    "theme_choice": match w.theme_choice {
+                    "theme_choice": match w.window.theme_choice {
                         ThemeChoice::System => "system",
                         ThemeChoice::Light => "light",
                         ThemeChoice::Dark => "dark",
@@ -683,7 +683,7 @@ pub(crate) fn run(out: &Path) -> Result<()> {
             pngs: encoder::Encoder::new()?,
         };
         d.change(|w, window, cx| {
-            w.theme_choice = theme;
+            w.window.theme_choice = theme;
             w.apply_theme(window, cx);
             w.show_home(window, cx);
             window.focus(w.focus_regions.home(), cx);

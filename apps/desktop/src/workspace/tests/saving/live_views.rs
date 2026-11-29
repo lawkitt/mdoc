@@ -419,16 +419,16 @@ fn the_window_title_names_the_document_and_only_mdoc_on_home(cx: &mut TestAppCon
     std::fs::write(&a, a.display().to_string()).unwrap();
     let (tabs, cx) = boot_home(cx, Session::default());
     draw(cx);
-    cx.update(|_, cx| assert_eq!(tabs.read(cx).window_title, "mdoc"));
+    cx.update(|_, cx| assert_eq!(tabs.read(cx).window.window_title, "mdoc"));
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_paths(vec![a.clone()], window, cx)
     });
     cx.run_until_parked();
     draw(cx);
-    cx.update(|_, cx| assert_eq!(tabs.read(cx).window_title, "a — mdoc"));
+    cx.update(|_, cx| assert_eq!(tabs.read(cx).window.window_title, "a — mdoc"));
     cx.dispatch_action(crate::workspace::home::ShowHome);
     draw(cx);
-    cx.update(|_, cx| assert_eq!(tabs.read(cx).window_title, "mdoc"));
+    cx.update(|_, cx| assert_eq!(tabs.read(cx).window.window_title, "mdoc"));
 }
 
 /// Done when (#1160): the Window menu lists each live view by title;
@@ -453,7 +453,7 @@ fn the_window_menu_lists_the_live_views(cx: &mut TestAppContext) {
         [("Lease notes".into(), ids[0]), ("Letter".into(), ids[1])]
     );
     // Every live view's row reaches its handler.
-    let views = cx.update(|_, cx| tabs.read(cx).live_view_menu.clone());
+    let views = cx.update(|_, cx| tabs.read(cx).window.live_view_menu.clone());
     let rows = (crate::commands::menus::items_with(&views).into_iter())
         .filter(|(_, action)| action.as_any().is::<crate::commands::menus::ShowLiveView>());
     for (name, action) in rows {
@@ -472,7 +472,7 @@ fn the_window_menu_lists_the_live_views(cx: &mut TestAppContext) {
     assert!(cx.update(|window, _| window.is_window_active()));
     // Switching leaves the list as it was.
     assert_eq!(
-        cx.update(|_, cx| tabs.read(cx).live_view_menu.clone()),
+        cx.update(|_, cx| tabs.read(cx).window.live_view_menu.clone()),
         views
     );
     // Its title follows its first line.

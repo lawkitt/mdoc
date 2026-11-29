@@ -300,7 +300,7 @@ impl Workspace {
         self.end_rename(true, cx);
         self.project_ui.list_open = false;
         self.project_ui.page = None;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let scroll = gpui::ScrollHandle::new();
         let editor = cx.new(|cx| {
             let mut editor = mdoc_editor::EditorState::new(window, cx);
@@ -379,7 +379,7 @@ impl Workspace {
             return;
         }
         let restored = map.restore_in_place(&reply.markdown);
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let marks = crate::review::reply_marks(&restored, theme);
         let page = self.reply_page.as_mut().unwrap();
         let text = restored.text.clone();

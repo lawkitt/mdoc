@@ -44,14 +44,6 @@ pub(in crate::workspace) struct Projects {
     /// generation: an older load ending is not the reload.
     pub(in crate::workspace) reloading:
         std::collections::HashMap<mdoc_store::document_id::VaultId, u64>,
-    /// Tests only: the documents each delete question asked about, in the
-    /// order the questions show.
-    #[cfg(test)]
-    pub(in crate::workspace) asked_to_delete:
-        std::collections::VecDeque<Vec<mdoc_store::document_id::VaultId>>,
-    /// Tests only: what each export read, as stored then.
-    #[cfg(test)]
-    pub(in crate::workspace) exports_seen: Vec<super::export_project::ExportSeen>,
 }
 
 impl Projects {

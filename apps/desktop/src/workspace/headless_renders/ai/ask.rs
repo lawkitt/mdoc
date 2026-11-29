@@ -9,7 +9,7 @@ use mdoc_store::settings::AskWith;
 
 fn preview(d: &mut Driver, on: bool) -> Result<()> {
     d.change(|w, window, cx| {
-        if let Some(preferences) = w.preferences.borrow_mut().current.as_mut() {
+        if let Some(preferences) = w.window.preferences.borrow_mut().current.as_mut() {
             preferences.ai_connector.preview = on;
         }
         w.refresh_ai_connector(window, cx);
