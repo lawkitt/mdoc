@@ -2,6 +2,7 @@
 //! segments, with the ⋯ menu. It reads the owner's methods, never the Vault.
 
 use super::state::{Place, Segment, colour_name, created_date, kind_label, project_counts};
+use crate::ui::MenuPanel;
 use crate::workspace::ProjectLink;
 use crate::workspace::projects::text;
 use crate::workspace::{
@@ -52,24 +53,17 @@ impl Workspace {
         let (id, position) = self.project_ui.header_menu.as_ref()?;
         let theme = self.theme.get();
         let mut menu = ui::panel("project-header-actions", theme)
-            .track_focus(&self.menu_focus)
-            .key_context("UiPanel UiMenu")
+            .menu_focus(
+                &self.menus.menu_focus,
+                "UiPanel UiMenu",
+                cx,
+                |this, window, cx| this.close_project_header_menu(window, cx),
+            )
             .flex()
             .flex_col()
             .p_2()
             .gap_1()
-            .on_action(cx.listener(|this, _: &ui::NextControl, window, cx| {
-                ui::cycle(window, cx, Some(&this.menu_focus), false);
-                cx.stop_propagation();
-            }))
-            .on_action(cx.listener(|this, _: &ui::PreviousControl, window, cx| {
-                ui::cycle(window, cx, Some(&this.menu_focus), true);
-                cx.stop_propagation();
-            }))
-            .on_action(cx.listener(|this, _: &ui::CloseMenu, window, cx| {
-                this.close_project_header_menu(window, cx)
-            }))
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_project_header_menu(cx)));
+            .menu_dismiss(cx, |this, _, _, cx| this.dismiss_project_header_menu(cx));
         for (key, label, place) in [
             ("project-action-rename", text::RENAME, Place::Rename),
             ("project-action-colour", text::COLOUR, Place::Colour),
@@ -111,13 +105,15 @@ impl Workspace {
                 })),
         );
         Some(
-            gpui::deferred(
-                gpui::anchored()
-                    .position(*position)
-                    .snap_to_window()
-                    .child(menu),
+            ui::popover(
+                ui::Placement {
+                    corner: None,
+                    position: Some(*position),
+                    margin: None,
+                },
+                2,
+                menu,
             )
-            .with_priority(2)
             .into_any_element(),
         )
     }

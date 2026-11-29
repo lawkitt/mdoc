@@ -682,10 +682,10 @@ impl Workspace {
         let Some(document) = self.tab_document(tab, cx) else {
             return;
         };
-        self.menu_return = window.focused(cx);
+        self.menus.menu_return = window.focused(cx);
         self.sidebar_controls.document_menu = Some((document, at));
         self.sidebar_controls.move_menu = Some(tab);
-        window.focus(&self.menu_focus, cx);
+        window.focus(&self.menus.menu_focus, cx);
         cx.notify();
     }
     /// The Project menu's Move to Project… (the move menu under the
@@ -717,7 +717,7 @@ impl Workspace {
     ) {
         self.sidebar_controls.document_menu = None;
         self.sidebar_controls.move_menu = None;
-        if let Some(focus) = self.menu_return.take() {
+        if let Some(focus) = self.menus.menu_return.take() {
             window.focus(&focus, cx);
         }
         cx.notify();
@@ -840,7 +840,7 @@ impl Workspace {
         self.sidebar_controls.document_menu = None;
         self.project_ui.header_menu = None;
         self.project_ui.ask_menu = None;
-        self.menu_return = None;
+        self.menus.menu_return = None;
         // The cursor is already on this stop, so the destination's own
         // visit is a no-op and preserves the forward branch.
         match stop {
