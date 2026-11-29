@@ -67,7 +67,7 @@ pub(crate) fn reminder_not_saved(error: impl std::fmt::Display) -> String {
 pub(crate) const NUDGE: &str = "Save your recovery key. It's the only way to open your documents \
                              if this computer's key is lost, as after reinstalling the system.";
 pub(crate) const NOT_NOW: &str = "Not Now";
-pub(crate) const SHOW_RECOVERY_KEY: &str = "Show Recovery Key";
+pub(crate) use crate::ui::text::SHOW_RECOVERY_KEY;
 /// The recovery panel on Home.
 pub(crate) const ENTER_RECOVERY_KEY: &str = "Enter your recovery key";
 pub(crate) const RECOVERY_DETAIL: &str = "Your documents were saved with a different key, as after reinstalling \
