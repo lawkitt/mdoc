@@ -41,12 +41,12 @@ impl Workspace {
 
     /// The connector runs: the setting is on and the Vault is open.
     pub(in crate::workspace) fn ai_connector_on(&self) -> bool {
-        self.ai_connector.is_some()
+        self.ai.connector.is_some()
     }
 
     /// The AI project, while the window holds it.
     pub(in crate::workspace) fn ai_shared(&self) -> Option<String> {
-        let shared = self.ai_connector.as_ref()?.connector.ai_project()?;
+        let shared = self.ai.connector.as_ref()?.connector.ai_project()?;
         self.projects
             .project(&shared)
             .map(|project| project.id.clone())
@@ -62,7 +62,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.ai_connector.is_some() || !self.ai_preview_wanted(cx) {
+        if self.ai.connector.is_some() || !self.ai_preview_wanted(cx) {
             return;
         }
         let Some(vault) = self.vault.vault().cloned() else {
@@ -100,9 +100,9 @@ impl Workspace {
         let Some(running) = running else {
             return;
         };
-        self.ai_connector = Some(running);
+        self.ai.connector = Some(running);
         self.listen_for_notifications(cx);
-        self.ai_poll = Some(cx.spawn_in(window, async move |this, cx| {
+        self.ai.poll = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(POLL).await;
                 let polled =
@@ -167,9 +167,9 @@ impl Workspace {
         crate::ai::companion::hotkey::set(None, cx);
         self.settings
             .update(cx, |panel, cx| panel.hotkey_failed(None, cx));
-        if self.ai_connector.take().is_some() {
-            self.ai_poll = None;
-            self.ai.stopped();
+        if self.ai.connector.take().is_some() {
+            self.ai.poll = None;
+            self.ai.project.stopped();
             self.ai_ask_cancelled();
             if (self.project_ui.page.as_ref()).is_some_and(|page| {
                 page.segment() == crate::workspace::projects::project_page::Segment::Activity
@@ -193,9 +193,9 @@ impl Workspace {
         // A picker that ended since the last poll may have been up when a
         // delivery in this batch arrived: that one waits on the badge too.
         let ended = crate::app::native_picker::ended(cx);
-        let picker_was_up = ended != self.pickers_ended;
-        self.pickers_ended = ended;
-        let Some(running) = &self.ai_connector else {
+        let picker_was_up = ended != self.ai.deliveries.pickers_ended;
+        self.ai.deliveries.pickers_ended = ended;
+        let Some(running) = &self.ai.connector else {
             return false;
         };
         let mut activity = false;
@@ -206,8 +206,8 @@ impl Workspace {
                     activity = true;
                     // Ready since, it is read: the companion's request is
                     // answered.
-                    if (self.ai.review_ask()).is_some_and(|ask| ask.document == document) {
-                        self.ai.read(&document);
+                    if (self.ai.project.review_ask()).is_some_and(|ask| ask.document == document) {
+                        self.ai.project.read(&document);
                         crate::shelf::menu_bar::companion_changed(cx);
                     }
                 }
@@ -228,7 +228,7 @@ impl Workspace {
         }
         if activity {
             // A delivered Document is a new member: it scans once it opens.
-            if let Some(project) = self.ai.activity_of().map(str::to_string) {
+            if let Some(project) = self.ai.project.activity_of().map(str::to_string) {
                 self.load_ai_activity(&project);
             }
             cx.notify();
@@ -245,7 +245,11 @@ impl Workspace {
         let projects: Vec<String> = (self.projects.summaries().into_iter())
             .map(|project| project.id)
             .collect();
-        match self.ai.asked(app, &projects, std::time::Instant::now()) {
+        match self
+            .ai
+            .project
+            .asked(app, &projects, std::time::Instant::now())
+        {
             Asked::Prompt => cx.notify(),
             Asked::NoProject(app) => {
                 self.notices.post(text::asked_with_no_project(
@@ -265,12 +269,12 @@ impl Workspace {
         project: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(running) = &self.ai_connector else {
+        let Some(running) = &self.ai.connector else {
             return false;
         };
         let shared = match running.connector.share(project) {
             Ok(()) => {
-                self.ai.shared();
+                self.ai.project.shared();
                 self.scan_on_entry(cx);
                 crate::shelf::menu_bar::companion_changed(cx);
                 true
@@ -286,10 +290,10 @@ impl Workspace {
 
     /// Stop sharing: AI apps read nothing until a Project is shared again.
     pub(in crate::workspace) fn stop_sharing_with_ai(&mut self, cx: &mut Context<Self>) {
-        if let Some(running) = &self.ai_connector {
+        if let Some(running) = &self.ai.connector {
             running.connector.stop_sharing();
         }
-        self.ai.sharing_stopped();
+        self.ai.project.sharing_stopped();
         // A later Stop wins over an Ask still waiting for its move.
         self.ai_ask_cancelled();
         crate::shelf::menu_bar::companion_changed(cx);
@@ -298,13 +302,13 @@ impl Workspace {
 
     /// Project `id` was deleted: it is shared no more, or offered.
     pub(in crate::workspace) fn ai_project_gone(&mut self, id: &str, cx: &mut App) {
-        if let Some(running) = &self.ai_connector
+        if let Some(running) = &self.ai.connector
             && running.connector.ai_project().as_deref() == Some(id)
         {
             running.connector.stop_sharing();
             crate::shelf::menu_bar::companion_changed(cx);
         }
-        self.ai.forget(id);
+        self.ai.project.forget(id);
     }
 
     /// The user arrived at a place, recorded in the history or not (a
@@ -322,10 +326,10 @@ impl Workspace {
                 }),
             Stop::Home | Stop::Tab(_) => None,
         };
-        self.ai.viewed(project);
+        self.ai.project.viewed(project);
         match stop {
-            Stop::Reply(id) => self.ai.seen(Some(id), None),
-            Stop::Document(document) => self.ai.seen(None, Some(document.as_str())),
+            Stop::Reply(id) => self.ai.project.seen(Some(id), None),
+            Stop::Document(document) => self.ai.project.seen(None, Some(document.as_str())),
             Stop::Project(_) | Stop::Home | Stop::Tab(_) => {}
         }
     }
@@ -360,17 +364,17 @@ impl Workspace {
                 continue;
             };
             if project.as_deref() != Some(shared.as_str()) {
-                self.ai.left(tab, document.as_str());
+                self.ai.project.left(tab, document.as_str());
                 continue;
             }
             if restored || excluded.contains(document.as_str()) {
                 continue;
             }
-            if !self.ai.entering(tab, document.as_str()) {
+            if !self.ai.project.entering(tab, document.as_str()) {
                 continue;
             }
             if !view.update(cx, |view, cx| view.scan_on_entry(cx)) {
-                self.ai.left(tab, document.as_str());
+                self.ai.project.left(tab, document.as_str());
             }
         }
     }
@@ -383,7 +387,7 @@ impl Workspace {
         let read = vault
             .ai_activity(project)
             .map_err(|error| error.to_string());
-        self.ai.set_activity(project.to_string(), read);
+        self.ai.project.set_activity(project.to_string(), read);
     }
 
     /// The titles Project `project`'s AI activity names, by id: every
@@ -422,19 +426,19 @@ impl Workspace {
 
     /// The share prompt's row `index` is chosen.
     pub(in crate::workspace) fn choose_ai_share(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.ai.choose(index);
+        self.ai.project.choose(index);
         cx.notify();
     }
 
     /// The share prompt's Not now.
     pub(in crate::workspace) fn ai_share_not_now(&mut self, cx: &mut Context<Self>) {
-        self.ai.not_now(std::time::Instant::now());
+        self.ai.project.not_now(std::time::Instant::now());
         cx.notify();
     }
 
     /// The share prompt's Share: the chosen Project, if any.
     pub(in crate::workspace) fn share_ai_choice(&mut self, cx: &mut Context<Self>) {
-        if let Some(project) = self.ai.take_choice() {
+        if let Some(project) = self.ai.project.take_choice() {
             self.share_with_ai(&project, cx);
         }
     }

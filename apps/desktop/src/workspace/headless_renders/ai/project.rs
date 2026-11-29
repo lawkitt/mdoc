@@ -17,7 +17,7 @@ use mdoc_mcp::wire::{self, Answer, Call, Kind, Request};
 /// AI app `app` makes `call`; the window hears of it as its poll would.
 fn call(d: &mut Driver, app: &str, call: Call) -> Result<Answer> {
     d.change(|w, window, cx| {
-        let running = w.ai_connector.as_ref().ok_or("the connector runs")?;
+        let running = w.ai.connector.as_ref().ok_or("the connector runs")?;
         let answer = running.call(&Request {
             v: wire::VERSION,
             app: app.into(),
@@ -55,7 +55,8 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         shown
     })?;
     let (notifier, notes) = Notifier::recording();
-    let os_notifier = d.change(|w, _, _| std::mem::replace(&mut w.notifier, notifier))?;
+    let os_notifier =
+        d.change(|w, _, _| std::mem::replace(&mut w.ai.deliveries.notifier, notifier))?;
     preview(d, true)?;
     // A Ready member for the AI app to read.
     let witness = d.change(|w, _, _| -> Result<String> {
@@ -75,7 +76,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
     call(d, "claude-ai", Call::ListDocuments)?;
     capture(d, "ai-share-prompt")?;
     d.change(|w, _, cx| {
-        if let Some(project) = w.ai.take_choice() {
+        if let Some(project) = w.ai.project.take_choice() {
             w.share_with_ai(&project, cx);
         }
     })?;
@@ -141,5 +142,5 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         (false, false) => w.activate(w.tabs.active(), window, cx),
     })?;
     preview(d, false)?;
-    d.change(|w, _, _| w.notifier = os_notifier)
+    d.change(|w, _, _| w.ai.deliveries.notifier = os_notifier)
 }
