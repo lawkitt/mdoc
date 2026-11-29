@@ -1,7 +1,9 @@
-//! The Keychain explainer: before mdoc reads the Vault key in a way
-//! that may show the macOS password dialog, say why, and preview that dialog
-//! with a short, captioned animation below the text so the real one is
-//! expected, not suspicious, and the drawing is never taken for it.
+//! The Vault's view: the Keychain explainer, before mdoc reads the key in a
+//! way that may show the macOS password dialog, with its animated preview
+//! of that dialog; the Projects key bar; and the recovery key's nudge, Home
+//! panel and field.
+use super::text;
+use super::{OpenWithRecoveryKey, RECOVERY_FIELD};
 use crate::workspace::Workspace;
 use crate::{
     ui,
@@ -191,16 +193,13 @@ fn preview_frame(theme: Theme, t: f32) -> gpui::Div {
                                 .text_size(px(12.))
                                 .line_height(px(15.))
                                 .font_weight(gpui::FontWeight::BOLD)
-                                .child(
-                                    "mdoc wants to use your confidential information stored \
-                                     in “io.github.lawkitt.mdoc” in your keychain.",
-                                ),
+                                .child(text::PREVIEW_ASKS),
                         )
                         .child(
                             div()
                                 .text_size(px(10.5)) // type-ramp: illustration
                                 .text_color(c.secondary)
-                                .child("To allow this, enter the “login” keychain password."),
+                                .child(text::PREVIEW_PASSWORD_LINE),
                         )
                         .child(
                             div()
@@ -209,7 +208,7 @@ fn preview_frame(theme: Theme, t: f32) -> gpui::Div {
                                 .gap(px(6.))
                                 .pt(px(2.))
                                 .text_size(px(11.))
-                                .child("Password:")
+                                .child(text::PREVIEW_PASSWORD)
                                 .child(
                                     div()
                                         .flex_1()
@@ -266,7 +265,7 @@ fn preview_frame(theme: Theme, t: f32) -> gpui::Div {
                 .left(px(ALWAYS_X))
                 .top(px(BUTTON_Y))
                 .child(button(
-                    "Always Allow",
+                    text::PREVIEW_ALWAYS_ALLOW,
                     ALWAYS_W,
                     if pressed { c.button_pressed } else { c.button },
                     c.button_text,
@@ -279,8 +278,13 @@ fn preview_frame(theme: Theme, t: f32) -> gpui::Div {
                 .top(px(BUTTON_Y))
                 .flex()
                 .gap(px(10.))
-                .child(button("Deny", 72., c.button, c.button_text))
-                .child(button("Allow", 72., c.default_button, gpui::white())),
+                .child(button(text::PREVIEW_DENY, 72., c.button, c.button_text))
+                .child(button(
+                    text::PREVIEW_ALLOW,
+                    72.,
+                    c.default_button,
+                    gpui::white(),
+                )),
         )
         .when(pointer > 0., |v| {
             let size = if pressed { 0.92 } else { 1. };
@@ -334,13 +338,7 @@ impl Workspace {
         if !self.project_ui.explainer {
             return None;
         }
-        if std::mem::take(&mut self.explainer_focus_pending) {
-            // Keep the first return point when Try again reopens it.
-            if !self.explainer_group.contains_focused(window, cx) {
-                self.explainer_return = window.focused(cx);
-            }
-            window.focus(&self.explainer_focus, cx);
-        }
+        self.take_explainer_focus(window, cx);
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let line = |text: &'static str| {
@@ -377,7 +375,7 @@ impl Workspace {
                                 v.debug_selector(|| "keychain-explainer".into())
                             })
                             .role(gpui::Role::Dialog)
-                            .aria_label("mdoc will ask for Keychain access")
+                            .aria_label(text::EXPLAINER_TITLE)
                             .w(px(440.))
                             .p_5()
                             .flex()
@@ -418,22 +416,16 @@ impl Workspace {
                                     cx.stop_propagation();
                                 }
                             }))
-                            .child(ui::card_title("mdoc will ask for Keychain access"))
+                            .child(ui::card_title(text::EXPLAINER_TITLE))
                             .child(
                                 div()
                                     .flex()
                                     .flex_col()
                                     .gap_1()
                                     .text_size(px(13.))
-                                    .child(line(
-                                        "Documents and Projects are encrypted, and the key lives in your \
-                                         Mac’s Keychain.",
-                                    ))
-                                    .child(line(
-                                        "macOS will ask for your Mac login password. mdoc never \
-                                         sees it.",
-                                    ))
-                                    .child(line("Choose Always Allow so it isn’t asked again.")),
+                                    .child(line(text::EXPLAINER_ENCRYPTED))
+                                    .child(line(text::EXPLAINER_PASSWORD))
+                                    .child(line(text::EXPLAINER_ALWAYS_ALLOW)),
                             )
                             // Below the text and captioned, so the drawing
                             // reads as what comes next, never as the system
@@ -442,7 +434,7 @@ impl Workspace {
                                 div()
                                     .id("keychain-preview-figure")
                                     .role(gpui::Role::Image)
-                                    .aria_label("Preview of the macOS Keychain dialog")
+                                    .aria_label(text::PREVIEW_LABEL)
                                     .flex()
                                     .flex_col()
                                     .items_center()
@@ -455,7 +447,7 @@ impl Workspace {
                                         div()
                                             .text_size(px(12.))
                                             .text_color(palette.header_muted)
-                                            .child("After Continue, macOS shows this:"),
+                                            .child(text::PREVIEW_CAPTION),
                                     )
                                     .child(preview(theme, cx)),
                             )
@@ -485,7 +477,7 @@ impl Workspace {
                                     .child(
                                         ui::primary_button(
                                             "keychain-continue",
-                                            "Continue",
+                                            text::CONTINUE,
                                             theme,
                                             true,
                                         )
@@ -539,5 +531,152 @@ impl Workspace {
                 }))
                 .into_any_element(),
         )
+    }
+
+    /// The nudge's card in the bell.
+    pub(in crate::workspace) fn recovery_nudge_bar(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.recovery_nudge() {
+            return None;
+        }
+        let theme = self.theme.get();
+        let accent = theme.search_accent();
+        Some(
+            div()
+                .id("recovery-nudge")
+                .when(cfg!(test), |v| v.debug_selector(|| "recovery-nudge".into()))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .text_size(px(12.))
+                .bg(gpui::Hsla { a: 0.07, ..accent })
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(div().text_color(accent).child("ⓘ"))
+                        .child(div().flex_1().min_w_0().child(text::NUDGE)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            ui::control("recovery-nudge-later", text::NOT_NOW, theme, true)
+                                .when(cfg!(test), |v| {
+                                    v.debug_selector(|| "recovery-nudge-later".into())
+                                })
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.dismiss_recovery_nudge(cx)),
+                                ),
+                        )
+                        .child(
+                            ui::control(
+                                "recovery-nudge-show",
+                                text::SHOW_RECOVERY_KEY,
+                                theme,
+                                true,
+                            )
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "recovery-nudge-show".into())
+                            })
+                            .on_click(cx.listener(
+                                |this, _, window, cx| this.show_recovery_key_from_nudge(window, cx),
+                            )),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// Home's drop zone while the Vault was sealed with another key: the
+    /// recovery key field and Open Documents.
+    pub(in crate::workspace) fn recovery_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme.get();
+        let p = theme.pdf_style();
+        let field = self.recovery.field.clone();
+        div()
+            .id("home-recovery")
+            .when(cfg!(test), |v| v.debug_selector(|| "home-recovery".into()))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_3()
+            .px_6()
+            .pt_6()
+            .pb_5()
+            .rounded_xl()
+            .border_1()
+            .border_color(p.border)
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(p.header_fg)
+                    .child(text::ENTER_RECOVERY_KEY),
+            )
+            .child(
+                div()
+                    .max_w(px(460.))
+                    .text_center()
+                    .text_size(px(12.))
+                    .text_color(p.header_muted)
+                    .child(text::RECOVERY_DETAIL),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(680.))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(p.border)
+                            .font_family(style::markdown_style(theme).mono.family.clone())
+                            .key_context(RECOVERY_FIELD)
+                            .on_action(cx.listener(|this, _: &OpenWithRecoveryKey, window, cx| {
+                                this.open_with_recovery_key(window, cx)
+                            }))
+                            .children(field),
+                    )
+                    .child(
+                        ui::filled_button(
+                            "home-recovery-open",
+                            text::OPEN_DOCUMENTS,
+                            theme,
+                            !self.recovery.opening,
+                        )
+                        .when(cfg!(test), |v| {
+                            v.debug_selector(|| "home-recovery-open".into())
+                        })
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_with_recovery_key(window, cx)
+                        })),
+                    ),
+            )
+            .children(self.recovery.error.clone().map(|error| {
+                div()
+                    .when(cfg!(test), |v| {
+                        v.debug_selector(|| "home-recovery-error".into())
+                    })
+                    .max_w(px(460.))
+                    .text_center()
+                    .text_size(px(12.))
+                    .text_color(style::markdown_style(theme).alert_caution)
+                    .child(error)
+            }))
+            .into_any_element()
     }
 }
