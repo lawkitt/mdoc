@@ -21,7 +21,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.project_ui.header_menu = None;
-        if let Some(focus) = self.menu_return.take() {
+        if let Some(focus) = self.menus.menu_return.take() {
             window.focus(&focus, cx);
         }
         cx.notify();
@@ -137,9 +137,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menu_return = window.focused(cx);
+        self.menus.menu_return = window.focused(cx);
         self.project_ui.header_menu = Some((id.to_string(), position));
-        window.focus(&self.menu_focus, cx);
+        window.focus(&self.menus.menu_focus, cx);
         cx.notify();
     }
 
