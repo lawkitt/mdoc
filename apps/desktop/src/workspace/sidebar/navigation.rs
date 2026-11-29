@@ -1,4 +1,5 @@
-//! Per-window, in-memory destination history.
+//! Back and Forward's history: the places this window showed, kept in
+//! memory only.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) enum Stop {

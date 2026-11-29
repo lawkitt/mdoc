@@ -1,6 +1,6 @@
 //! Projects: the Open Project list, the Share tab, the ⋯ menu, the move
 //! menu they open and Ask's Unfiled card with no Project, one and a shared
-//! one (#1312), a move into a Project with its toast,
+//! one, a move into a Project with its toast,
 //! the Project page's three segments and its ⋯ menu,
 //! the Project page with its rename, categories and lists, the Keychain
 //! explainer, and the delete question.

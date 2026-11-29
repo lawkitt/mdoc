@@ -1,4 +1,4 @@
-//! The companion window (Milestone 2 item 14), macOS: with "AI connector
+//! The companion window, macOS: with "AI connector
 //! (preview)" off the menu bar item keeps its shelf popup; on, it toggles
 //! the companion, which opens by itself only for a delivery or a review
 //! request and never takes focus. Its Stop sharing, its reply's Copy and

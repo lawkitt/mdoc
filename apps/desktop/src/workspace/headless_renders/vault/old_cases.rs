@@ -1,5 +1,5 @@
-//! The old cases folder stays untouched (#1091 Decision 2, ROADMAP item
-//! 23). Before any app state exists the runner fills the sandbox profile
+//! The old cases folder stays untouched. Before any app state exists the
+//! runner fills the sandbox profile
 //! with what an earlier build left: `cases/` and `cases-dev/` with a case
 //! file it sealed and stand-ins for others, the user-wide lists, a stand-in for the OS-sealed key file,
 //! nested folders, and `recents.json` beside them. After every scene, in

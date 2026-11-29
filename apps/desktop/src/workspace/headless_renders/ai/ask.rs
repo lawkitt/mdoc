@@ -1,4 +1,4 @@
-//! Ask (Milestone 2 item 10), with "AI connector (preview)" on: the
+//! Ask, with "AI connector (preview)" on: the
 //! document header's Ask menu, its Unfiled card (with no Project, one and
 //! a shared one, in `projects`), and the Project page's
 //! Ask menu. Nothing is chosen, so nothing is shared and no link opens. It

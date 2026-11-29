@@ -1,5 +1,7 @@
-//! Dev-only screen evidence. TestPlatform owns every window: no native window,
-//! application event loop, activation, clipboard or OS prompt is used.
+//! The headless renders, in dev builds only: every screen drawn offscreen,
+//! light and dark, with its Tab walk and frame costs. TestPlatform owns
+//! every window: no native window, application event loop, activation,
+//! clipboard or OS prompt is used.
 //!
 //! Scenes live in one module per feature; `scenarios` runs them in order, in
 //! each theme. Every screen a scene captures is listed in

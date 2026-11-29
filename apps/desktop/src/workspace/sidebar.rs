@@ -1,5 +1,5 @@
-//! The sidebar, split by job: its state, its view and its actions, with the
-//! tree, navigation, the switcher and the window's F6 regions beside them.
+//! The sidebar: its state, its view and its actions, with the tree,
+//! navigation, the switcher and the window's F6 regions beside them.
 pub(super) mod actions;
 pub(super) mod focus_regions;
 pub(super) mod navigation;

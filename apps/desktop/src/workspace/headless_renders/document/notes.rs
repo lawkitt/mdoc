@@ -1,6 +1,6 @@
-//! Document notes and Promote to Document (#1091 Decision 3): the
-//! Inspector's Notes tab empty and filled, the Reply page's Promote, and the
-//! promoted document with its "From AI reply".
+//! Document notes and Promote to Document: the Inspector's Notes tab empty
+//! and filled, the Reply page's Promote, and the promoted document with its
+//! "From AI reply".
 use crate::document::{DocumentView, Inspector};
 use crate::workspace::headless_renders::{Driver, Result};
 use gpui::Entity;

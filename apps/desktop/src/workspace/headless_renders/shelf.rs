@@ -1,8 +1,8 @@
 //! The menu bar shelf: ready, not-ready and changed-since-review
 //! rows with prose previews, Project labels and the drag hint; the applied
-//! demos and their "N replaced" hovered (#304); a row's "Copied"; the
+//! demos and their "N replaced" hovered; a row's "Copied"; the
 //! first-close note; the empty shelf and the locked shelf; every row that
-//! is not ready with its step, and a Copy for AI refused on one (#1209).
+//! is not ready with its step, and a Copy for AI refused on one.
 //! The shelf is drawn on a stage window of the usual size, at the top right
 //! as it sits under the menu bar item; no status item or native popup (nor
 //! its blur) is involved.

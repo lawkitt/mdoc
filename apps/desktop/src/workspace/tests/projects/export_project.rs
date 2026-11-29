@@ -1,5 +1,5 @@
 //! Export Project… through the window: the folder picker, then a notice
-//! saying where the Project's files went (#1091 Decision 22).
+//! saying where the Project's files went.
 use crate::workspace::tests::*;
 use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, SourceKind};
 

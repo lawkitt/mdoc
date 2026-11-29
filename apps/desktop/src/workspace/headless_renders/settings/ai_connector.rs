@@ -1,7 +1,7 @@
-//! Settings › AI connector (Milestone 2 item 11): the page with the
-//! preview off, on, the companion's shortcut in its states (item 15), and
-//! the consent card for Add to Claude Desktop and to ChatGPT. The apps' folders are fixtures in the render's own profile,
-//! never the real ones.
+//! Settings › AI connector: the page with the preview off, on, the
+//! companion's shortcut in its states, and the consent card for Add to
+//! Claude Desktop and to ChatGPT. The apps' folders are fixtures in the
+//! render's own profile, never the real ones.
 use crate::ai::connector::setup::{Host, Places, SHIM};
 use crate::settings::Category;
 use crate::workspace::headless_renders::{Driver, Result};

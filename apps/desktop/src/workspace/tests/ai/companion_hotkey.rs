@@ -1,4 +1,4 @@
-//! The companion's hotkey (Milestone 2 item 15), macOS: ⌥M registered
+//! The companion's hotkey, macOS: ⌥M registered
 //! while the companion can open, changed, turned off or refused as
 //! Settings says, and a press toggling the companion as the menu bar item
 //! does. Registration goes through a registrar that never asks the OS.

@@ -1,5 +1,5 @@
 //! A refused Copy for AI or shelf row names its reason and carries the one
-//! step that resolves it (#1209, Vault & Projects item 36): every refusal
+//! step that resolves it: every refusal
 //! state on desktop, and one click from each ending in copied text or the
 //! open review. What may leave is still the readiness check's
 //! (`workspace::tests::exits`).

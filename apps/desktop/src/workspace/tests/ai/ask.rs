@@ -1,4 +1,4 @@
-//! Ask (Milestone 2 item 10): the document header's and the Project
+//! Ask: the document header's and the Project
 //! page's Ask Claude, Ask in a ChatGPT thread and Copy for AI, only with "AI
 //! connector (preview)" on. Ask shares the Project as part of the click
 //! and opens the app with a prompt naming the document by its AI label;

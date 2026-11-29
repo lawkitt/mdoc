@@ -1,5 +1,5 @@
 //! Moving a document into an existing Project from the Share tab, the
-//! document's ⋯ menu, the Project menu and Ask's Unfiled card (#1312):
+//! document's ⋯ menu, the Project menu and Ask's Unfiled card:
 //! each opens the sidebar's move menu, moves only, every Project listed,
 //! and moves as the sidebar does, with its toast and Undo. Each place with
 //! no Project, one Project and a shared one.

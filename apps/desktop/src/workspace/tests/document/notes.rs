@@ -1,6 +1,5 @@
-//! Document notes and Promote to Document through the window (#1091
-//! Decision 3): notes save as the text does, come back after a restart and
-//! never leave for an AI; a saved reply's page makes a new document of it,
+//! Document notes and Promote to Document through the window: notes save
+//! as the text does, come back after a restart and never leave for an AI; a saved reply's page makes a new document of it,
 //! opens it and keeps the reply.
 use crate::workspace::tests::*;
 use crate::{document::Inspector, workspace::PasteAiResponse};

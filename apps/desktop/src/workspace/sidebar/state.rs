@@ -1,7 +1,7 @@
 //! The sidebar's state: expanded or collapsed to the rail, collapsed by itself
 //! in a narrow window, its dragged width, the rail's reveal of the full tree and
-//! OS files dragged over it, generic over the focus handle so its rules run
-//! without a window.
+//! OS files dragged over it. It is generic over the focus handle, so its
+//! rules run without a window.
 use std::time::{Duration, Instant};
 
 /// How long a collapse or expand slides.

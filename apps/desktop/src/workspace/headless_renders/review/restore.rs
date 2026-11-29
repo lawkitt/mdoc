@@ -1,5 +1,5 @@
 //! Restoring an AI reply: the Reply view beside Share, Share
-//! with a name left after Apply (#301) and a saved reply reopened from the
+//! with a name left after Apply and a saved reply reopened from the
 //! public Claude fixture.
 use crate::workspace::headless_renders::{Driver, Result};
 use crate::{document::DocumentView, review::PiiApplyAll};

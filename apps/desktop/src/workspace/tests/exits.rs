@@ -1,8 +1,7 @@
 //! Every way text leaves mdoc for an AI, on desktop, tested against the
-//! readiness check (#1091 Decision 19, `Vault::text_for_ai`; Vault &
-//! Projects item 29). The cut-over's editor Copy for AI skipped that check
-//! (#1150), so this suite lists every exit in [`EXITS`] and runs each
-//! against a document that is not Ready.
+//! readiness check (`Vault::text_for_ai`). The cut-over's editor Copy for
+//! AI skipped that check, so this suite lists every exit in [`EXITS`] and
+//! runs each against a document that is not Ready.
 //!
 //! Each scenario starts from a document the check finds Ready, open in a
 //! tab or only stored, with the shelf listing it as ready. The scenario
@@ -11,26 +10,26 @@
 //! knows as written. A Ready control proves that each exit does hand
 //! text out, so a broken exit cannot pass by handing out nothing. No file
 //! an exit names holds a word of the document's title, which may hold a
-//! real name nobody reviewed (#1208).
+//! real name nobody reviewed.
 //!
 //! Taking the check out of any one exit fails the suite: the `taking_*`
 //! tests take each gate's check out (`crate::exits`) and assert that its
 //! exits then fail and every other exit still passes.
 //!
-//! A refusal's step (#1209) is an exit too: "Replace N and copy" on the
+//! A refusal's step is an exit too: "Replace N and copy" on the
 //! Share tab, in the "Not copied" notice and on a shelf row replaces the
 //! pending names and then asks Copy for AI. Such an exit `resolves`: in a
 //! scenario its step fixes, it may hand out text, but only what the
 //! Vault's check gives for the document then.
 //!
-//! **The companion window** (Milestone 2 item 14) hosts the shelf's rows:
+//! **The companion window** hosts the shelf's rows:
 //! its Copy for AI and drag are the shelf's, behind the same gates.
 //!
 //! To add an exit, add its row to [`EXITS`] and its [`Via`]. The match in
 //! [`hand_out`] then needs its driver, and if it has a check of its own,
 //! `crate::exits::Gate` needs its gate.
 //!
-//! **The AI connector** (Milestone 2) joined first, over the window's Vault
+//! **The AI connector** joined first, over the window's Vault
 //! with the fixture's Project shared: `get_document`, and `list_documents`,
 //! whose Ready label is the heading of the text that passed its check. For
 //! the list the stored document gets a heading naming PERSON_1, so its label
@@ -42,10 +41,10 @@
 //!   deliberate raw copy of the editor's text, a hand copy marked unless
 //!   clean.
 //! - Export Markdown (⋯ menu, File menu, shortcut, palette) is the same
-//!   raw copy, written to a file the user picks (Decision 6).
-//! - By the maintainer's ruling on item 29, neither is offered under the
+//!   raw copy, written to a file the user picks.
+//! - By the maintainer's ruling, neither is offered under the
 //!   Share tab's "Send to an AI", which offers only checked exits.
-//! - Export Project is the recovery export (Decision 22): Markdown, notes
+//! - Export Project is the recovery export: Markdown, notes
 //!   and decrypted originals, real names by design. Notes never leave any
 //!   other way.
 //! - Pseudonymize Clipboard (Edit menu, palette, shelf) only replaces
@@ -60,7 +59,7 @@
 //!   with no document text) are the user's own copies. A hand copy of
 //!   document text is never blocked; one not known to be clean is marked
 //!   as restored text is, and "Replace N and Copy" replaces through the
-//!   review (#1209, `hand_copies.rs`).
+//!   review (`hand_copies.rs`).
 use super::*;
 use crate::{
     ai::companion::CompanionView,
