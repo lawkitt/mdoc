@@ -46,7 +46,9 @@ pub(super) struct ReplyPage {
     made_from: Option<Vec<ExportedIdentity>>,
     /// The unresolved token Next unrecognized moves to after the last.
     next: usize,
-    copied: bool,
+    /// "Copied" shows on Copy reply until this ends; leaving the page
+    /// drops it.
+    copied: Option<gpui::Task<()>>,
     scroll: gpui::ScrollHandle,
     copy_focus: FocusHandle,
     next_focus: FocusHandle,
@@ -63,6 +65,12 @@ impl ReplyPage {
     #[cfg(test)]
     pub(super) fn restored(&self) -> &RestoredText {
         &self.restored
+    }
+
+    /// Whether Copy reply shows "Copied".
+    #[cfg(test)]
+    pub(super) fn copied(&self) -> bool {
+        self.copied.is_some()
     }
 
     #[cfg(test)]
@@ -414,7 +422,7 @@ impl Workspace {
             restored: RestoredText::default(),
             made_from: None,
             next: 0,
-            copied: false,
+            copied: None,
             scroll,
             copy_focus: copy_focus.clone(),
             next_focus,
@@ -497,7 +505,18 @@ impl Workspace {
         cx.write_to_clipboard(crate::review::restored_clipboard::item(
             page.restored.text.clone(),
         ));
-        page.copied = true;
+        // A new copy restarts it, as the document's Copied does.
+        page.copied = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(crate::document::COPIED_FOR)
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(page) = this.reply_page.as_mut() {
+                    page.copied = None;
+                }
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
@@ -907,7 +926,7 @@ impl Workspace {
                     .child(
                         control(
                             "reply-page-copy",
-                            if page.copied {
+                            if page.copied.is_some() {
                                 crate::ui::text::COPIED
                             } else {
                                 "Copy reply"
