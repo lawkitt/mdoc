@@ -394,7 +394,7 @@ fn a_later_stop_or_another_page_shares_nothing(cx: &mut TestAppContext) {
     open_member(&tabs, cx, &more.unfiled);
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     tabs.update(cx, |tabs, cx| {
-        tabs.ai_ask.after_move(&more.unfiled, AskWith::Claude);
+        tabs.ai.ask.after_move(&more.unfiled, AskWith::Claude);
         tabs.stop_sharing_with_ai(cx);
     });
     tabs.update_in(cx, |tabs, window, cx| {

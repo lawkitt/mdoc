@@ -204,7 +204,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Ran {
         // An Ask waiting for this move: it asks only once the move landed.
-        let ask = self.ai_ask.moved(document.as_str());
+        let ask = self.ai.ask.moved(document.as_str());
         let Some(vault) = self.vault.vault().cloned() else {
             self.projects.moving.remove(&document);
             return Ran::Ended;

@@ -12,7 +12,7 @@ impl Workspace {
     /// a click on one comes back to this window. Taken only now, so with
     /// the preview off the app's identity stays as it was.
     pub(in crate::workspace) fn listen_for_notifications(&mut self, cx: &mut Context<Self>) {
-        if self.notifier.system && self.notifier.posts() {
+        if self.ai.deliveries.notifier.system && self.ai.deliveries.notifier.posts() {
             cx.set_app_identity(APP_ID, "mdoc");
         }
         let workspace = cx.entity().downgrade();
@@ -30,8 +30,8 @@ impl Workspace {
     }
 
     fn notify_os(&self, note: &Note, cx: &mut Context<Self>) {
-        if self.notifier.posts() {
-            (self.notifier.post)(note, cx);
+        if self.ai.deliveries.notifier.posts() {
+            (self.ai.deliveries.notifier.post)(note, cx);
         }
     }
 
@@ -49,12 +49,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.ai
+            .project
             .delivered(reply.clone(), app.to_string(), document.is_some());
         let item = match document {
             Some(document) => Arrived::Document(document),
             None => Arrived::Reply(reply),
         };
-        if self.ai.arrived(item.clone(), Instant::now()) {
+        if self.ai.project.arrived(item.clone(), Instant::now()) {
             self.notify_os(&Note::of(&item, app, ""), cx);
         }
         crate::shelf::menu_bar::ai_arrived(true, cx);
@@ -91,11 +92,12 @@ impl Workspace {
             return;
         }
         self.ai
+            .project
             .review_asked(document.clone(), label.to_string(), app.to_string());
         let item = Arrived::Review(document);
         // The companion opens as the notification shows: not again for a
         // request repeated within the quiet time.
-        let new = self.ai.arrived(item.clone(), Instant::now());
+        let new = self.ai.project.arrived(item.clone(), Instant::now());
         if new {
             self.notify_os(&Note::of(&item, app, label), cx);
         }
@@ -135,7 +137,7 @@ impl Workspace {
         };
         match item {
             Arrived::Reply(id) => {
-                self.ai.seen(Some(id), None);
+                self.ai.project.seen(Some(id), None);
                 if vault.reply(id).is_err() {
                     self.notices.post(text::REPLY_DELETED.to_string());
                 } else {
@@ -143,12 +145,12 @@ impl Workspace {
                 }
             }
             Arrived::Document(id) | Arrived::Review(id) => {
-                self.ai.seen(None, Some(id));
+                self.ai.project.seen(None, Some(id));
                 match VaultId::parse(id).filter(|_| vault.document(id).is_ok()) {
                     Some(document) => {
                         // For review: its Review panel opens, now or once
                         // it has loaded.
-                        self.ai.review_on_load(id);
+                        self.ai.project.review_on_load(id);
                         self.open_project_member(document, window, cx);
                         let tab = self.tabs.active();
                         self.review_if_asked(tab, window, cx);
@@ -184,7 +186,7 @@ impl Workspace {
         let Some(document) = document else {
             return;
         };
-        if !loaded || !self.ai.take_review(document.as_str()) {
+        if !loaded || !self.ai.project.take_review(document.as_str()) {
             return;
         }
         view.update(cx, |view, cx| view.open_review(window, cx));
@@ -213,7 +215,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(item) = self.ai.unseen().last().cloned() {
+        if let Some(item) = self.ai.project.unseen().last().cloned() {
             self.open_arrived(&item, window, cx);
         }
     }
