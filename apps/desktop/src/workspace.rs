@@ -51,14 +51,12 @@ mod replies;
 mod saving;
 // The tests read these through `use super::*`.
 use gpui::KeyBinding;
-use palette::Palette;
 use palette::PaletteConfirm;
 use palette::PaletteDown;
 use palette::PaletteUp;
 pub(crate) use saving::quit_flow::CloseWatch;
 #[cfg(test)]
 use sidebar::state::{REVEAL_SLIDE, Reveal};
-use std::collections::HashMap;
 #[cfg(test)]
 use std::collections::VecDeque;
 mod shelf_source;
@@ -249,20 +247,11 @@ pub(super) struct Workspace {
     pub(super) notices_focus: gpui::FocusHandle,
     tabs: saving::live_views::LiveViews<Entity<DocumentView>>,
     navigation: sidebar::navigation::History,
-    back_focus: gpui::FocusHandle,
-    forward_focus: gpui::FocusHandle,
     /// Each shown tab's event and change subscriptions, dropped with it.
     tab_subscriptions: std::collections::HashMap<u64, Vec<Subscription>>,
     sidebar: sidebar::Sidebar<gpui::FocusHandle>,
-    reveal_focus: gpui::FocusHandle,
-    rail_toggle_focus: gpui::FocusHandle,
-    rail_new_focus: gpui::FocusHandle,
-    panel_toggle_focus: gpui::FocusHandle,
-    panel_new_focus: gpui::FocusHandle,
-    /// Home's row in the collapsed rail and the expanded list: where F6
-    /// enters the sidebar on Home.
-    rail_home_focus: gpui::FocusHandle,
-    panel_home_focus: gpui::FocusHandle,
+    /// The sidebar's focus handles, scrolls and open menus.
+    sidebar_controls: sidebar::SidebarControls,
     menu_focus: gpui::FocusHandle,
     /// The Keychain explainer's Continue, focused when it opens.
     explainer_focus: gpui::FocusHandle,
@@ -271,17 +260,10 @@ pub(super) struct Workspace {
     explainer_group: gpui::FocusHandle,
     explainer_return: Option<gpui::FocusHandle>,
     menu_return: Option<gpui::FocusHandle>,
-    sidebar_scroll: gpui::ScrollHandle,
-    /// Each tree row's focus handle, by row.
-    tree_row_focus:
-        std::cell::RefCell<std::collections::HashMap<sidebar::tree::RowKey, gpui::FocusHandle>>,
     /// The tree's expansion, Show all and Unfiled selection.
     tree: sidebar::tree::VaultTree,
-    /// The recency switcher while ⌃Tab holds it open, its focus, and where
-    /// focus returns when it is cancelled.
+    /// The recency switcher while ⌃Tab holds it open.
     switcher: Option<sidebar::switcher::Switcher>,
-    switcher_focus: gpui::FocusHandle,
-    switcher_return: Option<gpui::FocusHandle>,
     preferences: settings::Shared,
     settings: Entity<crate::settings::Panel>,
     settings_subscription: Option<Subscription>,
@@ -297,16 +279,6 @@ pub(super) struct Workspace {
     /// Opens wait in `pending_open` for a dialog to be answered.
     awaiting_prompt: bool,
     notices: notices::Notices,
-    /// A document row's menu: its document, and where it opened.
-    document_menu: Option<(mdoc_store::document_id::VaultId, gpui::Point<gpui::Pixels>)>,
-    /// The document menu opened from Share, the ⋯ menu or the menu bar:
-    /// moves only, no Delete, for the tab it was opened from; it closes
-    /// once that tab no longer shows (#1312).
-    move_menu: Option<u64>,
-    /// Its Project rows' focus, and its list's scroll, so Tab reveals the
-    /// row it reaches.
-    move_row_focus: std::cell::RefCell<std::collections::HashMap<String, gpui::FocusHandle>>,
-    move_menu_scroll: gpui::ScrollHandle,
     import_busy: Arc<AtomicBool>,
     docx_queue: saving::docx_queue::DocxQueue,
     quit_flow: saving::quit_flow::QuitFlow,
@@ -410,7 +382,8 @@ pub(super) struct Workspace {
     live_view_menu: Vec<crate::commands::menus::LiveViewItem>,
     /// Shared with document headers: title-bar inset and drag state.
     title: style::TitleBar,
-    shell: ShellState,
+    home: home::Home,
+    palette: palette::Overlays,
     /// The sidebar's Settings row; Settings returns focus here.
     settings_focus: gpui::FocusHandle,
     _appearance: Option<Subscription>,
@@ -558,17 +531,9 @@ impl Workspace {
             notices_focus: cx.focus_handle(),
             tabs: saving::live_views::LiveViews::default(),
             navigation: Default::default(),
-            back_focus: cx.focus_handle().tab_stop(true),
-            forward_focus: cx.focus_handle().tab_stop(true),
             tab_subscriptions: std::collections::HashMap::new(),
             sidebar,
-            reveal_focus: cx.focus_handle(),
-            rail_toggle_focus: cx.focus_handle().tab_stop(true),
-            rail_new_focus: cx.focus_handle().tab_stop(true),
-            panel_toggle_focus: cx.focus_handle().tab_stop(true),
-            panel_new_focus: cx.focus_handle().tab_stop(true),
-            rail_home_focus: cx.focus_handle().tab_stop(true),
-            panel_home_focus: cx.focus_handle().tab_stop(true),
+            sidebar_controls: sidebar::SidebarControls::new(cx),
             menu_focus: cx.focus_handle(),
             // Continue's own handle, so it must say it is a Tab stop.
             explainer_focus: cx.focus_handle().tab_stop(true),
@@ -576,12 +541,8 @@ impl Workspace {
             explainer_group: cx.focus_handle(),
             explainer_return: None,
             menu_return: None,
-            sidebar_scroll: gpui::ScrollHandle::new(),
-            tree_row_focus: Default::default(),
             tree: Default::default(),
             switcher: None,
-            switcher_focus: cx.focus_handle(),
-            switcher_return: None,
             preferences,
             settings: panel.clone(),
             settings_subscription: None,
@@ -600,10 +561,6 @@ impl Workspace {
             pending_open: Vec::new(),
             awaiting_prompt: false,
             notices: Default::default(),
-            document_menu: None,
-            move_menu: None,
-            move_row_focus: Default::default(),
-            move_menu_scroll: Default::default(),
             import_busy: Arc::new(AtomicBool::new(false)),
             docx_queue: saving::docx_queue::DocxQueue::default(),
             quit_flow: saving::quit_flow::QuitFlow::default(),
@@ -661,7 +618,8 @@ impl Workspace {
             window_title: String::new(),
             live_view_menu: Vec::new(),
             title: style::TitleBar::default(),
-            shell: ShellState::new(),
+            home: home::Home::new(),
+            palette: palette::Overlays::default(),
             settings_focus: cx.focus_handle().tab_stop(true),
             _appearance: None,
             _checkpoint: None,
@@ -885,35 +843,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
     sidebar::switcher_ui::bind_keys(cx);
 }
 
-struct ShellState {
-    pub palette: Option<Palette>,
-    /// The keyboard shortcuts sheet, while open.
-    pub shortcuts: Option<palette::shortcuts_ui::ShortcutsSheet>,
-    /// Files dragged over the window while Home shows: how many are droppable.
-    pub drop: Option<usize>,
-    pub drop_generation: u64,
-    home_scroll: gpui::ScrollHandle,
-    /// Focus for each card of Home's Continue strip, by its document's or
-    /// reply's id, so a reordered strip keeps focus on the same card.
-    pub card_focus: std::cell::RefCell<HashMap<String, gpui::FocusHandle>>,
-    /// The pointer is over Home's "Documents stay on this Mac".
-    pub local_note_hover: bool,
-}
-
-impl ShellState {
-    pub fn new() -> Self {
-        Self {
-            palette: None,
-            shortcuts: None,
-            drop: None,
-            drop_generation: 0,
-            home_scroll: gpui::ScrollHandle::new(),
-            card_focus: Default::default(),
-            local_note_hover: false,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests;
 
@@ -929,8 +858,8 @@ impl Workspace {
             || self.project_ui.explainer
             || self.folder_sheets.open()
             || self.new_project.is_some()
-            || self.shell.palette.is_some()
-            || self.shell.shortcuts.is_some()
+            || self.palette.palette.is_some()
+            || self.palette.shortcuts.is_some()
             || window
                 .context_stack()
                 .iter()

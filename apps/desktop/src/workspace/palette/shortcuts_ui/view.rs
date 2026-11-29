@@ -12,7 +12,7 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let sheet = self.shell.shortcuts.as_ref()?;
+        let sheet = self.palette.shortcuts.as_ref()?;
         let theme = self.theme.get();
         let p = theme.pdf_style();
         let groups = visible(sheet.filter.read(cx).value());
@@ -141,13 +141,13 @@ impl Workspace {
                                 this.close_shortcuts(window, cx)
                             }))
                             .on_action(cx.listener(|this, _: &ui::NextControl, window, cx| {
-                                if let Some(sheet) = &this.shell.shortcuts {
+                                if let Some(sheet) = &this.palette.shortcuts {
                                     ui::cycle(window, cx, Some(&sheet.focus), false);
                                 }
                                 cx.stop_propagation();
                             }))
                             .on_action(cx.listener(|this, _: &ui::PreviousControl, window, cx| {
-                                if let Some(sheet) = &this.shell.shortcuts {
+                                if let Some(sheet) = &this.palette.shortcuts {
                                     ui::cycle(window, cx, Some(&sheet.focus), true);
                                 }
                                 cx.stop_propagation();
