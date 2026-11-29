@@ -405,13 +405,6 @@ Done when: no view file in the folder calls the Vault or the writer; no
 `state.rs` imports GPUI; the folder is off item 11's exemption list; and
 none of the owner's flags is a field of `Workspace`.
 
-25. **[Desktop] Headers say what each module owns.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 2, 7, 8 and 12.* Every
-    module's first sentence says what it owns in the user's words. *Blocked
-    by:* items 12–24. *Done when:* each header's first sentence names one
-    job; no header cites a decision, item or issue number; item 11's
-    exemption list is empty; and `Workspace` holds only owner structs and
-    view handles.
 26. **[Release] The release candidate.** *From
     [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 1 and 14.* A candidate cut
     after the last pull request of this section that ships in 0.4.0, from a
