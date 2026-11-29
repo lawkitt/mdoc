@@ -1,12 +1,9 @@
 //! The folder sheet's state: what a dropped folder shows before anything
-//! opens. Plain state, no GPUI: the files with their ticks and the 20-file
-//! cap, the keyboard cursor, and the folders waiting for their turn.
+//! opens. Plain state, with no GPUI and no file reads: the files with their
+//! ticks and the 20-file cap, the keyboard cursor, and the folders waiting
+//! for their turn.
 use crate::workspace::projects::text;
-use mdoc_store::session_store;
-use std::{
-    collections::VecDeque,
-    path::{Path, PathBuf},
-};
+use std::{collections::VecDeque, path::PathBuf};
 
 /// One folder drop opens at most this many new tabs.
 pub(in crate::workspace) const CAP: usize = 20;
@@ -23,41 +20,6 @@ pub(in crate::workspace) struct DroppedFolder {
     pub skipped_hidden: usize,
 }
 impl DroppedFolder {
-    /// The folder's own supported files, sorted by name; subfolders skipped.
-    pub fn read(path: &Path, supported: impl Fn(&Path) -> bool) -> Option<Self> {
-        if !path.is_dir() {
-            return None;
-        }
-        let mut files = Vec::new();
-        let mut skipped_folders = 0;
-        let mut skipped_hidden = 0;
-        for entry in std::fs::read_dir(path).ok()?.flatten() {
-            let entry = entry.path();
-            let hidden = entry
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with('.'));
-            if entry.is_dir() {
-                skipped_folders += usize::from(!hidden);
-            } else if supported(&entry) {
-                if hidden {
-                    skipped_hidden += 1;
-                } else {
-                    files.push(session_store::identity(&entry));
-                }
-            }
-        }
-        files.sort_by_key(|f| f.file_name().map(|n| n.to_string_lossy().to_lowercase()));
-        Some(Self {
-            path: session_store::identity(path),
-            name: path
-                .file_name()
-                .map_or_else(|| text::FOLDER.into(), |n| n.to_string_lossy().into_owned()),
-            files,
-            skipped_folders,
-            skipped_hidden,
-        })
-    }
-
     /// "2 subfolders, 1 hidden file skipped", or nothing when none were.
     pub fn skipped(&self) -> Option<String> {
         let mut parts = Vec::new();
