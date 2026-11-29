@@ -405,114 +405,12 @@ Done when: no view file in the folder calls the Vault or the writer; no
 `state.rs` imports GPUI; the folder is off item 11's exemption list; and
 none of the owner's flags is a field of `Workspace`.
 
-1. **[Desktop] The app moves to `apps/desktop`.** *From
-   [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 9 and 15.* One pull request
-   that changes nothing else: the source, tests, examples and resources
-   folders and the build script move together; the root becomes a
-   workspace-only manifest with the app as its default member; the package
-   stays `mdoc` and `crates/` is untouched. Packaging, the scripts and the CI
-   area routing follow. ADR 0069 is amended in place with the owner folders,
-   the three kinds of file, `text.rs`, the rule that the second screen to
-   need a pattern moves it to `ui/`, and `apps/desktop`. *Done when:* `cargo
-   run` from the root starts the app, a shadow CI run is green on macOS and
-   Windows, and the packaged smoke test passes on both.
-2. **[Desktop] Top-level folders: `app/`, `commands/`, `ui/`, `settings/`,
-   `shelf/` and `ai/`.** *From [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision
-   10.* Pure moves: the process-level modules, the shortcuts table and menu
-   bar, the shared controls with the style and the confirm dialog, Settings,
-   the shelf with the menu bar item and the tray, and the connector, Ask and
-   the companion. *Blocked by:* item 1. *Done when:* the six folders hold
-   those modules.
-3. **[Desktop] Top-level folders: `document/` and `review/`.** *From
-   [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision 10.* Pure moves: the document
-   view with the preview, the comment rail, find, spelling and the
-   comparison; and the pseudonymization review with refusals and the
-   restored clipboard, leaving the `pii` name, which is not a project word.
-   `DocumentView` keeps its name. *Blocked by:* item 2. *Done when:* the
-   crate's root declares the nine folders and its test-support modules
-   only.
-4. **[Desktop] The window's owner folders.** *From
-   [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision 10.* Pure moves: the window's
-   flat modules go into `sidebar/`, `home/`, `palette/`, `projects/`,
-   `vault/`, `saving/`, `replies/`, `ai/` and `notices/`. `Workspace` keeps
-   its name. What the window gives the shelf stays in the window, as its
-   shelf owner: outside it, `Workspace`'s private fields would have to
-   widen. *Blocked by:* item 3. *Done when:* every module of the window is
-   in an owner folder, except the shell file (item 8), the tests and
-   renders (item 5), the window's app-wide commands and its shelf owner.
-5. **[Desktop] Tests and renders follow the owners.** *From
-   [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision 11.* They stay in one tree,
-   because they boot the real window, with one test file or folder and one
-   render file per owner under the owner's name. Suites that pin a rule
-   across owners (exits, ordering, refusals, the quit) keep their rule
-   names. *Blocked by:* item 4. *Done when:* every test and render file is
-   named for an owner or a rule, and the same tests and screens run as
-   before the move.
-7. **[Desktop] The window's main file splits by job.** *From
-   [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision 7.* The functions of its
-   2,500-line block move to the owners they serve; what stays is the window
-   itself: its struct, its events and its render. *Blocked by:* item 5.
-   *Done when:* the file's header names one job and no function body
-   changed.
-8. **[Desktop] The shell file splits by job.** *From
-   [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision 7.* Its six jobs part: Home,
-   the palette and the notices view go to their owners, the sidebar's top
-   and foot to the sidebar, the theme and the update card to the owners
-   that fit. *Blocked by:* item 7. *Done when:* the shell file is gone or
-   its header names one job, and no function body changed.
-10. **[Desktop] `ui/` is one file per kind.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision 5.* The shared controls part
-    into buttons, menus, cards and the title bar, beside the style and the
-    confirm dialog. A kind gets its file when a second screen needs it: the
-    sheet and the popover in items 21 and 22; the one toast stays with
-    Projects until then. *Blocked by:* item 5. *Done when:* each kind has
-    its file and no screen draws differently.
-11. **[Desktop] Shared words and the sentence test.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision 6.* `ui/text.rs` holds the
-    words several screens share (Cancel, Close, Copied) and `ui/`'s own
-    strings. One test keeps sentences out of view files and fails on a
-    synonym CONTEXT.md forbids; it starts with every owner folder on an
-    exemption list, so `main` stays green. No localization library is
-    added. *Blocked by:* items 8 and 10. *Done when:* the test fails on a
-    sentence in a view file of a folder that is not exempt, and on
-    "anonymization" in a string the user reads.
-12. **[Desktop] Owner: the sidebar and the window's own files.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 4, 6, 7 and 12.* The owner
-    item for the tree, the switcher, navigation and the focus regions, and
-    for what stayed in the window's root after items 7 and 8. *Blocked by:*
-    item 11. *Done when:* the owner checks hold for both.
-13. **[Desktop] Owner: Home, the palette and notices.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 4, 6, 7 and 12.* The owner
-    item for the three folders that came out of the shell file, with the
-    shortcuts sheet. *Blocked by:* item 11. *Done when:* the owner checks
-    hold for the three folders.
-14. **[Desktop] Owner: Projects.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 4, 6, 7 and 12.* The owner
-    item for the Project page, New Project, export and the folder sheet: the
-    folder with the most Vault calls in its views. *Blocked by:* item 11.
-    *Done when:* the owner checks hold for the folder.
-15. **[Desktop] Owner: the Vault and saving.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 4, 6, 7 and 12.* The owner
-    item for the Vault's state, the Keychain explainer and the recovery key,
-    and for autosave, the writers, intake, live views and the quit, which
-    take most of `Workspace`'s loose flags. *Blocked by:* item 11. *Done
-    when:* the owner checks hold for both folders.
-16. **[Desktop] Owner: replies and the window's AI.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 4, 6, 7 and 12.* The owner
-    item for saved replies and for the AI project, deliveries and Ask in the
-    window. *Blocked by:* item 11. *Done when:* the owner checks hold for
-    both folders.
 21. **[Desktop] One sheet.** *From [#1319](https://github.com/lawkitt/mdoc/issues/1319),
     decision 5.* The five modal sheets built by hand (the shortcuts sheet,
     New Project, the Keychain explainer, the folder sheet, the confirm
     dialog) use one component in `ui/`. *Blocked by:* items 13, 14 and 15.
     *Done when:* one place draws a sheet's scrim and keeps Tab inside, and
     the five render as before.
-22. **[Desktop] One popover menu.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision 5.* The eleven anchored menus
-    built by hand use one component in `ui/`. *Blocked by:* items 12, 13,
-    14, 16, 17 and 18. *Done when:* one place anchors and dismisses a menu,
-    and the eleven render and take the keyboard as before.
 25. **[Desktop] Headers say what each module owns.** *From
     [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 2, 7, 8 and 12.* Every
     module's first sentence says what it owns in the user's words. *Blocked
