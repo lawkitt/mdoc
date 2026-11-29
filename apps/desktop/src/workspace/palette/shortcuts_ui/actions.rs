@@ -14,7 +14,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.shell.shortcuts.is_some() {
+        if self.palette.shortcuts.is_some() {
             self.close_shortcuts(window, cx);
             return;
         }
@@ -25,7 +25,7 @@ impl Workspace {
                 .with_placeholder(super::super::text::FILTER_SHORTCUTS)
         });
         let changes = cx.subscribe(&filter, |this, _, _: &SearchInputEvent, cx| {
-            if let Some(sheet) = &this.shell.shortcuts {
+            if let Some(sheet) = &this.palette.shortcuts {
                 sheet.scroll.set_offset(point(px(0.), px(0.)));
             }
             cx.notify();
@@ -37,11 +37,11 @@ impl Workspace {
         // rather than acting behind it.
         // Switching to another app is not one of them.
         let focus_out = cx.on_focus_out(&focus, window, |this, _, window, cx| {
-            if window.is_window_active() && this.shell.shortcuts.take().is_some() {
+            if window.is_window_active() && this.palette.shortcuts.take().is_some() {
                 cx.notify();
             }
         });
-        self.shell.shortcuts = Some(ShortcutsSheet {
+        self.palette.shortcuts = Some(ShortcutsSheet {
             filter,
             focus,
             list: cx.focus_handle().tab_stop(true),
@@ -58,7 +58,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(sheet) = self.shell.shortcuts.take() {
+        if let Some(sheet) = self.palette.shortcuts.take() {
             match sheet.return_focus {
                 Some(focus) => window.focus(&focus, cx),
                 None => self.focus_active(window, cx),
@@ -69,7 +69,7 @@ impl Workspace {
 
     /// The list scrolls with ↑ ↓, Page Up / Down, Home and End.
     pub(super) fn scroll_shortcuts(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let Some(sheet) = &self.shell.shortcuts else {
+        let Some(sheet) = &self.palette.shortcuts else {
             return;
         };
         if event.keystroke.modifiers.modified() {
