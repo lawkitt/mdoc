@@ -57,8 +57,8 @@ impl Render for Workspace {
             self.live_view_menu = views.clone();
             cx.defer(move |cx| crate::commands::menus::set_live_views(&views, cx));
         }
-        if !cx.has_active_drag() && self.shell.drop.is_some() {
-            self.shell.drop = None;
+        if !cx.has_active_drag() && self.home.drop.is_some() {
+            self.home.drop = None;
         }
         // Notices wait behind the header's bell; a new one opens it, and so
         // does a locked or unavailable Vault. A Vault sealed with another key
@@ -80,7 +80,7 @@ impl Render for Workspace {
             self.tabs.len(),
             self.sidebar.choice().unwrap_or(true),
             theme,
-            self.shell.palette.is_some(),
+            self.palette.palette.is_some(),
         ));
         // Collapsed, headers join the title row: they leave room for the
         // traffic lights and the expand toggle that sit in it.
@@ -375,7 +375,7 @@ impl Workspace {
                     .when(home && self.project_ui.page.is_none(), |v| {
                         v.on_drop(
                             cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
-                                this.shell.drop = None;
+                                this.home.drop = None;
                                 activate_for_drop(window, cx);
                                 this.open_paths(paths.paths().to_vec(), window, cx);
                             }),
