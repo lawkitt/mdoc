@@ -555,12 +555,12 @@ const NOT_THE_VAULT: &[&str] = &["self", "this", "tabs", "file", "pipe", "out", 
 
 /// The job bodies, by file under `src/` and function.
 const JOBS: &[(&str, &str)] = &[
-    ("workspace/saving/quit_flow.rs", "run_quit"),
-    ("workspace/saving/autosave.rs", "run_notes_save"),
-    ("workspace/saving/autosave.rs", "run_save"),
-    ("workspace/saving/autosave.rs", "write_captured"),
-    ("workspace/saving/autosave.rs", "save_vault"),
-    ("workspace/saving/autosave.rs", "create_tab_now"),
+    ("workspace/saving/quit_flow/actions.rs", "run_quit"),
+    ("workspace/saving/autosave/actions.rs", "run_notes_save"),
+    ("workspace/saving/autosave/actions.rs", "run_save"),
+    ("workspace/saving/autosave/actions.rs", "write_captured"),
+    ("workspace/saving/autosave/actions.rs", "save_vault"),
+    ("workspace/saving/autosave/actions.rs", "create_tab_now"),
     ("workspace/projects/actions.rs", "write_now"),
     ("workspace/projects/moves/actions.rs", "run_op"),
     ("workspace/projects/delete.rs", "run_delete"),
@@ -568,7 +568,7 @@ const JOBS: &[(&str, &str)] = &[
     ("workspace/replies/actions.rs", "run_reply_save"),
     ("workspace/replies/actions.rs", "run_promote"),
     ("workspace/replies/actions.rs", "run_delete_reply"),
-    ("workspace/saving/intake.rs", "run_import"),
+    ("workspace/saving/intake/actions.rs", "run_import"),
     (
         "workspace/projects/folder_sheet/actions.rs",
         "run_new_project",
@@ -577,7 +577,7 @@ const JOBS: &[(&str, &str)] = &[
         "workspace/projects/new_project/actions.rs",
         "run_empty_project",
     ),
-    ("workspace/vault/user_lists.rs", "run_user_lists"),
+    ("workspace/vault/actions.rs", "run_user_lists"),
     ("workspace/projects/export_project.rs", "run_export"),
 ];
 

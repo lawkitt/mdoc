@@ -1,9 +1,9 @@
-//! The window's hold on the Vault: opened at launch with the OS-held key
-//! read quietly, Locked while that read would ask, Denied after the macOS
-//! dialog was declined, and Unavailable when there is no key store or the
-//! Vault does not open, or WrongKey when it was sealed with another key
-//! (a recovery key opens it). Tabs whose document waits for the key are kept
-//! here and load once it opens.
+//! The Vault's state: the window's hold on it, opened at launch with the
+//! OS-held key read quietly, Locked while that read would ask, Denied after
+//! the macOS dialog, WrongKey for a Vault sealed with another key; which
+//! store holds the key; and which tabs wait for it. No GPUI, and no key or
+//! file reads.
+use super::text::{key_unavailable, vault_unavailable};
 use mdoc_store::os_key::KeyError;
 use mdoc_vault::{Vault, VaultError};
 use std::{
@@ -139,31 +139,45 @@ impl VaultState {
     }
 }
 
-fn key_unavailable(error: &KeyError) -> String {
-    match error {
-        KeyError::NoKeyStore => "mdoc keeps documents encrypted with a key held by the macOS \
-            Keychain, Windows data protection or a Secret Service keyring, and this system has \
-            none."
-            .into(),
-        KeyError::KeyringUnavailable(why) => format!(
-            "mdoc keeps documents encrypted with a key in a Secret Service keyring (GNOME \
-             Keyring or KWallet), which is not available: {why}"
-        ),
-        error => format!("mdoc could not read the key that encrypts documents. {error}"),
-    }
+/// Where the window reads and keeps the Vault key.
+#[derive(Clone, Default)]
+pub(crate) enum KeyStore {
+    /// The OS key store, through mdoc-store's guarded key path.
+    #[default]
+    Os,
+    /// Tests and headless renders: a key in memory.
+    #[cfg(any(
+        test,
+        all(
+            debug_assertions,
+            feature = "headless-renders",
+            any(target_os = "macos", target_os = "windows")
+        )
+    ))]
+    Injected(std::sync::Arc<std::sync::Mutex<InjectedKey>>),
 }
 
-fn vault_unavailable(error: &VaultError) -> String {
-    match error {
-        VaultError::WrongKey => {
-            "mdoc's documents were encrypted with a different key, so they can't be opened.".into()
-        }
-        error => format!("mdoc could not open its documents. {error}"),
-    }
+/// An injected key store: what it holds, and what was stored in it.
+#[cfg(any(
+    test,
+    all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    )
+))]
+#[derive(Default)]
+pub(crate) struct InjectedKey {
+    pub key: Option<[u8; 32]>,
+    /// Every key stored, in order.
+    pub stored: Vec<[u8; 32]>,
+    /// Storing fails, as when the OS refuses.
+    pub refuse: bool,
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::actions::key_unreadable;
     use super::*;
 
     fn vault() -> (tempfile::TempDir, Vault) {
@@ -226,5 +240,30 @@ mod tests {
             VaultEffect::Load(vec![3])
         );
         assert!(state.wrong_key_root().is_none());
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_opened_offers_the_recovery_key_for_a_vault_with_documents() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vault");
+        // No Vault yet: nothing to recover.
+        let opening = key_unreadable(KeyError::DataProtection, Some(root.clone()));
+        assert!(matches!(opening, Opening::Key(KeyError::DataProtection)));
+        let vault = Vault::open(&root, &[1; 32]).unwrap();
+        vault
+            .create_project(mdoc_vault::NewProject::default())
+            .unwrap();
+        vault.flush().unwrap();
+        for error in [KeyError::DataProtection, KeyError::KeyDamaged] {
+            assert!(matches!(
+                key_unreadable(error, Some(root.clone())),
+                Opening::WrongKey(found) if found == root
+            ));
+        }
+        // No key store at all is not a key to recover.
+        assert!(matches!(
+            key_unreadable(KeyError::NoKeyStore, Some(root.clone())),
+            Opening::Key(KeyError::NoKeyStore)
+        ));
     }
 }
