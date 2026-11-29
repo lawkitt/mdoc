@@ -173,9 +173,7 @@ with their aliases, without detection. **Restore Clipboard**: the reverse, to
 each identity's primary wording.
 
 **Shelf**: the macOS menu bar item's panel of pseudonymized documents and
-clipboard actions. Never call the Shelf a "tray". On Windows, "system tray"
-names only the notification area that holds mdoc's icon (UI label: **Keep
-mdoc in the system tray**).
+clipboard actions. Avoid "tray" (Windows: "system tray").
 
 **Ready document**: its text matches the fingerprint saved with no proposals
 left after a scan (below the phones' floor, every name decided and checked by
