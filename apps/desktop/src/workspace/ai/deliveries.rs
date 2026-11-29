@@ -1,6 +1,5 @@
-//! Notifications and where a reply lands (ADR 0126; #1164 Decisions 4 and
-//! 6; Milestone 2 item 9), all of it only while "AI connector (preview)"
-//! is on:
+//! Deliveries: what AI apps send back, announced and opened where it lands,
+//! only while "AI connector (preview)" is on.
 //!
 //! - a delivery, and a request for a document that needs review, each
 //!   raise one OS notification; clicking it brings the window forward and
@@ -10,7 +9,7 @@
 //!   opens the newest;
 //! - mdoc never takes focus by itself unless "Open deliveries when they
 //!   arrive" is on: then a delivery opens where it lands, in front;
-//! - the companion window (item 14) opens by itself for each, without
+//! - the companion window opens by itself for each, without
 //!   taking focus, and shows the latest reply and review request.
 //!
 //! A notification names only the AI app and the AI label of the document

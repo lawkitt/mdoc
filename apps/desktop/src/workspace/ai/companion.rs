@@ -1,8 +1,8 @@
-//! What the companion window ([`crate::ai::companion`], ADR 0128; Milestone 2
-//! item 14) reads from the window, and what its controls ask of it: the AI
-//! project and Stop sharing, its documents by AI label and state, the
-//! latest reply restored, the latest review request with its proposals and
-//! Replace all (item 16), the shelf's rows and the drop target.
+//! What the companion window ([`crate::ai::companion`]) reads from the
+//! window, and what its controls ask of it: the AI project and Stop
+//! sharing, its documents by AI label and state, the latest reply restored,
+//! the latest review request with its proposals and Replace all, the
+//! shelf's rows and the drop target.
 //!
 //! The companion floats over other apps, so it reads only what the window
 //! shows already: a document of the AI project by its AI label (as a

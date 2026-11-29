@@ -1,9 +1,8 @@
-//! What the window knows of the AI project (ADR 0126; #1164 Decisions 2,
-//! 4, 5 and 6; Milestone 2 items 8 and 9): the Project the user last
+//! What the window knows of the AI project: the Project the user last
 //! viewed, the share prompt, the AI activity the Project page shows, and
 //! what arrived from AI apps that the user has not opened yet (the badge
 //! and the notifications), and what the companion window shows of them:
-//! the latest delivered reply and the latest review request (item 14).
+//! the latest delivered reply and the latest review request.
 //! The share itself is the connector's, in memory only; nothing here
 //! changes it. The view carries out what each change returns. GPUI-free.
 use mdoc_vault::AiActivity;
