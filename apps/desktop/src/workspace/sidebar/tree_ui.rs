@@ -725,7 +725,7 @@ impl Workspace {
             }
         }
         if project.is_none()
-            && !self.moving.contains(document)
+            && !self.projects.moving.contains(document)
             && self.sidebar_controls.move_menu.is_none()
         {
             let chosen = self.tree.to_delete(document.as_str());

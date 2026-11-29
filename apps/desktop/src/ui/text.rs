@@ -81,7 +81,6 @@ mod tests {
     const EXEMPT: &[&str] = &[
         "main",
         "workspace/headless_renders",
-        "workspace/projects",
         "workspace/saving",
         "workspace/vault",
     ];
