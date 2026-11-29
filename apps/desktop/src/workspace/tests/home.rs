@@ -172,7 +172,7 @@ fn strip_cards_are_reachable_by_tab_and_open_with_enter(cx: &mut TestAppContext)
     cx.simulate_resize(size(px(1100.), px(900.)));
     open_notes(&tabs, cx, dir.path(), &["a", "b", "c", "d"]);
     click_toolbar(cx, "sidebar-home");
-    tabs.update_in(cx, |tabs, window, cx| window.focus(&tabs.focus, cx));
+    tabs.update_in(cx, |tabs, window, cx| window.focus(&tabs.window.focus, cx));
     draw(cx);
     assert!(
         cx.debug_bounds("home-strip-more").is_some(),

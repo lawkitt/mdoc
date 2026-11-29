@@ -7,6 +7,11 @@ license = "GPL-3.0-or-later"
 publish = false
 repository = "https://github.com/lawkitt/mdoc"
 
+[features]
+# The dev renderer: new ids follow a seed (`seed_ids_for_renders`), so two
+# runs draw the same colours and order; see the app's feature.
+headless-renders = []
+
 [dependencies]
 # Sealed records (#1091 Decision 13); bump with mdoc-store's, deliberately
 # (docs/development.md).

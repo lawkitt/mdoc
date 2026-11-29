@@ -16,7 +16,7 @@ impl Workspace {
             cx.set_app_identity(APP_ID, "mdoc");
         }
         let workspace = cx.entity().downgrade();
-        let window = self.window_handle;
+        let window = self.window.window_handle;
         cx.on_system_notification_response(move |response, cx| {
             let Some(item) = Arrived::from_tag(&response.tag) else {
                 return;
@@ -205,7 +205,7 @@ impl Workspace {
             || window.has_active_prompt()
             || self.project_ui.new_project.is_some()
             || self.project_ui.folder_sheets.open()
-            || self.project_ui.explainer
+            || self.keychain.explainer
     }
 
     /// The badge's click, and the rail's while it counts: the newest

@@ -335,11 +335,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.project_ui.explainer {
+        if !self.keychain.explainer {
             return None;
         }
         self.take_explainer_focus(window, cx);
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let line = |text: &'static str| {
             div()
@@ -355,143 +355,120 @@ impl Workspace {
         };
         Some(
             gpui::deferred(
-                div()
+                ui::sheet_scrim("keychain-overlay", theme, 64.)
                     .absolute()
                     .inset_0()
-                    .flex()
-                    .items_start()
-                    .justify_center()
-                    .pt(px(64.))
-                    .bg(theme.scrim())
-                    // A modal, like Settings: nothing behind it takes clicks.
-                    .id("keychain-overlay")
-                    .occlude()
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(gpui::MouseButton::Middle, |_, _, cx| cx.stop_propagation())
                     .child(
-                        ui::panel("keychain-explainer", theme)
-                            .when(cfg!(test), |v| {
-                                v.debug_selector(|| "keychain-explainer".into())
-                            })
-                            .role(gpui::Role::Dialog)
-                            .aria_label(text::EXPLAINER_TITLE)
-                            .w(px(440.))
-                            .p_5()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            // A modal: window shortcuts (close tab, open, new
-                            // tab…) stop here, so the waiting action finds the
-                            // state it was asked for. Quit still works.
-                            .on_action(|_: &Close, _, _| {})
-                            .on_action(|_: &New, _, _| {})
-                            .on_action(|_: &Open, _, _| {})
-                            .on_action(|_: &Import, _, _| {})
-                            .on_action(|_: &OpenProject, _, _| {})
-                            .on_action(|_: &crate::workspace::NewProject, _, _| {})
-                            .on_action(|_: &Settings, _, _| {})
-                            .on_action(|_: &crate::commands::menus::About, _, _| {})
-                            .on_action(|_: &crate::workspace::CheckForUpdates, _, _| {})
-                            .on_action(|_: &SwitchDocument, _, _| {})
-                            .on_action(|_: &SwitchDocumentBack, _, _| {})
-                            .on_action(|_: &ToggleSidebar, _, _| {})
-                            .on_action(|_: &RetryDocument, _, _| {})
-                            // Tab cycles only its own buttons.
-                            .key_context("UiPanel")
-                            .track_focus(&self.explainer_group)
-                            .tab_group()
-                            .tab_stop(false)
-                            .on_action(cx.listener(|this, _: &ui::NextControl, window, cx| {
-                                ui::cycle(window, cx, Some(&this.explainer_group), false);
+                        ui::sheet_panel(
+                            "keychain-explainer",
+                            theme,
+                            gpui::Role::Dialog,
+                            text::EXPLAINER_TITLE,
+                            &self.keychain.explainer_group,
+                            None,
+                        )
+                        .w(px(440.))
+                        .p_5()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        // A modal: window shortcuts (close tab, open, new
+                        // tab…) stop here, so the waiting action finds the
+                        // state it was asked for. Quit still works.
+                        .on_action(|_: &Close, _, _| {})
+                        .on_action(|_: &New, _, _| {})
+                        .on_action(|_: &Open, _, _| {})
+                        .on_action(|_: &Import, _, _| {})
+                        .on_action(|_: &OpenProject, _, _| {})
+                        .on_action(|_: &crate::workspace::NewProject, _, _| {})
+                        .on_action(|_: &Settings, _, _| {})
+                        .on_action(|_: &crate::commands::menus::About, _, _| {})
+                        .on_action(|_: &crate::workspace::CheckForUpdates, _, _| {})
+                        .on_action(|_: &SwitchDocument, _, _| {})
+                        .on_action(|_: &SwitchDocumentBack, _, _| {})
+                        .on_action(|_: &ToggleSidebar, _, _| {})
+                        .on_action(|_: &RetryDocument, _, _| {})
+                        .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                            if e.keystroke.key == "escape" {
+                                this.cancel_unlock(window, cx);
                                 cx.stop_propagation();
-                            }))
-                            .on_action(cx.listener(|this, _: &ui::PreviousControl, window, cx| {
-                                ui::cycle(window, cx, Some(&this.explainer_group), true);
-                                cx.stop_propagation();
-                            }))
-                            .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
-                                if e.keystroke.key == "escape" {
-                                    this.cancel_unlock(window, cx);
-                                    cx.stop_propagation();
-                                }
-                            }))
-                            .child(ui::card_title(text::EXPLAINER_TITLE))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .text_size(px(13.))
-                                    .child(line(text::EXPLAINER_ENCRYPTED))
-                                    .child(line(text::EXPLAINER_PASSWORD))
-                                    .child(line(text::EXPLAINER_ALWAYS_ALLOW)),
-                            )
-                            // Below the text and captioned, so the drawing
-                            // reads as what comes next, never as the system
-                            // dialog itself.
-                            .child(
-                                div()
-                                    .id("keychain-preview-figure")
-                                    .role(gpui::Role::Image)
-                                    .aria_label(text::PREVIEW_LABEL)
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .gap_2()
-                                    .pt_2()
-                                    .pb_4()
-                                    .rounded_md()
-                                    .bg(palette.placeholder_bg)
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(palette.header_muted)
-                                            .child(text::PREVIEW_CAPTION),
+                            }
+                        }))
+                        .child(ui::card_title(text::EXPLAINER_TITLE))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .text_size(px(13.))
+                                .child(line(text::EXPLAINER_ENCRYPTED))
+                                .child(line(text::EXPLAINER_PASSWORD))
+                                .child(line(text::EXPLAINER_ALWAYS_ALLOW)),
+                        )
+                        // Below the text and captioned, so the drawing
+                        // reads as what comes next, never as the system
+                        // dialog itself.
+                        .child(
+                            div()
+                                .id("keychain-preview-figure")
+                                .role(gpui::Role::Image)
+                                .aria_label(text::PREVIEW_LABEL)
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap_2()
+                                .pt_2()
+                                .pb_4()
+                                .rounded_md()
+                                .bg(palette.placeholder_bg)
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(palette.header_muted)
+                                        .child(text::PREVIEW_CAPTION),
+                                )
+                                .child(preview(theme, cx)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap_2()
+                                .pt_1()
+                                .child(
+                                    ui::action_control(
+                                        "keychain-not-now",
+                                        crate::ui::text::NOT_NOW,
+                                        theme,
+                                        true,
+                                        false,
                                     )
-                                    .child(preview(theme, cx)),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_end()
-                                    .gap_2()
-                                    .pt_1()
-                                    .child(
-                                        ui::action_control(
-                                            "keychain-not-now",
-                                            crate::ui::text::NOT_NOW,
-                                            theme,
-                                            true,
-                                            false,
-                                        )
-                                        .when(cfg!(test), |v| {
-                                            v.debug_selector(|| "keychain-not-now".into())
-                                        })
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.cancel_unlock(window, cx)
-                                            }),
-                                        ),
+                                    .when(cfg!(test), |v| {
+                                        v.debug_selector(|| "keychain-not-now".into())
+                                    })
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| this.cancel_unlock(window, cx),
+                                    )),
+                                )
+                                .child(
+                                    ui::primary_button(
+                                        "keychain-continue",
+                                        text::CONTINUE,
+                                        theme,
+                                        true,
                                     )
-                                    .child(
-                                        ui::primary_button(
-                                            "keychain-continue",
-                                            text::CONTINUE,
-                                            theme,
-                                            true,
-                                        )
-                                        .when(cfg!(test), |v| {
-                                            v.debug_selector(|| "keychain-continue".into())
-                                        })
-                                        .track_focus(&self.explainer_focus)
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.continue_unlock(window, cx)
-                                            }),
-                                        ),
-                                    ),
-                            ),
+                                    .when(cfg!(test), |v| {
+                                        v.debug_selector(|| "keychain-continue".into())
+                                    })
+                                    .track_focus(&self.keychain.explainer_focus)
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| this.continue_unlock(window, cx),
+                                    )),
+                                ),
+                        ),
                     ),
             )
             .with_priority(3)
@@ -506,7 +483,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (text, action) = self.vault_banner()?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let accent = style::markdown_style(theme).alert_warning;
         Some(
@@ -541,7 +518,7 @@ impl Workspace {
         if !self.recovery_nudge() {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let accent = theme.search_accent();
         Some(
             div()
@@ -597,7 +574,7 @@ impl Workspace {
     /// Home's drop zone while the Vault was sealed with another key: the
     /// recovery key field and Open Documents.
     pub(in crate::workspace) fn recovery_panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let field = self.recovery.field.clone();
         div()

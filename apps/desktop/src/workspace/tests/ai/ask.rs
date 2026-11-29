@@ -61,7 +61,7 @@ fn shown(cx: &mut VisualTestContext, id: &'static str) -> bool {
 /// Close the notices' popover, which a notice opens over the header.
 fn close_notices(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) {
     tabs.update(cx, |tabs, cx| {
-        tabs.title.notices_open.set(false);
+        tabs.window.title.notices_open.set(false);
         cx.notify();
     });
     draw(cx);
@@ -126,7 +126,16 @@ fn ask_claude_shares_the_documents_project_and_names_it_by_label(cx: &mut TestAp
     );
     // The default stays unwritten.
     let written = cx.update(|_, cx| {
-        serde_json::to_value(tabs.read(cx).preferences.borrow().current.clone().unwrap()).unwrap()
+        serde_json::to_value(
+            tabs.read(cx)
+                .window
+                .preferences
+                .borrow()
+                .current
+                .clone()
+                .unwrap(),
+        )
+        .unwrap()
     });
     assert!(written["ai_connector"].get("ask").is_none(), "{written}");
 }

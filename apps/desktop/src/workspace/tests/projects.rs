@@ -1809,7 +1809,7 @@ fn move_to_new_project_writes_its_settings_with_the_move(cx: &mut TestAppContext
     });
     let stored = vault(&tabs, cx).project(&project).unwrap();
     let skip = cx.update(|_, cx| {
-        let preferences = tabs.read(cx).preferences.borrow();
+        let preferences = tabs.read(cx).window.preferences.borrow();
         preferences
             .current
             .as_ref()
@@ -1967,7 +1967,7 @@ fn a_projects_names_saved_with_a_member_are_unwritten_until_the_save_ends(cx: &m
         // The save takes the Project's new names with it, off the main
         // thread.
         tabs.autosave(tab, window, cx);
-        assert!(tabs.projects_saving.contains(&project));
+        assert!(tabs.document_writer.projects_saving.contains(&project));
         assert!(tabs.project_unwritten(&project, cx), "the save still runs");
     });
     // Its fold, scheduled again by the commit, settles too.
@@ -2071,14 +2071,16 @@ fn an_older_load_ending_never_ends_a_moves_hold(cx: &mut TestAppContext) {
     let id = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.projects.reloading.insert(id.clone(), 5);
-        tabs.reloads_hold_writer = true;
+        tabs.document_writer.reloads_hold_writer = true;
         tabs.move_reload_ended(&id, 4, window, cx);
-        assert!(tabs.reloads_hold_writer && tabs.projects.reloading.contains_key(&id));
+        assert!(
+            tabs.document_writer.reloads_hold_writer && tabs.projects.reloading.contains_key(&id)
+        );
         tabs.move_reload_ended(&id, 5, window, cx);
         assert!(tabs.projects.reloading.is_empty());
     });
     cx.run_until_parked();
-    cx.update(|_, cx| assert!(!tabs.read(cx).reloads_hold_writer));
+    cx.update(|_, cx| assert!(!tabs.read(cx).document_writer.reloads_hold_writer));
 }
 
 /// Found by the interleaving test (ADR 0130): a document moved into a

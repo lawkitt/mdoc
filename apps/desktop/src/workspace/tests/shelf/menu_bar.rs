@@ -303,7 +303,7 @@ fn quit_when_windows_close_that_cannot_save_shows_the_window(cx: &mut TestAppCon
     let shown = note(cx).unwrap();
     // The settings file cannot be written from here on.
     tabs.update(cx, |tabs, _| {
-        tabs.preferences.borrow_mut().path = Some(blocked.join("settings.json"))
+        tabs.window.preferences.borrow_mut().path = Some(blocked.join("settings.json"))
     });
     shown
         .update(cx, |view, window, cx| {

@@ -250,7 +250,7 @@ impl Workspace {
                 (None, readiness) => Err(Refusal::of(
                     readiness,
                     row.scanned,
-                    self.unsaved.contains(&id),
+                    self.tabs.unsaved.contains(&id),
                 )),
             },
             None => Err(self.no_row_refusal(&view, cx)),
@@ -308,7 +308,7 @@ impl Workspace {
     pub(super) fn project_unwritten(&self, id: &str, cx: &App) -> bool {
         self.project_ui.is_unwritten(id)
             || self.document_writer.has(&Target::Project(id.to_string()))
-            || self.projects_saving.contains(id)
+            || self.document_writer.projects_saving.contains(id)
             || self.tabs.iter().filter_map(|tab| tab.view()).any(|view| {
                 let view = view.read(cx);
                 view.project_save_pending() && view.project.link().is_some_and(|l| l.id == id)
@@ -376,7 +376,8 @@ fn open_tab<'a>(
 
 impl Workspace {
     fn general(&self) -> Option<settings::GeneralConfig> {
-        self.preferences
+        self.window
+            .preferences
             .borrow()
             .current
             .as_ref()
@@ -394,7 +395,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<(), settings::SettingsError> {
         let (prefs, path) = {
-            let store = self.preferences.borrow();
+            let store = self.window.preferences.borrow();
             let Some(current) = store.current.clone() else {
                 return Ok(());
             };
@@ -415,7 +416,7 @@ impl Workspace {
         if let Err(error) = &saved {
             eprintln!("{}", crate::shelf::text::general_not_saved(error));
         }
-        self.preferences.borrow_mut().current = Some(changed);
+        self.window.preferences.borrow_mut().current = Some(changed);
         self.settings
             .update(cx, |panel, cx| panel.general_changed(change, cx));
         saved

@@ -21,7 +21,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
     d.change(|w, window, cx| {
         w.tree.set_expanded(project, false);
         w.sidebar.restore(true, Some(true));
-        window.focus(&w.focus, cx);
+        window.focus(&w.window.focus, cx);
         cx.notify();
     })?;
     d.capture("tree-projects-collapsed")?;

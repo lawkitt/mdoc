@@ -296,7 +296,7 @@ impl Workspace {
     /// write or holds text the Vault doesn't (a New document before its first
     /// write) stays.
     fn eviction_weight(&self, tab: &Tab, cx: &App) -> Weight {
-        if self.is_placeholder(tab, cx) || self.closing_after_write.contains(&tab.id()) {
+        if self.is_placeholder(tab, cx) || self.tabs.closing_after_write.contains(&tab.id()) {
             return Weight::Ignored;
         }
         let Some(view) = tab.view() else {
@@ -316,7 +316,7 @@ impl Workspace {
         };
         if busy
             || document.as_ref().is_some_and(|d| self.projects.moving.contains(d))
-            || self.unsaved.contains(&tab.id())
+            || self.tabs.unsaved.contains(&tab.id())
             || self.write_pending_for(tab.id(), cx)
             // The companion's Replace all runs in it.
             || self.ai.project.replacing_in() == Some(tab.id())
@@ -363,14 +363,14 @@ impl Workspace {
     /// Release the least recently viewed views beyond the live limit, each
     /// once its last text is written.
     pub(in crate::workspace) fn evict(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.quit_flow.quitting() || !self.ready {
+        if self.quit_flow.quitting() || !self.window.ready {
             return;
         }
         let evicted = self
             .tabs
             .evictable(LIMIT, |tab| self.eviction_weight(tab, cx));
         for id in evicted {
-            self.evicting.insert(id);
+            self.tabs.evicting.insert(id);
             self.close_tab(id, window, cx);
         }
     }
@@ -537,7 +537,7 @@ impl Workspace {
         }
         #[cfg(test)]
         {
-            self.projects.asked_to_delete.push_back(documents.clone());
+            self.test_only.asked_to_delete.push_back(documents.clone());
         }
         let title = match documents.as_slice() {
             [one] => {
@@ -584,8 +584,8 @@ impl Workspace {
         for document in &documents {
             self.projects.moving.insert(document.clone());
         }
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         // Any document id stands in: the delete names its documents itself.
         let id = documents[0].clone();
         self.queue_write(
@@ -818,7 +818,7 @@ impl Workspace {
         // Navigation must preserve the restrictions of stacked modal surfaces.
         if self.settings.read(cx).open
             || self.project_ui.list_open
-            || self.project_ui.explainer
+            || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
             || self.palette.palette.is_some()

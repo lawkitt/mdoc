@@ -7,4 +7,4 @@
 mod actions;
 mod state;
 
-pub(in crate::workspace) use state::{Staged, needs_conversion};
+pub(in crate::workspace) use state::{Intake, Staged, needs_conversion};

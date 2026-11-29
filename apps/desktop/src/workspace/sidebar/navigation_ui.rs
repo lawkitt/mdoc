@@ -8,7 +8,7 @@ actions!(mdoc_navigation, [Back, Forward]);
 
 impl Workspace {
     pub(in crate::workspace) fn navigation_buttons(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let mut buttons = div().flex().items_center().gap_1();
         for (backwards, id, glyph, focus) in [
             (

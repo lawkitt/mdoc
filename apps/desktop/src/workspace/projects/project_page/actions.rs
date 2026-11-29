@@ -224,7 +224,7 @@ impl Workspace {
         self.end_rename(true, cx);
         let input = |cx: &mut gpui::Context<SearchInput>, placeholder, context| {
             SearchInput::new(cx)
-                .with_theme(self.theme.clone())
+                .with_theme(self.window.theme.clone())
                 .with_placeholder(placeholder)
                 .with_key_context(context)
         };

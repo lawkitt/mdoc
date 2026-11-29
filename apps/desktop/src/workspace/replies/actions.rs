@@ -70,8 +70,8 @@ impl Workspace {
             title: text::reply_to(title),
             markdown,
         };
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         self.queue_write(target, Write::Reply(save), window, cx);
     }
 
@@ -128,13 +128,13 @@ impl Workspace {
         let moving =
             (self.tab_document(tab, cx)).is_some_and(|d| self.projects.moving.contains(&d));
         if !moving && let Err(error) = self.write_tab_now(tab, &vault, cx) {
-            self.unsaved.insert(tab);
+            self.tabs.unsaved.insert(tab);
             let open = match &save {
                 ReplySave::Box { open, .. } => *open,
                 ReplySave::Pasted { .. } => true,
             };
             let waits =
-                open || self.closing_after_write.contains(&tab) || self.quit_flow.quitting();
+                open || self.tabs.closing_after_write.contains(&tab) || self.quit_flow.quitting();
             if waits {
                 self.reply_failed(Some(tab), text::document_not_saved_first(error), window, cx);
             }
@@ -167,7 +167,7 @@ impl Workspace {
                         // Left unsaved for its next save, unless something
                         // waits on it now.
                         if open
-                            || self.closing_after_write.contains(&tab)
+                            || self.tabs.closing_after_write.contains(&tab)
                             || self.quit_flow.quitting()
                         {
                             let why = unready.unwrap_or_default().to_string();
@@ -263,7 +263,7 @@ impl Workspace {
     ) {
         self.notices.post(text::could_not_save(why));
         if let Some(tab) = tab {
-            self.closing_after_write.remove(&tab);
+            self.tabs.closing_after_write.remove(&tab);
         }
         if self.quit_flow.abandon() {
             Self::quit_cancelled(cx);
@@ -300,7 +300,7 @@ impl Workspace {
         self.end_rename(true, cx);
         self.project_ui.list_open = false;
         self.project_ui.page = None;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let scroll = gpui::ScrollHandle::new();
         let editor = cx.new(|cx| {
             let mut editor = mdoc_editor::EditorState::new(window, cx);
@@ -379,7 +379,7 @@ impl Workspace {
             return;
         }
         let restored = map.restore_in_place(&reply.markdown);
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let marks = crate::review::reply_marks(&restored, theme);
         let page = self.reply_page.as_mut().unwrap();
         let text = restored.text.clone();
@@ -467,8 +467,8 @@ impl Workspace {
             return;
         }
         let id = page.id.clone();
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         self.queue_write(target, Write::Promote(id), window, cx);
     }
 
@@ -574,8 +574,8 @@ impl Workspace {
         if self.vault.vault().is_none() {
             return;
         }
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         self.queue_write(target, Write::DeleteReply(id.to_string()), window, cx);
     }
 

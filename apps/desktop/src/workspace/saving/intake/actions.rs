@@ -56,11 +56,11 @@ impl Workspace {
         if paths.is_empty() {
             return;
         }
-        if self.admitting {
-            self.admit_queue.push_back((paths, project));
+        if self.intake.admitting {
+            self.intake.admit_queue.push_back((paths, project));
             return;
         }
-        self.admitting = true;
+        self.intake.admitting = true;
         let task = cx
             .background_executor()
             .spawn(async move { paths.into_iter().map(admit_one).collect::<Vec<_>>() });
@@ -239,8 +239,10 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 // Published before a quit waiting at the head, the quit
                 // being the last job: a cancelled quit loses nothing.
-                this.next_op += 1;
-                let target = crate::workspace::saving::document_writer::Target::Op(this.next_op);
+                this.document_writer.next_op += 1;
+                let target = crate::workspace::saving::document_writer::Target::Op(
+                    this.document_writer.next_op,
+                );
                 let staged = Staged { steps, project };
                 this.queue_write(
                     target,
@@ -311,7 +313,7 @@ impl Workspace {
             })
             .collect();
         if !changed.is_empty() {
-            self.admit_queue.push_front((changed, project));
+            self.intake.admit_queue.push_front((changed, project));
         }
         self.show_imported(imported, window, cx);
     }
@@ -345,8 +347,8 @@ impl Workspace {
                     let id = self.push(record);
                     crate::document::LastFolder::note(&path, cx);
                     // The path now finds the newest import of it.
-                    self.admitted_from.retain(|_, from| *from != path);
-                    self.admitted_from.insert(id, path);
+                    self.intake.admitted_from.retain(|_, from| *from != path);
+                    self.intake.admitted_from.insert(id, path);
                     created.push(id);
                     id
                 }
@@ -360,7 +362,7 @@ impl Workspace {
                             let id = self.push(record);
                             self.name_from_vault(id);
                             // Not imported: the last folder stays as it was.
-                            self.admitted_from.insert(id, path);
+                            self.intake.admitted_from.insert(id, path);
                             created.push(id);
                             id
                         }
@@ -383,8 +385,8 @@ impl Workspace {
 
     /// An admission ended: the next one waiting starts.
     pub(super) fn admitted_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.admitting = false;
-        if let Some((paths, project)) = self.admit_queue.pop_front() {
+        self.intake.admitting = false;
+        if let Some((paths, project)) = self.intake.admit_queue.pop_front() {
             self.admit(paths, project, window, cx);
         }
     }
@@ -444,10 +446,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.awaiting_prompt {
+        if self.tabs.awaiting_prompt {
             return;
         }
-        self.awaiting_prompt = true;
+        self.tabs.awaiting_prompt = true;
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -457,8 +459,8 @@ impl Workspace {
                     if this.dialog_up(window) {
                         return false;
                     }
-                    this.awaiting_prompt = false;
-                    for (paths, project) in std::mem::take(&mut this.pending_open) {
+                    this.tabs.awaiting_prompt = false;
+                    for (paths, project) in std::mem::take(&mut this.tabs.pending_open) {
                         this.open_paths_into(paths, project, window, cx);
                     }
                     true
@@ -481,8 +483,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.ready {
-            self.pending_open.push((paths, project));
+        if !self.window.ready {
+            self.tabs.pending_open.push((paths, project));
             return;
         }
         if self.intake_refused(window, cx) {
@@ -492,7 +494,7 @@ impl Workspace {
         // until answered, and the paths open after. Checked before
         // quitting, so a cancelled quit still opens them.
         if self.dialog_up(window) {
-            self.pending_open.push((paths, project));
+            self.tabs.pending_open.push((paths, project));
             self.open_after_prompt(window, cx);
             return;
         }
@@ -522,7 +524,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 // A dialog that came up while the paths resolved keeps focus.
                 if this.dialog_up(window) {
-                    this.pending_open.push((requested, project));
+                    this.tabs.pending_open.push((requested, project));
                     this.open_after_prompt(window, cx);
                     return;
                 }
@@ -628,7 +630,7 @@ impl Workspace {
     }
 
     pub(crate) fn set_ocr(&mut self, state: OcrState, cx: &mut Context<Self>) {
-        self.ocr_state = state.clone();
+        self.intake.ocr_state = state.clone();
         for tab in &self.tabs {
             if let Some(view) = tab.view() {
                 view.update(cx, |view, cx| {

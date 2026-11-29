@@ -205,8 +205,8 @@ impl Workspace {
                 if let Some(tab) = tab {
                     // The close waiting on them stops, and the view stays
                     // with its notes.
-                    self.closing_after_write.remove(&tab);
-                    self.unsaved.insert(tab);
+                    self.tabs.closing_after_write.remove(&tab);
+                    self.tabs.unsaved.insert(tab);
                 }
                 if self.quit_flow.abandon() {
                     Self::quit_cancelled(cx);
@@ -433,7 +433,9 @@ impl Workspace {
                         // Its names are not the Vault's until this write
                         // ends: the shelf waits for them.
                         if let Some(project) = &captured.project {
-                            self.projects_saving.insert(project.id.clone());
+                            self.document_writer
+                                .projects_saving
+                                .insert(project.id.clone());
                         }
                         Job::Save(Box::new(captured))
                     }
@@ -499,7 +501,7 @@ impl Workspace {
             }
         });
         let entity = cx.entity().downgrade();
-        let handle = self.window_handle;
+        let handle = self.window.window_handle;
         cx.spawn(async move |_, cx| {
             let result = task.await;
             let _ = cx.update_window(handle, |_, window, cx| {
@@ -537,14 +539,14 @@ impl Workspace {
             }
             (_, Ok(Wrote::Saved(captured))) => {
                 if let Some(project) = &captured.project {
-                    self.projects_saving.remove(&project.id);
+                    self.document_writer.projects_saving.remove(&project.id);
                 }
                 self.commit_captured(&captured, cx)
             }
             (_, Ok(_)) => {}
             (target, Err(Failed { error, captured })) => {
                 if let Some(project) = captured.as_ref().and_then(|c| c.project.as_ref()) {
-                    self.projects_saving.remove(&project.id);
+                    self.document_writer.projects_saving.remove(&project.id);
                     // Written again by the next write of it, or the quit.
                     self.project_ui.mark_unwritten(&project.id);
                 }
@@ -578,7 +580,7 @@ impl Workspace {
             }
         });
         self.tabs.set_document(tab, Some(document));
-        self.unsaved.remove(&tab);
+        self.tabs.unsaved.remove(&tab);
         // Back reaches it by its id, also once it is evicted.
         self.navigation.rename(
             &crate::workspace::sidebar::navigation::Stop::Tab(tab),
@@ -602,9 +604,9 @@ impl Workspace {
             _ => None,
         };
         if let Some(tab) = tab {
-            self.closing_after_write.remove(&tab);
+            self.tabs.closing_after_write.remove(&tab);
             // Its edit is in no file: eviction keeps it.
-            self.unsaved.insert(tab);
+            self.tabs.unsaved.insert(tab);
         }
         if self.quit_flow.abandon() {
             Self::quit_cancelled(cx);
@@ -638,10 +640,10 @@ impl Workspace {
         // A Copy for AI waiting for what it shows to be written.
         self.copy_for_ai_after_write(cx);
         // Closes that waited for their writes go now.
-        let closing: Vec<u64> = self.closing_after_write.iter().copied().collect();
+        let closing: Vec<u64> = self.tabs.closing_after_write.iter().copied().collect();
         for tab in closing {
             if !self.write_pending_for(tab, cx) {
-                self.closing_after_write.remove(&tab);
+                self.tabs.closing_after_write.remove(&tab);
                 self.remove(tab, window, cx);
             }
         }
@@ -728,7 +730,7 @@ impl Workspace {
             if !view.read(cx).session.document.is(&document) {
                 continue;
             }
-            self.unsaved.remove(&tab);
+            self.tabs.unsaved.remove(&tab);
             let member = view.update(cx, |view, cx| {
                 view.session.document.saved = save.markdown.clone();
                 view.session.document.review = save.review.clone();

@@ -9,10 +9,10 @@ use std::collections::HashSet;
 impl Workspace {
     /// File → Open Project…: every Project, pinned then most recent.
     pub(in crate::workspace) fn project_list(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.project_ui.list_open || self.project_ui.explainer {
+        if !self.project_ui.list_open || self.keychain.explainer {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let open: HashSet<String> = self
             .tabs

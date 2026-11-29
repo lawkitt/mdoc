@@ -24,7 +24,7 @@ impl Workspace {
     }
 
     pub(crate) fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ready || !self.quit_flow.may_quit() {
+        if !self.window.ready || !self.quit_flow.may_quit() {
             return;
         }
         if self.tabs.iter().any(|tab| {
@@ -121,7 +121,7 @@ impl Workspace {
         }
         // A tab list write still running would land after this one.
         if self.session_writer.writing() {
-            self.quit_waits_for_session = true;
+            self.quit_flow.quit_waits_for_session = true;
             return saving::autosave::Ran::Holds;
         }
         let ids: Vec<u64> = self.tabs.iter().map(|tab| tab.id()).collect();
@@ -131,7 +131,7 @@ impl Workspace {
         if let Some(vault) = self.vault.vault().cloned() {
             for id in ids {
                 if let Err(error) = self.quit_writes(id, &vault, window, cx) {
-                    self.unsaved.insert(id);
+                    self.tabs.unsaved.insert(id);
                     let name = (self.tab_view(id)).map(|view| view.read(cx).display_name());
                     self.notices
                         .post(text::quit_not_saved(&name.unwrap_or_default(), &error));
@@ -250,7 +250,7 @@ impl Workspace {
             }
         }
         // Viewing copies leave with the window; launch clears any it misses.
-        if let Some(root) = &self.viewing_root {
+        if let Some(root) = &self.tabs.viewing_root {
             let _ = std::fs::remove_dir_all(root);
         }
         for handle in cx

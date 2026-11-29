@@ -12,7 +12,7 @@ impl Workspace {
         let mut session = Session {
             sidebar_visible: self.sidebar.visible(),
             sidebar_choice: self.sidebar.choice(),
-            theme_choice: self.theme_choice,
+            theme_choice: self.window.theme_choice,
             expanded_projects: self.tree.expanded_ids(),
             ..Session::default()
         };
@@ -84,7 +84,7 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn checkpoint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ready || !self.session_writer.enabled() {
+        if !self.window.ready || !self.session_writer.enabled() {
             return;
         }
         let snapshot = self.snapshot(cx);
@@ -120,7 +120,7 @@ impl Workspace {
                 }
                 // A quit waiting at the head for this write goes on.
                 if !this.session_writer.writing()
-                    && std::mem::take(&mut this.quit_waits_for_session)
+                    && std::mem::take(&mut this.quit_flow.quit_waits_for_session)
                     && this.run_quit(window, cx) == saving::autosave::Ran::Ended
                 {
                     this.advance_writer(window, cx);

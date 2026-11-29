@@ -162,7 +162,7 @@ impl Workspace {
         // Modal surfaces keep focus until closed.
         if self.settings.read(cx).open
             || self.project_ui.list_open
-            || self.project_ui.explainer
+            || self.keychain.explainer
             || self.project_ui.folder_sheets.open()
             || self.project_ui.new_project.is_some()
             || self.palette.palette.is_some()
@@ -293,8 +293,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.title.notices_open.get() {
-            self.title.notices_open.set(false);
+        if self.window.title.notices_open.get() {
+            self.window.title.notices_open.set(false);
             cx.notify();
             return;
         }
@@ -328,14 +328,14 @@ impl Workspace {
         cx: &mut App,
     ) {
         let from = self.note_region_focus(window, cx);
-        if self.focus.is_focused(window) && self.showing_overview(cx) {
+        if self.window.focus.is_focused(window) && self.showing_overview(cx) {
             let home = self.focus_regions.home().clone();
             window.focus(&home, cx);
             ui::cycle(window, cx, Some(&home), backwards);
             if home.contains_focused(window, cx) {
                 return;
             }
-            window.focus(&self.focus, cx);
+            window.focus(&self.window.focus, cx);
         }
         let regions = self.regions(cx);
         ui::cycle(window, cx, None, backwards);

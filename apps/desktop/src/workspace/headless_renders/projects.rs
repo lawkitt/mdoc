@@ -109,8 +109,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
     d.change(|w, window, cx| w.activate(w.tabs.active(), window, cx))?;
     d.change(|w, _, cx| {
         // Preview only. Continue is never invoked and no OS key is read.
-        w.project_ui.explainer = true;
-        w.explainer_focus_pending = true;
+        w.keychain.explainer = true;
+        w.keychain.explainer_focus_pending = true;
         cx.notify();
     })?;
     d.capture("keychain-explainer")?;
@@ -219,7 +219,7 @@ fn move_menus(d: &mut Driver, project: &str) -> Result<()> {
 
 fn preview(d: &mut Driver, on: bool) -> Result<()> {
     d.change(|w, window, cx| {
-        if let Some(preferences) = w.preferences.borrow_mut().current.as_mut() {
+        if let Some(preferences) = w.window.preferences.borrow_mut().current.as_mut() {
             preferences.ai_connector.preview = on;
         }
         w.refresh_ai_connector(window, cx);

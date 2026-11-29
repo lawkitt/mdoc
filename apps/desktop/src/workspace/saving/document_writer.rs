@@ -32,6 +32,13 @@ pub(in crate::workspace) struct DocumentWriter<W> {
     writing: Option<Target>,
     /// At most one write per target, in the order they first queued.
     pending: VecDeque<(Target, W)>,
+    /// Moves and deletes in the writer's queue are numbered.
+    pub(in crate::workspace) next_op: u64,
+    /// Projects a document's save is writing off the main thread: their
+    /// names are not the Vault's until it ends.
+    pub(in crate::workspace) projects_saving: std::collections::HashSet<String>,
+    /// The running job started reloads and ends once they have (ADR 0130).
+    pub(in crate::workspace) reloads_hold_writer: bool,
 }
 
 impl<W> Default for DocumentWriter<W> {
@@ -39,6 +46,9 @@ impl<W> Default for DocumentWriter<W> {
         Self {
             writing: None,
             pending: VecDeque::new(),
+            next_op: 0,
+            projects_saving: Default::default(),
+            reloads_hold_writer: false,
         }
     }
 }
