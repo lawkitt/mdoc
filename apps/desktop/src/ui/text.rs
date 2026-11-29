@@ -37,6 +37,9 @@ pub(crate) const THEME_SYSTEM: &str = "Theme: System";
 pub(crate) const THEME_LIGHT: &str = "Theme: Light";
 pub(crate) const THEME_DARK: &str = "Theme: Dark";
 
+/// The Vault's nudge and Settings › Vault (#1319 decision 6).
+pub(crate) const SHOW_RECOVERY_KEY: &str = "Show Recovery Key";
+
 /// A download card's progress.
 pub(crate) fn downloading(percent: impl std::fmt::Display) -> String {
     format!("Downloading {percent}%")

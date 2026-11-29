@@ -1,11 +1,12 @@
 //! Shared chrome controls, one file per kind: buttons, menus, cards, the
-//! modal sheet and the title bar, beside the style and the confirm dialog. Here stay what every
-//! kind builds on: focus and keyboard reach, status and spoken text, icons,
-//! the popover surface and page ranges. GPUI activates focused click
-//! controls with Enter/Space.
+//! Copied feedback, the modal sheet and the title bar, beside the style and
+//! the confirm dialog. Here stay what every kind builds on: focus and
+//! keyboard reach, status and spoken text, icons, the popover surface and
+//! page ranges. GPUI activates focused click controls with Enter/Space.
 mod buttons;
 mod cards;
 pub(crate) mod confirm_dialog;
+mod copied;
 mod menus;
 mod sheet;
 pub(crate) mod style;
@@ -28,6 +29,7 @@ pub use cards::{
     card_actions, card_error, card_hint, card_note, card_surface, card_text, card_title,
     model_attribution, setup_progress, state_card,
 };
+pub use copied::{copied_look, copy_label};
 pub use gpui_pdf::FocusRing as Control;
 pub use menus::{menu_divider, menu_row, menu_row_because};
 pub use sheet::{sheet_panel, sheet_scrim};

@@ -321,7 +321,7 @@ impl Workspace {
             restored: RestoredText::default(),
             made_from: None,
             next: 0,
-            copied: false,
+            copied: None,
             scroll,
             copy_focus: copy_focus.clone(),
             next_focus,
@@ -407,7 +407,18 @@ impl Workspace {
         cx.write_to_clipboard(crate::review::restored_clipboard::item(
             page.restored.text.clone(),
         ));
-        page.copied = true;
+        // A new copy restarts it, as the document's Copied does.
+        page.copied = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(crate::document::COPIED_FOR)
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(page) = this.reply_page.as_mut() {
+                    page.copied = None;
+                }
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
