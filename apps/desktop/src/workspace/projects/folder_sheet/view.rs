@@ -21,7 +21,7 @@ impl Workspace {
         let focus = self.project_ui.folder_sheet_focus.as_ref()?;
         // The sheet keeps focus while it is the top dialog: a document that
         // finishes loading behind it must not take the keyboard.
-        if !self.project_ui.explainer
+        if !self.keychain.explainer
             && !window.has_active_prompt()
             && !focus.group.contains_focused(window, cx)
             && let Some(row) = focus.rows.get(sheet.cursor())

@@ -101,12 +101,12 @@ impl Workspace {
     /// The explainer's first frame after it opens takes focus, keeping
     /// where focus was to give it back.
     pub(super) fn take_explainer_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.explainer_focus_pending) {
+        if std::mem::take(&mut self.keychain.explainer_focus_pending) {
             // Keep the first return point when Try again reopens it.
-            if !self.explainer_group.contains_focused(window, cx) {
-                self.explainer_return = window.focused(cx);
+            if !self.keychain.explainer_group.contains_focused(window, cx) {
+                self.keychain.explainer_return = window.focused(cx);
             }
-            window.focus(&self.explainer_focus, cx);
+            window.focus(&self.keychain.explainer_focus, cx);
         }
     }
 

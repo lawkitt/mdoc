@@ -120,7 +120,7 @@ impl Workspace {
                 }
                 // A quit waiting at the head for this write goes on.
                 if !this.session_writer.writing()
-                    && std::mem::take(&mut this.quit_waits_for_session)
+                    && std::mem::take(&mut this.quit_flow.quit_waits_for_session)
                     && this.run_quit(window, cx) == saving::autosave::Ran::Ended
                 {
                     this.advance_writer(window, cx);

@@ -91,8 +91,8 @@ impl Workspace {
             return;
         }
         self.cancel_new_project(window, cx);
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         self.queue_write(
             target,
             Write::NewProject(NewProjectJob { name }),

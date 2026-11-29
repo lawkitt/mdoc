@@ -18,8 +18,7 @@ mod text;
 mod view;
 
 use crate::document::markdown_search;
-use crate::workspace::Workspace;
-use gpui::{App, Context, Entity, Window};
+use gpui::{App, Entity};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::MoveUndo;
 pub(crate) use state::ProjectLink;
@@ -63,10 +62,6 @@ pub(in crate::workspace) struct ProjectsState {
     /// its name is ready to edit once the document's tab has loaded again.
     naming: std::collections::HashMap<VaultId, String>,
     pub(in crate::workspace) list_open: bool,
-    /// The Keychain explainer is shown.
-    pub(in crate::workspace) explainer: bool,
-    /// What runs once the explainer's Continue opened the key.
-    then: Option<AfterUnlock>,
     /// Projects changed since their last write was queued.
     unwritten: HashSet<String>,
     pub(in crate::workspace) toast: Option<MoveToast>,
@@ -85,8 +80,6 @@ pub(in crate::workspace) struct ProjectsState {
     pub(in crate::workspace) new_project_group: gpui::FocusHandle,
 }
 
-type AfterUnlock = Box<dyn FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
-
 impl ProjectsState {
     /// Nothing open yet: no page, menu, sheet or toast.
     pub(in crate::workspace) fn new(cx: &mut gpui::App) -> Self {
@@ -98,8 +91,6 @@ impl ProjectsState {
             rename_blur: None,
             naming: Default::default(),
             list_open: false,
-            explainer: false,
-            then: None,
             unwritten: Default::default(),
             toast: None,
             #[cfg(test)]
