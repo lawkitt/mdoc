@@ -1,6 +1,7 @@
 //! Ask's view: the Project page's Ask split button and its menu. A click
 //! calls the owner.
 use crate::ui;
+use crate::ui::MenuPanel;
 use crate::workspace::Workspace;
 use crate::workspace::ai::text;
 use gpui::{AnyElement, Context, div, prelude::*, px};
@@ -61,24 +62,19 @@ impl Workspace {
             .when(cfg!(test), |v| {
                 v.debug_selector(|| "project-ask-menu".into())
             })
-            .track_focus(&self.menu_focus)
-            .key_context("UiPanel UiMenu")
+            .menu_focus(
+                &self.menu_focus,
+                "UiPanel UiMenu",
+                cx,
+                |this, window, cx| {
+                    this.close_ask_menu(window, cx);
+                    cx.stop_propagation();
+                },
+            )
             .p_1()
             .rounded_lg()
             .shadow_lg()
-            .on_action(cx.listener(|this, _: &ui::NextControl, window, cx| {
-                ui::cycle(window, cx, Some(&this.menu_focus), false);
-                cx.stop_propagation();
-            }))
-            .on_action(cx.listener(|this, _: &ui::PreviousControl, window, cx| {
-                ui::cycle(window, cx, Some(&this.menu_focus), true);
-                cx.stop_propagation();
-            }))
-            .on_action(cx.listener(move |this, _: &ui::CloseMenu, window, cx| {
-                this.close_ask_menu(window, cx);
-                cx.stop_propagation();
-            }))
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.ask_menu_dismissed(cx)));
+            .menu_dismiss(cx, |this, _, _, cx| this.ask_menu_dismissed(cx));
         for (key, with) in [
             ("project-ask-claude", AskWith::Claude),
             ("project-ask-chatgpt", AskWith::ChatGpt),
@@ -101,13 +97,15 @@ impl Workspace {
                 );
         }
         Some(
-            gpui::deferred(
-                gpui::anchored()
-                    .position(*position)
-                    .snap_to_window()
-                    .child(div().mt(px(12.)).child(menu)),
+            ui::popover(
+                ui::Placement {
+                    corner: None,
+                    position: Some(*position),
+                    margin: None,
+                },
+                2,
+                div().mt(px(12.)).child(menu),
             )
-            .with_priority(2)
             .into_any_element(),
         )
     }
