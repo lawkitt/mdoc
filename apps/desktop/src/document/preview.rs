@@ -1,6 +1,8 @@
-//! Loaded preview and pending replacement have independent lifetimes.
-//! Failure preserves the displayed preview; committing releases old PDF data
-//! before deleting its temporary DOCX backing file.
+//! The Original pane's preview: a document's source (a PDF, a DOCX or an
+//! image) drawn as pages, with its comments and its unlock. The preview
+//! shown and a replacement loading behind it have independent lifetimes.
+//! Failure preserves the displayed preview; committing releases old PDF
+//! data before deleting its temporary DOCX backing file.
 use crate::document::text;
 pub(crate) use crate::document::text::{DOCX_NOTE, NO_PREVIEW, UNREADABLE_SOURCE, docx_message};
 use crate::{

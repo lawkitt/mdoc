@@ -1,5 +1,5 @@
-//! Find-session ownership, scheduling, editor integration, and the find
-//! bar's keys.
+//! Find and Replace in a document: the search the find bar runs, when it
+//! runs, its matches in the editor, and the find bar's keys.
 //!
 //! Replace, Replace all, Whole word and their keys follow the buffer search
 //! bar of Zed's `search` crate (https://github.com/zed-industries/zed),

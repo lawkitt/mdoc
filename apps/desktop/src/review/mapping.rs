@@ -1,4 +1,5 @@
-//! Identity review and direct correction. All mutation uses editor history.
+//! Reviewing a document's identities and correcting them by hand. All
+//! mutation uses editor history.
 use super::Popup;
 use crate::review::text;
 use crate::{document::DocumentView, document::markdown_search};

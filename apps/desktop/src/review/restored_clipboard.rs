@@ -1,13 +1,13 @@
-//! Restored text on the clipboard (recognition grill 2026-11-01, round 3,
-//! decision 2). A copy whose text comes from restored originals carries a
-//! tag; the vendored platform crates then write it concealed and transient:
+//! Restored text on the clipboard. A copy whose text comes from restored
+//! originals carries a tag; the vendored platform crates then write it
+//! concealed and transient:
 //! on macOS for this Mac only, with the nspasteboard.org Concealed and
 //! Transient types; on Windows out of clipboard history, cloud sync and
 //! clipboard monitors. The tag is ordinary clipboard metadata, so test and
 //! headless platforms keep it without any OS call. Copy for AI and
 //! Pseudonymize Clipboard copy aliases and stay normal copies. A hand copy
 //! of a document's text not known to be clean carries the same tag
-//! (`review::hand_copy`, #1209).
+//! (`review::hand_copy`).
 use gpui::ClipboardItem;
 
 #[cfg(target_os = "macos")]

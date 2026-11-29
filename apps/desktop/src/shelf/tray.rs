@@ -1,6 +1,6 @@
-//! The system tray (Windows; Milestone 2 item 17): while "AI connector
-//! (preview)" is on, a notification-area icon stands in for the macOS
-//! menu bar item ([`crate::shelf::menu_bar`], whose rules it follows). A click
+//! The system tray (Windows): while "AI connector (preview)" is on, a
+//! notification-area icon stands in for the macOS menu bar item
+//! ([`crate::shelf::menu_bar`], whose rules it follows). A click
 //! on it, or Enter or Space, toggles the companion; its menu has Open
 //! mdoc, Settings and Quit; and with "Keep mdoc in the system tray" on,
 //! closing the window hides it there. With the preview off Windows has

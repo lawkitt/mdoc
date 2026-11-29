@@ -1,4 +1,5 @@
-//! Explicit host CPU measurements, not display latency or visual acceptance.
+//! Timing tests: the app's own work measured on this computer's CPU, not
+//! display latency or visual acceptance.
 use crate::{
     document::search_session::{CloseMarkdownSearch, FindMarkdown, FindNextMarkdown},
     document::tests::{boot, close_document, open_document},

@@ -1,12 +1,12 @@
-//! Links that open an AI app with a prompt filled in and not sent (#1164
-//! Milestone 2 items 1, 2 and 10). Only the text given is in a link: the
-//! caller passes a prompt that names documents by their AI labels alone.
+//! Links that open an AI app with a prompt filled in and not sent. Only the
+//! text given is in a link: the caller passes a prompt that names documents
+//! by their AI labels alone.
 //!
 //! - **Claude:** `claude://claude.ai/new?q=…` opens a new chat with the
-//!   prompt in its message box (item 1's spike, up to 13,977 characters).
+//!   prompt in its message box (up to 13,977 characters).
 //! - **ChatGPT:** `codex://new?prompt=…`, the desktop app's documented
 //!   scheme, opens a new local thread with the prompt in its composer.
-//!   Only its Work threads call local tools (item 2's spike).
+//!   Only its Work threads call local tools.
 
 /// A new Claude chat with `prompt` filled in.
 pub(crate) fn claude(prompt: &str) -> String {

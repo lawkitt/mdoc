@@ -1,5 +1,5 @@
-//! Shared chrome controls, one file per kind: buttons, menus, cards and the
-//! title bar, beside the style and the confirm dialog. Here stay what every
+//! The controls several screens share, one file per kind: buttons, menus,
+//! cards and the title bar, beside the style and the confirm dialog. Here stay what every
 //! kind builds on: focus and keyboard reach, status and spoken text, icons,
 //! the popover surface and page ranges. GPUI activates focused click
 //! controls with Enter/Space.

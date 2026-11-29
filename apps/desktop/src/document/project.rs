@@ -1,6 +1,6 @@
-//! A tab's link to its Project: mapping changes fold into the Project after
-//! a short pause, and a member document loaded without its review gets the
-//! Project's mapping back.
+//! What a tab does with its Project's mapping: its changes fold into the
+//! Project after a short pause, and a member document loaded without its
+//! review gets the Project's mapping back.
 use super::{DocumentView, ProjectEffect};
 use crate::workspace::{self, ProjectLink};
 use gpui::Context;

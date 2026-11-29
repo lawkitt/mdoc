@@ -1,8 +1,7 @@
-//! Ask (#1164 Decisions 2, 3 and 22; Milestone 2 item 10): the document
-//! header's and the Project page's Ask Claude, Ask in a ChatGPT thread and
-//! Copy for AI, the prompt each opens the AI app with, and what waits for
-//! a move. ChatGPT is named for what it opens: a local Work thread, never
-//! one of its chats, which can't call mdoc (#1264 Decision 4).
+//! Ask: the document header's and the Project page's Ask Claude, Ask in a
+//! ChatGPT thread and Copy for AI, the prompt each opens the AI app with,
+//! and what waits for a move. ChatGPT is named for what it opens: a local
+//! Work thread, never one of its chats, which can't call mdoc.
 //! GPUI-free; the window carries it out (`workspace/ai/ask_ui.rs`).
 //!
 //! - Ask shares the document's Project, in place of any other, as part of

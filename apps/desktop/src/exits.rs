@@ -1,6 +1,6 @@
 //! Test support for the suite of ways text leaves mdoc
-//! (`workspace::tests::exits`): the places where an exit's text is checked
-//! (#1091 Decision 19), and a switch that takes one of them out.
+//! (`workspace::tests::exits`): the places where an exit's text is checked,
+//! and a switch that takes one of them out.
 //!
 //! Each gate hands out only what the Vault's outbound check
 //! (`Vault::text_for_ai`) passes, now, against the names its Project

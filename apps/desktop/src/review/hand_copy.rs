@@ -1,5 +1,5 @@
-//! A selection the user copies by hand (#1209, ADR 0109 as amended): the
-//! user's own copy, never blocked and not an exit (`crate::exits`). A copy
+//! A selection the user copies by hand: the user's own copy, never
+//! blocked and not an exit (`crate::exits`). A copy
 //! of the document's text, in Edit, Original, Pseudonymized or Side by
 //! side, is marked as a restored reply's copy is (`crate::review::restored_clipboard`)
 //! unless the core finds it clean (`mdoc_pii::Review::check_selection`):

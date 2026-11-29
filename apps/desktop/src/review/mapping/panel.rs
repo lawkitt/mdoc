@@ -1,4 +1,5 @@
-//! Searchable replacement overview with inline occurrence context.
+//! The Replacements panel: every identity with its mentions, searchable,
+//! each mention shown with the words around it.
 mod actions;
 mod view;
 use super::{DropTarget, MappingAction, PanelDrag, PanelFilter, PanelMenu, checklist::Tick};

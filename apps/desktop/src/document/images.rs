@@ -1,4 +1,5 @@
-//! Lazy local-image decoding, scoped to the currently open Markdown file.
+//! The images a document's Markdown shows: local image files, decoded when
+//! first drawn, for the currently open Markdown file only.
 use super::{DocumentView, images};
 use gpui::{App, Context, Entity, RenderImage, Window};
 use mdoc_editor::EditorState;

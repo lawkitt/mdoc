@@ -1,4 +1,6 @@
-//! PII toolbar and popup routing. State stays in the parent controller.
+//! The review's status and popup on the editor: the scan's progress beside
+//! Pseudonymize, and which popup shows over a mention. State stays in the
+//! parent controller.
 use super::text;
 use super::{Popup, ReviewUi};
 use crate::{document::DocumentView, ui};

@@ -1,5 +1,6 @@
-//! Before/after view: the original wording beside the
-//! pseudonymized text, both formatted like the editor and read-only, scrolling
+//! The view switcher's read-only views: the Original, the Pseudonymized,
+//! Side by side and the Reply. Side by side sets the original wording beside
+//! the pseudonymized text, both formatted like the editor, scrolling
 //! together. Live: it follows every change to the applied replacements, with
 //! the editor's replacement motion.
 mod actions;

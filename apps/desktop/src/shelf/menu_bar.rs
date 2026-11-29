@@ -9,7 +9,7 @@
 //! The setting is on by default.
 //!
 //! With "AI connector (preview)" on, the item toggles the companion window
-//! ([`crate::ai::companion`], ADR 0128) in place of the shelf popup; it also
+//! ([`crate::ai::companion`]) in place of the shelf popup; it also
 //! opens by itself for a delivery or a review request, never taking focus.
 //!
 //! `MenuBarState` (`state.rs`) holds the rules, GPUI-free; this module

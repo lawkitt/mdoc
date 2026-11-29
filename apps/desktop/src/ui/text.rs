@@ -71,7 +71,7 @@ pub(crate) fn unavailable(reason: impl std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
-    //! The sentence test (#1319, decision 6).
+    //! The sentence test.
     use std::path::{Path, PathBuf};
 
     /// Owner folders (and root files) not checked for sentences yet. An owner

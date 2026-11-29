@@ -1,4 +1,5 @@
-//! One running candidate refresh and one replaceable latest request.
+//! Variant proposals: one running search for the known names' other forms,
+//! and one latest request waiting to replace it.
 use crate::document::DocumentView;
 use gpui::Context;
 use std::sync::{

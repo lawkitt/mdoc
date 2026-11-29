@@ -1,17 +1,16 @@
-//! The companion's system-wide hotkey ([ADR 0128](../../docs/adr/0128-floating-companion-window.md);
-//! Milestone 2 item 15), macOS: ⌥M until Settings › AI connector records
-//! another or turns it off. It is registered only while the companion can
-//! open, with "AI connector (preview)" and the menu bar item on, so with
-//! the preview off nothing of it exists. A press toggles the companion as
-//! the item's click does ([`crate::shelf::menu_bar::hotkey_pressed`]); the OS
-//! hands it to mdoc without activating it, so the app the user is in keeps
-//! focus.
+//! The companion's system-wide hotkey, macOS: ⌥M until Settings › AI
+//! connector records another or turns it off. It is registered only while
+//! the companion can open, with "AI connector (preview)" and the menu bar
+//! item on, so with the preview off nothing of it exists. A press toggles
+//! the companion as the item's click does
+//! ([`crate::shelf::menu_bar::hotkey_pressed`]); the OS hands it to mdoc
+//! without activating it, so the app the user is in keeps focus.
 //!
 //! A shortcut another app or macOS holds can't be registered: Settings
 //! shows why under the row, and the menu bar item still toggles the
 //! companion. Registration goes through a [`Registrar`]: `global-hotkey`
 //! in the app; tests and headless renders never register with the OS.
-//! Windows registers nothing until its companion exists.
+//! Windows registers nothing yet.
 // Windows only ever uses the inert registrar.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 

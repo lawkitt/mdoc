@@ -1,4 +1,4 @@
-//! The companion's Win32 calls (Windows), per the item 4 spike (#1164).
+//! The companion's Win32 calls (Windows).
 //! GPUI's `WindowKind::PopUp` is a topmost tool window (off the taskbar
 //! and Alt+Tab), and `focus: false` shows it with `SW_SHOWNOACTIVATE`.
 //! GPUI has no call for the rest, so `float` makes it, through the HWND

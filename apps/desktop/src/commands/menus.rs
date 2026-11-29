@@ -3,7 +3,7 @@
 //! Quit), followed by File, Edit, View, Window and Help. Edit items use the
 //! editor's actions with their OS actions, so they also reach native
 //! Open/Save panels. The Window menu also lists the live views by title;
-//! choosing one shows it (#1160). The workspace hands over the list as it
+//! choosing one shows it. The workspace hands over the list as it
 //! changes, and the menu bar is set again. Nothing is ticked: GPUI can
 //! only rebuild the whole bar, and its macOS platform keeps every
 //! rebuild's actions, so switching documents must not rebuild it. Each

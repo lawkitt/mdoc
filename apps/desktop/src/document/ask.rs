@@ -1,9 +1,8 @@
-//! The document header's Ask (#1164 Decision 22; Milestone 2 item 10),
-//! only while "AI connector (preview)" is on and the document is in the
-//! Vault: a split button whose main part repeats the last choice, a menu
-//! of Ask Claude, Ask in a ChatGPT thread and Copy for AI, and, for an Unfiled
-//! document, the card offering "Move to a new Project and share". The
-//! window carries each choice out (`TabEvent::Ask`).
+//! The document header's Ask, only while "AI connector (preview)" is on and
+//! the document is in the Vault: a split button whose main part repeats the
+//! last choice, a menu of Ask Claude, Ask in a ChatGPT thread and Copy for
+//! AI, and, for an Unfiled document, the card offering "Move to a new
+//! Project and share". The window carries each choice out (`TabEvent::Ask`).
 use super::DocumentView;
 use crate::document::text;
 use crate::{ui, workspace::TabEvent};

@@ -1,11 +1,10 @@
-//! Settings › AI connector's setup (Milestone 2 item 11, #1164 Decision
-//! 20): mdoc adds its shim to an AI app's own config file, only after
-//! showing the user the exact entry and getting a yes, and takes it out
-//! again. Two apps:
+//! Settings › AI connector's setup: mdoc adds its shim to an AI app's own
+//! config file, only after showing the user the exact entry and getting a
+//! yes, and takes it out again. Two apps:
 //! - **Claude Desktop:** `mcpServers.mdoc` in `claude_desktop_config.json`.
 //! - **ChatGPT:** `[mcp_servers.mdoc]` in `~/.codex/config.toml`, which the
 //!   ChatGPT desktop app shares with Codex; only its Work threads call
-//!   local servers (item 2's spike).
+//!   local servers.
 //!
 //! Nothing here runs on its own: a [`Change`] is planned for the consent
 //! card, and [`apply`] writes it only if the file is still what the user

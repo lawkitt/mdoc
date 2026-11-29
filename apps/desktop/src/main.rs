@@ -1,4 +1,5 @@
-//! A file-based Markdown editor with side-by-side PDF and DOCX preview.
+//! The mdoc desktop app: it prepares legal documents for AI on the user's
+//! own computer.
 #![cfg_attr(
     all(target_os = "windows", not(debug_assertions)),
     windows_subsystem = "windows"

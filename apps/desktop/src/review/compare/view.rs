@@ -1,4 +1,4 @@
-//! How the before/after view draws: the floating view switcher and the
+//! How the view switcher's views draw: the floating view switcher and the
 //! columns with their labels.
 use super::{CompareMode, FLOAT_TOP, LABEL_HEIGHT, NARROW, SWITCHER_FADE, text};
 use crate::{document::DocumentView, ui};

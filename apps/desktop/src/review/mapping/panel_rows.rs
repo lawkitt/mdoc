@@ -1,4 +1,4 @@
-//! Replacements panel rows: group headers and mention rows.
+//! The Replacements panel's rows: group headers and mention rows.
 use super::{
     DropTarget, PanelCursor, PanelDrag, PanelMenu,
     checklist::Tick,

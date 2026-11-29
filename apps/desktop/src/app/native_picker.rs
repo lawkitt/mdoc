@@ -1,5 +1,5 @@
-//! The system's file and folder pickers (#1251). GPUI draws no window for
-//! them, so `Window::has_active_prompt` can't see one: each counts here,
+//! The system's file and folder pickers. GPUI draws no window for them,
+//! so `Window::has_active_prompt` can't see one: each counts here,
 //! app-wide, from the moment it is asked for until its answer comes back,
 //! it is cancelled, or the task waiting for it is dropped. While one is up,
 //! nothing opens by itself under it (`Workspace::modal_up`).

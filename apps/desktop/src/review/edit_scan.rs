@@ -1,7 +1,7 @@
-//! Desktop's Done for an edit: once typing pauses, the paragraphs edited
-//! since they were scanned are scanned as a fresh document is (the name
-//! finder with this tab's lists and categories), so a new name becomes a
-//! proposal (`mdoc_pii` `edited`). One scan at a time; an edit cancels it.
+//! Scanning an edit: once typing pauses, the paragraphs edited since they
+//! were scanned are scanned as a fresh document is (the name finder with
+//! this tab's lists and categories), so a new name becomes a proposal
+//! (`mdoc_pii` `edited`). One scan at a time; an edit cancels it.
 //! Copy for AI starts it at once and waits for it.
 use crate::document::DocumentView;
 use gpui::{Context, Task};
