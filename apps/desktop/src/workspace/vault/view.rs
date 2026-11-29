@@ -4,7 +4,6 @@
 //! panel and field.
 use super::text;
 use super::{OpenWithRecoveryKey, RECOVERY_FIELD};
-use crate::document::markdown_search::SearchInput;
 use crate::workspace::Workspace;
 use crate::{
     ui,
@@ -15,7 +14,6 @@ use crate::{
     },
 };
 use gpui::{Animation, AnimationExt, AnyElement, App, Context, Hsla, Window, div, prelude::*, px};
-use gpui::{Entity, Focusable};
 use std::{
     sync::{Arc, LazyLock},
     time::Duration,
@@ -340,13 +338,7 @@ impl Workspace {
         if !self.keychain.explainer {
             return None;
         }
-        if std::mem::take(&mut self.keychain.explainer_focus_pending) {
-            // Keep the first return point when Try again reopens it.
-            if !self.keychain.explainer_group.contains_focused(window, cx) {
-                self.keychain.explainer_return = window.focused(cx);
-            }
-            window.focus(&self.keychain.explainer_focus, cx);
-        }
+        self.take_explainer_focus(window, cx);
         let theme = self.theme.get();
         let palette = theme.pdf_style();
         let line = |text: &'static str| {
@@ -686,27 +678,5 @@ impl Workspace {
                     .child(error)
             }))
             .into_any_element()
-    }
-
-    pub(super) fn recovery_field(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<SearchInput> {
-        if let Some(field) = &self.recovery.field {
-            return field.clone();
-        }
-        let theme = self.theme.clone();
-        let field = cx.new(|cx| {
-            SearchInput::new(cx)
-                .with_theme(theme)
-                .with_key_context(RECOVERY_FIELD)
-                .with_placeholder(text::RECOVERY_PLACEHOLDER)
-                .with_label(text::RECOVERY_KEY)
-        });
-        let focus = field.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-        self.recovery.field = Some(field.clone());
-        field
     }
 }
