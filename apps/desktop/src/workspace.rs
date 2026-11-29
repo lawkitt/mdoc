@@ -248,7 +248,7 @@ pub(super) struct Workspace {
     /// The sidebar's focus handles, scrolls and open menus.
     sidebar_controls: sidebar::SidebarControls,
     /// The anchored menus' shared focus group, and where focus returns.
-    menus: ui::MenuFocus,
+    menus: crate::ui::MenuFocus,
     /// The Keychain explainer's Continue, focused when it opens.
     explainer_focus: gpui::FocusHandle,
     explainer_focus_pending: bool,
@@ -508,7 +508,7 @@ impl Workspace {
             tab_subscriptions: std::collections::HashMap::new(),
             sidebar,
             sidebar_controls: sidebar::SidebarControls::new(cx),
-            menus: ui::MenuFocus::new(cx),
+            menus: crate::ui::MenuFocus::new(cx),
             // Continue's own handle, so it must say it is a Tab stop.
             explainer_focus: cx.focus_handle().tab_stop(true),
             explainer_focus_pending: false,
