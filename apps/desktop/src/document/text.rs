@@ -68,8 +68,8 @@ pub(crate) fn apply_label(names: usize) -> String {
 }
 
 pub(crate) const TRY_AGAIN: &str = "Try again";
-pub(crate) const CONVERT_TO_MARKDOWN: &str = "Convert to Markdown";
-pub(crate) const PSEUDONYMIZE: &str = "Pseudonymize";
+pub(crate) const CONVERT_TO_MARKDOWN: &str = crate::commands::table::CONVERT_TO_MARKDOWN.label;
+pub(crate) const PSEUDONYMIZE: &str = crate::commands::table::PSEUDONYMIZE.label;
 /// Pseudonymize's tooltip.
 pub(crate) const FIND_NAMES_TO_REPLACE: &str = "Find names to replace";
 pub(crate) const SHARE: &str = "Share";
@@ -111,7 +111,7 @@ pub(crate) fn spelling_count(misspelled: impl Display) -> String {
 
 pub(crate) const DROP_TO_OPEN: &str = "Drop to open";
 pub(crate) const NO_SUPPORTED_FILES: &str = "No supported files";
-pub(crate) const OPEN_FILES: &str = "Open files…";
+pub(crate) const OPEN_FILES: &str = crate::commands::table::OPEN.label;
 pub(crate) const SELECT_SEVERAL: &str = "Select several to open each in its own tab";
 pub(crate) const OR_JUST_START_TYPING: &str = "or just start typing";
 /// The computer, as the empty page's privacy line names it.
