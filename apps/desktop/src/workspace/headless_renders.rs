@@ -18,7 +18,7 @@
 //! Each run makes and removes a temporary profile, redirects the app data and
 //! cache paths before building app state, injects a temporary Vault and
 //! refuses OS key access (no Keychain, no DPAPI). The Vault's new ids
-//! follow each screen's name, not chance, so a Project's colour and a
+//! follow each scene's name, not chance, so a Project's colour and a
 //! tie's order are the same in every run (#1339). It reads only public
 //! fixtures, never the real profile, clipboard or installed models, and
 //! downloads nothing: every app HTTP entry point rejects requests. The
@@ -180,8 +180,6 @@ impl Driver {
 
     /// Settles, records the screen's state, its PNG and its Tab walk.
     fn capture(&mut self, name: &str) -> Result<()> {
-        // Ids made from here to the next screen follow its name.
-        mdoc_vault::seed_ids_for_renders(name);
         let out = self.out.clone();
         eprintln!(
             "Rendering {}/{name}",
@@ -388,92 +386,132 @@ fn fixture() -> Result<(String, Vec<mdoc_pii::Detection>)> {
 
 /// Every scene in order. Later scenes build on earlier state: the fixture
 /// document, its review and its Project.
-fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) -> Result<()> {
-    let view = sidebar::navigation::scenes(d, path)?;
-    review::scenes(d, &view, detections)?;
-    settings::scenes(d)?;
-    settings::ai_connector::scenes(d)?;
-    palette::scenes(d)?;
-    document::search::scenes(d, &view)?;
-    review::before_after(d, &view)?;
-    review::applied_alias(d, &view)?;
-    review::restore::reply_view(d, &view)?;
-    document::notes::scenes(d, &view)?;
-    document::decisions::scenes(d, &view)?;
-    let project = projects::scenes(d)?;
-    sidebar::tree::scenes(d, &project)?;
-    projects::folder_sheet::scenes(d, path, &project)?;
-    ai::project::scenes(d, &project)?;
-    ai::ask::scenes(d, &project)?;
-    projects::delete(d, project)?;
-    projects::new_project::scenes(d)?;
-    ui::scenes(d)?;
-    document::comparison::scenes(d, &view)?;
-    document::import::scenes(d)?;
-    review::restore::saved_reply(d)?;
-    document::notes::promoted(d)?;
-    document::comments::scenes(d)?;
-    document::pdf_source::scenes(d)?;
-    document::pdf_source::encrypted(d)?;
-    document::pdf_source::unlocked(d)?;
-    document::pdf_source::locked(d)?;
-    document::docx_source::scenes(d)?;
-    review::merge_hint(d)?;
-    review::long_counts(d)?;
-    review::restore::share_leftover(d)?;
-    refusals::scenes(d)?;
-    review::scanning(d)?;
-    home::scenes(d)?;
-    sidebar::narrow::scenes(d, &view, path.parent().ok_or("fixture folder")?)?;
-    vault::repeated_import(d, path.parent().ok_or("fixture folder")?)?;
-    vault::original_missing(d)?;
-    vault::unavailable_home(d)?;
-    vault::recovery_key(d)?;
-    ai::companion::scenes(d)?;
-    // Last: it leaves the Vault locked.
-    shelf::scenes(d)
+/// Each scene's new Vault ids follow its call, from its start, so a
+/// screen added in one scene leaves every other scene's ids, and the
+/// colours and order they pick, as they were (#1339).
+macro_rules! scene {
+    ($call:expr) => {{
+        mdoc_vault::seed_ids_for_renders(stringify!($call));
+        $call
+    }};
 }
 
-/// The lock a run holds in its profile folder while it renders.
-const PROFILE_LOCK: &str = ".lock";
+fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) -> Result<()> {
+    let view = scene!(sidebar::navigation::scenes(d, path))?;
+    scene!(review::scenes(d, &view, detections))?;
+    scene!(settings::scenes(d))?;
+    scene!(settings::ai_connector::scenes(d))?;
+    scene!(palette::scenes(d))?;
+    scene!(document::search::scenes(d, &view))?;
+    scene!(review::before_after(d, &view))?;
+    scene!(review::applied_alias(d, &view))?;
+    scene!(review::restore::reply_view(d, &view))?;
+    scene!(document::notes::scenes(d, &view))?;
+    scene!(document::decisions::scenes(d, &view))?;
+    let project = scene!(projects::scenes(d))?;
+    scene!(sidebar::tree::scenes(d, &project))?;
+    scene!(projects::folder_sheet::scenes(d, path, &project))?;
+    scene!(ai::project::scenes(d, &project))?;
+    scene!(ai::ask::scenes(d, &project))?;
+    scene!(projects::delete(d, project))?;
+    scene!(projects::new_project::scenes(d))?;
+    scene!(ui::scenes(d))?;
+    scene!(document::comparison::scenes(d, &view))?;
+    scene!(document::import::scenes(d))?;
+    scene!(review::restore::saved_reply(d))?;
+    scene!(document::notes::promoted(d))?;
+    scene!(document::comments::scenes(d))?;
+    scene!(document::pdf_source::scenes(d))?;
+    scene!(document::pdf_source::encrypted(d))?;
+    scene!(document::pdf_source::unlocked(d))?;
+    scene!(document::pdf_source::locked(d))?;
+    scene!(document::docx_source::scenes(d))?;
+    scene!(review::merge_hint(d))?;
+    scene!(review::long_counts(d))?;
+    scene!(review::restore::share_leftover(d))?;
+    scene!(refusals::scenes(d))?;
+    scene!(review::scanning(d))?;
+    scene!(home::scenes(d))?;
+    scene!(sidebar::narrow::scenes(
+        d,
+        &view,
+        path.parent().ok_or("fixture folder")?
+    ))?;
+    scene!(vault::repeated_import(
+        d,
+        path.parent().ok_or("fixture folder")?
+    ))?;
+    scene!(vault::original_missing(d))?;
+    scene!(vault::unavailable_home(d))?;
+    scene!(vault::recovery_key(d))?;
+    scene!(ai::companion::scenes(d))?;
+    // Last: it leaves the Vault locked.
+    scene!(shelf::scenes(d))
+}
+
+/// A run's profile folder: the fixed one while this run holds its lock,
+/// else a new random one beside it.
+struct Profile {
+    dir: tempfile::TempDir,
+    /// The fixed name's lock, when this run holds it. Fields drop in order,
+    /// so the lock outlives the folder's removal.
+    _lock: Option<std::fs::File>,
+}
+
+impl Profile {
+    /// The lock sits beside `fixed` and is never removed. A run holds it
+    /// from before it looks at the folder until the folder is gone, so a
+    /// folder found while holding it is a stopped run's: it goes, and its
+    /// leftovers don't send every later run to a random name. While another
+    /// run holds it: a random name, and the screens that show it differ.
+    fn claim(fixed: &Path) -> std::io::Result<Self> {
+        let parent = fixed
+            .parent()
+            .ok_or_else(|| std::io::Error::other("no parent"))?;
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(fixed.with_extension("lock"))
+            .ok()
+            .filter(|lock| lock.try_lock().is_ok());
+        let dir = match &lock {
+            Some(_) => {
+                let _ = std::fs::remove_dir_all(fixed);
+                let name = fixed
+                    .file_name()
+                    .ok_or_else(|| std::io::Error::other("no name"))?;
+                tempfile::Builder::new()
+                    .prefix(name)
+                    .rand_bytes(0)
+                    .tempdir_in(parent)?
+            }
+            None => {
+                eprintln!(
+                    "{} is in use, so this run's profile has a random name",
+                    fixed.display()
+                );
+                tempfile::tempdir_in(parent)?
+            }
+        };
+        Ok(Self { dir, _lock: lock })
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+}
 
 pub(crate) fn run(out: &Path) -> Result<()> {
-    // Refuse existing output, so stale pictures cannot masquerade as a successful run.
-    std::fs::create_dir(out).map_err(|e| format!("create {}: {e}", out.display()))?;
-    // One name in every run, as scenes show paths inside it (the AI
+    // One profile name in every run, as scenes show paths inside it (the AI
     // connector's files): a random one changed those screens (#1339).
     let fixed = std::env::temp_dir().join("mdoc-headless-renders");
-    // A run holds the folder's lock until it ends. One that crashed or was
-    // stopped left the folder with its lock free: the folder goes, so its
-    // leftovers don't send every later run to a random name.
-    if std::fs::File::open(fixed.join(PROFILE_LOCK)).is_ok_and(|lock| lock.try_lock().is_ok()) {
-        let _ = std::fs::remove_dir_all(&fixed);
+    if std::path::absolute(out).is_ok_and(|out| out.starts_with(&fixed)) {
+        return Err(format!("{} is inside the render profile", out.display()));
     }
-    // Another run holds it, or an older build left it without a lock: then
-    // a random name, and those screens differ.
-    let profile = match tempfile::Builder::new()
-        .prefix("mdoc-headless-renders")
-        .rand_bytes(0)
-        .tempdir()
-    {
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            eprintln!(
-                "{} is in use, or was left without a lock, so this run's profile has a random name",
-                fixed.display()
-            );
-            tempfile::tempdir()
-        }
-        profile => profile,
-    }
-    .map_err(|e| e.to_string())?;
-    // Held to the end of the run; it goes before the profile does.
-    let _lock = std::fs::File::create(profile.path().join(PROFILE_LOCK))
-        .and_then(|lock| {
-            lock.try_lock()
-                .map(|()| lock)
-                .map_err(std::io::Error::other)
-        })
-        .map_err(|e| e.to_string())?;
+    // Refuse existing output, so stale pictures cannot masquerade as a successful run.
+    std::fs::create_dir(out).map_err(|e| format!("create {}: {e}", out.display()))?;
+    let profile = Profile::claim(&fixed).map_err(|e| e.to_string())?;
     mdoc_store::app_paths::isolate(profile.path().to_path_buf()).map_err(|e| e.to_string())?;
     let data_directory = mdoc_store::app_paths::data_local_dir().ok_or("missing data directory")?;
     let cache_directory = mdoc_store::app_paths::cache_dir().ok_or("missing cache directory")?;
@@ -625,4 +663,32 @@ pub(crate) fn run(out: &Path) -> Result<()> {
     .map_err(|e| e.to_string())?;
     println!("Headless renders: {}", out.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Profile;
+
+    /// A stopped run's folder goes, and the run takes the fixed name. While
+    /// a run holds it, another takes a random name and leaves the held one
+    /// as it is. Once the first run ends, the name is free again.
+    #[test]
+    fn a_stale_profile_goes_and_a_held_one_stays() {
+        let temp = tempfile::tempdir().unwrap();
+        let fixed = temp.path().join("mdoc-headless-renders");
+        std::fs::create_dir_all(fixed.join("light")).unwrap();
+        std::fs::write(fixed.join("light").join("left.txt"), "stale").unwrap();
+        let first = Profile::claim(&fixed).unwrap();
+        assert_eq!(first.path(), fixed);
+        assert!(!fixed.join("light").exists(), "the stale folder went");
+        std::fs::write(fixed.join("mine.txt"), "live").unwrap();
+        let second = Profile::claim(&fixed).unwrap();
+        assert_ne!(second.path(), fixed);
+        assert!(fixed.join("mine.txt").exists(), "a held folder stays");
+        drop(second);
+        drop(first);
+        assert!(!fixed.exists(), "the run removed its folder");
+        let third = Profile::claim(&fixed).unwrap();
+        assert_eq!(third.path(), fixed);
+    }
 }
