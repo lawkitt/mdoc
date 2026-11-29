@@ -294,22 +294,8 @@ pub(super) struct Workspace {
     /// The Keychain explainer: whether it shows, what runs after it, and
     /// its focus.
     keychain: vault::KeychainExplainer,
-    /// The AI connector and its listener, while "AI connector (preview)"
-    /// is on and the Vault is open.
-    ai_connector: Option<crate::ai::connector::Running>,
-    /// What the window knows of the AI project: the Project last viewed,
-    /// the share prompt, the activity shown.
-    ai: ai::project::AiProject,
-    /// Hears from the connector while it runs.
-    ai_poll: Option<gpui::Task<()>>,
-    /// How many system file pickers had ended at the last poll: one ended
-    /// since may have been up when a delivery in the next batch arrived.
-    pickers_ended: u64,
-    /// Where deliveries' and review requests' notifications go: the OS's,
-    /// or a recorder in tests and renders.
-    notifier: ai::deliveries::Notifier,
-    /// An Ask waiting for its Unfiled document's move (item 10).
-    ai_ask: crate::ai::ask::Waiting,
+    /// The window's AI: the connector, the AI project, deliveries and Ask.
+    ai: ai::WindowAi,
     /// Settings › Vault's key, the first-Project nudge and the wrong-key
     /// screen.
     recovery: vault::Recovery,
@@ -527,12 +513,7 @@ impl Workspace {
             projects: Default::default(),
             vault: Default::default(),
             keychain: vault::KeychainExplainer::new(cx),
-            ai_connector: None,
             ai: Default::default(),
-            ai_poll: None,
-            pickers_ended: 0,
-            notifier: Default::default(),
-            ai_ask: Default::default(),
             recovery: Default::default(),
             document_writer: Default::default(),
             shelf_source: Default::default(),

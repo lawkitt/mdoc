@@ -14,7 +14,7 @@ impl Workspace {
         project: &str,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.ai_connector.as_ref()?;
+        self.ai.connector.as_ref()?;
         let theme = self.window.theme.get();
         let last = crate::ai::ask::on_project_page(self.ask_last());
         let (ask, menu) = (project.to_string(), project.to_string());
@@ -51,7 +51,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (id, position) = self.project_ui.ask_menu.as_ref()?;
-        self.ai_connector.as_ref()?;
+        self.ai.connector.as_ref()?;
         // It belongs to the page it was opened over.
         if self.project_ui.page.as_ref().map(|page| page.id()) != Some(id.as_str()) {
             return None;

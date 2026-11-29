@@ -38,8 +38,8 @@ fn start(tabs: &Entity<Workspace>, endpoint: &Endpoint, cx: &mut VisualTestConte
             preview: true,
             ..Default::default()
         };
-        tabs.ai_connector = crate::ai::connector::start(vault, &on, Some(endpoint)).unwrap();
-        assert!(tabs.ai_connector.is_some(), "listening at once");
+        tabs.ai.connector = crate::ai::connector::start(vault, &on, Some(endpoint)).unwrap();
+        assert!(tabs.ai.connector.is_some(), "listening at once");
     });
 }
 
@@ -60,7 +60,7 @@ fn off_stops_before_its_save_lands(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
-    cx.update(|_, cx| assert!(tabs.read(cx).ai_connector.is_none()));
+    cx.update(|_, cx| assert!(tabs.read(cx).ai.connector.is_none()));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while listening(&endpoint) {
         assert!(std::time::Instant::now() < deadline, "still listening");
@@ -72,7 +72,7 @@ fn off_stops_before_its_save_lands(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
-    cx.update(|_, cx| assert!(tabs.read(cx).ai_connector.is_some()));
+    cx.update(|_, cx| assert!(tabs.read(cx).ai.connector.is_some()));
 }
 
 /// #1220: a start that fails, here on a name another mdoc holds, is shown
@@ -85,7 +85,7 @@ fn a_failed_start_reaches_settings(cx: &mut TestAppContext) {
     let _other = ipc::listen(&endpoint, std::sync::Arc::new(|_: &[u8]| Vec::new())).unwrap();
     set_preview(&tabs, true, cx);
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.ai_connector = None;
+        tabs.ai.connector = None;
         let vault = tabs.vault.vault().cloned().expect("the test Vault");
         let on = mdoc_store::settings::AiConnectorConfig {
             preview: true,
@@ -93,7 +93,7 @@ fn a_failed_start_reaches_settings(cx: &mut TestAppContext) {
         };
         let started = crate::ai::connector::start(vault, &on, Some(&endpoint));
         tabs.ai_started(started, window, cx);
-        assert!(tabs.ai_connector.is_none());
+        assert!(tabs.ai.connector.is_none());
     });
     let failed = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| (tabs.read(cx).settings.read(cx).ai_failed()).map(str::to_string))
@@ -124,16 +124,16 @@ fn turning_the_preview_off_stops_the_connector(cx: &mut TestAppContext) {
                 ..Default::default()
             })
             .unwrap();
-        let connector = tabs.ai_connector.as_ref().unwrap().connector.clone();
+        let connector = tabs.ai.connector.as_ref().unwrap().connector.clone();
         connector.share(&project.id).unwrap();
         connector
     });
     // Another setting saved leaves it running.
     set_preview(&tabs, true, cx);
-    cx.update(|_, cx| assert!(tabs.read(cx).ai_connector.is_some()));
+    cx.update(|_, cx| assert!(tabs.read(cx).ai.connector.is_some()));
     assert!(held.ai_project().is_some());
     set_preview(&tabs, false, cx);
-    cx.update(|_, cx| assert!(tabs.read(cx).ai_connector.is_none()));
+    cx.update(|_, cx| assert!(tabs.read(cx).ai.connector.is_none()));
     // Off the window's thread, a moment later (#1220).
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while held.ai_project().is_some() {
@@ -194,7 +194,7 @@ fn saved_on(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
 /// No connector, and nothing at the endpoint for a shim to reach.
 #[track_caller]
 fn assert_stopped(tabs: &Entity<Workspace>, endpoint: &Endpoint, cx: &mut VisualTestContext) {
-    cx.update(|_, cx| assert!(tabs.read(cx).ai_connector.is_none(), "the connector runs"));
+    cx.update(|_, cx| assert!(tabs.read(cx).ai.connector.is_none(), "the connector runs"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while listening(endpoint) {
         assert!(std::time::Instant::now() < deadline, "still listening");
@@ -256,7 +256,8 @@ fn on_mid_save_starts_once(cx: &mut TestAppContext) {
     assert!(listening(&endpoint));
     let first = cx.update(|_, cx| {
         tabs.read(cx)
-            .ai_connector
+            .ai
+            .connector
             .as_ref()
             .map(|r| r.connector.clone())
     });
@@ -264,7 +265,8 @@ fn on_mid_save_starts_once(cx: &mut TestAppContext) {
     publish(&tabs, crate::settings::Event::Checked, cx);
     let now = cx.update(|_, cx| {
         tabs.read(cx)
-            .ai_connector
+            .ai
+            .connector
             .as_ref()
             .map(|r| r.connector.clone())
     });

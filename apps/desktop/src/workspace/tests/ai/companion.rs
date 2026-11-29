@@ -355,7 +355,7 @@ fn save_as_document_counts_only_what_was_saved(cx: &mut TestAppContext) {
         tabs.update(cx, |tabs, cx| tabs.companion_save_reply(&reply, window, cx))
     });
     wait(cx, 800);
-    let latest = cx.update(|_, cx| tabs.read(cx).ai.latest_reply().cloned());
+    let latest = cx.update(|_, cx| tabs.read(cx).ai.project.latest_reply().cloned());
     let latest = latest.unwrap();
     assert!(
         latest.failed && !latest.saved && !latest.saving,

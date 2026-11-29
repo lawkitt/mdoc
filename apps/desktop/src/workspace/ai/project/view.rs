@@ -14,7 +14,7 @@ pub(in crate::workspace) const ACTIVITY_SHOWN: usize = 100;
 impl Workspace {
     /// The sidebar's foot: the AI project, with Stop sharing.
     pub(in crate::workspace) fn ai_indicator(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.ai_connector.as_ref()?;
+        self.ai.connector.as_ref()?;
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let shared = self
@@ -104,7 +104,7 @@ impl Workspace {
     /// The collapsed rail's mark of the AI project: its colour, its name
     /// in the tooltip, its page on a click.
     pub(in crate::workspace) fn ai_rail_icon(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.ai_connector.as_ref()?;
+        self.ai.connector.as_ref()?;
         let theme = self.window.theme.get();
         let shared = self
             .ai_shared()
@@ -115,7 +115,7 @@ impl Workspace {
         };
         let open = shared.as_ref().map(|project| project.id.clone());
         let badge = self.ai_rail_badge();
-        let label = match self.ai.unseen().len() {
+        let label = match self.ai.project.unseen().len() {
             0 => label,
             count => text::with_new(label, count),
         };
@@ -162,8 +162,8 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.ai_connector.as_ref()?;
-        let prompt = self.ai.prompt()?;
+        self.ai.connector.as_ref()?;
+        let prompt = self.ai.project.prompt()?;
         if self.drawn_modal_up(window, cx) {
             return None;
         }
@@ -326,7 +326,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_1();
-        let entries = match self.ai.activity(&project.id) {
+        let entries = match self.ai.project.activity(&project.id) {
             Some(Ok(entries)) => entries.as_slice(),
             Some(Err(error)) => {
                 return list

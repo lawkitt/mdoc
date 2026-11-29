@@ -102,7 +102,7 @@ pub(in crate::workspace::tests) fn call(
 ) -> Answer {
     let answer = cx.update(|_, cx| {
         let tabs = tabs.read(cx);
-        let running = tabs.ai_connector.as_ref().expect("the connector runs");
+        let running = tabs.ai.connector.as_ref().expect("the connector runs");
         running.call(&Request {
             v: wire::VERSION,
             app: "claude-ai".into(),
@@ -121,13 +121,13 @@ pub(in crate::workspace::tests) fn shared(
     tabs: &Entity<Workspace>,
     cx: &mut VisualTestContext,
 ) -> Option<String> {
-    cx.update(|_, cx| tabs.read(cx).ai_connector.as_ref()?.connector.ai_project())
+    cx.update(|_, cx| tabs.read(cx).ai.connector.as_ref()?.connector.ai_project())
 }
 
 fn prompt(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<Vec<String>> {
     draw(cx);
     let shown = cx.debug_bounds("ai-share-prompt").is_some();
-    let prompt = cx.update(|_, cx| tabs.read(cx).ai.prompt().map(|p| p.choices.clone()));
+    let prompt = cx.update(|_, cx| tabs.read(cx).ai.project.prompt().map(|p| p.choices.clone()));
     assert_eq!(
         shown,
         prompt.is_some(),
@@ -206,7 +206,7 @@ fn the_prompt_appears_only_when_nothing_is_shared(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(list(&tabs, cx), Answer::Refused(Refusal::NothingShared));
     draw(cx);
-    assert!(cx.update(|_, cx| tabs.read(cx).ai.prompt().is_some()));
+    assert!(cx.update(|_, cx| tabs.read(cx).ai.project.prompt().is_some()));
     assert!(cx.debug_bounds("ai-share-prompt").is_none());
     tabs.update_in(cx, |tabs, window, cx| {
         (tabs.settings).update(cx, |panel, cx| panel.close(window, cx))
@@ -319,7 +319,7 @@ fn stop_sharing_clears_the_share(cx: &mut TestAppContext) {
     );
     // The Project page's own Stop sharing, only on the AI project's page.
     tabs.update(cx, |tabs, cx| {
-        tabs.ai.not_now(std::time::Instant::now());
+        tabs.ai.project.not_now(std::time::Instant::now());
         tabs.share_with_ai(&fixture.lease.clone(), cx)
     });
     show_page(&tabs, cx, &fixture.estate);
@@ -512,7 +512,7 @@ fn the_project_page_lists_ai_activity(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("project-activity-2").is_some());
     let lines: Vec<String> = cx.update(|_, cx| {
         let tabs = tabs.read(cx);
-        let Some(Ok(entries)) = tabs.ai.activity(&fixture.lease) else {
+        let Some(Ok(entries)) = tabs.ai.project.activity(&fixture.lease) else {
             panic!("the activity is read");
         };
         let vault = tabs.opened_vault().unwrap();
@@ -574,7 +574,7 @@ fn with_the_setting_off_nothing_shows(cx: &mut TestAppContext) {
             && cx.debug_bounds("ai-share-prompt").is_none()
     };
     expand_sidebar(&tabs, cx);
-    assert!(cx.update(|_, cx| tabs.read(cx).ai_connector.is_none()));
+    assert!(cx.update(|_, cx| tabs.read(cx).ai.connector.is_none()));
     assert!(hidden(cx));
     show_page(&tabs, cx, &fixture.lease);
     assert!(cx.debug_bounds("project-segment-activity").is_none());
@@ -616,7 +616,7 @@ pub(in crate::workspace::tests) fn record_notes(
     cx: &mut VisualTestContext,
 ) -> Notes {
     let (notifier, notes) = Notifier::recording();
-    tabs.update(cx, |tabs, _| tabs.notifier = notifier);
+    tabs.update(cx, |tabs, _| tabs.ai.deliveries.notifier = notifier);
     notes
 }
 
@@ -869,7 +869,7 @@ fn a_review_request_notifies_once_and_opens_the_review(cx: &mut TestAppContext) 
         tabs.share_with_ai(&fixture.lease.clone(), cx)
     });
     let answer = cx.update(|_, cx| {
-        let running = tabs.read(cx).ai_connector.as_ref().unwrap();
+        let running = tabs.read(cx).ai.connector.as_ref().unwrap();
         running.call(&Request {
             v: wire::VERSION,
             app: "claude-ai".into(),
@@ -929,7 +929,7 @@ fn the_setting_opens_deliveries_in_front(cx: &mut TestAppContext) {
     assert!(window_active(cx));
     assert_eq!(reply_shown(&tabs, cx).as_deref(), Some(reply.as_str()));
     // Opened as it landed, it isn't counted; the one that waited still is.
-    let unseen = cx.update(|_, cx| tabs.read(cx).ai.unseen().len());
+    let unseen = cx.update(|_, cx| tabs.read(cx).ai.project.unseen().len());
     assert_eq!(unseen, 1);
     assert_eq!(notes.borrow().len(), 1);
     let (_, document) = deliver(&tabs, cx, &fixture, Kind::Document);
@@ -1073,7 +1073,7 @@ fn a_file_picker_up_keeps_a_delivery_on_the_badge(cx: &mut TestAppContext) {
     assert_ne!(reply, waiting);
     assert!(window_active(cx));
     assert_eq!(reply_shown(&tabs, cx).as_deref(), Some(reply.as_str()));
-    let unseen = cx.update(|_, cx| tabs.read(cx).ai.unseen().len());
+    let unseen = cx.update(|_, cx| tabs.read(cx).ai.project.unseen().len());
     assert_eq!(unseen, 1);
     // One that arrives while the picker is up but is heard only after the
     // picker closes waits too.
@@ -1084,7 +1084,7 @@ fn a_file_picker_up_keeps_a_delivery_on_the_badge(cx: &mut TestAppContext) {
         tabs.export_project(lease, window, cx)
     });
     let delivered = cx.update(|_, cx| {
-        let running = tabs.read(cx).ai_connector.as_ref().unwrap();
+        let running = tabs.read(cx).ai.connector.as_ref().unwrap();
         running.call(&Request {
             v: wire::VERSION,
             app: "claude-ai".into(),
@@ -1104,7 +1104,7 @@ fn a_file_picker_up_keeps_a_delivery_on_the_badge(cx: &mut TestAppContext) {
     wait(cx, 300);
     assert!(!window_active(cx));
     assert_eq!(reply_shown(&tabs, cx).as_deref(), Some(reply.as_str()));
-    let unseen = cx.update(|_, cx| tabs.read(cx).ai.unseen().len());
+    let unseen = cx.update(|_, cx| tabs.read(cx).ai.project.unseen().len());
     assert_eq!(unseen, 2);
     assert_eq!(
         notes.borrow().last().unwrap().tag,
