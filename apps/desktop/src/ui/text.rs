@@ -78,12 +78,7 @@ mod tests {
     /// item that gives its folder a `text.rs` deletes its line here. The
     /// window's owners are named `workspace/<owner>`; `workspace` alone is the
     /// window's own root files.
-    const EXEMPT: &[&str] = &[
-        "main",
-        "workspace/ai",
-        "workspace/headless_renders",
-        "workspace/replies",
-    ];
+    const EXEMPT: &[&str] = &["main", "workspace/headless_renders"];
 
     /// Test-only files not named `tests.rs`, never checked.
     const TEST_FILES: &[&str] = &[

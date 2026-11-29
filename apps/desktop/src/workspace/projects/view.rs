@@ -97,13 +97,7 @@ impl Workspace {
                         )
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
-                                this.close_project_list(window, cx);
-                                this.show_project_page(
-                                    &delete_id,
-                                    crate::workspace::projects::project_page::Place::Delete,
-                                    window,
-                                    cx,
-                                )
+                                this.delete_from_project_list(&delete_id, window, cx)
                             },
                         )),
                     )
@@ -134,25 +128,9 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_1()
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                this.project_ui.list_open = false;
-                // Unless the click focused something, focus goes back where
-                // the list was opened from.
-                let list = this.project_ui.project_list_focus.clone();
-                let back = this.project_ui.project_list_return.take();
-                let weak = cx.entity().downgrade();
-                window.defer(cx, move |window, cx| {
-                    if list.contains_focused(window, cx) {
-                        match back {
-                            Some(focus) => window.focus(&focus, cx),
-                            None => {
-                                let _ = weak.update(cx, |this, cx| this.focus_active(window, cx));
-                            }
-                        }
-                    }
-                });
-                cx.notify();
-            }))
+            .on_mouse_down_out(
+                cx.listener(|this, _, window, cx| this.project_list_clicked_out(window, cx)),
+            )
             .child(
                 div()
                     .flex()
