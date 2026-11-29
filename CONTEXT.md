@@ -173,7 +173,7 @@ with their aliases, without detection. **Restore Clipboard**: the reverse, to
 each identity's primary wording.
 
 **Shelf**: the macOS menu bar item's panel of pseudonymized documents and
-clipboard actions. Avoid "tray".
+clipboard actions. Avoid "tray" for it.
 
 **Ready document**: its text matches the fingerprint saved with no proposals
 left after a scan (below the phones' floor, every name decided and checked by
