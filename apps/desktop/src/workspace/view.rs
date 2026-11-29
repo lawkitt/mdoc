@@ -5,6 +5,7 @@ use super::{
     activate_for_drop, home, notices, palette, text, window_title,
 };
 use crate::review::PiiApplyAll;
+use crate::ui::MenuPanel;
 use crate::ui::{self, style};
 use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 
@@ -256,46 +257,34 @@ impl Render for Workspace {
                 self.sidebar_controls.document_menu.clone(),
                 |view, (id, position)| {
                     view.child(
-                        gpui::deferred(
-                            gpui::anchored().position(position).snap_to_window().child(
-                                ui::panel("document-context-menu", self.window.theme.get())
-                                    .when(cfg!(test), |v| {
-                                        v.debug_selector(|| "document-context-menu".into())
-                                    })
-                                    .key_context("UiPanel UiMenu")
-                                    .track_focus(&self.menu_focus)
-                                    .tab_group()
-                                    .tab_stop(false)
-                                    .on_action(cx.listener(
-                                        |this, _: &ui::CloseMenu, window, cx| {
-                                            this.close_document_menu(window, cx)
-                                        },
-                                    ))
-                                    .on_action(cx.listener(
-                                        |this, _: &ui::NextControl, window, cx| {
-                                            ui::cycle(window, cx, Some(&this.menu_focus), false);
-                                            cx.stop_propagation();
-                                        },
-                                    ))
-                                    .on_action(cx.listener(
-                                        |this, _: &ui::PreviousControl, window, cx| {
-                                            ui::cycle(window, cx, Some(&this.menu_focus), true);
-                                            cx.stop_propagation();
-                                        },
-                                    ))
-                                    .p_1()
-                                    .on_mouse_down_out(cx.listener(
-                                        |this, _: &gpui::MouseDownEvent, _, cx| {
-                                            this.sidebar_controls.document_menu = None;
-                                            this.sidebar_controls.move_menu = None;
-                                            cx.notify();
-                                        },
-                                    ))
-                                    .children(self.document_menu_items(&id, cx)),
-                            ),
-                        )
                         // Above the sidebar reveal it was opened from.
-                        .with_priority(1),
+                        ui::popover(
+                            ui::Placement {
+                                corner: None,
+                                position: Some(position),
+                                margin: None,
+                            },
+                            1,
+                            ui::panel("document-context-menu", self.window.theme.get())
+                                .when(cfg!(test), |v| {
+                                    v.debug_selector(|| "document-context-menu".into())
+                                })
+                                .menu_focus(
+                                    &self.menus.menu_focus,
+                                    "UiPanel UiMenu",
+                                    cx,
+                                    |this, window, cx| this.close_document_menu(window, cx),
+                                )
+                                .tab_group()
+                                .tab_stop(false)
+                                .p_1()
+                                .menu_dismiss(cx, |this, _, _, cx| {
+                                    this.sidebar_controls.document_menu = None;
+                                    this.sidebar_controls.move_menu = None;
+                                    cx.notify();
+                                })
+                                .children(self.document_menu_items(&id, cx)),
+                        ),
                     )
                 },
             )

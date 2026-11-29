@@ -112,8 +112,8 @@ fn document_menu(d: &mut Driver) -> Result<()> {
             .ok_or("no document row")?;
         // Under the first Unfiled row's label.
         let position = gpui::point(px(48.), px(230.));
-        w.menu_return = window.focused(cx);
-        window.focus(&w.menu_focus, cx);
+        w.menus.menu_return = window.focused(cx);
+        window.focus(&w.menus.menu_focus, cx);
         w.sidebar_controls.document_menu = Some((document, position));
         cx.notify();
         Ok::<_, String>(())

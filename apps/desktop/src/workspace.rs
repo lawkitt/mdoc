@@ -273,8 +273,8 @@ pub(super) struct Workspace {
     sidebar: sidebar::Sidebar<gpui::FocusHandle>,
     /// The sidebar's focus handles, scrolls and open menus.
     sidebar_controls: sidebar::SidebarControls,
-    menu_focus: gpui::FocusHandle,
-    menu_return: Option<gpui::FocusHandle>,
+    /// The anchored menus' shared focus group, and where focus returns.
+    menus: crate::ui::MenuFocus,
     /// The tree's expansion, Show all and Unfiled selection.
     tree: sidebar::tree::VaultTree,
     /// The recency switcher while ⌃Tab holds it open.
@@ -513,8 +513,7 @@ impl Workspace {
             tab_subscriptions: std::collections::HashMap::new(),
             sidebar,
             sidebar_controls: sidebar::SidebarControls::new(cx),
-            menu_focus: cx.focus_handle(),
-            menu_return: None,
+            menus: crate::ui::MenuFocus::new(cx),
             tree: Default::default(),
             switcher: None,
             settings: panel.clone(),

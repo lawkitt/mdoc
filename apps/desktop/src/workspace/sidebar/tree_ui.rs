@@ -173,7 +173,7 @@ impl Workspace {
                     .inset_0(),
             )
             .on_action(cx.listener(move |this, _: &ui::SidebarMenu, window, cx| {
-                this.menu_return = window.focused(cx);
+                this.menus.menu_return = window.focused(cx);
                 let at = bounds.get().bottom_left();
                 match &menu_key {
                     RowKey::Document(id) => {
@@ -185,7 +185,7 @@ impl Workspace {
                     RowKey::Project(id) => this.project_ui.header_menu = Some((id.clone(), at)),
                     RowKey::ShowAll => return,
                 }
-                window.focus(&this.menu_focus, cx);
+                window.focus(&this.menus.menu_focus, cx);
                 cx.notify();
             }))
             .flex()
@@ -295,10 +295,10 @@ impl Workspace {
             cx.listener({
                 let id = id.clone();
                 move |this, event: &gpui::MouseDownEvent, window, cx| {
-                    this.menu_return = window.focused(cx);
+                    this.menus.menu_return = window.focused(cx);
                     // The row keeps no focus of its own from this press.
                     window.prevent_default();
-                    window.focus(&this.menu_focus, cx);
+                    window.focus(&this.menus.menu_focus, cx);
                     this.project_ui.header_menu = Some((id.clone(), event.position));
                     cx.notify();
                 }
@@ -448,10 +448,10 @@ impl Workspace {
             cx.listener({
                 let id = id.clone();
                 move |this, event: &gpui::MouseDownEvent, window, cx| {
-                    this.menu_return = window.focused(cx);
+                    this.menus.menu_return = window.focused(cx);
                     // The row keeps no focus of its own from this press.
                     window.prevent_default();
-                    window.focus(&this.menu_focus, cx);
+                    window.focus(&this.menus.menu_focus, cx);
                     this.sidebar_controls.document_menu = Some((id.clone(), event.position));
                     this.sidebar_controls.move_menu = None;
                     cx.notify();
