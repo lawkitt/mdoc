@@ -80,9 +80,7 @@ mod tests {
     /// window's own root files.
     const EXEMPT: &[&str] = &[
         "main",
-        "workspace/ai",
         "workspace/headless_renders",
-        "workspace/replies",
     ];
 
     /// Test-only files not named `tests.rs`, never checked.
