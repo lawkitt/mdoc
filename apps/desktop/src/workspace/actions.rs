@@ -364,7 +364,7 @@ impl Workspace {
     /// appearance observer: setting the appearance notifies it.
     pub(super) fn sync_app_appearance(&self, cx: &App) {
         #[cfg(target_os = "macos")]
-        cx.set_window_appearance(style::app_appearance(self.theme_choice));
+        cx.set_window_appearance(style::app_appearance(self.window.theme_choice));
         #[cfg(not(target_os = "macos"))]
         let _ = cx;
     }
