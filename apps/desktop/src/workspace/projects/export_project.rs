@@ -112,7 +112,7 @@ impl Workspace {
         for tab in self.open_members(&project, cx) {
             if self.write_tab_now(tab, &vault, cx).is_err() {
                 // Its edit is in no file: the notice below names it.
-                self.unsaved.insert(tab);
+                self.tabs.unsaved.insert(tab);
                 continue;
             }
             let document = self.tab_document(tab, cx);
@@ -183,7 +183,7 @@ impl Workspace {
         let mut unsaved: Vec<String> = (self.open_members(project, cx).into_iter())
             .filter_map(|id| {
                 let view = self.tabs.get(id)?.view()?.read(cx);
-                let behind = self.unsaved.contains(&id)
+                let behind = self.tabs.unsaved.contains(&id)
                     || view.unsaved(cx)
                     || view.notes.unsaved()
                     || view.saved_review() != view.session.document.review;

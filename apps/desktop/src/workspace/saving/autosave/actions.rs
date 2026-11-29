@@ -205,8 +205,8 @@ impl Workspace {
                 if let Some(tab) = tab {
                     // The close waiting on them stops, and the view stays
                     // with its notes.
-                    self.closing_after_write.remove(&tab);
-                    self.unsaved.insert(tab);
+                    self.tabs.closing_after_write.remove(&tab);
+                    self.tabs.unsaved.insert(tab);
                 }
                 if self.quit_flow.abandon() {
                     Self::quit_cancelled(cx);
@@ -580,7 +580,7 @@ impl Workspace {
             }
         });
         self.tabs.set_document(tab, Some(document));
-        self.unsaved.remove(&tab);
+        self.tabs.unsaved.remove(&tab);
         // Back reaches it by its id, also once it is evicted.
         self.navigation.rename(
             &crate::workspace::sidebar::navigation::Stop::Tab(tab),
@@ -604,9 +604,9 @@ impl Workspace {
             _ => None,
         };
         if let Some(tab) = tab {
-            self.closing_after_write.remove(&tab);
+            self.tabs.closing_after_write.remove(&tab);
             // Its edit is in no file: eviction keeps it.
-            self.unsaved.insert(tab);
+            self.tabs.unsaved.insert(tab);
         }
         if self.quit_flow.abandon() {
             Self::quit_cancelled(cx);
@@ -640,10 +640,10 @@ impl Workspace {
         // A Copy for AI waiting for what it shows to be written.
         self.copy_for_ai_after_write(cx);
         // Closes that waited for their writes go now.
-        let closing: Vec<u64> = self.closing_after_write.iter().copied().collect();
+        let closing: Vec<u64> = self.tabs.closing_after_write.iter().copied().collect();
         for tab in closing {
             if !self.write_pending_for(tab, cx) {
-                self.closing_after_write.remove(&tab);
+                self.tabs.closing_after_write.remove(&tab);
                 self.remove(tab, window, cx);
             }
         }
@@ -730,7 +730,7 @@ impl Workspace {
             if !view.read(cx).session.document.is(&document) {
                 continue;
             }
-            self.unsaved.remove(&tab);
+            self.tabs.unsaved.remove(&tab);
             let member = view.update(cx, |view, cx| {
                 view.session.document.saved = save.markdown.clone();
                 view.session.document.review = save.review.clone();

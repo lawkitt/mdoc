@@ -313,14 +313,6 @@ pub(super) struct Workspace {
     /// Viewing copies of originals: an app-private cache folder, one
     /// subfolder per tab, removed when the tab closes and cleared at launch.
     viewing_root: Option<PathBuf>,
-    /// Tabs whose close waits for their last text to be written: a write
-    /// that fails keeps the tab and its edit.
-    closing_after_write: std::collections::HashSet<u64>,
-    /// Of those, the ones eviction closes: viewing one again keeps it.
-    evicting: std::collections::HashSet<u64>,
-    /// Views whose last write failed: their edit is in no file, so eviction
-    /// keeps them.
-    unsaved: std::collections::HashSet<u64>,
     /// What the window keeps for the shelf and its Copy for AI.
     shelf_source: shelf_source::ShelfSource,
     /// One admission at a time, so a repeat waits for the import before it.
@@ -539,9 +531,6 @@ impl Workspace {
             recovery: Default::default(),
             document_writer: Default::default(),
             admitted_from: Default::default(),
-            closing_after_write: Default::default(),
-            evicting: Default::default(),
-            unsaved: Default::default(),
             shelf_source: Default::default(),
             admitting: false,
             admit_queue: Default::default(),
