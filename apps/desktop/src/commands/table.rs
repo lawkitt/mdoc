@@ -174,9 +174,10 @@ pub(crate) const PSEUDONYMIZE_CLIPBOARD: Command =
         Box::new(workspace::PseudonymizeClipboard)
     })
     .menu(text::PSEUDONYMIZE_CLIPBOARD_MENU);
-pub(crate) const RESTORE_CLIPBOARD: Command = Command::new(text::RESTORE_CLIPBOARD_MENU, || {
+pub(crate) const RESTORE_CLIPBOARD: Command = Command::new(text::RESTORE_CLIPBOARD, || {
     Box::new(workspace::RestoreClipboard)
-});
+})
+.menu(text::RESTORE_CLIPBOARD_MENU);
 
 // ---- View ------------------------------------------------------------------------
 

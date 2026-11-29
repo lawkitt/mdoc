@@ -55,7 +55,7 @@ impl Workspace {
         };
         // Its aliases are the document's as it shows them; a move waiting
         // to run would read them in another mapping.
-        if self.moving.contains(&document) {
+        if self.projects.moving.contains(&document) {
             self.notices.post(text::MOVING.to_string());
             cx.notify();
             return;
@@ -125,7 +125,8 @@ impl Workspace {
         let tab = match &save {
             ReplySave::Box { tab, .. } | ReplySave::Pasted { tab, .. } => *tab,
         };
-        let moving = (self.tab_document(tab, cx)).is_some_and(|d| self.moving.contains(&d));
+        let moving =
+            (self.tab_document(tab, cx)).is_some_and(|d| self.projects.moving.contains(&d));
         if !moving && let Err(error) = self.write_tab_now(tab, &vault, cx) {
             self.unsaved.insert(tab);
             let open = match &save {
@@ -147,7 +148,7 @@ impl Workspace {
                 };
                 // A move of it waits behind this save: it loads again with
                 // its new aliases, and its next autosave queues the box.
-                if self.moving.contains(&document) {
+                if self.projects.moving.contains(&document) {
                     return;
                 }
                 let (saved, unsaved, title) = view.read_with(cx, |view, _| {
@@ -320,7 +321,7 @@ impl Workspace {
             restored: RestoredText::default(),
             made_from: None,
             next: 0,
-            copied: false,
+            copied: None,
             scroll,
             copy_focus: copy_focus.clone(),
             next_focus,
@@ -406,7 +407,18 @@ impl Workspace {
         cx.write_to_clipboard(crate::review::restored_clipboard::item(
             page.restored.text.clone(),
         ));
-        page.copied = true;
+        // A new copy restarts it, as the document's Copied does.
+        page.copied = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(crate::document::COPIED_FOR)
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(page) = this.reply_page.as_mut() {
+                    page.copied = None;
+                }
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
