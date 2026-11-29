@@ -63,7 +63,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(SharedString::from(count.to_string()))
+                .child(SharedString::from(text::badge_count(count)))
                 .into_any_element(),
         )
     }

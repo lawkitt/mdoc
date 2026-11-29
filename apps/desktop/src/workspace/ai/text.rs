@@ -138,6 +138,10 @@ pub(crate) fn new_from_ai_apps(count: usize) -> String {
 pub(crate) fn new_count(count: usize) -> String {
     format!("{count} new")
 }
+/// The collapsed rail's badge: the count alone.
+pub(crate) fn badge_count(count: usize) -> String {
+    count.to_string()
+}
 
 // Ask.
 
@@ -156,8 +160,8 @@ pub(crate) const MORE_WAYS_TO_ASK: &str = "More ways to ask";
 
 /// A listed document AI apps can read.
 pub(crate) const READY: &str = "Ready";
-/// A listed document that needs review, and why (`reason`). The companion
-/// reads this prefix back.
+/// A listed document that needs review, and why (`reason`), after the
+/// companion's own prefix, which it reads back.
 pub(crate) fn needs_review(reason: impl Display) -> String {
-    format!("Needs review · {reason}")
+    format!("{}{reason}", crate::ai::text::NEEDS_REVIEW)
 }

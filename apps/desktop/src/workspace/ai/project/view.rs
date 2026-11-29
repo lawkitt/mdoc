@@ -5,7 +5,6 @@ use crate::workspace::ai::text;
 use crate::workspace::{Workspace, projects::project_page::Place};
 use crate::{ui, ui::style};
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
-use mdoc_store::document_id::VaultId;
 use mdoc_vault::{AiActivity, AiEvent, Project};
 use std::collections::HashMap;
 
@@ -372,14 +371,8 @@ impl Workspace {
                         .truncate()
                         .when(target.is_none(), |v| v.cursor_default())
                         .on_click(cx.listener(
-                            move |this, _, window, cx| match &target {
-                                Some(Opens::Document(id)) => {
-                                    if let Some(id) = VaultId::parse(id) {
-                                        this.open_project_member(id, window, cx);
-                                    }
-                                }
-                                Some(Opens::Reply(id)) => this.open_reply(id, window, cx),
-                                None => {}
+                            move |this, _, window, cx| {
+                                this.open_activity(target.as_ref(), window, cx)
                             },
                         )),
                     )
