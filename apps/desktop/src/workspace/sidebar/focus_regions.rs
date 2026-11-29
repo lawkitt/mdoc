@@ -162,7 +162,7 @@ impl Workspace {
         // Modal surfaces keep focus until closed.
         if self.settings.read(cx).open
             || self.project_ui.list_open
-            || self.project_ui.explainer
+            || self.keychain.explainer
             || self.folder_sheets.open()
             || self.new_project.is_some()
             || self.palette.palette.is_some()

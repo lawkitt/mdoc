@@ -25,11 +25,11 @@ impl Workspace {
         if !self.vault.needs_key() {
             return true;
         }
-        self.project_ui.explainer = true;
-        self.explainer_focus_pending = true;
+        self.keychain.explainer = true;
+        self.keychain.explainer_focus_pending = true;
         // An action already waiting still runs, before this one.
-        let earlier = self.project_ui.then.take();
-        self.project_ui.then = Some(Box::new(move |this, window, cx| {
+        let earlier = self.keychain.then.take();
+        self.keychain.then = Some(Box::new(move |this, window, cx| {
             if let Some(earlier) = earlier {
                 earlier(this, window, cx);
             }
@@ -46,8 +46,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.vault.needs_key() {
-            self.project_ui.explainer = true;
-            self.explainer_focus_pending = true;
+            self.keychain.explainer = true;
+            self.keychain.explainer_focus_pending = true;
             cx.notify();
         }
     }
@@ -60,7 +60,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.close_explainer(window, cx);
-        let then = self.project_ui.then.take();
+        let then = self.keychain.then.take();
         match self.unlock_vault(window, cx) {
             Ok(()) if self.vault.vault().is_some() => {
                 if let Some(then) = then {
@@ -69,7 +69,7 @@ impl Workspace {
             }
             // Declined: Try again still owes the user the action.
             Err(_) => {
-                self.project_ui.then = then;
+                self.keychain.then = then;
                 self.carry_out_notices(self.notices.show_locked_projects());
             }
             Ok(()) => self.folder_key_cancelled(),
@@ -84,18 +84,19 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.close_explainer(window, cx);
-        self.project_ui.then = None;
+        self.keychain.then = None;
         self.folder_key_cancelled();
         cx.notify();
     }
 
     /// Hide the explainer and give focus back to where it was.
     pub(super) fn close_explainer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.project_ui.explainer {
+        if !self.keychain.explainer {
             return;
         }
-        self.project_ui.explainer = false;
+        self.keychain.explainer = false;
         let focus = self
+            .keychain
             .explainer_return
             .take()
             .unwrap_or_else(|| self.focus.clone());
@@ -716,9 +717,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // An existing modal keeps focus; the list waits for it.
-        if self.project_ui.explainer {
-            let earlier = self.project_ui.then.take();
-            self.project_ui.then = Some(Box::new(move |this, window, cx| {
+        if self.keychain.explainer {
+            let earlier = self.keychain.then.take();
+            self.keychain.then = Some(Box::new(move |this, window, cx| {
                 if let Some(earlier) = earlier {
                     earlier(this, window, cx);
                 }

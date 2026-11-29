@@ -338,15 +338,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.project_ui.explainer {
+        if !self.keychain.explainer {
             return None;
         }
-        if std::mem::take(&mut self.explainer_focus_pending) {
+        if std::mem::take(&mut self.keychain.explainer_focus_pending) {
             // Keep the first return point when Try again reopens it.
-            if !self.explainer_group.contains_focused(window, cx) {
-                self.explainer_return = window.focused(cx);
+            if !self.keychain.explainer_group.contains_focused(window, cx) {
+                self.keychain.explainer_return = window.focused(cx);
             }
-            window.focus(&self.explainer_focus, cx);
+            window.focus(&self.keychain.explainer_focus, cx);
         }
         let theme = self.theme.get();
         let palette = theme.pdf_style();
@@ -408,15 +408,15 @@ impl Workspace {
                             .on_action(|_: &RetryDocument, _, _| {})
                             // Tab cycles only its own buttons.
                             .key_context("UiPanel")
-                            .track_focus(&self.explainer_group)
+                            .track_focus(&self.keychain.explainer_group)
                             .tab_group()
                             .tab_stop(false)
                             .on_action(cx.listener(|this, _: &ui::NextControl, window, cx| {
-                                ui::cycle(window, cx, Some(&this.explainer_group), false);
+                                ui::cycle(window, cx, Some(&this.keychain.explainer_group), false);
                                 cx.stop_propagation();
                             }))
                             .on_action(cx.listener(|this, _: &ui::PreviousControl, window, cx| {
-                                ui::cycle(window, cx, Some(&this.explainer_group), true);
+                                ui::cycle(window, cx, Some(&this.keychain.explainer_group), true);
                                 cx.stop_propagation();
                             }))
                             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
@@ -493,7 +493,7 @@ impl Workspace {
                                         .when(cfg!(test), |v| {
                                             v.debug_selector(|| "keychain-continue".into())
                                         })
-                                        .track_focus(&self.explainer_focus)
+                                        .track_focus(&self.keychain.explainer_focus)
                                         .on_click(
                                             cx.listener(|this, _, window, cx| {
                                                 this.continue_unlock(window, cx)

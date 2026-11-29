@@ -21,7 +21,7 @@ impl Workspace {
         // The sheet keeps focus while it is the top dialog: a document that
         // finishes loading behind it must not take the keyboard.
         let field = sheet.input.read(cx).focus_handle(cx);
-        if !self.project_ui.explainer
+        if !self.keychain.explainer
             && !window.has_active_prompt()
             && !self.new_project_group.contains_focused(window, cx)
         {

@@ -323,7 +323,7 @@ impl Workspace {
             || window.has_active_prompt()
             || self.new_project.is_some()
             || self.folder_sheets.open()
-            || self.project_ui.explainer
+            || self.keychain.explainer
     }
 
     // ---- What the window shows --------------------------------------------

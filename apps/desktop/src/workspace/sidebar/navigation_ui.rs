@@ -107,7 +107,7 @@ impl Workspace {
         // Navigation must preserve the restrictions of stacked modal surfaces.
         if self.settings.read(cx).open
             || self.project_ui.list_open
-            || self.project_ui.explainer
+            || self.keychain.explainer
             || self.folder_sheets.open()
             || self.new_project.is_some()
             || self.palette.palette.is_some()

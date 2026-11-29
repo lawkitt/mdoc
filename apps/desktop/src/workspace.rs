@@ -263,12 +263,6 @@ pub(super) struct Workspace {
     rail_home_focus: gpui::FocusHandle,
     panel_home_focus: gpui::FocusHandle,
     menu_focus: gpui::FocusHandle,
-    /// The Keychain explainer's Continue, focused when it opens.
-    explainer_focus: gpui::FocusHandle,
-    explainer_focus_pending: bool,
-    /// The explainer's focus group, and where focus returns when it closes.
-    explainer_group: gpui::FocusHandle,
-    explainer_return: Option<gpui::FocusHandle>,
     menu_return: Option<gpui::FocusHandle>,
     sidebar_scroll: gpui::ScrollHandle,
     /// Each tree row's focus handle, by row.
@@ -349,6 +343,9 @@ pub(super) struct Workspace {
     window_handle: gpui::AnyWindowHandle,
     /// The Vault, once the key opened it.
     vault: vault::VaultState,
+    /// The Keychain explainer: whether it shows, what runs after it, and
+    /// its focus.
+    keychain: vault::KeychainExplainer,
     /// The AI connector and its listener, while "AI connector (preview)"
     /// is on and the Vault is open.
     ai_connector: Option<crate::ai::connector::Running>,
@@ -576,11 +573,6 @@ impl Workspace {
             rail_home_focus: cx.focus_handle().tab_stop(true),
             panel_home_focus: cx.focus_handle().tab_stop(true),
             menu_focus: cx.focus_handle(),
-            // Continue's own handle, so it must say it is a Tab stop.
-            explainer_focus: cx.focus_handle().tab_stop(true),
-            explainer_focus_pending: false,
-            explainer_group: cx.focus_handle(),
-            explainer_return: None,
             menu_return: None,
             sidebar_scroll: gpui::ScrollHandle::new(),
             tree_row_focus: Default::default(),
@@ -635,6 +627,7 @@ impl Workspace {
             next_op: 0,
             window_handle: window.window_handle(),
             vault: Default::default(),
+            keychain: vault::KeychainExplainer::new(cx),
             ai_connector: None,
             ai: Default::default(),
             ai_poll: None,
@@ -984,7 +977,7 @@ impl Workspace {
     /// Project's sheet keeps focus until answered.
     fn dialog_up(&self, window: &Window) -> bool {
         window.has_active_prompt()
-            || self.project_ui.explainer
+            || self.keychain.explainer
             || self.folder_sheets.open()
             || self.new_project.is_some()
     }
@@ -1642,7 +1635,7 @@ impl Workspace {
         if self.showing_overview(cx)
             || self.settings.read(cx).open
             || self.project_ui.list_open
-            || self.project_ui.explainer
+            || self.keychain.explainer
             || self.folder_sheets.open()
             || self.new_project.is_some()
             || self.palette.palette.is_some()

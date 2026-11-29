@@ -18,8 +18,7 @@ mod text;
 mod view;
 
 use crate::document::markdown_search;
-use crate::workspace::Workspace;
-use gpui::{App, Context, Entity, Window};
+use gpui::{App, Entity};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::MoveUndo;
 pub(crate) use state::ProjectLink;
@@ -64,10 +63,6 @@ pub(in crate::workspace) struct ProjectsState {
     /// its name is ready to edit once the document's tab has loaded again.
     naming: std::collections::HashMap<VaultId, String>,
     pub(in crate::workspace) list_open: bool,
-    /// The Keychain explainer is shown.
-    pub(in crate::workspace) explainer: bool,
-    /// What runs once the explainer's Continue opened the key.
-    then: Option<AfterUnlock>,
     /// Projects changed since their last write was queued.
     unwritten: HashSet<String>,
     pub(in crate::workspace) toast: Option<MoveToast>,
@@ -75,8 +70,6 @@ pub(in crate::workspace) struct ProjectsState {
     #[cfg(test)]
     pub(in crate::workspace) member_reads: usize,
 }
-
-type AfterUnlock = Box<dyn FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 
 impl ProjectsState {
     /// Project `id`'s last write failed: queue it again with the next.
