@@ -185,7 +185,7 @@ impl Run<'_> {
         // What the question names, as the window asked it.
         let tabs = self.tabs.clone();
         let named: Vec<String> = self.cx.update(|_, cx| {
-            tabs.update(cx, |tabs, _| tabs.asked_to_delete.pop_front())
+            tabs.update(cx, |tabs, _| tabs.projects.asked_to_delete.pop_front())
                 .unwrap_or_default()
                 .iter()
                 .map(|id| id.as_str().to_string())
@@ -334,7 +334,11 @@ impl Run<'_> {
             panic!("the window did not quit: {notice:?}");
         }
         let tabs = self.tabs.clone();
-        (self.cx.cx).update(|cx| tabs.update(cx, |tabs, _| std::mem::take(&mut tabs.exports_seen)))
+        (self.cx.cx).update(|cx| {
+            tabs.update(cx, |tabs, _| {
+                std::mem::take(&mut tabs.projects.exports_seen)
+            })
+        })
     }
 }
 
@@ -557,16 +561,22 @@ const JOBS: &[(&str, &str)] = &[
     ("workspace/saving/autosave.rs", "write_captured"),
     ("workspace/saving/autosave.rs", "save_vault"),
     ("workspace/saving/autosave.rs", "create_tab_now"),
-    ("workspace/projects/projects_ui.rs", "write_now"),
-    ("workspace/projects/projects_ui.rs", "run_op"),
-    ("workspace/projects/projects_ui.rs", "run_delete"),
+    ("workspace/projects/actions.rs", "write_now"),
+    ("workspace/projects/moves/actions.rs", "run_op"),
+    ("workspace/projects/delete.rs", "run_delete"),
     ("workspace/sidebar/actions.rs", "run_delete_documents"),
-    ("workspace/replies.rs", "run_reply_save"),
-    ("workspace/replies.rs", "run_promote"),
-    ("workspace/replies.rs", "run_delete_reply"),
+    ("workspace/replies/actions.rs", "run_reply_save"),
+    ("workspace/replies/actions.rs", "run_promote"),
+    ("workspace/replies/actions.rs", "run_delete_reply"),
     ("workspace/saving/intake.rs", "run_import"),
-    ("workspace/projects/folder_sheet_ui.rs", "run_new_project"),
-    ("workspace/projects/new_project.rs", "run_empty_project"),
+    (
+        "workspace/projects/folder_sheet/actions.rs",
+        "run_new_project",
+    ),
+    (
+        "workspace/projects/new_project/actions.rs",
+        "run_empty_project",
+    ),
     ("workspace/vault/user_lists.rs", "run_user_lists"),
     ("workspace/projects/export_project.rs", "run_export"),
 ];
