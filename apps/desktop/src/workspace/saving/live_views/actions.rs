@@ -160,7 +160,7 @@ impl Workspace {
         self.activate(active, window, cx);
         // Sealed with another key: Home asks for the recovery key first.
         self.recovery_screen_opened(window, cx);
-        for (paths, project) in std::mem::take(&mut self.pending_open) {
+        for (paths, project) in std::mem::take(&mut self.tabs.pending_open) {
             self.open_paths_into(paths, project, window, cx);
         }
         cx.notify();
@@ -441,7 +441,7 @@ impl Workspace {
 
     /// Where tab `id` keeps its viewing copy.
     pub(in crate::workspace) fn viewing_dir(&self, id: u64) -> Option<PathBuf> {
-        Some(self.viewing_root.as_ref()?.join(id.to_string()))
+        Some(self.tabs.viewing_root.as_ref()?.join(id.to_string()))
     }
 
     pub(in crate::workspace) fn activate(

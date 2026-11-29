@@ -281,11 +281,6 @@ pub(super) struct Workspace {
     switcher: Option<sidebar::switcher::Switcher>,
     settings: Entity<crate::settings::Panel>,
     settings_subscription: Option<Subscription>,
-    /// Opens that wait for launch, or for a dialog to be answered, whole:
-    /// their paths and the Project row they were dropped on.
-    pending_open: Vec<(Vec<PathBuf>, Option<String>)>,
-    /// Opens wait in `pending_open` for a dialog to be answered.
-    awaiting_prompt: bool,
     notices: notices::Notices,
     docx_queue: saving::docx_queue::DocxQueue,
     quit_flow: saving::quit_flow::QuitFlow,
@@ -320,9 +315,6 @@ pub(super) struct Workspace {
     recovery: vault::Recovery,
     /// Documents' autosaves, one write at a time.
     document_writer: saving::autosave::Writer,
-    /// Viewing copies of originals: an app-private cache folder, one
-    /// subfolder per tab, removed when the tab closes and cleared at launch.
-    viewing_root: Option<PathBuf>,
     /// What the window keeps for the shelf and its Copy for AI.
     shelf_source: shelf_source::ShelfSource,
     home: home::Home,
@@ -376,7 +368,7 @@ impl Workspace {
         });
         let path = this.session_writer.path().cloned();
         // Tabs name Vault documents, so the Vault opens before they restore.
-        let viewing = this.viewing_root.clone();
+        let viewing = this.tabs.viewing_root.clone();
         let task = cx.background_executor().spawn(async move {
             // Viewing copies a crash left behind go before anything opens.
             if let Some(viewing) = viewing {
@@ -507,7 +499,16 @@ impl Workspace {
                 cx.focus_handle(),
                 cx.focus_handle(),
             ),
-            tabs: saving::live_views::LiveViews::default(),
+            tabs: {
+                let mut tabs = saving::live_views::LiveViews::default();
+                // Tests name their own; they never touch the real cache.
+                tabs.viewing_root = if cfg!(test) {
+                    None
+                } else {
+                    mdoc_store::app_paths::cache_dir().map(|dir| dir.join("mdoc").join("viewing"))
+                };
+                tabs
+            },
             navigation: Default::default(),
             tab_subscriptions: std::collections::HashMap::new(),
             sidebar,
@@ -518,8 +519,6 @@ impl Workspace {
             switcher: None,
             settings: panel.clone(),
             settings_subscription: None,
-            pending_open: Vec::new(),
-            awaiting_prompt: false,
             notices: Default::default(),
             docx_queue: saving::docx_queue::DocxQueue::default(),
             quit_flow: saving::quit_flow::QuitFlow::default(),
@@ -538,12 +537,6 @@ impl Workspace {
             recovery: Default::default(),
             document_writer: Default::default(),
             shelf_source: Default::default(),
-            // Tests name their own; they never touch the real cache.
-            viewing_root: if cfg!(test) {
-                None
-            } else {
-                mdoc_store::app_paths::cache_dir().map(|dir| dir.join("mdoc").join("viewing"))
-            },
             home: home::Home::new(),
             palette: palette::Overlays::default(),
             _appearance: None,

@@ -159,7 +159,7 @@ impl Workspace {
         let dir = tempfile::tempdir().expect("temporary Vault folder");
         let vault = Vault::open(dir.path().join("vault"), &[3; 32]).expect("temporary Vault");
         self.use_vault(vault);
-        self.viewing_root = Some(dir.path().join("viewing"));
+        self.tabs.viewing_root = Some(dir.path().join("viewing"));
         self.test_only.test_vault_dir = Some(dir);
     }
 

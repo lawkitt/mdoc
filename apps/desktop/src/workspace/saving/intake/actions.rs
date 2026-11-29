@@ -446,10 +446,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.awaiting_prompt {
+        if self.tabs.awaiting_prompt {
             return;
         }
-        self.awaiting_prompt = true;
+        self.tabs.awaiting_prompt = true;
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -459,8 +459,8 @@ impl Workspace {
                     if this.dialog_up(window) {
                         return false;
                     }
-                    this.awaiting_prompt = false;
-                    for (paths, project) in std::mem::take(&mut this.pending_open) {
+                    this.tabs.awaiting_prompt = false;
+                    for (paths, project) in std::mem::take(&mut this.tabs.pending_open) {
                         this.open_paths_into(paths, project, window, cx);
                     }
                     true
@@ -484,7 +484,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if !self.window.ready {
-            self.pending_open.push((paths, project));
+            self.tabs.pending_open.push((paths, project));
             return;
         }
         if self.intake_refused(window, cx) {
@@ -494,7 +494,7 @@ impl Workspace {
         // until answered, and the paths open after. Checked before
         // quitting, so a cancelled quit still opens them.
         if self.dialog_up(window) {
-            self.pending_open.push((paths, project));
+            self.tabs.pending_open.push((paths, project));
             self.open_after_prompt(window, cx);
             return;
         }
@@ -524,7 +524,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 // A dialog that came up while the paths resolved keeps focus.
                 if this.dialog_up(window) {
-                    this.pending_open.push((requested, project));
+                    this.tabs.pending_open.push((requested, project));
                     this.open_after_prompt(window, cx);
                     return;
                 }
