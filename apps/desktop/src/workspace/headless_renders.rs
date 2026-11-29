@@ -434,13 +434,23 @@ fn scenarios(d: &mut Driver, path: &Path, detections: &[mdoc_pii::Detection]) ->
     shelf::scenes(d)
 }
 
+/// The lock a run holds in its profile folder while it renders.
+const PROFILE_LOCK: &str = ".lock";
+
 pub(crate) fn run(out: &Path) -> Result<()> {
     // Refuse existing output, so stale pictures cannot masquerade as a successful run.
     std::fs::create_dir(out).map_err(|e| format!("create {}: {e}", out.display()))?;
     // One name in every run, as scenes show paths inside it (the AI
     // connector's files): a random one changed those screens (#1339).
-    // Another run may hold it, or one that crashed left it: then a random
-    // name, and those screens differ.
+    let fixed = std::env::temp_dir().join("mdoc-headless-renders");
+    // A run holds the folder's lock until it ends. One that crashed or was
+    // stopped left the folder with its lock free: the folder goes, so its
+    // leftovers don't send every later run to a random name.
+    if std::fs::File::open(fixed.join(PROFILE_LOCK)).is_ok_and(|lock| lock.try_lock().is_ok()) {
+        let _ = std::fs::remove_dir_all(&fixed);
+    }
+    // Another run holds it, or an older build left it without a lock: then
+    // a random name, and those screens differ.
     let profile = match tempfile::Builder::new()
         .prefix("mdoc-headless-renders")
         .rand_bytes(0)
@@ -448,14 +458,22 @@ pub(crate) fn run(out: &Path) -> Result<()> {
     {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             eprintln!(
-                "{} exists, so this run's profile has a random name",
-                std::env::temp_dir().join("mdoc-headless-renders").display()
+                "{} is in use, or was left without a lock, so this run's profile has a random name",
+                fixed.display()
             );
             tempfile::tempdir()
         }
         profile => profile,
     }
     .map_err(|e| e.to_string())?;
+    // Held to the end of the run; it goes before the profile does.
+    let _lock = std::fs::File::create(profile.path().join(PROFILE_LOCK))
+        .and_then(|lock| {
+            lock.try_lock()
+                .map(|()| lock)
+                .map_err(std::io::Error::other)
+        })
+        .map_err(|e| e.to_string())?;
     mdoc_store::app_paths::isolate(profile.path().to_path_buf()).map_err(|e| e.to_string())?;
     let data_directory = mdoc_store::app_paths::data_local_dir().ok_or("missing data directory")?;
     let cache_directory = mdoc_store::app_paths::cache_dir().ok_or("missing cache directory")?;
