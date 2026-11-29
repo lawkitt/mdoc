@@ -14,6 +14,88 @@ use mdoc_vault::{Colour, DocumentSummary, ReplySummary};
 use std::{cell::RefCell, collections::HashMap};
 
 impl Workspace {
+    /// Esc in the page's ⋯ menu: it closes, and focus goes back where it was.
+    pub(super) fn close_project_header_menu(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.project_ui.header_menu = None;
+        if let Some(focus) = self.menu_return.take() {
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// A click outside the page's ⋯ menu closes it.
+    pub(super) fn dismiss_project_header_menu(&mut self, cx: &mut Context<Self>) {
+        self.project_ui.header_menu = None;
+        cx.notify();
+    }
+
+    /// The ⋯ menu's Rename, Colour and Categories: the menu closes, and the
+    /// page shows that place.
+    pub(super) fn project_menu_show(
+        &mut self,
+        id: &str,
+        place: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.project_ui.header_menu = None;
+        self.show_project_page(id, place, window, cx);
+    }
+
+    /// The ⋯ menu's Export Project…: the menu closes, and the export starts.
+    pub(super) fn project_menu_export(
+        &mut self,
+        project: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.project_ui.header_menu = None;
+        self.export_project(project, window, cx);
+    }
+
+    /// The ⋯ menu's Delete Project…: the menu closes, and the delete starts.
+    pub(super) fn project_menu_delete(
+        &mut self,
+        project: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.project_ui.header_menu = None;
+        self.delete_project(project, window, cx);
+    }
+
+    /// Files dropped anywhere on the page: Home's drop hint goes, and they
+    /// are imported into the Project.
+    pub(super) fn drop_on_project_page(
+        &mut self,
+        paths: &gpui::ExternalPaths,
+        project: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.home.drop = None;
+        self.drop_on_project(paths, project, window, cx);
+    }
+
+    /// The colour button shows the swatches, or hides them.
+    pub(super) fn toggle_project_swatches(&mut self, cx: &mut Context<Self>) {
+        if let Some(page) = self.project_ui.page.as_mut() {
+            page.swatches = !page.swatches;
+        }
+        cx.notify();
+    }
+
+    /// Esc in the Add name field empties it.
+    pub(super) fn clear_page_name(&mut self, cx: &mut Context<Self>) {
+        if let Some(page) = &self.project_ui.page {
+            page.add.update(cx, |input, cx| input.reset(cx));
+        }
+    }
+
     /// Whether a member's row says Needs review: a live document by what
     /// its review holds now, another by what its last save counted.
     pub(in crate::workspace) fn member_needs_review(
