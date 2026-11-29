@@ -94,13 +94,13 @@ impl Workspace {
         for member in &members {
             self.moving.insert(member.clone());
         }
-        self.next_op += 1;
+        self.document_writer.next_op += 1;
         let op = Op::Delete {
             project: project_id.to_string(),
             documents,
             members,
         };
-        let target = Target::Op(self.next_op);
+        let target = Target::Op(self.document_writer.next_op);
         // Any document id stands in: a delete names its members itself.
         let id = VaultId::parse(&"0".repeat(32)).expect("a valid id");
         self.queue_write(target, Write::Op(id, op), window, cx);

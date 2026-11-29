@@ -320,13 +320,6 @@ pub(super) struct Workspace {
     /// Of those, the ones whose tab loads them again now, with that load's
     /// generation: an older load ending is not the reload.
     reloading: std::collections::HashMap<mdoc_store::document_id::VaultId, u64>,
-    /// The running job started reloads and ends once they have (ADR 0130).
-    reloads_hold_writer: bool,
-    /// Projects a document's save is writing off the main thread: their
-    /// names are not the Vault's until it ends.
-    projects_saving: std::collections::HashSet<String>,
-    /// The quit at the head of the queue waits for a tab list write.
-    quit_waits_for_session: bool,
     /// Tests only: moves run in the order ADR 0130 forbids.
     #[cfg(test)]
     broken_order: bool,
@@ -337,8 +330,6 @@ pub(super) struct Workspace {
     /// Tests only: what each export read, as stored then.
     #[cfg(test)]
     exports_seen: Vec<projects::export_project::ExportSeen>,
-    /// Moves and deletes in the writer's queue are numbered.
-    next_op: u64,
     /// The window, for writes that end after the call that queued them.
     window_handle: gpui::AnyWindowHandle,
     /// The Vault, once the key opened it.
@@ -615,16 +606,12 @@ impl Workspace {
             projects: Default::default(),
             moving: Default::default(),
             reloading: Default::default(),
-            reloads_hold_writer: false,
-            projects_saving: Default::default(),
-            quit_waits_for_session: false,
             #[cfg(test)]
             broken_order: false,
             #[cfg(test)]
             asked_to_delete: VecDeque::new(),
             #[cfg(test)]
             exports_seen: Vec::new(),
-            next_op: 0,
             window_handle: window.window_handle(),
             vault: Default::default(),
             keychain: vault::KeychainExplainer::new(cx),

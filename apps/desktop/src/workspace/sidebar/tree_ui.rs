@@ -436,8 +436,8 @@ impl Workspace {
         for document in &documents {
             self.moving.insert(document.clone());
         }
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         // Any document id stands in: the delete names its documents itself.
         let id = documents[0].clone();
         self.queue_write(

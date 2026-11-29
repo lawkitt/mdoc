@@ -35,6 +35,8 @@ pub(in crate::workspace) struct QuitFlow {
     finishing: bool,
     /// `resolving()`, as the documents read it.
     watch: CloseWatch,
+    /// The quit at the head of the queue waits for a tab list write.
+    pub(in crate::workspace) quit_waits_for_session: bool,
 }
 
 impl QuitFlow {

@@ -187,8 +187,8 @@ impl Workspace {
             return;
         }
         self.moving.insert(document.clone());
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         self.queue_write(target, Write::Op(document, op), window, cx);
     }
 
@@ -445,7 +445,7 @@ impl Workspace {
         if self.reloading.is_empty() {
             return Ran::Ended;
         }
-        self.reloads_hold_writer = true;
+        self.document_writer.reloads_hold_writer = true;
         Ran::Holds
     }
 
@@ -625,7 +625,9 @@ impl Workspace {
         }
         self.reloading.remove(document);
         self.moving.remove(document);
-        if self.reloading.is_empty() && std::mem::take(&mut self.reloads_hold_writer) {
+        if self.reloading.is_empty()
+            && std::mem::take(&mut self.document_writer.reloads_hold_writer)
+        {
             cx.defer_in(window, |this, window, cx| this.advance_writer(window, cx));
         }
     }

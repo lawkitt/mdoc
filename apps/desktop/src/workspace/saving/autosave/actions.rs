@@ -433,7 +433,9 @@ impl Workspace {
                         // Its names are not the Vault's until this write
                         // ends: the shelf waits for them.
                         if let Some(project) = &captured.project {
-                            self.projects_saving.insert(project.id.clone());
+                            self.document_writer
+                                .projects_saving
+                                .insert(project.id.clone());
                         }
                         Job::Save(Box::new(captured))
                     }
@@ -537,14 +539,14 @@ impl Workspace {
             }
             (_, Ok(Wrote::Saved(captured))) => {
                 if let Some(project) = &captured.project {
-                    self.projects_saving.remove(&project.id);
+                    self.document_writer.projects_saving.remove(&project.id);
                 }
                 self.commit_captured(&captured, cx)
             }
             (_, Ok(_)) => {}
             (target, Err(Failed { error, captured })) => {
                 if let Some(project) = captured.as_ref().and_then(|c| c.project.as_ref()) {
-                    self.projects_saving.remove(&project.id);
+                    self.document_writer.projects_saving.remove(&project.id);
                     // Written again by the next write of it, or the quit.
                     self.project_ui.mark_unwritten(&project.id);
                 }

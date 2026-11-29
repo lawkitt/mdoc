@@ -295,7 +295,7 @@ impl Workspace {
     pub(super) fn project_unwritten(&self, id: &str, cx: &App) -> bool {
         self.project_ui.is_unwritten(id)
             || self.document_writer.has(&Target::Project(id.to_string()))
-            || self.projects_saving.contains(id)
+            || self.document_writer.projects_saving.contains(id)
             || self.tabs.iter().filter_map(|tab| tab.view()).any(|view| {
                 let view = view.read(cx);
                 view.project_save_pending() && view.project.link().is_some_and(|l| l.id == id)

@@ -121,7 +121,7 @@ impl Workspace {
         }
         // A tab list write still running would land after this one.
         if self.session_writer.writing() {
-            self.quit_waits_for_session = true;
+            self.quit_flow.quit_waits_for_session = true;
             return saving::autosave::Ran::Holds;
         }
         let ids: Vec<u64> = self.tabs.iter().map(|tab| tab.id()).collect();

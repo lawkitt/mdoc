@@ -77,8 +77,8 @@ impl Workspace {
                 if this.quit_flow.quitting() {
                     return;
                 }
-                this.next_op += 1;
-                let target = Target::Op(this.next_op);
+                this.document_writer.next_op += 1;
+                let target = Target::Op(this.document_writer.next_op);
                 let export = Export {
                     project,
                     name,

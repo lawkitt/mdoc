@@ -162,8 +162,8 @@ impl Workspace {
             title: format!("Reply to {title}"),
             markdown,
         };
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         self.queue_write(target, Write::Reply(save), window, cx);
     }
 
@@ -540,8 +540,8 @@ impl Workspace {
             return;
         }
         let id = page.id.clone();
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         self.queue_write(target, Write::Promote(id), window, cx);
     }
 
@@ -646,8 +646,8 @@ impl Workspace {
         if self.vault.vault().is_none() {
             return;
         }
-        self.next_op += 1;
-        let target = Target::Op(self.next_op);
+        self.document_writer.next_op += 1;
+        let target = Target::Op(self.document_writer.next_op);
         self.queue_write(target, Write::DeleteReply(id.to_string()), window, cx);
     }
 
