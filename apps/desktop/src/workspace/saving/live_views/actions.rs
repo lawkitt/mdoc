@@ -122,7 +122,7 @@ impl Workspace {
     ) {
         self.sidebar
             .restore(session.sidebar_visible, session.sidebar_choice);
-        self.theme_choice = session.theme_choice;
+        self.window.theme_choice = session.theme_choice;
         self.sync_app_appearance(cx);
         self.apply_theme(window, cx);
         self.tree.restore(session.expanded_projects);
@@ -146,7 +146,7 @@ impl Workspace {
                 self.name_from_vault(id);
             }
         }
-        self.ready = true;
+        self.window.ready = true;
         // Nothing to restore: Home shows over a hidden placeholder tab until
         // it gets content.
         if self.tabs.is_empty() {
@@ -195,19 +195,19 @@ impl Workspace {
         self.tabs.name_blank_tabs(names);
         let record = self.tabs[index].record().clone();
         let document = record.document();
-        let theme = self.theme.clone();
-        let import_busy = self.import_busy.clone();
+        let theme = self.window.theme.clone();
+        let import_busy = self.intake.import_busy.clone();
         let view = cx.new(|cx| {
             let mut view = DocumentView::new(
                 DocumentViewDependencies {
                     closing: self.quit_flow.watch(),
-                    preferences: self.preferences.clone(),
+                    preferences: self.window.preferences.clone(),
                     model_panel: self.settings.clone(),
                     theme,
                     import_busy,
-                    ocr: self.ocr_state.clone(),
-                    title: self.title.clone(),
-                    input_languages: self.input_languages,
+                    ocr: self.intake.ocr_state.clone(),
+                    title: self.window.title.clone(),
+                    input_languages: self.intake.input_languages,
                     projects: self.projects.count(),
                 },
                 window,
@@ -488,7 +488,7 @@ impl Workspace {
                 if view.lifecycle.source_only() {
                     window.focus(&view.focus, cx);
                 } else if view.lifecycle.loading() || view.lifecycle.unavailable() {
-                    window.focus(&self.focus, cx);
+                    window.focus(&self.window.focus, cx);
                 } else {
                     window.focus(&view.editor.read(cx).focus_handle(cx), cx);
                 }
@@ -497,7 +497,7 @@ impl Workspace {
         // Home covers a placeholder's editor; keys go to the workspace, or
         // they would reach nothing.
         if self.showing_overview(cx) {
-            window.focus(&self.focus, cx);
+            window.focus(&self.window.focus, cx);
         }
         self.note_destination(arrival, cx);
         if left != id {
@@ -607,7 +607,7 @@ impl Workspace {
         self.evicting.remove(&id);
         self.unsaved.remove(&id);
         self.vault.forget(id);
-        self.admitted_from.remove(&id);
+        self.intake.admitted_from.remove(&id);
         if let Some(dir) = self.viewing_dir(id) {
             let _ = std::fs::remove_dir_all(dir);
         }

@@ -13,8 +13,9 @@ pub(in crate::workspace::headless_renders) fn scenes(
         (
             cx.entity().downgrade(),
             w.settings.clone(),
-            w.theme.clone(),
-            w.preferences
+            w.window.theme.clone(),
+            w.window
+                .preferences
                 .borrow()
                 .snapshot()
                 .expect("temporary preferences"),

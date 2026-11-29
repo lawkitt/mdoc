@@ -78,9 +78,15 @@ pub(in crate::workspace::tests) fn set_preview(
     on: bool,
 ) {
     tabs.update_in(cx, |tabs, window, cx| {
-        (tabs.preferences.borrow_mut().current.as_mut().unwrap())
-            .ai_connector
-            .preview = on;
+        (tabs
+            .window
+            .preferences
+            .borrow_mut()
+            .current
+            .as_mut()
+            .unwrap())
+        .ai_connector
+        .preview = on;
         tabs.refresh_ai_connector(window, cx);
     });
     cx.run_until_parked();
@@ -135,6 +141,7 @@ fn pii_model(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, ready: bool) 
     let (panel, model) = cx.update(|_, cx| {
         let tabs = tabs.read(cx);
         let config = tabs
+            .window
             .preferences
             .borrow()
             .snapshot()
@@ -384,6 +391,7 @@ fn a_document_entering_the_ai_project_is_scanned_not_replaced(cx: &mut TestAppCo
     let (panel, model) = cx.update(|_, cx| {
         let tabs = tabs.read(cx);
         let config = tabs
+            .window
             .preferences
             .borrow()
             .snapshot()
@@ -883,9 +891,15 @@ fn the_setting_opens_deliveries_in_front(cx: &mut TestAppContext) {
     let fixture = fixture();
     let (tabs, cx, notes) = shared_lease(cx, &fixture);
     tabs.update(cx, |tabs, cx| {
-        (tabs.preferences.borrow_mut().current.as_mut().unwrap())
-            .ai_connector
-            .open_deliveries = true;
+        (tabs
+            .window
+            .preferences
+            .borrow_mut()
+            .current
+            .as_mut()
+            .unwrap())
+        .ai_connector
+        .open_deliveries = true;
         tabs.settings.update(cx, |panel, cx| {
             panel.ai_connector_changed(|ai| ai.open_deliveries = true, cx)
         });
@@ -1023,9 +1037,15 @@ fn a_file_picker_up_keeps_a_delivery_on_the_badge(cx: &mut TestAppContext) {
     let fixture = fixture();
     let (tabs, cx, notes) = shared_lease(cx, &fixture);
     tabs.update(cx, |tabs, cx| {
-        (tabs.preferences.borrow_mut().current.as_mut().unwrap())
-            .ai_connector
-            .open_deliveries = true;
+        (tabs
+            .window
+            .preferences
+            .borrow_mut()
+            .current
+            .as_mut()
+            .unwrap())
+        .ai_connector
+        .open_deliveries = true;
         tabs.settings.update(cx, |panel, cx| {
             panel.ai_connector_changed(|ai| ai.open_deliveries = true, cx)
         });

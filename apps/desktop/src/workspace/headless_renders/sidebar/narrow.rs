@@ -34,7 +34,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
     d.resize(1000., 700.)?;
     d.change(|w, window, cx| {
         w.sidebar.restore(true, Some(true));
-        window.focus(&w.focus, cx);
+        window.focus(&w.window.focus, cx);
         cx.notify();
     })?;
     d.capture("narrow-sidebar-names")?;
@@ -64,7 +64,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
                 v.toggle_replacements_panel(window, cx);
             }
         });
-        window.focus(&w.focus, cx);
+        window.focus(&w.window.focus, cx);
     })?;
     d.resize(720., 480.)?;
     d.capture("narrow-minimum")?;

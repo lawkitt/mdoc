@@ -560,10 +560,10 @@ fn sidebar_refuses_files_it_cannot_open(cx: &mut TestAppContext) {
     // The notice opened on its own while the document kept focus; Esc
     // there closes it.
     draw(cx);
-    cx.update(|_, cx| assert!(tabs.read(cx).title.notices_open.get()));
+    cx.update(|_, cx| assert!(tabs.read(cx).window.title.notices_open.get()));
     assert!(editor_focused(&tabs, cx));
     key(cx, "escape");
-    cx.update(|_, cx| assert!(!tabs.read(cx).title.notices_open.get()));
+    cx.update(|_, cx| assert!(!tabs.read(cx).window.title.notices_open.get()));
 }
 
 #[gpui::test]
@@ -722,6 +722,7 @@ fn drag_sidebar_edge(cx: &mut VisualTestContext, x: f32) {
 fn saved_sidebar_width(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<u16> {
     cx.update(|_, cx| {
         tabs.read(cx)
+            .window
             .preferences
             .borrow()
             .current

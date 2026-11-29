@@ -22,7 +22,7 @@ impl Workspace {
     /// save fails; the error is logged.
     fn remember_ask(&mut self, with: AskWith, cx: &mut Context<Self>) {
         let (prefs, path) = {
-            let store = self.preferences.borrow();
+            let store = self.window.preferences.borrow();
             let Some(current) = store.current.clone() else {
                 return;
             };
@@ -39,7 +39,7 @@ impl Workspace {
         {
             eprintln!("mdoc: could not save Ask's choice: {error}");
         }
-        self.preferences.borrow_mut().current = Some(changed);
+        self.window.preferences.borrow_mut().current = Some(changed);
         self.settings.update(cx, |panel, cx| {
             panel.ai_connector_changed(|ai| ai.ask = with, cx)
         });
@@ -227,7 +227,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         self.ai_connector.as_ref()?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let last = crate::ai::ask::on_project_page(self.ask_last());
         let (ask, menu) = (project.to_string(), project.to_string());
         let main = self
@@ -271,7 +271,7 @@ impl Workspace {
         if self.project_ui.page.as_ref().map(|page| page.id()) != Some(id.as_str()) {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let last = crate::ai::ask::on_project_page(self.ask_last());
         let close = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             this.project_ui.ask_menu = None;

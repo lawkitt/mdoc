@@ -160,7 +160,7 @@ impl Workspace {
         let vault = Vault::open(dir.path().join("vault"), &[3; 32]).expect("temporary Vault");
         self.use_vault(vault);
         self.viewing_root = Some(dir.path().join("viewing"));
-        self.test_vault_dir = Some(dir);
+        self.test_only.test_vault_dir = Some(dir);
     }
 
     /// Reading the key at launch would ask (as on a Mac that has not allowed
@@ -168,7 +168,7 @@ impl Workspace {
     #[cfg(test)]
     pub(in crate::workspace) fn stage_vault_key(&mut self, open: Result<Vault, KeyError>) {
         self.vault.opened(Opening::MayAsk);
-        self.staged_vault = Some(open);
+        self.test_only.staged_vault = Some(open);
     }
 
     /// The explainer's Continue for a Locked or Denied Vault: read the key,
@@ -180,7 +180,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<(), KeyError> {
         #[cfg(test)]
-        let opening = match self.staged_vault.take() {
+        let opening = match self.test_only.staged_vault.take() {
             Some(Ok(vault)) => Opening::Opened(Box::new(vault)),
             Some(Err(error)) => Opening::Key(error),
             None => Opening::Key(KeyError::NoKeyStore),
@@ -284,7 +284,7 @@ impl Workspace {
     /// The nudge shows in the bell once the Vault holds a Project, until
     /// it is closed or the key is shown.
     pub(in crate::workspace) fn recovery_nudge(&self) -> bool {
-        let dismissed = (self.preferences.borrow().current.as_ref())
+        let dismissed = (self.window.preferences.borrow().current.as_ref())
             .is_none_or(|preferences| preferences.general.recovery_key_nudge_dismissed);
         !dismissed && self.vault.vault().is_some() && !self.projects.is_empty()
     }
@@ -314,7 +314,7 @@ impl Workspace {
             return;
         }
         // At launch, restore shows it once the tabs are back.
-        if self.ready {
+        if self.window.ready {
             self.show_home(window, cx);
         }
         let field = self.recovery_field(window, cx);

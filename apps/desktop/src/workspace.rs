@@ -69,6 +69,7 @@ pub(crate) use sidebar::navigation_ui::{Back, Forward};
 mod vault;
 pub(crate) use vault::OpenWithRecoveryKey;
 mod view;
+mod window;
 actions!(
     mdoc,
     [
@@ -233,13 +234,38 @@ impl SidebarStatus {
 /// A tab is a live view the sidebar lists.
 type Tab = saving::live_views::LiveView<Entity<DocumentView>>;
 
+/// What tests set up and read about the window, kept apart from its state.
+#[cfg(test)]
+pub(in crate::workspace) struct TestOnly {
+    /// Tests only: moves run in the order ADR 0130 forbids.
+    pub(in crate::workspace) broken_order: bool,
+    /// What a test's loud key read yields.
+    pub(in crate::workspace) staged_vault:
+        Option<Result<mdoc_vault::Vault, mdoc_store::os_key::KeyError>>,
+    /// A test window's own Vault folder, removed with it.
+    pub(in crate::workspace) test_vault_dir: Option<tempfile::TempDir>,
+    /// Tests only: where the connector listens; `None` listens nowhere.
+    pub(in crate::workspace) ai_endpoint: Option<mdoc_mcp::ipc::Endpoint>,
+    /// Tests only: the documents each delete question asked about, in the
+    /// order the questions show.
+    pub(in crate::workspace) asked_to_delete:
+        std::collections::VecDeque<Vec<mdoc_store::document_id::VaultId>>,
+    /// Tests only: what each export read, as stored then.
+    pub(in crate::workspace) exports_seen: Vec<projects::export_project::ExportSeen>,
+}
+
 pub(super) struct Workspace {
-    focus: gpui::FocusHandle,
+    /// The window's own focus, theme, title and handles.
+    window: window::WindowState,
+    /// Admitting files: one at a time, with OCR's state and the input
+    /// languages recognition starts from.
+    intake: saving::intake::Intake,
+    /// What tests set up and read about the window.
+    #[cfg(test)]
+    test_only: TestOnly,
     /// F6 regions the workspace owns, and the control last focused in each
     /// region when F6 left it.
     focus_regions: sidebar::focus_regions::FocusRegions<gpui::FocusHandle>,
-    /// The notices popover takes Esc.
-    pub(super) notices_focus: gpui::FocusHandle,
     tabs: saving::live_views::LiveViews<Entity<DocumentView>>,
     navigation: sidebar::navigation::History,
     /// Each shown tab's event and change subscriptions, dropped with it.
@@ -253,22 +279,14 @@ pub(super) struct Workspace {
     tree: sidebar::tree::VaultTree,
     /// The recency switcher while ⌃Tab holds it open.
     switcher: Option<sidebar::switcher::Switcher>,
-    preferences: settings::Shared,
     settings: Entity<crate::settings::Panel>,
     settings_subscription: Option<Subscription>,
-    theme: Rc<Cell<Theme>>,
-    ready: bool,
-    ocr_state: OcrState,
-    /// Keyboard input source languages for recognition defaults; tests
-    /// inject their own so they never read this computer's keyboards.
-    pub(super) input_languages: fn() -> Vec<mdoc_import::recognition::Language>,
     /// Opens that wait for launch, or for a dialog to be answered, whole:
     /// their paths and the Project row they were dropped on.
     pending_open: Vec<(Vec<PathBuf>, Option<String>)>,
     /// Opens wait in `pending_open` for a dialog to be answered.
     awaiting_prompt: bool,
     notices: notices::Notices,
-    import_busy: Arc<AtomicBool>,
     docx_queue: saving::docx_queue::DocxQueue,
     quit_flow: saving::quit_flow::QuitFlow,
     session_writer: saving::session_writer::SessionWriter<Session>,
@@ -276,11 +294,6 @@ pub(super) struct Workspace {
     /// The Reply page, when it shows: view state only.
     reply_page: Option<replies::ReplyPage>,
     projects: projects::Projects,
-    /// Tests only: moves run in the order ADR 0130 forbids.
-    #[cfg(test)]
-    broken_order: bool,
-    /// The window, for writes that end after the call that queued them.
-    window_handle: gpui::AnyWindowHandle,
     /// The Vault, once the key opened it.
     vault: vault::VaultState,
     /// The Keychain explainer: whether it shows, what runs after it, and
@@ -307,9 +320,6 @@ pub(super) struct Workspace {
     recovery: vault::Recovery,
     /// Documents' autosaves, one write at a time.
     document_writer: saving::autosave::Writer,
-    /// Where each imported tab's file was opened from, so opening it again
-    /// finds the tab.
-    admitted_from: std::collections::HashMap<u64, PathBuf>,
     /// Viewing copies of originals: an app-private cache folder, one
     /// subfolder per tab, removed when the tab closes and cleared at launch.
     viewing_root: Option<PathBuf>,
@@ -323,33 +333,8 @@ pub(super) struct Workspace {
     unsaved: std::collections::HashSet<u64>,
     /// What the window keeps for the shelf and its Copy for AI.
     shelf_source: shelf_source::ShelfSource,
-    /// One admission at a time, so a repeat waits for the import before it.
-    admitting: bool,
-    admit_queue: std::collections::VecDeque<(Vec<PathBuf>, Option<String>)>,
-    /// What a test's loud key read yields.
-    #[cfg(test)]
-    staged_vault: Option<Result<mdoc_vault::Vault, mdoc_store::os_key::KeyError>>,
-    /// A test window's own Vault folder, removed with it.
-    #[cfg(test)]
-    test_vault_dir: Option<tempfile::TempDir>,
-    /// Tests only: where the connector listens; `None` listens nowhere.
-    #[cfg(test)]
-    pub(super) ai_endpoint: Option<mdoc_mcp::ipc::Endpoint>,
-    /// The sidebar's theme pick; `theme` holds what it resolves to.
-    theme_choice: ThemeChoice,
-    /// The theme button's tooltip reads the choice live.
-    theme_tip: Rc<Cell<ThemeChoice>>,
-    /// The title last given to the window: "mdoc" on Home, else the active
-    /// document's.
-    window_title: String,
-    /// The live views the Window menu lists, as last handed to it (#1160).
-    live_view_menu: Vec<crate::commands::menus::LiveViewItem>,
-    /// Shared with document headers: title-bar inset and drag state.
-    title: style::TitleBar,
     home: home::Home,
     palette: palette::Overlays,
-    /// The sidebar's Settings row; Settings returns focus here.
-    settings_focus: gpui::FocusHandle,
     _appearance: Option<Subscription>,
     _checkpoint: Option<gpui::Task<()>>,
 }
@@ -357,11 +342,12 @@ pub(super) struct Workspace {
 impl Workspace {
     /// The theme, shared with the shelf's window.
     pub(crate) fn theme_cell(&self) -> Rc<std::cell::Cell<style::Theme>> {
-        self.theme.clone()
+        self.window.theme.clone()
     }
     /// Settings › General › "Show mdoc in the menu bar".
     pub(crate) fn menu_bar_setting(&self) -> bool {
-        self.preferences
+        self.window
+            .preferences
             .borrow()
             .current
             .as_ref()
@@ -369,11 +355,11 @@ impl Workspace {
     }
     /// Every prompt in the app is mdoc's own confirm dialog.
     pub(crate) fn install_prompts(&self, cx: &mut App) {
-        crate::ui::confirm_dialog::install(self.theme.clone(), cx);
+        crate::ui::confirm_dialog::install(self.window.theme.clone(), cx);
     }
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self::empty(window, cx);
-        this.ocr_state = OcrState::Checking;
+        this.intake.ocr_state = OcrState::Checking;
         let weak = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             weak.update(cx, |this, cx| {
@@ -428,6 +414,7 @@ impl Workspace {
         // Reading positions can change without document notifications. Sampling
         // metadata is cheap; unchanged snapshots never touch disk.
         let config = this
+            .window
             .preferences
             .borrow()
             .snapshot()
@@ -440,7 +427,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let result = check.await;
             let _ = this.update(cx, |this, cx| {
-                let current = this.preferences.borrow().snapshot();
+                let current = this.window.preferences.borrow().snapshot();
                 if current.map(|p| p.ocr).map_err(|e| e.to_string()) != captured {
                     return;
                 }
@@ -485,12 +472,49 @@ impl Workspace {
                 .and_then(|preferences| preferences.general.sidebar_width),
         );
         let mut this = Self {
-            focus: cx.focus_handle(),
+            window: window::WindowState {
+                focus: cx.focus_handle(),
+                theme,
+                theme_choice: ThemeChoice::default(),
+                theme_tip: Rc::default(),
+                title: style::TitleBar::default(),
+                window_title: String::new(),
+                window_handle: window.window_handle(),
+                settings_focus: cx.focus_handle().tab_stop(true),
+                notices_focus: cx.focus_handle(),
+                preferences,
+                ready: false,
+                live_view_menu: Vec::new(),
+            },
+            intake: saving::intake::Intake {
+                ocr_state: if ocr::SUPPORTED {
+                    OcrState::Missing
+                } else {
+                    OcrState::Unsupported
+                },
+                import_busy: Arc::new(AtomicBool::new(false)),
+                input_languages: if cfg!(test) {
+                    Vec::new
+                } else {
+                    mdoc_import::recognition::input_source_languages
+                },
+                admitted_from: Default::default(),
+                admitting: false,
+                admit_queue: Default::default(),
+            },
+            #[cfg(test)]
+            test_only: TestOnly {
+                broken_order: false,
+                staged_vault: None,
+                test_vault_dir: None,
+                ai_endpoint: None,
+                asked_to_delete: Default::default(),
+                exports_seen: Vec::new(),
+            },
             focus_regions: sidebar::focus_regions::FocusRegions::new(
                 cx.focus_handle(),
                 cx.focus_handle(),
             ),
-            notices_focus: cx.focus_handle(),
             tabs: saving::live_views::LiveViews::default(),
             navigation: Default::default(),
             tab_subscriptions: std::collections::HashMap::new(),
@@ -500,34 +524,17 @@ impl Workspace {
             menu_return: None,
             tree: Default::default(),
             switcher: None,
-            preferences,
             settings: panel.clone(),
             settings_subscription: None,
-            theme,
-            ready: false,
-            ocr_state: if ocr::SUPPORTED {
-                OcrState::Missing
-            } else {
-                OcrState::Unsupported
-            },
-            input_languages: if cfg!(test) {
-                Vec::new
-            } else {
-                mdoc_import::recognition::input_source_languages
-            },
             pending_open: Vec::new(),
             awaiting_prompt: false,
             notices: Default::default(),
-            import_busy: Arc::new(AtomicBool::new(false)),
             docx_queue: saving::docx_queue::DocxQueue::default(),
             quit_flow: saving::quit_flow::QuitFlow::default(),
             session_writer: saving::session_writer::SessionWriter::new(None),
             project_ui: projects::ProjectsState::new(cx),
             reply_page: None,
             projects: Default::default(),
-            #[cfg(test)]
-            broken_order: false,
-            window_handle: window.window_handle(),
             vault: Default::default(),
             keychain: vault::KeychainExplainer::new(cx),
             ai_connector: None,
@@ -538,33 +545,18 @@ impl Workspace {
             ai_ask: Default::default(),
             recovery: Default::default(),
             document_writer: Default::default(),
-            admitted_from: Default::default(),
             closing_after_write: Default::default(),
             evicting: Default::default(),
             unsaved: Default::default(),
             shelf_source: Default::default(),
-            admitting: false,
-            admit_queue: Default::default(),
             // Tests name their own; they never touch the real cache.
             viewing_root: if cfg!(test) {
                 None
             } else {
                 mdoc_store::app_paths::cache_dir().map(|dir| dir.join("mdoc").join("viewing"))
             },
-            #[cfg(test)]
-            staged_vault: None,
-            #[cfg(test)]
-            test_vault_dir: None,
-            #[cfg(test)]
-            ai_endpoint: None,
-            theme_choice: ThemeChoice::default(),
-            theme_tip: Rc::default(),
-            window_title: String::new(),
-            live_view_menu: Vec::new(),
-            title: style::TitleBar::default(),
             home: home::Home::new(),
             palette: palette::Overlays::default(),
-            settings_focus: cx.focus_handle().tab_stop(true),
             _appearance: None,
             _checkpoint: None,
         };
@@ -575,8 +567,10 @@ impl Workspace {
             Some(cx.observe_window_appearance(window, |this, window, cx| {
                 this.apply_theme(window, cx)
             }));
-        this.theme
-            .set(style::resolve(this.theme_choice, window.appearance()));
+        this.window.theme.set(style::resolve(
+            this.window.theme_choice,
+            window.appearance(),
+        ));
         this.settings_subscription =
             Some(
                 cx.subscribe_in(&panel, window, |this, _, event, window, cx| match event {
@@ -602,7 +596,7 @@ impl Workspace {
                         this.refresh_ai_connector(window, cx)
                     }
                     crate::settings::Event::Finished(settings::Model::Ocr(model), result) => {
-                        let selected = this.preferences.borrow().snapshot().map(|p| p.ocr);
+                        let selected = this.window.preferences.borrow().snapshot().map(|p| p.ocr);
                         if let Ok(config) = selected
                             && config.model == *model
                         {
@@ -616,10 +610,11 @@ impl Workspace {
                                 Err(e) => OcrState::Failed(e.clone()),
                             };
                             this.set_ocr(state, cx);
-                        } else if matches!(this.ocr_state, OcrState::Installing) {
+                        } else if matches!(this.intake.ocr_state, OcrState::Installing) {
                             // A tab's setup of a model Settings no longer
                             // selects ended; the tab may be gone.
-                            let state = known_ocr_state(&this.preferences, this.settings.read(cx));
+                            let state =
+                                known_ocr_state(&this.window.preferences, this.settings.read(cx));
                             this.set_ocr(state, cx);
                         }
                     }
@@ -683,14 +678,14 @@ impl Workspace {
             return;
         };
         if self.showing_overview(cx) {
-            window.focus(&self.focus, cx);
+            window.focus(&self.window.focus, cx);
             return;
         }
         let view = view.read(cx);
         let focus = if view.lifecycle.source_only() {
             view.focus.clone()
         } else if view.lifecycle.loading() || view.lifecycle.unavailable() {
-            self.focus.clone()
+            self.window.focus.clone()
         } else {
             view.editor.read(cx).focus_handle(cx)
         };

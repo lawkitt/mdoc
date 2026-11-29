@@ -147,6 +147,7 @@ fn the_source_toggles_are_app_wide_settings(cx: &mut TestAppContext) {
     let general = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             tabs.read(cx)
+                .window
                 .preferences
                 .borrow()
                 .current

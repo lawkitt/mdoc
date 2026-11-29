@@ -28,7 +28,7 @@ impl Workspace {
         let members = self.project_members(&project_id);
         #[cfg(test)]
         {
-            self.projects.asked_to_delete.push_back(members.clone());
+            self.test_only.asked_to_delete.push_back(members.clone());
         }
         let count = members.len();
         let answer = if count == 0 {

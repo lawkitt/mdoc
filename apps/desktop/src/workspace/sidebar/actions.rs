@@ -363,7 +363,7 @@ impl Workspace {
     /// Release the least recently viewed views beyond the live limit, each
     /// once its last text is written.
     pub(in crate::workspace) fn evict(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.quit_flow.quitting() || !self.ready {
+        if self.quit_flow.quitting() || !self.window.ready {
             return;
         }
         let evicted = self
@@ -537,7 +537,7 @@ impl Workspace {
         }
         #[cfg(test)]
         {
-            self.projects.asked_to_delete.push_back(documents.clone());
+            self.test_only.asked_to_delete.push_back(documents.clone());
         }
         let title = match documents.as_slice() {
             [one] => {

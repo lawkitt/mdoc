@@ -23,8 +23,8 @@ pub(in crate::workspace::headless_renders) fn scenes(
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
-        w.title.notices_open.set(false);
-        window.focus(&w.focus, cx);
+        w.window.title.notices_open.set(false);
+        window.focus(&w.window.focus, cx);
         cx.notify();
     })?;
     d.capture("home-notice")?;
@@ -56,7 +56,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
     d.capture("document")?;
     d.change(|w, window, cx| {
         w.sidebar.restore(false, Some(false));
-        window.focus(&w.focus, cx);
+        window.focus(&w.window.focus, cx);
         cx.notify();
     })?;
     d.capture("navigation-enabled")?;
@@ -81,7 +81,7 @@ pub(in crate::workspace::headless_renders) fn scenes(
     d.settle()?;
     d.change(|w, window, cx| {
         w.navigate(true, window, cx);
-        window.focus(&w.focus, cx);
+        window.focus(&w.window.focus, cx);
     })?;
     d.capture("navigation-middle")?;
     let (back, forward) = d.change(|w, _, _| {
@@ -130,7 +130,7 @@ fn document(d: &mut Driver, path: &Path) -> Result<Entity<DocumentView>> {
     })?;
     d.settle()?;
     d.change(|w, window, cx| {
-        window.focus(&w.focus, cx);
+        window.focus(&w.window.focus, cx);
         w.active_view().filter(|view| {
             let view = view.read(cx);
             !view.lifecycle.loading() && view.session.document.vault.is_some()

@@ -501,7 +501,7 @@ impl Workspace {
             }
         });
         let entity = cx.entity().downgrade();
-        let handle = self.window_handle;
+        let handle = self.window.window_handle;
         cx.spawn(async move |_, cx| {
             let result = task.await;
             let _ = cx.update_window(handle, |_, window, cx| {

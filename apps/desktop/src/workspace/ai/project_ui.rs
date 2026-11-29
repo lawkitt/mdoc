@@ -38,7 +38,7 @@ static DEV_SHARED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 impl Workspace {
     /// "AI connector (preview)" as Settings holds it.
     pub(in crate::workspace) fn ai_setting(&self) -> AiConnectorConfig {
-        (self.preferences.borrow().current.as_ref())
+        (self.window.preferences.borrow().current.as_ref())
             .map(|preferences| preferences.ai_connector)
             .unwrap_or_default()
     }
@@ -86,7 +86,7 @@ impl Workspace {
         };
         let setting = self.ai_setting();
         #[cfg(test)]
-        if let Some(endpoint) = self.ai_endpoint.clone() {
+        if let Some(endpoint) = self.test_only.ai_endpoint.clone() {
             let started = crate::ai::connector::start(vault, &setting, Some(&endpoint));
             self.ai_started(started, window, cx);
             return;
@@ -409,7 +409,7 @@ impl Workspace {
     /// The sidebar's foot: the AI project, with Stop sharing.
     pub(in crate::workspace) fn ai_indicator(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.ai_connector.as_ref()?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let shared = self
             .ai_shared()
@@ -499,7 +499,7 @@ impl Workspace {
     /// in the tooltip, its page on a click.
     pub(in crate::workspace) fn ai_rail_icon(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.ai_connector.as_ref()?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let shared = self
             .ai_shared()
             .and_then(|id| self.projects.project(&id).cloned());
@@ -565,7 +565,7 @@ impl Workspace {
         if self.drawn_modal_up(window, cx) {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let title = format!(
             "{} asked for documents",
@@ -694,7 +694,7 @@ impl Workspace {
         if self.ai_shared().as_deref() != Some(project.id.as_str()) {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let accent = theme.search_accent();
         Some(
             div()
@@ -732,7 +732,7 @@ impl Workspace {
         project: &Project,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = self.theme.get().pdf_style();
+        let p = self.window.theme.get().pdf_style();
         let mut list = div()
             .id("project-activity")
             .when(cfg!(test), |v| {
@@ -747,7 +747,7 @@ impl Workspace {
                 return list
                     .child(ui::card_error(
                         format!("The AI activity can't be read. {error}"),
-                        self.theme.get(),
+                        self.window.theme.get(),
                     ))
                     .into_any_element();
             }

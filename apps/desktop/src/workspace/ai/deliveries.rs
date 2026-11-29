@@ -136,7 +136,7 @@ impl Workspace {
             cx.set_app_identity(APP_ID, "mdoc");
         }
         let workspace = cx.entity().downgrade();
-        let window = self.window_handle;
+        let window = self.window.window_handle;
         cx.on_system_notification_response(move |response, cx| {
             let Some(item) = Arrived::from_tag(&response.tag) else {
                 return;
@@ -335,7 +335,7 @@ impl Workspace {
         if count == 0 {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         Some(
             // A control on the accent: its own hover, not the grey one.
             ui::focus_ring("ai-badge", theme)
@@ -367,7 +367,7 @@ impl Workspace {
         if count == 0 {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         Some(
             div()
                 .when(cfg!(test), |v| v.debug_selector(|| "rail-ai-badge".into()))

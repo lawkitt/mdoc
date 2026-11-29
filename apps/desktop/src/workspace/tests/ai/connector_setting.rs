@@ -8,13 +8,14 @@ use mdoc_mcp::ipc::{self, Endpoint};
 fn set_preview(tabs: &Entity<Workspace>, on: bool, cx: &mut VisualTestContext) {
     tabs.update(cx, |tabs, cx| {
         let mut preferences = tabs
+            .window
             .preferences
             .borrow()
             .current
             .clone()
             .unwrap_or_default();
         preferences.ai_connector.preview = on;
-        tabs.preferences.borrow_mut().current = Some(preferences);
+        tabs.window.preferences.borrow_mut().current = Some(preferences);
         tabs.settings
             .update(cx, |_, cx| cx.emit(crate::settings::Event::Applied));
     });
@@ -210,7 +211,9 @@ fn a_model_check_mid_save_leaves_off_off(cx: &mut TestAppContext) {
     let (tabs, cx) = boot_home(cx, Session::default());
     let dir = tempfile::tempdir().unwrap();
     let endpoint = Endpoint::for_profile(Some(&dir.path().join("profile"))).unwrap();
-    tabs.update(cx, |tabs, _| tabs.ai_endpoint = Some(endpoint.clone()));
+    tabs.update(cx, |tabs, _| {
+        tabs.test_only.ai_endpoint = Some(endpoint.clone())
+    });
     set_preview(&tabs, true, cx);
     assert!(listening(&endpoint));
     click_preview_held(&tabs, 60, cx);
@@ -240,7 +243,9 @@ fn on_mid_save_starts_once(cx: &mut TestAppContext) {
     let (tabs, cx) = boot_home(cx, Session::default());
     let dir = tempfile::tempdir().unwrap();
     let endpoint = Endpoint::for_profile(Some(&dir.path().join("profile"))).unwrap();
-    tabs.update(cx, |tabs, _| tabs.ai_endpoint = Some(endpoint.clone()));
+    tabs.update(cx, |tabs, _| {
+        tabs.test_only.ai_endpoint = Some(endpoint.clone())
+    });
     set_preview(&tabs, false, cx);
     click_preview_held(&tabs, 60, cx);
     assert!(!saved_on(&tabs, cx), "the save is still held");
@@ -278,7 +283,9 @@ fn off_then_on_mid_save_starts_once_the_on_lands(cx: &mut TestAppContext) {
     let (tabs, cx) = boot_home(cx, Session::default());
     let dir = tempfile::tempdir().unwrap();
     let endpoint = Endpoint::for_profile(Some(&dir.path().join("profile"))).unwrap();
-    tabs.update(cx, |tabs, _| tabs.ai_endpoint = Some(endpoint.clone()));
+    tabs.update(cx, |tabs, _| {
+        tabs.test_only.ai_endpoint = Some(endpoint.clone())
+    });
     set_preview(&tabs, true, cx);
     assert!(listening(&endpoint));
     click_preview_held(&tabs, 60, cx);

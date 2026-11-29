@@ -62,7 +62,7 @@ fn assert_scanned_pdf_card(
         assert_eq!(shown, source.file_name());
         assert_eq!(view.import.ocr_required(), Some(&[1][..]));
         assert!(!view.import.busy());
-        assert!(!tabs.import_busy.load(Ordering::Relaxed));
+        assert!(!tabs.intake.import_busy.load(Ordering::Relaxed));
         assert!(view.error.is_none());
         assert!(view.editor.read(cx).text().is_empty());
     });
@@ -254,7 +254,7 @@ fn ocr_fixtures_default_to_their_recognition_languages(cx: &mut TestAppContext) 
     let (tabs, cx) = boot(cx, Session::default());
     cx.simulate_resize(size(px(1100.), px(760.)));
     tabs.update(cx, |tabs, _| {
-        tabs.input_languages = || vec![ENGLISH, RUSSIAN]
+        tabs.intake.input_languages = || vec![ENGLISH, RUSSIAN]
     });
     let russian = open_scan(&tabs, fixtures.join("russian.pdf"), cx);
     assert_eq!(
@@ -309,7 +309,7 @@ fn recognition_defaults_follow_text_file_name_then_keyboard(cx: &mut TestAppCont
         "English: no sign of Russian in the text, file name or keyboard"
     );
     tabs.update(cx, |tabs, _| {
-        tabs.input_languages = || vec![ENGLISH, RUSSIAN]
+        tabs.intake.input_languages = || vec![ENGLISH, RUSSIAN]
     });
     let keyboard = open_scan(&tabs, dir.path().join("scan.pdf"), cx);
     assert_eq!(
@@ -425,7 +425,7 @@ fn ocr_setup_ending_after_its_tab_closed_clears_installing(cx: &mut TestAppConte
     drop(view);
     let panel = cx.update(|_, cx| tabs.read(cx).settings.clone());
     cx.update(|_, cx| {
-        let prefs = tabs.read(cx).preferences.clone();
+        let prefs = tabs.read(cx).window.preferences.clone();
         prefs.borrow_mut().current.as_mut().unwrap().ocr.model = settings::OcrModel::Cyrillic;
     });
     panel.update(cx, |_, cx| {
@@ -435,7 +435,7 @@ fn ocr_setup_ending_after_its_tab_closed_clears_installing(cx: &mut TestAppConte
         ))
     });
     cx.run_until_parked();
-    cx.update(|_, cx| assert!(matches!(tabs.read(cx).ocr_state, OcrState::Missing)));
+    cx.update(|_, cx| assert!(matches!(tabs.read(cx).intake.ocr_state, OcrState::Missing)));
 }
 
 #[gpui::test]
@@ -458,7 +458,7 @@ fn closing_source_rejects_conversion_even_when_view_is_retained(cx: &mut TestApp
         assert!(view.read(cx).lifecycle.source_only());
         assert!(view.read(cx).editor.read(cx).text().is_empty());
         assert!(!view.read(cx).import.busy());
-        assert!(!tabs.read(cx).import_busy.load(Ordering::Relaxed));
+        assert!(!tabs.read(cx).intake.import_busy.load(Ordering::Relaxed));
     });
 }
 
@@ -562,8 +562,9 @@ fn background_import_finishes_in_its_own_tab_without_stealing_focus(cx: &mut Tes
 fn a_closed_tab_s_import_ending_starts_the_conversion_waiting_for_it(cx: &mut TestAppContext) {
     let (tabs, cx) = boot_home(cx, Session::default());
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/import");
-    let permit = cx
-        .update(|_, cx| import_session::ImportPermit::acquire(&tabs.read(cx).import_busy).unwrap());
+    let permit = cx.update(|_, cx| {
+        import_session::ImportPermit::acquire(&tabs.read(cx).intake.import_busy).unwrap()
+    });
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_paths(vec![base.join("text.pdf")], window, cx)
     });
@@ -594,7 +595,7 @@ fn a_closed_tab_s_import_ending_starts_the_conversion_waiting_for_it(cx: &mut Te
             !waiting.read(cx).lifecycle.source_only(),
             "the waiting PDF converted"
         );
-        assert!(!tabs.read(cx).import_busy.load(Ordering::Relaxed));
+        assert!(!tabs.read(cx).intake.import_busy.load(Ordering::Relaxed));
     });
 }
 
@@ -640,8 +641,9 @@ fn automatic_conversions_queue_on_activation_and_closed_waiters_do_not_run(
 ) {
     let (tabs, cx) = boot_home(cx, Session::default());
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/import");
-    let permit = cx
-        .update(|_, cx| import_session::ImportPermit::acquire(&tabs.read(cx).import_busy).unwrap());
+    let permit = cx.update(|_, cx| {
+        import_session::ImportPermit::acquire(&tabs.read(cx).intake.import_busy).unwrap()
+    });
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.open_paths(
             vec![
@@ -682,7 +684,7 @@ fn automatic_conversions_queue_on_activation_and_closed_waiters_do_not_run(
         assert!(closed.read(cx).import.cancelled());
         let view = tabs.read(cx).active_view().unwrap();
         assert_eq!(view.read(cx).import.ocr_required(), Some(&[2, 5][..]));
-        assert!(!tabs.read(cx).import_busy.load(Ordering::Relaxed));
+        assert!(!tabs.read(cx).intake.import_busy.load(Ordering::Relaxed));
     });
     assert!(!cx.has_pending_prompt());
 }
@@ -723,7 +725,7 @@ fn a_locked_docx_asks_for_its_password_and_imports_unlocked(cx: &mut TestAppCont
             Some(crate::document::PasswordPrompt::Asking)
         );
         assert!(view.lifecycle.source_only() && view.error.is_none());
-        assert!(!tabs.read(cx).import_busy.load(Ordering::Relaxed));
+        assert!(!tabs.read(cx).intake.import_busy.load(Ordering::Relaxed));
     });
     assert!(cx.debug_bounds("document-password").is_some());
     assert!(cx.debug_bounds("primary-convert").is_none());

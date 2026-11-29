@@ -26,6 +26,7 @@ pub(crate) fn bind(cx: &mut App) {
             panel.show_category(crate::settings::Category::About, window, cx)
         });
         let updates = this
+            .window
             .preferences
             .borrow()
             .snapshot()
@@ -34,7 +35,7 @@ pub(crate) fn bind(cx: &mut App) {
         crate::app::updater::spawn_check(updates.include_prereleases, false, cx);
     });
     app_action::<New>(cx, |this, window, cx| {
-        if this.ready && !this.quit_flow.quitting() && !this.intake_refused(window, cx) {
+        if this.window.ready && !this.quit_flow.quitting() && !this.intake_refused(window, cx) {
             this.new_tab(window, cx);
         }
     });

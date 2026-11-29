@@ -20,7 +20,7 @@ impl Workspace {
         }
         let filter = cx.new(|cx| {
             SearchInput::new(cx)
-                .with_theme(self.theme.clone())
+                .with_theme(self.window.theme.clone())
                 .with_key_context(FILTER)
                 .with_placeholder(super::super::text::FILTER_SHORTCUTS)
         });

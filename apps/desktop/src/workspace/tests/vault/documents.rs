@@ -103,7 +103,7 @@ fn a_declined_dialog_offers_try_again_and_keeps_documents_waiting(cx: &mut TestA
     });
     let root = dir.path().to_path_buf();
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.staged_vault = Some(Ok(open_vault(&root)));
+        tabs.test_only.staged_vault = Some(Ok(open_vault(&root)));
         tabs.unlock_projects(window, cx);
     });
     draw(cx);

@@ -62,7 +62,7 @@ impl Workspace {
 
     /// The tree's rows for the expanded sidebar or the rail's reveal.
     pub(in crate::workspace) fn tree_view(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         if !self.tree_has_vault() {
             return vec![
@@ -139,7 +139,7 @@ impl Workspace {
         stop: &Option<RowKey>,
         cx: &mut Context<Self>,
     ) -> ui::Control {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let focus = self
             .tree_focus(key, cx)
@@ -209,7 +209,7 @@ impl Workspace {
         stop: &Option<RowKey>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let id = project.id.clone();
         let key = RowKey::Project(id.clone());
@@ -331,7 +331,7 @@ impl Workspace {
         stop: &Option<RowKey>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let Some(id) = VaultId::parse(&document.id) else {
             return div().into_any_element();
@@ -478,7 +478,7 @@ impl Workspace {
     }
     /// The Projects label, with New Project.
     fn tree_projects_label(&self) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         div()
             .id("tree-projects")
@@ -522,7 +522,7 @@ impl Workspace {
     /// Unfiled's label: a drop target for documents, New, and Delete N…
     /// while several rows are chosen.
     fn tree_unfiled_label(&self, chosen: usize, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         div()
             .id("tree-unfiled")
@@ -594,7 +594,7 @@ impl Workspace {
         stop: &Option<RowKey>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = self.theme.get().pdf_style();
+        let palette = self.window.theme.get().pdf_style();
         let label = if hidden > 0 {
             super::text::show_all(hidden)
         } else {
@@ -625,7 +625,7 @@ impl Workspace {
         document: &VaultId,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let row = |id: String, label: String| {
             let selector = id.clone();

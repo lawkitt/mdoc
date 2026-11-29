@@ -74,7 +74,7 @@ impl Workspace {
         self.tabs.show_home();
         self.note_destination(arrival, cx);
         self.drop_if_empty_new(self.tabs.active(), window, cx);
-        window.focus(&self.focus, cx);
+        window.focus(&self.window.focus, cx);
         cx.notify();
     }
 

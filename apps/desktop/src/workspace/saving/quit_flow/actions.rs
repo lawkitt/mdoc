@@ -24,7 +24,7 @@ impl Workspace {
     }
 
     pub(crate) fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ready || !self.quit_flow.may_quit() {
+        if !self.window.ready || !self.quit_flow.may_quit() {
             return;
         }
         if self.tabs.iter().any(|tab| {

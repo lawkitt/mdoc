@@ -348,7 +348,7 @@ impl Workspace {
             }
             window.focus(&self.keychain.explainer_focus, cx);
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let line = |text: &'static str| {
             div()
@@ -492,7 +492,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (text, action) = self.vault_banner()?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let accent = style::markdown_style(theme).alert_warning;
         Some(
@@ -527,7 +527,7 @@ impl Workspace {
         if !self.recovery_nudge() {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let accent = theme.search_accent();
         Some(
             div()
@@ -573,7 +573,7 @@ impl Workspace {
                             })
                             .on_click(cx.listener(
                                 |this, _, window, cx| {
-                                    this.title.notices_open.set(false);
+                                    this.window.title.notices_open.set(false);
                                     this.settings.update(cx, |panel, cx| {
                                         panel.show_category(Category::Vault, window, cx)
                                     });
@@ -589,7 +589,7 @@ impl Workspace {
     /// Home's drop zone while the Vault was sealed with another key: the
     /// recovery key field and Open Documents.
     pub(in crate::workspace) fn recovery_panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let field = self.recovery.field.clone();
         div()
@@ -680,7 +680,7 @@ impl Workspace {
         if let Some(field) = &self.recovery.field {
             return field.clone();
         }
-        let theme = self.theme.clone();
+        let theme = self.window.theme.clone();
         let field = cx.new(|cx| {
             SearchInput::new(cx)
                 .with_theme(theme)

@@ -9,7 +9,7 @@ impl Workspace {
     /// The move toast, over the bottom of the content.
     pub(in crate::workspace) fn move_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let toast = self.project_ui.toast.as_ref()?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let panel = ui::panel("move-toast", theme)
             .when(cfg!(test), |v| v.debug_selector(|| "move-toast".into()))
