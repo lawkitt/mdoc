@@ -1,5 +1,5 @@
-//! The folder sheet's actions: queueing dropped folders, the rows' status
-//! and ticks, and what the buttons do. New files are imported into the
+//! The folder sheet's actions: reading a dropped folder, queueing dropped
+//! folders, the rows' status and ticks, and what the buttons do. New files are imported into the
 //! Project; open Unfiled ones move into it.
 
 use super::{FolderProject, SheetFocus};
@@ -9,8 +9,46 @@ use crate::workspace::{
     projects::folder_sheet::{CAP, DroppedFolder, Pending, Sheet, Status, Target},
 };
 use gpui::{Context, KeyDownEvent, ScrollHandle, Window};
+use mdoc_store::session_store;
 use mdoc_vault::NewProject;
 use std::path::{Path, PathBuf};
+
+impl DroppedFolder {
+    /// The folder's own supported files, sorted by name; subfolders skipped.
+    pub fn read(path: &Path, supported: impl Fn(&Path) -> bool) -> Option<Self> {
+        if !path.is_dir() {
+            return None;
+        }
+        let mut files = Vec::new();
+        let mut skipped_folders = 0;
+        let mut skipped_hidden = 0;
+        for entry in std::fs::read_dir(path).ok()?.flatten() {
+            let entry = entry.path();
+            let hidden = entry
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with('.'));
+            if entry.is_dir() {
+                skipped_folders += usize::from(!hidden);
+            } else if supported(&entry) {
+                if hidden {
+                    skipped_hidden += 1;
+                } else {
+                    files.push(session_store::identity(&entry));
+                }
+            }
+        }
+        files.sort_by_key(|f| f.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+        Some(Self {
+            path: session_store::identity(path),
+            name: path
+                .file_name()
+                .map_or_else(|| text::FOLDER.into(), |n| n.to_string_lossy().into_owned()),
+            files,
+            skipped_folders,
+            skipped_hidden,
+        })
+    }
+}
 
 impl Workspace {
     /// A dropped folder: a notice when it has nothing to open, else a sheet

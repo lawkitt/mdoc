@@ -1,8 +1,8 @@
 //! The Vault's state: the window's hold on it, opened at launch with the
 //! OS-held key read quietly, Locked while that read would ask, Denied after
-//! the macOS dialog, WrongKey for a Vault sealed with another key; where the
-//! key is read and kept; and which tabs wait for it. No GPUI.
-use super::text;
+//! the macOS dialog, WrongKey for a Vault sealed with another key; which
+//! store holds the key; and which tabs wait for it. No GPUI, and no key or
+//! file reads.
 use super::text::{key_unavailable, vault_unavailable};
 use mdoc_store::os_key::KeyError;
 use mdoc_vault::{Vault, VaultError};
@@ -10,7 +10,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use zeroize::Zeroizing;
 
 /// What reading the key and opening the Vault gave.
 pub(in crate::workspace) enum Opening {
@@ -176,82 +175,9 @@ pub(crate) struct InjectedKey {
     pub refuse: bool,
 }
 
-impl KeyStore {
-    /// The Vault key, read the way Unlock reads it (it may ask on macOS).
-    pub(super) fn read(&self) -> Result<Zeroizing<[u8; 32]>, String> {
-        match self {
-            Self::Os => match mdoc_store::os_key::vault_key(false) {
-                Ok(Some(key)) => Ok(Zeroizing::new(key)),
-                Ok(None) => Err(text::KEY_NEEDS_ASKING.into()),
-                Err(error) => Err(error.to_string()),
-            },
-            #[cfg(any(
-                test,
-                all(
-                    debug_assertions,
-                    feature = "headless-renders",
-                    any(target_os = "macos", target_os = "windows")
-                )
-            ))]
-            Self::Injected(store) => (store.lock().unwrap().key)
-                .map(Zeroizing::new)
-                .ok_or_else(|| text::NO_KEY_HELD.into()),
-        }
-    }
-
-    /// Keep `key` as the Vault key.
-    pub(super) fn store(&self, key: &[u8; 32]) -> Result<(), String> {
-        match self {
-            Self::Os => mdoc_store::os_key::store_vault_key(key).map_err(|e| e.to_string()),
-            #[cfg(any(
-                test,
-                all(
-                    debug_assertions,
-                    feature = "headless-renders",
-                    any(target_os = "macos", target_os = "windows")
-                )
-            ))]
-            Self::Injected(store) => {
-                let mut store = store.lock().unwrap();
-                if store.refuse {
-                    return Err(text::KEY_STORE_REFUSED.into());
-                }
-                store.key = Some(*key);
-                store.stored.push(*key);
-                Ok(())
-            }
-        }
-    }
-}
-
-/// A key that is there but can't be opened (a slot or key file sealed by
-/// another Windows installation, or damaged) leaves a Vault that holds
-/// documents to its recovery key, which then replaces the slot. Any other
-/// failure leaves the Vault unavailable.
-pub(super) fn key_unreadable(error: KeyError, root: Option<std::path::PathBuf>) -> Opening {
-    let unreadable = matches!(
-        error,
-        KeyError::DataProtection
-            | KeyError::KeyDamaged
-            | KeyError::KeychainDamaged
-            | KeyError::KeyringDamaged
-    );
-    match root {
-        Some(root) if unreadable && holds_objects(&root) => Opening::WrongKey(root),
-        _ => Opening::Key(error),
-    }
-}
-
-/// The Vault's folder holds sealed objects (#1091 Decision 12's layout).
-pub(super) fn holds_objects(root: &std::path::Path) -> bool {
-    root.join("manifest.enc").is_file()
-        || ["docs", "projects", "replies"].iter().any(|dir| {
-            std::fs::read_dir(root.join(dir)).is_ok_and(|mut entries| entries.next().is_some())
-        })
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::actions::key_unreadable;
     use super::*;
 
     fn vault() -> (tempfile::TempDir, Vault) {

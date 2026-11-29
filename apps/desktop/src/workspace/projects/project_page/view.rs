@@ -67,16 +67,9 @@ impl Workspace {
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(|this, _: &ui::CloseMenu, window, cx| {
-                this.project_ui.header_menu = None;
-                if let Some(focus) = this.menu_return.take() {
-                    window.focus(&focus, cx);
-                }
-                cx.notify();
+                this.close_project_header_menu(window, cx)
             }))
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.project_ui.header_menu = None;
-                cx.notify();
-            }));
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_project_header_menu(cx)));
         for (key, label, place) in [
             ("project-action-rename", text::RENAME, Place::Rename),
             ("project-action-colour", text::COLOUR, Place::Colour),
@@ -91,8 +84,7 @@ impl Workspace {
                 ui::control(key, label, theme, true)
                     .when(cfg!(test), move |v| v.debug_selector(move || key.into()))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.project_ui.header_menu = None;
-                        this.show_project_page(&id, place, window, cx);
+                        this.project_menu_show(&id, place, window, cx)
                     })),
             );
         }
@@ -104,8 +96,7 @@ impl Workspace {
                     v.debug_selector(|| "project-action-export".into())
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.project_ui.header_menu = None;
-                    this.export_project(export.clone(), window, cx);
+                    this.project_menu_export(export.clone(), window, cx)
                 })),
         );
         let delete = id.clone();
@@ -116,8 +107,7 @@ impl Workspace {
                     v.debug_selector(|| "project-action-delete".into())
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.project_ui.header_menu = None;
-                    this.delete_project(delete.clone(), window, cx);
+                    this.project_menu_delete(delete.clone(), window, cx)
                 })),
         );
         Some(
@@ -197,8 +187,7 @@ impl Workspace {
             .on_drop(
                 cx.listener(move |this, paths: &gpui::ExternalPaths, window, cx| {
                     cx.stop_propagation();
-                    this.home.drop = None;
-                    this.drop_on_project(paths, &drop_into, window, cx);
+                    this.drop_on_project_page(paths, &drop_into, window, cx);
                 }),
             )
             .child(header)
@@ -375,12 +364,9 @@ impl Workspace {
                             .aria_label(text::PROJECT_COLOUR)
                             .p_2()
                             .child(div().size(px(16.)).rounded_full().bg(color))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(page) = this.project_ui.page.as_mut() {
-                                    page.swatches = !page.swatches;
-                                }
-                                cx.notify();
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.toggle_project_swatches(cx)),
+                            ),
                     )
                     .child(name)
                     .children(self.project_ask_button(&project.id, cx))
@@ -753,9 +739,7 @@ impl Workspace {
                     cx.stop_propagation();
                 }))
                 .on_action(cx.listener(|this, _: &ClearProjectName, _, cx| {
-                    if let Some(page) = &this.project_ui.page {
-                        page.add.update(cx, |input, cx| input.reset(cx));
-                    }
+                    this.clear_page_name(cx);
                     cx.stop_propagation();
                 }))
                 .child(ui::reveal_focus(

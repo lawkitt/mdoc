@@ -15,6 +15,44 @@ use mdoc_vault::{Project, Vault, VaultError};
 use std::collections::HashSet;
 
 impl Workspace {
+    /// The Open Project list's Delete: the list closes, and the Project's
+    /// page opens at its delete question.
+    pub(super) fn delete_from_project_list(
+        &mut self,
+        delete_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_project_list(window, cx);
+        self.show_project_page(
+            delete_id,
+            crate::workspace::projects::project_page::Place::Delete,
+            window,
+            cx,
+        )
+    }
+
+    /// A click outside the Open Project list closes it.
+    pub(super) fn project_list_clicked_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.project_ui.list_open = false;
+        // Unless the click focused something, focus goes back where
+        // the list was opened from.
+        let list = self.project_ui.project_list_focus.clone();
+        let back = self.project_ui.project_list_return.take();
+        let weak = cx.entity().downgrade();
+        window.defer(cx, move |window, cx| {
+            if list.contains_focused(window, cx) {
+                match back {
+                    Some(focus) => window.focus(&focus, cx),
+                    None => {
+                        let _ = weak.update(cx, |this, cx| this.focus_active(window, cx));
+                    }
+                }
+            }
+        });
+        cx.notify();
+    }
+
     /// True when the Vault is open or can't be. While its key is locked,
     /// the Keychain explainer opens and `then` runs after its Continue.
     pub(in crate::workspace) fn vault_key_ready(
