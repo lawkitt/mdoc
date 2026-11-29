@@ -138,6 +138,10 @@ pub(crate) fn new_from_ai_apps(count: usize) -> String {
 pub(crate) fn new_count(count: usize) -> String {
     format!("{count} new")
 }
+/// The collapsed rail's badge: the count alone.
+pub(crate) fn badge_count(count: usize) -> String {
+    count.to_string()
+}
 
 // Ask.
 

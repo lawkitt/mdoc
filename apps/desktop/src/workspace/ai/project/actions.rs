@@ -2,12 +2,13 @@
 //! an AI app's ask, the share and Stop sharing, a scan on entry and the
 //! activity's load. The share lives in the connector, in memory only;
 //! nothing here writes the Vault.
+use crate::workspace::ai::project::view::Opens;
 use crate::workspace::ai::text;
 use crate::workspace::{
     Workspace, ai::project::Asked, projects::project_page::Place, sidebar::navigation::Stop,
 };
 use gpui::{App, Context, Window};
-use mdoc_store::settings::AiConnectorConfig;
+use mdoc_store::{document_id::VaultId, settings::AiConnectorConfig};
 use mdoc_vault::ReplyOwner;
 use std::{collections::HashMap, time::Duration};
 
@@ -435,6 +436,25 @@ impl Workspace {
     pub(in crate::workspace) fn share_ai_choice(&mut self, cx: &mut Context<Self>) {
         if let Some(project) = self.ai.take_choice() {
             self.share_with_ai(&project, cx);
+        }
+    }
+
+    /// An AI activity row: the document or reply it names, if it is still
+    /// there.
+    pub(in crate::workspace) fn open_activity(
+        &mut self,
+        target: Option<&Opens>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            Some(Opens::Document(id)) => {
+                if let Some(id) = VaultId::parse(id) {
+                    self.open_project_member(id, window, cx);
+                }
+            }
+            Some(Opens::Reply(id)) => self.open_reply(id, window, cx),
+            None => {}
         }
     }
 }
