@@ -260,9 +260,6 @@ pub(super) struct Workspace {
     /// Admitting files: one at a time, with OCR's state and the input
     /// languages recognition starts from.
     intake: saving::intake::Intake,
-    /// What tests set up and read about the window.
-    #[cfg(test)]
-    test_only: TestOnly,
     /// F6 regions the workspace owns, and the control last focused in each
     /// region when F6 left it.
     focus_regions: sidebar::focus_regions::FocusRegions<gpui::FocusHandle>,
@@ -303,6 +300,10 @@ pub(super) struct Workspace {
     document_writer: saving::autosave::Writer,
     /// What the window keeps for the shelf and its Copy for AI.
     shelf_source: shelf_source::ShelfSource,
+    /// What tests set up and read about the window. After the Vault, so the
+    /// test Vault's folder outlives its last write, as it did on main.
+    #[cfg(test)]
+    test_only: TestOnly,
     home: home::Home,
     palette: palette::Overlays,
     _appearance: Option<Subscription>,
