@@ -52,7 +52,7 @@ pub(super) const LIGHT: &str = "Light";
 pub(super) const DARK: &str = "Dark";
 /// The description beside the shelf's "Show mdoc in the menu bar" switch.
 pub(super) const KEEP_RUNNING: &str = "mdoc keeps running after you close its windows.";
-pub(super) const KEYBOARD_SHORTCUTS: &str = "Keyboard shortcuts";
+pub(super) const KEYBOARD_SHORTCUTS: &str = crate::commands::table::KEYBOARD_SHORTCUTS.label;
 pub(super) const KEYBOARD_SHORTCUTS_DESCRIPTION: &str =
     "Browse the keys available in each part of mdoc.";
 
