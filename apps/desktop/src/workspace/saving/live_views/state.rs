@@ -1,6 +1,6 @@
 //! The live views' state: each one's id, the document it names, its saved
 //! record and its view, most recently viewed first, with which one is active
-//! and which are evicted. No GPUI.
+//! and which are evicted, and which wait for their last write. No GPUI.
 
 use crate::workspace::saving::text;
 use mdoc_store::{document_id::DocumentId, session_store::TabRecord};
@@ -72,6 +72,14 @@ pub(in crate::workspace) struct LiveViews<V> {
     next_id: u64,
     /// Home fills the card instead of the active tab.
     home: bool,
+    /// Tabs whose close waits for their last text to be written: a write
+    /// that fails keeps the tab and its edit.
+    pub(in crate::workspace) closing_after_write: HashSet<u64>,
+    /// Of those, the ones eviction closes: viewing one again keeps it.
+    pub(in crate::workspace) evicting: HashSet<u64>,
+    /// Views whose last write failed: their edit is in no file, so eviction
+    /// keeps them.
+    pub(in crate::workspace) unsaved: HashSet<u64>,
 }
 
 impl<V> Default for LiveViews<V> {
@@ -81,6 +89,9 @@ impl<V> Default for LiveViews<V> {
             active: 0,
             next_id: 1,
             home: false,
+            closing_after_write: HashSet::new(),
+            evicting: HashSet::new(),
+            unsaved: HashSet::new(),
         }
     }
 }

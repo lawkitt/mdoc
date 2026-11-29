@@ -250,7 +250,7 @@ impl Workspace {
                 (None, readiness) => Err(Refusal::of(
                     readiness,
                     row.scanned,
-                    self.unsaved.contains(&id),
+                    self.tabs.unsaved.contains(&id),
                 )),
             },
             None => Err(self.no_row_refusal(&view, cx)),

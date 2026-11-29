@@ -131,7 +131,7 @@ impl Workspace {
         if let Some(vault) = self.vault.vault().cloned() {
             for id in ids {
                 if let Err(error) = self.quit_writes(id, &vault, window, cx) {
-                    self.unsaved.insert(id);
+                    self.tabs.unsaved.insert(id);
                     let name = (self.tab_view(id)).map(|view| view.read(cx).display_name());
                     self.notices
                         .post(text::quit_not_saved(&name.unwrap_or_default(), &error));

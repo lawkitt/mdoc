@@ -221,13 +221,13 @@ impl Workspace {
         let moving =
             (self.tab_document(tab, cx)).is_some_and(|d| self.projects.moving.contains(&d));
         if !moving && let Err(error) = self.write_tab_now(tab, &vault, cx) {
-            self.unsaved.insert(tab);
+            self.tabs.unsaved.insert(tab);
             let open = match &save {
                 ReplySave::Box { open, .. } => *open,
                 ReplySave::Pasted { .. } => true,
             };
             let waits =
-                open || self.closing_after_write.contains(&tab) || self.quit_flow.quitting();
+                open || self.tabs.closing_after_write.contains(&tab) || self.quit_flow.quitting();
             if waits {
                 self.reply_failed(
                     Some(tab),
@@ -265,7 +265,7 @@ impl Workspace {
                         // Left unsaved for its next save, unless something
                         // waits on it now.
                         if open
-                            || self.closing_after_write.contains(&tab)
+                            || self.tabs.closing_after_write.contains(&tab)
                             || self.quit_flow.quitting()
                         {
                             let why = unready.unwrap_or_default().to_string();
@@ -362,7 +362,7 @@ impl Workspace {
         self.notices
             .post(format!("Could not save the AI reply: {why}."));
         if let Some(tab) = tab {
-            self.closing_after_write.remove(&tab);
+            self.tabs.closing_after_write.remove(&tab);
         }
         if self.quit_flow.abandon() {
             Self::quit_cancelled(cx);

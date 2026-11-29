@@ -469,8 +469,8 @@ impl Workspace {
         self.end_rename(true, cx);
         // Viewed again before its eviction's write ended: it stays. An
         // explicit close (a Project's Close all) goes on.
-        if self.evicting.remove(&id) {
-            self.closing_after_write.remove(&id);
+        if self.tabs.evicting.remove(&id) {
+            self.tabs.closing_after_write.remove(&id);
         }
         let left = self.tabs.active();
         if let Some(old) = self.active_view() {
@@ -567,7 +567,7 @@ impl Workspace {
         // the tab, and its edit, open.
         self.autosave(id, window, cx);
         if self.write_pending_for(id, cx) {
-            self.closing_after_write.insert(id);
+            self.tabs.closing_after_write.insert(id);
             return;
         }
         // Notes whose write just failed keep the tab, as its text would.
@@ -603,9 +603,9 @@ impl Workspace {
         {
             self.switcher = None;
         }
-        self.closing_after_write.remove(&id);
-        self.evicting.remove(&id);
-        self.unsaved.remove(&id);
+        self.tabs.closing_after_write.remove(&id);
+        self.tabs.evicting.remove(&id);
+        self.tabs.unsaved.remove(&id);
         self.vault.forget(id);
         self.intake.admitted_from.remove(&id);
         if let Some(dir) = self.viewing_dir(id) {

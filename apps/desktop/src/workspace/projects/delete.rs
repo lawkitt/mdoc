@@ -152,7 +152,7 @@ impl Workspace {
                         self.projects.moving.remove(member);
                     }
                     // Its edit is in no file: eviction keeps it.
-                    self.unsaved.insert(tab);
+                    self.tabs.unsaved.insert(tab);
                     let name = (self.tabs.get(tab).and_then(|tab| tab.view().cloned()))
                         .map(|view| view.read(cx).display_name())
                         .unwrap_or_default();

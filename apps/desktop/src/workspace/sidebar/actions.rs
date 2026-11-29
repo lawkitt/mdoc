@@ -296,7 +296,7 @@ impl Workspace {
     /// write or holds text the Vault doesn't (a New document before its first
     /// write) stays.
     fn eviction_weight(&self, tab: &Tab, cx: &App) -> Weight {
-        if self.is_placeholder(tab, cx) || self.closing_after_write.contains(&tab.id()) {
+        if self.is_placeholder(tab, cx) || self.tabs.closing_after_write.contains(&tab.id()) {
             return Weight::Ignored;
         }
         let Some(view) = tab.view() else {
@@ -316,7 +316,7 @@ impl Workspace {
         };
         if busy
             || document.as_ref().is_some_and(|d| self.projects.moving.contains(d))
-            || self.unsaved.contains(&tab.id())
+            || self.tabs.unsaved.contains(&tab.id())
             || self.write_pending_for(tab.id(), cx)
             // The companion's Replace all runs in it.
             || self.ai.replacing_in() == Some(tab.id())
@@ -370,7 +370,7 @@ impl Workspace {
             .tabs
             .evictable(LIMIT, |tab| self.eviction_weight(tab, cx));
         for id in evicted {
-            self.evicting.insert(id);
+            self.tabs.evicting.insert(id);
             self.close_tab(id, window, cx);
         }
     }
