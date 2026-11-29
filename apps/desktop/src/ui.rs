@@ -30,7 +30,7 @@ pub use cards::{
 };
 pub use gpui_pdf::FocusRing as Control;
 pub use menus::{menu_divider, menu_row, menu_row_because};
-pub use popover::{MenuPanel, Placement, popover};
+pub use popover::{MenuFocus, MenuPanel, Placement, popover};
 pub use title_bar::{no_drag, notice_bell, title_bar, title_drag};
 
 /// The one keyboard focus indicator.

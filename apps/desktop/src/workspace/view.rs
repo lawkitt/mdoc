@@ -267,7 +267,7 @@ impl Render for Workspace {
                                     v.debug_selector(|| "document-context-menu".into())
                                 })
                                 .menu_focus(
-                                    &self.menu_focus,
+                                    &self.menus.menu_focus,
                                     "UiPanel UiMenu",
                                     cx,
                                     |this, window, cx| this.close_document_menu(window, cx),

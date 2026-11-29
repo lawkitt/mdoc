@@ -31,6 +31,23 @@ pub fn popover(placement: Placement, layer: usize, menu: impl IntoElement) -> De
     gpui::deferred(anchored.child(menu)).with_priority(layer)
 }
 
+/// The focus the window's anchored menus share: the open menu's focus
+/// group, and where focus returns when it closes.
+pub struct MenuFocus {
+    pub menu_focus: FocusHandle,
+    pub menu_return: Option<FocusHandle>,
+}
+
+impl MenuFocus {
+    /// No menu open yet.
+    pub fn new(cx: &mut gpui::App) -> Self {
+        Self {
+            menu_focus: cx.focus_handle(),
+            menu_return: None,
+        }
+    }
+}
+
 /// A menu panel's keys and dismissal.
 pub trait MenuPanel: Sized {
     /// Holds focus in `group` under `context`: Tab and Shift+Tab cycle its

@@ -54,12 +54,12 @@ impl Workspace {
         let theme = self.theme.get();
         let mut menu = ui::panel("project-header-actions", theme)
             .menu_focus(
-                &self.menu_focus,
+                &self.menus.menu_focus,
                 "UiPanel UiMenu",
                 cx,
                 |this, window, cx| {
                     this.project_ui.header_menu = None;
-                    if let Some(focus) = this.menu_return.take() {
+                    if let Some(focus) = this.menus.menu_return.take() {
                         window.focus(&focus, cx);
                     }
                     cx.notify();
