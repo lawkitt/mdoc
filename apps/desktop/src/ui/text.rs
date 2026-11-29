@@ -37,6 +37,9 @@ pub(crate) const THEME_SYSTEM: &str = "Theme: System";
 pub(crate) const THEME_LIGHT: &str = "Theme: Light";
 pub(crate) const THEME_DARK: &str = "Theme: Dark";
 
+/// The Vault's nudge and Settings › Vault (#1319 decision 6).
+pub(crate) const SHOW_RECOVERY_KEY: &str = "Show Recovery Key";
+
 /// A download card's progress.
 pub(crate) fn downloading(percent: impl std::fmt::Display) -> String {
     format!("Downloading {percent}%")
@@ -78,13 +81,7 @@ mod tests {
     /// item that gives its folder a `text.rs` deletes its line here. The
     /// window's owners are named `workspace/<owner>`; `workspace` alone is the
     /// window's own root files.
-    const EXEMPT: &[&str] = &[
-        "workspace/ai",
-        "workspace/projects",
-        "workspace/replies",
-        "workspace/saving",
-        "workspace/vault",
-    ];
+    const EXEMPT: &[&str] = &[];
 
     /// Test-only files not named `tests.rs`, never checked; a folder's
     /// entry covers every file under it. The headless renders are dev-only

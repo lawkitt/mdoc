@@ -75,14 +75,14 @@ pub(super) const FIELD_NO_LONGER_AVAILABLE: &str = "Field no longer available";
 // ---- The view switcher and Side by side ---------------------------------------------
 
 pub(super) const VIEW: &str = "View";
-pub(super) const EDIT: &str = "Edit";
+pub(super) const EDIT: &str = crate::commands::table::SHOW_EDIT_VIEW.label;
 pub(super) const ORIGINAL: &str = "Original";
 pub(super) const PSEUDONYMIZED: &str = "Pseudonymized";
-pub(super) const SIDE_BY_SIDE: &str = "Side by side";
+pub(super) const SIDE_BY_SIDE: &str = crate::commands::table::SIDE_BY_SIDE.label;
 pub(super) const REPLY: &str = "Reply";
-pub(super) const ZOOM_OUT: &str = "Zoom out";
+pub(super) const ZOOM_OUT: &str = crate::commands::table::ZOOM_OUT.label;
 pub(super) const RESET_ZOOM: &str = "Reset zoom";
-pub(super) const ZOOM_IN: &str = "Zoom in";
+pub(super) const ZOOM_IN: &str = crate::commands::table::ZOOM_IN.label;
 pub(super) const SWITCH_COLUMN: &str = "Switch column";
 pub(super) const CLOSE_REPLY: &str = "Close reply (Esc)";
 pub(super) const CLOSE_SIDE_BY_SIDE: &str = "Close side by side (Esc)";
@@ -142,7 +142,7 @@ impl SetupCopy {
     }
 }
 
-pub(super) const PSEUDONYMIZE: &str = "Pseudonymize";
+pub(super) const PSEUDONYMIZE: &str = crate::commands::table::PSEUDONYMIZE.label;
 pub(super) const RETRY: &str = "Retry";
 pub(super) const COLLAPSE_ALL_IDENTITIES: &str = "Collapse all identities";
 pub(super) const EXPAND_ALL_IDENTITIES: &str = "Expand all identities";
@@ -395,14 +395,14 @@ pub(super) fn open_project(name: impl Display) -> String {
 pub(super) const KEPT_WITH_THE_DOCUMENT: &str =
     "Kept with the document, encrypted on this computer.";
 pub(super) const UNFILED_NAMES_KEPT: &str = "Unfiled. Its names are kept with it, encrypted on this computer; in a Project, its documents share them.";
-pub(super) const MOVE_TO_PROJECT: &str = "Move to Project…";
-pub(super) const MOVE_TO_NEW_PROJECT: &str = "Move to New Project";
+pub(super) const MOVE_TO_PROJECT: &str = crate::commands::table::MOVE_TO_PROJECT.label;
+pub(super) const MOVE_TO_NEW_PROJECT: &str = crate::commands::table::MOVE_TO_NEW_PROJECT.label;
 /// Share's copy button when names are left: it counts names.
 pub(super) fn replace_names_and_copy(names: usize) -> String {
     let unit = if names == 1 { "name" } else { "names" };
     format!("Replace {names} {unit} and copy")
 }
-pub(super) const COPY_FOR_AI: &str = "Copy for AI";
+pub(super) const COPY_FOR_AI: &str = crate::commands::table::COPY_FOR_AI.label;
 
 /// The Share status for `pending` proposals, `applied` replacements, `kept`
 /// mentions and `left` known names still in the text as written. It counts

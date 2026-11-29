@@ -10,9 +10,10 @@ pub(crate) const CONVERT_BEFORE_COMPARING: &str =
     "Convert the document to Markdown before comparing detection.";
 pub(crate) const COMPARE_OCR_TITLE: &str = "Compare OCR models — mdoc";
 pub(crate) const COMPARE_PSEUDONYMIZATION_TITLE: &str = "Compare pseudonymization models — mdoc";
-pub(crate) const PASTE_AI_REPLY: &str = "Paste AI reply";
-pub(crate) const PSEUDONYMIZE_CLIPBOARD: &str = "Pseudonymize clipboard";
-pub(crate) const RESTORE_CLIPBOARD: &str = "Restore clipboard";
+pub(crate) const PASTE_AI_REPLY: &str = crate::commands::table::PASTE_AI_REPLY.label;
+pub(crate) const PSEUDONYMIZE_CLIPBOARD: &str =
+    crate::commands::table::PSEUDONYMIZE_CLIPBOARD.label;
+pub(crate) const RESTORE_CLIPBOARD: &str = crate::commands::table::RESTORE_CLIPBOARD.label;
 
 pub(crate) fn dev_profile_title(title: impl Display) -> String {
     format!("{title} — dev profile")

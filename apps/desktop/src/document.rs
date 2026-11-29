@@ -44,6 +44,7 @@ pub(crate) use import_flow::PasswordPrompt;
 pub(crate) use import_flow::known_ocr_state;
 mod autosave;
 mod copy_markdown;
+pub(crate) use copy_markdown::COPIED_FOR;
 mod files;
 #[cfg(test)]
 use text::chooser_unavailable;
