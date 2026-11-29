@@ -9,7 +9,7 @@ impl Workspace {
     /// The AI card's badge: how many things arrived and are not opened
     /// yet; a click opens the newest.
     pub(in crate::workspace) fn ai_badge(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let count = self.ai.unseen().len();
+        let count = self.ai.project.unseen().len();
         if count == 0 {
             return None;
         }
@@ -41,7 +41,7 @@ impl Workspace {
 
     /// The collapsed rail's count of what arrived, over the AI icon.
     pub(in crate::workspace) fn ai_rail_badge(&self) -> Option<AnyElement> {
-        let count = self.ai.unseen().len();
+        let count = self.ai.project.unseen().len();
         if count == 0 {
             return None;
         }

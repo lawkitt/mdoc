@@ -187,7 +187,7 @@ fn state(state: mdoc_connector::State) -> (bool, String) {
 impl Workspace {
     /// What the companion shows now.
     pub(crate) fn companion_content(&self, cx: &App) -> CompanionContent {
-        let running = self.ai_connector.as_ref();
+        let running = self.ai.connector.as_ref();
         let shared = self
             .ai_shared()
             .and_then(|id| self.projects.project(&id))
@@ -218,11 +218,11 @@ impl Workspace {
         };
         // A request for a document not listed now is moot, and so is one
         // Ready since, unless the companion's Replace all made it so.
-        let review = self.ai.review_ask().and_then(|ask| {
+        let review = self.ai.project.review_ask().and_then(|ask| {
             let listed = (documents.as_ref().ok().into_iter().flatten())
                 .find(|document| document.id == ask.document)?;
             let replaceable = || self.companion_proposals(&ask.document, cx);
-            let step = match (self.ai.replace_of(&ask.document), listed.ready) {
+            let step = match (self.ai.project.replace_of(&ask.document), listed.ready) {
                 (Some(Replace::Running(_)), _) => {
                     ReviewStep::Replacing(replaceable().unwrap_or_default())
                 }
@@ -287,7 +287,7 @@ impl Workspace {
         });
         (
             self.ai_shared(),
-            self.ai.review_ask().map(|ask| ask.document.clone()),
+            self.ai.project.review_ask().map(|ask| ask.document.clone()),
             mark,
         )
     }
@@ -295,13 +295,13 @@ impl Workspace {
     /// The tab view of the document last asked to review, if a tab has
     /// it: the companion watches its review.
     pub(crate) fn companion_review_view(&self, cx: &App) -> Option<gpui::Entity<DocumentView>> {
-        let ask = self.ai.review_ask()?;
+        let ask = self.ai.project.review_ask()?;
         self.tab_view(self.companion_tab(&ask.document, cx)?)
     }
 
     /// The latest delivered reply, restored now; `None` once deleted.
     fn companion_reply(&self) -> Option<CompanionReply> {
-        let latest = self.ai.latest_reply()?;
+        let latest = self.ai.project.latest_reply()?;
         Some(CompanionReply {
             id: latest.reply.clone(),
             from: crate::ai::connector::display_name(&latest.app),
@@ -336,14 +336,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let latest = self.ai.latest_reply();
+        let latest = self.ai.project.latest_reply();
         if self.vault.vault().is_none() || latest.is_none_or(|latest| latest.reply != id) {
             return;
         }
         if latest.is_some_and(|latest| latest.saved || latest.saving) {
             return;
         }
-        self.ai.reply_saving(id);
+        self.ai.project.reply_saving(id);
         self.document_writer.next_op += 1;
         let target = Target::Op(self.document_writer.next_op);
         self.queue_write(target, Write::Promote(id.to_string()), window, cx);
@@ -393,7 +393,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let asked = (self.ai.review_ask()).is_some_and(|ask| ask.document == document);
+        let asked = (self.ai.project.review_ask()).is_some_and(|ask| ask.document == document);
         if !self.ai_connector_on() || !asked || listed.is_empty() {
             return;
         }
@@ -413,7 +413,7 @@ impl Workspace {
                 tab
             }
         };
-        if !self.ai.replace_started(document, tab) {
+        if !self.ai.project.replace_started(document, tab) {
             return;
         }
         // Loaded behind the tab in front, which stays; evicted last but
@@ -457,7 +457,7 @@ impl Workspace {
         // It ended (Stop sharing, another share), the document left the
         // AI project, or the tab closed or holds another document now:
         // nothing more runs.
-        let running = self.ai.replace_of(document) == Some(Replace::Running(tab));
+        let running = self.ai.project.replace_of(document) == Some(Replace::Running(tab));
         let shared = self
             .ai_shared()
             .is_some_and(|shared| self.project_of(document).as_deref() == Some(shared.as_str()));
@@ -505,7 +505,7 @@ impl Workspace {
     }
 
     fn companion_replace_ended(&mut self, document: &str, ran: bool, cx: &mut Context<Self>) {
-        self.ai.replace_ended(document, ran);
+        self.ai.project.replace_ended(document, ran);
         crate::shelf::menu_bar::companion_changed(cx);
         cx.notify();
     }

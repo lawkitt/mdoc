@@ -74,6 +74,17 @@ impl Note {
 /// What posts a note.
 type Post = Rc<dyn Fn(&Note, &mut App)>;
 
+/// Deliveries' own state on the window.
+#[derive(Default)]
+pub(in crate::workspace) struct Deliveries {
+    /// Where deliveries' and review requests' notifications go: the OS's,
+    /// or a recorder in tests and renders.
+    pub(in crate::workspace) notifier: Notifier,
+    /// How many system file pickers had ended at the last poll: one ended
+    /// since may have been up when a delivery in the next batch arrived.
+    pub(in crate::workspace) pickers_ended: u64,
+}
+
 /// Where the window's notifications go: the OS, by default.
 #[derive(Clone)]
 pub(in crate::workspace) struct Notifier {

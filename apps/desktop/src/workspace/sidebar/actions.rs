@@ -319,7 +319,7 @@ impl Workspace {
             || self.tabs.unsaved.contains(&tab.id())
             || self.write_pending_for(tab.id(), cx)
             // The companion's Replace all runs in it.
-            || self.ai.replacing_in() == Some(tab.id())
+            || self.ai.project.replacing_in() == Some(tab.id())
         {
             Weight::Busy
         } else {
