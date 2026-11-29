@@ -2,6 +2,11 @@
 //! that follows a copy.
 use super::{CopyMarkdown, DocumentView};
 use gpui::{Context, Window};
+use std::time::Duration;
+
+/// "Copied" shows this long after a copy from a document, or from the
+/// Reply page.
+pub(crate) const COPIED_FOR: Duration = Duration::from_secs(2);
 
 impl DocumentView {
     pub(crate) fn can_copy_markdown(&self) -> bool {
@@ -30,9 +35,7 @@ impl DocumentView {
         // The copy replaces the clipboard a Pseudonymize Clipboard notice described.
         self.clipboard_notice.clear();
         self.copy_feedback = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(2))
-                .await;
+            cx.background_executor().timer(COPIED_FOR).await;
             let _ = this.update(cx, |this, cx| {
                 this.copy_feedback = None;
                 cx.notify();
