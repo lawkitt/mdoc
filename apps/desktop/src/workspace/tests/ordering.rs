@@ -565,9 +565,9 @@ const JOBS: &[(&str, &str)] = &[
     ("workspace/projects/moves/actions.rs", "run_op"),
     ("workspace/projects/delete.rs", "run_delete"),
     ("workspace/sidebar/actions.rs", "run_delete_documents"),
-    ("workspace/replies.rs", "run_reply_save"),
-    ("workspace/replies.rs", "run_promote"),
-    ("workspace/replies.rs", "run_delete_reply"),
+    ("workspace/replies/actions.rs", "run_reply_save"),
+    ("workspace/replies/actions.rs", "run_promote"),
+    ("workspace/replies/actions.rs", "run_delete_reply"),
     ("workspace/saving/intake.rs", "run_import"),
     (
         "workspace/projects/folder_sheet/actions.rs",
