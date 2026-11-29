@@ -19,6 +19,6 @@ pub(super) struct WindowAi {
     pub(in crate::workspace) poll: Option<gpui::Task<()>>,
     /// Where notifications go, and the pickers they wait behind.
     pub(in crate::workspace) deliveries: deliveries::Deliveries,
-    /// An Ask waiting for its Unfiled document's move (item 10).
+    /// An Ask waiting for its Unfiled document's move.
     pub(in crate::workspace) ask: crate::ai::ask::Waiting,
 }
