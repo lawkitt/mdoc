@@ -43,16 +43,16 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let detached = self.title.detached.get();
+        let detached = self.window.title.detached.get();
         let bar = ui::title_drag(
             div()
                 .flex()
                 .items_center()
                 .flex_shrink_0()
                 .h(px(style::HEADER_HEIGHT))
-                .pl(px(16. + self.title.inset.get()))
+                .pl(px(16. + self.window.title.inset.get()))
                 .pr_2()
                 .gap_2()
                 .when(detached, |v| {
@@ -61,7 +61,7 @@ impl Workspace {
                 })
                 .when(!detached, |v| v.border_b_1().border_color(p.border))
                 .text_size(px(13.)),
-            self.title.armed.clone(),
+            self.window.title.armed.clone(),
         )
         .child(
             div()
@@ -69,7 +69,9 @@ impl Workspace {
                 .child(text::HOME),
         )
         .child(div().flex_1())
-        .children(ui::notice_bell(&self.title, theme).map(|bell| ui::no_drag(div().child(bell))));
+        .children(
+            ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
+        );
         let header = ui::title_bar(bar, (!detached).then_some(p.border), window, theme);
         let banner = self.whats_new(cx);
         let body = div()
@@ -153,7 +155,7 @@ impl Workspace {
         if banner.kind != BannerKind::Updated {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let version = banner.version.clone();
         Some(
@@ -180,7 +182,7 @@ impl Workspace {
     }
 
     pub(super) fn drop_zone(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let accent = theme.search_accent();
         let active = self.home.drop.is_some_and(|n| n > 0);
@@ -303,7 +305,7 @@ impl Workspace {
     }
 
     pub(super) fn home_actions(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let machine = if cfg!(target_os = "macos") {
             text::THIS_MAC
@@ -395,7 +397,7 @@ impl Workspace {
         if !strip.shown {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let projects: HashMap<String, ProjectSummary> = (self.projects.summaries().into_iter())
             .map(|project| (project.id.clone(), project))

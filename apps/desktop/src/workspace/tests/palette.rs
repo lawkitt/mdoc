@@ -29,7 +29,7 @@ fn question_mark_on_home_opens_every_shortcut(cx: &mut TestAppContext) {
     let (tabs, cx) = boot_home(cx, Session::default());
     cx.simulate_resize(size(px(1100.), px(760.)));
     let home = cx.update(|window, cx| {
-        let focus = tabs.read(cx).focus.clone();
+        let focus = tabs.read(cx).window.focus.clone();
         window.focus(&focus, cx);
         focus
     });
@@ -306,7 +306,7 @@ fn command_palette_theme_row_names_its_target(cx: &mut TestAppContext) {
         ),
     ] {
         tabs.read_with(cx, |tabs, cx| {
-            assert_eq!(tabs.theme_choice, now);
+            assert_eq!(tabs.window.theme_choice, now);
             let actions = tabs.palette_section("Actions", cx);
             assert!(actions.iter().any(|label| label == row), "{actions:?}");
             assert!(
@@ -320,7 +320,7 @@ fn command_palette_theme_row_names_its_target(cx: &mut TestAppContext) {
         draw(cx);
         cx.simulate_keystrokes("enter");
         draw(cx);
-        cx.update(|_, cx| assert_eq!(tabs.read(cx).theme_choice, next));
+        cx.update(|_, cx| assert_eq!(tabs.read(cx).window.theme_choice, next));
     }
 }
 

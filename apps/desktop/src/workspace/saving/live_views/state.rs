@@ -1,10 +1,12 @@
 //! The live views' state: each one's id, the document it names, its saved
 //! record and its view, most recently viewed first, with which one is active
-//! and which are evicted, and which wait for their last write. No GPUI.
+//! and which are evicted, and which wait for their last write; the opens
+//! that wait to become tabs, and the tabs' viewing-copies folder. No GPUI.
 
 use crate::workspace::saving::text;
 use mdoc_store::{document_id::DocumentId, session_store::TabRecord};
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 /// How many documents stay live for their undo and scroll.
 pub(in crate::workspace) const LIMIT: usize = 8;
@@ -80,6 +82,14 @@ pub(in crate::workspace) struct LiveViews<V> {
     /// Views whose last write failed: their edit is in no file, so eviction
     /// keeps them.
     pub(in crate::workspace) unsaved: HashSet<u64>,
+    /// Opens that wait for launch, or for a dialog to be answered, whole:
+    /// their paths and the Project row they were dropped on.
+    pub(in crate::workspace) pending_open: Vec<(Vec<PathBuf>, Option<String>)>,
+    /// Opens wait in `pending_open` for a dialog to be answered.
+    pub(in crate::workspace) awaiting_prompt: bool,
+    /// Viewing copies of originals: an app-private cache folder, one
+    /// subfolder per tab, removed when the tab closes and cleared at launch.
+    pub(in crate::workspace) viewing_root: Option<PathBuf>,
 }
 
 impl<V> Default for LiveViews<V> {
@@ -92,6 +102,9 @@ impl<V> Default for LiveViews<V> {
             closing_after_write: HashSet::new(),
             evicting: HashSet::new(),
             unsaved: HashSet::new(),
+            pending_open: Vec::new(),
+            awaiting_prompt: false,
+            viewing_root: None,
         }
     }
 }

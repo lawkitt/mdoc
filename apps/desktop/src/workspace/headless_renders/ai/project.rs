@@ -30,13 +30,13 @@ fn call(d: &mut Driver, app: &str, call: Call) -> Result<Answer> {
 
 /// Captured with no control focused, so no focus ring shows.
 fn capture(d: &mut Driver, name: &str) -> Result<()> {
-    d.change(|w, window, cx| window.focus(&w.focus, cx))?;
+    d.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
     d.capture(name)
 }
 
 fn preview(d: &mut Driver, on: bool) -> Result<()> {
     d.change(|w, window, cx| {
-        if let Some(preferences) = w.preferences.borrow_mut().current.as_mut() {
+        if let Some(preferences) = w.window.preferences.borrow_mut().current.as_mut() {
             preferences.ai_connector.preview = on;
         }
         w.refresh_ai_connector(window, cx);
@@ -51,7 +51,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         let shown = w.sidebar.visible();
         w.sidebar.restore(true, Some(true));
         w.show_project_page(project, Place::Header, window, cx);
-        window.focus(&w.focus, cx);
+        window.focus(&w.window.focus, cx);
         shown
     })?;
     let (notifier, notes) = Notifier::recording();

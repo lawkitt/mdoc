@@ -91,3 +91,20 @@ pub(super) fn import_error(error: &mdoc_vault::VaultError) -> String {
         error => error.to_string(),
     }
 }
+
+/// Admitting files into the window: one admission at a time, OCR's
+/// state, and the input languages recognition starts from.
+pub(in crate::workspace) struct Intake {
+    pub(in crate::workspace) ocr_state: crate::document::OcrState,
+    pub(in crate::workspace) import_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Keyboard input source languages for recognition defaults; tests
+    /// inject their own so they never read this computer's keyboards.
+    pub(in crate::workspace) input_languages: fn() -> Vec<mdoc_import::recognition::Language>,
+    /// Where each imported tab's file was opened from, so opening it again
+    /// finds the tab.
+    pub(in crate::workspace) admitted_from: std::collections::HashMap<u64, PathBuf>,
+    /// One admission at a time, so a repeat waits for the import before it.
+    pub(in crate::workspace) admitting: bool,
+    pub(in crate::workspace) admit_queue:
+        std::collections::VecDeque<(Vec<PathBuf>, Option<String>)>,
+}

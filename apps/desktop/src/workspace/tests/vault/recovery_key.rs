@@ -113,8 +113,8 @@ fn the_first_project_brings_one_nudge_that_stays_closed(cx: &mut TestAppContext)
     cx.update(|_, cx| {
         let tabs = tabs.read(cx);
         assert!(tabs.recovery_nudge());
-        assert!(!tabs.title.notices_open.get());
-        assert!(tabs.title.notices.get() >= 1);
+        assert!(!tabs.window.title.notices_open.get());
+        assert!(tabs.window.title.notices.get() >= 1);
     });
     assert!(cx.debug_bounds("notices-popover").is_none());
     click(cx, "header-notices");
@@ -124,7 +124,7 @@ fn the_first_project_brings_one_nudge_that_stays_closed(cx: &mut TestAppContext)
     cx.update(|_, cx| {
         let tabs = tabs.read(cx);
         assert!(!tabs.recovery_nudge());
-        let preferences = tabs.preferences.borrow();
+        let preferences = tabs.window.preferences.borrow();
         assert!(
             (preferences.current.as_ref().unwrap())
                 .general
@@ -157,8 +157,8 @@ fn a_launch_with_the_nudge_due_leaves_the_popover_closed(cx: &mut TestAppContext
     cx.update(|_, cx| {
         let tabs = tabs.read(cx);
         assert!(tabs.recovery_nudge(), "the nudge is due");
-        assert!(!tabs.title.notices_open.get());
-        assert!(tabs.title.notices.get() >= 1);
+        assert!(!tabs.window.title.notices_open.get());
+        assert!(tabs.window.title.notices.get() >= 1);
     });
     assert!(cx.debug_bounds("notices-popover").is_none());
     assert!(cx.debug_bounds("header-notices").is_some());
@@ -401,7 +401,8 @@ fn the_recovery_key_clears_the_locked_notice_from_the_bell(cx: &mut TestAppConte
         cx.debug_bounds("home-recovery").is_some(),
         "launch shows it"
     );
-    let count = |cx: &mut VisualTestContext| cx.update(|_, cx| tabs.read(cx).title.notices.get());
+    let count =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| tabs.read(cx).window.title.notices.get());
     assert_eq!(count(cx), 1, "the wrong-key banner");
     tabs.update_in(cx, |tabs, window, cx| {
         assert!(tabs.intake_refused(window, cx));
@@ -426,7 +427,11 @@ fn the_recovery_key_clears_the_locked_notice_from_the_bell(cx: &mut TestAppConte
         let tabs = tabs.read(cx);
         assert!(tabs.vault.vault().is_some());
         assert_eq!(tabs.notice_text(), None);
-        assert_eq!(tabs.title.notices.get(), 0, "the bell counts nothing");
+        assert_eq!(
+            tabs.window.title.notices.get(),
+            0,
+            "the bell counts nothing"
+        );
     });
     assert!(cx.debug_bounds("dismiss-session-notice").is_none());
     assert!(cx.debug_bounds("notices-popover").is_none());

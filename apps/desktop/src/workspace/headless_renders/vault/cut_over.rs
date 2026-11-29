@@ -63,7 +63,11 @@ fn restart(d: &mut Driver, vault: &Path, profile: &Path) -> Result<()> {
         move |w, window, cx| w.open_paths(vec![file], window, cx)
     })?;
     let document = |w: &Workspace| -> Option<VaultId> {
-        let (tab, _) = w.admitted_from.iter().find(|(_, from)| **from == file)?;
+        let (tab, _) = w
+            .intake
+            .admitted_from
+            .iter()
+            .find(|(_, from)| **from == file)?;
         Some(w.tabs.get(*tab)?.document()?.vault().clone())
     };
     wait_until(d, "the import", |w, _| document(w).is_some())?;
@@ -189,7 +193,7 @@ fn launch(d: &mut Driver) -> Result<()> {
         )
         .map_err(|e| e.to_string())?;
     d.window = window.into();
-    wait_until(d, "the launch", |w, _| w.ready)?;
+    wait_until(d, "the launch", |w, _| w.window.ready)?;
     quit(d)
 }
 

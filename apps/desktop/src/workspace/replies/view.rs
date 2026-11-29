@@ -14,16 +14,16 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let page = self.reply_page.as_ref().unwrap();
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let detached = self.title.detached.get();
+        let detached = self.window.title.detached.get();
         let bar = ui::title_drag(
             div()
                 .flex()
                 .items_center()
                 .flex_shrink_0()
                 .h(px(style::HEADER_HEIGHT))
-                .pl(px(16. + self.title.inset.get()))
+                .pl(px(16. + self.window.title.inset.get()))
                 .pr_2()
                 .gap_2()
                 .when(detached, |v| {
@@ -31,11 +31,13 @@ impl Workspace {
                         .pt(px(style::CARD_MARGIN))
                 })
                 .text_size(px(13.)),
-            self.title.armed.clone(),
+            self.window.title.armed.clone(),
         )
         .child(text::AI_REPLY)
         .child(div().flex_1())
-        .children(ui::notice_bell(&self.title, theme).map(|bell| ui::no_drag(div().child(bell))));
+        .children(
+            ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
+        );
         let header = ui::title_bar(bar, (!detached).then_some(p.border), window, theme);
         let content = match &page.loaded {
             Ok(reply) => self.reply_content(reply, cx),
@@ -80,7 +82,7 @@ impl Workspace {
 
     fn reply_content(&self, reply: &Reply, cx: &mut Context<Self>) -> AnyElement {
         let page = self.reply_page.as_ref().unwrap();
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let (titles, place) = self.reply_place(reply);
         let meta = [

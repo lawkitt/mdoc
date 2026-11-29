@@ -137,7 +137,7 @@ impl Workspace {
             .keychain
             .explainer_return
             .take()
-            .unwrap_or_else(|| self.focus.clone());
+            .unwrap_or_else(|| self.window.focus.clone());
         window.focus(&focus, cx);
     }
 
@@ -562,7 +562,7 @@ impl Workspace {
             return;
         }
         let entity = cx.entity().downgrade();
-        let window = self.window_handle;
+        let window = self.window.window_handle;
         cx.defer(move |cx| {
             let _ = window.update(cx, |_, window, cx| {
                 let _ = entity.update(cx, |this, cx| this.queue_project_writes(window, cx));
@@ -608,7 +608,7 @@ impl Workspace {
         };
         let input = cx.new(|cx| {
             let mut input = markdown_search::SearchInput::new(cx)
-                .with_theme(self.theme.clone())
+                .with_theme(self.window.theme.clone())
                 .with_key_context("ProjectName")
                 .with_placeholder(text::PROJECT_NAME);
             input.set_value(name, cx);

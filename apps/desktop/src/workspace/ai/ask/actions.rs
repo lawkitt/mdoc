@@ -15,7 +15,7 @@ impl Workspace {
     /// save fails; the error is logged.
     fn remember_ask(&mut self, with: AskWith, cx: &mut Context<Self>) {
         let (prefs, path) = {
-            let store = self.preferences.borrow();
+            let store = self.window.preferences.borrow();
             let Some(current) = store.current.clone() else {
                 return;
             };
@@ -32,7 +32,7 @@ impl Workspace {
         {
             eprintln!("{}", text::ask_choice_not_saved(error));
         }
-        self.preferences.borrow_mut().current = Some(changed);
+        self.window.preferences.borrow_mut().current = Some(changed);
         self.settings.update(cx, |panel, cx| {
             panel.ai_connector_changed(|ai| ai.ask = with, cx)
         });

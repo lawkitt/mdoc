@@ -51,7 +51,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (id, position) = self.project_ui.header_menu.as_ref()?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let mut menu = ui::panel("project-header-actions", theme)
             .menu_focus(
                 &self.menus.menu_focus,
@@ -132,16 +132,16 @@ impl Workspace {
             self.navigation.forget(&gone);
             return self.home_view(window, cx);
         };
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
-        let detached = self.title.detached.get();
+        let detached = self.window.title.detached.get();
         let bar = ui::title_drag(
             div()
                 .flex()
                 .items_center()
                 .flex_shrink_0()
                 .h(px(style::HEADER_HEIGHT))
-                .pl(px(16. + self.title.inset.get()))
+                .pl(px(16. + self.window.title.inset.get()))
                 .pr_2()
                 .gap_2()
                 .when(detached, |v| {
@@ -149,7 +149,7 @@ impl Workspace {
                         .pt(px(style::CARD_MARGIN))
                 })
                 .text_size(px(13.)),
-            self.title.armed.clone(),
+            self.window.title.armed.clone(),
         )
         .child(
             div()
@@ -159,7 +159,9 @@ impl Workspace {
         )
         .child(text::PROJECT)
         .child(div().flex_1())
-        .children(ui::notice_bell(&self.title, theme).map(|bell| ui::no_drag(div().child(bell))));
+        .children(
+            ui::notice_bell(&self.window.title, theme).map(|bell| ui::no_drag(div().child(bell))),
+        );
         let header = ui::title_bar(bar, (!detached).then_some(p.border), window, theme);
         let content = self.unlocked_project_page(&project, cx);
         let body = div()
@@ -224,7 +226,7 @@ impl Workspace {
                 .clone(),
         };
         ui::reveal_focus(
-            ui::control(id.clone(), label, self.theme.get(), true)
+            ui::control(id.clone(), label, self.window.theme.get(), true)
                 .track_focus(&focus)
                 .when(cfg!(test), |v| v.debug_selector(move || id.to_string())),
             focus,
@@ -251,12 +253,12 @@ impl Workspace {
             .p_1()
             .rounded_lg()
             .border_1()
-            .border_color(self.theme.get().pdf_style().border)
+            .border_color(self.window.theme.get().pdf_style().border)
             .children(
                 (Segment::ALL.into_iter())
                     .filter(|segment| *segment != Segment::Activity || self.ai_connector_on())
                     .map(|segment| {
-                        let p = self.theme.get().pdf_style();
+                        let p = self.window.theme.get().pdf_style();
                         let selected = page.segment == segment;
                         self.page_control(segment.control(), segment.label(), cx)
                             .role(gpui::Role::Tab)
@@ -298,7 +300,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let page = self.project_ui.page.as_ref().unwrap();
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let id = project.id.clone();
         let names = project.mapping.exported().len();
@@ -442,7 +444,7 @@ impl Workspace {
         members: &[DocumentSummary],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = self.theme.get().pdf_style();
+        let p = self.window.theme.get().pdf_style();
         let mut list = div()
             .id("project-documents")
             .when(cfg!(test), |v| {
@@ -520,7 +522,7 @@ impl Workspace {
         replies: &[ReplySummary],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = self.theme.get().pdf_style();
+        let p = self.window.theme.get().pdf_style();
         let titles = self.document_titles();
         let mut list = div()
             .id("project-replies")
@@ -601,7 +603,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let page = self.project_ui.page.as_ref().unwrap();
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let id = project.id.clone();
         let filter = page.filter.read(cx).value().to_lowercase();
@@ -806,7 +808,7 @@ impl Workspace {
     /// and Keeps put there, each with Remove. Entries are added only by
     /// marking and keeping in a member.
     pub(super) fn project_lists(&self, project: &Project, cx: &mut Context<Self>) -> gpui::Div {
-        let p = self.theme.get().pdf_style();
+        let p = self.window.theme.get().pdf_style();
         let mut lists = div()
             .flex()
             .flex_col()

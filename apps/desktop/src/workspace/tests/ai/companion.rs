@@ -33,9 +33,15 @@ fn install_menu_bar(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) {
 fn preview(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, on: bool) {
     cx.update(|window, cx| {
         tabs.update(cx, |tabs, cx| {
-            (tabs.preferences.borrow_mut().current.as_mut().unwrap())
-                .ai_connector
-                .preview = on;
+            (tabs
+                .window
+                .preferences
+                .borrow_mut()
+                .current
+                .as_mut()
+                .unwrap())
+            .ai_connector
+            .preview = on;
             tabs.refresh_ai_connector(window, cx);
         })
     });

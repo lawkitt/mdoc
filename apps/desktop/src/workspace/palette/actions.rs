@@ -32,7 +32,7 @@ impl Workspace {
         }
         let input = cx.new(|cx| {
             SearchInput::new(cx)
-                .with_theme(self.theme.clone())
+                .with_theme(self.window.theme.clone())
                 .with_key_context(PALETTE)
                 .with_placeholder(text::SEARCH_OR_RUN)
         });
@@ -233,7 +233,7 @@ impl Workspace {
             },
             Row {
                 section: text::ACTIONS,
-                label: style::theme_switch_label(self.theme_choice.next()).into(),
+                label: style::theme_switch_label(self.window.theme_choice.next()).into(),
                 detail: None,
                 command: Command::Theme,
             },

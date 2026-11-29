@@ -22,7 +22,7 @@ pub(in crate::workspace) fn bind_keys(cx: &mut App) {
 impl Workspace {
     pub(in crate::workspace) fn switcher_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let switcher = self.switcher.as_ref()?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let palette = theme.pdf_style();
         let picked = switcher.picked();
         let rows: Vec<AnyElement> = (switcher.views().iter())

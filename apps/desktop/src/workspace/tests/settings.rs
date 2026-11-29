@@ -192,7 +192,7 @@ fn toolbar_settings_opens_and_closes_without_editor_focus(cx: &mut TestAppContex
     // to verify that the dialog and its footer stay within the viewport.
     cx.simulate_resize(size(px(1100.), px(1200.)));
     let panel = cx.update(|window, cx| {
-        window.focus(&tabs.read(cx).focus.clone(), cx);
+        window.focus(&tabs.read(cx).window.focus.clone(), cx);
         tabs.read(cx).settings.clone()
     });
     active(&tabs, cx).update(cx, |view, cx| {
@@ -255,17 +255,17 @@ fn toolbar_theme_toggle_works_without_editor_focus(cx: &mut TestAppContext) {
     let (tabs, cx) = boot(cx, Session::default());
     cx.simulate_resize(size(px(1400.), px(850.)));
     // The sidebar's theme control cycles System → Light → Dark.
-    cx.update(|_, cx| assert_eq!(tabs.read(cx).theme_choice, ThemeChoice::System));
+    cx.update(|_, cx| assert_eq!(tabs.read(cx).window.theme_choice, ThemeChoice::System));
     click_toolbar(cx, "theme-toggle");
     cx.update(|_, cx| {
-        assert_eq!(tabs.read(cx).theme_choice, ThemeChoice::Light);
-        assert_eq!(tabs.read(cx).theme.get(), Theme::Light);
+        assert_eq!(tabs.read(cx).window.theme_choice, ThemeChoice::Light);
+        assert_eq!(tabs.read(cx).window.theme.get(), Theme::Light);
     });
-    cx.update(|window, cx| window.focus(&tabs.read(cx).focus.clone(), cx));
+    cx.update(|window, cx| window.focus(&tabs.read(cx).window.focus.clone(), cx));
     click_toolbar(cx, "theme-toggle");
     cx.update(|_, cx| {
-        assert_eq!(tabs.read(cx).theme_choice, ThemeChoice::Dark);
-        assert_eq!(tabs.read(cx).theme.get(), Theme::Dark);
+        assert_eq!(tabs.read(cx).window.theme_choice, ThemeChoice::Dark);
+        assert_eq!(tabs.read(cx).window.theme.get(), Theme::Dark);
         assert_eq!(tabs.read(cx).snapshot(cx).theme_choice, ThemeChoice::Dark);
     });
 }
@@ -278,7 +278,7 @@ fn settings_theme_choice_updates_sidebar_and_saved_session(cx: &mut TestAppConte
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("session.json");
     tabs.update(cx, |tabs, _| {
-        tabs.ready = true;
+        tabs.window.ready = true;
         tabs.session_writer.set_path(Some(path.clone()));
     });
     click_toolbar(cx, "Settings");
@@ -306,10 +306,10 @@ fn settings_theme_choice_updates_sidebar_and_saved_session(cx: &mut TestAppConte
         draw(cx);
         assert!(cx.debug_bounds(selected).is_some());
         cx.update(|_, cx| {
-            assert_eq!(tabs.read(cx).theme_choice, choice);
-            assert_eq!(tabs.read(cx).theme.get(), theme);
+            assert_eq!(tabs.read(cx).window.theme_choice, choice);
+            assert_eq!(tabs.read(cx).window.theme.get(), theme);
             // The sidebar button's live tooltip follows the same choice.
-            assert_eq!(tabs.read(cx).theme_tip.get(), choice);
+            assert_eq!(tabs.read(cx).window.theme_tip.get(), choice);
         });
         let saved = session_store::load(&path).unwrap();
         assert_eq!(saved.theme_choice, choice);
@@ -377,7 +377,7 @@ fn settings_theme_segments_follow_category_and_activate_with_enter_and_space(
             keystroke: gpui::Keystroke::parse(key).unwrap(),
         });
         cx.run_until_parked();
-        cx.update(|_, cx| assert_eq!(tabs.read(cx).theme_choice, choice));
+        cx.update(|_, cx| assert_eq!(tabs.read(cx).window.theme_choice, choice));
     }
     cx.simulate_keystrokes("shift-tab");
     draw(cx);
@@ -386,7 +386,7 @@ fn settings_theme_segments_follow_category_and_activate_with_enter_and_space(
         keystroke: gpui::Keystroke::parse("space").unwrap(),
     });
     cx.run_until_parked();
-    cx.update(|_, cx| assert_eq!(tabs.read(cx).theme_choice, ThemeChoice::Light));
+    cx.update(|_, cx| assert_eq!(tabs.read(cx).window.theme_choice, ThemeChoice::Light));
 }
 
 #[gpui::test]
@@ -396,7 +396,7 @@ fn settings_keyboard_traversal_stays_in_dialog_and_restores_opener(cx: &mut Test
     cx.simulate_resize(size(px(640.), px(480.)));
     expand_sidebar(&tabs, cx);
     let opener = cx.update(|window, cx| {
-        let opener = tabs.read(cx).settings_focus.clone();
+        let opener = tabs.read(cx).window.settings_focus.clone();
         window.focus(&opener, cx);
         opener
     });
@@ -593,9 +593,14 @@ fn turning_automatic_checks_off_stops_the_launch_check(cx: &mut TestAppContext) 
     let fetches = || crate::app::updater::TEST_FETCHES.load(std::sync::atomic::Ordering::SeqCst);
     for (automatic, sent) in [(false, 0), (true, 1)] {
         tabs.update(cx, |tabs, cx| {
-            let mut preferences = tabs.preferences.borrow().snapshot().unwrap_or_default();
+            let mut preferences = tabs
+                .window
+                .preferences
+                .borrow()
+                .snapshot()
+                .unwrap_or_default();
             preferences.updates.check_automatically = automatic;
-            tabs.preferences.borrow_mut().current = Some(preferences);
+            tabs.window.preferences.borrow_mut().current = Some(preferences);
             tabs.check_for_updates_at_launch(cx);
         });
         cx.run_until_parked();

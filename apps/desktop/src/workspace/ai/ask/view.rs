@@ -15,7 +15,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         self.ai.connector.as_ref()?;
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let last = crate::ai::ask::on_project_page(self.ask_last());
         let (ask, menu) = (project.to_string(), project.to_string());
         let main = self
@@ -56,7 +56,7 @@ impl Workspace {
         if self.project_ui.page.as_ref().map(|page| page.id()) != Some(id.as_str()) {
             return None;
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let last = crate::ai::ask::on_project_page(self.ask_last());
         let mut menu = ui::panel("project-ask-menu", theme)
             .when(cfg!(test), |v| {

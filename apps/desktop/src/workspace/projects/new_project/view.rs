@@ -30,7 +30,7 @@ impl Workspace {
         {
             window.focus(&field, cx);
         }
-        let theme = self.theme.get();
+        let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let named = !sheet.input.read(cx).value().trim().is_empty();
         Some(

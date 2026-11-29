@@ -8,7 +8,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     let shown = d.change(|w, _, _| w.tabs.active())?;
     d.change(|w, window, cx| {
         w.sidebar.restore(true, Some(true));
-        window.focus(&w.focus, cx);
+        window.focus(&w.window.focus, cx);
         cx.notify();
     })?;
     d.capture("tree-projects-header")?;

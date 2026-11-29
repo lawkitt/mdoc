@@ -151,7 +151,7 @@ fn f6_into_the_sidebar_lands_on_the_shown_documents_row(cx: &mut TestAppContext)
     };
     draw(cx);
     assert_eq!(cx.update(|_, cx| tabs.read(cx).tabs.active()), active);
-    let settings = cx.update(|_, cx| tabs.read(cx).settings_focus.clone());
+    let settings = cx.update(|_, cx| tabs.read(cx).window.settings_focus.clone());
     // Expanded: after Settings, and after another document's row.
     leave_sidebar_from(&tabs, settings.clone(), cx);
     key(cx, "f6");
@@ -219,7 +219,7 @@ fn f6_into_the_sidebar_on_home_lands_on_home(cx: &mut TestAppContext) {
     let (settings, home_row) = cx.update(|_, cx| {
         let tabs = tabs.read(cx);
         (
-            tabs.settings_focus.clone(),
+            tabs.window.settings_focus.clone(),
             tabs.sidebar_controls.panel_home_focus.clone(),
         )
     });
@@ -271,7 +271,7 @@ fn escape_in_the_toolbar_or_sidebar_returns_to_the_editor(cx: &mut TestAppContex
 fn tab_from_home_enters_its_controls(cx: &mut TestAppContext) {
     let (tabs, cx) = boot_home(cx, Session::default());
     assert!(cx.update(|_, cx| tabs.read(cx).showing_home(cx)));
-    tabs.update_in(cx, |tabs, window, cx| window.focus(&tabs.focus, cx));
+    tabs.update_in(cx, |tabs, window, cx| window.focus(&tabs.window.focus, cx));
     draw(cx);
     key(cx, "tab");
     assert!(cx.update(|window, cx| {
@@ -313,8 +313,8 @@ fn home_first_tab_is_open_files_not_the_bell(cx: &mut TestAppContext) {
     // The new notice opened the bell's popover; close it and start from
     // the window, as after a click on Home's background.
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.title.notices_open.set(false);
-        window.focus(&tabs.focus, cx);
+        tabs.window.title.notices_open.set(false);
+        window.focus(&tabs.window.focus, cx);
         cx.notify();
     });
     draw(cx);
@@ -322,7 +322,7 @@ fn home_first_tab_is_open_files_not_the_bell(cx: &mut TestAppContext) {
     key(cx, "tab");
     activate_control(cx);
     cx.run_until_parked();
-    cx.update(|_, cx| assert!(!tabs.read(cx).title.notices_open.get()));
+    cx.update(|_, cx| assert!(!tabs.read(cx).window.title.notices_open.get()));
     cx.simulate_path_prompt_response(|_| Some(vec![file.clone()]));
     cx.run_until_parked();
     assert_eq!(tab_names(&tabs, cx), ["a"]);
@@ -551,15 +551,15 @@ fn escape_in_the_notices_popover_closes_it(cx: &mut TestAppContext) {
     let (tabs, cx) = boot(cx, Session::default());
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.notices.post("Saved elsewhere");
-        tabs.title.notices_open.set(true);
+        tabs.window.title.notices_open.set(true);
         cx.notify();
-        window.focus(&tabs.notices_focus, cx);
+        window.focus(&tabs.window.notices_focus, cx);
     });
     draw(cx);
-    cx.update(|_, cx| assert!(tabs.read(cx).title.notices_open.get()));
+    cx.update(|_, cx| assert!(tabs.read(cx).window.title.notices_open.get()));
     key(cx, "tab");
     key(cx, "escape");
-    cx.update(|_, cx| assert!(!tabs.read(cx).title.notices_open.get()));
+    cx.update(|_, cx| assert!(!tabs.read(cx).window.title.notices_open.get()));
     assert!(editor_focused(&tabs, cx));
 }
 
@@ -613,13 +613,13 @@ fn closing_notices_with_its_button_returns_to_the_document(cx: &mut TestAppConte
     let (tabs, cx) = boot(cx, Session::default());
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.notices.post("Saved elsewhere");
-        tabs.title.notices_open.set(true);
+        tabs.window.title.notices_open.set(true);
         cx.notify();
-        window.focus(&tabs.notices_focus, cx);
+        window.focus(&tabs.window.notices_focus, cx);
     });
     draw(cx);
     click_toolbar(cx, "close-notices");
-    cx.update(|_, cx| assert!(!tabs.read(cx).title.notices_open.get()));
+    cx.update(|_, cx| assert!(!tabs.read(cx).window.title.notices_open.get()));
     assert!(editor_focused(&tabs, cx));
 }
 

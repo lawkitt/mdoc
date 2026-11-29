@@ -185,7 +185,7 @@ impl Run<'_> {
         // What the question names, as the window asked it.
         let tabs = self.tabs.clone();
         let named: Vec<String> = self.cx.update(|_, cx| {
-            tabs.update(cx, |tabs, _| tabs.projects.asked_to_delete.pop_front())
+            tabs.update(cx, |tabs, _| tabs.test_only.asked_to_delete.pop_front())
                 .unwrap_or_default()
                 .iter()
                 .map(|id| id.as_str().to_string())
@@ -336,7 +336,7 @@ impl Run<'_> {
         let tabs = self.tabs.clone();
         (self.cx.cx).update(|cx| {
             tabs.update(cx, |tabs, _| {
-                std::mem::take(&mut tabs.projects.exports_seen)
+                std::mem::take(&mut tabs.test_only.exports_seen)
             })
         })
     }
@@ -372,7 +372,7 @@ fn interleave(cx: &mut TestAppContext, broken: bool) {
     let (tabs, cx) = boot_home_with(cx, Session::default(), move |tabs, _, _| {
         tabs.use_vault(mdoc_vault::Vault::open(vault_root, &[3; 32]).unwrap());
     });
-    tabs.update(cx, |tabs, _| tabs.broken_order = broken);
+    tabs.update(cx, |tabs, _| tabs.test_only.broken_order = broken);
     // Two Projects whose PERSON_1 are different people, and an Unfiled
     // document naming both.
     let a = document(

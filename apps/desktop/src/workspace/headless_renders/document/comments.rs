@@ -59,7 +59,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     // The focused card: only the accent ring changes.
     let card = d.change(|_, _, cx| rail.read(cx).card_focus(0))?;
     d.focus_pair("comment-card", card)?;
-    d.change(|w, window, cx| window.focus(&w.focus, cx))?;
+    d.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
     d.change(|_, _, cx| {
         rail.update(cx, |rail, cx| rail.show_open(Some("4"), true, cx));
     })?;
