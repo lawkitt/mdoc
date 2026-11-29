@@ -78,6 +78,7 @@ pub(crate) const FIND_PREVIOUS_MENU: &str = "Find Previous";
 pub(crate) const PSEUDONYMIZE: &str = "Pseudonymize";
 pub(crate) const PSEUDONYMIZE_CLIPBOARD: &str = "Pseudonymize clipboard";
 pub(crate) const PSEUDONYMIZE_CLIPBOARD_MENU: &str = "Pseudonymize Clipboard";
+pub(crate) const RESTORE_CLIPBOARD: &str = "Restore clipboard";
 pub(crate) const RESTORE_CLIPBOARD_MENU: &str = "Restore Clipboard";
 
 pub(crate) const HOME: &str = "Home";

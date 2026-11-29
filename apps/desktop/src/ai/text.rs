@@ -169,8 +169,8 @@ pub(crate) fn drop_to_add(project: impl Display) -> String {
 /// The drop target while nothing is shared.
 pub(crate) const DROP_TO_OPEN: &str = "Drop files here to open them in mdoc";
 pub(crate) const OPEN_MDOC: &str = "Open mdoc";
-pub(crate) const SETTINGS: &str = "Settings";
-pub(crate) const QUIT: &str = "Quit";
+pub(crate) const SETTINGS: &str = crate::commands::table::SETTINGS.label;
+pub(crate) const QUIT: &str = crate::commands::table::QUIT.label;
 
 // ---- The companion's hotkey ------------------------------------------------
 
