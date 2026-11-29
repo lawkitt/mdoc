@@ -395,8 +395,8 @@ pub(super) fn open_project(name: impl Display) -> String {
 pub(super) const KEPT_WITH_THE_DOCUMENT: &str =
     "Kept with the document, encrypted on this computer.";
 pub(super) const UNFILED_NAMES_KEPT: &str = "Unfiled. Its names are kept with it, encrypted on this computer; in a Project, its documents share them.";
-pub(super) const MOVE_TO_PROJECT: &str = "Move to Project…";
-pub(super) const MOVE_TO_NEW_PROJECT: &str = "Move to New Project";
+pub(super) const MOVE_TO_PROJECT: &str = crate::commands::table::MOVE_TO_PROJECT.label;
+pub(super) const MOVE_TO_NEW_PROJECT: &str = crate::commands::table::MOVE_TO_NEW_PROJECT.label;
 /// Share's copy button when names are left: it counts names.
 pub(super) fn replace_names_and_copy(names: usize) -> String {
     let unit = if names == 1 { "name" } else { "names" };

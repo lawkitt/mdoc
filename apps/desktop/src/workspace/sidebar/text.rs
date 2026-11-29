@@ -8,7 +8,7 @@ pub(crate) const EXPAND_SIDEBAR: &str = "Expand sidebar";
 pub(crate) const FILES_CANNOT_OPEN: &str = "These files can't be opened";
 pub(crate) const PROJECTS_AND_DOCUMENTS: &str = "Projects and documents";
 pub(crate) const SEARCH_OR_RUN: &str = "Search or run an action";
-pub(crate) const NEW_DOCUMENT: &str = "New document";
+pub(crate) const NEW_DOCUMENT: &str = crate::commands::table::NEW.label;
 pub(crate) const SEARCH: &str = "Search…";
 pub(crate) const SETTINGS_UPDATE_AVAILABLE: &str = "Settings — update available";
 pub(crate) const RECENT_DOCUMENTS: &str = "Recent documents";
@@ -17,7 +17,7 @@ pub(crate) const MOVED_BEFORE_DELETED: &str = "A document moved into a Project b
 pub(crate) const DOCUMENTS_ONCE_VAULT_OPENS: &str = "Documents show here once the Vault opens.";
 pub(crate) const NO_PROJECTS_YET: &str = "No Projects yet";
 pub(crate) const SHOW_FEWER: &str = "Show fewer";
-pub(crate) const MOVE_TO_NEW_PROJECT: &str = "Move to New Project";
+pub(crate) const MOVE_TO_NEW_PROJECT: &str = crate::commands::table::MOVE_TO_NEW_PROJECT.label;
 pub(crate) const MOVE_TO_UNFILED: &str = "Move to Unfiled";
 /// A Project row's chevron, as a screen reader names it.
 pub(crate) const COLLAPSE_PROJECT: &str = "Collapse Project";
@@ -29,7 +29,7 @@ pub(crate) const BACK: &str = "Back";
 pub(crate) const FORWARD: &str = "Forward";
 pub(crate) const HOME: &str = "Home";
 /// The foot's Settings row and the rail's Settings button.
-pub(crate) const SETTINGS: &str = "Settings";
+pub(crate) const SETTINGS: &str = crate::commands::table::SETTINGS.label;
 /// The tree's sections, and the button that adds a Project.
 pub(crate) const PROJECTS: &str = "Projects";
 pub(crate) const UNFILED: &str = "Unfiled";
