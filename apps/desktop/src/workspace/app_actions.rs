@@ -1,4 +1,7 @@
-//! Commands whose availability must not depend on a focused element.
+//! Commands that work wherever focus is: Quit, Settings, About, Check for
+//! Updates, New, Open, the Project menu's commands, the shortcuts sheet, the
+//! theme, the sidebar and the Window menu's documents, bound app-wide so no
+//! focused control can hide them.
 use super::Workspace;
 use crate::workspace::{
     AddDocumentToProject, ChangeProjectColour, CheckForUpdates, DeleteProject, ExportProject,

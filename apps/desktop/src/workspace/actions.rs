@@ -1,5 +1,7 @@
-//! The window's actions: its documents' events carried out, the theme, Settings
-//! and the model comparison's window.
+//! What the window itself carries out: its documents' events (`TabEvent`),
+//! and what it does for every owner: the theme, Settings, the model
+//! comparison's window, the check that OCR's model is installed, and what
+//! the notices count from the Vault.
 use super::{
     DocxEvent, ImportEvent, ProjectEvent, ReplyEvent, SaveEvent, TabEvent, TabsEvent, Workspace,
     saving::docx_queue::DocxJob, text,
