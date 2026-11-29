@@ -12,7 +12,7 @@ use mdoc_store::document_id::VaultId;
 use mdoc_vault::Reply;
 
 mod actions;
-mod text;
+pub(super) mod text;
 mod view;
 
 pub(super) use view::reply_detail;
@@ -44,7 +44,9 @@ pub(super) struct ReplyPage {
     made_from: Option<Vec<ExportedIdentity>>,
     /// The unresolved token Next unrecognized moves to after the last.
     next: usize,
-    copied: bool,
+    /// "Copied" shows on Copy reply until this ends; leaving the page
+    /// drops it.
+    copied: Option<gpui::Task<()>>,
     scroll: gpui::ScrollHandle,
     copy_focus: FocusHandle,
     next_focus: FocusHandle,
@@ -61,6 +63,12 @@ impl ReplyPage {
     #[cfg(test)]
     pub(super) fn restored(&self) -> &RestoredText {
         &self.restored
+    }
+
+    /// Whether Copy reply shows "Copied".
+    #[cfg(test)]
+    pub(super) fn copied(&self) -> bool {
+        self.copied.is_some()
     }
 
     #[cfg(test)]

@@ -30,7 +30,7 @@ pub(crate) fn drop_files(n: usize) -> String {
 /// The drop zone's title at rest.
 pub(crate) const DROP_DOCUMENTS_HERE: &str = "Drop documents here";
 /// The drop zone's button.
-pub(crate) const OPEN_FILES: &str = "Open files…";
+pub(crate) const OPEN_FILES: &str = crate::commands::table::OPEN.label;
 /// The drop zone's line under the supported formats.
 pub(crate) const SEVERAL_AT_ONCE: &str = "Several at once each become a document in Unfiled";
 
@@ -55,10 +55,11 @@ pub(crate) fn local_note(machine: &str) -> String {
 }
 
 /// The quick actions.
-pub(crate) const NEW_DOCUMENT: &str = "New document";
+pub(crate) const NEW_DOCUMENT: &str = crate::commands::table::NEW.label;
 pub(crate) const PASTE_TEXT: &str = "Paste text";
-pub(crate) const PASTE_AI_REPLY: &str = "Paste AI reply";
-pub(crate) const PSEUDONYMIZE_CLIPBOARD: &str = "Pseudonymize clipboard";
+pub(crate) const PASTE_AI_REPLY: &str = crate::commands::table::PASTE_AI_REPLY.label;
+pub(crate) const PSEUDONYMIZE_CLIPBOARD: &str =
+    crate::commands::table::PSEUDONYMIZE_CLIPBOARD.label;
 
 /// The Continue strip's label.
 pub(crate) const CONTINUE: &str = "Continue";

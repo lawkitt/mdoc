@@ -321,7 +321,7 @@ impl Workspace {
             restored: RestoredText::default(),
             made_from: None,
             next: 0,
-            copied: false,
+            copied: None,
             scroll,
             copy_focus: copy_focus.clone(),
             next_focus,
@@ -407,7 +407,18 @@ impl Workspace {
         cx.write_to_clipboard(crate::review::restored_clipboard::item(
             page.restored.text.clone(),
         ));
-        page.copied = true;
+        // A new copy restarts it, as the document's Copied does.
+        page.copied = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(crate::document::COPIED_FOR)
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(page) = this.reply_page.as_mut() {
+                    page.copied = None;
+                }
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
@@ -471,7 +482,7 @@ impl Workspace {
     ) {
         // The companion's Save as document says how it ended: not saved,
         // unless the promotion below succeeds.
-        self.ai.reply_not_saved(id);
+        self.ai.project.reply_not_saved(id);
         crate::shelf::menu_bar::companion_changed(cx);
         let Some(vault) = self.vault.vault().cloned() else {
             return;
@@ -509,7 +520,7 @@ impl Workspace {
             });
         match promoted {
             Ok(document) => {
-                self.ai.reply_saved(id);
+                self.ai.project.reply_saved(id);
                 // A quit waiting on the writer opens nothing more.
                 if self.quit_flow.may_quit() {
                     self.open_vault_document(document, window, cx);

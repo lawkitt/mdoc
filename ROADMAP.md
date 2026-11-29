@@ -513,19 +513,6 @@ none of the owner's flags is a field of `Workspace`.
     built by hand use one component in `ui/`. *Blocked by:* items 12, 13,
     14, 16, 17 and 18. *Done when:* one place anchors and dismisses a menu,
     and the eleven render and take the keyboard as before.
-23. **[Desktop] One "Copied" feedback.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision 5.* The four built by hand
-    use one component in `ui/`; each caller keeps its own timing and what
-    follows it. *Blocked by:* items 16, 18 and 20. *Done when:* one place
-    words and draws it, and the four behave as before.
-24. **[Desktop] One command table.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decision 6.* A command's label, action
-    and shortcut are written once in `commands/`, with the menus' titles;
-    the menu bar, the palette, the document header's ⋯ menu and the
-    shortcuts sheet read that row. The same commands stay offered in the
-    same places: this item moves no command. *Blocked by:* items 13 and 17.
-    *Done when:* no command's label is typed in two files, `commands/` is
-    off the exemption list, and the four lists read as before.
 25. **[Desktop] Headers say what each module owns.** *From
     [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 2, 7, 8 and 12.* Every
     module's first sentence says what it owns in the user's words. *Blocked

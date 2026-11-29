@@ -14,9 +14,10 @@ use super::state::InjectedKey;
 use super::state::KeyStore;
 use super::state::VaultEffect;
 use super::text;
-use super::{Opening, WAITS_FOR_RECOVERY_KEY};
+use super::{Opening, RECOVERY_FIELD, WAITS_FOR_RECOVERY_KEY};
+use crate::document::markdown_search::SearchInput;
 use crate::workspace::{Workspace, saving::autosave::Write, saving::document_writer::Target};
-use gpui::{Context, Focusable, SharedString, Window};
+use gpui::{AppContext, Context, Entity, Focusable, SharedString, Window};
 use mdoc_store::lists::Lists;
 use mdoc_store::os_key::{self, KeyError};
 use mdoc_vault::{UserLists, Vault, VaultError, recovery};
@@ -97,6 +98,40 @@ pub(super) fn holds_objects(root: &std::path::Path) -> bool {
 }
 
 impl Workspace {
+    /// The explainer's first frame after it opens takes focus, keeping
+    /// where focus was to give it back.
+    pub(super) fn take_explainer_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.keychain.explainer_focus_pending) {
+            // Keep the first return point when Try again reopens it.
+            if !self.keychain.explainer_group.contains_focused(window, cx) {
+                self.keychain.explainer_return = window.focused(cx);
+            }
+            window.focus(&self.keychain.explainer_focus, cx);
+        }
+    }
+
+    pub(super) fn recovery_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SearchInput> {
+        if let Some(field) = &self.recovery.field {
+            return field.clone();
+        }
+        let theme = self.theme.clone();
+        let field = cx.new(|cx| {
+            SearchInput::new(cx)
+                .with_theme(theme)
+                .with_key_context(RECOVERY_FIELD)
+                .with_placeholder(text::RECOVERY_PLACEHOLDER)
+                .with_label(text::RECOVERY_KEY)
+        });
+        let focus = field.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.recovery.field = Some(field.clone());
+        field
+    }
+
     /// The recovery nudge's Show recovery key: the notices close, and
     /// Settings › Vault shows the key.
     pub(super) fn show_recovery_key_from_nudge(

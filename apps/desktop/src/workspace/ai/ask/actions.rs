@@ -56,7 +56,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if self.ai_connector.is_none() {
+        if self.ai.connector.is_none() {
             return;
         }
         let Some(document) = self.tab_document(tab, cx) else {
@@ -82,7 +82,7 @@ impl Workspace {
                 if let Some(into) = into
                     && self.can_move(tab, cx)
                 {
-                    self.ai_ask.after_move(document.as_str(), with);
+                    self.ai.ask.after_move(document.as_str(), with);
                     self.move_tab(tab, Some(into), window, cx);
                 }
             }
@@ -112,7 +112,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.can_move(tab, cx) {
-            self.ai_ask.after_move(document, with);
+            self.ai.ask.after_move(document, with);
             self.move_to_new_project(tab, window, cx);
         }
     }
@@ -120,7 +120,7 @@ impl Workspace {
     /// Sharing stopped, or the connector did: an Ask waiting for a move
     /// shares nothing when the move lands.
     pub(in crate::workspace) fn ai_ask_cancelled(&mut self) {
-        self.ai_ask = Default::default();
+        self.ai.ask = Default::default();
     }
 
     /// Document `document` moved into Project `made`, which the move made
@@ -172,7 +172,7 @@ impl Workspace {
         let prompt = match document {
             None => crate::ai::ask::PROJECT_PROMPT.to_string(),
             Some(document) => {
-                let Some(running) = &self.ai_connector else {
+                let Some(running) = &self.ai.connector else {
                     return;
                 };
                 // The label the app will see: from the connector's own
@@ -230,7 +230,7 @@ impl Workspace {
             cx,
         );
         self.project_ui.ask_menu = Some((project.to_string(), position));
-        window.focus(&self.menu_focus, cx);
+        window.focus(&self.menus.menu_focus, cx);
         cx.notify();
     }
 
@@ -243,9 +243,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menu_return = window.focused(cx);
+        self.menus.menu_return = window.focused(cx);
         self.project_ui.ask_menu = Some((project, position));
-        window.focus(&self.menu_focus, cx);
+        window.focus(&self.menus.menu_focus, cx);
         cx.notify();
     }
 
@@ -256,7 +256,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.project_ui.ask_menu = None;
-        if let Some(focus) = self.menu_return.take() {
+        if let Some(focus) = self.menus.menu_return.take() {
             window.focus(&focus, cx);
         }
         cx.notify();

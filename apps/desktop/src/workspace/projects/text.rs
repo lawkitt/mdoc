@@ -182,8 +182,8 @@ pub(crate) const PROJECT: &str = "Project";
 pub(crate) const RENAME: &str = "Rename";
 pub(crate) const COLOUR: &str = "Colour";
 pub(crate) const CATEGORIES_TO_DETECT: &str = "Categories to detect";
-pub(crate) const EXPORT_PROJECT: &str = "Export Project…";
-pub(crate) const DELETE_PROJECT: &str = "Delete Project…";
+pub(crate) const EXPORT_PROJECT: &str = crate::commands::table::EXPORT_PROJECT.label;
+pub(crate) const DELETE_PROJECT: &str = crate::commands::table::DELETE_PROJECT.label;
 /// The header's controls, as a screen reader names them.
 pub(crate) fn rename(name: &str) -> String {
     format!("Rename {}", name)
