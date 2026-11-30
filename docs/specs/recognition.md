@@ -117,6 +117,9 @@ recognition quality is measured. Terms are in [CONTEXT.md](../../CONTEXT.md).
 - Targets on the real set: recall at least 95% overall and 90% in each
   leaking category (PERSON, ADDRESS, IDENTITY, TAX, BANK, PHONE, EMAIL, date
   of birth, CASE), precision at least 85%.
+- 0.4.0 only: recall of at least 90% in each leaking category with gold,
+  the holdout and both demos gate the tag; the overall and precision targets
+  don't ([#1410](https://github.com/lawkitt/mdoc/issues/1410)).
 - A miss class blocks the release; a false-hit class is fixed only once it
   appears in 3 real-set documents or 5% of its false hits, otherwise it goes
   to the "Recognition backlog" milestone.
