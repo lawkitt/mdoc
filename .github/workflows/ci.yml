@@ -344,9 +344,10 @@ jobs:
       matrix:
         runner: *shipped
     runs-on: ${{ matrix.runner }}
-    # A release call runs the build, the tests and Windows' software-rendered
-    # headless renders in this one job; the nightly splits them across two.
-    timeout-minutes: ${{ inputs.release-call && 50 || 30 }}
+    # Windows runs the build, then its test tiers in turn with the
+    # software-rendered headless renders last, in this one job; a release
+    # call does the same everywhere. The nightly splits Windows across two.
+    timeout-minutes: ${{ (inputs.release-call || matrix.runner == 'windows-latest') && 50 || 30 }}
     env:
       # A push to main builds the tests without running them (ADR 0100): it
       # saves the cache, and the nightly runs the full hosted suite.
@@ -374,12 +375,32 @@ jobs:
       - name: Build the tests
         if: env.BUILD_ONLY == 'true'
         run: cargo nextest run --locked --workspace --features headless-renders --no-run
-      - if: env.BUILD_ONLY != 'true'
+      - id: tests
+        if: env.BUILD_ONLY != 'true' && runner.os != 'Windows'
         run: just test
         env:
           MDOC_HEADLESS_ARTIFACTS: ${{ runner.temp }}/mdoc-headless-renders-${{ github.run_id }}-${{ github.run_attempt }}
+      # On Windows, WARP draws every render in software: beside the other
+      # tests it outruns its own time limit, so the tiers run one after
+      # another, renders last, as `just test` would run them all.
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier unit
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier recognition
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier app
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier scripts
+      - id: renders
+        if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier renders
+        env:
+          MDOC_HEADLESS_ARTIFACTS: ${{ runner.temp }}/mdoc-headless-renders-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Headless screens and keyboard walks
-        if: ${{ !cancelled() && !inputs.release-call && env.BUILD_ONLY != 'true' }}
+        # Not when an earlier Windows tier failed and the renders never ran.
+        if: >-
+          ${{ !cancelled() && !inputs.release-call && env.BUILD_ONLY != 'true' &&
+          (steps.tests.outcome != 'skipped' || steps.renders.outcome != 'skipped') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: headless-renders-${{ matrix.runner }}-${{ github.run_attempt }}
