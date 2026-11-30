@@ -161,6 +161,9 @@
 #   unless_sentence = regex   each sentence, paragraph and table cell is
 #                             searched alone, and one in which it matches
 #                             anywhere gives nothing (a cited case's "v")
+#   unless_match = regex      a whole match, `lead` and `tail` included, in
+#                             which it matches gives nothing (a heading
+#                             with a cited case's "v")
 #   gaps_only   = true        a match that a span of its category already
 #                             overlaps (the model's, a name cell's) is not
 #                             proposed: the pattern only fills gaps

@@ -1910,17 +1910,29 @@ value = '\d{2}[\p{Zs}\t]?(?:CV|cv|Cv|CIV|Civ|civ)[\p{Zs}\t]?\d{3,}|\d{3,}/\d{2,4
 min_digits = 4
 unless_guessed = ["DATE"]
 
-# The same label glued to a running header's time or a tag before it
-# ("05:03 PMINDEX NO. 799912/2031"), or a tag between it and the number
-# ("<u>INDEX NO.</u>60123/41", part of #364). Only New York's own shape, five
-# or six digits and the year after a slash, in full or its last two
-# digits, follows such a label. A number glued to a label's letter ("Index
-# Number799912/2031", OCR) is found here, but the review takes whole words
-# only, so it is not proposed yet.
+# The same label glued to a running header's time before it ("05:03
+# PMINDEX NO. 799912/2031", part of #364). Only New York's own shape, five
+# or six digits and the year after a slash, follows such a label. A number
+# glued to a label's letter ("Index Number799912/2031", OCR) is found here,
+# but the review takes whole words only, so it is not proposed yet.
 [[context]]
 category = "CASE"
 labels = ["index no", "index number"]
 glued = true
+between = '[\p{Zs}\t:*_№#.]{0,8}'
+value = '\d{5,6}/(?:19|20)\d{2}'
+min_digits = 4
+
+# The same number with the year's last two digits too, after the label as
+# a whole word or glued to a running header's "AM" or "PM" ("05:03 PMINDEX
+# NO. 60123/41"), never to another word ("PRICEINDEX NO. 60123/41"), and
+# with a tag between it and the number ("<u>INDEX NO.</u>60123/41").
+[[context]]
+category = "CASE"
+labels = [
+    "index no", "index number", "amindex no", "amindex number", "pmindex no",
+    "pmindex number",
+]
 between = '[\p{Zs}\t:*_№#.]{0,8}(?:</?(?i:u|b|i|em|strong|span)>[\p{Zs}\t:*_№#.]{0,8})?'
 value = '\d{5,6}/(?:(?:19|20)\d{2}|\d{2})'
 min_digits = 4
@@ -2018,8 +2030,11 @@ split = '{sep}'
 # "In the Court", "Neutral Citation", "Case No" or "Royal Courts". Under
 # any other line it is a wrapped citation ("See R v Quill", "R v Quill and
 # Another", "Quill v Harrow,", then "Crown Court at Branwick
-# [T20319907]") and stays unmarked; a match inside a precedent's citation
-# goes too (code).
+# [T20319907]") and stays unmarked; so does one whose own lines, from the
+# court or the judge on, have a "v", "vs" or "versus" ("On appeal from the
+# Crown Court at Branwick in R v Quill (T20319907)"), while the case's own
+# title above ("REX V QUILL") is no such line. A match inside a precedent's
+# citation goes too (code).
 [[span]]
 category = "CASE"
 pattern = '(?m)(?P<lead>(?:\A|^(?:[^\n\p{Ll}]*|[\p{Zs}\t>*_#]*(?i:in[\p{Zs}\t]+the[\p{Zs}\t]+court|neutral[\p{Zs}\t]+citation|case[\p{Zs}\t]+no|royal[\p{Zs}\t]+courts)[^\n]*)\r?\n)(?:{court}(?:{next}{judge}){0,2}|{judge}){next}[\[(][\p{Zs}\t]*)(?:{number}(?:{between}{number})*)(?P<tail>[\p{Zs}\t]*[\])][\p{Zs}\t*_]*\r?$)'
@@ -2030,6 +2045,7 @@ parts.next = '[\p{Zs}\t*_]*(?:\r?\n(?:[\p{Zs}\t]*\r?\n)?[\p{Zs}\t>*_]*)?'
 parts.number = 'T(?:\d{7,9}|(?:19|20)\d{4})'
 parts.ws = '[\p{Zs}\t]{1,8}(?:\r?\n[\p{Zs}\t>]{0,8})?|\r?\n[\p{Zs}\t>]{0,8}'
 split = '{between}'
+unless_match = '(?is)\b(?:crown[\p{Zs}\t]+court|judge|honou?r|hhj|justice|recorder)\b.*[^\p{L}\p{N}](?:v|vs|versus)(?:[^\p{L}\p{N}]|$)'
 
 # The same list in a sentence of the case at hand: "The appellant was
 # convicted in the Crown Court sitting at Branwick [T20319981, T20319982
@@ -2044,7 +2060,7 @@ category = "CASE"
 pattern = '(?P<lead>\b{own}[,:;)]?{ws}(?:[^\s\[\]]+{ws}){0,24}(?:(?i:crown{ws}court)(?:{ws}(?i:sitting{ws})?(?i:at|in){ws}{place})?(?:,?{ws}(?i:before{ws})?{judge})?|{judge})(?:{ws}\([^\n()\[\]]{1,60}\))?[,:]?{ws}?[\[(][\p{Zs}\t]*)(?:{number}(?:{between}{number})*)(?P<tail>[\p{Zs}\t]*[\])])'
 unless_sentence = '(?i)(?:^|[^\p{L}\p{N}])(?:v|vs|versus)(?:[^\p{L}\p{N}]|$)'
 parts.between = '{ws}?(?:[,;]{ws}?(?:(?:and\b|&){ws}?)?|(?:and\b|&){ws}?)|{ws}'
-parts.judge = '(?i:(?:his|her){ws}honou?r(?:{ws}judge)?|hhj|m(?:r|rs|s){ws}justice|(?:the{ws})?recorder|(?:the{ws})?judge)(?:{ws}\p{Lu}[\p{L}\x27’-]*){1,5}'
+parts.judge = '(?i:(?:his|her){ws}honou?r(?:{ws}judge)?|hhj|m(?:r|rs|s)\.?{ws}justice|(?:the{ws})?recorder|(?:the{ws})?judge)(?:{ws}\p{Lu}[\p{L}\x27’-]*){1,5}'
 parts.number = 'T(?:\d{7,9}|(?:19|20)\d{4})'
 parts.own = '(?i:appeal(?:s|ed|ing)?|appellants?|applicants?|applications?|offenders?|defendants?|indicted|arraigned|convicted|convictions?|sentenced?|sentences|pleaded|tried)(?:[\x27’]s?)?'
 parts.place = '\p{Lu}[\p{L}\x27’-]*(?:{ws}(?:upon|on|under|in|and|of|the|\p{Lu}[\p{L}\x27’-]*)){0,4}'

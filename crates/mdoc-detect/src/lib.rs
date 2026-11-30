@@ -1992,18 +1992,22 @@ fn case_repeats<'a>(
     precedents: &[Range<usize>],
     others: impl Iterator<Item = &'a Detection> + Clone,
 ) -> Vec<Detection> {
-    // The model's identifier spans, a case number it read as TAX or the
-    // like among them; one after its own category's label ("UTR T20418893")
-    // is that category's value.
-    let guessed: std::collections::HashSet<(usize, usize)> = others
+    // Identifier values: one the model guessed may be a case number it read
+    // as TAX or the like; one a rule found, or after its own category's
+    // label ("UTR T20418893"), is that category's value in any letter case.
+    let mut guessed = std::collections::HashSet::new();
+    let mut labelled = std::collections::HashSet::new();
+    for other in others
         .clone()
-        .filter(|other| {
-            other.recognizer == mdoc_pii::Recognizer::Model
-                && rules::identifier_field(other.category)
-                && !labelled_as(view, other)
-        })
-        .map(|other| (other.range.start, other.range.end))
-        .collect();
+        .filter(|other| rules::identifier_field(other.category))
+    {
+        let value = (other.range.start, other.range.end);
+        if other.recognizer != mdoc_pii::Recognizer::Model || labelled_as(view, other) {
+            labelled.insert(value);
+        } else {
+            guessed.insert(value);
+        }
+    }
     // An email, an account, an address or a web address may hold the
     // number ("claims+cl-2026-000123@insurer.example", "account
     // gb-2031-4471-0098", "Suite 2a-1234, 12 Harbour Road"): it is theirs,
@@ -2043,6 +2047,7 @@ fn case_repeats<'a>(
                 && (mention.range() == rule.range
                     || !guessed.contains(&(mention.start(), mention.end())));
             if repeats
+                || labelled.contains(&(mention.start(), mention.end()))
                 || word(b1)
                 || word(a1)
                 || joined(b1, b2)

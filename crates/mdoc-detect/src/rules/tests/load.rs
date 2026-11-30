@@ -324,6 +324,10 @@ fn mistakes_in_a_rule_file_are_named() {
             "every sentence",
         ),
         (
+            "[[span]]\ncategory = \"PERSON\"\npattern = 'x'\nunless_match = 'y?'",
+            "every match",
+        ),
+        (
             "[[span]]\ncategory = \"PERSON\"\npattern = 'x'\nline_length = [5, 4]",
             "line_length",
         ),
@@ -795,6 +799,7 @@ fn pack_regexes<'p>(pack: &'p Pack) -> Vec<(String, &'p Regex)> {
                 line_length: _,
                 skip,
                 unless_sentence,
+                unless_match,
                 gaps_only: _,
             } => {
                 for (form, regex) in pattern.0.iter().enumerate() {
@@ -811,6 +816,7 @@ fn pack_regexes<'p>(pack: &'p Pack) -> Vec<(String, &'p Regex)> {
                     .chain(split)
                     .chain(skip)
                     .chain(unless_sentence)
+                    .chain(unless_match)
                 {
                     named(format!("{} span #{index}", category.token()), regex);
                 }

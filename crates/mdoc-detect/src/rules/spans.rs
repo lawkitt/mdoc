@@ -232,6 +232,7 @@ impl Pack {
                     line_length,
                     skip,
                     unless_sentence,
+                    unless_match,
                     gaps_only,
                     ..
                 } => Some((
@@ -239,7 +240,13 @@ impl Pack {
                     pattern,
                     continuation_after,
                     continuation_stop,
-                    (split, skip, unless_sentence, *gaps_only, entry),
+                    (
+                        split,
+                        skip,
+                        (unless_sentence, unless_match),
+                        *gaps_only,
+                        entry,
+                    ),
                     line_length,
                 )),
                 Span::Fix(_) => None,
@@ -250,7 +257,7 @@ impl Pack {
                     pattern,
                     continuation_after,
                     continuation_stop,
-                    (split, skip, unless_sentence, gaps_only, entry),
+                    (split, skip, (unless_sentence, unless_match), gaps_only, entry),
                     line_length,
                 )| {
                     // A split match's pieces are skipped one by one below
@@ -281,6 +288,11 @@ impl Pack {
                     };
                     found
                         .into_iter()
+                        .filter(move |(_, whole)| {
+                            unless_match
+                                .as_ref()
+                                .is_none_or(|cites| !cites.is_match(&source[whole.clone()]))
+                        })
                         .map(move |(mut range, whole)| {
                             if let Some(after) = continuation_after.as_ref() {
                                 let core = after.find(&source[range.clone()]);
@@ -415,7 +427,9 @@ impl Pack {
 /// The sentences of `text`, for a pattern's `unless_sentence`: each ends
 /// with its closing marks before a capital letter or a digit, at a blank
 /// line or at a table's "|". A period after an abbreviation ("R v. Quill",
-/// "Mrs. Pell") ends none, so an unsure one joins the next.
+/// "Mrs. Pell") ends none, so an unsure one joins the next; one after a
+/// company's suffix does before a word that opens a sentence ("R v Quill
+/// Ltd. The appellant …").
 fn sentences(text: &str) -> Vec<std::ops::Range<usize>> {
     static END: OnceLock<Regex> = OnceLock::new();
     let end = END.get_or_init(|| {
@@ -428,6 +442,11 @@ fn sentences(text: &str) -> Vec<std::ops::Range<usize>> {
         "mrs", "ltd", "inc", "rev", "hon", "corp", "crim", "civ", "app", "para", "paras", "art",
         "arts", "sec", "esq", "prof", "nos", "vol",
     ];
+    const COMPANIES: [&str; 4] = ["ltd", "inc", "corp", "co"];
+    const OPENERS: [&str; 24] = [
+        "The", "This", "That", "These", "Those", "A", "An", "In", "On", "At", "By", "After",
+        "Before", "When", "He", "She", "It", "They", "We", "His", "Her", "Its", "Their", "However",
+    ];
     let mut found = Vec::new();
     let mut start = 0;
     let mut at = 0;
@@ -439,9 +458,17 @@ fn sentences(text: &str) -> Vec<std::ops::Range<usize>> {
         let closed = next
             .name("close")
             .is_some_and(|c| c.as_str().contains([']', ')']));
+        let lower = word.to_lowercase();
+        let opens = || {
+            text[stop..]
+                .split(|c: char| !c.is_alphanumeric())
+                .find(|word| !word.is_empty())
+                .is_some_and(|word| OPENERS.contains(&word))
+        };
         let abbreviation = next.name("mark").is_some_and(|mark| mark.as_str() == ".")
             && !closed
-            && (word.chars().count() < 3 || ABBREVIATIONS.contains(&word.to_lowercase().as_str()));
+            && (word.chars().count() < 3 || ABBREVIATIONS.contains(&lower.as_str()))
+            && !(COMPANIES.contains(&lower.as_str()) && opens());
         if !abbreviation {
             found.push(start..stop);
             start = stop;

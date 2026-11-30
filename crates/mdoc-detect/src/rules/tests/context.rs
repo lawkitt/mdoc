@@ -2024,6 +2024,26 @@ fn a_bracketed_indictment_list_after_a_court_or_a_judge_is_case_numbers() {
             &three[..1],
         ),
         (
+            "The court followed R v Quill Ltd. The appellant was convicted by HHJ Pellam [T20418893].",
+            &three[..1],
+        ),
+        (
+            "See Quill v Harrow & Co. In May the appellant was convicted by HHJ Pellam [T20418893].",
+            &three[..1],
+        ),
+        (
+            "The appellant was convicted by Mr. Justice Pellam [T20418893].",
+            &three[..1],
+        ),
+        (
+            "The appellant was convicted by Mrs. Justice Pellam [T20418893 & T20420057].",
+            &three[..2],
+        ),
+        (
+            "IN THE COURT OF APPEAL\nREX V QUILL\nON APPEAL FROM THE CROWN COURT AT OSTRAND\n\nHHJ VELL KC\n\n[T20418893]",
+            &three[..1],
+        ),
+        (
             "> On appeal from the Crown Court at Ostrand [T20418893,\n> T20420057\n> and T20418901] before the jury.",
             three,
         ),
@@ -2057,6 +2077,12 @@ fn t_numbers_without_the_case_at_hands_court_stay_unmarked() {
         "The defendant was convicted by HHJ Pellam [T20418893] in R v Quill.",
         "The defendant was convicted by HHJ Pellam [T20418893], see s. 18 and R v. Quill.",
         "The defendant was convicted by HHJ Pellam [T20418893] as Mrs. Pell\nvs. Quill holds.",
+        // A company's suffix inside a citation ends no sentence.
+        "R v Quill Ltd. Harrow convicted the defendant by HHJ Pellam [T20418893].",
+        "The defendant was convicted by Mr. Justice Pellam [T20418893] in R v Quill.",
+        "On appeal from the Crown Court at Ostrand in R v Quill (T20418893)",
+        "ON APPEAL FROM THE CROWN COURT AT OSTRAND IN R V QUILL\n\nHHJ PELLAM KC\n\n[T20418893]",
+        "IN THE CROWN COURT AT OSTRAND\nHHJ PELLAM V QUILL\n[T20418893]",
         "The appellant relies on Pell vs Quill, Crown Court at Branwick [T20319907].",
         "See R v Quill\nHHJ Pellam KC [T20319907]",
         "| Part | Code |\n|---|---|\n| Valve | T20418893 |",
@@ -2117,6 +2143,19 @@ fn a_labelled_case_number_wins_over_the_models_guess_on_its_repeats() {
         ),
         twice
     );
+    // A repeat in another letter case is a wording of its own: after its
+    // own label it keeps its category, and unlabelled it is the number.
+    let source =
+        "UTR t20418893 was registered.\n\nThe appellant was convicted by HHJ Pellam [T20418893].";
+    assert_eq!(
+        shown(source, &[("t20418893", "tax_id")]),
+        pairs(&[("t20418893", "TAX"), ("T20418893", "CASE")])
+    );
+    let source = "Number t20418893 was registered.\n\nThe appellant was convicted by HHJ Pellam [T20418893].";
+    assert_eq!(
+        shown(source, &[("t20418893", "tax_id")]),
+        pairs(&[("t20418893", "CASE"), ("T20418893", "CASE")])
+    );
     let source = "Account T20418893-0098 was opened. Indictment T20418893 was preferred.";
     assert_eq!(
         shown(source, &[("T20418893-0098", "bank_account")]),
@@ -2132,6 +2171,7 @@ fn an_index_number_label_glued_to_a_tag_gives_its_case_number() {
     for source in [
         "NYSCEF DOC. NO. 9</u>INDEX NO. 60123/41",
         "RECEIVED 05:03 PMINDEX NO. 60123/41",
+        "RECEIVED 05:03 AMINDEX NO. 60123/41",
         "<u>INDEX NO.</u> 60123/41",
         "<u>INDEX NO.</u>60123/41",
         "<u>INDEX NO. 60123/41</u>",
@@ -2140,16 +2180,18 @@ fn an_index_number_label_glued_to_a_tag_gives_its_case_number() {
     }
     // Glued to the label's letter, the rule finds the number, but the
     // review takes whole words only.
-    let source = "Index Number60123/41";
+    let source = "Index Number60123/2041";
     let found: Vec<&str> = pack()
         .context(source)
         .into_iter()
         .map(|d| &source[d.range])
         .collect();
-    assert_eq!(found, ["60123/41"]);
+    assert_eq!(found, ["60123/2041"]);
     assert!(cases(source).is_empty());
     for source in [
         "PRICEINDEX NO. 2031/12",
+        "WHOLESALE PRICEINDEX NO. 60123/41, baseline 100",
+        "<u>WHOLESALE PRICEINDEX NO.</u>60123/41, baseline 100",
         "Index Number of prices 60123",
         "INDEX NO.</u> page 60123",
     ] {
