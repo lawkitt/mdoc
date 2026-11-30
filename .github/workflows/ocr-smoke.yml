@@ -1,0 +1,44 @@
+name: OCR smoke
+
+# The OCR smoke test on both shipped targets when a PR changes the AnyDoc or
+# pdf-inspector pin (ADR 0001): real runtime and model downloads, English and
+# Russian recognition. It never decides a merge; a pin PR is enqueued once
+# both jobs pass. By hand for any commit:
+# `gh workflow run ocr-smoke.yml -f ref=<branch or SHA>`.
+on:
+  pull_request:
+    paths:
+      - crates/mdoc-import/Cargo.toml
+      - .github/workflows/ocr-smoke.yml
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The commit to test; empty tests the chosen branch.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ocr-smoke-${{ inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: OCR smoke (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - run: just smoke-ocr
