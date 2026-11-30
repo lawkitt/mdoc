@@ -363,57 +363,6 @@ sidebar's hover reveal gets quicker and smooth
    are under `docs/evidence/`. If one does, A/B GPUI Fast 0.1.15 as ADR 0117
    describes.
 
-## Desktop code reorganization (#1319)
-
-The desktop app's code is sorted by what the user sees, so an agent finds a
-screen's file from three headers and a change to one screen edits one folder
-(spec and grill record in [#1319](https://github.com/lawkitt/mdoc/issues/1319);
-[ADR 0069](docs/adr/0069-app-architecture-and-code-ownership.md), amended by
-item 1). Nothing a user can see changes. It ships in 0.4.0 as the one named
-exception to the freeze ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).
-
-**The start gate:** no item starts while a desktop fix branch is open
-(#1311–#1315, #1273 and #1288 merged first). Items 1–5 are a serial run of
-pure moves, one pull request at a time, because they all edit the same
-module lists; items 7 and 8 follow in turn. After item 8 each owner is its
-own folder and lanes run side by side. Items 1–5 are all-or-nothing for
-0.4.0; any other item may ship in 0.4.1.
-
-**Every item's pull request** passes `just lint` and the app's tests with
-headless renders identical to `main`, light and dark; one that changes code
-paths, not only file locations, also compares `just perf` before and after.
-The existing flow tests and renders are the proof: no new test seam is
-added, and no test is rewritten to follow a moved function. A pure move
-changes paths and visibility words only. A doc line that names a moved path
-is edited in the same pull request, its word count unchanged.
-
-**An owner item** (12–20) does four things in its folder:
-
-- A file with unrelated jobs splits by job.
-- Views stop calling the Vault and the writer: `view.rs` builds elements and
-  a click calls one owner method, `actions.rs` carries effects out, and
-  `state.rs` is a plain struct whose transitions return the owner's effects.
-  An owner small enough for one file stays one file until it needs a second
-  kind.
-- Every string the user reads moves to the owner's `text.rs`, with plurals
-  and counts worded only there.
-- The owner's loose flags and queues leave `Workspace` for the owner's own
-  struct, one owner per pull request.
-
-It lands as one pull request or a short stack. **The owner checks,** its
-Done when: no view file in the folder calls the Vault or the writer; no
-`state.rs` imports GPUI; the folder is off item 11's exemption list; and
-none of the owner's flags is a field of `Workspace`.
-
-26. **[Release] The release candidate.** *From
-    [#1319](https://github.com/lawkitt/mdoc/issues/1319), decisions 1 and 14.* A candidate cut
-    after the last pull request of this section that ships in 0.4.0, from a
-    `main` that holds items 1–5 whole. An item merged after it either waits
-    for 0.4.1 or needs a new candidate. *Blocked by:* items 1–5. *Done
-    when:* the packaged builds pass their smoke test on macOS and Windows,
-    the installer, updater and signing checks pass on it, and the build is
-    named on [#1266](https://github.com/lawkitt/mdoc/issues/1266) for the day of use.
-
 ## Desktop redesign (#1357)
 
 The desktop app gets a quiet look and calmer screens for 0.5.0: a
