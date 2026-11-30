@@ -344,7 +344,9 @@ jobs:
       matrix:
         runner: *shipped
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # A release call runs the build, the tests and Windows' software-rendered
+    # headless renders in this one job; the nightly splits them across two.
+    timeout-minutes: ${{ inputs.release-call && 50 || 30 }}
     env:
       # A push to main builds the tests without running them (ADR 0100): it
       # saves the cache, and the nightly runs the full hosted suite.
