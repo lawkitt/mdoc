@@ -238,6 +238,16 @@ impl Workspace {
                 view.pii.review_mut().reserve_aliases(&reserved);
                 view.project.attach(Some(link));
                 view.sync_project_identities(&renames, &identities, cx);
+                // A mark the last session left undecided, cut short: it is
+                // the Project's now, as if its popup had been closed.
+                let names = view.pii.review().export_identities();
+                if names
+                    .iter()
+                    .flat_map(|n| &n.originals)
+                    .any(|o| !identities.iter().any(|i| i.originals.contains(o)))
+                {
+                    view.schedule_project_save(cx);
+                }
             } else {
                 view.open_project_mapping(link, &identities, &reserved, cx);
                 view.pii.review_mut().leave_off(&not_names);
@@ -299,20 +309,14 @@ impl Workspace {
             // retired. Reconcile it before saving, rather than silently
             // dropping the member's mapping at the tombstone boundary.
             let reserved = project.mapping.reserved_aliases_for(&member);
-            if view
-                .read(cx)
-                .pii
-                .review()
-                .export_identities()
-                .iter()
-                .any(|identity| {
-                    reserved.contains(&identity.alias)
-                        || identity
-                            .previous
-                            .iter()
-                            .any(|alias| reserved.contains(alias))
-                })
-            {
+            let (identities, ..) = view.update(cx, |view, cx| view.project_names(cx));
+            if identities.iter().any(|identity| {
+                reserved.contains(&identity.alias)
+                    || identity
+                        .previous
+                        .iter()
+                        .any(|alias| reserved.contains(alias))
+            }) {
                 let identities = project.mapping.exported();
                 view.update(cx, |view, cx| {
                     view.join_project_identities(&identities, &reserved, cx)
@@ -320,19 +324,10 @@ impl Workspace {
                 .map_err(|error| error.to_string())?;
             }
         }
-        let (link, identities, not_names, kept) = {
-            let v = view.read(cx);
-            let Some(link) = v.project.link().cloned() else {
-                return Ok(());
-            };
-            let review = v.pii.review();
-            (
-                link,
-                review.export_identities(),
-                review.not_a_name_pairs(),
-                review.kept_pairs(),
-            )
+        let Some(link) = view.read(cx).project.link().cloned() else {
+            return Ok(());
         };
+        let (identities, not_names, kept) = view.update(cx, |view, cx| view.project_names(cx));
         // Its Keeps and manual marks since the last save, for the Project's
         // lists; what other open members still list stays.
         let others: Vec<_> = self

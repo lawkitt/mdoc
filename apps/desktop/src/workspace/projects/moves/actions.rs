@@ -219,6 +219,9 @@ impl Workspace {
         // `write_now` writes those names before the move reads them. If any
         // of it fails, nothing moves.
         let tab = self.find_document(&DocumentId::Vault(document.clone()), None, cx);
+        if let Some(view) = tab.and_then(|tab| self.tab_view(tab)) {
+            view.update(cx, |view, cx| view.accept_undecided_mark(cx));
+        }
         if let Some(tab) = tab
             && !self.broken_order()
             && let Err(error) = self.write_tab_now(tab, &vault, cx)
@@ -425,7 +428,7 @@ impl Workspace {
             .filter(|tab| {
                 tab.view().is_some_and(|view| {
                     let view = view.read(cx);
-                    view.project_save_pending()
+                    view.project_save_pending(cx)
                         && (view.project.link())
                             .is_some_and(|link| projects.iter().flatten().any(|p| *p == link.id))
                 })
@@ -434,7 +437,7 @@ impl Workspace {
             .collect();
         for tab in tabs {
             if let Some(view) = self.tab_view(tab) {
-                view.update(cx, |view, _| view.take_project_save());
+                view.update(cx, |view, cx| view.take_project_save(cx));
             }
             self.fold_into_project(tab, cx)?;
         }

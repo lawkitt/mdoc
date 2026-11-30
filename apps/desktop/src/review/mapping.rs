@@ -56,6 +56,7 @@ impl Pickers {
 #[derive(Clone)]
 pub(super) struct Added {
     pub original: Arc<str>,
+    before: u64,
     after_add: u64,
     after_apply: Option<u64>,
 }
@@ -380,9 +381,10 @@ impl MappingUi {
             .filter(|(_, at)| *at == history)
             .map(|(count, _)| count)
     }
-    pub(super) fn record_added(&mut self, original: Arc<str>, history: u64) {
+    pub(super) fn record_added(&mut self, original: Arc<str>, before: u64, history: u64) {
         self.added = Some(Added {
             original,
+            before,
             after_add: history,
             after_apply: None,
         });
@@ -406,6 +408,12 @@ impl MappingUi {
         } else {
             None
         }
+    }
+    /// The addition not applied yet, with the state before it, while it is
+    /// the latest step.
+    fn undecided_at(&self, history: u64) -> Option<(&Arc<str>, u64)> {
+        let (added, steps) = self.added_at(history)?;
+        (steps == 1).then_some((&added.original, added.before))
     }
     pub(super) fn clear_added(&mut self) {
         self.added = None;

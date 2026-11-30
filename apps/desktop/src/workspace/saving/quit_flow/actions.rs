@@ -203,6 +203,9 @@ impl Workspace {
         if self.tab_document(id, cx).is_none() {
             self.create_tab_now(id, vault, cx)?;
         } else {
+            if let Some(view) = self.tab_view(id) {
+                view.update(cx, |view, cx| view.accept_undecided_mark(cx));
+            }
             self.write_tab_now(id, vault, cx)
                 .map_err(|error| error.to_string())?;
         }

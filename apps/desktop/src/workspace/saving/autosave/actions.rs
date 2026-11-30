@@ -249,7 +249,7 @@ impl Workspace {
                 && review == view.session.document.review
                 && !ready_unwritten(view, cx)
                 && !self.document_writer.has(&target)
-                && !view.project_save_pending()
+                && !view.project_save_pending(cx)
             {
                 return;
             }
@@ -675,7 +675,7 @@ impl Workspace {
             }
             document
         };
-        let waiting = view.update(cx, |view, _| view.take_project_save());
+        let waiting = view.update(cx, |view, cx| view.take_project_save(cx));
         if fold || waiting {
             self.fold_into_project(id, cx)?;
         }

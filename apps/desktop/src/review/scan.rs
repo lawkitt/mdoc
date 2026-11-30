@@ -89,8 +89,12 @@ impl DocumentView {
             .into_iter()
             .map(|(_, wording)| wording)
             .collect();
+        // An undecided mark waits, unless the list has it from before.
+        let undecided = (self.undecided_mark(cx))
+            .map(|(wording, _)| wording)
+            .filter(|wording| self.project.listed().always_for(wording).is_none());
         for (wording, category) in self.pii.decisions.marked(&path) {
-            if !not_names.contains(&*wording) {
+            if !not_names.contains(&*wording) && undecided.as_ref() != Some(&wording) {
                 listed.add_always(&wording, category);
             }
         }

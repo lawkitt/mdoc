@@ -669,6 +669,24 @@ impl DocumentView {
             None => self.close_pii_popup(&PiiClosePopup, window, cx),
         }
     }
+    /// The mark its open popup still lets Cancel take back, with the history
+    /// state before it: no Project knows it yet (#1451).
+    pub(crate) fn undecided_mark(&self, cx: &App) -> Option<(Arc<str>, u64)> {
+        if !matches!(self.pii.popup, Some(crate::review::Popup::Selection)) {
+            return None;
+        }
+        let history = self.editor.read(cx).history_id();
+        let (original, before) = self.pii.mapping.undecided_at(history)?;
+        (self.active_original().as_ref() == Some(original)).then(|| (original.clone(), before))
+    }
+    /// The tab goes or its document moves: a mark left undecided is
+    /// accepted, as closing its popup accepts it.
+    pub(crate) fn accept_undecided_mark(&mut self, cx: &mut Context<Self>) {
+        if self.undecided_mark(cx).is_some() {
+            self.pii.dismiss_popup();
+            cx.notify();
+        }
+    }
     /// Undo a mistaken manual addition (and an Apply right after it) while
     /// those are the latest history steps.
     pub(in crate::review) fn cancel_addition(

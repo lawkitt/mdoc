@@ -3,7 +3,7 @@
 //! review gets the Project's mapping back.
 use super::{DocumentView, ProjectEffect};
 use crate::workspace::{self, ProjectLink};
-use gpui::Context;
+use gpui::{App, Context};
 use mdoc_pii::restore::ExportedIdentity;
 
 impl DocumentView {
@@ -44,15 +44,68 @@ impl DocumentView {
         }
     }
 
-    /// Whether a mapping change waits to be folded into the Project.
-    pub(crate) fn project_save_pending(&self) -> bool {
-        self.project_save.is_some()
+    /// Whether a mapping change waits to be folded into the Project: not an
+    /// undecided mark, which is no name of the Project's yet.
+    pub(crate) fn project_save_pending(&self, cx: &App) -> bool {
+        self.project_save.is_some() || self.mark_decided(cx)
+    }
+
+    /// A fold held an undecided mark out, and it is decided since.
+    fn mark_decided(&self, cx: &App) -> bool {
+        self.held_project_save.is_some() && self.undecided_mark(cx).is_none()
+    }
+
+    /// What a fold gives the Project: this tab's names, its Not a name
+    /// pairs and its kept ones. A mark whose popup is still open waits: the
+    /// names are those before it, and they fold again once it is decided.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn project_names(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> (
+        Vec<ExportedIdentity>,
+        Vec<(String, String)>,
+        Vec<(String, String)>,
+    ) {
+        let undecided = self.undecided_mark(cx);
+        let before =
+            (undecided.as_ref()).and_then(|(_, before)| self.pii.review().as_before(*before));
+        if undecided.is_none() {
+            self.held_project_save = None;
+        } else if self.held_project_save.is_none() {
+            self.held_project_save = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(250))
+                        .await;
+                    let decided = this.update(cx, |this, cx| {
+                        if this.undecided_mark(cx).is_some() {
+                            return false;
+                        }
+                        cx.emit(workspace::TabEvent::Project(
+                            workspace::ProjectEvent::Changed,
+                        ));
+                        true
+                    });
+                    if !matches!(decided, Ok(false)) {
+                        break;
+                    }
+                }
+            }));
+        }
+        let review = before.as_ref().unwrap_or(self.pii.review());
+        (
+            review.export_identities(),
+            review.not_a_name_pairs(),
+            review.kept_pairs(),
+        )
     }
 
     /// A job is folding the mapping now (ADR 0130): the waiting fold is
     /// done. Returns whether one waited.
-    pub(crate) fn take_project_save(&mut self) -> bool {
-        self.project_save.take().is_some()
+    pub(crate) fn take_project_save(&mut self, cx: &App) -> bool {
+        let decided = self.mark_decided(cx);
+        self.project_save.take().is_some() || decided
     }
 
     /// Give a member document loaded without its review its Project's
