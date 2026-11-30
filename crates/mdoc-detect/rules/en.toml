@@ -2548,10 +2548,10 @@ absorbs.PERSON = '(?P<span>{fhouse})\z'
 # unit, house or "No." before it ("No. 8, Jalan Kestrel"). A model's
 # person on a street named after one ("Rua Ana Pellow, 412") stays the
 # address's. A house or farm with only its postcode and town after it is
-# guessed whole, as a city is. A Hong Kong district, a direction word and
-# the city after the street are definite (#498): the model may read the
-# city ("Victoria") as a person.
-continuation_after = '{street}(?:(?:{sep}|{nl}|[\p{Zs}\t]+|[\p{Zs}\t]*-[\p{Zs}\t]*){flat}){0,3}(?:(?:{sep}|{nl}|:[\p{Zs}\t]*|[\p{Zs}\t]+){box})?|\b\d+[\p{Zs}\t]+\p{Uppercase}[\p{Alphabetic}\x27’-]*(?:{sep}|[\p{Zs}\t]*-[\p{Zs}\t]*){flat}|{box}|(?:\bNo\.?[\p{Zs}\t]*\d{1,4}[A-Za-z]?{sep})?{named}[\p{Zs}\t]+[A-Z][a-z]+[\p{Zs}\t]+(?:North|South|East|West)[\p{Zs}\t]+[A-Z][a-z]+,[\p{Zs}\t]*Hong[\p{Zs}\t]+Kong\b|{named}|\b\d+[A-Za-z]?[\p{Zs}\t]+(?:\p{Uppercase}\p{Ll}+,[\p{Zs}\t]+(?:(?:Avenue|Street|Road|Boulevard|Ave|St|Rd|Blvd)\b\.?(?:,?[\p{Zs}\t]+(?:[NS]\.[EW]\.|[NS][EW]\b))?|(?:[NS]\.[EW]\.|[NS][EW]\b))|\p{Uppercase},[\p{Zs}\t]+(?:[NS]\.[EW]\.|[NS][EW]\b))|\b\d{1,5}[A-Za-z]?[\p{Zs}\t]+{fbuilding}|(?:{flat}(?:{sep}|{nl})){1,2}{building}{sep}(?:{pacific})\b|\b(?:{corner}[\p{Zs}\t]+and[\p{Zs}\t]+{corner}|{corners})|{numbered}|{fstreet}|(?:{flat}|{fbuilding}|{house_no})(?:{sep}|{nl}){ftype}{fword}(?:[\p{Zs}\t]+\d{1,5}[A-Za-z]?(?:[-/]\d{1,4}[A-Za-z]?)?\b)?(?:(?:{sep}{estate})?{sep}(?:Off|OFF|off)[\p{Zs}\t]+{ftype}{fword})?'
+# guessed whole, as a city is. A Hong Kong locality between a building's
+# own number and street and the territory is definite (#498): the model
+# may read it ("Victoria") as a person.
+continuation_after = '{street}(?:(?:{sep}|{nl}|[\p{Zs}\t]+|[\p{Zs}\t]*-[\p{Zs}\t]*){flat}){0,3}(?:(?:{sep}|{nl}|:[\p{Zs}\t]*|[\p{Zs}\t]+){box})?|\b\d+[\p{Zs}\t]+\p{Uppercase}[\p{Alphabetic}\x27’-]*(?:{sep}|[\p{Zs}\t]*-[\p{Zs}\t]*){flat}|{box}|\b(?:No\.?|NO\.?)[\p{Zs}\t]*\d{1,4}[A-Za-z]?(?:{sep}|{nl})(?:{street}|{named})(?:(?:{sep}|{nl}){flat}){0,2}(?:{sep}|[\p{Zs}\t]+)[A-Z][a-z]+(?:[\p{Zs}\t]+[A-Z][a-z]+){0,2}{sep}(?:Hong[\p{Zs}\t]+Kong|HONG[\p{Zs}\t]+KONG|Kowloon|KOWLOON|New[\p{Zs}\t]+Territories|NEW[\p{Zs}\t]+TERRITORIES)\b|{named}|\b\d+[A-Za-z]?[\p{Zs}\t]+(?:\p{Uppercase}\p{Ll}+,[\p{Zs}\t]+(?:(?:Avenue|Street|Road|Boulevard|Ave|St|Rd|Blvd)\b\.?(?:,?[\p{Zs}\t]+(?:[NS]\.[EW]\.|[NS][EW]\b))?|(?:[NS]\.[EW]\.|[NS][EW]\b))|\p{Uppercase},[\p{Zs}\t]+(?:[NS]\.[EW]\.|[NS][EW]\b))|\b\d{1,5}[A-Za-z]?[\p{Zs}\t]+{fbuilding}|(?:{flat}(?:{sep}|{nl})){1,2}{building}{sep}(?:{pacific})\b|\b(?:{corner}[\p{Zs}\t]+and[\p{Zs}\t]+{corner}|{corners})|{numbered}|{fstreet}|(?:{flat}|{fbuilding}|{house_no})(?:{sep}|{nl}){ftype}{fword}(?:[\p{Zs}\t]+\d{1,5}[A-Za-z]?(?:[-/]\d{1,4}[A-Za-z]?)?\b)?(?:(?:{sep}{estate})?{sep}(?:Off|OFF|off)[\p{Zs}\t]+{ftype}{fword})?'
 # A country after a comma ends a foreign address's guessed town, outside
 # it: "Rua das Acácias, 412, São Paulo, Brazil" ends at "São Paulo"
 # (guide rule 3, #551). Hong Kong is a territory that ends an address.
@@ -2590,17 +2590,17 @@ skip = '\A(?:Chalet|Villa|Maison|Domaine|Château|Casa|Quinta|Fazenda|Sítio|Ch�
 # - A day and its month, a contact field and a figure's word alone in a
 #   cell make no address (`skip`).
 # A part is often an ordinary word ("North", "Iowa"), so the review repeats
-# it only as a cell's text.
+# it only as a cell's whole text, or beside another part's cell.
 [[span]]
 category = "ADDRESS"
 cells = true
 pattern = [
     '{opening}(?:{astreet}){unit}{city}{xj}{state}{xj}{zip}(?P<tail>{tail})',
     '{opening}(?:{bparted}){unit}{city}{xj}{zip}(?P<tail>{tail})',
-    '(?P<lead>\|[^|\n]*?\b[a-z]+,?[\p{Zs}\t]*\|[\p{Zs}\t]*){number}{xk}{wname}[\p{Zs}\t]+{wtype}{unit}{city}(?:{xj}{state})?{xj}{zip}(?P<tail>{tail})',
+    '(?P<lead>(?:\||(?m:^))[^|\n]*?\b[a-z]+,?[\p{Zs}\t]*\|[\p{Zs}\t]*){number}{xk}{wname}[\p{Zs}\t]+{wtype}{unit}{city}(?:{xj}{state})?{xj}{zip}(?P<tail>{tail})',
 ]
 # From a cell's start, or after a lowercase word in it ("the owner of 27").
-parts.opening = '(?P<lead>\|[\p{Zs}\t]*(?:[^|\n]*?\b[a-z]+[,:]?[\p{Zs}\t]+)?)'
+parts.opening = '(?P<lead>(?:\||(?m:^))[\p{Zs}\t]*(?:[^|\n]*?\b[a-z]+[,:]?[\p{Zs}\t]+)?)'
 parts.astreet = '{number}[\p{Zs}\t]+{wname}[\p{Zs}\t]+{wtype}|{bparted}'
 # A street over two or three cells, up to its type.
 parts.bparted = '{number}(?:[\p{Zs}\t]+{wname}{xk}(?:{wname}{xj})?|{xk}{wname}{xk}(?:{wname}[\p{Zs}\t]+)?){wtype}'

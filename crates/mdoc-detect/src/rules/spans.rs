@@ -218,6 +218,8 @@ impl Pack {
         names: &[Detection],
         model: &[std::ops::Range<usize>],
     ) -> Vec<SpanMatch> {
+        let rows = std::cell::OnceCell::new();
+        let rows = &rows;
         self.spans
             .iter()
             .enumerate()
@@ -341,7 +343,11 @@ impl Pack {
                             Some(split)
                                 if cells
                                     && !(split.is_match(&source[range.clone()])
-                                        && in_row(source, range.start)) =>
+                                        && rows
+                                            .get_or_init(|| {
+                                                mdoc_pii::columns::TableRows::new(source)
+                                            })
+                                            .holds(source, range.start)) =>
                             {
                                 Vec::new()
                             }
@@ -587,14 +593,6 @@ pub(super) fn numbered(group: &str, base: &str) -> bool {
     group
         .strip_prefix(base)
         .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()))
-}
-
-/// Whether the line at `at` of `source` is a Markdown table's row.
-fn in_row(source: &str, at: usize) -> bool {
-    let line = source[..at].rfind('\n').map_or(0, |line| line + 1);
-    source[line..]
-        .trim_start_matches([' ', '\t', '>'])
-        .starts_with('|')
 }
 
 /// The pieces of `range` in `source` between the matches of `split`, none

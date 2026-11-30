@@ -146,6 +146,33 @@ pub fn name_cells(source: &str) -> Vec<Range<usize>> {
     out
 }
 
+/// Where the rows of the source's tables start: a GFM table's, with or
+/// without a leading pipe. Any line that opens with a pipe, a quote's
+/// marker before it or not, is a row too, as an imported scan leaves it.
+pub struct TableRows(Vec<usize>);
+
+impl TableRows {
+    pub fn new(source: &str) -> Self {
+        Self(
+            tables(source)
+                .iter()
+                .flat_map(|table| {
+                    std::iter::once(table.header.0).chain(table.rows.iter().map(|row| row.0))
+                })
+                .collect(),
+        )
+    }
+
+    /// Whether the line at `at` of the `source` is a row.
+    pub fn holds(&self, source: &str, at: usize) -> bool {
+        let line = source[..at].rfind('\n').map_or(0, |line| line + 1);
+        source[line..]
+            .trim_start_matches([' ', '\t', '>'])
+            .starts_with('|')
+            || self.0.binary_search(&line).is_ok()
+    }
+}
+
 /// The range of `cell` within it without its spaces and the emphasis
 /// around its value ("**Кий**").
 fn unwrapped(cell: &str) -> Range<usize> {
