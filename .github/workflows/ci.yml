@@ -374,8 +374,23 @@ jobs:
       - name: Build the tests
         if: env.BUILD_ONLY == 'true'
         run: cargo nextest run --locked --workspace --features headless-renders --no-run
-      - if: env.BUILD_ONLY != 'true'
+      - if: env.BUILD_ONLY != 'true' && runner.os != 'Windows'
         run: just test
+        env:
+          MDOC_HEADLESS_ARTIFACTS: ${{ runner.temp }}/mdoc-headless-renders-${{ github.run_id }}-${{ github.run_attempt }}
+      # On Windows, WARP draws every render in software: beside the other
+      # tests it outruns its own time limit, so the tiers run one after
+      # another, renders last, as `just test` would run them all.
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier unit
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier recognition
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier app
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier scripts
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier renders
         env:
           MDOC_HEADLESS_ARTIFACTS: ${{ runner.temp }}/mdoc-headless-renders-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Headless screens and keyboard walks
