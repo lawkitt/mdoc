@@ -6,16 +6,14 @@ All dependencies are public:
 `git clone https://github.com/lawkitt/mdoc.git`, `cd mdoc`, then `cargo run`
 (or `cargo run -- path/to/document.pdf`). Development commands are
 [just](https://just.systems) recipes that CI runs too; `just --list`
-describes each. `just setup` installs the pinned tools and `just doctor`
-checks them.
+describes each.
 
 **The repository gate.** Before a PR is ready, run `just lint` and the tests
 of what it changes: `cargo nextest run -p <crate>`, the app's with
 `-p mdoc --features headless-renders`, a script's suite with
 `bash scripts/<area>/test-<suite>.sh`, and `just test` for a change to
-`Cargo.lock`, the toolchain or `.config/nextest.toml`. How the PR then
-merges is in [specs/ci.md](specs/ci.md). A slow test is a bug to fix, not a
-limit to raise; tests never retry.
+`Cargo.lock`, the toolchain or `.config/nextest.toml`. A slow test is a bug
+to fix, not a limit to raise; tests never retry.
 
 ## Docs
 
@@ -40,9 +38,8 @@ hard to reverse. [privacy.md](privacy.md) is for users.
   and leaves the spec; a behaviour the code already shows leaves.
 - **ADRs** record a choice that is hard to reverse, surprising without
   context and the result of a real trade-off. Template: title;
-  `Status: Accepted, YYYY-MM-DD.`; Why; Rejected; Revisit when (one
-  paragraph is enough when the last two add nothing). A change rewrites the
-  ADR in place; numbering follows [adr/README.md](adr/README.md).
+  `Status: Accepted, YYYY-MM-DD.`; Why; Rejected; Revisit when. A change
+  rewrites the ADR in place; numbering follows [adr/README.md](adr/README.md).
 - **Comments** give a non-obvious why in their own words. Decision numbers
   and the story of how code got here belong in git.
 - **CONTEXT.md** keeps a term only if it fixes a word users see, forbids a
@@ -56,8 +53,6 @@ hard to reverse. [privacy.md](privacy.md) is for users.
 - A PR that trims rules lists each one it dropped, with a reason, for the
   cross-provider reviewer and the maintainer.
 - `just lint` runs `scripts/dev/docs-lint.sh` (its header lists the rules).
-  The maintainer runs the `codebase-doctor` skill to clear sediment the lint
-  can't see.
 
 ### Roadmap upkeep
 
@@ -130,8 +125,12 @@ and the preview corpus. If Cargo's Git fetch cannot authenticate, use
 `CARGO_NET_GIT_FETCH_WITH_CLI=true`; never change global Cargo
 configuration. Never distribute local user-provided fixtures.
 
-**Native checks.** Native appearance, shortcuts, IME, accessibility, GPU
-presentation and installers need a native run.
+**Native checks.** Appearance, shortcuts, IME, accessibility, GPU
+presentation and installers need a native run by agents in the PR, on both
+platforms. A manual row covers only what no test, render or CI can. It
+waits for the maintainer only for a named phone, secret, app's consent or
+judgment, and is run, tested or dropped each release
+([#1455](https://github.com/lawkitt/mdoc/issues/1455)).
 
 **Tests and OS services.** A test never asks the OS's security or identity
 services (the code signature, the Vault key, the build identity built on

@@ -1,8 +1,7 @@
 # Releases
 
 How desktop and mobile builds are cut, signed, accepted and published; the
-recipes and workflows say how each step runs. Orchestrating a run across
-machines is the `fleet` skill's job.
+recipes and workflows say how each step runs.
 
 ## Targets and channels
 
@@ -75,8 +74,10 @@ gh variable set APPLE_SIGNING_IDENTITY --env release -R lawkitt/mdoc --body "Dev
 - A patch gets no RC: a smoke run on both platforms (install, launch, open a
   document, Copy for AI) plus the rows its fixes touch.
 - A release publishes once both platforms' runs end with no must-fix Fail.
-- Desktop acceptance keeps at most 10 rows and iOS at most 8, so a run fits
-  one sitting.
+- Desktop acceptance keeps at most 10 rows and iOS at most 8.
+- The maintainer's part is one sitting of about 30 minutes: at most 8
+  day-of-use items, the phone rows, one real Claude click path and the
+  verdict. Agents walk that list first.
 - During acceptance only test-only and CI-only PRs merge; product PRs and
   fork rev bumps wait for both runs.
 
@@ -103,8 +104,7 @@ these.
   then restore it. Never delete the Vault key (`io.github.lawkitt.mdoc` /
   `case-key`, or `cases/key.dpapi`): the Vault becomes unreadable. D4 needs a
   macOS user that never ran mdoc.
-- Show only public fixtures (`docs/product-media/`, `tests/fixtures/`);
-  copy one into `Документы/Папка с пробелами/` for the path rows.
+- Show only public fixtures (`docs/product-media/`, `tests/fixtures/`).
 - Results go in one issue per release, each row Pass, Fail or Unavailable.
   A Fail gets its own issue and the run goes on; nothing is fixed during a
   run.
@@ -157,8 +157,7 @@ On a TestFlight build, by the maintainer, before Lawyers get a version.
 ## Android
 
 - Google holds the app signing key (Play App Signing); CI holds only a
-  resettable upload key in `release-android`. There is no local release
-  path.
+  resettable upload key in `release-android`.
 - Run `just android-device-test` before every Android release after the
   first.
 - Play's Data safety form says no data is collected.
