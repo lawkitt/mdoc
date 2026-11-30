@@ -2,7 +2,7 @@ import XCTest
 @testable import mdoc
 
 /// A launch in the background can find the device locked: the Keychain
-/// refuses the case key (`errSecInteractionNotAllowed`) and the core cannot
+/// refuses the Vault key (`errSecInteractionNotAllowed`) and the core cannot
 /// open. The app then shows why, and opens again once it is in front.
 ///
 /// The Simulator cannot lock the device (XCUIDevice has no lock button and
@@ -14,7 +14,7 @@ final class AppLaunchTests: XCTestCase {
         let storage = try Fixture.temporaryStorage()
         let keys = LockableKeyStore()
         let open = {
-            (storage, try RealCore.make(storage: storage, keys: keys, physicalMemory: 4 * Fixture.gigabyte))
+            (storage, try RealCore.make(storage: storage, keys: keys, physicalMemory: Fixture.belowFloor))
         }
 
         keys.locked = true
@@ -40,13 +40,13 @@ final class AppLaunchTests: XCTestCase {
 
 /// A Keychain stand-in that refuses the key while "locked", as iOS does with
 /// `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`.
-private final class LockableKeyStore: CaseKeyStore, @unchecked Sendable {
+private final class LockableKeyStore: VaultKeyStore, @unchecked Sendable {
     var locked = false
     private let bytes = Data(repeating: 7, count: 32)
 
     func key() throws -> Data {
         if locked {
-            throw CaseKeyError.keychain(errSecInteractionNotAllowed)
+            throw VaultKeyError.keychain(errSecInteractionNotAllowed)
         }
         return bytes
     }

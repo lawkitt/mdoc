@@ -1,13 +1,25 @@
 import MdocFFI
 import SwiftUI
 
-/// The swipeable card under review (ADR 0098): the category icon, the name
-/// (tap to scroll back to it) and its alias, with a mentions chip when the
-/// identity has more than one; then the category, alias and scope chips;
-/// and a merge hint while the core sees one.
+/// The card under review (ADR 0098), in two parts (#1070). The name part
+/// swipes in the strip (`ReviewPager`): the category icon, the name (tap to
+/// scroll back to it), its state and a mentions chip when the identity has
+/// more than one. The controls part stays put under the strip, for the
+/// card under review: the category, alias and scope chips (the alias
+/// chip's menu: Rename…, Adjust Words, Same as…, New alias) and a merge
+/// hint while the core sees one.
 struct ReviewCard: View {
+    enum Part {
+        /// The swiping card: its icon, name, state and mentions chip.
+        case name
+        /// The fixed row under the strip: the chips, the rename field and
+        /// the merge hint.
+        case controls
+    }
+
     @Bindable var model: DocumentViewModel
     let candidate: Candidate
+    var part = Part.name
     /// False for a neighbor peeking in beside the card under review
     /// (`ReviewPager`): drawn the same, but its controls take no taps, keys
     /// or focus, and carry no test identifiers.
@@ -22,34 +34,35 @@ struct ReviewCard: View {
     private var identity: Identity? { model.snapshot.identities.first { $0.id == candidate.identityID } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
+        switch part {
+        case .name:
             header
-            if renaming {
-                renameField
-            } else {
-                chips
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card(padding: Space.s)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(id("review-card"))
+                .disabled(!isCurrent)
+        case .controls:
+            // Its own view per card (`.id` where it's placed), so a rename
+            // begun on one card ends when another takes its place.
+            VStack(alignment: .leading, spacing: Space.xs) {
+                if renaming {
+                    renameField
+                } else {
+                    chips
+                }
+                if let hint = model.mergeHint(for: candidate), !renaming {
+                    hintLine(hint)
+                }
             }
-            if let hint = model.mergeHint(for: candidate), !renaming {
-                hintLine(hint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sheet(isPresented: $showsSameAsList) {
+                SameAsPicker(
+                    source: candidate.original, targets: model.sameAsTargets(for: candidate),
+                    categoryLabel: candidate.category.label) { model.sameAs($0) }
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card(padding: Space.s)
-        .sheet(isPresented: $showsSameAsList) {
-            SameAsPicker(
-                source: candidate.original, targets: model.sameAsTargets(for: candidate),
-                categoryLabel: candidate.category.label) { model.sameAs($0) }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(id("review-card"))
-        .disabled(!isCurrent)
-        // A rename begun on this card ends when it slides aside, so its
-        // field never renames the card that took its place.
-        .onChange(of: isCurrent) { _, current in
-            if !current {
-                renaming = false
-                aliasFocused = false
-            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("review-controls")
         }
     }
 
@@ -61,18 +74,30 @@ struct ReviewCard: View {
 
     // MARK: Line 1
 
-    /// One height whether or not the mentions chip shows: a hidden chip, no
-    /// wider than nothing, holds the row at the chip's height at every text
-    /// size, so the compact bar (and the text above it) keeps its height
-    /// from card to card.
+    /// One height whether the name takes one line or two and whether or not
+    /// the mentions chip shows: a hidden chip and two hidden lines of the
+    /// name's font, no wider than nothing, hold the row at the taller of
+    /// them at every text size, so the compact bar (and the text above it)
+    /// keeps its height from card to card (ADR 0098, 0114). A one-line name
+    /// sits in the middle.
     private var header: some View {
         ZStack(alignment: .leading) {
             Chip(Text(verbatim: "1 of 2"), systemImage: "arrow.down")
                 .fixedSize()
                 .frame(width: 0)
                 .hidden()
+            Self.title("1\n2")
+                .fixedSize()
+                .frame(width: 0)
+                .hidden()
             headerRow
         }
+    }
+
+    /// The name: wrapped at words without hyphens, two lines at most, the
+    /// second ending in "…" when it needs more (ADR 0114).
+    private static func title(_ text: String) -> UnhyphenatedText {
+        UnhyphenatedText(text, style: .headline, weight: .semibold, lines: 2)
     }
 
     private var headerRow: some View {
@@ -83,13 +108,10 @@ struct ReviewCard: View {
             Button {
                 model.revealReviewed()
             } label: {
-                Text(candidate.original)
-                    .font(Typography.title)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                Self.title(candidate.original)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: candidate.original))
             .accessibilityHint(Text("Scrolls the text to it."))
             Spacer(minLength: 0)
             stateBadge
@@ -113,23 +135,40 @@ struct ReviewCard: View {
     @ViewBuilder
     private var stateBadge: some View {
         if candidate.state != .proposed {
-            StateMark(state: candidate.state)
+            StateMark(state: candidate.state, tint: candidate.category.color)
                 .accessibilityLabel(Text(ReviewDetails.stateName(candidate.state)))
         }
     }
 
     // MARK: Line 2
 
+    /// The category, alias and scope chips. A row too long for the bar
+    /// scrolls under a short fade at its edges and is clipped there
+    /// (ADR 0115).
     private var chips: some View {
         ScrollView(.horizontal) {
             HStack(spacing: Space.xs) {
                 categoryMenu
                 aliasMenu
-                scopeMenu
+                // One mention leaves nothing to choose (#1036).
+                if (identity?.mentionCount ?? 1) > 1 {
+                    scopeMenu
+                }
             }
         }
         .scrollIndicators(.hidden)
-        .scrollClipDisabled()
+        // Out to the card's edges, its padding the fade.
+        .contentMargins(.horizontal, Space.s, for: .scrollContent)
+        .padding(.horizontal, -Space.s)
+        .mask {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: Space.s)
+                Rectangle()
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: Space.s)
+            }
+        }
     }
 
     private var categoryMenu: some View {
@@ -139,17 +178,20 @@ struct ReviewCard: View {
                     model.setCategory(choice.category)
                 } label: {
                     Label {
-                        // "Organization → ORG_3", the outcome before the tap.
+                        // "Organization → ORG_3", the outcome before the
+                        // tap. A menu's title takes no colour: the icon
+                        // has the category's, and the alias stays whole.
                         if let alias = choice.alias {
-                            Text(verbatim: "\(choice.category.label) → \(alias)")
+                            Text(verbatim: "\(choice.category.label) → \(alias.unbrokenAlias)")
                         } else {
                             Text(verbatim: choice.category.label)
                         }
                     } icon: {
-                        Image(systemName: choice.category.symbol)
+                        MenuIcon(category: choice.category)
                     }
                 }
                 .disabled(choice.current)
+                .accessibilityLabel(Text(verbatim: choice.alias.map { "\(choice.category.label) → \($0)" } ?? choice.category.label))
             }
             // Belongs to… for contacts and identifiers, or once an owner is
             // set (ADR 0032).
@@ -176,6 +218,15 @@ struct ReviewCard: View {
                     Label(ownerTitle, systemImage: "person.crop.circle.badge.questionmark")
                 }
             }
+            // Not a name (ADR 0122): no category at all, so it ends this
+            // menu. Undo takes it back, so it isn't destructive.
+            Divider()
+            Button {
+                model.notAName()
+            } label: {
+                Label("Not a name", systemImage: "tag.slash")
+            }
+            .accessibilityIdentifier(id("review-not-a-name"))
         } label: {
             Chip(candidate.category.label, systemImage: candidate.category.symbol, tint: candidate.category.color, opensMenu: true)
         }
@@ -200,6 +251,15 @@ struct ReviewCard: View {
             } label: {
                 Label("Rename…", systemImage: "pencil")
             }
+            // Adjust Words (ADR 0114, 0115): handles on the name in the
+            // text.
+            Button {
+                model.beginFixWords(candidate.id)
+            } label: {
+                Label("Adjust Words", systemImage: "character.cursor.ibeam")
+            }
+            .accessibilityHint(Text("Puts handles on the name's words in the text."))
+            .accessibilityIdentifier(id("review-fix-words"))
             sameAsMenu
             Button {
                 model.newAlias()
@@ -250,12 +310,17 @@ struct ReviewCard: View {
         Button {
             model.sameAs(target.id)
         } label: {
-            Text(verbatim: "\(target.primaryWording) · \(target.alias) · \(target.mentionCount)")
+            Label {
+                Text(verbatim: "\(target.primaryWording) · \(target.alias.unbrokenAlias) · \(target.mentionCount)")
+            } icon: {
+                MenuIcon(category: target.category)
+            }
         }
+        .accessibilityLabel(Text(verbatim: "\(target.primaryWording), \(target.alias), \(target.mentionCount)"))
     }
 
     private var scopeMenu: some View {
-        let count = identity?.mentionCount ?? 1
+        let count = identity?.mentionCount ?? 2
         return Menu {
             Picker("Scope", selection: Binding(get: { model.reviewScope }, set: { model.setScope($0) })) {
                 Text("All \(count)").tag(Scope.all)
@@ -264,7 +329,6 @@ struct ReviewCard: View {
         } label: {
             Chip(model.reviewScope == .all ? Text("All \(count)") : Text("This one"), opensMenu: true)
         }
-        .disabled(count < 2)
         .accessibilityLabel(Text(model.reviewScope == .all ? "Scope, all \(count) mentions" : "Scope, this one"))
         .accessibilityIdentifier(id("review-scope"))
     }
@@ -413,9 +477,9 @@ struct SameAsPicker: View {
                         LabeledContent {
                             Text("\(target.mentionCount)")
                         } label: {
-                            VStack(alignment: .leading) {
+                            VStack(alignment: .leading, spacing: Space.xxs) {
                                 Text(target.primaryWording)
-                                Text(target.alias).font(Typography.alias).foregroundStyle(.secondary)
+                                AliasTag(alias: target.alias, category: target.category)
                             }
                         }
                     }
@@ -429,7 +493,7 @@ struct SameAsPicker: View {
 /// Pulled up: one row per mention of the identity under review, in
 /// document order. Each shows the words around the name, the name in its
 /// original wording, and the heading above it; a tap scrolls the text there,
-/// and the state pill changes that one mention (docs/mobile-ui.md).
+/// and the state pill changes that one mention (docs/specs/mobile.md).
 struct ReviewDetails: View {
     @Bindable var model: DocumentViewModel
     let candidate: Candidate
@@ -504,7 +568,7 @@ struct MentionRow: View {
             .accessibilityLabel(Text(spoken))
             .accessibilityHint(Text("Scrolls the text to it."))
             Button(action: onToggle) {
-                StateButtonLabel(state: state)
+                StateButtonLabel(state: state, tint: tint)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(ReviewDetails.stateName(state)))
@@ -538,22 +602,33 @@ struct MentionRow: View {
 }
 
 /// A mention's or an identity's state as a round button, like Reminders'
-/// checkbox: a dashed ring while proposed, a filled accent disc once
+/// checkbox: a dashed ring while proposed, the name's category tint once
 /// replaced, an eye once kept. The words are for VoiceOver.
 struct StateButtonLabel: View {
     let state: MentionState
+    /// The name's category colour (`Category.color`).
+    let tint: Color
 
     var body: some View {
-        StateMark(state: state)
+        StateMark(state: state, tint: tint)
             // The whole 44-point square is the target.
             .frame(width: Size.target, height: Size.target)
             .contentShape(Rectangle())
     }
 }
 
-/// The round mark itself, 26 points.
+/// The round mark itself, 26 points (docs/specs/mobile.md, Components).
+/// Replaced is the glyph on its category's tint, the one the text puts
+/// behind a replaced name, never an ink disc: a list of replaced names
+/// would read as a column of buttons in dark mode (ADR 0114). The glyph is
+/// the text's colour: a category colour fails contrast as a glyph in light
+/// mode (yellow, mint), as it does as text.
 struct StateMark: View {
     let state: MentionState
+    /// The name's category colour (`Category.color`).
+    let tint: Color
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         ZStack {
@@ -562,10 +637,13 @@ struct StateMark: View {
                 Circle()
                     .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
             case .replaced:
-                Circle().fill(Palette.accent)
+                Circle().fill(tint.opacity(MarkdownStyler.fill(dark: colorScheme == .dark).replaced))
+                if contrast == .increased {
+                    Circle().strokeBorder(tint, lineWidth: 1.5)
+                }
                 Image(systemName: "eye.slash.fill")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(Palette.onAccent)
+                    .foregroundStyle(.primary)
             case .kept:
                 Circle().fill(Palette.chipFill)
                 Image(systemName: "eye")

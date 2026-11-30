@@ -1,7 +1,7 @@
 # Captured AI replies
 
 Real ChatGPT and Claude answers to the fictional settlement demos, the gate for
-Restore in a stable release ([ADR 0056](../../../docs/adr/0056-captured-ai-reply-fixtures.md)).
+Restore in a stable release.
 `captured_replies_restore_completely` in `crates/mdoc-pii/src/restore_tests.rs`
 checks every directory here. The synthetic replies in
 `crates/mdoc-pii/fixtures/restore/` stay as unit tests for edge shapes.
@@ -23,7 +23,7 @@ Shapes seen:
   and wrote around them («ноутбук PERSON_1», «мужу (PERSON_6)»). Not retried,
   by the maintainer's choice.
 - **Paraphrases without a token** ("the Employee", «Работник», "her adviser"):
-  out of scope (ADR 0056).
+  out of scope: Restore replaces only the tokens it recognizes.
 - **ChatGPT's Copy** adds `&#x20;` and a `sent.md` line, a citation of the
   pasted text as an attachment; kept as captured.
 - **A wording ending in a period** («31 октября 2026 г.») followed by the
@@ -33,7 +33,7 @@ Shapes seen:
 
 | File | Contents |
 | --- | --- |
-| `sent.md` | Exactly what **Copy for AI** put on the clipboard, note included |
+| `sent.md` | Exactly what **Copy for AI** put on the clipboard, note included; the note stays as it was sent when its wording changes later |
 | `identities.json` | The mapping used, written by hand from the reviewed panel |
 | `reply.md` | The assistant's answer as its Copy button gave it, never edited |
 | `expected.md` | `reply.md` with every alias replaced by its primary wording, by hand |

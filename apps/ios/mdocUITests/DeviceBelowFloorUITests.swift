@@ -41,7 +41,7 @@ final class DeviceBelowFloorUITests: XCTestCase {
         let note = app.descendants(matching: .any)["below-floor-note"].firstMatch
         for _ in 0..<4 where !note.exists {
             settings.tap()
-            _ = note.waitForExistence(timeout: 5)
+            _ = note.waitForExistence(timeout: MdocUITest.probeTimeout)
         }
         XCTAssertTrue(note.exists, "Settings does not say the phone cannot find names")
         app.buttons["Done"].firstMatch.tap()
@@ -79,25 +79,29 @@ final class DeviceBelowFloorUITests: XCTestCase {
             text.swipeDown(velocity: .fast)
         }
         text.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.04)).press(forDuration: 1.0)
-        let replace = app.menuItems["Hide name"].firstMatch
-        XCTAssertTrue(replace.waitForExistence(timeout: 5), "no Hide name in the edit menu")
+        let replace = app.menuItems["hide-name"].firstMatch
+        XCTAssertTrue(replace.waitForExistence(timeout: MdocUITest.timeout), "no Hide name in the edit menu")
         replace.tap()
         // The mark is a proposal and the review bar opens on it; Replace applies.
         let confirm = app.buttons["review-replace"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "no review bar on the mark")
+        XCTAssertTrue(confirm.waitForExistence(timeout: MdocUITest.timeout), "no review bar on the mark")
         confirm.tap()
         // The mark is the document's only name, so replacing it ends review
         // (#699): Undo is the toast's, or the bar's when it stays open.
         let undone = app.buttons["review-undo"].exists
             ? app.buttons["review-undo"].isEnabled
-            : app.buttons["toast-action"].waitForExistence(timeout: 5)
+            : app.buttons["toast-action"].waitForExistence(timeout: MdocUITest.timeout)
         XCTAssertTrue(undone, "the selection was not marked")
         if app.buttons["review-end"].exists { app.buttons["review-end"].tap() }
 
-        // The marked text shares.
+        // The marked text shares once the user says they checked the
+        // names (item 48).
         let primary = app.buttons["primary-action"]
         expect(NSPredicate(format: "label BEGINSWITH 'Share'"), on: primary, timeout: 10)
         primary.tap()
+        let asked = app.alerts["Check the names yourself"]
+        XCTAssertTrue(asked.waitForExistence(timeout: MdocUITest.timeout), "Share did not ask")
+        asked.buttons["I checked the names myself"].tap()
         XCTAssertTrue(app.otherElements["ActivityListView"].firstMatch.waitForExistence(timeout: 10))
         MdocUITest.closeShareSheet(app)
     }
@@ -172,12 +176,9 @@ final class DeviceBelowFloorUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [found], timeout: timeout), .completed, "\(element) never matched \(predicate)")
     }
 
-    /// A sidebar row by title, whatever its status.
+    /// A row on All Documents by title, whatever its status.
     @MainActor
     private static func row(_ app: XCUIApplication, title: String) -> XCUIElement {
-        MdocUITest.revealSidebar(app)
-        return app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier == 'document-row' AND label BEGINSWITH %@", "\(title),"))
-            .firstMatch
+        MdocUITest.listedRow(app, title: title)
     }
 }

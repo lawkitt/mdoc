@@ -1,6 +1,6 @@
 """Generate handmade-hidden-content.docx: a synthetic DOCX whose comments,
 deleted tracked changes and document properties name people who must not
-reach the Markdown (ROADMAP 0.4.0 item 6). Deterministic; no Office needed.
+reach the Markdown (#925). Deterministic; no Office needed.
 Run: python gen_hidden_content.py
 """
 from pathlib import Path

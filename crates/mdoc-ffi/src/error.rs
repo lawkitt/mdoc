@@ -7,6 +7,12 @@ pub enum CoreError {
     /// with native text only. Pages are 1-based.
     #[error("This PDF requires OCR.")]
     NeedsOcr { pages: Vec<u32>, page_count: u32 },
+    /// A locked DOCX or PDF and no password: the app asks for one.
+    #[error("{}", mdoc_import::import::ImportError::PasswordRequired)]
+    NeedsPassword,
+    /// The password given doesn't unlock the document: the app asks again.
+    #[error("{}", mdoc_import::import::ImportError::WrongPassword)]
+    WrongPassword,
     #[error("{message}")]
     Ocr { message: String },
     #[error("{message}")]
@@ -17,9 +23,10 @@ pub enum CoreError {
     /// A review transition did not apply: the text or mention changed.
     #[error("{message}")]
     Review { message: String },
-    /// Reading or writing a case, or a case rule (one case per document).
+    /// Reading or writing the Vault, or one of its rules (one Project per
+    /// document, a document saved elsewhere since it was read).
     #[error("{message}")]
-    Case { message: String },
+    Project { message: String },
     /// Verifying or installing a model file.
     #[error("{message}")]
     Setup { message: String },
@@ -31,7 +38,7 @@ pub enum CoreError {
 }
 
 /// Why a review call (`DocumentSession::review`, `hand_off`) did not
-/// apply, typed so each shows its own message (ADR 0104).
+/// apply, typed so each shows its own message.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum ReviewError {
     /// Copy for AI and Share wait until every proposal is replaced or kept.
@@ -47,7 +54,7 @@ pub enum ReviewError {
     /// mention that moved, no document), in its own words.
     #[error("{message}")]
     Refused { message: String },
-    /// Reading or writing the document or its case failed.
+    /// Reading or writing the document or its Project failed.
     #[error("{message}")]
     Storage { message: String },
 }
@@ -69,8 +76,8 @@ impl CoreError {
             message: message.into(),
         }
     }
-    pub(crate) fn case(message: impl Into<String>) -> Self {
-        Self::Case {
+    pub(crate) fn project(message: impl Into<String>) -> Self {
+        Self::Project {
             message: message.into(),
         }
     }
@@ -87,6 +94,8 @@ impl From<mdoc_import::import::ImportError> for CoreError {
         match error {
             ImportError::Cancelled => Self::Cancelled,
             ImportError::NeedsOcr(_, pages, _, page_count) => Self::NeedsOcr { pages, page_count },
+            ImportError::PasswordRequired => Self::NeedsPassword,
+            ImportError::WrongPassword => Self::WrongPassword,
             error => Self::Import {
                 message: error.to_string(),
             },
@@ -113,9 +122,14 @@ impl From<mdoc_detect::DetectError> for CoreError {
     }
 }
 
-impl From<mdoc_store::cases::CaseError> for CoreError {
-    fn from(error: mdoc_store::cases::CaseError) -> Self {
-        Self::case(error.to_string())
+impl From<mdoc_vault::VaultError> for CoreError {
+    fn from(error: mdoc_vault::VaultError) -> Self {
+        use mdoc_vault::VaultError;
+        match error {
+            VaultError::Io(error) => error.into(),
+            VaultError::InvalidId => Self::invalid(error.to_string()),
+            error => Self::project(error.to_string()),
+        }
     }
 }
 

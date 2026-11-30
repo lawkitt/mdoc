@@ -1,72 +1,103 @@
 # Import regression corpus
 
-These fixtures and expected Markdown are copied from MIT-licensed
-[AnyDoc](https://github.com/firecrawl/anydoc), revision
-`76c444fd1df4df5eb824b55fd3ad144347c839a2` (upstream PR 153).
-The license is retained in `LICENSE.anydoc`.
+Synthetic test documents, not user files; `<name>.md` beside one is its
+expected Markdown. `crates/mdoc-import/src/import.rs` tests them through
+mdoc's import; `crates/mdoc-import/src/resume.rs` runs the partly-scanned
+and running-header PDFs through the phones' page-at-a-time import.
 
-Inputs originate in upstream `tests/fixtures/{doc,docx,xls,xlsx,pdf,malformed}`.
-Expected Markdown comes from the corresponding `tests/snapshots` files with
-Insta metadata removed. The partly-scanned expected output is the `--skip`
-snapshot. Upstream `tests/gen_fixtures.py` and `tests/fixture-src` contain their
-generators and sources. They are synthetic test documents, not user files.
+The corpus checks converter stability, not visual fidelity, and does not
+promise exact source layout. Review every output change when updating a
+fork; do not regenerate expectations blindly.
 
-The corpus checks converter stability, not visual fidelity. Review output
-changes when updating the fork; do not regenerate expectations blindly.
+## From AnyDoc
 
-## PDF baseline update, 2026-09-19
+Fixtures with no generator and no entry below are copied from MIT-licensed
+[AnyDoc](https://github.com/firecrawl/anydoc) at
+`76c444fd1df4df5eb824b55fd3ad144347c839a2`, from its
+`tests/fixtures/{doc,docx,xls,xlsx,pdf,malformed}`. `LICENSE.anydoc` keeps
+the licence and covers every AnyDoc-derived file and builder here. Expected
+Markdown is upstream's `tests/snapshots` with Insta metadata removed; the
+partly-scanned one is the `--skip` snapshot. Upstream's
+`tests/gen_fixtures.py` and `tests/fixture-src` hold their generators and
+sources.
 
-PDFs now go directly through the OCR-capable pdf-inspector 1.21.0 fork. The
-Office snapshots and AnyDoc dependency retain their previous baseline.
-Reviewed changes in `text.pdf.md`: Persian text is in the corrected reading
-order, the endnote reference is attached as superscript, and the existing flat
-table/list extraction now treats the Table label as inline bold rather than a
-heading. That heading/paragraph grouping difference is a known formatting
-limitation; table cell text is preserved. This corpus does not promise exact
-source layout reconstruction. The partly-scanned snapshot includes additional
-blank page separators; readable pages and original warning page numbers remain
-unchanged. No source PDFs were modified.
+PDFs go through the pdf-inspector fork, not AnyDoc, so PDF expectations
+follow that fork. Known limit in `text.pdf.md`: the Table label comes out
+as inline bold, not a heading; the table's cell text is kept.
 
-## Selected AnyDoc fidelity fixes, 2026-10-04
+- `handmade-nested.docx`: byte-for-byte from upstream PR 17 at
+  `35f278e516471cb96841af7e8b0a0b8cdf19649b`; its generator is the
+  `handmade-nested.docx` section of upstream `tests/gen_fixtures.py`. A
+  single-cell wrapper renders its inner grid; the adjacent multi-cell
+  nested table still flattens. The expected output keeps our base's header
+  inference.
+- `handmade-checkboxes.docx`: a minimal OOXML package made locally, no
+  application involved; its source XML is inside the ZIP.
+- `handmade-deleted-revisions.rtf`: RTF written by hand for #373, no
+  application involved. Tracked deletions (a `\deleted` run, a deleted
+  paragraph, an inline `\deleted`…`\deleted0` switch, a table cell's
+  deleted text, a link's deleted old target, a deleted list label, and a
+  cell deleted with `\cldel`) name a made-up person; the `\revised`
+  insertions, the link's new target among them, are accepted. The pinned
+  AnyDoc drops deleted revisions, a field instruction's since
+  lawkitt/anydoc#13 and a `\cldel` cell's and a list label's since #14,
+  so its expected Markdown holds no name.
+- `handmade-revisions.doc`: built with `document` and `run` from upstream
+  PR 174's `tests/doc_revisions.rs` at
+  `96d59988d6e9f0b946d7849c1d64d80b61680502`. Recipe: deleted `Old clause`
+  with `[0x00, 0x08, 1]`, inserted `New clause` with `[1, 8, 1]`, an
+  ordinary space, `Ordinary strike` with `[0x37, 8, 1]`, and a plain `\r`;
+  no piece modifiers.
+- `handmade-hidden.{docx,rtf,doc}`: byte-for-byte from the lawkitt/anydoc
+  fork at `520ae174d75e85bc8e1edc03678cdefdf5f2a126`
+  (`tests/fixtures/{docx,rtf,doc}`), made by `hidden_docx`, `hidden_rtf`
+  and `hidden_doc` in its `tests/gen_fixtures.py`; expected Markdown is its
+  snapshots without Insta metadata. Every hidden word is `SECRET-*`.
+- `hidden.{xlsx,xls,ods}` and `handmade-hidden.xlsb`: byte-for-byte from
+  the lawkitt/anydoc fork at `fde0128fc83ff98caca5b37129f650ffbd688f4b`
+  (`tests/fixtures/{xlsx,xls,ods,xlsb}`). The first three are LibreOffice
+  conversions of its `tests/fixture-src/hidden.fods`; the XLSB, which
+  LibreOffice cannot write, is built by `hidden_xlsb` in its
+  `tests/gen_fixtures.py`. Each has one hidden sheet, one hidden row and
+  one hidden column holding fictional names, every hidden one spelled
+  `HIDDEN-*`; expected Markdown is its snapshots without Insta metadata.
+- `russian-*.csv` and `western-*.csv`: byte-for-byte from the
+  lawkitt/anydoc fork at `a0ee8dbf1c894ef8ede0b64e9cd5a3eb1d204119`
+  (`tests/fixtures/csv`), made by `csvs` in its `tests/gen_fixtures.py`:
+  the same fictional people in UTF-8, UTF-8 with a BOM, Windows-1251 and
+  KOI8-R (Russian), and in UTF-8 and Windows-1252 (Western European). Each
+  legacy file imports as its `*-utf8.csv` twin.
+- `handmade-comments.*`: byte-for-byte from AnyDoc `5e22f0a2`'s fixtures;
+  `text_annotations.pdf` from pdf-inspector `957693f5`'s (both MIT).
 
-Three synthetic fixtures exercise upstream PRs #17, #177 and #174 through mdoc's
-actual import boundary. Expected outputs were compared with the old pinned fork
-before adoption; every pre-existing expected Markdown file remains unchanged.
+Broader symbol and revision edge cases stay in the AnyDoc fork's tests.
 
-- `handmade-nested.docx`: copied byte-for-byte from upstream PR #17, commit
-  `35f278e516471cb96841af7e8b0a0b8cdf19649b`. Its generator is the
-  `handmade-nested.docx` section of upstream `tests/gen_fixtures.py`. A single-cell
-  wrapper now renders its inner grid; the adjacent multi-cell nested table still
-  flattens. The expected output retains our base's existing header inference.
-- `handmade-checkboxes.docx`: locally generated minimal OOXML package with
-  supported Wingdings/Wingdings 2 symbols, private-use and ordinary codes, a styled
-  checked run, and an unknown-font symbol after literal parentheses. The source
-  XML is retained inside the ZIP. This exercises PR #177 at
-  `2f0907d3bb8920e4b44e39443d575db4ce2eb59a` without using application documents.
-- `handmade-revisions.doc`: generated using `document` and `run` from upstream
-  PR #174's `tests/doc_revisions.rs` at
-  `96d59988d6e9f0b946d7849c1d64d80b61680502`. Recipe: deleted `Old clause` with
-  `[0x00, 0x08, 1]`, inserted `New clause` with `[1, 8, 1]`, ordinary space,
-  `Ordinary strike` with `[0x37, 8, 1]`, and a plain `\r`; no piece modifiers.
-  The replacement survives, deleted text disappears, and ordinary strikethrough
-  remains. The upstream builder and tests are MIT-licensed; `LICENSE.anydoc`
-  covers their attribution here.
+## Generated here
 
-The import regression checks exact Markdown, retained source bytes, source-kind
-metadata, and warnings. Broader symbol/revision edge cases stay in the fork's
-regression tests. See [verification](anydoc-fidelity-verification.md).
+Each `gen_*.py` writes its fixture beside itself; its header says what the
+pages hold. Run with Python 3 (standard library only):
+`python3 tests/fixtures/import/gen_running_header.py`.
 
-## Hidden Office content, 2026-11-01
+| Generator | Fixtures |
+| --- | --- |
+| `gen_hidden_content.py` | `handmade-hidden-content.docx` |
+| `gen_deleted_cell.py` | `handmade-deleted-cell.docx` |
+| `gen_running_header.py` | `handmade-running-header.pdf` |
+| `gen_scanned_running_header.py` | `handmade-scanned-running-header.pdf` |
+| `gen_sparse_page_header.py` | `handmade-sparse-page-header.pdf`, `handmade-scanned-sparse-page-header.pdf` |
+| `gen_mixed_size_header.py` | `handmade-mixed-size-header.pdf`, `handmade-scanned-mixed-size-header.pdf` |
+| `gen_sparse_page_closest_header.py` | `handmade-sparse-page-closest-header.pdf` |
 
-`handmade-hidden-content.docx` is a synthetic package from
-`gen_hidden_content.py` (run it with Python 3; the output is deterministic).
-Its comments, deleted and moved-from tracked changes, footnote deletion and
-core, extended and custom document properties all name "Margaret Holloway"
-or "Ivan Petrov"; its insertions and moved-to text are ordinary wording.
-Checked against the pinned AnyDoc
-(`d01cce0dda4a8918fc4b603c4afe9c329102371c`): it reads no comments or
-property parts and skips `w:del` and `w:moveFrom`, with no option to keep
-them, so `handmade-hidden-content.docx.md` holds the document as it reads
-now and no name. `mdoc-import` counts the comments for the import note
-("2 comments not imported."), and its test fails if a fork update carries
-any of the hidden text.
+Native-text output is deterministic. The scans are rasterized by macOS
+`sips` with seeded page offsets, so only a different `sips` changes their
+bytes, and they can only be regenerated on a Mac. The later generators
+import `gen_scanned_running_header.py` (and the closest-header one
+`gen_sparse_page_header.py`); rerunning the earlier generators with the
+current shared code gives byte-identical fixtures.
+
+`handmade-hidden-content.docx.md` holds no name because the pinned AnyDoc
+reads no comment or property parts and skips `w:del` and `w:moveFrom`,
+with no option to keep them. `handmade-deleted-cell.docx.md` holds none
+either: since lawkitt/anydoc#13 and #14 the pinned AnyDoc leaves a table
+cell deleted as a tracked change (`w:cellDel`) empty in its place, and
+drops a note only deleted content references (#395).

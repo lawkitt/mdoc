@@ -1,7 +1,8 @@
+import UIKit
 import XCTest
 @testable import mdoc
 
-/// The app shell (ADR 0104, ROADMAP iOS 17): one navigator, one
+/// The app shell (ADR 0104): one navigator, one
 /// presentation, the window's layout, the open documents' models, Delete
 /// with Undo, the launch configuration and the preferences.
 @MainActor
@@ -22,7 +23,7 @@ final class AppShellTests: XCTestCase {
         let navigator = Navigator()
         navigator.sidebarLayoutChanged(stands: true)
         XCTAssertTrue(navigator.showsSidebar)
-        navigator.show(.section(.cases))
+        navigator.show(.section(.projects))
         XCTAssertTrue(navigator.showsSidebar, "the standing column stays")
         navigator.sidebarLayoutChanged(stands: false)
         XCTAssertFalse(navigator.showsSidebar, "the drawer starts closed")
@@ -47,8 +48,8 @@ final class AppShellTests: XCTestCase {
         app.open(seeded.letter)
         XCTAssertEqual(app.navigator.destination, .document(seeded.letter))
         XCTAssertNil(app.navigator.section)
-        app.open(.cases)
-        XCTAssertEqual(app.navigator.destination, .section(.cases))
+        app.open(.projects)
+        XCTAssertEqual(app.navigator.destination, .section(.projects))
         XCTAssertNil(app.navigator.openDocument)
         app.showStart()
         XCTAssertEqual(app.navigator.destination, .start)
@@ -62,8 +63,8 @@ final class AppShellTests: XCTestCase {
         let navigator = Navigator()
         navigator.present(.settings)
         let settings = navigator.presentation?.id
-        navigator.present(.intake(.paste))
-        XCTAssertEqual(navigator.presentation?.id, Presentation.intake(.paste).id)
+        navigator.present(.intake(.files))
+        XCTAssertEqual(navigator.presentation?.id, Presentation.intake(.files).id)
         navigator.dismiss(settings)
         XCTAssertNotNil(navigator.presentation, "a stale dismissal leaves the newer one")
         navigator.dismiss()
@@ -80,23 +81,37 @@ final class AppShellTests: XCTestCase {
 
     /// Something brought in waits in the import sheet; adding it opens the
     /// document and closes the sheet. A failure presents the error.
-    func testAFileWaitsForItsTitleThenOpens() throws {
+    func testAFileWaitsForItsTitleThenOpens() async throws {
         let app = try app()
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
         try FileManager.default.copyItem(at: Fixture.repository.appendingPathComponent("tests/fixtures/import/text.pdf"), to: file)
-        app.receiveFile(file)
+        await app.receiveFile(file).value
         guard case .importing(let pending) = app.navigator.presentation else {
             return XCTFail("no import sheet: \(String(describing: app.navigator.presentation))")
         }
-        let model = try XCTUnwrap(app.finishImport(pending, title: "Lease", into: .newCase(name: "Lease")))
+        let model = try XCTUnwrap(app.finishImport(pending, title: "Lease", into: nil))
         XCTAssertNil(app.navigator.presentation)
         XCTAssertEqual(app.navigator.openDocument, model.id)
         XCTAssertTrue(app.openModel === model)
 
-        app.receiveFile(FileManager.default.temporaryDirectory.appendingPathComponent("notes.xyz"))
+        await app.receiveFile(FileManager.default.temporaryDirectory.appendingPathComponent("notes.xyz")).value
         guard case .error = app.navigator.presentation else {
             return XCTFail("no error for an unknown file")
         }
+    }
+
+    /// Photos are prepared off the main actor and then wait in the import
+    /// sheet; a page Photos could not hand over is counted in a toast.
+    func testPhotosWaitForTheirTitleWithUnreadPagesCounted() async throws {
+        let app = try app()
+        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).jpegData(withCompressionQuality: 0.9) { _ in }
+        await app.receiveImages([jpeg, nil], scanned: false).value
+        guard case .importing(let pending) = app.navigator.presentation, case .photos(let pages) = pending.source else {
+            return XCTFail("no import sheet: \(String(describing: app.navigator.presentation))")
+        }
+        XCTAssertEqual(pages.count, 1)
+        XCTAssertEqual(pending.unreadPages, 1)
+        XCTAssertEqual(app.toast?.text, Importer.unreadNote(1))
     }
 
     // MARK: Document models
@@ -132,6 +147,60 @@ final class AppShellTests: XCTestCase {
         XCTAssertTrue(app.documents.model(for: seeded.quotation) === waiting)
         app.open(seeded.quotation)
         XCTAssertTrue(app.openModel === waiting, "the same model, with its setup card")
+    }
+
+    /// A document whose job still runs keeps its model when another opens,
+    /// so the job's result lands on it; once the job ended, the next move
+    /// lets it go.
+    func testARunningJobKeepsItsModel() async throws {
+        let app = try app()
+        app.open(seeded.letter)
+        let letter = try XCTUnwrap(app.openModel)
+        let running = Task {
+            await app.jobs.run(.scan, documentID: seeded.letter, title: "Busy") { observer in
+                while !observer.isCancelled() { Thread.sleep(forTimeInterval: 0.01) }
+                throw CoreError.cancelled
+            }
+        }
+        let started = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { app.jobs.current != nil } }, object: nil)
+        await fulfillment(of: [started], timeout: 10)
+
+        app.open(seeded.quotation)
+        XCTAssertTrue(app.documents.model(for: seeded.letter) === letter, "kept while its job runs")
+        app.jobs.cancel()
+        _ = await running.value
+        app.showStart()
+        XCTAssertNil(app.documents.model(for: seeded.letter), "the job ended: let go")
+    }
+
+    /// A document with something still to say keeps its model when left:
+    /// Find names' "No names found", or a save that failed. The error, once
+    /// seen and put away, no longer holds it.
+    func testAModelWithSomethingToSayIsKeptUntilSeen() async throws {
+        let app = try app()
+        let note = try seeded.library.importDocument(
+            .text("# Note\n\nNothing to hide here."), title: "Note", into: seeded.ellison)
+        _ = try note.recognize(observer: TestObserver())
+        app.open(note.id)
+        let found = try XCTUnwrap(app.openModel)
+        await found.findNames()
+        XCTAssertNotNil(found.notice)
+        app.open(seeded.letter)
+        app.showStart()
+        XCTAssertTrue(app.documents.model(for: note.id) === found, "its notice waits to be seen")
+
+        app.open(seeded.letter)
+        let letter = try XCTUnwrap(app.openModel)
+        app.saved(.failed(seeded.letter, .fileFailed("The disk is full.")))
+        XCTAssertNotNil(letter.errorMessage)
+        app.open(seeded.quotation)
+        XCTAssertTrue(app.documents.model(for: seeded.letter) === letter, "its error waits to be seen")
+        app.open(seeded.letter)
+        XCTAssertTrue(app.openModel === letter)
+        letter.errorMessage = nil
+        app.open(seeded.quotation)
+        XCTAssertNil(app.documents.model(for: seeded.letter), "seen: let go")
     }
 
     /// Share from a menu makes a model for a document not open, and lets
@@ -308,6 +377,21 @@ final class AppShellTests: XCTestCase {
         XCTAssertNil(app.toast)
     }
 
+    /// A job on the document stops when the delete happens: a scan that
+    /// finished later would save the document again.
+    func testDeleteStopsTheDocumentsJob() async throws {
+        let app = try app()
+        let slow = SlowJobs(try seeded.session(seeded.letter), seconds: 30)
+        let job = Task { await app.jobs.run(.scan, documentID: seeded.letter, title: "Find names") { try slow.scan(observer: $0) } }
+        while app.jobs.current == nil { await Task.yield() }
+        app.delete(seeded.letter)
+        XCTAssertNotNil(app.jobs.current, "Undo is still offered: the job runs on")
+        app.toastEnded(try XCTUnwrap(app.toast).id)
+        guard case .cancelled(.user) = await job.value else { return XCTFail("the job was not stopped") }
+        XCTAssertNil(app.jobs.current)
+        XCTAssertFalse(app.library.documents.contains { $0.id == seeded.letter })
+    }
+
     /// Undo puts the document back, but opens it again only if nothing
     /// else opened meanwhile (review of #691).
     func testUndoLeavesWhatOpenedSince() throws {
@@ -336,6 +420,19 @@ final class AppShellTests: XCTestCase {
         XCTAssertEqual(testing.physicalMemory, ProcessInfo.processInfo.physicalMemory)
         let belowFloor = LaunchConfiguration(arguments: [LaunchConfiguration.uiTestingArgument], environment: [:])
         XCTAssertEqual(belowFloor.physicalMemory, LaunchConfiguration.belowFloorMemory)
+    }
+
+    /// Dark page is on until turned off (#1070): a store with no choice
+    /// says on, and an off chosen before stays off.
+    func testDarkPageIsOnUntilTurnedOff() throws {
+        let store = try XCTUnwrap(UserDefaults(suiteName: "mdoc-tests-\(UUID().uuidString)"))
+        XCTAssertTrue(Preferences(store: store).darkPage)
+        Preferences(store: store).darkPage = false
+        XCTAssertFalse(Preferences(store: store).darkPage, "the choice stays")
+        let state = DarkPageState(preference: Preferences(store: store).darkPage, colorScheme: .dark)
+        XCTAssertTrue(state.offered)
+        XCTAssertFalse(state.isOn)
+        XCTAssertFalse(DarkPageState(preference: true, colorScheme: .light).isOn, "a light app shows a light page")
     }
 
     /// One store for every preference; UI tests keep theirs apart and clear

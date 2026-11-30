@@ -1,0 +1,443 @@
+//! Pseudonymization review: the Replacements panel, the word popup, model
+//! setup, Side by side, an applied alias selected at the minimum window
+//! size, the merge hint and a running scan.
+pub(super) mod restore;
+use super::{Driver, HEIGHT, Result, WIDTH};
+use crate::{
+    document::DocumentView,
+    review::{APPLIED_ID, PiiApplyAll, PiiClosePopup},
+};
+use gpui::{Entity, Focusable};
+use mdoc_import::model_download::Pending;
+use mdoc_store::settings;
+
+/// More menu, review, its focus rings, the word popup and model setup.
+pub(super) fn scenes(
+    d: &mut Driver,
+    view: &Entity<DocumentView>,
+    detections: &[mdoc_pii::Detection],
+) -> Result<()> {
+    // Nothing is pseudonymized yet: Copy for AI says why it is off.
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.more_open = true;
+            window.focus(&v.more_menu_focus, cx);
+            cx.notify();
+        })
+    })?;
+    d.capture("more-menu")?;
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.close_more(window, cx)))?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            // A Tab in the editor edits text, which saves itself. Restore the
+            // fixture before review.
+            let (text, _) = super::fixture().expect("public fixture");
+            v.editor.update(cx, |e, cx| e.set_text(text.clone(), cx));
+            v.pii
+                .review_mut()
+                .ingest(&text, detections.to_vec())
+                .expect("fixture review");
+            v.review_changed(cx);
+            v.toggle_replacements_panel(window, cx);
+        })
+    })?;
+    d.capture("review")?;
+    d.change(|_, window, cx| {
+        let region = view.read(cx).toolbar_region.clone();
+        window.focus(&region, cx);
+    })?;
+    d.key("tab")?;
+    let toggle = d.change(|_, window, cx| {
+        assert!(view.read(cx).replacements_open());
+        window.focused(cx).expect("first toolbar control")
+    })?;
+    d.focus_pair("toggle-on", toggle)?;
+    let sidebar = d.change(|w, _, cx| {
+        let document = w
+            .tabs
+            .active_tab()
+            .and_then(|tab| w.live_document(tab, cx))
+            .expect("the reviewed document");
+        let key = crate::workspace::sidebar::tree::RowKey::Document(document.as_str().to_string());
+        w.tree_focus(&key, cx)
+    })?;
+    d.focus_pair("sidebar-row", sidebar)?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.inspector = crate::document::Inspector::Share;
+            window.focus(&v.replacements_focus(), cx);
+            cx.notify();
+        });
+    })?;
+    d.settle()?;
+    d.key("tab")?;
+    let review_tab = d.change(|_, window, cx| window.focused(cx).expect("Review tab"))?;
+    d.focus_pair("beside-selected-tab", review_tab)?;
+    d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.inspector = crate::document::Inspector::Review;
+            cx.notify();
+        })
+    })?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            let variant = &v.pii.review().variants()[0];
+            let id = v
+                .pii
+                .review()
+                .annotation_id(variant.id, &variant.mentions[0])
+                .unwrap();
+            v.activate_annotation(id, window, cx);
+        })
+    })?;
+    d.capture("mention-popup")?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| v.close_pii_popup(&PiiClosePopup, window, cx))
+    })?;
+    selection_pill(d, view)?;
+    copy_menu(d, view)?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.pii.show_setup(true);
+            window.focus(&v.replacements_focus(), cx);
+            cx.notify();
+        })
+    })?;
+    d.capture("setup-consent")?;
+    d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.preferences
+                .borrow_mut()
+                .current
+                .as_mut()
+                .expect("sandbox preferences")
+                .pseudonymization
+                .model = settings::PiiModel::Fp32;
+            cx.notify();
+        })
+    })?;
+    d.capture("setup-consent-fp32")?;
+    d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.preferences
+                .borrow_mut()
+                .current
+                .as_mut()
+                .expect("sandbox preferences")
+                .pseudonymization
+                .model = settings::PiiModel::Fp16;
+            cx.notify();
+        })
+    })?;
+    runtime_update(d, view)?;
+    d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.pii.show_setup(false);
+            cx.notify();
+        })
+    })?;
+    Ok(())
+}
+
+/// The setup card on a profile whose model is installed beside an earlier
+/// release's ONNX Runtime (0.4.0-rc.3): an update of the runtime's size.
+/// Only the panel's measured sizes change; no file is written.
+fn runtime_update(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
+    let index = crate::settings::Panel::index(settings::Model::Pii(settings::PiiModel::Fp16));
+    let measured = d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.model_panel.update(cx, |panel, cx| {
+                let measured = panel.pending[index];
+                panel.pending[index] = Pending {
+                    model: 0,
+                    runtime: mdoc_import::ocr::onnx_runtime_size(),
+                    replaces_runtime: true,
+                    ..measured
+                };
+                cx.notify();
+                measured
+            })
+        })
+    })?;
+    d.capture("setup-runtime-update")?;
+    d.change(|_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.model_panel.update(cx, |panel, cx| {
+                panel.pending[index] = measured;
+                cx.notify();
+            })
+        })
+    })
+}
+
+/// "Replace · Person ▾" beside a selection, then its category menu open.
+/// The pill's Tab walk indents in the editor; undo restores it.
+fn selection_pill(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
+    let select = |d: &mut Driver| {
+        d.change(|_, window, cx| {
+            view.update(cx, |v, cx| {
+                let text = v.editor.read(cx).text().to_owned();
+                let start = text.find("Services Agreement").expect("fixture title");
+                window.focus(&v.editor.read(cx).focus_handle(cx), cx);
+                v.editor.update(cx, |e, cx| {
+                    e.set_selection(start..start + "Services Agreement".len(), cx)
+                });
+                v.sync_selection_action(cx);
+                let history = v.editor.read(cx).history_id();
+                let choice = v.editor.read(cx).selection_action().cloned();
+                let choice = choice.and_then(|a| a.choice).expect("split pill");
+                assert_eq!(choice.label.as_ref(), "Person");
+                history
+            })
+        })
+    };
+    let before = select(d)?;
+    d.capture("selection-pill")?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            for _ in 0..8 {
+                if v.editor.read(cx).history_id() == before {
+                    break;
+                }
+                v.editor.update(cx, |e, cx| e.undo_step(window, cx));
+            }
+            assert_eq!(v.editor.read(cx).history_id(), before, "Tab edits undone");
+        })
+    })?;
+    select(d)?;
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.toggle_selection_menu(window, cx)))?;
+    d.capture("selection-category-menu")?;
+    d.key("escape")?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            let editor = v.editor.read(cx).focus_handle(cx);
+            assert!(editor.is_focused(window), "Esc hands focus back");
+            v.editor.update(cx, |e, cx| e.set_cursor(0, cx));
+        })
+    })?;
+    Ok(())
+}
+
+/// The right-click menu on a selection holding proposals: "Replace N and
+/// Copy" under Copy (#1209). Right-clicked as a pointer would, at the
+/// selection's end; Esc closes it.
+fn copy_menu(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
+    let before = d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            let text = v.editor.read(cx).text().to_owned();
+            // From the first proposal to its line's end.
+            let start = (v.pii.review().candidates().iter())
+                .map(|c| c.range.start)
+                .min()
+                .expect("the fixture's proposals");
+            let end = text[start..].find('\n').map_or(text.len(), |n| start + n);
+            // The fixture's detections stand for a scan, for this scene.
+            let scanned = std::mem::replace(&mut v.session.document.scanned, true);
+            window.focus(&v.editor.read(cx).focus_handle(cx), cx);
+            v.editor.update(cx, |e, cx| e.set_selection(start..end, cx));
+            (v.editor.read(cx).history_id(), scanned)
+        })
+    })?;
+    let (before, scanned) = before;
+    d.settle()?;
+    let at = d.change(|_, _, cx| view.read(cx).editor.read(cx).caret_bounds())?;
+    let at = at.ok_or("the selection is painted")?.center();
+    d.cx.update_window(d.window, |_, window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                button: gpui::MouseButton::Right,
+                position: at,
+                modifiers: gpui::Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+    })
+    .map_err(|e| e.to_string())?;
+    let label = d.change(|_, _, cx| {
+        let editor = view.read(cx).editor.read(cx);
+        editor.menu_copy_action().map(|label| label.to_string())
+    })?;
+    let label = label.ok_or("Replace N and Copy is offered")?;
+    if !(label.starts_with("Replace ") && label.ends_with(" and Copy")) {
+        return Err(format!("unexpected copy item {label:?}"));
+    }
+    d.capture("copy-menu-replace")?;
+    d.key("escape")?;
+    // The capture's Tab walk indents in the editor; undo restores it.
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            for _ in 0..8 {
+                if v.editor.read(cx).history_id() == before {
+                    break;
+                }
+                v.editor.update(cx, |e, cx| e.undo_step(window, cx));
+            }
+            assert_eq!(v.editor.read(cx).history_id(), before, "Tab edits undone");
+            v.editor.update(cx, |e, cx| e.set_cursor(0, cx));
+            v.session.document.scanned = scanned;
+        })
+    })
+}
+
+/// Apply all, then Before/After.
+pub(super) fn before_after(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.pii.set_decision_clock(|| "14:02".into());
+            v.apply_all_pii(&PiiApplyAll, window, cx);
+            v.toggle_compare(window, cx);
+        })
+    })?;
+    d.capture("before-after")?;
+    d.change(|_, window, cx| view.update(cx, |v, cx| v.close_compare(window, cx)))?;
+    Ok(())
+}
+
+/// #303: at the window's minimum size (`src/main.rs`), the applied alias
+/// that most shortened its original, selected: its ring hugs the alias.
+pub(super) fn applied_alias(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
+    d.resize(720., 480.)?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| {
+            let applied = v.pii.review().applied();
+            let shrunk = applied
+                .iter()
+                .max_by_key(|a| (a.step.before.len() - a.range.len(), std::cmp::Reverse(a.id)))
+                .expect("Apply all left aliases");
+            assert!(shrunk.range.len() < shrunk.step.before.len());
+            v.activate_annotation(APPLIED_ID | shrunk.id, window, cx);
+        })
+    })?;
+    d.capture("applied-alias-selected")?;
+    d.change(|_, window, cx| {
+        view.update(cx, |v, cx| v.close_pii_popup(&PiiClosePopup, window, cx))
+    })?;
+    d.resize(WIDTH, HEIGHT)
+}
+
+/// A synthetic proposal pair, rendered on both shipped targets
+/// in each theme. No scan, model, Project key or native window is involved.
+pub(super) fn merge_hint(d: &mut Driver) -> Result<()> {
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| {
+                e.set_text("Maya Bennett signed. Maya Benett agreed.", cx)
+            });
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            let text = v.editor.read(cx).text().to_string();
+            v.pii
+                .review_mut()
+                .ingest(
+                    &text,
+                    // A slip the hint offers to merge; a short form of
+                    // the name would join it by propagation.
+                    [0..12, 21..32]
+                        .map(|range| mdoc_pii::Detection {
+                            range,
+                            category: mdoc_pii::Category::Person,
+                            score: 1.,
+                            recognizer: mdoc_pii::Recognizer::Model,
+                        })
+                        .to_vec(),
+                )
+                .expect("merge hint fixture");
+            assert_eq!(v.pii.review().merge_hints().len(), 1);
+            v.review_changed(cx);
+            if !v.replacements_open() {
+                v.toggle_replacements_panel(window, cx);
+            }
+            window.focus(&v.replacements_focus(), cx);
+        });
+    })?;
+    d.capture("merge-hint")
+}
+
+/// Three- and four-digit mention counts beside a two-digit one (#308): every
+/// chevron keeps its width and the counts share one column.
+pub(super) fn long_counts(d: &mut Driver) -> Result<()> {
+    let text = [
+        ("Ms Bennett agreed. ", 1200),
+        ("Harrow & Finch Ltd signed. ", 160),
+        ("Northbridge Legal Ltd witnessed. ", 12),
+    ]
+    .map(|(sentence, n)| sentence.repeat(n))
+    .concat();
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| e.set_text(text.clone(), cx));
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            let detections = [
+                ("Ms Bennett", mdoc_pii::Category::Person),
+                ("Harrow & Finch Ltd", mdoc_pii::Category::Organization),
+                ("Northbridge Legal Ltd", mdoc_pii::Category::Organization),
+            ]
+            .into_iter()
+            .flat_map(|(name, category)| {
+                text.match_indices(name)
+                    .map(move |(at, _)| mdoc_pii::Detection {
+                        range: at..at + name.len(),
+                        category,
+                        score: 1.,
+                        recognizer: mdoc_pii::Recognizer::Model,
+                    })
+            })
+            .collect();
+            v.pii
+                .review_mut()
+                .ingest(&text, detections)
+                .expect("long counts fixture");
+            v.review_changed(cx);
+            if !v.replacements_open() {
+                v.toggle_replacements_panel(window, cx);
+            }
+            window.focus(&v.replacements_focus(), cx);
+        });
+    })?;
+    d.capture("review-long-counts")
+}
+
+/// A scan of a long document under way (#309): skeleton rows, "Scanning…"
+/// in the footer, Rescan off and the toolbar's window count. No detector
+/// runs; the scan is stopped after the capture.
+pub(super) fn scanning(d: &mut Driver) -> Result<()> {
+    d.change(|w, window, cx| {
+        w.new_tab(window, cx);
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.editor.update(cx, |e, cx| {
+                e.set_text(
+                    "# Services Agreement
+
+Maya Bennett and Northbridge Legal Ltd agree.",
+                    cx,
+                )
+            });
+        });
+    })?;
+    d.settle()?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.pii.show_scan(Some((2, 12)));
+            window.focus(&v.replacements_focus(), cx);
+            cx.notify();
+        });
+    })?;
+    d.capture("review-scanning")?;
+    d.change(|w, window, cx| {
+        w.active_view().unwrap().update(cx, |v, cx| {
+            v.pii.show_scan(None);
+            v.toggle_replacements_panel(window, cx);
+        });
+    })
+}

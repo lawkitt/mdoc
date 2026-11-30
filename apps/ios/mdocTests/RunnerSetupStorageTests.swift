@@ -253,7 +253,7 @@ final class SetupViewModelTests: XCTestCase {
         let (large, _) = model()
         XCTAssertEqual(large.snapshot.missingBytes, 1_190_000_000 + 31_000_000)
         XCTAssertTrue(large.showsCard)
-        let (small, _) = model(memory: 4 * Fixture.gigabyte)
+        let (small, _) = model(memory: Fixture.belowFloor)
         XCTAssertEqual(small.snapshot.tier, .belowFloor)
         XCTAssertEqual(small.snapshot.missingBytes, 31_000_000)
         XCTAssertFalse(small.showsCard)
@@ -275,7 +275,10 @@ final class StorageTests: XCTestCase {
             let values = try storage.url(area).resourceValues(forKeys: [.isExcludedFromBackupKey])
             XCTAssertEqual(values.isExcludedFromBackup, true, "\(area) is in backups")
         }
-        let file = try storage.write(Data("text".utf8), named: "a.md", in: .documents)
+        for folder in [storage.vault, storage.intake] {
+            XCTAssertEqual(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        }
+        let file = try storage.write(Data("text".utf8), named: "a.md", in: .handOff)
         let values = try file.resourceValues(forKeys: [.isExcludedFromBackupKey, .fileProtectionKey])
         XCTAssertEqual(values.isExcludedFromBackup, true)
         #if !targetEnvironment(simulator)
@@ -284,18 +287,64 @@ final class StorageTests: XCTestCase {
         #endif
     }
 
+    /// The Vault and the intake folder sit beside the old library's folder,
+    /// never inside it (#1091 Decision 2), and preparing the storage makes
+    /// none of the old library's folders.
+    func testTheVaultIsASiblingOfTheOldLibrary() throws {
+        let storage = try MdocStorage.shared(folder: "mdoc-sibling-test", vaultFolder: "vault-sibling-test")
+        defer {
+            for folder in [storage.root, storage.vault, storage.intake] { try? FileManager.default.removeItem(at: folder) }
+        }
+        let base = storage.root.deletingLastPathComponent()
+        XCTAssertEqual(storage.vault, base.appendingPathComponent("vault-sibling-test", isDirectory: true))
+        XCTAssertEqual(storage.intake, base.appendingPathComponent("vault-sibling-test-intake", isDirectory: true))
+        try storage.prepare()
+        for old in ["documents", "cases", "imports", "originals"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: storage.root.appendingPathComponent(old).path), old)
+        }
+        XCTAssertFalse(storage.url(.intake).path.hasPrefix(storage.root.path + "/"))
+        XCTAssertFalse(storage.url(.ocr).path.hasPrefix(storage.root.path + "/"))
+    }
+
+    /// The restore place's file sits beside the Vault, outside the old
+    /// library's folder, named for the Vault: the app and the Restore
+    /// extension open the same storage, so they name the same file. Written
+    /// by the app's path and read by the extension's, it names the place.
+    func testTheRestorePlaceFileIsBesideTheVault() throws {
+        let release = try MdocStorage.shared()
+        let base = release.vault.deletingLastPathComponent()
+        XCTAssertEqual(release.restorePlace, base.appendingPathComponent("restore-place.json"))
+        XCTAssertFalse(release.restorePlace.path.hasPrefix(release.root.path + "/"))
+        let dev = try MdocStorage.shared(folder: "mdoc-ui-testing", vaultFolder: "vault-dev")
+        XCTAssertEqual(dev.restorePlace, base.appendingPathComponent("restore-place-dev.json"))
+
+        let storage = try MdocStorage.shared(folder: "mdoc-place-test", vaultFolder: "vault-place-test")
+        defer { try? FileManager.default.removeItem(at: storage.restorePlace) }
+        XCTAssertEqual(storage.restorePlace.lastPathComponent, "restore-place-place-test.json")
+        let place = RestorePlace.document(DocumentID(rawValue: String(repeating: "a", count: 32)))
+        try RestorePlaceFile(storage).write(place)
+        let again = try MdocStorage.shared(folder: "mdoc-place-test", vaultFolder: "vault-place-test")
+        XCTAssertEqual(RestorePlaceFile(again).read(), place)
+        let values = try storage.restorePlace.resourceValues(forKeys: [.isExcludedFromBackupKey, .fileProtectionKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true)
+        #if !targetEnvironment(simulator)
+        XCTAssertEqual(values.fileProtection, .complete)
+        #endif
+    }
+
     func testModelsKeepTheDefaultProtection() {
         XCTAssertNil(MdocStorage.Area.models.protection)
-        XCTAssertEqual(MdocStorage.Area.cases.protection, .complete)
+        XCTAssertEqual(MdocStorage.Area.intake.protection, .complete)
+        XCTAssertEqual(MdocStorage.Area.ocr.protection, .complete)
     }
 
     func testImportCopyLeavesTheOriginal() throws {
         let storage = try Fixture.temporaryStorage()
         let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
         try Data("%PDF".utf8).write(to: source)
-        let copy = try storage.importCopy(of: source, in: .originals, named: "Contract")
+        let copy = try storage.importCopy(of: source, in: .intake, named: "Contract")
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
-        XCTAssertTrue(copy.path.hasPrefix(storage.url(.originals).path))
+        XCTAssertTrue(copy.path.hasPrefix(storage.url(.intake).path))
         XCTAssertEqual(copy.lastPathComponent, "Contract.pdf")
     }
 

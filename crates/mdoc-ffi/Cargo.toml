@@ -2,23 +2,19 @@
 name = "mdoc-ffi"
 version = "0.1.0"
 edition = "2024"
-description = "UniFFI bindings of the GUI-free core for the mobile apps (ADR 0085)."
+description = "UniFFI bindings of the GUI-free core for the mobile apps."
 license = "GPL-3.0-or-later"
 publish = false
 repository = "https://github.com/lawkitt/mdoc"
 
 [lib]
 # staticlib: linked into the iOS app through MdocCore.xcframework
-# (scripts/build-ios-core.sh); lib: Rust tests and examples.
+# (scripts/ios/build-ios-core.sh); lib: Rust tests and examples.
 crate-type = ["lib", "staticlib"]
 
 [features]
 # The Swift binding generator (src/bin/uniffi-bindgen.rs); off in the app.
 bindgen = ["uniffi/cli"]
-# The feasibility spike's calls (src/spike.rs, src/memory.rs) in the
-# bindings: the tools/ harnesses build with it (MDOC_FFI_FEATURES=spike); the
-# apps' bindings leave them out. The Rust code builds and tests either way.
-spike = []
 
 [[bin]]
 name = "uniffi-bindgen"
@@ -26,17 +22,22 @@ required-features = ["bindgen"]
 
 [dependencies]
 mdoc-detect = { path = "../mdoc-detect" }
-# The editing rules edit mode calls (src/editor.rs, ADR 0109).
+# The editing rules edit mode calls (src/editor.rs).
 mdoc-editor-core = { path = "../mdoc-editor-core" }
 mdoc-history = { path = "../mdoc-history" }
 mdoc-import = { path = "../mdoc-import" }
 mdoc-markdown = { path = "../mdoc-markdown" }
 mdoc-pii = { path = "../mdoc-pii" }
 mdoc-store = { path = "../mdoc-store" }
+# Projects and Documents in the encrypted Vault (src/vault.rs, ADR 0125).
+mdoc-vault = { path = "../mdoc-vault" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 uniffi = "0.32"
+
+[dev-dependencies]
+craft-offcrypto = { workspace = true }
 
 [lints]
 workspace = true

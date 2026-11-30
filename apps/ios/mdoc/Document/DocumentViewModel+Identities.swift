@@ -37,8 +37,8 @@ extension DocumentViewModel {
         var steps = 0
         for id in ids {
             let before = snapshot.undoStep
-            decide(identity: id, decision)
-            if errorMessage != nil { break }
+            guard let first = snapshot.mentions(of: id).first else { continue }
+            guard decide(first.id, decision, scope: .all) else { break }
             if snapshot.undoStep != before { steps += 1 }
         }
         guard steps > 0 else { return }
@@ -47,6 +47,26 @@ extension DocumentViewModel {
         let text = names.count == 1
             ? "\(verb) \(names[0])"
             : (decision == .replace ? String(localized: "\(steps) replaced") : String(localized: "\(steps) kept"))
+        toast = undoToast(text, steps: steps)
+    }
+
+    /// Not a name for every mention of each identity (ADR 0122), one undo
+    /// step each; the toast's Undo takes them all back.
+    func notAName(identities ids: [IdentityID]) {
+        guard !reviewWaitsForJob(), !ids.isEmpty else { return }
+        let names = ids.compactMap { id in snapshot.identities.first { $0.id == id }?.primaryWording }
+        var steps = 0
+        for id in ids {
+            guard let first = snapshot.mentions(of: id).first else { continue }
+            let before = snapshot.undoStep
+            guard perform({ try session.notAName(first.id, scope: .all) }) else { break }
+            if snapshot.undoStep != before { steps += 1 }
+        }
+        guard steps > 0 else { return }
+        Haptics.decision()
+        let text = names.count == 1
+            ? String(localized: "Not a name: \(names[0])")
+            : String(localized: "\(steps) marked Not a name")
         toast = undoToast(text, steps: steps)
     }
 
@@ -88,14 +108,11 @@ extension DocumentViewModel {
         link(dragged, into: target) { from, into in String(localized: "\(from.alias) is now \(into.alias)") }
     }
 
-    /// Identities' hint line, "In Select, drag ≡ onto a name to make them one":
-    /// while Looks like has a card or two names share a category, until the
-    /// first drag-merge or Same as (ADR 0106).
-    var showsDragMergeHint: Bool {
-        guard ReviewHint.teachable.contains(.dragMerge) else { return false }
-        if !identityHints.isEmpty { return true }
-        var categories = Set<Category>()
-        return snapshot.identities.contains { !categories.insert($0.category).inserted }
+    /// The Select demo (ADR 0114): the first time Select opens with two
+    /// names or more, until the first drag-merge or Same as, or until it is
+    /// dismissed.
+    var offersSelectDemo: Bool {
+        snapshot.identities.count >= 2 && ReviewHint.teachable.contains(.dragMerge)
     }
 
     /// A tap on a name in the list: the bar's full view on its first

@@ -1,6 +1,8 @@
 import Foundation
 import MdocFFI
 import Observation
+import PDFKit
+import SwiftUI
 import UIKit
 
 /// One document screen. It holds the core's latest snapshot and view state
@@ -29,8 +31,10 @@ final class DocumentViewModel {
 
     let session: any DocumentSession
     /// The device runs the name detector. Below the floor the document
-    /// offers no Find names and says why (ADR 0088).
-    let findsNames: Bool
+    /// offers no Find names and says why (ADR 0088); a phone timed past the
+    /// speed ceiling drops below it while documents are open (ADR 0120).
+    var findsNames: Bool { canFindNames() }
+    private let canFindNames: @MainActor () -> Bool
     private let jobs: LongJobRunner
     private let storage: MdocStorage
     /// The lists show what changed: a title, a phase.
@@ -52,6 +56,41 @@ final class DocumentViewModel {
     /// The screen the window's steps belong to (`attachSystemUndo`).
     var systemUndoScreen: UUID?
     var showsFind = false
+    /// The import's notice card was closed, for as long as this model
+    /// lives: the note itself is never kept on reopen.
+    var noticeClosed = false
+    /// The rendered original's comments once the Original has shown: the
+    /// title menu's Show comments and "Not on the page (N)".
+    var originalComments: DocxComments?
+    private enum OriginalUnlock {
+        case pdf(PDFDocument)
+        case docx(UnlockedDocx)
+    }
+
+    /// The unlocked Original lives in memory until the document closes.
+    private var originalUnlock: OriginalUnlock?
+    @ObservationIgnored private var originalUnlockGeneration = 0
+
+    var unlockedOriginal: PDFDocument? {
+        if case .pdf(let document) = originalUnlock { document } else { nil }
+    }
+
+    var unlockedDocx: UnlockedDocx? {
+        if case .docx(let source) = originalUnlock { source } else { nil }
+    }
+
+    /// The comment sheet, at a thread of the original's comments; nil
+    /// while closed.
+    var commentSheet: CommentSheetState?
+    /// Adjust Words in progress (ADR 0114, 0115); nil otherwise. Changed
+    /// only by the `+Words` intents, and ended by any other change, which
+    /// also puts the one-time demo away until next time.
+    var wordsFix: WordsFix? {
+        didSet { if wordsFix == nil { endAdjustWordsDemo(learned: false) } }
+    }
+    /// Adjust Words' one-time demo shows: a ghost handle in the text and a
+    /// caption over the bar (`ReviewHint.adjustWords`).
+    var adjustWordsDemo = false
     /// Edit mode (ADR 0109): the keyboard is up on the text, candidates are
     /// dimmed and not tappable, the review bar is hidden. Changed only by
     /// `enterEditMode` and `doneEditing`.
@@ -59,6 +98,12 @@ final class DocumentViewModel {
     /// Typing's state between snapshots. Not observed: a keystroke never
     /// draws the screen again.
     @ObservationIgnored var typing = TypingState()
+    /// Done's work off the main thread (discovery, the edit scan, the
+    /// save), the last Done's, which waits for the one before; and how many
+    /// Dones have work left. Find names waits for it, and the model stays
+    /// while it runs (#1255).
+    @ObservationIgnored var doneWork: Task<Void, Never>?
+    @ObservationIgnored var donesLeft = 0
     /// Bumped to show the system find bar over the text (ADR 0109).
     var findBarRequest = 0
     /// Edit mode's link sheet (ADR 0109): the Link key, ⌘K or the link
@@ -82,9 +127,33 @@ final class DocumentViewModel {
     /// document first showed in a regular window.
     private var settledPlacement: IdentitiesPlacement?
     private(set) var pane: Pane = .text
+    /// Type a reply: the sheet for a reply written by hand.
     var showsReplySheet = false
+    /// Notes: the sheet with the document's private notes.
+    var showsNotes = false
     var share: ShareItems?
+    /// Ask AI's share sheet, apart from Share's: its end starts the wait
+    /// for the AI app's answer (`+AskAI`).
+    var askAIShare: ShareItems?
+    /// Where Ask AI's wait for the answer stands; nil when nothing waits.
+    /// Changed only by the `+AskAI` intents.
+    var replyOffer: ReplyOffer?
+    /// mdoc went to the background since Ask AI's sheet opened: the user
+    /// has been in another app.
+    @ObservationIgnored var leftSinceAsk = false
     var errorMessage: String?
+    /// Copy for AI or Share refused on a tap: why, and the step that
+    /// resolves it (#1209).
+    var refusal: HandOffRefusal?
+    /// The exit that asked "I checked the names myself": it goes on once
+    /// the user says so (item 48).
+    @ObservationIgnored var askingExit: (@MainActor () -> Void)?
+    /// What the Vault says of the document as last saved, checked after
+    /// each save (`checkSaved`); nil until then, and again once the text or
+    /// its review changes, until the next save.
+    var savedReadiness: SavedReadiness?
+    /// The latest `checkSaved`, so an older one never overwrites it.
+    @ObservationIgnored var savedCheck: Task<Void, Never>?
     /// A short confirmation such as "Copied for AI".
     private(set) var notice: String?
     /// The notice's symbol: a check, or an hourglass while review waits.
@@ -92,6 +161,27 @@ final class DocumentViewModel {
     /// Below the floor, where Find names would be: the device cannot find
     /// names, and selecting text marks one (ADR 0088).
     var showsBelowFloorNote: Bool { !findsNames && snapshot.phase == .unscanned }
+    /// The rules marked this document after Not now on the name finder's
+    /// download (#1153).
+    private(set) var proposedRules = false
+    /// Above Find names, once the rules alone marked the document and while
+    /// the name finder is still to download: names need it (#1153).
+    var showsRulesOnlyNote: Bool { proposedRules && findsNames && primaryAction == .findNames }
+    /// Minutes a scan takes on this phone, under Find names when it is
+    /// expected to take more than about a minute (ADR 0120).
+    var scanEstimate: Int? {
+        guard findsNames, primaryAction == .findNames else { return nil }
+        // Asked again while there is none: the phone may be timed meanwhile.
+        if let kept = estimate, kept.text == snapshot.textRevision, kept.minutes != nil {
+            return kept.minutes
+        }
+        let minutes = session.scanEstimate()
+        estimate = (snapshot.textRevision, minutes)
+        return minutes
+    }
+    /// The estimate for the text it was made for, so a long document's text
+    /// is not counted on every render.
+    @ObservationIgnored private var estimate: (text: UInt64?, minutes: Int?)?
 
     /// An import that stopped before its text was read, of a file that is
     /// not a scan or photo: the document says "Import not finished". A PDF
@@ -99,6 +189,15 @@ final class DocumentViewModel {
     /// for every PDF once the model is in; Finish import keeps its pages.
     var importNotFinished: Bool {
         snapshot.phase == nil && !snapshot.kind.needsRecognition && runningJob == nil
+    }
+
+    /// A locked DOCX or PDF waits for its password in the visible pane.
+    private(set) var passwordPrompt: PasswordPrompt?
+
+    enum PasswordPrompt: Equatable, Sendable {
+        case needed
+        /// The last password didn't unlock it.
+        case wrong
     }
 
     /// Recognition or the scan needs a model the device has not downloaded.
@@ -117,10 +216,10 @@ final class DocumentViewModel {
 
     init(
         session: any DocumentSession, jobs: LongJobRunner, storage: MdocStorage, findsNames: Bool = true,
-        onChange: @escaping () -> Void = {}
+        canFindNames: (@MainActor () -> Bool)? = nil, onChange: @escaping () -> Void = {}
     ) {
         self.session = session
-        self.findsNames = findsNames
+        self.canFindNames = canFindNames ?? { findsNames }
         self.jobs = jobs
         self.storage = storage
         self.onChange = onChange
@@ -151,14 +250,14 @@ final class DocumentViewModel {
         switch snapshot.phase {
         case .unscanned where !findsNames:
             // Nothing to find here: marking by selection, then the hand-off.
-            // A case's names can still come in as proposals on import.
+            // A Project's names can still come in as proposals on import.
             return snapshot.pendingCount > 0 ? .replaceAll(snapshot.pendingCount) : .handOff
         case nil where jobs.current != nil, .unscanned where jobs.current != nil:
             return .waiting
         case nil where importNotFinished:
             return .finishImport
         case nil:
-            return .recognize(resume: snapshot.pagesDone > 0 || snapshot.resumesOCR)
+            return .recognize(resume: snapshot.resumesOCR)
         case .unscanned:
             return .findNames
         case .reviewing:
@@ -170,24 +269,131 @@ final class DocumentViewModel {
 
     // MARK: Jobs
 
+    /// The system's task UI shows a job's title outside the app, so it
+    /// never names the document: titles hold client names.
+    static let recognizeTaskTitle = String(localized: "Recognizing a document")
+    static let findNamesTaskTitle = String(localized: "Finding names")
+
     func recognize() async {
+        await recognize(password: nil)
+    }
+
+    /// Unlock on the password card: the import runs again with `password`,
+    /// which goes no further than this one call and, for a PDF, the
+    /// unlocking of its Original.
+    func unlock(password: String) async {
+        guard !password.isEmpty else { return }
+        await recognize(password: password)
+    }
+
+    /// The Original's card: unlocks the locked PDF it shows (`original`,
+    /// the snapshot's unless a job just gave a newer one), in memory. False
+    /// when `password` doesn't open it.
+    @discardableResult
+    func unlockOriginal(password: String, in original: OriginalSource? = nil) -> Bool {
+        guard case .pdf(let bytes) = original ?? snapshot.original,
+              let data = try? bytes.data(),
+              let document = PDFDocument(data: data),
+              document.isLocked, document.unlock(withPassword: password)
+        else { return false }
+        originalUnlock = .pdf(document)
+        return true
+    }
+
+    /// The Original asks again on reopening, even if this model stayed for
+    /// a job's notice. Work started by the closed screen cannot restore it.
+    /// A Vault original's decrypted bytes and viewing copy go too
+    /// (#1091 Decision 24).
+    func closeOriginal() {
+        originalUnlock = nil
+        originalUnlockGeneration += 1
+        session.closeOriginal()
+    }
+
+    var importUnlockAction: @MainActor (String) async -> Void {
+        let generation = originalUnlockGeneration
+        return { password in
+            guard self.originalUnlockGeneration == generation else { return }
+            await self.unlock(password: password)
+        }
+    }
+
+    var pdfUnlockAction: @MainActor (String) -> Bool {
+        let generation = originalUnlockGeneration
+        return { password in
+            self.originalUnlockGeneration == generation && self.unlockOriginal(password: password)
+        }
+    }
+
+    /// An Original finishing after its document closed cannot restore the unlock.
+    var docxUnlockBinding: Binding<UnlockedDocx?> {
+        let generation = originalUnlockGeneration
+        return Binding(
+            get: { self.originalUnlockGeneration == generation ? self.unlockedDocx : nil },
+            set: { source in
+                if self.originalUnlockGeneration == generation {
+                    self.originalUnlock = source.map(OriginalUnlock.docx)
+                }
+            })
+    }
+
+    private func recognize(password: String?) async {
         waitingForSetup = nil
         let session = session
-        let outcome = await jobs.run(.recognize, documentID: id, title: String(localized: "Recognizing \(snapshot.title)")) { observer in
-            try session.recognize(observer: observer)
+        let generation = originalUnlockGeneration
+        let outcome = await jobs.run(.recognize, documentID: id, title: Self.recognizeTaskTitle) { observer in
+            try session.recognize(observer: observer, password: password)
         }
-        if case .failed(CoreError.modelMissing) = outcome {
-            // Scans, photos and text-less PDFs need OCR.
+        switch outcome {
+        case .failed(CoreError.modelMissing):
+            // Scans, photos and text-less PDFs need OCR. A locked one's
+            // password opened it: the setup card takes the password card's
+            // place, which asks again once the model is in.
             waitingForSetup = .recognize
+            passwordPrompt = nil
             return
+        case .failed(CoreError.needsPassword):
+            passwordPrompt = .needed
+            return
+        case .failed(CoreError.wrongPassword):
+            passwordPrompt = .wrong
+            return
+        case .finished(let finished):
+            passwordPrompt = nil
+            let docx = session.takeUnlockedDocx()
+            if generation == originalUnlockGeneration {
+                if let docx {
+                    originalUnlock = .docx(docx)
+                } else if let password {
+                    // The first save kept the received file in the Vault:
+                    // the finished snapshot's original is the one to open.
+                    unlockOriginal(password: password, in: finished.original)
+                }
+            }
+        case .cancelled, .failed, .busy:
+            break
         }
         finish(outcome)
     }
 
     func findNames() async {
+        // Done's work first (#1255): its edit scan, started after this scan,
+        // would stop it, as a newer core job stops the one before, and its
+        // snapshot, older than this scan's, would replace it. A Done tapped
+        // meanwhile is waited for too.
+        var waited = false
+        while donesLeft > 0, let done = doneWork {
+            waited = true
+            await done.value
+        }
+        // Edit again, or another job, meanwhile.
+        if waited, let reason = findNamesAgainBlockedReason {
+            say(reason, symbol: "hourglass")
+            return
+        }
         waitingForSetup = nil
         let session = session
-        let outcome = await jobs.run(.scan, documentID: id, title: String(localized: "Finding names in \(snapshot.title)")) { observer in
+        let outcome = await jobs.run(.scan, documentID: id, title: Self.findNamesTaskTitle) { observer in
             try session.scan(observer: observer)
         }
         if case .failed(CoreError.modelMissing) = outcome {
@@ -195,6 +401,8 @@ final class DocumentViewModel {
             return
         }
         finish(outcome)
+        // The scan's own save went into the Vault.
+        checkSaved()
         // A scan that finds nothing says so, rather than going quietly to
         // Share (ADR 0087).
         if case .finished(let scanned) = outcome {
@@ -210,9 +418,14 @@ final class DocumentViewModel {
 
     /// Download & continue: the job that asked for setup runs again.
     /// Not now on the document's setup card: Find names (or Recognize)
-    /// returns as the primary action.
+    /// returns as the primary action. Not now on the name finder's download
+    /// marks what the rules find meanwhile, once (#1153); the document stays
+    /// unscanned, so Find names can still download the name finder.
     func skipSetup() {
+        let skipped = waitingForSetup
         waitingForSetup = nil
+        guard skipped == .scan, !proposedRules, snapshot.phase == .unscanned else { return }
+        proposedRules = perform(undoable: false) { try session.proposeRules() }
     }
 
     func continueAfterSetup() async {
@@ -276,6 +489,7 @@ final class DocumentViewModel {
     /// place when it is already up (ADR 0098).
     func open(_ candidate: CandidateID) {
         guard !reviewWaitsForJob() else { return }
+        showTextForReview()
         select(candidate)
     }
 
@@ -284,23 +498,27 @@ final class DocumentViewModel {
         updateReview { $0.reviewNext() }
     }
 
-    func decide(_ candidate: CandidateID, _ decision: Decision, scope: Scope) {
-        guard !reviewWaitsForJob() else { return }
-        perform { try session.decide(candidate, decision, scope: scope) }
+    /// Returns whether the decision was made: false while a job runs, or
+    /// when the core refused it (its message shows).
+    @discardableResult
+    func decide(_ candidate: CandidateID, _ decision: Decision, scope: Scope) -> Bool {
+        guard !reviewWaitsForJob() else { return false }
+        return perform { try session.decide(candidate, decision, scope: scope) }
     }
 
-    func decide(identity: IdentityID, _ decision: Decision) {
-        guard let first = snapshot.mentions(of: identity).first else { return }
-        decide(first.id, decision, scope: .all)
+    @discardableResult
+    func decide(identity: IdentityID, _ decision: Decision) -> Bool {
+        guard let first = snapshot.mentions(of: identity).first else { return false }
+        return decide(first.id, decision, scope: .all)
     }
 
     func replaceAllPending() {
         guard !reviewWaitsForJob() else { return }
         let count = snapshot.pendingCount
         let wasReviewing = isReviewing
-        perform { try session.replaceAllPending() }
+        let replaced = perform { try session.replaceAllPending() }
         // One tap changed them all: says so, with Undo (ADR 0098).
-        if errorMessage == nil && count > 0 {
+        if replaced && count > 0 {
             if wasReviewing { endReview() }
             toast = ToastMessage(
                 text: String(localized: "\(count) replaced"),
@@ -308,35 +526,26 @@ final class DocumentViewModel {
         }
     }
 
-    /// Hide name on a selection: a proposal in the core's guessed category,
-    /// with the bar open on it (ADR 0098). Undo removes the mark.
-    func markSelection(_ selection: SourceRange) {
-        guard !reviewWaitsForJob() else { return }
-        // A selection to the line's end takes its newline; the name is the
-        // words.
-        let selection = Self.trimmed(selection, in: snapshot.markdown)
-        guard selection.length > 0 else { return }
-        guard perform({ try session.markSelection(selection) }) else { return }
-        if updateReview({ $0.selectMarked(selection) }) { Haptics.decision() }
-    }
-
     // MARK: Hand-off
 
     /// Copy for AI to the clipboard.
-    func copyForAI(to pasteboard: (String) -> Void) {
+    func copyForAI(to pasteboard: @escaping @MainActor (String) -> Void) {
         do {
             let handOff = try session.copyForAI()
             pasteboard(handOff.text)
             say(String(localized: "Copied for AI"))
             onChange()
         } catch {
-            errorMessage = error.localizedDescription
+            refused(error) { [weak self] in self?.copyForAI(to: pasteboard) }
         }
     }
 
     /// Share Copy for AI's text, as text or as a `.md` file. Save to Files
     /// gets the file either way. The file stays until the next share or
     /// launch: an app such as Telegram reads it after the sheet closes.
+    /// As text, the sheet's subject and preview title are the file's
+    /// neutral name without `.md`, as Android's are: never the document's
+    /// title, which may hold names as written (#1188, #1205).
     func share(asFile: Bool) {
         do {
             let handOff = try session.copyForAI()
@@ -345,11 +554,12 @@ final class DocumentViewModel {
             if asFile {
                 share = ShareItems(items: [url])
             } else {
-                share = ShareItems(items: [TitledText(text: handOff.text, title: snapshot.title, file: url)])
+                let title = url.deletingPathExtension().lastPathComponent
+                share = ShareItems(items: [TitledText(text: handOff.text, title: title, file: url)])
             }
             onChange()
         } catch {
-            errorMessage = error.localizedDescription
+            refused(error) { [weak self] in self?.share(asFile: asFile) }
         }
     }
 
@@ -378,16 +588,6 @@ final class DocumentViewModel {
         .seconds(min(4, max(2, Double(text.count) / 12)))
     }
 
-    /// `range` without the whitespace and newlines at its ends.
-    static func trimmed(_ range: SourceRange, in text: String) -> SourceRange {
-        let bytes = Array(text.utf8)
-        var start = max(0, range.start), end = min(bytes.count, range.end)
-        let space: Set<UInt8> = [0x20, 0x09, 0x0A, 0x0D]
-        while start < end, space.contains(bytes[start]) { start += 1 }
-        while end > start, space.contains(bytes[end - 1]) { end -= 1 }
-        return SourceRange(start: start, end: end)
-    }
-
     static func safeFileName(_ name: String) -> String {
         let cleaned = name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
         return cleaned.isEmpty ? "document.md" : cleaned
@@ -395,15 +595,18 @@ final class DocumentViewModel {
 
     // MARK: Restore
 
-    /// Paste reply: restores it with this document's case and opens it.
+    /// Paste or Type a reply: restores it with this document's Project and
+    /// opens it.
     func restore(reply: String) {
         let trimmed = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        perform { try session.restoreReply(reply) }
-        if snapshot.reply != nil {
-            showsReplySheet = false
-            show(.reply)
-        }
+        // A restore that fails keeps the sheet's text and the banner, even
+        // with an earlier reply to show.
+        guard perform({ try session.restoreReply(reply) }), snapshot.reply != nil else { return }
+        showsReplySheet = false
+        // The answer Ask AI waited for is in, however it came.
+        replyOffer = nil
+        show(.reply)
     }
 
     /// The restored reply, as the hand-off bar copies it on the Reply tab.
@@ -418,10 +621,37 @@ final class DocumentViewModel {
         share = ShareItems(items: [TitledText(text: reply.restored.text, title: snapshot.title)])
     }
 
+    /// The Reply pane shows another of the document's saved replies.
+    func showReply(_ id: ReplyID) {
+        applyReview(session.showReply(id))
+    }
+
+    /// Remove reply: the reply shown is deleted from the Vault, and the
+    /// pane shows the newest one left, or the text when none is.
     func clearReply() {
         perform { try session.clearReply() }
-        if pane == .reply {
-            pane = .text
+    }
+
+    // MARK: Notes (#1091 Decision 3)
+
+    /// The document's notes as the core holds them.
+    var notes: String { session.notes() }
+
+    /// Typed in Notes; saved once typing pauses.
+    func setNotes(_ notes: String) {
+        do {
+            try session.setNotes(notes)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Notes closed: what was typed is saved now, not after the pause.
+    func saveNotes() {
+        do {
+            try session.saveChanges()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -448,8 +678,15 @@ final class DocumentViewModel {
         if show && isEditing { return }
         let placement = identitiesPlacement
         if show && placement == .column && pane == .reply { pane = .text }
+        let drawerOpen = show && placement == .drawer
         wantsIdentities = show
-        identitiesDrawerOpen = show && placement == .drawer
+        guard drawerOpen != identitiesDrawerOpen else { return }
+        // The drawer slides as the sidebar does, from every way in or out:
+        // the toolbar button, the bar's count, a row, the panel's own
+        // gestures (ADR 0116). Reduce Motion: the drawer fades.
+        withAnimation(Motion.move(reduced: UIAccessibility.isReduceMotionEnabled)) {
+            identitiesDrawerOpen = drawerOpen
+        }
     }
 
     /// Shows `pane`. In the right column a pane takes Identities' place.
@@ -504,7 +741,10 @@ final class DocumentViewModel {
     func hideIdentitiesForEditing() {
         identitiesBeforeEditing = wantsIdentities && identitiesPlacement != .drawer
         wantsIdentities = false
-        identitiesDrawerOpen = false
+        guard identitiesDrawerOpen else { return }
+        withAnimation(Motion.move(reduced: UIAccessibility.isReduceMotionEnabled)) {
+            identitiesDrawerOpen = false
+        }
     }
 
     /// Done: Identities come back where they showed in a regular window.
@@ -519,6 +759,7 @@ final class DocumentViewModel {
 
     func refresh() {
         applyReview(session.snapshot())
+        checkSaved()
     }
 
     /// The one change runner: runs a core change, shows the new snapshot
@@ -540,7 +781,10 @@ final class DocumentViewModel {
             errorMessage = error.localizedDescription
             return false
         }
-        if undoable && snapshot.canUndo && snapshot.undoStep != before { registerSystemUndo() }
+        if undoable && snapshot.canUndo && snapshot.undoStep != before {
+            registerSystemUndo()
+            if isReviewing { updateReview { $0.changed() } }
+        }
         return true
     }
 
@@ -563,6 +807,14 @@ final class DocumentViewModel {
     }
 
     func applyReview(_ new: DocumentSnapshot) {
+        // The draft was of the text before this change; a snapshot of the
+        // same text and history (discovery, a job's tick) keeps it.
+        if new.textRevision != snapshot.textRevision || new.undoStep != snapshot.undoStep { wordsFix = nil }
+        // The record is of the text before this change until it saves.
+        if new.textRevision != snapshot.textRevision || new.undoStep != snapshot.undoStep
+            || new.phase != snapshot.phase {
+            savedReadiness = nil
+        }
         snapshot = new
         // The snapshot is the core's latest: typing's own answers are older.
         typing.settled(at: new)
@@ -570,6 +822,11 @@ final class DocumentViewModel {
         state.apply(new)
         if state != review { review = state }
         if new.reply == nil && pane == .reply {
+            pane = .text
+        }
+        // An original that went (pages picked together keep none once
+        // saved) leaves no pane to show: the text comes back (review 2).
+        if new.original == .none && pane == .original {
             pane = .text
         }
         settleIdentities()

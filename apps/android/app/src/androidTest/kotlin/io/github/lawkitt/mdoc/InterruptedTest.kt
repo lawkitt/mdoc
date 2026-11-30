@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.lawkitt.mdoc.core.CaseChoice
 import io.github.lawkitt.mdoc.core.ImportSource
 import io.github.lawkitt.mdoc.core.SourceKind
 import io.github.lawkitt.mdoc.jobs.CancelReason
@@ -21,7 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * A job Android ends is offered again (ADR 0089): an import not yet read,
+ * A job Android ends is offered again: an import not yet read,
  * whose recognition stopped off screen, says so when its document opens.
  */
 @RunWith(AndroidJUnit4::class)
@@ -39,11 +38,11 @@ class InterruptedTest {
         val pdf = File(folder, "english.pdf")
         InstrumentationRegistry.getInstrumentation().context.assets.open("english.pdf").use { input -> pdf.outputStream().use(input::copyTo) }
         val title = "Stopped ${System.nanoTime()}"
-        val session = app.core.documents.importDocument(ImportSource.File(pdf, SourceKind.Pdf), title, CaseChoice.New(title))
+        val session = app.core.documents.importDocument(ImportSource.File(pdf, SourceKind.Pdf), title)
 
         // A recognition that Android ends while it runs, as when it stops the service.
         val started = CountDownLatch(1)
-        val job = app.jobs.start(JobKind.Recognize, session.id, title) { observer ->
+        val job = app.jobs.start(JobKind.Recognize, session.id) { observer ->
             val stop = CountDownLatch(1)
             observer.onCancel { stop.countDown() }
             started.countDown()
@@ -55,8 +54,7 @@ class InterruptedTest {
         job.await()
 
         compose.activityRule.scenario.onActivity { it.recreate() }
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText(title)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(title).performClick()
+        compose.openDocument(title)
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasText("The import stopped when mdoc left the screen", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }

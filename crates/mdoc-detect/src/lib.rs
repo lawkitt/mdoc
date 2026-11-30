@@ -1,5 +1,8 @@
 //! Experimental, offline GLiNER2 integration. Network access belongs only to
 //! explicit setup. One bounded scan runs at a time; each scan drops its engine.
+#![forbid(unsafe_code)]
+pub mod external;
+mod limits;
 pub mod lists;
 pub mod recognition;
 mod rules;
@@ -10,6 +13,8 @@ use gliner2_rs::{
     ExecutionMode, InferenceParams, SchemaTask, SpanConfig, SpanEngine,
     processor::SchemaTransformer,
 };
+use limits::Clock;
+pub use limits::{ScanLimit, ScanObserver, ScanProgress};
 use mdoc_pii::{Category, Detection};
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +48,10 @@ pub enum DetectError {
     #[error("Scan exceeded two minutes. Review a smaller document or add selections manually.")]
     TooSlow,
     #[error(
+        "The scan made no progress for a minute and stopped. Try again, or mark names by selecting them."
+    )]
+    Stalled,
+    #[error(
         "A source word exceeds the model token limit. Add selections manually; no partial scan was accepted."
     )]
     WordTooLong,
@@ -60,10 +69,7 @@ use std::{
     fs,
     ops::Range,
     path::{Path, PathBuf},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Mutex, atomic::AtomicBool},
     time::{Duration, Instant},
 };
 
@@ -77,7 +83,7 @@ const COLUMN_SCORE: f32 = 0.95;
 const ROLE_INITIALS_SCORE: f32 = 0.95;
 
 /// Guess a manual selection's category without a model, correctable in the
-/// popup (ADR 0025): a structured rule covering exactly the selection
+/// popup: a structured rule covering exactly the selection
 /// (evaluated on its line, so labels count), else the rule pack's guesses (a
 /// date, a phone, a legal form, a name shape for Person), else Other.
 pub fn guess_category(source: &str, range: std::ops::Range<usize>) -> Category {
@@ -110,7 +116,6 @@ fn identifying(text: &str, category: Category) -> bool {
 }
 const MAX_SOURCE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_INPUT_TOKENS: usize = 512;
-const MAX_SCAN_TIME: Duration = Duration::from_secs(120);
 static INFERENCE: Mutex<()> = Mutex::new(());
 
 const FAMILIES: &[&[(&str, Category)]] = &[
@@ -150,6 +155,69 @@ pub struct Artifact {
     pub bytes: u64,
     pub sha256: String,
     pub url: String,
+    /// The file as setup re-saves it, weights beside it (the encoder only).
+    #[serde(default)]
+    pub external_data: Option<external::ExternalData>,
+}
+
+impl Artifact {
+    /// The upstream file's pin.
+    fn pin(&self) -> external::Pin {
+        external::Pin {
+            bytes: self.bytes,
+            sha256: self.sha256.clone(),
+        }
+    }
+
+    /// Re-saved with external data, at its pinned sizes, under `root`.
+    fn converted(&self, root: &Path) -> bool {
+        self.external_data
+            .as_ref()
+            .is_some_and(|pins| external::present(&root.join(&self.path), pins))
+    }
+}
+
+/// Whether `artifact` is still to download into `root`: neither the
+/// upstream file nor its re-saved layout is there at its pinned sizes.
+pub fn artifact_missing(root: &Path, artifact: &Artifact) -> bool {
+    mdoc_import::model_download::missing(&root.join(&artifact.path), artifact.bytes)
+        && !artifact.converted(root)
+}
+
+/// Re-save each upstream encoder under `root` with its weights in a file
+/// beside it ([`external`]); a converted or absent encoder is left alone.
+/// The caller holds model admission. Every scan converts too, so callers
+/// other than setup may ignore a failure: the verified upstream layout
+/// still loads, only with about twice the memory.
+pub fn convert_at(
+    root: &Path,
+    model: mdoc_store::settings::PiiModel,
+    check: &dyn Fn() -> Result<(), DetectError>,
+) -> Result<(), DetectError> {
+    for artifact in manifest_for(model).files {
+        let Some(pins) = &artifact.external_data else {
+            continue;
+        };
+        let path = root.join(&artifact.path);
+        if !mdoc_import::model_download::missing(&path, artifact.bytes) {
+            external::convert(&path, &artifact.pin(), pins, check)?;
+        }
+    }
+    Ok(())
+}
+
+/// [`convert_at`] on an installed model before the settings check reads
+/// its files' metadata, so an old install converts and is checked at once.
+/// The caller holds model admission; a failure leaves the old layout.
+pub fn upgrade_reserved(model: mdoc_store::settings::PiiModel) {
+    if !SUPPORTED || cfg!(test) {
+        return;
+    }
+    if let Ok(root) = root_for(model)
+        && let Err(error) = convert_at(&root, model, &|| Ok(()))
+    {
+        eprintln!("Could not re-save the detector's encoder: {error}");
+    }
 }
 pub fn manifest_for(model: mdoc_store::settings::PiiModel) -> Manifest {
     let source = match model {
@@ -188,7 +256,9 @@ pub fn root_for(model: mdoc_store::settings::PiiModel) -> Result<PathBuf, Detect
         .ok_or(DetectError::NoStorage)
 }
 
-/// Model files and the shared runtime, matching `check_reserved`.
+/// Model files and the shared runtime, matching `check_reserved`. A
+/// re-saved encoder's data file is listed too, so an install that kept the
+/// upstream layout reads as incomplete and is checked again.
 pub fn model_files(
     root: &Path,
     ocr_root: &Path,
@@ -197,7 +267,14 @@ pub fn model_files(
     manifest_for(model)
         .files
         .iter()
-        .map(|file| root.join(&file.path))
+        .flat_map(|file| {
+            let path = root.join(&file.path);
+            let data = file
+                .external_data
+                .as_ref()
+                .map(|_| external::data_path(&path));
+            std::iter::once(path).chain(data)
+        })
         .chain(std::iter::once(mdoc_import::ocr::onnx_runtime_path(
             ocr_root,
         )))
@@ -214,11 +291,7 @@ pub fn pending(
     let files = manifest_for(model).files;
     let missing: Vec<u64> = files
         .iter()
-        .filter(|file| {
-            root.is_none_or(|root| {
-                mdoc_import::model_download::missing(&root.join(&file.path), file.bytes)
-            })
-        })
+        .filter(|file| root.is_none_or(|root| artifact_missing(root, file)))
         .map(|file| file.bytes)
         .collect();
     mdoc_import::model_download::Pending {
@@ -226,15 +299,17 @@ pub fn pending(
             + mdoc_import::ocr::onnx_runtime_size(),
         model: missing.iter().sum(),
         runtime: mdoc_import::ocr::onnx_runtime_pending(ocr_root),
+        replaces_runtime: mdoc_import::ocr::onnx_runtime_superseded(ocr_root),
     }
 }
+/// Every file against its pin; an encoder in either layout.
 fn verify_model(root: &Path, model: mdoc_store::settings::PiiModel) -> Result<(), DetectError> {
     for artifact in manifest_for(model).files {
-        mdoc_import::model_download::verify(
-            &root.join(&artifact.path),
-            artifact.bytes,
-            &artifact.sha256,
-        )?;
+        let path = root.join(&artifact.path);
+        match &artifact.external_data {
+            Some(pins) if external::present(&path, pins) => external::verify(&path, pins)?,
+            _ => mdoc_import::model_download::verify(&path, artifact.bytes, &artifact.sha256)?,
+        }
     }
     Ok(())
 }
@@ -261,6 +336,12 @@ pub fn setup_reserved(
     let root = root_for(config.model)?;
     fs::create_dir_all(&root)?;
     for artifact in manifest_for(config.model).files {
+        if let Some(pins) = &artifact.external_data
+            && artifact.converted(&root)
+            && external::verify(&root.join(&artifact.path), pins).is_ok()
+        {
+            continue;
+        }
         mdoc_import::model_download::fetch(
             &artifact.url,
             artifact.bytes,
@@ -270,6 +351,8 @@ pub fn setup_reserved(
         )?;
     }
     progress.check()?;
+    progress.phase("Preparing model");
+    convert_at(&root, config.model, &|| Ok(progress.check()?))?;
     mdoc_import::ocr::onnx_runtime_with_progress(progress)?;
     let licenses = root.join("licenses");
     fs::create_dir_all(&licenses)?;
@@ -344,6 +427,9 @@ pub fn check_reserved_in(
         Err(error) => return Err(error.into()),
         Ok(_) => {}
     }
+    if let Err(error) = convert_at(root, model, &|| Ok(())) {
+        eprintln!("Could not re-save the detector's encoder: {error}");
+    }
     let result = check_engine_in(root, ocr_root, model);
     match result {
         Err(DetectError::Download(error)) if error.is_missing() => return Ok(false),
@@ -365,14 +451,8 @@ pub fn remove_reserved(model: mdoc_store::settings::PiiModel) -> Result<(), Dete
     Ok(())
 }
 
-fn checkpoint(cancel: &AtomicBool, started: Instant) -> Result<(), DetectError> {
-    if cancel.load(Ordering::Relaxed) {
-        return Err(DetectError::Cancelled);
-    }
-    if started.elapsed() > MAX_SCAN_TIME {
-        return Err(DetectError::TooSlow);
-    }
-    Ok(())
+fn checkpoint(cancel: &AtomicBool, clock: &Clock) -> Result<(), DetectError> {
+    clock.check(cancel)
 }
 
 /// Full immutable Markdown source in, verified UTF-8 byte spans out. A scan
@@ -388,6 +468,7 @@ pub fn scan_config(
 /// [`scan_config`] that also reports which model windows are done, so a long
 /// document can show a count. `progress` runs on the scanning thread: once
 /// with no window done when the windows are known, then after each window.
+/// The scan stops two minutes after it starts ([`ScanLimit::DESKTOP`]).
 pub fn scan_config_with_progress(
     source: &str,
     cancel: &AtomicBool,
@@ -396,14 +477,6 @@ pub fn scan_config_with_progress(
 ) -> Result<Vec<Detection>, DetectError> {
     let _permit = mdoc_import::model_work::Permit::acquire_for("pseudonymization scanning")?;
     scan_reserved_with(source, cancel, config, progress)
-}
-
-/// Model windows a scan has finished, out of all of the source's windows. A
-/// window repeated word for word runs and counts once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScanProgress {
-    pub done: usize,
-    pub windows: usize,
 }
 
 pub fn scan_reserved(
@@ -432,7 +505,8 @@ fn scan_reserved_with(
         &root_for(config.model)?,
         &mdoc_import::ocr::onnx_runtime(false).map_err(|_| DetectError::NotSetUp)?,
         config,
-        progress,
+        ScanLimit::DESKTOP,
+        &progress,
     )
     .map(|(detections, _)| detections)
 }
@@ -445,11 +519,20 @@ fn scan_in(
     runtime: PathBuf,
     config: &mdoc_store::settings::PiiConfig,
 ) -> Result<Vec<Detection>, DetectError> {
-    scan_timed(source, cancel, root, &runtime, config, &|_| {}).map(|(detections, _)| detections)
+    scan_timed(
+        source,
+        cancel,
+        root,
+        &runtime,
+        config,
+        ScanLimit::DESKTOP,
+        &|_: ScanProgress| {},
+    )
+    .map(|(detections, _)| detections)
 }
 
 /// Where one scan's time went. Only measurements read it (the mobile
-/// feasibility spike, ADR 0085); scanning behaves the same without it.
+/// feasibility spike); scanning behaves the same without it.
 #[derive(Clone, Debug, Default)]
 pub struct ScanTimings {
     /// Checking the model files against their pinned digests.
@@ -459,7 +542,7 @@ pub struct ScanTimings {
     pub tokenizer: Duration,
     /// Splitting the source into token-bounded windows.
     pub windowing: Duration,
-    /// Building the GLiNER2 sessions, which every scan does (ADR 0002).
+    /// Building the GLiNER2 sessions, which every scan does.
     pub engine_load: Duration,
     /// One entry per distinct model window, in source order.
     pub windows: Vec<WindowTiming>,
@@ -479,7 +562,7 @@ pub struct WindowTiming {
 
 /// The structured rules alone (emails, phones, IBAN, INN/SNILS and the
 /// rest), with no model: the mobile UI tests seed candidates with it. No
-/// device scans with the rules alone (ADR 0088). Full scans add these same
+/// device scans with the rules alone. Full scans add these same
 /// detections.
 pub fn scan_rules(source: &str) -> Result<Vec<Detection>, DetectError> {
     if source.len() > MAX_SOURCE_BYTES {
@@ -490,35 +573,27 @@ pub fn scan_rules(source: &str) -> Result<Vec<Detection>, DetectError> {
     Ok(detections)
 }
 
-/// [`scan_reserved`] on explicit model and runtime paths, with its timings.
-/// The mobile core passes the runtime linked into the app
-/// (`mdoc_import::ocr::linked_runtimes`). Takes the model work permit.
+/// [`scan_reserved`] on explicit model and runtime paths, with its timings,
+/// under `limit`. The mobile core passes the runtime linked into the app
+/// (`mdoc_import::ocr::linked_runtimes`) and [`ScanLimit::PHONE`]. `observer`
+/// hears the model windows done, as [`scan_config_with_progress`]'s
+/// `progress` does (a phone passes them on to the system, which stops a
+/// background job that shows no progress), and may pause the scan between
+/// windows. Takes the model work permit.
 pub fn scan_at(
     source: &str,
     cancel: &AtomicBool,
     root: &Path,
     runtime: &Path,
     config: &mdoc_store::settings::PiiConfig,
-) -> Result<(Vec<Detection>, ScanTimings), DetectError> {
-    scan_at_with_progress(source, cancel, root, runtime, config, &|_| {})
-}
-
-/// [`scan_at`] that also reports the model windows done, as
-/// [`scan_config_with_progress`] does: a phone passes them on to the
-/// system, which stops a background job that shows no progress.
-pub fn scan_at_with_progress(
-    source: &str,
-    cancel: &AtomicBool,
-    root: &Path,
-    runtime: &Path,
-    config: &mdoc_store::settings::PiiConfig,
-    progress: &dyn Fn(ScanProgress),
+    limit: ScanLimit,
+    observer: &dyn ScanObserver,
 ) -> Result<(Vec<Detection>, ScanTimings), DetectError> {
     if !mdoc_store::settings::unit_interval(config.threshold) {
         return Err(DetectError::InvalidThreshold);
     }
     let _permit = mdoc_import::model_work::Permit::acquire_for("pseudonymization scanning")?;
-    scan_timed(source, cancel, root, runtime, config, progress)
+    scan_timed(source, cancel, root, runtime, config, limit, observer)
 }
 
 fn scan_timed(
@@ -527,25 +602,27 @@ fn scan_timed(
     root: &Path,
     runtime: &Path,
     config: &mdoc_store::settings::PiiConfig,
-    progress: &dyn Fn(ScanProgress),
+    limit: ScanLimit,
+    observer: &dyn ScanObserver,
 ) -> Result<(Vec<Detection>, ScanTimings), DetectError> {
     let started = Instant::now();
-    let (raw, mut timings) = model_stage(source, cancel, started, root, runtime, config, progress)?;
-    checkpoint(cancel, started)?;
+    let clock = Clock::new(limit);
+    let (raw, mut timings) = model_stage(source, cancel, &clock, root, runtime, config, observer)?;
+    checkpoint(cancel, &clock)?;
     let lap = Instant::now();
     let detections = correct(source, &raw);
     timings.structured = lap.elapsed();
-    checkpoint(cancel, started)?;
+    checkpoint(cancel, &clock)?;
     timings.total = started.elapsed();
     Ok((detections, timings))
 }
 
 /// One span the model proposed, in document byte offsets, before any
-/// correction (ADR 0092): its label from the schema, its score at the
+/// correction: its label from the schema, its score at the
 /// configured threshold and its text. The model reads the source's
 /// [`View`](mdoc_pii::view::View) (character references decoded); its
 /// spans are mapped back to the source's offsets and text. Recognition
-/// snapshots are these (ADR 0093).
+/// snapshots are these.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RawEntity {
     pub start: usize,
@@ -1011,11 +1088,12 @@ fn model_categories(
         .collect()
 }
 
-/// The correction stage (ADR 0092): the model's raw entities through the
+/// The correction stage: the model's raw entities through the
 /// shape filter (`identifying`) and the rule pack's `span` fixes, then its
 /// `context` rules and
 /// the structured rules over the whole source, all reading it as the model
-/// does, and web addresses as the source writes them (ADR 0094). Rules win the review's conflicts with the model. Pure: the same
+/// does, and web addresses as the source writes them. Rules win the review's
+/// conflicts with the model. Pure: the same
 /// source and entities give the same detections, in the order a scan
 /// returns them.
 pub fn correct(source: &str, raw: &[RawEntity]) -> Vec<Detection> {
@@ -1131,8 +1209,14 @@ pub fn correct(source: &str, raw: &[RawEntity]) -> Vec<Detection> {
             if found.city {
                 cities.push(detection.range.clone());
             }
-            // One only over an inserted table header names nothing.
-            (!detection.range.is_empty()).then(|| {
+            // One only over an inserted table header names nothing, and a
+            // case number inside a precedent's citation is part of it, as
+            // for the `context` rules below (#506 item 3).
+            let cited = detection.category == Category::CaseNumber
+                && precedents.iter().any(|case| {
+                    case.start <= detection.range.start && detection.range.end <= case.end
+                });
+            (!detection.range.is_empty() && !cited).then(|| {
                 (
                     detection,
                     found.whole.map(|whole| view.source_range(whole)),
@@ -1962,7 +2046,7 @@ fn case_repeats<'a>(
 
 /// The model's wordings where the source spells them otherwise and the view
 /// reads them the same: "Liora%20Nesket" in a link target, "Alice_Morgan"
-/// in a file name, for a detected "Liora Nesket" (ADR 0092). Each is a
+/// in a file name, for a detected "Liora Nesket". Each is a
 /// wording of its own, so Copy for AI replaces it as written.
 fn respelt(source: &str, view: &mdoc_pii::view::View, model: &[Detection]) -> Vec<Detection> {
     if view.is_source() {
@@ -2035,68 +2119,91 @@ fn category_of(label: &str) -> Option<Category> {
 }
 
 /// The model stage: windows, inference and offsets checked, with no
-/// correction. `started` is the scan's start, for its deadline.
-#[allow(clippy::too_many_arguments)]
+/// correction. `clock` holds the scan to its limit; each stage and window
+/// done counts as progress.
 fn model_stage(
     source: &str,
     cancel: &AtomicBool,
-    started: Instant,
+    clock: &Clock,
     root: &Path,
     runtime: &Path,
     config: &mdoc_store::settings::PiiConfig,
-    progress: &dyn Fn(ScanProgress),
+    observer: &dyn ScanObserver,
 ) -> Result<(Vec<RawEntity>, ScanTimings), DetectError> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(DetectError::TooLarge);
     }
     let mut timings = ScanTimings::default();
     let mut lap = Instant::now();
+    // Each stage done is progress for the stall guard, unless it was itself
+    // past the limit when it returned.
     let mut split = || {
         let now = Instant::now();
         let elapsed = now - lap;
         lap = now;
-        elapsed
+        clock.step_done(cancel).map(|()| elapsed)
     };
-    checkpoint(cancel, started)?;
+    checkpoint(cancel, clock)?;
     let _inference = INFERENCE.try_lock().map_err(|_| DetectError::Busy)?;
-    split();
+    split()?;
+    convert_on_load(root, config.model, &|| checkpoint(cancel, clock))?;
     verify_model(root, config.model).map_err(|_| DetectError::NotSetUp)?;
-    timings.verify = split();
-    checkpoint(cancel, started)?;
+    timings.verify = split()?;
+    checkpoint(cancel, clock)?;
     mdoc_import::ocr::load_onnx_runtime(runtime)?;
-    timings.runtime = split();
+    timings.runtime = split()?;
     let tasks = schema_tasks();
     let transformer = transformer(root, config.model)?;
-    timings.tokenizer = split();
+    timings.tokenizer = split()?;
     let view = mdoc_pii::view::View::new(source);
     let (input, forms) = model_text(&view.text);
-    let windows = distinct_windows(&input, &transformer, &tasks, cancel, started)?;
-    timings.windowing = split();
-    let count = windows.len();
-    progress(ScanProgress {
-        done: 0,
-        windows: count,
-    });
+    let windows = distinct_windows(&input, &transformer, &tasks, cancel, clock)?;
+    timings.windowing = split()?;
+    let mut progress = ScanProgress {
+        windows: windows.len(),
+        chars: windows.iter().map(|(text, ..)| text.chars().count()).sum(),
+        ..ScanProgress::default()
+    };
+    observer.progress(progress);
     let mut engine = load_engine(root, config.model)?;
-    timings.engine_load = split();
+    timings.engine_load = split()?;
     let params = inference_params(config);
     let mut raw = Vec::new();
-    for (index, (text, tokens, starts)) in windows.into_iter().enumerate() {
-        checkpoint(cancel, started)?;
-        split();
+    for (text, tokens, starts) in windows {
+        clock.wait_out_pause(cancel, observer)?;
+        split()?;
         run_window(&mut engine, text, &starts, &tasks, &params, &mut raw)?;
         timings.windows.push(WindowTiming {
             bytes: text.len(),
             tokens,
-            inference: split(),
+            inference: split()?,
         });
-        checkpoint(cancel, started)?;
-        progress(ScanProgress {
-            done: index + 1,
-            windows: count,
-        });
+        checkpoint(cancel, clock)?;
+        progress.done += 1;
+        progress.chars_done += text.chars().count();
+        observer.progress(progress);
     }
     Ok((to_source(source, &view, &forms, raw), timings))
+}
+
+/// [`convert_at`] before loading, so an install from before #905 converts
+/// on its first scan. Only cancelling stops the scan: after any other
+/// failure the verified upstream layout loads as before.
+fn convert_on_load(
+    root: &Path,
+    model: mdoc_store::settings::PiiModel,
+    check: &dyn Fn() -> Result<(), DetectError>,
+) -> Result<(), DetectError> {
+    match convert_at(root, model, check) {
+        Err(error @ (DetectError::Cancelled | DetectError::TooSlow | DetectError::Stalled)) => {
+            Err(error)
+        }
+        Err(error) => {
+            eprintln!("Could not re-save the detector's encoder: {error}");
+            Ok(())
+        }
+        Ok(()) => Ok(()),
+    }
 }
 
 fn transformer(
@@ -2125,13 +2232,13 @@ fn distinct_windows<'a>(
     transformer: &SchemaTransformer,
     tasks: &[SchemaTask],
     cancel: &AtomicBool,
-    started: Instant,
+    clock: &Clock,
 ) -> Result<Vec<Window<'a>>, DetectError> {
     // A window's proposals depend only on its text, so a repeated paragraph
     // runs once and its results land on every repeat.
     let mut windows: Vec<(&str, usize, Vec<usize>)> = Vec::new();
     let mut seen = std::collections::HashMap::new();
-    for (range, tokens) in bounded_windows(source, transformer, tasks, cancel, started)? {
+    for (range, tokens) in bounded_windows(source, transformer, tasks, cancel, clock)? {
         let text = &source[range.clone()];
         let index = *seen.entry(text).or_insert_with(|| {
             windows.push((text, tokens, Vec::new()));
@@ -2176,8 +2283,8 @@ fn run_window(
 }
 
 /// The model stage loaded once for many sources: the recognition tool's
-/// snapshots and the detection gate (ADR 0093). The app scans through
-/// [`scan_config`], which builds its engine per scan (ADR 0002). Holds the
+/// snapshots and the detection gate. The app scans through
+/// [`scan_config`], which builds its engine per scan. Holds the
 /// model work permit while it lives.
 pub struct ModelSession {
     engine: SpanEngine,
@@ -2201,6 +2308,7 @@ impl ModelSession {
         }
         let permit = mdoc_import::model_work::Permit::acquire_for("pseudonymization scanning")?;
         let inference = INFERENCE.try_lock().map_err(|_| DetectError::Busy)?;
+        convert_on_load(root, config.model, &|| Ok(()))?;
         verify_model(root, config.model).map_err(|_| DetectError::NotSetUp)?;
         mdoc_import::ocr::load_onnx_runtime(runtime)?;
         Ok(Self {
@@ -2214,19 +2322,19 @@ impl ModelSession {
     }
 
     /// The model stage over one source, as a scan runs it, with the scan's
-    /// size limit and deadline.
+    /// size limit and desktop's deadline.
     pub fn entities(&mut self, source: &str) -> Result<Vec<RawEntity>, DetectError> {
         if source.len() > MAX_SOURCE_BYTES {
             return Err(DetectError::TooLarge);
         }
         let cancel = AtomicBool::new(false);
-        let started = Instant::now();
+        let clock = Clock::new(ScanLimit::DESKTOP);
         let view = mdoc_pii::view::View::new(source);
         let (input, forms) = model_text(&view.text);
-        let windows = distinct_windows(&input, &self.transformer, &self.tasks, &cancel, started)?;
+        let windows = distinct_windows(&input, &self.transformer, &self.tasks, &cancel, &clock)?;
         let mut raw = Vec::new();
         for (text, _, starts) in windows {
-            checkpoint(&cancel, started)?;
+            checkpoint(&cancel, &clock)?;
             run_window(
                 &mut self.engine,
                 text,
@@ -2250,8 +2358,8 @@ fn schema_tasks() -> Vec<SchemaTask> {
 }
 
 /// ONNX Runtime's threads for the detector: 4, unless `MDOC_DETECT_THREADS`
-/// names another count. The Android spike times other counts with it
-/// (ADR 0089); nothing else sets it.
+/// names another count. The Android spike times other counts with it;
+/// nothing else sets it.
 fn intra_threads() -> usize {
     std::env::var("MDOC_DETECT_THREADS")
         .ok()
@@ -2366,6 +2474,7 @@ pub fn probe_window(
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
+    use std::sync::atomic::Ordering;
     #[test]
     fn dotted_legal_forms_fit_the_model_without_changing_other_punctuation() {
         let source = "Pellam Company of Ohio L.L.C.; A. Rowan v. Penrow, Inc. 3.14";
@@ -2563,6 +2672,57 @@ mod tests {
             Category::Person
         );
     }
+    /// #1023: the fictional people of a CSV imported from Windows-1251,
+    /// KOI8-R, UTF-8 with a BOM or Windows-1252 are people to the scan's
+    /// model-free stages: a selection of one guesses Person, and the model's
+    /// span for one survives the correction stage.
+    #[test]
+    fn people_in_a_legacy_encoded_csv_are_found() {
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/import");
+        for (name, people) in [
+            ("russian-utf8-bom.csv", RUSSIAN_PEOPLE),
+            ("russian-windows-1251.csv", RUSSIAN_PEOPLE),
+            ("russian-koi8-r.csv", RUSSIAN_PEOPLE),
+            ("western-windows-1252.csv", WESTERN_PEOPLE),
+        ] {
+            let bytes = std::fs::read(fixtures.join(name)).unwrap();
+            let source = mdoc_import::import::convert_bytes(&bytes, Some("csv"))
+                .unwrap()
+                .markdown;
+            for person in people {
+                let start = source
+                    .find(person)
+                    .unwrap_or_else(|| panic!("{name}: {person}"));
+                let range = start..start + person.len();
+                assert_eq!(
+                    guess_category(&source, range.clone()),
+                    Category::Person,
+                    "{name}: {person}"
+                );
+                let raw = [RawEntity {
+                    start,
+                    end: range.end,
+                    label: "person".into(),
+                    score: 0.9,
+                    text: person.to_string(),
+                }];
+                assert!(
+                    correct(&source, &raw)
+                        .iter()
+                        .any(|d| d.range == range && d.category == Category::Person),
+                    "{name}: {person}"
+                );
+            }
+        }
+    }
+    const RUSSIAN_PEOPLE: &[&str] = &[
+        "Белозёрова Анна Викторовна",
+        "Кудрявцев Олег Петрович",
+        "Шелестова Ирина Юрьевна",
+    ];
+    const WESTERN_PEOPLE: &[&str] = &["François Dupré", "Jürgen Weißmüller", "Inés Peñalosa"];
+
     /// #367: the correction stage reads character references decoded, and
     /// what it finds maps back to whole references in the source.
     #[test]
@@ -2734,7 +2894,7 @@ mod tests {
         );
     }
 
-    /// ADR 0094: a web address reaches the review whole, after a field's
+    /// A web address reaches the review whole, after a field's
     /// colon or an attribute's "=", with its own "_", brackets and port, and
     /// wins over a labelled value inside it.
     #[test]
@@ -2846,7 +3006,7 @@ mod tests {
             text: "Liora Nesket".into(),
         }];
         // The web address around a spelling is proposed too, and wins in the
-        // review (ADR 0094); the spellings stand for files and paths.
+        // review; the spellings stand for files and paths.
         let found: Vec<_> = correct(source, &raw)
             .into_iter()
             .filter(|d| d.category != Category::Url)
@@ -6254,12 +6414,13 @@ mod tests {
     }
 
     /// #548 review inputs (target/review-o2 cases): firms named after
-    /// people, a company named after its owner, a model ORG caption, «ИП»,
-    /// "Bank" and "Medicine" surnames, "bank" after a person's name, cut
-    /// "of medicine" companies and a team name carried on by a lowercase
-    /// word all stay as they were: people kept, nothing uncovered. Only
-    /// "Frost"/"Pellam" beside "Frost Bank"/"Pellam Bank" with no title or
-    /// full name become the bank, as the issue's "Frost" does.
+    /// people, a company named after its owner, «ИП», "Bank" and
+    /// "Medicine" surnames, "bank" after a person's name, cut "of medicine"
+    /// companies and a team name carried on by a lowercase word all stay as
+    /// they were: people kept, nothing uncovered. Only "Frost"/"Pellam"
+    /// beside "Frost Bank"/"Pellam Bank" with no title or full name become
+    /// the bank, as the issue's "Frost" does, and a model ORG caption on a
+    /// person's full name is the person (#503).
     #[test]
     fn review_inputs_keep_people_who_share_a_company_word() {
         #[allow(clippy::type_complexity)]
@@ -6432,8 +6593,10 @@ mod tests {
                     ("Ada Pellam", "person", 0),
                     ("Ada Pellam", "person", 1),
                 ],
+                // The model's organization on a full name the document gives
+                // a person is the person (#503).
                 &[
-                    ("ORG", "ADA PELLAM"),
+                    ("PERSON", "ADA PELLAM"),
                     ("ORG", "QUILLON FREIGHT CORP"),
                     ("PERSON", "Ada Pellam"),
                     ("PERSON", "Ada Pellam"),
@@ -6916,7 +7079,8 @@ mod tests {
                 &root,
                 &runtime,
                 &mdoc_store::settings::PiiConfig::default(),
-                &|_| {},
+                ScanLimit::DESKTOP,
+                &|_: ScanProgress| {},
             )
             .unwrap();
             let found: std::collections::BTreeSet<_> = detected
@@ -6949,7 +7113,7 @@ mod tests {
             .map_err(|e| e.to_string())
     }
     #[test]
-    fn resource_guards_reject_before_opening_any_model_and_deadlines_reject_partial_work() {
+    fn resource_guards_reject_before_opening_any_model() {
         let source = "x".repeat(MAX_SOURCE_BYTES + 1);
         for model in mdoc_store::settings::PiiModel::ALL {
             let result = scan_in(
@@ -6964,19 +7128,6 @@ mod tests {
             );
             assert!(result.unwrap_err().to_string().contains("2 MiB"));
         }
-        assert!(
-            checkpoint(
-                &AtomicBool::new(false),
-                Instant::now() - Duration::from_secs(121)
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("two minutes")
-        );
-        assert!(matches!(
-            checkpoint(&AtomicBool::new(true), Instant::now()),
-            Err(DetectError::Cancelled)
-        ));
     }
     #[test]
     #[ignore = "requires preverified qualification cache and installed native runtime; no downloads"]
@@ -6992,16 +7143,25 @@ mod tests {
             &root,
             &mdoc_import::ocr::onnx_runtime(false).unwrap(),
             &mdoc_store::settings::PiiConfig::default(),
+            ScanLimit::DESKTOP,
             &|p| reports.borrow_mut().push(p),
         )
         .unwrap();
         // The count starts at none done and steps once per window.
         let windows = timings.windows.len();
         assert!(windows > 1, "a long source spans several windows");
-        let expected: Vec<_> = (0..=windows)
-            .map(|done| ScanProgress { done, windows })
-            .collect();
-        assert_eq!(reports.into_inner(), expected);
+        let reports = reports.into_inner();
+        assert_eq!(
+            reports
+                .iter()
+                .map(|p| (p.done, p.windows))
+                .collect::<Vec<_>>(),
+            (0..=windows)
+                .map(|done| (done, windows))
+                .collect::<Vec<_>>()
+        );
+        let last = reports.last().unwrap();
+        assert_eq!(last.chars_done, last.chars);
         assert!(!detected.is_empty());
         assert!(
             detected
@@ -7050,6 +7210,179 @@ mod tests {
             .is_err()
         );
     }
+    /// A model installed beside an earlier release's ONNX Runtime (a
+    /// 0.4.0-rc.3 profile) is a runtime update of the runtime's size; the
+    /// pinned runtime, none, or a missing model are not. Only sizes and
+    /// names are read.
+    #[test]
+    fn an_earlier_runtime_beside_the_model_is_an_update() {
+        use mdoc_store::settings::PiiModel;
+        let model = PiiModel::Fp16;
+        let root = tempfile::tempdir().unwrap();
+        let ocr_root = tempfile::tempdir().unwrap();
+        let state = || pending(model, Some(root.path()), Some(ocr_root.path()));
+        // Nothing installed: a first setup.
+        assert!(!state().runtime_update());
+        assert_eq!(state().total(), state().full);
+        // An earlier runtime but no model: still a first setup.
+        for old in ["libonnxruntime.1.27.0.dylib", "onnxruntime.dll"] {
+            fs::write(ocr_root.path().join(old), b"ONNX Runtime 1.27.0").unwrap();
+        }
+        assert!(state().replaces_runtime);
+        assert!(!state().runtime_update());
+        for file in manifest_for(model).files {
+            let path = root.path().join(&file.path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::File::create(path).unwrap().set_len(file.bytes).unwrap();
+        }
+        // The model and an earlier runtime: an update of the runtime.
+        assert!(state().runtime_update());
+        assert_eq!(state().total(), mdoc_import::ocr::onnx_runtime_size());
+        assert_eq!(mdoc_import::model_download::megabytes(state().total()), 185);
+        // The pinned runtime too: nothing to do.
+        fs::write(
+            mdoc_import::ocr::onnx_runtime_path(ocr_root.path()),
+            b"ONNX Runtime 1.32.0",
+        )
+        .unwrap();
+        assert!(!state().runtime_update());
+        assert_eq!(state().total(), 0);
+        // The model alone, with no runtime at all: a runtime still to set up.
+        let bare = tempfile::tempdir().unwrap();
+        let bare = pending(model, Some(root.path()), Some(bare.path()));
+        assert_eq!(bare.runtime, mdoc_import::ocr::onnx_runtime_size());
+        assert!(!bare.runtime_update());
+    }
+    /// Nothing is left to download with the encoder in either layout, and
+    /// both pinned encoders have one (#905). Only sizes are read here.
+    #[test]
+    fn pending_counts_an_encoder_in_either_layout() {
+        use mdoc_store::settings::PiiModel;
+        for model in PiiModel::ALL {
+            let root = tempfile::tempdir().unwrap();
+            let sized = |path: &Path, bytes: u64| {
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::File::create(path).unwrap().set_len(bytes).unwrap();
+            };
+            let files = manifest_for(model).files;
+            let encoders: Vec<_> = files.iter().filter(|f| f.external_data.is_some()).collect();
+            assert_eq!(encoders.len(), 1);
+            let encoder = encoders[0];
+            assert!(encoder.path.ends_with(&format!(
+                "encoder_{}.onnx",
+                model.folder().trim_end_matches("_v2")
+            )));
+            for file in &files {
+                if file.external_data.is_none() {
+                    sized(&root.path().join(&file.path), file.bytes);
+                }
+            }
+            let left = || pending(model, Some(root.path()), None).model;
+            assert_eq!(left(), encoder.bytes);
+            let path = root.path().join(&encoder.path);
+            let pins = encoder.external_data.as_ref().unwrap();
+            sized(&path, pins.model.bytes);
+            sized(&external::data_path(&path), pins.data.bytes);
+            assert_eq!(left(), 0);
+            sized(&path, encoder.bytes);
+            assert_eq!(left(), 0);
+            // The data file is part of the install's metadata either way.
+            let listed = model_files(root.path(), Path::new("ocr"), model);
+            assert!(listed.contains(&external::data_path(&path)));
+            assert_eq!(listed.len(), files.len() + 2);
+        }
+    }
+    /// An install from before #905 (the upstream encoder) converts in place
+    /// on the setup check and on load, with no download, and recognizes
+    /// exactly as before; one that cannot convert still loads. Works on a
+    /// copy of an old-layout FP16 install (the qualification cache, or
+    /// `MDOC_PII_MODEL_ROOT`).
+    #[test]
+    #[cfg(unix)]
+    #[ignore = "requires an old-layout FP16 install and installed native runtime; no downloads"]
+    fn an_old_install_converts_in_place_and_still_recognizes() {
+        use mdoc_store::settings::PiiModel;
+        use std::os::unix::fs::PermissionsExt;
+        let model = PiiModel::Fp16;
+        let source = std::env::var_os("MDOC_PII_MODEL_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../.qualification/models/gliner2-pii-fp16")
+            });
+        let runtime = std::env::var_os("MDOC_ONNX_RUNTIME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| mdoc_import::ocr::onnx_runtime(false).unwrap());
+        let ocr_root = tempfile::tempdir().unwrap();
+        let runtime_copy = mdoc_import::ocr::onnx_runtime_path(ocr_root.path());
+        fs::create_dir_all(runtime_copy.parent().unwrap()).unwrap();
+        fs::copy(&runtime, &runtime_copy).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let encoder = manifest_for(model)
+            .files
+            .into_iter()
+            .find(|f| f.external_data.is_some())
+            .unwrap();
+        let pins = encoder.external_data.as_ref().unwrap();
+        let encoder_path = root.path().join(&encoder.path);
+        let folder = encoder_path.parent().unwrap().to_owned();
+        let old_layout = || {
+            for file in manifest_for(model).files {
+                let to = root.path().join(&file.path);
+                fs::create_dir_all(to.parent().unwrap()).unwrap();
+                // A clone on APFS, so the copy costs no disk.
+                fs::copy(source.join(&file.path), &to).unwrap();
+            }
+            verify(&encoder_path, &encoder).expect("an upstream (old-layout) encoder");
+        };
+        let nothing_to_download = || {
+            let pending = pending(model, Some(root.path()), Some(ocr_root.path()));
+            assert_eq!((pending.model, pending.runtime), (0, 0));
+        };
+        let config = mdoc_store::settings::PiiConfig::default();
+        let fixtures: Vec<_> = recognition::fixture_paths(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/recognition"),
+        )
+        .unwrap()
+        .into_iter()
+        .step_by(16)
+        .map(|path| recognition::Fixture::read(&path).unwrap().source)
+        .collect();
+        let recognize = || {
+            let mut session = ModelSession::load(root.path(), &runtime, &config).unwrap();
+            fixtures
+                .iter()
+                .map(|source| recognition::Snapshot {
+                    model: model_name(model),
+                    threshold: config.threshold,
+                    entities: session.entities(source).unwrap(),
+                })
+                .collect::<Vec<_>>()
+        };
+        old_layout();
+        nothing_to_download();
+        // A folder it cannot write to keeps the old layout, which loads.
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+        let before = recognize();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        verify(&encoder_path, &encoder).unwrap();
+        // The settings check converts, then loads the converted pair.
+        assert!(check_reserved_in(root.path(), ocr_root.path(), model).unwrap());
+        external::verify(&encoder_path, pins).unwrap();
+        nothing_to_download();
+        assert!(
+            model_files(root.path(), ocr_root.path(), model)
+                .iter()
+                .all(|path| path.is_file())
+        );
+        // The upstream file back over the model, its stale data file beside
+        // it (a rewrite interrupted between its renames): loading converts.
+        old_layout();
+        assert!(external::data_path(&encoder_path).is_file());
+        let after = recognize();
+        external::verify(&encoder_path, pins).unwrap();
+        assert_eq!(after, before);
+    }
     #[test]
     fn pinned_artifacts_reject_partial_and_same_size_corruption() {
         let dir = tempfile::tempdir().unwrap();
@@ -7062,6 +7395,7 @@ mod tests {
                 .map(|byte| format!("{byte:02x}"))
                 .collect(),
             url: String::new(),
+            external_data: None,
         };
         assert!(verify(&path, &artifact).is_err());
         fs::write(&path, b"ab").unwrap();
@@ -7079,16 +7413,21 @@ mod tests {
         for model in mdoc_store::settings::PiiModel::ALL {
             let paths = model_files(dir.path(), &runtime, model);
             let manifest = manifest_for(model);
+            // The encoder's data file follows it (#905).
             let expected = manifest
                 .files
                 .iter()
-                .map(|a| dir.path().join(&a.path))
+                .flat_map(|a| {
+                    let path = dir.path().join(&a.path);
+                    let data = a.external_data.as_ref().map(|_| external::data_path(&path));
+                    std::iter::once(path).chain(data)
+                })
                 .chain(std::iter::once(mdoc_import::ocr::onnx_runtime_path(
                     &runtime,
                 )))
                 .collect::<Vec<_>>();
             assert_eq!(paths, expected);
-            assert_eq!(paths.len(), manifest.files.len() + 1);
+            assert_eq!(paths.len(), manifest.files.len() + 2);
             assert!(
                 matches!(verify_model(dir.path(), model), Err(DetectError::Download(mdoc_import::model_download::DownloadError::Io(error))) if error.kind() == std::io::ErrorKind::NotFound)
             );
@@ -7098,18 +7437,6 @@ mod tests {
             assert!(!check_reserved_in(dir.path(), &runtime, model).unwrap());
         }
     }
-    #[test]
-    fn cancellation_and_deadline_reject_results() {
-        assert!(checkpoint(&AtomicBool::new(true), Instant::now()).is_err());
-        assert!(
-            checkpoint(
-                &AtomicBool::new(false),
-                Instant::now() - Duration::from_secs(121)
-            )
-            .is_err()
-        );
-    }
-
     /// #412: an email address is the whole address, whatever its local part
     /// holds: `_` (in an autolink's brackets too, without them), a leading
     /// `_` that opens no emphasis, quotes and an apostrophe, with or without

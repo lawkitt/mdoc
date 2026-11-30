@@ -11,7 +11,7 @@ import XCTest
 /// core's, one core edit each; and each keystroke restyles only its block,
 /// to exactly what a whole restyle draws.
 @MainActor
-final class LivePreviewTests: XCTestCase {
+final class LivePreviewTests: XCTestCase, TextViewHarnessTests {
     static let text = """
         # Lease
 
@@ -37,85 +37,10 @@ final class LivePreviewTests: XCTestCase {
         Last line.
         """
 
-    struct Harness {
-        let session: any mdoc.DocumentSession
-        let model: DocumentViewModel
-        let window: UIWindow
-        let view: CandidateTextView
-        let coordinator: MarkdownTextView.Coordinator
-        let rendered: Bool
-
-        var shown: String { view.textStorage.string }
-        var string: NSString { view.textStorage.string as NSString }
-    }
-
     func harness(text: String = text, rendered: Bool = true) throws -> Harness {
-        let (core, storage) = try Fixture.core()
-        let session = try core.library.importDocument(.text(text), title: "Lease", into: .newCase(name: "Lease"))
-        _ = try session.recognize(observer: TestObserver())
-        let model = DocumentViewModel(
-            session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: storage)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        let view = CandidateTextView()
-        view.frame = window.bounds
-        window.addSubview(view)
-        window.isHidden = false
-        let coordinator = MarkdownTextView.Coordinator(parent: Self.textView(model, rendered: rendered))
-        coordinator.attach(to: view)
-        view.delegate = coordinator
-        let harness = Harness(
-            session: session, model: model, window: window, view: view, coordinator: coordinator, rendered: rendered)
-        show(harness)
-        harness.model.enterEditMode()
-        show(harness)
-        XCTAssertTrue(view.isEditable)
+        let harness = try textViewHarness(text: text, title: "Lease", projectName: "Lease", rendered: rendered, editing: true)
+        XCTAssertTrue(harness.view.isEditable)
         return harness
-    }
-
-    static func textView(_ model: DocumentViewModel, rendered: Bool) -> MarkdownTextView {
-        MarkdownTextView(
-            snapshot: model.snapshot, selected: nil, rendered: rendered,
-            onCandidate: { _ in }, onReplace: { _ in }, onReviewNext: {},
-            edit: model.isEditing ? EditActions(model) : nil)
-    }
-
-    func show(_ harness: Harness, rendered: Bool? = nil) {
-        harness.coordinator.update(
-            harness.view, with: Self.textView(harness.model, rendered: rendered ?? harness.rendered), dynamicTypeSize: .large,
-            colorScheme: .light)
-        harness.view.layoutIfNeeded()
-    }
-
-    /// The reader puts the caret at `location`.
-    func caret(_ harness: Harness, at location: Int) {
-        harness.view.selectedRange = NSRange(location: location, length: 0)
-        harness.coordinator.textViewDidChangeSelection(harness.view)
-    }
-
-    /// One change as UIKit makes it, at the caret; refused when the core
-    /// made it itself.
-    @discardableResult
-    func change(_ harness: Harness, _ range: NSRange, _ text: String) -> Bool {
-        let view = harness.view
-        guard harness.coordinator.textView(view, shouldChangeTextIn: range, replacementText: text) else { return false }
-        view.textStorage.replaceCharacters(in: range, with: text)
-        view.selectedRange = NSRange(location: range.location + (text as NSString).length, length: 0)
-        harness.coordinator.textViewDidChange(view)
-        return true
-    }
-
-    func type(_ harness: Harness, _ text: String) {
-        for character in text {
-            let at = harness.view.selectedRange
-            change(harness, at, String(character))
-        }
-    }
-
-    /// ⌫ as UIKit sends it: the character before the caret.
-    func backspace(_ harness: Harness) {
-        let caret = harness.view.selectedRange.location
-        let range = harness.string.rangeOfComposedCharacterSequence(at: caret - 1)
-        change(harness, range, "")
     }
 
     func location(of needle: String, in harness: Harness) -> Int {
@@ -128,10 +53,6 @@ final class LivePreviewTests: XCTestCase {
 
     func decoration(_ harness: Harness, at location: Int) -> LineDecoration? {
         harness.view.textStorage.attribute(.mdocDecoration, at: location, effectiveRange: nil) as? LineDecoration
-    }
-
-    func coreText(_ harness: Harness) -> String {
-        harness.session.snapshot().markdown
     }
 
     // MARK: The caret on an empty line (ADR 0110)
@@ -191,7 +112,7 @@ final class LivePreviewTests: XCTestCase {
         harness.window.makeKeyAndVisible()
         XCTAssertTrue(view.becomeFirstResponder())
         let inset = view.contentInset.bottom
-        coordinator.setToolbarRoom(300, in: view)
+        coordinator.keyboard.setToolbarRoom(300, in: view)
         XCTAssertEqual(view.contentInset.bottom, inset + 300)
         // The caret on a line the toolbar's room covers.
         view.layoutIfNeeded()
@@ -199,7 +120,7 @@ final class LivePreviewTests: XCTestCase {
         caret(harness, at: view.offset(from: view.beginningOfDocument, to: hidden))
         XCTAssertGreaterThan(view.caretRect(for: try XCTUnwrap(view.selectedTextRange?.end)).maxY,
                              view.contentOffset.y + view.bounds.height - view.adjustedContentInset.bottom, "the caret starts under the room")
-        coordinator.scrollCaretLineIntoView(view, animated: false)
+        coordinator.keyboard.scrollCaretLineIntoView(view, animated: false)
         view.layoutIfNeeded()
         let end = try XCTUnwrap(view.selectedTextRange?.end)
         let line = view.caretRect(for: end)
@@ -207,7 +128,7 @@ final class LivePreviewTests: XCTestCase {
         XCTAssertLessThanOrEqual(line.maxY, bottom + 0.5, "the caret's line is above the room: \(line), \(bottom)")
         XCTAssertGreaterThan(line.minY, view.contentOffset.y + view.adjustedContentInset.top, "and still in view")
         // With no keyboard showing there is no room.
-        coordinator.updateToolbarRoom(view)
+        coordinator.keyboard.updateToolbarRoom(view)
         XCTAssertEqual(view.contentInset.bottom, inset)
     }
 
@@ -290,7 +211,7 @@ final class LivePreviewTests: XCTestCase {
         for size in [DynamicTypeSize.large, .accessibility5] {
             let harness = try harness(text: text)
             harness.coordinator.update(
-                harness.view, with: Self.textView(harness.model, rendered: true), dynamicTypeSize: size, colorScheme: .light)
+                harness.view, with: Harness.textView(harness.model, rendered: true), dynamicTypeSize: size, colorScheme: .light)
             harness.view.layoutIfNeeded()
             func x(of word: String) throws -> CGFloat {
                 harness.view.layoutIfNeeded()
@@ -335,7 +256,7 @@ final class LivePreviewTests: XCTestCase {
         }
     }
 
-    func testVoiceOverDoesNotHearHiddenMarkers() throws {
+    func testVoiceOverDoesNotHearHiddenMarkers() async throws {
         let harness = try harness()
         caret(harness, at: (harness.shown as NSString).length)
         let value = try XCTUnwrap(harness.view.accessibilityValue)
@@ -345,8 +266,13 @@ final class LivePreviewTests: XCTestCase {
         // Copy takes the source, not what VoiceOver hears.
         let bold = location(of: "**tenant**", in: harness)
         harness.view.selectedRange = NSRange(location: bold, length: 10)
+        UIPasteboard.general.items = []
         harness.view.copySelection()
-        XCTAssertEqual(InAppClipboard.shared.read(), "**tenant**")
+        // The copy is written once the core's check answers.
+        for _ in 0..<300 where EditClipboard.shared.read() == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(EditClipboard.shared.read(), "**tenant**")
     }
 
     // MARK: Caret over hidden markers
@@ -624,9 +550,10 @@ final class LivePreviewTests: XCTestCase {
             }
             if step % 50 == 0 {
                 try harness.session.saveChanges()
-                let path = try XCTUnwrap((harness.session as? RealSession)?.path)
-                let saved = try Data(contentsOf: URL(fileURLWithPath: path))
-                XCTAssertEqual(saved, Data(harness.shown.utf8), "saved bytes at step \(step)")
+                let session = try XCTUnwrap(harness.session as? RealSession)
+                let library = try XCTUnwrap(harness.library as? RealLibrary)
+                let saved = try Fixture.savedText(try XCTUnwrap(session.vaultID), in: library)
+                XCTAssertEqual(Data(saved.utf8), Data(harness.shown.utf8), "saved bytes at step \(step)")
                 assertMatchesAWholeRestyle(harness, "step \(step)")
             }
         }

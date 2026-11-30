@@ -1,26 +1,50 @@
 # Synthetic DOCX fixtures
 
 `generate.py` uses only Python's standard library and produces deterministic
-`coverage.docx` and `comments.docx` archives. Neither contains private documents.
+`coverage.docx`, `comments.docx` and `comment-anchors.docx` archives. None
+contains private documents.
 `legal-opinion.docx` is a scrubbed real document; see
 [below](#scrubbed-legal-opinion).
 The comments fixture is required at compile time by the comment-extraction tests
-and at runtime by preview lifecycle/worker tests.
+and at runtime by preview lifecycle/worker tests. `comment-anchors.docx` holds
+every comment shape the preview anchors (a range over several lines, two
+paragraphs, overlapping ranges, over and inside a link, over a
+cross-reference, a point comment, an empty range, a table cell, Russian text,
+across a page break, and a comment with no place); the worker tests pin each
+anchor.
 
-Both synthetic archives are included in the changes. To regenerate them before
+The synthetic archives are included in the changes. To regenerate them before
 running Cargo:
 
 ```sh
 python3 tests/fixtures/docx-preview/generate.py
 ```
 
-Run from the repository root. The generator rewrites both archives
-deterministically (identical to the included bytes).
+Run from the repository root. The generator rewrites the archives
+deterministically: identical to the included bytes with the zlib that made
+them (Windows' Python compresses `comments.docx` and `coverage.docx` to other
+bytes with the same content; `comments.docx` was last made by Windows'
+Python, so macOS gives other bytes for it).
+
+`comments.docx` also carries a reply, a resolved thread (Word 2012's
+`commentsExtended.xml`) and a passage of hidden text, for the comment rail.
 
 Verified SHA-256 digests:
 
-- `comments.docx`: `6e5eac8104d6310c0da4d21c92ed18e35c52001cc01351e892b097537428b5e1`
+- `comments.docx`: `6d75ab1fcf0aa12581bba9e2c3b953b86248f396c3342fe38a73ef3c7fff445a`
 - `coverage.docx`: `baa3f1b2c5cef58afc57d6680fb172d4720c57c8f3d1e1c0f6be1ad344e707d1`
+- `comment-anchors.docx`: `022631407e7bd4981b49d7c84900d43735d47712b922391205bc5fa68840c9bd`
+
+## Embedded CJK face
+
+`NotoSansCJKsc-Embedded.otf` (2,504 bytes) is Noto Sans CJK SC cut to 髙橋一郎,
+under OFL-1.1 like the app's subset
+([licence](../../../resources/fonts-ios/NotoSansCJK-OFL.txt)). mdoc-import's
+DOCX preview test embeds it in a document to check that the document's own
+face wins over the iOS app's subset, which lacks 髙. It is made by
+`scripts/dev/subset-cjk-font.py --fixture` ([fonts](../../../resources/fonts/README.md)).
+
+- `NotoSansCJKsc-Embedded.otf`: `60200de28220d1204d1a3269dfaab45918afae0800e0528468e1cfdf8d3e0ecd`
 
 ## Scrubbed legal opinion
 

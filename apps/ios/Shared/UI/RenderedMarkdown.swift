@@ -275,7 +275,9 @@ struct BlockLayout {
                     return same ? shown.heights[index] : height(row, shown.columns)
                 }
                 return RenderedTable(
-                    anchor: tableRange.location, range: tableRange, rows: rows, columns: shown.columns, heights: heights,
+                    anchor: tableRange.location, range: tableRange, rows: rows, columns: shown.columns,
+                    heights: headerShown(rows) ? heights.enumerated().map { $0 == 0 && $1 == 0 ? height(rows[0], shown.columns) : $1 }
+                        : [0] + Array(heights.dropFirst()),
                     style: table.style, rtl: table.rtl, padding: padding)
             }
             // Natural widths: each column's longest unwrapped cell; floors:
@@ -314,8 +316,19 @@ struct BlockLayout {
             columns = columns.map { max($0, tappable).rounded(.up) }
             return RenderedTable(
                 anchor: tableRange.location, range: tableRange, rows: rows, columns: columns,
-                heights: rows.map { height($0, columns) },
+                heights: rows.enumerated().map { $0 == 0 && !headerShown(rows) ? 0 : height($1, columns) },
                 style: table.style, rtl: table.rtl, padding: padding)
+        }
+    }
+
+    /// A header row whose cells are all empty, as a converted table's often
+    /// is, isn't drawn (ADR 0115): its height is 0, outside edit mode, where
+    /// its cells can be typed into. Rendering only: the text keeps the row.
+    private func headerShown(_ rows: [[RenderedCell]]) -> Bool {
+        guard !editing, rows.count > 1, let header = rows.first else { return true }
+        return header.contains { cell in
+            !cell.text.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || (cell.text.length > 0 && cell.text.attribute(.mdocDecoration, at: 0, effectiveRange: nil) != nil)
         }
     }
 
@@ -990,13 +1003,18 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
 // MARK: Tables
 
 /// A table cell's selectable text. Its location maps a selection back to
-/// document offsets; outside the Reply view it allows no copy, as the main
-/// text does (ADR 0085's export invariant).
+/// document offsets. Copy is its owner's: the review's hand copy (#1209),
+/// or a restored reply's marked copy; Share, Look Up, Translate and the
+/// rest are off, as in the main text.
 final class CellTextView: UITextView, UIAccessibilityContainerDataTableCell {
     var location = 0
     var row = 0
     var column = 0
+    /// A restored reply's cell: VoiceOver and Copy read its source, and
+    /// Copy marks it as the reply's copy is (#321, #1228).
     var allowsCopy = false
+    /// The review's Copy, ⌘C and VoiceOver's Copy of the selection (#1209).
+    var onCopy: (() -> Void)?
     /// Where a `<br>` tag's `<` is drawn as a line separator.
     var breaks: [Int] = []
 
@@ -1011,7 +1029,9 @@ final class CellTextView: UITextView, UIAccessibilityContainerDataTableCell {
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        if allowsCopy { return super.canPerformAction(action, withSender: sender) }
+        if action == #selector(UIResponderStandardEditActions.copy(_:)) {
+            return (allowsCopy || onCopy != nil) && selectedRange.length > 0
+        }
         return [
             #selector(UIResponderStandardEditActions.select(_:)),
             #selector(UIResponderStandardEditActions.selectAll(_:)),
@@ -1019,9 +1039,9 @@ final class CellTextView: UITextView, UIAccessibilityContainerDataTableCell {
     }
 
     override func copy(_ sender: Any?) {
-        guard allowsCopy else { return }
-        guard !breaks.isEmpty, selectedRange.length > 0 else { return super.copy(sender) }
-        UIPasteboard.general.string = source(in: selectedRange)
+        if let onCopy { return onCopy() }
+        guard allowsCopy, selectedRange.length > 0 else { return }
+        RestoredPasteboard.copy(source(in: selectedRange))
     }
 
     /// In the review, where nothing copies, VoiceOver hears the cell as
@@ -1056,6 +1076,24 @@ final class CellTextView: UITextView, UIAccessibilityContainerDataTableCell {
     override func accessibilityActivate() -> Bool {
         onActivate?() ?? super.accessibilityActivate()
     }
+
+    /// Told when the cell stops being the first responder: a touch
+    /// elsewhere took the focus, and its selection no longer shows.
+    var onResign: (() -> Void)?
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { onResign?() }
+        return resigned
+    }
+
+    /// Drops a selection made in the cell (a long press, for Hide name),
+    /// and the keyboard focus with it. Edit mode takes the selection into
+    /// the text behind the grid first (`connectTables`).
+    func endSelection() {
+        if selectedRange.length > 0 { selectedRange = NSRange(location: 0, length: 0) }
+        if isFirstResponder { resignFirstResponder() }
+    }
 }
 
 /// One table's grid: cell text views over drawn lines and fills, scrolling
@@ -1082,6 +1120,9 @@ final class MarkdownTableView: UIScrollView, UIScrollViewDelegate, UIAccessibili
         showsVerticalScrollIndicator = false
         alwaysBounceVertical = false
         isDirectionalLockEnabled = true
+        // The status bar's tap scrolls the text: UIKit scrolls nothing
+        // when a table claims it too.
+        scrollsToTop = false
         delegate = self
         addSubview(grid)
         for (rowIndex, row) in table.rows.enumerated() {
@@ -1145,6 +1186,9 @@ final class MarkdownTableView: UIScrollView, UIScrollViewDelegate, UIAccessibili
             for (column, view) in views.enumerated() {
                 let frame = CGRect(x: x, y: y, width: table.columns[column], height: table.heights[rowIndex])
                 if view.frame != frame { view.frame = frame }
+                // An empty header row isn't drawn, nor read (ADR 0115).
+                let hidden = frame.height == 0
+                if view.isHidden != hidden { view.isHidden = hidden }
                 x += table.columns[column]
             }
             y += table.heights[rowIndex]
@@ -1187,10 +1231,20 @@ final class MarkdownTableView: UIScrollView, UIScrollViewDelegate, UIAccessibili
     /// Edit mode (ADR 0109): a tap on the grid runs this with where it
     /// landed, in this view's coordinates, and the cells take no touches.
     /// Nil outside edit mode, where cells are selectable.
+    ///
+    /// Only a change of mode touches the cells: a large table has hundreds.
+    /// Entering edit mode ends a cell's selection first: a cell that is the
+    /// first responder resigns once it takes no touches, and UIKit then asks
+    /// the views above it, SwiftUI's hosting view among them, which may take
+    /// over. So the mode never changes here inside SwiftUI's update of the
+    /// view (`followResponder`): on iOS 27 that read the view graph being
+    /// updated and never returned (rc.9, build 899).
     var onTap: ((CGPoint) -> Void)? {
         didSet {
             let editing = onTap != nil
+            guard editing != (oldValue != nil) else { return }
             for view in cells.joined() {
+                if editing { view.endSelection() }
                 view.isUserInteractionEnabled = !editing
                 view.onActivate = editing ? { [weak self, weak view] in
                     guard let self, let view else { return false }
@@ -1270,6 +1324,22 @@ final class MarkdownTableView: UIScrollView, UIScrollViewDelegate, UIAccessibili
         guard let view = cellView(at: point) else { return nil }
         let inside = convert(point, to: view)
         let position = view.closestPosition(to: inside) ?? view.endOfDocument
+        return view.location + view.offset(from: view.beginningOfDocument, to: position)
+    }
+
+    /// The document's UTF-16 offset of the character of `view`'s text at
+    /// `point`, wherever the point is: beside the cell the character on
+    /// that line nearest it, above the cell's text its start, below it its
+    /// end. A selection handle dragged out of its cell stops there.
+    func offset(at point: CGPoint, in view: CellTextView) -> Int {
+        let inside = convert(point, to: view)
+        let length = view.textStorage.length
+        let top = view.caretRect(for: view.beginningOfDocument)
+        let bottom = view.caretRect(for: view.endOfDocument)
+        if length == 0 || inside.y < top.minY { return view.location }
+        if inside.y > bottom.maxY { return view.location + length }
+        let x = min(max(inside.x, 0), view.bounds.width)
+        let position = view.closestPosition(to: CGPoint(x: x, y: inside.y)) ?? view.endOfDocument
         return view.location + view.offset(from: view.beginningOfDocument, to: position)
     }
 
@@ -1396,7 +1466,7 @@ private final class GridView: UIView {
         let header = table.heights.first ?? 0
         let bounds = self.bounds
         // Fills: the header (not Minimal), striped body rows.
-        if table.style != .minimal {
+        if table.style != .minimal && header > 0 {
             UIColor.secondarySystemFill.setFill()
             UIBezierPath(rect: CGRect(x: 0, y: 0, width: bounds.width, height: header)).fill()
         }
@@ -1417,7 +1487,10 @@ private final class GridView: UIView {
             var y: CGFloat = 0
             for height in table.heights.dropLast() {
                 y += height
-                line(CGRect(x: 0, y: y - hairline / 2, width: bounds.width, height: hairline))
+                // An undrawn header row (height 0) adds no line on the box's.
+                if height > 0 {
+                    line(CGRect(x: 0, y: y - hairline / 2, width: bounds.width, height: hairline))
+                }
             }
             var x: CGFloat = 0
             for width in table.columns.dropLast() {
@@ -1429,7 +1502,9 @@ private final class GridView: UIView {
             UIColor.separator.setStroke()
             box.stroke()
         case .striped, .minimal:
-            line(CGRect(x: 0, y: header - hairline / 2, width: bounds.width, height: hairline))
+            if header > 0 {
+                line(CGRect(x: 0, y: header - hairline / 2, width: bounds.width, height: hairline))
+            }
         case .header:
             break
         }
@@ -1571,6 +1646,7 @@ class RenderedTextView: UITextView, NSTextLayoutManagerDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        coverLaidOutText()
         let width = textWidth
         var renderedAgain = false
         if width > 0, abs(width - shownWidth) > 0.5 {
@@ -1600,6 +1676,8 @@ class RenderedTextView: UITextView, NSTextLayoutManagerDelegate {
         let x = textContainerInset.left + textContainer.lineFragmentPadding
         let column = textWidth
         let viewport = layout.textViewportLayoutController.viewportRange
+        var ghosts = false
+        defer { if ghosts { checkGhosts() } }
         for view in tableViews {
             guard let location = content.location(start, offsetBy: view.table.anchor),
                   let fragment = layout.textLayoutFragment(for: location) else { continue }
@@ -1630,6 +1708,31 @@ class RenderedTextView: UITextView, NSTextLayoutManagerDelegate {
             if view.isHidden != ghost {
                 view.isHidden = ghost
             }
+            ghosts = ghosts || ghost
+        }
+    }
+
+    private var ghostCheckQueued = false
+    /// Where the text was scrolled when a ghost was last checked, and the
+    /// passes asked for since.
+    private var ghostChecked: (offset: CGPoint, passes: Int)?
+
+    /// A grid was hidden as a ghost by the viewport range this pass saw.
+    /// UIKit lays out the text's viewport after this view's own layout, so
+    /// on the last pass of a scroll that range is one frame old: a table
+    /// that had just scrolled into view stayed hidden, with no pass left
+    /// to show it. So a pass that hides a grid is followed by another,
+    /// twice at most where the text rests: a grid whose place really is an
+    /// estimate stays hidden until the text moves.
+    private func checkGhosts() {
+        if ghostChecked?.offset != contentOffset { ghostChecked = (contentOffset, 0) }
+        guard !ghostCheckQueued, let checked = ghostChecked, checked.passes < 2 else { return }
+        ghostCheckQueued = true
+        ghostChecked?.passes += 1
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.ghostCheckQueued = false
+            self.setNeedsLayout()
         }
     }
 
@@ -1642,8 +1745,13 @@ class RenderedTextView: UITextView, NSTextLayoutManagerDelegate {
     /// `ensureLayout(for:)`, kept the estimate; only the whole text gives
     /// the place it is drawn at once scrolled there. So a range outside the
     /// viewport lays out the whole text first; one inside it is measured
-    /// where it is drawn.
-    func laidOutRect(of range: NSRange) -> CGRect? {
+    /// where it is drawn. That layout corrects the estimated heights above
+    /// the viewport, and UIKit moves the content offset by as much only in
+    /// its own viewport layout, in the next pass: until then the rect and
+    /// the content offset do not agree, so a caller that compares them
+    /// lays the view out and measures again. `onlyShown` answers only for
+    /// a range the viewport has laid out, laying nothing out.
+    func laidOutRect(of range: NSRange, onlyShown: Bool = false) -> CGRect? {
         guard let layout = textLayoutManager, let content = layout.textContentManager else { return nil }
         let start = content.documentRange.location
         // The storage's length: `attributedText` copies the whole text.
@@ -1652,6 +1760,7 @@ class RenderedTextView: UITextView, NSTextLayoutManagerDelegate {
         let viewport = layout.textViewportLayoutController.viewportRange
         let shown = viewport.map { $0.contains(from) && layout.textLayoutFragment(for: from)?.state == .layoutAvailable } ?? false
         if !shown {
+            guard !onlyShown else { return nil }
             layout.ensureLayout(for: content.documentRange)
             if !tableViews.isEmpty { placeTables() }
         }
@@ -1669,6 +1778,29 @@ class RenderedTextView: UITextView, NSTextLayoutManagerDelegate {
             x: frame.minX + bounds.minX + min(x, end) + textContainerInset.left,
             y: frame.minY + bounds.minY + textContainerInset.top,
             width: abs(end - x), height: bounds.height)
+    }
+
+    /// Lays out the whole text, so no place in it is an estimate. After a
+    /// change to the text storage, a recolouring too, TextKit 2 estimates
+    /// what is outside the viewport again, and the content size with it:
+    /// near the end of a long text the smaller estimate made the scroll
+    /// view pull the text down, with nothing asking for a scroll.
+    func layOutAll() {
+        guard let layout = textLayoutManager, let content = layout.textContentManager else { return }
+        layout.ensureLayout(for: content.documentRange)
+        if !tableViews.isEmpty { placeTables() }
+    }
+
+    /// Keeps the content size up with the text as laid out. After a
+    /// rebuild that laid the whole text out (`layOutAll`), UIKit kept the
+    /// content size it had estimated before, and scrolling never grew it:
+    /// the reader stopped thousands of points short of the end until
+    /// something resized the view (#1036, measured 9031 of 15610 pt).
+    private func coverLaidOutText() {
+        let height = laidOutContentHeight
+        if height > contentSize.height + 0.5 {
+            contentSize.height = height
+        }
     }
 
     /// The text's height as laid out so far: the content size lags behind

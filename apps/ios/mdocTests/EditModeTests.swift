@@ -9,50 +9,13 @@ import XCTest
 /// saved file's), an edited alias hints once, and the clipboard and edit
 /// menu keep text inside mdoc.
 @MainActor
-final class EditModeTests: XCTestCase {
+final class EditModeTests: XCTestCase, TextViewHarnessTests {
     private static let text = "# Agreement\n\nMaya Bennett signs first.\n\nThe tenant, Maya Bennett, pays rent.\n"
 
-    private struct Harness {
-        let session: any mdoc.DocumentSession
-        let model: DocumentViewModel
-        let window: UIWindow
-        let view: CandidateTextView
-        let coordinator: MarkdownTextView.Coordinator
-
-        var shown: String { view.textStorage.string }
-    }
-
     private func harness(text: String = text) throws -> Harness {
-        let (core, storage) = try Fixture.core()
-        let session = try core.library.importDocument(.text(text), title: "Agreement", into: .newCase(name: "Bennett"))
-        _ = try session.recognize(observer: TestObserver())
-        _ = try session.propose([SampleDocument.Name(wording: "Maya Bennett", category: .person)])
-        let model = DocumentViewModel(
-            session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()), storage: storage)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        let view = CandidateTextView()
-        view.frame = window.bounds
-        window.addSubview(view)
-        window.isHidden = false
-        let coordinator = MarkdownTextView.Coordinator(parent: textView(model))
-        coordinator.attach(to: view)
-        view.delegate = coordinator
-        let harness = Harness(session: session, model: model, window: window, view: view, coordinator: coordinator)
-        show(harness)
-        return harness
-    }
-
-    private func textView(_ model: DocumentViewModel) -> MarkdownTextView {
-        MarkdownTextView(
-            snapshot: model.snapshot, selected: nil, rendered: false,
-            onCandidate: { _ in }, onReplace: { _ in }, onReviewNext: {},
-            edit: model.isEditing ? EditActions(model) : nil)
-    }
-
-    /// What SwiftUI does when the model changes.
-    private func show(_ harness: Harness) {
-        harness.coordinator.update(harness.view, with: textView(harness.model), dynamicTypeSize: .large, colorScheme: .light)
-        harness.view.layoutIfNeeded()
+        try textViewHarness(text: text, title: "Agreement", projectName: "Bennett", rendered: false, editing: false) {
+            _ = try $0.propose([SampleDocument.Name(wording: "Maya Bennett", category: .person)])
+        }
     }
 
     private func edit(_ harness: Harness) {
@@ -62,39 +25,40 @@ final class EditModeTests: XCTestCase {
         XCTAssertTrue(harness.view.isEditable)
     }
 
-    /// One change as UIKit makes it: announced, applied, then reported. A
-    /// structural key (Return, ⌫ or ⌦ of one character) the editor core
-    /// made itself is refused, and UIKit applies nothing.
-    private func change(_ harness: Harness, _ range: NSRange, _ text: String, announced: Bool = true) {
-        let view = harness.view
-        if announced, !harness.coordinator.textView(view, shouldChangeTextIn: range, replacementText: text) {
-            return
-        }
-        view.textStorage.replaceCharacters(in: range, with: text)
-        view.selectedRange = NSRange(location: range.location + (text as NSString).length, length: 0)
-        harness.coordinator.textViewDidChange(view)
-    }
-
-    /// Types `text` a character at a time at `location`.
-    private func type(_ harness: Harness, _ text: String, at location: Int) {
-        var at = location
-        for character in text {
-            let typed = String(character)
-            change(harness, NSRange(location: at, length: 0), typed)
-            at += (typed as NSString).length
-        }
-    }
-
-    private func coreText(_ harness: Harness) -> String {
-        harness.session.snapshot().markdown
-    }
-
     // MARK: Typing and undo
 
     /// Two steps made in one turn of the run loop (Return, then the next
     /// letter, typed fast) are two steps on the window's undo stack too: ⌘Z
     /// takes back one. Grouped by event, they joined one group and one ⌘Z
-    /// undid both (the hosted runner's `testAListTypedWithReturnAndUndone`).
+    /// undid both (the hosted runner's
+    /// `testTheCaretOnAnEmptyLineThenAListTypedWithReturnAndUndone`).
+    /// Inside SwiftUI's update the switch waits for the update to end:
+    /// making the view editable resigns the first responder, and a
+    /// hosting view asked to take over reads the view graph being updated
+    /// (a hang on iOS 27, build 882).
+    func testASwiftUIUpdateSwitchesEditModeAfterIt() throws {
+        let harness = try harness()
+        func update() {
+            harness.coordinator.update(
+                harness.view, with: Harness.textView(harness.model, rendered: false), dynamicTypeSize: .large, colorScheme: .light,
+                inViewUpdate: true)
+        }
+        // First responder in review, as after a long press on a name.
+        XCTAssertTrue(harness.view.becomeFirstResponder())
+        harness.model.enterEditMode()
+        update()
+        update()
+        XCTAssertFalse(harness.view.isEditable, "not inside the update")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertTrue(harness.view.isEditable)
+        // Done leaves edit mode itself, from its tap; the update after it
+        // has nothing left to switch.
+        harness.model.doneEditing()
+        update()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertFalse(harness.view.isEditable)
+    }
+
     func testStepsMadeInOneTurnAreSeparateSystemUndoSteps() throws {
         let harness = try harness()
         edit(harness)
@@ -243,6 +207,32 @@ final class EditModeTests: XCTestCase {
         XCTAssertEqual(harness.shown, coreText(harness))
     }
 
+    /// Done and Edit within one SwiftUI update (PR #1087's review): Edit
+    /// starts the model's typing anew, and the one update that follows
+    /// still hands it what Done runs in the view, so the next Done commits
+    /// marked text.
+    func testDoneAndEditInOneUpdateStillCommitMarkedText() throws {
+        let harness = try harness()
+        edit(harness)
+        harness.model.doneEditing()
+        harness.model.enterEditMode()
+        XCTAssertTrue(harness.model.isEditing)
+        show(harness)
+        XCTAssertNotNil(harness.model.typing.flush, "Done's flush handed over")
+        XCTAssertNotNil(harness.model.typing.leave, "Done's leave handed over")
+        let view = harness.view
+        XCTAssertTrue(view.isEditable)
+        XCTAssertTrue(view.becomeFirstResponder())
+        view.selectedRange = NSRange(location: 0, length: 0)
+        view.setMarkedText("日本", selectedRange: NSRange(location: 2, length: 0))
+        try XCTSkipIf(view.markedTextRange == nil, "this host does not mark text")
+        harness.coordinator.textViewDidChange(view)
+        harness.model.doneEditing()
+        show(harness)
+        XCTAssertTrue(coreText(harness).hasPrefix("日本"))
+        XCTAssertEqual(harness.shown, coreText(harness))
+    }
+
     /// After typing a multi-byte character, review maps selections with
     /// the typed text's offsets, not the ones from before the typing.
     func testReviewOffsetsFollowTypedText() async throws {
@@ -334,9 +324,10 @@ final class EditModeTests: XCTestCase {
             XCTAssertEqual(coreText(harness), harness.shown, "step \(step)")
             if step % 50 == 0 {
                 try harness.session.saveChanges()
-                let path = try XCTUnwrap((harness.session as? RealSession)?.path)
-                let saved = try Data(contentsOf: URL(fileURLWithPath: path))
-                XCTAssertEqual(saved, Data(harness.shown.utf8), "saved bytes at step \(step)")
+                let session = try XCTUnwrap(harness.session as? RealSession)
+                let library = try XCTUnwrap(harness.library as? RealLibrary)
+                let saved = try Fixture.savedText(try XCTUnwrap(session.vaultID), in: library)
+                XCTAssertEqual(Data(saved.utf8), Data(harness.shown.utf8), "saved bytes at step \(step)")
             }
         }
     }
@@ -366,25 +357,25 @@ final class EditModeTests: XCTestCase {
 
     // MARK: Clipboard and menu
 
-    func testCutAndPasteStayInMdoc() throws {
+    /// Edit mode uses the system clipboard (#1209 decision 6): Cut writes
+    /// it, marked, and Paste reads it, rich text as the core's Markdown.
+    func testCutAndPasteUseTheSystemClipboard() throws {
         let harness = try harness()
         edit(harness)
-        let own = UIPasteboard.withUniqueName()
         let system = UIPasteboard.withUniqueName()
-        let clipboard = InAppClipboard(pasteboard: own, system: system)
-        clipboard.write("Maya")
-        XCTAssertEqual(clipboard.read(), "Maya")
-        XCTAssertNil(system.string, "a copy never reaches the system clipboard")
+        let clipboard = EditClipboard(pasteboard: system)
+        XCTAssertFalse(clipboard.hasText)
         system.string = "From another app"
-        XCTAssertEqual(clipboard.read(), "From another app", "a newer copy elsewhere pastes")
+        XCTAssertTrue(clipboard.hasText)
+        XCTAssertEqual(clipboard.read(), "From another app")
         system.setData(Data("<h1>Title</h1><p>Body</p>".utf8), forPasteboardType: "public.html")
         XCTAssertEqual(clipboard.read()?.hasPrefix("# Title"), true, "rich text pastes as the core's Markdown")
 
-        // Cut through the view: the in-app pasteboard has it, the core lost it.
+        // Cut through the view: the system clipboard has it, the core lost it.
         let range = (harness.shown as NSString).range(of: "first")
         harness.view.selectedRange = range
         harness.view.cutSelection()
-        XCTAssertEqual(InAppClipboard.shared.pasteboard.string, "first")
+        XCTAssertEqual(UIPasteboard.general.string, "first")
         XCTAssertFalse(harness.shown.contains("signs first"))
         XCTAssertEqual(coreText(harness), harness.shown)
         harness.view.selectedRange = NSRange(location: 0, length: 0)

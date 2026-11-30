@@ -5,12 +5,26 @@ name: Nightly
 # fallback for the PC's job), the detection gate, the quarantined tests and
 # cargo-deny's advisories, which PRs check only when their dependencies
 # change. A red night opens one issue, "Nightly CI is red", or comments on
-# the open one; a green night closes it (scripts/nightly-issue.sh).
+# the open one; a green night closes it (scripts/ci/nightly-issue.sh).
+#
+# It also measures ADR 0113's CI targets (scripts/ci/ci-stats.sh) and keeps a
+# second issue, "CI targets missed", opened after 3 nights that missed one
+# (scripts/ci/ci-targets-issue.sh). A missed target is not a red night; only an
+# error reading GitHub is. And it refreshes the iOS UI shards' class times
+# (ADR 0113) on a branch, nightly/ui-class-times, which the hub opens as a PR.
 on:
   schedule:
-    # 02:17 UTC, between the maintainer's working days.
-    - cron: "17 2 * * *"
+    # 12:17 UTC, so it starts during the maintainer's night (GMT+7): GitHub
+    # starts this repo's scheduled runs about 7 hours late (02:17 UTC began
+    # at 08:45-09:50 UTC through November 2026), so about 19:00-20:00 UTC,
+    # 02:00-03:00 GMT+7. If that delay goes away, move it to 19:17 UTC.
+    - cron: "17 12 * * *"
   workflow_dispatch:
+    inputs:
+      drill:
+        description: "Drill: run only the CI targets job, with every window forced red (CI_STATS_DRILL), so it opens or comments on its issue."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,29 +35,44 @@ concurrency:
 
 jobs:
   macos:
+    if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-desktop.yml
     with:
       os: macos
 
   windows:
+    if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-desktop.yml
     with:
       os: windows
 
+  # With the timing tests, which the queue skips (ADR 0112), and Xcode 27 on
+  # iOS 27, which the queue does not test (ADR 0124); on main its core job
+  # saves the core the archive restores (ios-release.yml).
   ios:
+    if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-ios.yml
+    with:
+      timing: true
+      xcode: builds
 
   android:
+    if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-android.yml
 
   detection:
+    if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-detection.yml
+    # The only run the 5-minute model budget fails: twelve shards keep a
+    # runner 3 times as slow inside it (ci-detection.yml).
     with:
-      shards: 4
+      shards: 12
+      budget-fails: true
 
   # Reports and never fails: a quarantined test still failing is expected.
   quarantined:
     name: quarantined tests
+    if: ${{ !inputs.drill }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -57,6 +86,7 @@ jobs:
 
   advisories:
     name: cargo-deny advisories
+    if: ${{ !inputs.drill }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -68,10 +98,60 @@ jobs:
           tools: just cargo-deny
       - run: just deny-advisories
 
+  # ADR 0113's targets over the last 7 days, as on each of the last 3
+  # nights: an issue once all 3 missed one. Fails only when it cannot read
+  # GitHub (two reads per queue commit, retried), which the report then
+  # names.
+  targets:
+    name: CI targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The scripts and the quarantine list the drops are read against.
+          sparse-checkout: |
+            scripts
+            .config
+      - run: bash scripts/ci/ci-targets-issue.sh --days 7 --nights 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CI_STATS_DRILL: ${{ inputs.drill && '1' || '' }}
+
+  # The UI shards' class times (ADR 0113): refreshed from the last 14 days
+  # of green UI parts on the tests pin (macos-26); a refresh that moves a class to the other shard is
+  # one commit on main, force-pushed to nightly/ui-class-times, and named in
+  # a notice and the job summary (scripts/ios/ios-ui-class-times.sh). The hub
+  # opens the PR from it: the organization's Actions policy lets no
+  # workflow open one. Never a push to main.
+  ui-class-times:
+    name: UI class times
+    if: ${{ !inputs.drill }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/ios/ios-ui-class-times.sh --days 14
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
   report:
     name: report
-    needs: [macos, windows, ios, android, detection, quarantined, advisories]
-    if: always()
+    needs: [macos, windows, ios, android, detection, quarantined, advisories, targets, ui-class-times]
+    if: ${{ always() && !inputs.drill }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # The only write permission here; this job runs main's script only.
@@ -84,7 +164,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts
       - run: >-
-          bash scripts/nightly-issue.sh
+          bash scripts/ci/nightly-issue.sh
           macos=${{ needs.macos.result }}
           windows=${{ needs.windows.result }}
           ios=${{ needs.ios.result }}
@@ -92,6 +172,8 @@ jobs:
           detection=${{ needs.detection.result }}
           quarantined=${{ needs.quarantined.result }}
           advisories=${{ needs.advisories.result }}
+          targets=${{ needs.targets.result }}
+          ui-class-times=${{ needs.ui-class-times.result }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -1,10 +1,13 @@
 package io.github.lawkitt.mdoc.jobs
 
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
+import io.github.lawkitt.mdoc.R
 import io.github.lawkitt.mdoc.core.AppError
 import io.github.lawkitt.mdoc.core.DocumentId
 import io.github.lawkitt.mdoc.core.JobObserver
+import io.github.lawkitt.mdoc.ui.onMain
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +22,16 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import uniffi.mdoc_ffi.JobStage
 
-enum class JobKind { Recognize, Scan, Install }
+/**
+ * A long job, with the title its notification shows. The notification is
+ * outside the app, so the title never names a document: titles hold client
+ * names.
+ */
+enum class JobKind(@StringRes val title: Int) {
+    Recognize(R.string.recognizing_document),
+    Scan(R.string.finding_names),
+    Install(R.string.downloading_models),
+}
 
 enum class CancelReason {
     User,
@@ -28,7 +40,13 @@ enum class CancelReason {
     Background,
 }
 
-data class RunningJob(val kind: JobKind, val documentId: DocumentId?, val title: String, val stage: JobStage? = null)
+data class RunningJob(
+    val kind: JobKind,
+    val documentId: DocumentId?,
+    val stage: JobStage? = null,
+    /** A scan's estimate of the seconds it has left. */
+    val secondsLeft: Long? = null,
+)
 
 /** A job that stopped when mdoc left the screen or was ended: the document offers to resume. */
 data class InterruptedJob(val kind: JobKind, val documentId: DocumentId?)
@@ -40,14 +58,14 @@ sealed interface JobOutcome<out T> {
 
     data class Failed(val error: Throwable) : JobOutcome<Nothing>
 
-    /** Another job holds the one slot (ADR 0006). */
+    /** Another job holds the one slot. */
     data object Busy : JobOutcome<Nothing>
 }
 
 /**
- * One model job at a time (ADR 0006), off the main thread, with progress and
+ * One model job at a time, off the main thread, with progress and
  * cooperative cancellation, kept alive by a `dataSync` foreground service
- * with a notification while it runs (ADR 0089). A job starts only from a
+ * with a notification while it runs. A job starts only from a
  * visible screen, as Android requires of a foreground service; one the
  * system ends, or that dies with the process, is offered again on return.
  */
@@ -66,21 +84,27 @@ class Jobs(private val context: Context) {
      * caller: a screen that closes stops waiting, but the job finishes, stops
      * its service and frees the slot.
      */
-    suspend fun <T> run(kind: JobKind, documentId: DocumentId?, title: String, work: (JobObserver) -> T): JobOutcome<T> =
-        start(kind, documentId, title, work)?.await() ?: JobOutcome.Busy
+    suspend fun <T> run(kind: JobKind, documentId: DocumentId?, work: (JobObserver) -> T): JobOutcome<T> =
+        start(kind, documentId, work)?.await() ?: JobOutcome.Busy
 
-    fun <T> start(kind: JobKind, documentId: DocumentId?, title: String, work: (JobObserver) -> T): Deferred<JobOutcome<T>>? {
-        val job = RunningJob(kind, documentId, title)
+    fun <T> start(kind: JobKind, documentId: DocumentId?, work: (JobObserver) -> T): Deferred<JobOutcome<T>>? {
+        val job = RunningJob(kind, documentId)
         if (!running.compareAndSet(null, job)) return null
-        val token = Token { stage -> running.value = running.value?.copy(stage = stage) }
+        // The core reports from the job's thread; the screens read this on
+        // the main thread (#1332).
+        val token = Token(
+            onStage = { stage -> onMain { running.value = running.value?.copy(stage = stage) } },
+            onRemaining = { seconds -> onMain { running.value = running.value?.copy(secondsLeft = seconds) } },
+        )
         this.token.set(token)
         if (stopped.value?.documentId == documentId) clearInterrupted()
+        val number = LongJobService.nextJob()
         return scope.async {
             try {
-                // A foreground service starts only while mdoc is on screen
-                // (ADR 0089); refused, the job does not run.
-                LongJobService.wanted = true
-                ContextCompat.startForegroundService(context, LongJobService.start(context, title))
+                // A foreground service starts only while mdoc is on screen;
+                // refused, the job does not run.
+                LongJobService.wanted = number
+                ContextCompat.startForegroundService(context, LongJobService.start(context, kind, number))
                 // Written first: a process Android ends mid-job leaves it behind.
                 saveInterrupted(InterruptedJob(kind, documentId))
                 val result = withContext(Dispatchers.IO) { runCatching { work(token) } }
@@ -108,8 +132,9 @@ class Jobs(private val context: Context) {
             } finally {
                 // A service not yet in the foreground must not be stopped: Android
                 // ends the app for that. It stops itself once it gets there.
-                LongJobService.wanted = false
-                if (LongJobService.started) context.stopService(LongJobService.intent(context))
+                // Its own service only: the one before may not be destroyed yet (#689).
+                LongJobService.wanted = 0L
+                if (LongJobService.started == number) context.stopService(LongJobService.intent(context))
                 this@Jobs.token.set(null)
                 running.value = null
             }
@@ -137,12 +162,14 @@ class Jobs(private val context: Context) {
         InterruptedJob(JobKind.valueOf(item.getString("kind")), item.optString("document").takeIf { it.isNotEmpty() }?.let(::DocumentId))
     }.getOrNull()
 
-    private class Token(private val onStage: (JobStage) -> Unit) : JobObserver {
+    private class Token(private val onStage: (JobStage) -> Unit, private val onRemaining: (Long) -> Unit) : JobObserver {
         @Volatile var reason: CancelReason? = null
             private set
         private val handlers = mutableListOf<() -> Unit>()
 
         override fun stage(stage: JobStage) = onStage(stage)
+
+        override fun remaining(seconds: Long) = onRemaining(seconds)
 
         override fun onCancel(handler: () -> Unit) {
             val now = synchronized(this) {

@@ -1,23 +1,25 @@
 import Foundation
 import Observation
 
-/// The sidebar's section rows: each opens a page in the main area.
+/// The sidebar's section rows: each opens a page in the main area. All
+/// Projects, Unfiled and All Documents (#1091 Decision 33).
 enum SidebarSection: String, Hashable, CaseIterable, Identifiable {
-    case cases, documents
+    case projects, unfiled, documents
     var id: String { rawValue }
 }
 
-/// The ways in: the camera, Photos, Files and pasted text.
+/// The ways in that present something: the camera, Photos and Files.
 enum Intake: String, Identifiable, Hashable {
-    case scan, photos, files, paste
+    case scan, photos, files
     var id: String { rawValue }
 }
 
-/// What the main area shows (ADR 0102): Start, a sidebar section's page, or
-/// a document.
+/// What the main area shows (ADR 0102): Home (`start`), a sidebar
+/// section's page, a Project's page, or a document.
 enum Destination: Hashable {
     case start
     case section(SidebarSection)
+    case project(ProjectID)
     case document(DocumentID)
 }
 
@@ -26,35 +28,49 @@ enum Destination: Hashable {
 enum Presentation: Identifiable {
     /// Rename…: the document's new title.
     case renameDocument(DocumentID)
-    /// Rename… on the Cases page: the case's new name.
-    case renameCase(CaseID)
-    /// Move to case › New case…: a name for the case the document moves to.
-    case moveToNewCase(DocumentID)
-    /// Move to case › All cases…: every other case, to move the document to.
-    case chooseCase(DocumentID)
+    /// Rename… on a Project's page: its new name.
+    case renameProject(ProjectID)
+    /// New Project: its name.
+    case newProject
+    /// Delete Project…: what becomes of its documents (#1091 Decision 9).
+    case deleteProject(ProjectID)
+    /// An import of a file already in mdoc: Open Existing or Import Again
+    /// (#1091 Decision 7).
+    case repeatedImport(RepeatedImport)
+    /// Move to Project › New Project…: a name for the Project the document moves to.
+    case moveToNewProject(DocumentID)
+    /// Move to Project › All Projects…: every other Project, to move the document to.
+    case chooseProject(DocumentID)
     /// Share from a document's menu: the reviewed text.
     case share(ShareItems)
     case settings
     /// An add flow from Start, the sidebar's New menu or the Documents page.
     case intake(Intake)
-    /// Something brought in, waiting for its title and case.
+    /// Something brought in, waiting for its title and Project.
     case importing(PendingImport)
     /// Try a sample on an edited sample: "Restore the sample?"
     case restoreSample(DocumentID)
+    /// Copy for AI or Share refused a document from a menu: why, with the
+    /// step that resolves it, never the core's words (#1209).
+    case refusal(DocumentID, HandOffRefusal)
     /// Something went wrong.
     case error(String)
 
     var id: String {
         switch self {
         case .renameDocument(let id): "rename-\(id.rawValue)"
-        case .renameCase(let id): "rename-case-\(id.rawValue)"
-        case .moveToNewCase(let id): "new-case-\(id.rawValue)"
-        case .chooseCase(let id): "choose-case-\(id.rawValue)"
+        case .renameProject(let id): "rename-project-\(id.rawValue)"
+        case .newProject: "new-project"
+        case .deleteProject(let id): "delete-project-\(id.rawValue)"
+        case .repeatedImport(let repeated): "repeated-import-\(repeated.id)"
+        case .moveToNewProject(let id): "new-project-\(id.rawValue)"
+        case .chooseProject(let id): "choose-project-\(id.rawValue)"
         case .share(let items): "share-\(items.id)"
         case .settings: "settings"
         case .intake(let intake): "intake-\(intake.rawValue)"
         case .importing(let pending): "import-\(pending.id)"
         case .restoreSample(let id): "restore-sample-\(id.rawValue)"
+        case .refusal(let id, _): "refusal-\(id.rawValue)"
         case .error(let message): "error-\(message)"
         }
     }
@@ -86,6 +102,11 @@ final class Navigator {
     /// The section whose page shows, if one does.
     var section: SidebarSection? {
         if case .section(let section) = destination { section } else { nil }
+    }
+
+    /// The Project whose page shows, if one does.
+    var project: ProjectID? {
+        if case .project(let id) = destination { id } else { nil }
     }
 
     /// Shows `destination` in the main area, closing the drawer and

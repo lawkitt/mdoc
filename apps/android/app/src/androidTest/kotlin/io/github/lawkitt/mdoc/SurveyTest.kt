@@ -20,13 +20,12 @@ import androidx.compose.ui.test.printToLog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.lawkitt.mdoc.core.CaseChoice
 import io.github.lawkitt.mdoc.core.ImportSource
 import io.github.lawkitt.mdoc.core.SourceKind
 import io.github.lawkitt.mdoc.restore.RestoreActivity
 import io.github.lawkitt.mdoc.storage.MdocStorage
 import io.github.lawkitt.mdoc.ui.CandidateSpan
-import io.github.lawkitt.mdoc.ui.NoCopyTextView
+import io.github.lawkitt.mdoc.ui.SelectionTextView
 import java.io.File
 import org.json.JSONArray
 import org.junit.Assume.assumeTrue
@@ -39,9 +38,9 @@ import uniffi.mdoc_ffi.Category
 import uniffi.mdoc_ffi.TextRange
 
 /**
- * The UI survey (ADR 0087, 0089): every screen, light and dark, and the
+ * The UI survey: every screen, light and dark, and the
  * review text and Settings at the largest font, saved as PNGs under the
- * app's external files (`survey/`), which `scripts/android-survey.sh` pulls.
+ * app's external files (`survey/`), which `scripts/android/android-survey.sh` pulls.
  * The phone is told it has 16 GB, so name finding and its setup card show.
  * Runs only with the instrumentation argument `mdoc.survey=1`; not in CI.
  */
@@ -76,7 +75,7 @@ class SurveyTest {
             launch(dark = false) {
                 open(settlement)
                 shot("30-review-largest-font-light")
-                // The sheet's buttons and the hand-off bar stack rather than wrap (ADR 0087).
+                // The sheet's buttons and the hand-off bar stack rather than wrap.
                 tapFirstCandidate()
                 waitFor("Alias", substring = true)
                 shot("32-candidate-sheet-largest-font-light")
@@ -85,7 +84,7 @@ class SurveyTest {
                 waitFor("Copy")
                 shot("33-hand-off-largest-font-light")
                 back()
-                compose.onNodeWithContentDescriptionFirst("Settings").performClick()
+                compose.sidebar("Settings")
                 waitFor("About mdoc")
                 shot("31-settings-largest-font-light")
             }
@@ -111,7 +110,7 @@ class SurveyTest {
     }
 
     private fun steps(tone: String) {
-        waitFor("Settlement agreement")
+        compose.waitForShown(hasContentDescription("Continue", substring = true))
         shot("01-home-$tone")
         compose.onNodeWithContentDescriptionFirst("Add").performClick()
         shot("02-add-menu-$tone")
@@ -119,6 +118,40 @@ class SurveyTest {
         waitFor("Paste text")
         shot("03-paste-sheet-$tone")
         back()
+
+        // The sidebar and its pages (#1091 Decisions 33, 34).
+        if (app.resources.configuration.screenWidthDp < 840) {
+            compose.onNodeWithContentDescriptionFirst("Show sidebar").performClick()
+            waitFor("All Documents")
+            shot("14-sidebar-$tone")
+            back()
+        }
+        compose.sidebar("All Documents")
+        shot("15-all-documents-$tone")
+        compose.sidebar("Unfiled")
+        shot("16-unfiled-$tone")
+        compose.sidebar(PROJECT)
+        waitFor("Letter of engagement")
+        shot("17-project-documents-$tone")
+        click("Replies")
+        waitFor("Reply to $PROJECT")
+        shot("18-project-replies-$tone")
+        click("Names")
+        waitFor("Always replace")
+        shot("19-project-names-$tone")
+        compose.onNodeWithContentDescriptionFirst("More options").performClick()
+        waitFor("Delete Project…")
+        shot("20-project-menu-$tone")
+        click("Delete Project…")
+        waitFor("Move its documents to Unfiled")
+        shot("21-delete-project-$tone")
+        click("Cancel")
+        compose.sidebar("All Projects")
+        shot("22-all-projects-$tone")
+        compose.sidebar("New Project")
+        waitFor("Documents you add from its page land in it.")
+        shot("23-new-project-$tone")
+        click("Cancel")
 
         open(settlement)
         shot("04-review-proposed-$tone")
@@ -150,7 +183,7 @@ class SurveyTest {
         shot("11-original-$tone")
         back()
 
-        compose.onNodeWithContentDescriptionFirst("Settings").performClick()
+        compose.sidebar("Settings")
         waitFor("About mdoc")
         shot("12-settings-$tone")
         back()
@@ -166,14 +199,22 @@ class SurveyTest {
     private fun seed() {
         val assets = instrumentation.context.assets
         val markdown = assets.open("Settlement agreement.md").bufferedReader().readText()
-        val session = app.core.documents.importDocument(ImportSource.Text(markdown), "Settlement agreement", CaseChoice.New("Harrow & Finch"))
+        val session = app.core.documents.importDocument(ImportSource.Text(markdown), "Settlement agreement")
         session.recognize(Quiet)
         session.seedProposals(candidates(markdown))
-        settlement = session.path!!
+        settlement = session.vaultId!!
         val folder = File(app.core.storage.dir(MdocStorage.Area.Originals), "survey-scan").apply { mkdirs() }
         val pdf = File(folder, "Scanned letter.pdf")
         assets.open("english.pdf").use { input -> pdf.outputStream().use(input::copyTo) }
-        scan = app.core.documents.importDocument(ImportSource.File(pdf, SourceKind.Pdf), "Scanned letter", CaseChoice.New("Scanned letter")).id.raw
+        scan = app.core.documents.importDocument(ImportSource.File(pdf, SourceKind.Pdf), "Scanned letter").id.raw
+        // A Project with a document, a replaced name and a reply of its own, for its page.
+        val project = app.core.documents.createProject(PROJECT)
+        val letter = "Dear Maya Bennett, we confirm our engagement."
+        val engagement = app.core.documents.importDocument(ImportSource.Text(letter), "Letter of engagement", project.id)
+        engagement.recognize(Quiet)
+        val start = letter.indexOf("Maya Bennett")
+        engagement.addReplacement(io.github.lawkitt.mdoc.core.SourceRange(start, start + 12), io.github.lawkitt.mdoc.core.Category.Person)
+        app.core.vault.saveReply(uniffi.mdoc_ffi.SharedFrom.Project(project.id.raw), "Reply to $PROJECT", null, "Thank you, PERSON_1.")
     }
 
     private fun candidates(markdown: String): List<Candidate> {
@@ -217,8 +258,9 @@ class SurveyTest {
 
     private fun open(document: String) {
         val title = app.core.documents.session(io.github.lawkitt.mdoc.core.DocumentId(document)).snapshot().title
+        compose.sidebar("All Documents")
         waitFor(title)
-        compose.onAllNodesWithText(title).onFirst().performClick()
+        compose.shownText(title).performClick()
         compose.waitForIdle()
         Thread.sleep(500)
     }
@@ -234,8 +276,8 @@ class SurveyTest {
         compose.waitForIdle()
     }
 
-    private fun find(view: View): NoCopyTextView? = when (view) {
-        is NoCopyTextView -> view
+    private fun find(view: View): SelectionTextView? = when (view) {
+        is SelectionTextView -> view
         is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it)) }
         else -> null
     }
@@ -287,7 +329,9 @@ class SurveyTest {
         onAllNodes(hasContentDescription(description)).onFirst()
 
     private companion object {
-        /** Where the screenshots wait for scripts/android-survey.sh to pull them. */
+        const val PROJECT = "Harrow & Finch"
+
+        /** Where the screenshots wait for scripts/android/android-survey.sh to pull them. */
         const val SURVEY = "/data/local/tmp/mdoc-survey"
     }
 

@@ -1,4 +1,4 @@
-//! "What you did" (ADR 0079): the document's pseudonymization decisions, each
+//! "What you did": the document's pseudonymization decisions, each
 //! marking the undo point it created. Memory only: entries name originals, so
 //! nothing here is serializable, and the log lives as long as its tab.
 use super::{Category, Review};
@@ -34,6 +34,8 @@ pub enum Decision {
     /// Kept mentions proposed for replacement again.
     Repropose(Mentions),
     UndoReplacement(Mentions),
+    /// Marks taken off with no trace.
+    NotAName(Mentions),
     Rename {
         original: Arc<str>,
         alias: String,
@@ -58,8 +60,8 @@ pub enum Decision {
         category: Category,
     },
     Restore(Mentions),
-    JoinCase {
-        case: String,
+    JoinProject {
+        project: String,
     },
 }
 
@@ -86,6 +88,10 @@ impl Decision {
             Self::UndoReplacement(Many(n)) => {
                 format!("Undid {}", count(*n, "replacement", "replacements"))
             }
+            Self::NotAName(One(original)) => format!("“{original}” is not a name"),
+            Self::NotAName(Many(n)) => {
+                format!("Took off {}", count(*n, "mark", "marks"))
+            }
             Self::Rename { original, alias } => format!("Renamed “{original}” to {alias}"),
             Self::Category { original, category } => {
                 format!("Changed “{original}” to {}", category.label())
@@ -102,7 +108,7 @@ impl Decision {
             Self::Add { original, .. } => format!("Added “{original}”"),
             Self::Restore(One(original)) => format!("Restored “{original}”"),
             Self::Restore(Many(n)) => format!("Restored {}", count(*n, "name", "names")),
-            Self::JoinCase { case } => format!("Joined case “{case}”"),
+            Self::JoinProject { project } => format!("Joined Project “{project}”"),
         }
     }
 }
@@ -238,8 +244,8 @@ impl DecisionLog {
         }
         path.steps_to(entry.history)
     }
-    /// The wordings this document's manual marks put on its case's Always
-    /// list (ADR 0092), each in the category it was marked in: every mark
+    /// The wordings this document's manual marks put on its Project's Always
+    /// list, each in the category it was marked in: every mark
     /// still done, or past the undo limit, oldest first. Undoing a mark
     /// takes it off.
     pub fn marked<'a>(
@@ -257,15 +263,15 @@ impl DecisionLog {
 }
 
 impl Review {
-    /// The wordings this document's Keeps put on its case's Never list (ADR
-    /// 0092): the kept wordings of each identity with no mention still
+    /// The wordings this document's Keeps put on its Project's Never list: the
+    /// kept wordings of each identity with no mention still
     /// proposed or replaced, so keeping one mention of a name lists
     /// nothing. A kept mention outside any identity counts once no mention
     /// of its wording is proposed or replaced. Follows undo, as the kept
     /// mentions do.
     pub fn never_wordings(&self) -> Vec<Arc<str>> {
         let mut wordings: Vec<Arc<str>> = Vec::new();
-        for exclusion in &self.tracking.exclusions {
+        for exclusion in self.tracking.exclusions.iter().filter(|e| !e.silent) {
             let listed = match exclusion.identity {
                 Some(id) => self.identity_count(id) == 0,
                 None => {

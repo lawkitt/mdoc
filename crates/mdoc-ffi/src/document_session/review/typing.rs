@@ -1,4 +1,4 @@
-//! Typing in edit mode (ADR 0109): the phone applies plain typing in its
+//! Typing in edit mode: the phone applies plain typing in its
 //! text view and sends each committed edit here, where it joins the undo
 //! line as a "Typing" step beside review decisions. A run of one-character
 //! inserts, each where the last ended, or a run of deletes is one step, as
@@ -8,11 +8,11 @@
 //! applied aliases follow the edits through `Review::on_transaction`;
 //! discovery waits for the typing pause (`DocumentSession::discover`).
 //!
-//! The editor core (ADR 0109's first slice) takes the coalescing rule over
+//! The editor core takes the coalescing rule over
 //! once it is exported; until then it lives here, its one place.
 use super::{Focus, ReviewText, Step, StepKind};
 use crate::CoreError;
-use mdoc_pii::{DiscoveryInput, DiscoveryResult};
+use mdoc_pii::{Detection, DiscoveryInput, DiscoveryResult, EditedText};
 use std::ops::Range;
 
 /// The typing run the next edit may join, as desktop's `EditKind`.
@@ -39,7 +39,7 @@ pub struct Typed {
     /// The edit started a new undo step rather than joining the last one.
     pub new_step: bool,
     /// The edit overlapped an applied alias, which stops tracking it: that
-    /// mention won't restore (ADR 0109's one-line hint).
+    /// mention won't restore.
     pub broke_alias: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -203,6 +203,25 @@ impl ReviewText {
     /// the next pause runs it again. Returns whether the review changed.
     pub fn apply_discovery(&mut self, result: DiscoveryResult) -> bool {
         self.review.apply_discovery(result)
+    }
+
+    /// The paragraphs edits changed since they were scanned, to scan at
+    /// Done (`DocumentSession::scan_edits`); `None` when none did.
+    pub fn edited_text(&self) -> Option<EditedText> {
+        self.review.edited_text()
+    }
+
+    /// A scan of `edited`'s text, taken as a fresh scan's finds. False,
+    /// with nothing taken, when the text changed since `edited` was read.
+    pub fn ingest_edited(
+        &mut self,
+        edited: &EditedText,
+        detections: Vec<Detection>,
+    ) -> Result<bool, CoreError> {
+        let text = self.text.clone();
+        (self.review)
+            .ingest_edited(&text, edited, detections)
+            .map_err(CoreError::review)
     }
 }
 

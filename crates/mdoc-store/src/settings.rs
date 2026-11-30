@@ -1,8 +1,10 @@
 //! Application preferences only. No document text, QA results or replacement maps.
 //! The user's spelling dictionary is a word list beside the settings file.
 //! Models are plain IDs here; their manifests, languages and downloads live
-//! with their engines (ADR 0069).
+//! with their engines.
 use serde::{Deserialize, Serialize};
+mod hotkey;
+pub use hotkey::Hotkey;
 use std::{
     cell::RefCell,
     collections::BTreeSet,
@@ -73,7 +75,7 @@ impl From<io::Error> for DictionaryError {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OcrModel {
     Cyrillic,
-    /// English-first default (ADR 0026).
+    /// English-first default.
     #[default]
     V6Small,
 }
@@ -220,7 +222,7 @@ impl Default for PiiConfig {
         }
     }
 }
-/// Spellcheck choices (ADR 0036). The per-document switch is session-only
+/// Spellcheck choices. The per-document switch is session-only
 /// and lives in the document view, not here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -253,7 +255,7 @@ impl SpellingConfig {
         })
     }
 }
-/// Update check choices (ADR 0038). Pre-release builds include pre-releases
+/// Update check choices. Pre-release builds include pre-releases
 /// regardless of `include_prereleases`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -269,14 +271,15 @@ impl Default for UpdatesConfig {
         }
     }
 }
-/// Saved-case choices (ADR 0041).
+/// The close question of the saved cases an earlier build had.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CasesConfig {
-    /// Closing a tab with an unsaved replacement mapping asks to save a case.
+pub struct RetiredCloseConfig {
+    /// No longer read: documents keep their own mappings. Kept so settings
+    /// files that have it still load.
     pub ask_before_closing: bool,
 }
-impl Default for CasesConfig {
+impl Default for RetiredCloseConfig {
     fn default() -> Self {
         Self {
             ask_before_closing: true,
@@ -287,7 +290,7 @@ impl Default for CasesConfig {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GeneralConfig {
-    /// "Show mdoc in the menu bar" (ADR 0084, macOS): the shelf, and mdoc
+    /// "Show mdoc in the menu bar" (macOS): the shelf, and mdoc
     /// keeps running after its last window closes. On by default; the
     /// default, the first-close note and this switch are the consent to
     /// keep running.
@@ -305,6 +308,18 @@ pub struct GeneralConfig {
     /// none: the default. The window clamps it to its range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar_width: Option<u16>,
+    /// "💬 N" in the Source header: comments show beside the page. On by
+    /// default; never per document.
+    #[serde(default = "on")]
+    pub show_comments: bool,
+    /// "Hidden text (N)" in the Source header: Word's hidden text shows in
+    /// place. Off by default, so the page matches what Word prints.
+    #[serde(default)]
+    pub show_hidden_text: bool,
+    /// The first-Project nudge to save the recovery key was closed, or the
+    /// key was shown; it never shows again.
+    #[serde(default)]
+    pub recovery_key_nudge_dismissed: bool,
 }
 fn on() -> bool {
     true
@@ -316,6 +331,9 @@ impl Default for GeneralConfig {
             menu_bar_note_shown: false,
             shelf_drag_hint_shown: false,
             sidebar_width: None,
+            show_comments: true,
+            show_hidden_text: false,
+            recovery_key_nudge_dismissed: false,
         }
     }
 }
@@ -324,12 +342,80 @@ impl GeneralConfig {
         *self == Self::default()
     }
 }
-/// Settings › Detection › Categories to detect (ADR 0076): scans of
-/// documents without a case skip these, and a new case's list starts here.
+/// "AI connector (preview)": Milestone 2's local MCP connector (ADR 0126).
+/// Off by default until 0.5.0; while off nothing of the connector runs or
+/// shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiConnectorConfig {
+    #[serde(default)]
+    pub preview: bool,
+    /// "Open deliveries when they arrive": a delivery opens its Reply page,
+    /// or its Document for review, and brings the window forward. Off, mdoc
+    /// only notifies and never takes focus (#1164 Decision 6).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open_deliveries: bool,
+    /// The Ask button's last choice, which its main part repeats (#1164
+    /// Decision 22). Claude until another is chosen.
+    #[serde(default, skip_serializing_if = "AskWith::is_default")]
+    pub ask: AskWith,
+    /// The companion's system-wide hotkey (ADR 0128), ⌥M until changed;
+    /// kept while it is off, so turning it on again brings it back.
+    #[serde(
+        default = "companion_hotkey",
+        skip_serializing_if = "is_companion_hotkey"
+    )]
+    pub hotkey: Hotkey,
+    /// The hotkey is off: nothing is registered.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hotkey_off: bool,
+}
+fn companion_hotkey() -> Hotkey {
+    Hotkey::COMPANION
+}
+fn is_companion_hotkey(hotkey: &Hotkey) -> bool {
+    *hotkey == Hotkey::COMPANION
+}
+impl Default for AiConnectorConfig {
+    fn default() -> Self {
+        Self {
+            preview: false,
+            open_deliveries: false,
+            ask: AskWith::Claude,
+            hotkey: Hotkey::COMPANION,
+            hotkey_off: false,
+        }
+    }
+}
+/// Where the Ask button sends a document or a Project.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AskWith {
+    #[default]
+    #[serde(rename = "claude")]
+    Claude,
+    #[serde(rename = "chatgpt")]
+    ChatGpt,
+    /// Copy for AI: the document's text, for any chat.
+    #[serde(rename = "copy")]
+    CopyForAi,
+}
+impl AskWith {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+impl AiConnectorConfig {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+/// Settings › Detection › Categories to detect: scans of
+/// documents outside a Project skip these, and a new Project's list starts
+/// here.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CategoriesConfig {
-    /// Category tokens scans skip, as in a case's `skip`.
+    /// Category tokens scans skip, as in a Project's `skip`.
     pub skip: Vec<String>,
 }
 impl CategoriesConfig {
@@ -342,7 +428,7 @@ impl CategoriesConfig {
             .filter(|c| self.skip.iter().any(|s| s == c.token()))
             .collect()
     }
-    /// Whether scans of documents without a case detect `category`.
+    /// Whether scans of documents outside a Project detect `category`.
     pub fn detects(&self, category: mdoc_pii::Category) -> bool {
         !self.skip.iter().any(|s| s == category.token())
     }
@@ -368,9 +454,10 @@ pub struct Preferences {
     /// Absent in settings saved before the update check existed.
     #[serde(default)]
     pub updates: UpdatesConfig,
-    /// Absent in settings saved before saved cases existed.
-    #[serde(default)]
-    pub cases: CasesConfig,
+    /// Absent in settings saved before saved cases existed; still written
+    /// under their name, so the file keeps its shape.
+    #[serde(default, rename = "cases")]
+    pub retired_close: RetiredCloseConfig,
     /// Absent while every category is detected, so older files and the
     /// default file stay as they were.
     #[serde(default, skip_serializing_if = "CategoriesConfig::is_default")]
@@ -379,6 +466,10 @@ pub struct Preferences {
     /// default file stay as they were.
     #[serde(default, skip_serializing_if = "GeneralConfig::is_default")]
     pub general: GeneralConfig,
+    /// Absent while the connector is off, so older files and the default
+    /// file stay as they were.
+    #[serde(default, skip_serializing_if = "AiConnectorConfig::is_default")]
+    pub ai_connector: AiConnectorConfig,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -388,9 +479,10 @@ impl Default for Preferences {
             pseudonymization: PiiConfig::default(),
             spelling: SpellingConfig::default(),
             updates: UpdatesConfig::default(),
-            cases: CasesConfig::default(),
+            retired_close: RetiredCloseConfig::default(),
             categories: CategoriesConfig::default(),
             general: GeneralConfig::default(),
+            ai_connector: AiConnectorConfig::default(),
         }
     }
 }
@@ -604,7 +696,7 @@ pub fn is_latest_write(write: u64) -> bool {
 /// Save `prefs` as write `write` of [`next_write`], unless a later write
 /// was started meanwhile; `Ok(false)` when skipped. An older Settings save
 /// still running can then never land over a newer choice (the menu bar
-/// shelf's notes save while the panel may be saving, ADR 0084).
+/// shelf's notes save while the panel may be saving).
 pub fn save_in_order(path: &Path, prefs: &Preferences, write: u64) -> Result<bool, SettingsError> {
     let _guard = PREFS_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     if PREFS_LATEST.load(Ordering::SeqCst) != write {
@@ -712,6 +804,83 @@ mod tests {
         prefs.spelling.english = false;
         assert_eq!(prefs.spelling.options(), None);
     }
+    /// "AI connector (preview)" is off by default and absent from the file
+    /// until it is turned on (#1164 Further Notes).
+    #[test]
+    fn the_ai_connector_is_off_by_default_and_written_only_when_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert!(!Preferences::default().ai_connector.preview);
+        let defaults = serde_json::to_value(Preferences::default()).unwrap();
+        assert!(defaults.get("ai_connector").is_none(), "{defaults}");
+        let mut prefs = Preferences::default();
+        prefs.ai_connector.preview = true;
+        save(&path, &prefs).unwrap();
+        assert_eq!(load(&path).unwrap(), prefs);
+        // Opening deliveries is off by default, and kept once on.
+        let written = serde_json::to_value(&prefs).unwrap();
+        assert_eq!(
+            written["ai_connector"],
+            serde_json::json!({ "preview": true })
+        );
+        prefs.ai_connector.open_deliveries = true;
+        save(&path, &prefs).unwrap();
+        assert!(load(&path).unwrap().ai_connector.open_deliveries);
+    }
+    /// Ask's last choice is Claude until another is chosen, and is written
+    /// only then (#1164 Decision 22).
+    /// The companion's hotkey is ⌥M and on until changed, absent from the
+    /// file until then, and kept while turned off.
+    #[test]
+    fn the_hotkey_is_option_m_until_changed_and_kept_while_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut prefs = Preferences::default();
+        prefs.ai_connector.preview = true;
+        assert_eq!(prefs.ai_connector.hotkey, Hotkey::COMPANION);
+        assert!(!prefs.ai_connector.hotkey_off);
+        let written = serde_json::to_value(&prefs).unwrap();
+        assert_eq!(
+            written["ai_connector"],
+            serde_json::json!({ "preview": true })
+        );
+        let changed = Hotkey::new(true, false, true, false, "Space").unwrap();
+        prefs.ai_connector.hotkey = changed;
+        save(&path, &prefs).unwrap();
+        assert_eq!(load(&path).unwrap().ai_connector.hotkey, changed);
+        let written = serde_json::to_value(&prefs).unwrap();
+        assert_eq!(written["ai_connector"]["hotkey"], "ctrl+shift+Space");
+        prefs.ai_connector.hotkey_off = true;
+        save(&path, &prefs).unwrap();
+        let off = load(&path).unwrap().ai_connector;
+        assert!(off.hotkey_off);
+        assert_eq!(off.hotkey, changed, "kept while off");
+        // A hand-edited shortcut mdoc can't register is refused, as any
+        // invalid setting is.
+        let mut text = serde_json::to_value(&prefs).unwrap();
+        text["ai_connector"]["hotkey"] = "KeyM".into();
+        std::fs::write(&path, text.to_string()).unwrap();
+        assert!(load(&path).is_err());
+    }
+    #[test]
+    fn asks_last_choice_is_written_only_once_it_is_not_claude() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut prefs = Preferences::default();
+        prefs.ai_connector.preview = true;
+        assert_eq!(prefs.ai_connector.ask, AskWith::Claude);
+        let written = serde_json::to_value(&prefs).unwrap();
+        assert!(written["ai_connector"].get("ask").is_none(), "{written}");
+        for (choice, word) in [(AskWith::ChatGpt, "chatgpt"), (AskWith::CopyForAi, "copy")] {
+            prefs.ai_connector.ask = choice;
+            save(&path, &prefs).unwrap();
+            assert_eq!(load(&path).unwrap().ai_connector.ask, choice);
+            let written = serde_json::to_value(&prefs).unwrap();
+            assert_eq!(written["ai_connector"]["ask"], word);
+        }
+        let claude: AiConnectorConfig = serde_json::from_str(r#"{"ask":"claude"}"#).unwrap();
+        assert_eq!(claude.ask, AskWith::Claude);
+    }
     #[test]
     fn default_categories_detect_everything_and_unticked_ones_roundtrip() {
         use mdoc_pii::Category;
@@ -776,6 +945,24 @@ mod tests {
         let loaded = load(&path).unwrap().general;
         assert!(loaded.menu_bar && loaded.shelf_drag_hint_shown);
         assert_eq!(loaded.sidebar_width, None);
+    }
+    #[test]
+    fn comments_show_and_hidden_text_does_not_until_switched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let general = Preferences::default().general;
+        assert!(general.show_comments && !general.show_hidden_text);
+        // A file from before the switches gets the defaults.
+        let mut stored = serde_json::to_value(Preferences::default()).unwrap();
+        stored["general"] = serde_json::json!({ "menu_bar": false });
+        std::fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        let loaded = load(&path).unwrap().general;
+        assert!(loaded.show_comments && !loaded.show_hidden_text);
+        let mut prefs = Preferences::default();
+        prefs.general.show_comments = false;
+        prefs.general.show_hidden_text = true;
+        save(&path, &prefs).unwrap();
+        assert_eq!(load(&path).unwrap(), prefs);
     }
     #[test]
     fn a_dragged_sidebar_width_is_saved_and_absent_while_default() {

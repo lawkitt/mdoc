@@ -7,7 +7,7 @@ import SwiftUI
 /// mentions when pulled up, then Undo, Keep and Replace.
 ///
 /// The bar follows the finger: drag the grabber, the progress line or the
-/// card up for the identity's mentions and down again (docs/mobile-ui.md).
+/// card up for the identity's mentions and down again (docs/specs/mobile.md).
 /// It settles compact or full; dragging down on the compact bar springs
 /// back, and only × ends review.
 struct ReviewBar: View {
@@ -79,6 +79,13 @@ struct ReviewBar: View {
                         .transition(.opacity)
                 }
                 ReviewPager(model: model, candidate: candidate, nudge: drag)
+                    .simultaneousGesture(cardPullGesture)
+                // The chips stay put while the names swipe (#1070), lined up
+                // with the card's words; a new card's cross-fade in.
+                ReviewCard(model: model, candidate: candidate, part: .controls)
+                    .id(candidate.id)
+                    .transition(.opacity)
+                    .padding(.horizontal, ReviewBarMetrics.cardInset + Space.s)
                     .simultaneousGesture(cardPullGesture)
                 VStack(spacing: 0) {
                     // Always built, at no height while the bar is compact, so
@@ -409,7 +416,7 @@ private struct ReviewButtons: View {
                             .accessibilityHidden(true)
                     }
                 }
-            case .replaceThisOne, .showOriginal, .sameAs, .changeCategory:
+            case .replaceThisOne, .sameAs, .changeCategory, .fixWords, .notAName:
                 EmptyView()
             }
         }
@@ -463,7 +470,7 @@ private struct ButtonAccessibility: ViewModifier {
             content.accessibilityIdentifier("review-keep")
         case .replace, .replaceInstead:
             content.accessibilityIdentifier("review-replace")
-        case .replaceThisOne, .showOriginal, .sameAs, .changeCategory:
+        case .replaceThisOne, .sameAs, .changeCategory, .fixWords, .notAName:
             content
         }
     }

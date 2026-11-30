@@ -28,15 +28,15 @@ GitHub's light and dark backgrounds.
 - [Settlement agreement.md](Settlement%20agreement.md) and its
   [.docx](Settlement%20agreement.docx) (`python3 make-demo-docx.py`, needs
   `python-docx`) — a fictional UK settlement with hard cases ("Ms Bennett",
-  "Maya", "Mia", a second Bennett). It reproduces [known issue 4](../../ROADMAP.md#must-fix)
-  and returns to the README once that is fixed.
+  "Maya", "Mia", a second Bennett). It shows 0.1.0-beta.11's known
+  issue 4 and returns to the README once that is fixed.
 - [Соглашение об урегулировании.md](Соглашение%20об%20урегулировании.md) and
   its [.docx](Соглашение%20об%20урегулировании.docx)
   (`python3 make-demo-docx.py "Соглашение об урегулировании.md"`) — its Russian
   counterpart with patronymics, inflected surnames ("Павловой", "Павлову М. С.")
   and a husband sharing the surname. Both demos are the inputs of the captured
   AI replies in [tests/fixtures/restore](../../tests/fixtures/restore/README.md)
-  ([ADR 0056](../adr/0056-captured-ai-reply-fixtures.md)).
+  ([ADR 0056](https://github.com/lawkitt/mdoc/blob/0aaf8f706e754d8b4c9ad905305b7bac194218a1/docs/adr/0056-captured-ai-reply-fixtures.md)).
 
 All people, companies, addresses and numbers are invented; phone numbers are in
 Ofcom's drama range and emails use `.example` domains.
@@ -49,7 +49,7 @@ From a lawkitt/web checkout, with this release installed in `/Applications`:
 videos/mdoc/capture/all.sh
 ```
 
-It runs mdoc in an isolated profile (your own session and cases are untouched),
+It runs mdoc in an isolated profile (your own session and Vault are untouched),
 drives the window, and writes stills, clips and films. The README files are the
 `review`, `restore`, `compare` and `court-ocr` stills resized to 2000 px, and the
 `detect,popup,apply,chat,restore` cut encoded as WebP (1280 px, 12 fps,

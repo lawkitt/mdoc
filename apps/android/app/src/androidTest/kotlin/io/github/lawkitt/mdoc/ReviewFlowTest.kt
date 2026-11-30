@@ -4,12 +4,12 @@ import android.content.ClipboardManager
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.lawkitt.mdoc.core.CaseChoice
 import io.github.lawkitt.mdoc.core.Category
 import io.github.lawkitt.mdoc.core.ImportSource
 import io.github.lawkitt.mdoc.core.JobObserver
@@ -24,7 +24,7 @@ import org.junit.runner.RunWith
 import uniffi.mdoc_ffi.JobStage
 
 /**
- * The review flow on the core, through the screens (ADR 0085, 0089): open a
+ * The review flow on the core, through the screens: open a
  * document, see its replacement, Copy for AI carries the alias and not the
  * original, and a pasted AI reply comes back restored. The twin of the iOS
  * `ReviewFlowUITests`; the emulator is below the detector floor, so the
@@ -32,7 +32,11 @@ import uniffi.mdoc_ffi.JobStage
  */
 @RunWith(AndroidJUnit4::class)
 class ReviewFlowTest {
-    @get:Rule
+    /** Its own Vault, below the floor: names marked by hand make a document Ready to share. */
+    @get:Rule(order = 0)
+    val core = TestCore()
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as MdocApplication
@@ -41,7 +45,7 @@ class ReviewFlowTest {
 
     @Before
     fun seed() {
-        val session = app.core.documents.importDocument(ImportSource.Text(letter), title, CaseChoice.New(title))
+        val session = app.core.documents.importDocument(ImportSource.Text(letter), title)
         session.recognize(object : JobObserver {
             override fun stage(stage: JobStage) = Unit
 
@@ -51,23 +55,25 @@ class ReviewFlowTest {
         session.addReplacement(SourceRange(start, start + "Maya Bennett".length), Category.Person)
     }
 
-    private fun waitFor(text: String) = compose.waitUntil(15_000) {
+    private fun waitFor(text: String) = compose.waitUntil(HOST_STALLS) {
         compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     }
 
     @Test
     fun openReviewShareRestore() {
-        // Home lists it, ready to share.
+        // All Documents lists it, ready to share.
         compose.activityRule.scenario.onActivity { it.recreate() }
-        waitFor(title)
-        compose.onNodeWithText(title).performClick()
+        compose.openDocument(title)
 
         // Copy for AI: the alias, never the original.
         waitFor("Copy")
         // Only the app with window focus reads the clipboard (#545).
         awaitWindowFocus()
         compose.onNodeWithText("Copy").performClick()
-        compose.waitForIdle()
+        // Below the floor the first Copy asks.
+        waitFor("I checked the names myself")
+        compose.onNodeWithTag("refusal-step").performClick()
+        waitFor("Copied for AI")
         awaitWindowFocus()
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         var copied = ""

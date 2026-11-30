@@ -8,7 +8,10 @@ struct MdocApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        ReviewHint.configure(testing: LaunchConfiguration.current.isUITesting)
+        // Unit tests run in the app as their host: no TipKit there.
+        let unitTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        let launch = LaunchConfiguration.current
+        Hints.shared.start(unitTesting ? .unitTesting : launch.isUITesting ? .uiTesting(showsTips: launch.showsTips) : .live)
     }
 
     private var theme: AppTheme { app.preferences.theme }
@@ -16,15 +19,19 @@ struct MdocApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(app: app)
+                // Pseudonymize text runs on the window's model.
+                .task(id: ObjectIdentifier(app)) { ShortcutsHost.shared.attach(app) }
                 .onOpenURL { url in
                     // "Open in mdoc" from the share sheet's app row.
-                    app.receiveFile(url)
+                    app.openInMdoc(url)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                     app.saveDeferred()
                 }
-                // Settings › Appearance › Theme (ADR 0099), for every window.
-                .preferredColorScheme(theme.colorScheme)
+                // Settings › Appearance › Theme (ADR 0099), for every window
+                // and sheet. No `preferredColorScheme`: back to nil it keeps
+                // the last Light or Dark, so Automatic never followed the
+                // system (#1070).
                 .onChange(of: theme, initial: true) { theme.apply() }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -44,6 +51,8 @@ struct MdocApp: App {
             // The unlock's notification can come while mdoc is suspended.
             if phase == .active {
                 app.saveDeferred()
+                // A reply Restore with mdoc saved meanwhile.
+                app.takeInChanges()
             }
         }
         .commands {
@@ -54,7 +63,7 @@ struct MdocApp: App {
                 // was Start in ADR 0102).
                 Button("New document") { app.newDocument() }
                     .keyboardShortcut("n", modifiers: .command)
-                Button("Search documents and cases") {
+                Button("Search documents and Projects") {
                     // In edit mode ⌘K is the text's Link… (ADR 0109): the
                     // menu's key comes first, so it asks the text view.
                     let link = #selector(CandidateTextView.linkKey)

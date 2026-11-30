@@ -22,6 +22,9 @@ struct Presenter: ViewModifier {
                     app.receiveImages(images, scanned: true)
                 } onCancel: {
                     navigator.dismiss()
+                } onFail: { error in
+                    // The error replaces the camera, which closes.
+                    app.present(error)
                 }
                 .ignoresSafeArea()
             }
@@ -32,11 +35,11 @@ struct Presenter: ViewModifier {
                 guard !items.isEmpty else { return }
                 photoItems = []
                 Task {
-                    var images: [Data] = []
+                    // A photo Photos can't hand over stays in the batch as
+                    // nil, so the importer says so instead of dropping it.
+                    var images: [Data?] = []
                     for item in items {
-                        if let data = try? await item.loadTransferable(type: Data.self) {
-                            images.append(data)
-                        }
+                        images.append((try? await item.loadTransferable(type: Data.self)) ?? nil)
                     }
                     app.receiveImages(images, scanned: false)
                 }
@@ -57,7 +60,7 @@ struct Presenter: ViewModifier {
     private var sheets: Sheets { Sheets(app: app) }
 }
 
-/// Rename…, New case… and errors.
+/// Rename…, New Project… and errors.
 private struct Dialogs: ViewModifier {
     let app: AppModel
     @Binding var draft: String
@@ -68,12 +71,12 @@ private struct Dialogs: ViewModifier {
         if case .renameDocument(let id) = navigator.presentation { id } else { nil }
     }
 
-    private var renamingCase: CaseID? {
-        if case .renameCase(let id) = navigator.presentation { id } else { nil }
+    private var renamingProject: ProjectID? {
+        if case .renameProject(let id) = navigator.presentation { id } else { nil }
     }
 
-    private var movingToNewCase: DocumentID? {
-        if case .moveToNewCase(let id) = navigator.presentation { id } else { nil }
+    private var movingToNewProject: DocumentID? {
+        if case .moveToNewProject(let id) = navigator.presentation { id } else { nil }
     }
 
     private var error: String? {
@@ -84,8 +87,25 @@ private struct Dialogs: ViewModifier {
         if case .restoreSample(let id) = navigator.presentation { id } else { nil }
     }
 
+    private var repeatedImport: RepeatedImport? {
+        if case .repeatedImport(let repeated) = navigator.presentation { repeated } else { nil }
+    }
+
     func body(content: Content) -> some View {
         content
+            .modifier(ProjectDialogs(app: app, draft: $draft))
+            // An import of a file already in mdoc, in #1107's words.
+            .alert(
+                Text("“\(repeatedImport?.name ?? "")” is already in mdoc"),
+                isPresented: navigator.isPresenting { if case .repeatedImport = $0 { true } else { false } },
+                presenting: repeatedImport
+            ) { repeated in
+                Button("Open Existing") { app.openExisting(repeated) }
+                Button("Import Again") { app.importAgain(repeated) }
+                Button("Cancel", role: .cancel) { app.cancelImport(repeated) }
+            } message: { _ in
+                Text("Open the document you imported before, or import the file again as a new document.")
+            }
             .alert("Rename document", isPresented: navigator.isPresenting { if case .renameDocument = $0 { true } else { false } }) {
                 TextField("Title", text: $draft)
                     .accessibilityIdentifier("rename-field")
@@ -94,29 +114,29 @@ private struct Dialogs: ViewModifier {
                     if let id = renamingDocument { app.rename(id, to: draft) }
                 }
             } message: {
-                Text("Its case keeps its names.")
+                Text("Its names stay with it.")
             }
             .onChange(of: renamingDocument) { _, id in draft = id.flatMap { app.library.document($0)?.title } ?? "" }
-            .alert("Rename case", isPresented: navigator.isPresenting { if case .renameCase = $0 { true } else { false } }) {
+            .alert("Rename Project", isPresented: navigator.isPresenting { if case .renameProject = $0 { true } else { false } }) {
                 TextField("Name", text: $draft)
                 Button("Cancel", role: .cancel) {}
                 Button("Rename") {
-                    if let id = renamingCase { app.renameCase(id, to: draft) }
+                    if let id = renamingProject { app.renameProject(id, to: draft) }
                 }
             }
-            .onChange(of: renamingCase) { _, id in draft = app.library.cases.first { $0.id == id }?.name ?? "" }
-            .alert("New case", isPresented: navigator.isPresenting { if case .moveToNewCase = $0 { true } else { false } }) {
+            .onChange(of: renamingProject) { _, id in draft = app.library.projects.first { $0.id == id }?.name ?? "" }
+            .alert("New Project", isPresented: navigator.isPresenting { if case .moveToNewProject = $0 { true } else { false } }) {
                 TextField("Name", text: $draft)
                 Button("Cancel", role: .cancel) {}
                 Button("Move") {
-                    if let id = movingToNewCase { app.move(id, to: .newCase(name: draft)) }
+                    if let id = movingToNewProject { app.move(id, to: .newProject(name: draft)) }
                 }
-                // A case needs a name (#677).
+                // A Project needs a name (#677).
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } message: {
-                Text("The document leaves its case. Replies already sent still restore with the old case.")
+                Text("The document leaves where it is for a new Project. Replies already sent still restore with the names they were sent with.")
             }
-            .onChange(of: movingToNewCase) { draft = "" }
+            .onChange(of: movingToNewProject) { draft = "" }
             // Try a sample on an edited sample (ADR 0109).
             .alert("Restore the sample?", isPresented: navigator.isPresenting { if case .restoreSample = $0 { true } else { false } }) {
                 Button("Cancel", role: .cancel) {}
@@ -126,6 +146,7 @@ private struct Dialogs: ViewModifier {
             } message: {
                 Text("Your edits to it will be lost.")
             }
+            .modifier(RefusalDialog(app: app))
             .alert(
                 "Something went wrong",
                 isPresented: navigator.isPresenting { if case .error = $0 { true } else { false } },
@@ -138,7 +159,98 @@ private struct Dialogs: ViewModifier {
     }
 }
 
-/// Settings, Paste, and the sheets that carry a value: All cases…, Share
+/// A refused Share from a row's menu, in plain words; its step opens the
+/// document and takes it (#1209).
+private struct RefusalDialog: ViewModifier {
+    let app: AppModel
+
+    private var navigator: Navigator { app.navigator }
+
+    private var refusal: (id: DocumentID, refusal: HandOffRefusal)? {
+        if case .refusal(let id, let refusal) = navigator.presentation { (id, refusal) } else { nil }
+    }
+
+    func body(content: Content) -> some View {
+        content.alert(
+            Text(refusal?.refusal.reason ?? ""),
+            isPresented: navigator.isPresenting { if case .refusal = $0 { true } else { false } },
+            presenting: refusal
+        ) { refused in
+            if let step = app.step(for: refused.refusal, of: refused.id) {
+                Button(step.title) { app.take(step, on: refused.id) }
+            }
+            Button(refused.refusal.dismissTitle, role: .cancel) { navigator.dismiss() }
+        } message: { refused in
+            Text(refused.refusal.detail)
+        }
+    }
+}
+
+/// New Project and Delete Project (#1091 Decisions 9 and 34).
+private struct ProjectDialogs: ViewModifier {
+    let app: AppModel
+    @Binding var draft: String
+
+    private var navigator: Navigator { app.navigator }
+
+    /// The Project Delete Project… asks about, while it is there.
+    private var deleting: ProjectSummary? {
+        guard case .deleteProject(let id) = navigator.presentation else { return nil }
+        return app.library.project(id)
+    }
+
+    private var isDeleting: Binding<Bool> {
+        navigator.isPresenting { if case .deleteProject = $0 { true } else { false } }
+    }
+
+    func body(content: Content) -> some View {
+        let deleting = deleting
+        let count = deleting.map { app.library.documents(in: $0.id).count } ?? 0
+        content
+            .alert("New Project", isPresented: navigator.isPresenting { if case .newProject = $0 { true } else { false } }) {
+                TextField("Name", text: $draft)
+                    .accessibilityIdentifier("new-project-name")
+                Button("Cancel", role: .cancel) {}
+                Button("Create") { app.newProject(named: draft) }
+                    // A Project needs a name (#677).
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } message: {
+                Text("Documents you add from its page land in it.")
+            }
+            .onChange(of: navigator.presentation?.id == Presentation.newProject.id) { _, shown in
+                if shown { draft = "" }
+            }
+            // A Project with documents: move them to Unfiled or delete
+            // them; its own AI replies go either way (the maintainer's
+            // answer on #1091).
+            .alert(
+                Text("Delete “\(deleting?.name ?? "")”?"),
+                isPresented: count > 0 ? isDeleting : .constant(false),
+                presenting: deleting
+            ) { project in
+                Button("Move its documents to Unfiled") { app.deleteProject(project.id, documents: .moveToUnfiled) }
+                Button("Delete them", role: .destructive) { app.deleteProject(project.id, documents: .deleteDocuments) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text(count == 1
+                    ? "Its document can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way."
+                    : "Its \(count) documents can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way.")
+            }
+            // An empty Project asks plainly, as desktop does.
+            .alert(
+                "Delete Project?",
+                isPresented: deleting != nil && count == 0 ? isDeleting : .constant(false),
+                presenting: deleting
+            ) { project in
+                Button("Delete", role: .destructive) { app.deleteProject(project.id, documents: .deleteDocuments) }
+                Button("Cancel", role: .cancel) {}
+            } message: { project in
+                Text("“\(project.name)” has no documents. Its names and its AI replies are deleted with it.")
+            }
+    }
+}
+
+/// Settings and the sheets that carry a value: All projects…, Share
 /// and the import sheet.
 private struct Sheets: ViewModifier {
     let app: AppModel
@@ -148,11 +260,11 @@ private struct Sheets: ViewModifier {
 
     /// A sheet that carries a value.
     private enum Sheet: Identifiable {
-        case chooseCase(DocumentID), share(ShareItems), importing(PendingImport)
+        case chooseProject(DocumentID), share(ShareItems), importing(PendingImport)
 
         init?(_ presentation: Presentation) {
             switch presentation {
-            case .chooseCase(let id): self = .chooseCase(id)
+            case .chooseProject(let id): self = .chooseProject(id)
             case .share(let items): self = .share(items)
             case .importing(let pending): self = .importing(pending)
             default: return nil
@@ -161,7 +273,7 @@ private struct Sheets: ViewModifier {
 
         var id: String {
             switch self {
-            case .chooseCase(let id): Presentation.chooseCase(id).id
+            case .chooseProject(let id): Presentation.chooseProject(id).id
             case .share(let items): Presentation.share(items).id
             case .importing(let pending): Presentation.importing(pending).id
             }
@@ -175,24 +287,20 @@ private struct Sheets: ViewModifier {
                     app.trySample()
                 }
             }
-            .sheet(isPresented: navigator.isPresenting { if case .intake(.paste) = $0 { true } else { false } }) {
-                PasteTextSheet(cases: library.cases) { text, title, caseChoice in
-                    navigator.dismiss()
-                    app.addText(text, title: title, into: caseChoice)
-                }
-            }
-            .sheet(item: navigator.presented(Sheet.init)) { sheet in
+            // A reply saved through Restore with mdoc from a share sheet
+            // shows once it closes.
+            .sheet(item: navigator.presented(Sheet.init), onDismiss: { app.takeInChanges() }) { sheet in
                 switch sheet {
-                case .chooseCase(let id):
-                    CasePicker(cases: library.cases.filter { $0.id != library.document(id)?.caseID }) { caseID in
+                case .chooseProject(let id):
+                    ProjectPicker(projects: library.projects.filter { $0.id != library.document(id)?.projectID }) { projectID in
                         navigator.dismiss()
-                        app.move(id, to: .existing(caseID))
+                        app.move(id, to: .existing(projectID))
                     }
                 case .share(let items):
                     ActivityView(items: items.items)
                 case .importing(let pending):
-                    ImportSheet(pending: pending, cases: library.cases) { title, caseChoice in
-                        app.finishImport(pending, title: title, into: caseChoice)
+                    ImportSheet(pending: pending, projects: library.projects, startingProject: pending.project) { title, project in
+                        app.finishImport(pending, title: title, into: project)
                     }
                 }
             }

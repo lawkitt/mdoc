@@ -22,7 +22,7 @@ final class NewDocumentTests: XCTestCase {
         wait(for: [met], timeout: timeout)
     }
 
-    /// New document from the + menu: open, in edit mode, in a case of its
+    /// New document from the + menu: open, in edit mode, in a Project of its
     /// own.
     private func newDocument(_ app: AppModel) throws -> DocumentViewModel {
         app.newDocument()
@@ -52,21 +52,22 @@ final class NewDocumentTests: XCTestCase {
     func testANewDocumentOpensInEditModeAndGoesWhenLeftEmpty() throws {
         let app = try app()
         let before = app.library.documents.count
-        let cases = app.library.cases.count
+        let projects = app.library.projects.count
         let model = try newDocument(app)
         XCTAssertEqual(app.navigator.openDocument, model.id)
         XCTAssertEqual(model.snapshot.origin, .new)
         XCTAssertEqual(model.snapshot.title, "New document")
         XCTAssertEqual(model.snapshot.markdown, "")
         XCTAssertEqual(app.library.documents.count, before + 1)
-        XCTAssertEqual(app.library.cases.count, cases + 1, "a case of its own")
+        XCTAssertEqual(app.library.projects.count, projects, "Unfiled: no Project of its own")
+        XCTAssertNil(model.snapshot.projectID)
 
-        // Typed and deleted again, then left: no empty row, no empty case.
+        // Typed and deleted again, then left: no empty row.
         type("x", in: model)
         XCTAssertNotNil(model.typed(SourceRange(start: 0, end: 1), ""))
         app.showStart()
         XCTAssertEqual(app.library.documents.count, before)
-        XCTAssertEqual(app.library.cases.count, cases)
+        XCTAssertEqual(app.library.projects.count, projects)
         XCTAssertFalse(app.library.documents.contains { $0.id == model.id })
         XCTAssertNil(app.documents.model(for: model.id))
     }
@@ -81,7 +82,7 @@ final class NewDocumentTests: XCTestCase {
         await model.discoverNow()
         XCTAssertEqual(model.snapshot.title, "Lease agreement")
         XCTAssertEqual(app.library.document(model.id)?.title, "Lease agreement")
-        XCTAssertEqual(app.library.caseSummary(of: try XCTUnwrap(app.library.document(model.id)))?.name, "Lease agreement")
+        XCTAssertNil(app.library.document(model.id)?.projectID, "no Project follows it")
 
         model.doneEditing()
         app.rename(model.id, to: "Flat 3")
@@ -181,6 +182,94 @@ final class NewDocumentTests: XCTestCase {
         let candidates = letter.snapshot.candidates
         XCTAssertTrue(candidates.contains { $0.original == "new.person@example.com" && $0.state == .proposed })
         XCTAssertTrue(candidates.contains { $0.original == first.original && $0.state == .replaced })
+    }
+
+    /// Find names again tapped right after Done, while Done's discovery and
+    /// edit scan run off the main thread (#1255). Here Done's discovery is
+    /// slow, as on a phone: it goes on once the core's scan has begun, or
+    /// after half a second. Find names again waits for Done's work, so
+    /// Done's edit scan, a newer core job, never stops the scan, which
+    /// would end it as failed with the typed name maybe not yet proposed,
+    /// and Done's older snapshot never replaces the scan's.
+    func testFindNamesAgainRightAfterDoneWaitsForDonesScan() async throws {
+        seeded = try Fixture.seeded()
+        let session = SlowJobs(try seeded.session(seeded.letter), seconds: 0)
+        let started = Signal()
+        let editsScanned = Signal()
+        session.beforeDiscover = { started.wait(timeout: 0.5) }
+        session.afterScanEdits = { editsScanned.raise() }
+        // The core's scan, once begun, gives Done's edit scan the time to start.
+        session.coreScanStarted = {
+            started.raise()
+            editsScanned.wait(timeout: 5)
+        }
+        let letter = DocumentViewModel(
+            session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()),
+            storage: seeded.storage, findsNames: true)
+        letter.enterEditMode()
+        type("\n\nCopy to new.person@example.com.", in: letter)
+        letter.doneEditing()
+        await letter.findNamesAgain()
+
+        XCTAssertNil(letter.errorMessage, "Done's edit scan stopped the scan")
+        XCTAssertTrue(letter.notice?.hasSuffix("to review: tap underlined text") ?? false, letter.notice ?? "no notice")
+        let typed = { letter.snapshot.candidates.contains { $0.original == "new.person@example.com" && $0.state == .proposed } }
+        XCTAssertTrue(typed())
+        await letter.doneWork?.value
+        XCTAssertTrue(typed(), "Done's snapshot replaced the scan's")
+        XCTAssertEqual(letter.snapshot.candidates, session.snapshot().candidates)
+    }
+
+    /// A second Done while Find names again waits for the first (#1255
+    /// review): it waits for that one too, whose edit scan would otherwise
+    /// stop the scan. The first Done is held after its edit scan until the
+    /// second Done; the second's discovery goes on once the core's scan
+    /// has begun, or after half a second.
+    func testFindNamesAgainWaitsForADoneTappedWhileItWaits() async throws {
+        seeded = try Fixture.seeded()
+        let session = SlowJobs(try seeded.session(seeded.letter), seconds: 0)
+        let held = Signal()
+        let firstScanned = Signal()
+        let started = Signal()
+        let editsScanned = Signal()
+        let discoveries = Calls()
+        let editScans = Calls()
+        session.beforeDiscover = { if discoveries.next() == 2 { started.wait(timeout: 0.5) } }
+        session.afterScanEdits = {
+            if editScans.next() == 1 {
+                firstScanned.raise()
+                held.wait(timeout: 10)
+            } else {
+                editsScanned.raise()
+            }
+        }
+        session.coreScanStarted = {
+            started.raise()
+            editsScanned.wait(timeout: 5)
+        }
+        let letter = DocumentViewModel(
+            session: session, jobs: LongJobRunner(background: NoBackgroundContinuation()),
+            storage: seeded.storage, findsNames: true)
+        letter.enterEditMode()
+        type("\n\nCopy to new.person@example.com.", in: letter)
+        letter.doneEditing()
+        // Runs at once, up to its wait for Done.
+        let again = Task.immediate { await letter.findNamesAgain() }
+        let scanned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in firstScanned.isRaised }, object: nil)
+        await fulfillment(of: [scanned], timeout: 10)
+        letter.enterEditMode()
+        XCTAssertTrue(letter.isEditing)
+        type("\n\nAnd other.person@example.com.", in: letter)
+        letter.doneEditing()
+        held.raise()
+        await again.value
+
+        XCTAssertNil(letter.errorMessage, "the second Done's edit scan stopped the scan")
+        XCTAssertTrue(letter.notice?.hasSuffix("to review: tap underlined text") ?? false, letter.notice ?? "no notice")
+        for email in ["new.person@example.com", "other.person@example.com"] {
+            XCTAssertTrue(letter.snapshot.candidates.contains { $0.original == email && $0.state == .proposed }, email)
+        }
+        XCTAssertEqual(letter.donesLeft, 0)
     }
 
     // MARK: The sample

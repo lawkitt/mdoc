@@ -6,10 +6,8 @@ import SwiftUI
 struct IdentitiesPanel: View {
     @Bindable var model: DocumentViewModel
     @State private var sameAsSource: IdentityID?
-    /// The drawer's own close, which slides it shut.
-    @Environment(\.closeDrawer) private var closeDrawer
 
-    /// In the drawer: a row closes it, and it has its own close button.
+    /// In the drawer: a row closes it.
     private var inDrawer: Bool { model.identitiesPlacement == .drawer }
 
     var body: some View {
@@ -23,8 +21,7 @@ struct IdentitiesPanel: View {
                 if inDrawer { model.showIdentities(false) }
                 model.beginReview(focus: focus)
             },
-            onPickSameAs: { sameAsSource = $0 },
-            onClose: inDrawer ? closeDrawer ?? { model.showIdentities(false) } : nil)
+            onPickSameAs: { sameAsSource = $0 })
         // In the drawer the document's own toast is under the panel.
         .modifier(DrawerToast(model: model, enabled: inDrawer && model.identitiesDrawerOpen))
         .sheet(item: Binding(get: { sameAsSource.map(Source.init) }, set: { if $0 == nil { sameAsSource = nil } })) { source in
@@ -44,45 +41,39 @@ struct IdentitiesPanel: View {
     }
 }
 
-/// iPhone: the open document's Identities as a drawer from the right edge,
-/// the mirror of the sidebar (2026-11-06 grill, Q8). Without a document,
-/// or in a regular window, the screen shows as it is.
-struct IdentitiesDrawer<Content: View>: View {
-    let model: DocumentViewModel?
-    let layout: DocumentLayout
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        if let model, layout.identities(hasRightPane: model.hasRightPane) == .drawer {
-            // The drawer, not the wish: a wide window that narrows keeps
-            // the text in view (#674).
-            SideDrawer(
-                side: .trailing,
-                isOpen: Binding(get: { model.identitiesDrawerOpen }, set: { model.showIdentities($0) }),
-                closeLabel: "Close Identities",
-                // Hidden while editing: no edge swipe until Done (ADR 0110).
-                opensFromEdge: !model.isEditing
-            ) {
-                IdentitiesPanel(model: model)
-            } content: {
-                content()
-            }
-        } else {
-            content()
+extension IdentitiesPanel {
+    /// iPhone: the open document's Identities as the drawer's trailing
+    /// panel, the mirror of the sidebar (2026-11-06 grill, Q8). Without a
+    /// document, or in a regular window, there is none.
+    static func drawer(model: DocumentViewModel?, layout: DocumentLayout) -> DrawerPanel<IdentitiesPanel>? {
+        // The drawer, not the wish: a wide window that narrows keeps the
+        // text in view (#674).
+        guard let model, layout.identities(hasRightPane: model.hasRightPane) == .drawer else { return nil }
+        return DrawerPanel(
+            isOpen: Binding(get: { model.identitiesDrawerOpen }, set: { model.showIdentities($0) }),
+            closeLabel: "Close Identities",
+            // Hidden while editing: no swipe until Done (ADR 0110), nor over
+            // the Original, which hides the Identities button. Fixing a
+            // name's words, only the edge: a swipe over the table or the text
+            // is the fix's (ADR 0115).
+            opens: model.isEditing || model.originalCoversText ? .never : model.wordsFix != nil ? .edge : .anywhere
+        ) {
+            IdentitiesPanel(model: model)
         }
     }
 }
 
 /// The document's toast ("Replaced Maya Bennett · Undo") over the drawer.
+/// Always the same views, only no toast while not `enabled`: a branch on
+/// it made the whole panel anew whenever the drawer opened, cross-faded by
+/// the drawer's animation, and the sidebar under it showed through.
 private struct DrawerToast: ViewModifier {
     @Bindable var model: DocumentViewModel
     let enabled: Bool
 
     func body(content: Content) -> some View {
-        if enabled {
-            content.toast($model.toast)
-        } else {
-            content
-        }
+        content.toast(Binding(
+            get: { enabled ? model.toast : nil },
+            set: { model.toast = $0 }))
     }
 }

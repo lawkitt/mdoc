@@ -1,4 +1,4 @@
-//! Undo and redo (ADR 0098): the line of states desktop's editor keeps
+//! Undo and redo: the line of states desktop's editor keeps
 //! (`crates/mdoc-editor/src/input.rs`, 256 steps), each with its text and
 //! the step that made it. Travelling sends `mdoc_pii::Review` the same
 //! transaction an editor undo sends: a change with no edits, and every state
@@ -22,6 +22,9 @@ pub enum StepKind {
     ReplaceAll,
     /// A selection marked as a proposal.
     Mark,
+    /// Replace in selection: the proposals in a selection copied by hand
+    /// ("Replace N and copy").
+    ReplaceSelection,
     Rename,
     Category,
     /// Same as…: an identity, or one mention, linked to another identity.
@@ -30,14 +33,20 @@ pub enum StepKind {
     NewAlias,
     /// Belongs to…: a contact's owner set or cleared.
     Owner,
-    /// Joining a case renumbered aliases or proposed its names.
-    JoinCase,
-    /// A run of typing in edit mode (ADR 0109), coalesced as desktop's
+    /// Joining a Project renumbered aliases or proposed its names.
+    JoinProject,
+    /// A run of typing in edit mode, coalesced as desktop's
     /// editor coalesces it.
     Typing,
-    /// One edit-mode command (ADR 0109): a toolbar or formatting-keyboard
+    /// One edit-mode command: a toolbar or formatting-keyboard
     /// button, a hardware shortcut or the link sheet.
     Formatting,
+    /// Fix the words: a name's span moved, its new wording in
+    /// the old one's place everywhere it fits.
+    FixWords,
+    /// Not a name: marks taken off, of one mention or of an
+    /// identity's.
+    NotAName,
 }
 
 impl StepKind {
@@ -47,14 +56,17 @@ impl StepKind {
             Self::Keep => "Keep",
             Self::ReplaceAll => "Replace all",
             Self::Mark => "Mark",
+            Self::ReplaceSelection => "Replace in selection",
             Self::Rename => "Rename",
             Self::Category => "Category",
             Self::SameAs => "Same as",
             Self::NewAlias => "New alias",
             Self::Owner => "Belongs to",
-            Self::JoinCase => "Join case",
+            Self::JoinProject => "Join Project",
             Self::Typing => "Typing",
             Self::Formatting => "Formatting",
+            Self::FixWords => "Fix the words",
+            Self::NotAName => "Not a name",
         }
     }
 }

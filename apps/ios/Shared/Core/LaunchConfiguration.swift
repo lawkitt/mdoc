@@ -4,8 +4,8 @@ import Foundation
 /// environment: every UI-test flag in one place (ADR 0104). A normal launch
 /// has none of them.
 struct LaunchConfiguration: Sendable, Equatable {
-    /// Launch argument for UI tests: a separate, fresh storage root, case
-    /// key and preferences, and a device below the detector floor, so no
+    /// Launch argument for UI tests: a separate, fresh storage root, the
+    /// Vault key and preferences, and a device below the detector floor, so no
     /// model is needed; the seeded document is scanned with the structured
     /// rules.
     static let uiTestingArgument = "-mdoc-ui-testing"
@@ -27,15 +27,31 @@ struct LaunchConfiguration: Sendable, Equatable {
     /// `MDOC_KEEP_LIBRARY=1`: a relaunch in a UI test opens the test library
     /// as the last launch left it, to check what was saved.
     var keepsLibrary = false
-    /// `MDOC_UI_RULES_FIND_NAMES=1`: below the floor, Find names and Find
-    /// names again show as at the detector tier and run the structured
-    /// rules in the detector's place, so a UI test finds an email it typed
-    /// without the model (ADR 0109). The app never offers this tier.
-    var rulesFindNames = false
+    /// `MDOC_SHOW_TIPS=1`: a UI test of a hint sees every tip
+    /// (`Tips.showAllTipsForTesting()`); the others see none.
+    var showsTips = false
+    /// `MDOC_UI_NOTICE`: the notice card's UI test gives the open document
+    /// this import notice, since a phone's import seldom skips pages.
+    var uiNotice: String?
+    /// `MDOC_SEED_RESTORE=1`: the Restore extension's device test seeds a
+    /// Project document and an Unfiled document, both reviewed
+    /// (`UITestSeed.seedRestorePlaces`).
+    var seedsRestorePlaces = false
+    /// `MDOC_UI_READINESS` (`changed` or `excluded`): every saved document
+    /// reads as changed since its review, or excluded from AI. Only a
+    /// computer makes either today, so the refusals' UI tests stand in.
+    var uiReadiness: SavedReadiness?
+    /// `MDOC_MARKED_LIFETIME` (seconds): a marked copy leaves the clipboard
+    /// this soon instead of after ten minutes, so a UI test sees which
+    /// copies are marked.
+    var markedCopyLifetime: TimeInterval?
 
     init() {}
 
+    /// A Release build reads none of them: the UI tests and the device
+    /// scripts run Debug builds.
     init(arguments: [String], environment: [String: String]) {
+        #if DEBUG
         isUITesting = arguments.contains(Self.uiTestingArgument)
         guard isUITesting else { return }
         seedFile = environment["MDOC_SEED_FILE"]
@@ -43,7 +59,16 @@ struct LaunchConfiguration: Sendable, Equatable {
         realDownloads = environment["MDOC_REAL_DOWNLOADS"] == "1"
         detectorTier = environment["MDOC_UI_DETECTOR_TIER"] == "1"
         keepsLibrary = environment["MDOC_KEEP_LIBRARY"] == "1"
-        rulesFindNames = environment["MDOC_UI_RULES_FIND_NAMES"] == "1"
+        showsTips = environment["MDOC_SHOW_TIPS"] == "1"
+        uiNotice = environment["MDOC_UI_NOTICE"]
+        seedsRestorePlaces = environment["MDOC_SEED_RESTORE"] == "1"
+        uiReadiness = switch environment["MDOC_UI_READINESS"] {
+        case "changed": .changedSinceReview
+        case "excluded": .excludedFromAI
+        default: nil
+        }
+        markedCopyLifetime = environment["MDOC_MARKED_LIFETIME"].flatMap(TimeInterval.init)
+        #endif
     }
 
     /// This process's launch, parsed on first use.
@@ -52,7 +77,7 @@ struct LaunchConfiguration: Sendable, Equatable {
 
     /// Below the detector floor: the app offers no Find names, and only the
     /// UI tests' seed scans, with the structured rules.
-    static let belowFloorMemory: UInt64 = 4 * 1_073_741_824
+    static let belowFloorMemory: UInt64 = 3 * 1_073_741_824
 
     /// The RAM the core plans models for: UI tests stand below the floor
     /// unless they ask for the detector tier.

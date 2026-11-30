@@ -3,7 +3,6 @@ package io.github.lawkitt.mdoc
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.lawkitt.mdoc.core.CaseChoice
 import io.github.lawkitt.mdoc.core.ImportSource
 import io.github.lawkitt.mdoc.core.JobObserver
 import io.github.lawkitt.mdoc.core.SourceKind
@@ -22,7 +21,7 @@ import uniffi.mdoc_ffi.JobStage
 import uniffi.mdoc_ffi.ModelId
 
 /**
- * Setup and a long job on an Android image (ADR 0088, 0089): text
+ * Setup and a long job on an Android image: text
  * recognition downloads on Wi-Fi as a foreground-service job started with
  * mdoc on screen, Rust verifies and installs it, and a scanned PDF then
  * reads exactly through it as another long job. The emulator is below the
@@ -54,9 +53,9 @@ class SetupTest {
             instrumentation.context.assets.open("english.pdf").use { input -> pdf.outputStream().use(input::copyTo) }
             val expected = instrumentation.context.assets.open("english.txt").bufferedReader().readText()
             val session = app.core.documents.importDocument(
-                ImportSource.File(pdf, SourceKind.Pdf), "English scan", CaseChoice.New("English scan"),
+                ImportSource.File(pdf, SourceKind.Pdf), "English scan",
             )
-            val outcome = app.jobs.run(JobKind.Recognize, session.id, "Recognizing English scan") { observer -> session.recognize(observer) }
+            val outcome = app.jobs.run(JobKind.Recognize, session.id) { observer -> session.recognize(observer) }
             assertTrue(outcome.toString(), outcome is JobOutcome.Finished)
             val text = (outcome as JobOutcome.Finished).value.markdown
                 .lines().joinToString(" ") { it.trimStart('#').trim() }

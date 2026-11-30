@@ -125,6 +125,10 @@ struct ReviewState: Equatable {
     /// Cards and decisions so far in this document, which time the hints.
     private(set) var cardsSeen = 0
     private(set) var decisionsHere = 0
+    /// Changes made since the bar last opened, less those undone: Done's
+    /// "All N reviewed · Undo" shows only when this visit changed something,
+    /// so its Undo never reaches an earlier visit's decision (ADR 0116).
+    private(set) var changesThisVisit = 0
     /// The hints still to teach (`ReviewHint.teachable`), as the model last
     /// said.
     private(set) var teachable: Set<ReviewHint> = []
@@ -240,6 +244,8 @@ struct ReviewState: Equatable {
         }
         // A new card, not the same one found again after its range moved.
         if counts && id != reviewing { cardsSeen += 1 }
+        // The bar opens: a new visit.
+        if reviewing == nil { changesThisVisit = 0 }
         reviewing = id
         updateHint()
     }
@@ -314,6 +320,34 @@ struct ReviewState: Equatable {
     /// A decision made; it times the hints.
     mutating func decided() {
         decisionsHere += 1
+    }
+
+    /// The document changed (an undo step made or redone) while the bar was
+    /// open.
+    mutating func changed() {
+        changesThisVisit += 1
+    }
+
+    /// A step undone while the bar was open.
+    mutating func undid() {
+        changesThisVisit = max(changesThisVisit - 1, 0)
+    }
+
+    /// Whether this visit of the bar decided or changed something.
+    var changedThisVisit: Bool { changesThisVisit > 0 }
+
+    /// After Not a name (ADR 0122): its mentions left the order. A focus
+    /// they emptied ends, and the bar goes on to the document's first
+    /// undecided name; otherwise as after a decision.
+    mutating func advanceAfterRemoval(from index: Int?) -> Advance {
+        guard focus != nil, order.count == 0 else { return advance(from: index) }
+        setFocus(nil)
+        if let next = order.nextUndecided(after: nil) {
+            select(next.id)
+            return .moved
+        }
+        end()
+        return .stayed
     }
 
     /// After a decision: the next undecided candidate, or All reviewed.

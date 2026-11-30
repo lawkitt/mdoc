@@ -26,11 +26,21 @@ struct MarkdownTextView: UIViewRepresentable {
     var serif = false
     let onCandidate: (CandidateID) -> Void
     let onReplace: (SourceRange) -> Void
+    /// Hide name's callout (ADR 0114): what a selection hides and Hide
+    /// as's categories, from the core; nil leaves plain Hide name.
+    var hideTarget: (SourceRange) -> WordsTarget? = { _ in nil }
+    /// Hide "…" (nil: the core's guess) or a Hide as › category.
+    var onHideAs: (SourceRange, Category?) -> Void = { _, _ in }
+    /// Fix the words (ADR 0114): handles on a name's words in the draft
+    /// `snapshot` shows; nil otherwise.
+    var wordsFix: WordsFixRequest?
+    var wordsFixActions: WordsFixActions?
     let onReviewNext: () -> Void
     /// A candidate's long press opens its menu.
     var onMenu: (CandidateID) -> Void = { _ in }
-    /// A candidate's long-press menu (ADR 0098); nil leaves none.
-    var menu: (CandidateID) -> UIMenu? = { _ in nil }
+    /// A candidate's long-press menu and its header (ADR 0098); nil leaves
+    /// none.
+    var menu: (CandidateID) -> UITextItem.MenuConfiguration? = { _ in nil }
     /// Edit mode (ADR 0109), in live preview or with Show Markdown on: the
     /// text is editable and typing reaches the core through these. Nil in
     /// review.
@@ -41,9 +51,18 @@ struct MarkdownTextView: UIViewRepresentable {
     /// view is kept, and the keyboard goes until the text shows again
     /// (ADR 0110).
     var shown = true
+    /// The ↑ control past one screen of text, never in edit mode.
+    var viewport: PageViewport?
+    /// A selection copied by hand (#1209): its menu's copy items, ⌘C and
+    /// edit mode's Copy. Nil copies marked, with no check.
+    var selectionCopy: SelectionCopyActions?
 
     /// The text is edited now.
     var editing: Bool { edit != nil }
+
+    /// The name whose words are fixed (ADR 0115): the draft shows as plain
+    /// text, no candidate a link and this name undecorated.
+    var fixing: CandidateID? { editing ? nil : wordsFix?.candidate }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -74,7 +93,7 @@ struct MarkdownTextView: UIViewRepresentable {
     func updateUIView(_ view: CandidateTextView, context: Context) {
         context.coordinator.update(
             view, with: self, dynamicTypeSize: context.environment.dynamicTypeSize,
-            colorScheme: context.environment.colorScheme)
+            colorScheme: context.environment.colorScheme, inViewUpdate: true)
     }
 
     /// What the styled document is built from: a change here builds it
@@ -87,6 +106,7 @@ struct MarkdownTextView: UIViewRepresentable {
         var candidates: [Candidate]
         var rendered: Bool
         var editing: Bool
+        var fixing: CandidateID?
         var serif: Bool
         var dynamicTypeSize: DynamicTypeSize
         var colorScheme: ColorScheme
@@ -98,6 +118,7 @@ struct MarkdownTextView: UIViewRepresentable {
             candidates = view.snapshot.candidates
             rendered = view.rendered
             editing = view.editing
+            fixing = view.fixing
             serif = view.serif
             self.dynamicTypeSize = dynamicTypeSize
             self.colorScheme = colorScheme
@@ -105,7 +126,7 @@ struct MarkdownTextView: UIViewRepresentable {
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             guard lhs.candidates == rhs.candidates, lhs.rendered == rhs.rendered, lhs.editing == rhs.editing,
-                  lhs.serif == rhs.serif,
+                  lhs.fixing == rhs.fixing, lhs.serif == rhs.serif,
                   lhs.dynamicTypeSize == rhs.dynamicTypeSize, lhs.colorScheme == rhs.colorScheme else { return false }
             if let left = lhs.textRevision, let right = rhs.textRevision { return left == right }
             return lhs.textRevision == rhs.textRevision && lhs.markdown == rhs.markdown && lhs.styling == rhs.styling
@@ -139,57 +160,68 @@ struct MarkdownTextView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
-        var parent: MarkdownTextView
+        private(set) var parent: MarkdownTextView
         /// What the view shows.
         private(set) var content: ContentKey?
         private(set) var decoration = DecorationKey(selected: nil, scoped: [])
         /// How many times the styled document was built: a test hook.
         private(set) var rebuilds = 0
-        var offsets = TextOffsets("")
+        private(set) var offsets = TextOffsets("")
         /// The text revision `offsets` maps: typing moves the shown text on
         /// without a rebuild, so the map follows the text, not the key.
         private var offsetsRevision: UInt64?
         /// False until the first text is shown, so a new document starts at the top.
-        var keepsScroll = false
+        private var keepsScroll = false
         /// The content the view waits to show until mdoc is back on screen.
-        private(set) var pending: ContentKey?
-        /// The last reveal request taken, so each runs once.
-        private var takenReveal: Int?
-        /// The scroll owed once the next layout is done. `always` scrolls
-        /// even when the target is in view already: a request does, a newly
-        /// selected name only when it is out of view.
-        private(set) var pendingReveal: (target: RevealRequest.Target, always: Bool)?
+        private var pending: ContentKey?
+        /// The reveals and the place across a change of mode.
+        let reveal: TextReveal
+        /// Where each candidate is in the shown text (UTF-16), as last
+        /// built: a rebuild finds the same place in the new text by it.
+        private var shownRanges: [CandidateID: NSRange] = [:]
         /// Each candidate's stretches, as built, for recolouring in place.
-        private var runs: [CandidateID: [DecoratedRun]] = [:]
+        private(set) var runs: [CandidateID: [DecoratedRun]] = [:]
         /// Inside `render`, whose own layout pass shows a scroll it will
         /// undo: no reveal runs there.
         private var rendering = false
-        /// A reveal's scroll on its way: once it lands, the name is measured
-        /// again and the scroll corrected once, if the layout the scroll
-        /// brought moved it out of the band.
-        private(set) var landing: (range: SourceRange, offset: CGFloat)?
-        /// An animated reveal's scroll is running: it lands at its end.
-        private var scrolling = false
         nonisolated(unsafe) private var foreground: NSObjectProtocol?
         /// Edit mode's typing path to the core (ADR 0109).
         let bridge = TypingBridge()
         /// A restyle that waits for marked (IME) text to be committed.
         var restyleAfterComposing = false
         /// The find bar request last shown.
-        var shownFindBar = 0
+        private var shownFindBar = 0
+        /// Fix the words as the view shows it (ADR 0114).
+        let fixSelection = WordsFixSelection()
+        /// Shows mdoc's own selection menus (Hide name).
+        var menuPresenter: SelectionMenuPresenter?
+        /// The core's answers for the selection menu's copy items (#1209).
+        var selectionChecks = SelectionChecks()
+        /// The selection as the reader made it, while Hide name shows it
+        /// snapped to whole words: a copy takes the reader's own.
+        var unsnapped: UnsnappedSelection?
+        /// A name's long-press menu is closing: UIKit carries the name it
+        /// lifted back into the text and keeps its picture there until the
+        /// menu is gone. Adjust Words chosen there shows its draft then
+        /// (ADR 0116), or the alias and the words under it would be drawn
+        /// over each other.
+        var menuClosing = false
+        /// The text this coordinator styles, for work that waits on a menu.
+        private(set) weak var shownView: CandidateTextView?
+        /// A `followResponder` waits for SwiftUI's update to end.
+        private var responderWaits = false
         /// Whether the text last showed in edit mode; nil before it first
         /// showed. A change keeps the place and the selection (ADR 0110).
-        var shownEditing: Bool?
+        private var shownEditing: Bool?
         /// The keyboard went when the Original covered the text in edit
         /// mode: it comes back with the text.
         var focusOnReturn = false
-        /// Where the reader was when the mode last changed: on iPad
-        /// Identities come or go with it and the text's width changes a
-        /// moment later, and that layout and the next change return here
-        /// too, until the reader scrolls, types or a reveal moves the text.
-        var modeAnchor: CandidateTextView.ScrollAnchor?
+        /// A word selected in a cell as the pencil was tapped, noted before
+        /// the edit-mode render restyles the cell (which drops it) and
+        /// selected in the text once the grids switch (`connectTables`).
+        var enteringCellSelection: NSRange?
         /// The width the text was last styled for.
-        var renderedWidth: CGFloat?
+        private var renderedWidth: CGFloat?
         /// Edit mode's restyling and reveal (ADR 0109).
         let livePreview = LivePreview()
         /// The selection before the latest move, for snapping the caret.
@@ -197,58 +229,120 @@ struct MarkdownTextView: UIViewRepresentable {
         /// Setting a snapped selection: its own change is not snapped again.
         var snapping = false
         /// Edit mode's toolbar and formatting keyboard (ADR 0109).
-        let toolbar = EditToolbarModel()
-        /// The toolbar's caret state waits for the end of this turn of the
-        /// run loop, so a burst of caret moves asks the core once.
-        var toolbarPending = false
-        /// The system keyboard's height with the toolbar, as it last showed.
-        var keyboardHeight: CGFloat?
-        nonisolated(unsafe) var keyboardObserver: NSObjectProtocol?
-        nonisolated(unsafe) var keyboardMoved: NSObjectProtocol?
-        /// The room added below the text in edit mode so that no line
-        /// rests under the floating toolbar (ADR 0110).
-        var toolbarRoom: CGFloat = 0
+        let keyboard = EditKeyboard()
+        /// What the view's closures were last wired for.
+        private var wired = Wiring()
+
+        /// What the coordinator's closures (on the view, the typing path
+        /// and the toolbar) were wired for. They read the coordinator when
+        /// they run, so a SwiftUI update wires them again only for a change
+        /// of mode, of the model the edit actions reach (or its typing
+        /// started anew), or of the viewport the ↑ control is on.
+        private struct Wiring {
+            var editing: Bool?
+            weak var model: DocumentViewModel?
+            weak var viewport: PageViewport?
+        }
 
         init(parent: MarkdownTextView) {
             self.parent = parent
             // A request made before this view existed (another pane showed,
             // or the document was closed) is not this view's to run.
-            takenReveal = parent.reveal?.id
+            reveal = TextReveal(taken: parent.reveal?.id)
+            super.init()
+            reveal.text = { [weak self] in self?.revealText }
+            fixSelection.text = { [weak self] in self?.fixText }
+            keyboard.editing = { [weak self] in
+                guard let self, let actions = self.parent.edit else { return nil }
+                return (actions, self.parent.rendered)
+            }
+        }
+
+        /// The view shows the text the core holds now: no newer text waits
+        /// for a menu to close. Outside edit mode.
+        var showsCurrentText: Bool {
+            pending == nil && content != nil && content?.textRevision == parent.snapshot.textRevision
+        }
+
+        /// What the reveal measures in now.
+        private var revealText: RevealText {
+            RevealText(
+                offsets: offsets, snapshot: parent.snapshot, selected: decoration.selected, editing: parent.editing,
+                settled: !rendering && pending == nil)
+        }
+
+        /// What Fix the words works in now.
+        private var fixText: WordsFixText {
+            WordsFixText(
+                offsets: offsets, request: parent.wordsFix, actions: parent.wordsFixActions, editing: parent.editing,
+                showsDraft: pending == nil && content?.textRevision == parent.snapshot.textRevision, rendering: rendering)
         }
 
         deinit {
             if let foreground {
                 NotificationCenter.default.removeObserver(foreground)
             }
-            for observer in [keyboardObserver, keyboardMoved].compactMap({ $0 }) {
-                NotificationCenter.default.removeObserver(observer)
-            }
         }
 
         func attach(to view: CandidateTextView) {
+            shownView = view
             view.configureCell = { [weak self] cell in
                 cell.delegate = self
+                // The status bar's tap scrolls the text, never a table.
+                cell.scrollsToTop = false
                 cell.allowsCopy = false
+                cell.onCopy = { [weak self, weak cell] in
+                    if let self, let cell { self.copyAsWritten(cell) }
+                }
+                cell.tintColor = Self.selectionTint
+                cell.onResign = { [weak self, weak cell] in
+                    if let self, let cell { self.fixSelection.holderResigned(cell) }
+                }
+            }
+            view.onResign = { [weak self, weak view] in
+                if let self, let view { self.fixSelection.holderResigned(view) }
             }
             view.onWidth = { [weak self, weak view] width in
-                guard let self, let view else { return }
+                // Held-back text is built at the new width once it shows;
+                // rendering now would draw it under the menu's picture
+                // with the old text's offsets.
+                guard let self, let view, self.pending == nil else { return }
                 self.render(view, width: width)
             }
             view.onLayout = { [weak self, weak view] in
                 guard let self, let view else { return }
-                self.layoutDone(view)
+                self.reveal.layoutDone(view)
+            }
+            view.onReviewNext = { [weak self] in self?.parent.onReviewNext() }
+            view.onHandCopy = { [weak self, weak view] in
+                if let self, let view { self.copyAsWritten(view) }
             }
         }
 
-        func update(_ view: CandidateTextView, with parent: MarkdownTextView, dynamicTypeSize: DynamicTypeSize, colorScheme: ColorScheme) {
+        /// `inViewUpdate` is true from SwiftUI's own update of the view:
+        /// what moves the first responder then waits for the update to
+        /// end (`followResponder`).
+        func update(
+            _ view: CandidateTextView, with parent: MarkdownTextView, dynamicTypeSize: DynamicTypeSize,
+            colorScheme: ColorScheme, inViewUpdate: Bool = false
+        ) {
             self.parent = parent
-            view.onReviewNext = parent.onReviewNext
-            connectEditing(view)
+            connectTop(view, attach: parent.viewport !== wired.viewport)
+            wired.viewport = parent.viewport
+            // Done and Edit within one update start the model's typing
+            // anew, without what Done runs in the view: it is handed over
+            // again, as for a new session.
+            let handedOver = parent.edit.map { $0.model?.typing.flush != nil } ?? true
+            let rewire = parent.editing != wired.editing || parent.edit?.model !== wired.model || !handedOver
+            wired.editing = parent.editing
+            wired.model = parent.edit?.model
+            connectEditing(view, rewire: rewire)
             let content = ContentKey(parent, dynamicTypeSize: dynamicTypeSize, colorScheme: colorScheme)
             let decoration = DecorationKey(selected: parent.selected, scoped: parent.scoped)
-            if let reveal = parent.reveal, reveal.id != takenReveal {
-                takenReveal = reveal.id
-                pendingReveal = (reveal.target, true)
+            reveal.take(parent.reveal, selected: parent.selected)
+            if parent.editing, shownEditing == false {
+                // Read only: nothing here moves the first responder.
+                enteringCellSelection = view.cellSelection
             }
             if content != self.content {
                 // iOS draws a backgrounded app again in light and dark for
@@ -260,6 +354,15 @@ struct MarkdownTextView: UIViewRepresentable {
                     restyleOnReturn(content, view)
                     return
                 }
+                if menuClosing, content.editing == self.content?.editing {
+                    // A choice in a name's menu (Keep instead, Adjust
+                    // Words…): its text waits for the menu to close
+                    // (`textItemMenuWillEndFor`), or the old name's picture
+                    // is drawn over the new text. Edit mode never waits:
+                    // `followResponder` below makes the text editable.
+                    pending = content
+                    return
+                }
                 rebuild(content, view)
             } else {
                 pending = nil
@@ -267,11 +370,52 @@ struct MarkdownTextView: UIViewRepresentable {
                 if decoration != self.decoration {
                     let previous = self.decoration.selected
                     redecorate(to: decoration, in: view)
-                    afterSelection(from: previous, in: view)
+                    reveal.selectionChanged(from: previous, to: decoration.selected, in: view)
                 }
             }
-            if pendingReveal != nil { view.setNeedsLayout() }
+            if reveal.isOwed { view.setNeedsLayout() }
+            // Outside edit mode a selection is tinted, not the ink's grey
+            // (ADR 0114); the caret keeps the ink while editing.
+            if fixSelection.holder !== view { view.tintColor = parent.editing ? nil : Self.selectionTint }
+            if parent.wordsFix != fixSelection.shown {
+                // After this update: the draft's text is shown by then.
+                DispatchQueue.main.async { [weak self, weak view] in
+                    guard let self, let view else { return }
+                    self.fixSelection.follow(view)
+                }
+            }
+            if inViewUpdate {
+                // Noted now: by the time the update has ended the Original
+                // may cover the text, and the keyboard is gone with it.
+                if parent.editing, !parent.shown, view.isFirstResponder { focusOnReturn = true }
+                guard !responderWaits else { return }
+                responderWaits = true
+                DispatchQueue.main.async { [weak self, weak view] in
+                    guard let self else { return }
+                    self.responderWaits = false
+                    if let view { self.followResponder(view) }
+                }
+            } else {
+                followResponder(view)
+            }
+        }
+
+        /// Edit mode, the keyboard and the find bar follow the model.
+        /// Never inside SwiftUI's update of the view: making the text
+        /// editable or not resigns the first responder, UIKit then asks
+        /// each view above whether it can take over, and a hosting view
+        /// answers from its view graph, which is in the middle of that
+        /// update. On iOS 27 that never returned and iOS stopped mdoc
+        /// (build 882, twice on 2026-11-12). The same for the tables' cells,
+        /// which a cell holding a selection resigns (rc.9, build 899).
+        ///
+        /// The switch keeps the place (`holdsPlace`): the render put the line
+        /// at the top of the view back already (ADR 0110).
+        func followResponder(_ view: CandidateTextView) {
+            view.holdsPlace = true
+            connectTables(view)
             view.setEditMode(parent.editing, shown: parent.shown)
+            view.holdsPlace = false
             followShown(view)
             if parent.findBar != shownFindBar {
                 shownFindBar = parent.findBar
@@ -309,151 +453,7 @@ struct MarkdownTextView: UIViewRepresentable {
             self.content = content
             render(view, width: view.textWidth, keepsScroll: !textChanged || keepsScroll)
             keepsScroll = true
-            afterSelection(from: previous, in: view)
-        }
-
-        /// A newly selected name scrolls into view once laid out; with none
-        /// selected, the room a reveal added below the text goes.
-        private func afterSelection(from previous: CandidateID?, in view: CandidateTextView) {
-            if let selected = decoration.selected, selected != previous {
-                // A correction owed to the name before is no longer wanted.
-                landing = nil
-                if pendingReveal?.always != true { pendingReveal = (.candidate(selected), false) }
-                view.setNeedsLayout()
-            } else if decoration.selected == nil {
-                dropRevealRoom(in: view)
-            }
-        }
-
-        /// The end of a layout pass: the pending reveal runs, once, when the
-        /// view is on screen with a size to measure in.
-        func layoutDone(_ view: CandidateTextView) {
-            guard !rendering, pending == nil, view.window != nil, view.textWidth > 0, view.bounds.height > 0 else { return }
-            guard let reveal = pendingReveal else {
-                // The scroll has landed: measured again, corrected once.
-                if let landing, !scrolling {
-                    self.landing = nil
-                    // Unless something else scrolled the text meanwhile.
-                    guard abs(view.contentOffset.y - landing.offset) < view.bounds.height / 2 else { return }
-                    self.reveal(range: landing.range, in: view, always: false, correcting: true)
-                }
-                return
-            }
-            pendingReveal = nil
-            switch reveal.target {
-            case .candidate(let id):
-                self.reveal(id, in: view, always: reveal.always)
-            case .range(let range):
-                self.reveal(range: range, in: view)
-                // The match selected, so the reader sees which words.
-                let found = offsets.nsRange(range)
-                if found.location + found.length <= view.attributedText.length { view.selectedRange = found }
-            }
-        }
-
-        /// Scrolls the candidate under review into the top third of the
-        /// text, the part the candidate sheet leaves in view, so Next
-        /// proposal never opens one hidden under the sheet. In a table the
-        /// grid scrolls sideways to it too. Near the end of the document the
-        /// text gets room below its end while the sheet is up.
-        func reveal(_ id: CandidateID, in view: CandidateTextView, always: Bool = false) {
-            guard let candidate = parent.snapshot.candidate(id) else { return }
-            reveal(range: candidate.range, in: view, always: always)
-        }
-
-        /// Scrolls a source range into the top third of the text left in
-        /// view above the bar, briefly selecting it when it is no candidate
-        /// (a Find match). It is measured where the laid-out text draws it
-        /// (`laidOutRect`), not at TextKit 2's estimate. Once the scroll
-        /// lands, it is measured again and, if still out of the band,
-        /// corrected once (`correcting`).
-        func reveal(range source: SourceRange, in view: CandidateTextView, always: Bool = true, correcting: Bool = false) {
-            modeAnchor = nil
-            let range = offsets.nsRange(source)
-            let cell = view.tableViews.lazy.flatMap { $0.cells.joined() }.first { cell in
-                NSLocationInRange(range.location, NSRange(location: cell.location, length: cell.attributedText.length))
-            }
-            let rect: CGRect
-            if let cell {
-                // The grid's place is the text's, laid out through it.
-                _ = view.laidOutRect(of: NSRange(location: cell.location, length: 0))
-                guard let local = Self.firstRect(in: cell, location: range.location - cell.location, length: range.length) else { return }
-                if let table = cell.superview as? MarkdownTableView {
-                    table.scrollRectToVisible(cell.convert(local, to: table).insetBy(dx: -12, dy: 0), animated: false)
-                }
-                rect = cell.convert(local, to: view)
-            } else {
-                guard let found = view.laidOutRect(of: range) else { return }
-                rect = found
-            }
-            let insets = view.adjustedContentInset
-            let top = view.contentOffset.y + insets.top
-            // The text left in view above the bar, compact or full: the room
-            // added below the end is no bar.
-            let band = (view.bounds.height - insets.top - (insets.bottom - revealRoom)) / 3
-            guard always || rect.minY < top + 8 || rect.maxY > top + band else { return }
-            let highest = -insets.top
-            let target = max(rect.minY - insets.top - band / 3, highest)
-            // Room below the end, so a candidate there can rise above the sheet.
-            let lowest = view.laidOutContentHeight + insets.bottom - view.bounds.height
-            if target > lowest {
-                let more = target - lowest
-                view.contentInset.bottom += more
-                revealRoom += more
-            }
-            let animated = !UIAccessibility.isReduceMotionEnabled && abs(target - view.contentOffset.y) > 0.5
-            view.setContentOffset(CGPoint(x: view.contentOffset.x, y: target), animated: animated)
-            guard !correcting else { return }
-            landing = (source, target)
-            scrolling = animated
-            // Without an animation it has landed: the next pass measures.
-            if !animated { view.setNeedsLayout() }
-        }
-
-        func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
-            guard scrolling else { return }
-            scrolling = false
-            scrollView.setNeedsLayout()
-        }
-
-        /// The reader took the text: no correction follows.
-        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-            landing = nil
-            scrolling = false
-            modeAnchor = nil
-        }
-
-        /// The room `reveal` added below the text, taken away once no
-        /// candidate is under review.
-        var revealRoom: CGFloat = 0
-
-        func dropRevealRoom(in view: CandidateTextView) {
-            // Review ended: no correction brings the room back.
-            landing = nil
-            scrolling = false
-            guard revealRoom > 0 else { return }
-            view.contentInset.bottom -= revealRoom
-            revealRoom = 0
-            let lowest = Self.lowestOffset(in: view)
-            if view.contentOffset.y > lowest {
-                view.setContentOffset(CGPoint(x: view.contentOffset.x, y: lowest), animated: !UIAccessibility.isReduceMotionEnabled)
-            }
-        }
-
-        /// How far down the text can rest, its top when all of it fits.
-        private static func lowestOffset(in view: UIScrollView) -> CGFloat {
-            let insets = view.adjustedContentInset
-            return max(-insets.top, view.contentSize.height + insets.bottom - view.bounds.height)
-        }
-
-        private static func firstRect(in view: UITextView, location: Int, length: Int) -> CGRect? {
-            guard
-                let start = view.position(from: view.beginningOfDocument, offset: location),
-                let end = view.position(from: start, offset: length),
-                let textRange = view.textRange(from: start, to: end)
-            else { return nil }
-            let rect = view.firstRect(for: textRange)
-            return rect.isNull || rect.isInfinite ? nil : rect
+            reveal.selectionChanged(from: previous, to: decoration.selected, in: view)
         }
 
         func restyleOnReturn(_ content: ContentKey, _ view: CandidateTextView) {
@@ -465,7 +465,8 @@ struct MarkdownTextView: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     guard let self, let view, let content = self.pending, content != self.content else { return }
                     self.rebuild(content, view)
-                    if self.pendingReveal != nil { view.setNeedsLayout() }
+                    if self.reveal.isOwed { view.setNeedsLayout() }
+                    self.fixSelection.follow(view)
                 }
             }
         }
@@ -488,8 +489,11 @@ struct MarkdownTextView: UIViewRepresentable {
             // Kept from the last change while the reader has not moved:
             // a wider text that fits whole sits at the top, and Done still
             // goes back to where they were.
-            if switching { modeAnchor = modeAnchor ?? view.scrollAnchor() }
-            let anchor = switching || widthChanged ? modeAnchor : nil
+            let anchor = reveal.anchor(switching: switching, widthChanged: widthChanged, in: view)
+            // A decision changes the text: a name under review that shows
+            // whole keeps its place on screen, and otherwise the line at
+            // the top of the view does (ADR 0098, amended 2026-11-11).
+            let held = keepsScroll && anchor == nil && !parent.editing ? heldPlace(in: view) : nil
             let selection = view.selectedRange
             // A selection survives a change of mode or width (Identities
             // coming back on iPad) when the text is the same.
@@ -501,7 +505,12 @@ struct MarkdownTextView: UIViewRepresentable {
                 traits: view.traitCollection, selected: nil, scoped: [], rendered: parent.rendered,
                 width: width > 0 ? width : nil)
             styler.editing = parent.editing
-            var document = styler.document(for: snapshot)
+            // Fix the words (ADR 0115): no link a press could lift, and the
+            // name's own look gone under its selection.
+            styler.links = parent.fixing == nil
+            var styled = snapshot
+            if let fixing = parent.fixing { styled.candidates.removeAll { $0.id == fixing } }
+            var document = styler.document(for: styled)
             if parent.editing {
                 // The view's string is the source while editing: restyled
                 // in place, never replaced (ADR 0109). A snapshot older than
@@ -522,6 +531,38 @@ struct MarkdownTextView: UIViewRepresentable {
                 if let anchor { view.scroll(to: anchor) }
                 return
             }
+            decorateBuilt(&document, dark: view.traitCollection.userInterfaceStyle == .dark)
+            view.show(document, width: width)
+            // A review scrolls to names all over the text: laid out whole,
+            // no place in it is an estimate that a later pass corrects.
+            if keepsScroll { view.layOutAll() }
+            pointRotor(of: view, at: snapshot.candidates)
+            if fixSelection.shown != nil {
+                // Built again while a name's words are fixed: the handles
+                // come back once this update is over (ADR 0115).
+                DispatchQueue.main.async { [weak self, weak view] in
+                    guard let self, let view else { return }
+                    self.fixSelection.restore(view)
+                }
+            }
+            let ranges = shownRanges
+            shownRanges = Dictionary(
+                snapshot.candidates.map { ($0.id, offsets.nsRange($0.range)) }, uniquingKeysWith: { first, _ in first })
+            if let shownText, shownText == view.textStorage.string, NSMaxRange(selection) <= view.textStorage.length {
+                // The same text, so the same selection.
+                view.selectedRange = selection
+            }
+            if let anchor {
+                view.scroll(to: anchor)
+            } else if keepsScroll {
+                keep(held, from: offset, ranges: ranges, in: view)
+            }
+        }
+
+        /// Notes where each candidate's stretches are in the text and the
+        /// cells just built, and decorates the name under review and its
+        /// scope as a selection change recolours them.
+        private func decorateBuilt(_ document: inout RenderedDocument, dark: Bool) {
             let text = NSMutableAttributedString(attributedString: document.text)
             var cells: [DecoratedRun.Place: NSMutableAttributedString] = [:]
             for (table, rendered) in document.tables.enumerated() {
@@ -536,14 +577,18 @@ struct MarkdownTextView: UIViewRepresentable {
             }
             collectRuns(text: text, cells: cells)
             decoration = DecorationKey(selected: nil, scoped: [])
-            decorate(DecorationKey(selected: parent.selected, scoped: parent.scoped), dark: view.traitCollection.userInterfaceStyle == .dark, in: string)
+            decorate(DecorationKey(selected: parent.selected, scoped: parent.scoped), dark: dark, in: string)
             document.text = text
             for (place, cell) in cells {
                 if case .cell(let table, let row, let column) = place { document.tables[table].rows[row][column].text = cell }
             }
-            view.show(document, width: width)
+        }
+
+        /// Points the Candidates rotor at each candidate's text, in the
+        /// text or in the table cell that draws it, in document order.
+        private func pointRotor(of view: CandidateTextView, at candidates: [Candidate]) {
             var items: [CandidateTextView.RotorItem] = []
-            for (order, candidate) in snapshot.candidates.enumerated() {
+            for (order, candidate) in candidates.enumerated() {
                 let range = offsets.nsRange(candidate.range)
                 let cell = view.tableViews.lazy.flatMap { $0.cells.joined() }.first { cell in
                     NSLocationInRange(range.location, NSRange(location: cell.location, length: cell.attributedText.length))
@@ -555,17 +600,37 @@ struct MarkdownTextView: UIViewRepresentable {
                 }
             }
             view.rotorItems = items.sorted { $0.order < $1.order }
-            if let shownText, shownText == view.textStorage.string, NSMaxRange(selection) <= view.textStorage.length {
-                // The same text, so the same selection.
-                view.selectedRange = selection
-            }
-            if let anchor {
-                view.scroll(to: anchor)
-            } else if keepsScroll {
-                view.layoutIfNeeded()
-                // Replacing can shorten the text below the old place; left
-                // there, a text that now fits is stuck, as it doesn't pan.
-                view.setContentOffset(CGPoint(x: offset.x, y: min(offset.y, Self.lowestOffset(in: view))), animated: false)
+        }
+
+        /// Puts the text back where it was before the rebuild (`offset`),
+        /// then keeps `held` where it was on screen: the name under review,
+        /// or the line at the top, found by where the candidates moved
+        /// (`ranges`, as built before).
+        private func keep(_ held: Held?, from offset: CGPoint, ranges: [CandidateID: NSRange], in view: CandidateTextView) {
+            view.layoutIfNeeded()
+            // Replacing can shorten the text below the old place; left
+            // there, a text that now fits is stuck, as it doesn't pan.
+            let insets = view.adjustedContentInset
+            let lowest = max(-insets.top, view.laidOutContentHeight + insets.bottom - view.bounds.height)
+            view.setContentOffset(CGPoint(x: offset.x, y: min(max(offset.y, -insets.top), lowest)), animated: false)
+            switch held {
+            case .name(let id, let above):
+                guard let candidate = parent.snapshot.candidate(id) else { break }
+                let range = offsets.nsRange(candidate.range)
+                hold(above, in: view) { view.place(of: range, onlyShown: $0)?.rect }
+                // A name that grew may run past its table's edge.
+                if let place = view.place(of: range, onlyShown: true), let cell = place.cell,
+                   let table = cell.superview as? MarkdownTableView {
+                    table.reveal(cell.convert(place.local, to: table))
+                }
+            case .line(let line):
+                let location = Self.moved(line.location, from: ranges, to: shownRanges)
+                guard location <= view.textStorage.length else { break }
+                hold(line.delta + insets.top, in: view) {
+                    view.laidOutRect(of: NSRange(location: location, length: 0), onlyShown: $0)
+                }
+            case nil:
+                break
             }
         }
 
@@ -607,6 +672,9 @@ struct MarkdownTextView: UIViewRepresentable {
                 return storage
             }
             for storage in edited.values { storage.endEditing() }
+            // The recolouring is an edit: what it turned back into
+            // estimates is laid out again, so nothing moves.
+            if edited[.text] != nil { view.layOutAll() }
         }
 
         /// Sets the decoration keys of each candidate whose decoration
@@ -635,10 +703,27 @@ struct MarkdownTextView: UIViewRepresentable {
             }
         }
 
+        /// What a press on a text item gets: a candidate's own tap and
+        /// menu in review, and nothing from the system for a candidate's
+        /// link in any other state (ADR 0115), so its `mdoc-candidate` URL
+        /// never shows with Open, Copy and Share (ADR 0085's export
+        /// invariant). Any other item keeps UIKit's own.
+        enum TextItemUse: Equatable {
+            case candidate(CandidateID)
+            case nothing
+            case system
+        }
+
+        static func use(of content: UITextItem.Content, editable: Bool, fixing: Bool) -> TextItemUse {
+            guard case .link(let url) = content, url.scheme == MarkdownStyler.candidateScheme else { return .system }
+            guard !editable, !fixing, let id = MarkdownStyler.candidateID(from: url) else { return .nothing }
+            return .candidate(id)
+        }
+
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
-            guard !textView.isEditable, case .link(let url) = textItem.content, let id = MarkdownStyler.candidateID(from: url) else {
-                return nil
-            }
+            // While a name's words are fixed, a tap ends the selection.
+            guard case .candidate(let id) = Self.use(
+                of: textItem.content, editable: textView.isEditable, fixing: parent.wordsFix != nil) else { return nil }
             return UIAction { [weak self] _ in
                 self?.parent.onCandidate(id)
             }
@@ -646,42 +731,63 @@ struct MarkdownTextView: UIViewRepresentable {
 
         func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
             // A candidate's tap opens the bar; its long press, its menu.
-            if !textView.isEditable, case .link(let url) = textItem.content, let id = MarkdownStyler.candidateID(from: url) {
+            switch Self.use(of: textItem.content, editable: textView.isEditable, fixing: parent.wordsFix != nil) {
+            case .candidate(let id):
                 parent.onMenu(id)
-                return parent.menu(id).map { UITextItem.MenuConfiguration(menu: $0) }
+                return parent.menu(id)
+            case .nothing:
+                return nil
+            case .system:
+                return UITextItem.MenuConfiguration(menu: defaultMenu)
             }
-            return UITextItem.MenuConfiguration(menu: defaultMenu)
         }
 
-        /// Only Replace…: text leaves mdoc through Copy for AI and Share,
-        /// never a plain Copy, Share, Look Up or Translate of the selection
-        /// (ADR 0085's export invariant).
+        /// Under the menu's own header (not the system's lifted text) UIKit
+        /// leaves the pressed name selected when the menu closes: no
+        /// selection stays behind.
+        func textView(_ textView: UITextView, textItemMenuWillEndFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating) {
+            guard !textView.isEditable else { return }
+            menuClosing = true
+            animator.addCompletion { [weak self, weak textView] in
+                guard let self else { return }
+                self.menuClosed()
+                // Fix the words, chosen in this menu, holds the name's
+                // words selected (ADR 0114).
+                guard let textView, !textView.isEditable, self.parent.wordsFix == nil else { return }
+                textView.selectedTextRange = nil
+            }
+        }
+
+        /// The menu is gone, and with it UIKit's picture of the name, which
+        /// stays over the text until then: the text held back meanwhile
+        /// shows now, in one frame, and Adjust Words' handles follow
+        /// (ADR 0116).
+        func menuClosed() {
+            menuClosing = false
+            guard let view = shownView, let content = pending, content != self.content,
+                  view.window?.windowScene?.activationState != .background else { return }
+            rebuild(content, view)
+            if reveal.isOwed { view.setNeedsLayout() }
+            fixSelection.follow(view)
+        }
+
+        /// The selection's copy items (#1209), then Hide name, then Select
+        /// All; nothing while a name's words are fixed (its bar holds Hide
+        /// «…», ADR 0115). No Share, Look Up, Translate, Search Web or
+        /// Writing Tools: they send text on without saying so.
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
             // Edit mode: Cut, Copy, Paste and Select All only (ADR 0109).
             if textView.isEditable { return CandidateTextView.editMenu(from: suggestedActions) }
-            guard range.length > 0 else { return UIMenu(children: []) }
-            // A selection in the main text that runs into a folded table
-            // holds hidden source: no Replace… (ADR 0096). Cells are their
-            // own text views.
-            if let main = textView as? CandidateTextView,
-               main.tableViews.contains(where: { NSIntersectionRange($0.table.range, range).length > 0 }) {
-                return UIMenu(children: [])
-            }
-            // A table cell's selection, in document offsets.
-            let base = (textView as? CellTextView)?.location ?? 0
-            let source = offsets.sourceRange(NSRange(location: base + range.location, length: range.length))
-            let replace = UIAction(title: String(localized: "Hide name"), image: UIImage(systemName: "eye.slash")) { [weak self, weak textView] _ in
-                textView?.selectedRange = NSRange(location: range.location, length: 0)
-                self?.parent.onReplace(source)
-            }
-            return UIMenu(children: [replace])
+            guard range.length > 0, parent.wordsFix == nil else { return UIMenu(children: []) }
+            return selectionMenu(in: textView, at: range, suggested: suggestedActions)
         }
     }
 }
 
-/// The text view with the Candidates rotor and a Review next action. The
-/// selection exists only for Replace…: copying, sharing and dragging it out
-/// are off, keyboard shortcuts included, in table cells too.
+/// The text view with the Candidates rotor and a Review next action. A
+/// selection copies as written through the core's check (#1209), ⌘C and
+/// VoiceOver's Copy included, in table cells too; sharing, Look Up,
+/// Translate and dragging it out are off.
 final class CandidateTextView: RenderedTextView {
     /// Where the Candidates rotor goes: a candidate's text, in the main
     /// text or in a table cell, in document order.
@@ -693,6 +799,10 @@ final class CandidateTextView: RenderedTextView {
 
     var rotorItems: [RotorItem] = []
     var onReviewNext: (() -> Void)?
+    /// Copy, ⌘C and VoiceOver's Copy, in both modes: the selection as
+    /// written, marked unless the core finds it clean (#1209). Nil copies
+    /// marked.
+    var onHandCopy: (() -> Void)?
     /// Edit mode's actions (ADR 0109); nil in review.
     var editActions: EditActions?
     /// After a change made through the view's own API (Paste, Cut, a find
@@ -719,9 +829,8 @@ final class CandidateTextView: RenderedTextView {
         return menu
     }()
 
-    /// The cell character UIKit last asked for by a point on a grid, and
-    /// when (`handleDragged`).
-    var lastCellHit: (offset: Int, time: CFTimeInterval)?
+    /// Drags the handles of a selection in a cell (`CellHandleDragger`).
+    lazy var cellHandles = CellHandleDragger(view: self)
 
     /// What `cellMenu` is shown for: the selection's lines, which the
     /// menu keeps clear of.
@@ -759,6 +868,16 @@ final class CandidateTextView: RenderedTextView {
             key(String(localized: "Previous cell"), .shift, #selector(outdentKey)),
         ]
     }()
+
+    /// Told when the text stops being the first responder: a touch in a
+    /// table cell took the focus, and the text's selection no longer shows.
+    var onResign: (() -> Void)?
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { onResign?() }
+        return resigned
+    }
 
     override var keyCommands: [UIKeyCommand]? {
         guard isEditMode, isFirstResponder else { return super.keyCommands }
@@ -818,12 +937,23 @@ final class CandidateTextView: RenderedTextView {
 
     // MARK: The caret in a table cell (ADR 0109)
 
+    /// While edit mode switches on or off, nothing UIKit does scrolls the
+    /// text: the pencil and Done keep the line at the top of the view
+    /// (ADR 0110). A cell's selection ending hands this view the focus, and
+    /// UIKit, told of the keyboard as the mode changed, scrolled to its
+    /// caret, which in review is wherever UIKit left it: the pencil at row
+    /// 17 of a large contract's table showed the contract's end (rc.9).
+    var holdsPlace = false
+
     /// With the caret in a cell, UIKit scrolls to its selection where the
     /// table's hidden source lies (the end of the grid), so a tap on a
     /// cell of a long table threw it out of view as the keyboard came up.
     /// The caret is drawn in the cell: that is what is kept in view, and
     /// a cell in view already moves nothing.
     override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+        // A handle dragged in a cell scrolls the text itself, under the
+        // finger: the selection's end may be the one left behind.
+        if cellHandles.isDragging || holdsPlace { return }
         guard let end = selectedTextRange?.end, let cell = cellCaretRect(for: end) else {
             super.scrollRectToVisible(rect, animated: animated)
             return
@@ -865,9 +995,21 @@ final class CandidateTextView: RenderedTextView {
     }
 
     override func closestPosition(to point: CGPoint) -> UITextPosition? {
-        guard let cell = cellPosition(at: point) else { return super.closestPosition(to: point) }
-        lastCellHit = (offset(from: beginningOfDocument, to: cell), CACurrentMediaTime())
-        return cell
+        cellPosition(at: point) ?? super.closestPosition(to: point)
+    }
+
+    override func selectAll(_ sender: Any?) {
+        if !selectCellText() { super.selectAll(sender) }
+    }
+
+    /// UIKit's view for one of the selection's handles (the loupe rises
+    /// from it).
+    func handleView(for end: SelectionEnd) -> UIView? {
+        for case let display as UITextSelectionDisplayInteraction in interactions {
+            let views = display.handleViews
+            return end == .start ? views.first : views.last
+        }
+        return nil
     }
 
     /// The caret is drawn where UIKit last asked for it: after its cell is
@@ -955,7 +1097,7 @@ final class CandidateTextView: RenderedTextView {
         set { super.accessibilityValue = newValue }
     }
 
-    /// Selecting is the only standard action left.
+    /// Selecting, and Copy of a selection, are the standard actions left.
     static let allowedActions: Set<Selector> = [
         #selector(UIResponderStandardEditActions.select(_:)),
         #selector(UIResponderStandardEditActions.selectAll(_:)),
@@ -964,11 +1106,12 @@ final class CandidateTextView: RenderedTextView {
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if isEditMode { return canPerformEditAction(action, withSender: sender) }
         if Self.findActions.contains(action) { return super.canPerformAction(action, withSender: sender) }
+        if action == #selector(UIResponderStandardEditActions.copy(_:)) { return selectedRange.length > 0 }
         return Self.allowedActions.contains(action)
     }
 
     override func copy(_ sender: Any?) {
-        if isEditMode { copySelection() }
+        copySelection()
     }
 
     override func cut(_ sender: Any?) {

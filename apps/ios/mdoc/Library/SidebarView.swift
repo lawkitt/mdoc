@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The sidebar (docs/mobile-ui.md, Sidebar), after the Claude app's: search
-/// at the top, the Cases and Documents rows, then *To review* and *Recent*,
-/// with Settings and New floating at the bottom. On iPhone it lies under the
-/// screen, which slides aside to show it; on a wide iPad it is the standing
-/// left column.
+/// The sidebar (docs/specs/mobile.md, Navigation), after the Claude app's:
+/// search at the top, then Home, *To review*, the Projects, Unfiled and All
+/// Documents, with Settings and New floating at the bottom. On iPhone it
+/// lies under the screen, which slides aside to show it; on a wide iPad it
+/// is the standing left column.
 struct SidebarView: View {
     @Bindable var app: AppModel
     @State private var query = ""
@@ -16,16 +16,9 @@ struct SidebarView: View {
     private var library: LibraryModel { app.library }
     private var navigator: Navigator { app.navigator }
 
-    /// Recent stops at this many; the Documents page has the rest.
-    static let recentLimit = 20
-
     private var toReview: [LibraryDocument] { library.toReview }
 
-    private var recent: [LibraryDocument] {
-        Array(library.documents.filter { $0.phase != .reviewing }.prefix(Self.recentLimit))
-    }
-
-    private var matches: (documents: [LibraryDocument], cases: [CaseSummary]) {
+    private var matches: (documents: [LibraryDocument], projects: [ProjectSummary]) {
         library.search(query)
     }
 
@@ -75,7 +68,7 @@ struct SidebarView: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                TextField("Search documents and cases", text: $query)
+                TextField("Search documents and Projects", text: $query)
                     .focused($searching)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -109,16 +102,16 @@ struct SidebarView: View {
         if query.isEmpty {
             header("Recent")
             ForEach(library.documents.prefix(8)) { row($0) }
-        } else if found.documents.isEmpty && found.cases.isEmpty {
-            Text("No documents or cases match “\(query)”.")
+        } else if found.documents.isEmpty && found.projects.isEmpty {
+            Text("No documents or Projects match “\(query)”.")
                 .font(Typography.caption)
                 .foregroundStyle(.secondary)
                 .padding(Space.s)
         } else {
-            if !found.cases.isEmpty {
-                header("Cases")
-                ForEach(found.cases) { summary in
-                    caseRow(summary)
+            if !found.projects.isEmpty {
+                header("Projects")
+                ForEach(found.projects) { summary in
+                    projectRow(summary)
                 }
             }
             if !found.documents.isEmpty {
@@ -130,25 +123,62 @@ struct SidebarView: View {
 
     // MARK: Sections
 
+    /// Home, To review while names wait, the Projects (the first five,
+    /// All Projects and New Project), then Unfiled and All Documents
+    /// (#1091 Decision 33).
     @ViewBuilder
     private var sections: some View {
-        navRow(.cases, title: "Cases", systemImage: "briefcase")
-        navRow(.documents, title: "Documents", systemImage: "doc.on.doc")
+        homeRow
         if !toReview.isEmpty {
             header("To review")
             ForEach(toReview) { row($0) }
         }
-        if !recent.isEmpty {
-            header("Recent")
-            ForEach(recent) { row($0) }
+        header("Projects")
+        ForEach(library.topProjects) { summary in
+            projectRow(summary)
         }
-        if library.isEmpty {
-            Text("Documents you add show here.")
-                .font(Typography.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, Space.s)
-                .padding(.top, Space.m)
+        navRow(.projects, title: "All Projects", systemImage: "briefcase")
+        actionRow(title: "New Project", systemImage: "plus", id: "sidebar-new-project") {
+            navigator.present(.newProject)
         }
+        navRow(.unfiled, title: "Unfiled", systemImage: "tray")
+            .padding(.top, Space.m)
+        navRow(.documents, title: "All Documents", systemImage: "doc.on.doc")
+    }
+
+    private var homeRow: some View {
+        Button {
+            app.showStart()
+        } label: {
+            SidebarRowLabel(isSelected: navigator.destination == .start) {
+                Image(systemName: "house")
+                    .frame(width: iconWidth)
+                    .accessibilityHidden(true)
+                Text("Home")
+                Spacer(minLength: 0)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(navigator.destination == .start ? .isSelected : [])
+        .accessibilityIdentifier("sidebar-home")
+    }
+
+    private func actionRow(
+        title: LocalizedStringKey, systemImage: String, id: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            SidebarRowLabel(isSelected: false) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(.secondary)
+                    .frame(width: iconWidth)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     private func header(_ title: LocalizedStringKey) -> some View {
@@ -171,8 +201,8 @@ struct SidebarView: View {
                     .accessibilityHidden(true)
                 Text(title)
                 Spacer(minLength: 0)
-                if section == .cases, !library.cases.isEmpty {
-                    Text("\(library.cases.count)")
+                if let count = count(of: section), count > 0 {
+                    Text("\(count)")
                         .font(Typography.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -183,12 +213,23 @@ struct SidebarView: View {
         .accessibilityIdentifier("sidebar-\(section.rawValue)")
     }
 
-    private func caseRow(_ summary: CaseSummary) -> some View {
+    /// All Projects counts the Projects, Unfiled its documents.
+    private func count(of section: SidebarSection) -> Int? {
+        switch section {
+        case .projects: library.projects.count
+        case .unfiled: library.unfiled.count
+        case .documents: nil
+        }
+    }
+
+    private func projectRow(_ summary: ProjectSummary) -> some View {
         Button {
-            app.openCase(summary.id)
+            app.openProject(summary.id)
+            query = ""
+            searching = false
         } label: {
-            SidebarRowLabel(isSelected: false) {
-                CaseDot(colour: summary.colour)
+            SidebarRowLabel(isSelected: navigator.project == summary.id) {
+                ProjectDot(colour: summary.colour)
                     .frame(width: iconWidth)
                 Text(summary.name)
                     .lineLimit(1)
@@ -196,6 +237,8 @@ struct SidebarView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(navigator.project == summary.id ? .isSelected : [])
+        .accessibilityIdentifier("sidebar-project")
     }
 
     // MARK: Document rows
@@ -265,16 +308,16 @@ struct SidebarView: View {
             parts.append(String(localized: "working"))
         }
         parts.append(LibraryModel.status(of: document, findsNames: library.findsNames))
-        if let summary = library.caseSummary(of: document) {
-            parts.append(String(localized: "case \(summary.name)"))
+        if let summary = library.projectSummary(of: document) {
+            parts.append(String(localized: "Project \(summary.name)"))
         }
         return parts.joined(separator: ", ")
     }
 
     // MARK: Bottom
 
-    /// Settings as a clear glass circle, New as the sidebar's primary
-    /// button, floating over a fade.
+    /// Settings and the theme as clear glass circles, New as the sidebar's
+    /// primary button, floating over a fade.
     private var bottomBar: some View {
         HStack {
             Button {
@@ -285,6 +328,7 @@ struct SidebarView: View {
             .secondaryAction(circle: true)
             .accessibilityLabel(Text("Settings"))
             .accessibilityIdentifier("settings-button")
+            ThemeButton()
             Spacer()
             Menu {
                 NewMenuItems(app: app)

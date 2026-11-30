@@ -1,80 +1,225 @@
+import MdocFFI
 import PDFKit
 import SwiftUI
 import UIKit
 
-/// The page the text came from: PDFKit for PDFs, a zoomable image view for
-/// scans and photos (ADR 0085).
+/// The page the text came from: PDFKit for PDFs and rendered DOCX files, a
+/// zoomable image view for scans and photos (ADR 0085).
 struct OriginalView: View {
     let original: OriginalSource
+    @Binding var unlockedDocx: UnlockedDocx?
+    var importPending = false
+    /// A long job runs on the document (`DocxOriginalView.waits`).
+    var jobRuns = false
+    /// Nothing sits under the pane: the page runs to the screen's bottom.
+    var reachesBottom = false
+    /// A rendered DOCX's comments, for the title menu.
+    var onComments: (DocxComments) -> Void = { _ in }
+    /// The comment sheet's thread, and opening it (`DocxOriginalView`).
+    var activeComment: String?
+    var onOpenComment: (String) -> Void = { _ in }
+    /// A locked PDF, unlocked in memory (`DocumentViewModel.unlockedOriginal`).
+    var unlockedPDF: PDFDocument?
+    /// The import's password prompt takes the place of the page.
+    var importPrompt: DocumentViewModel.PasswordPrompt?
+    /// The pane hosts the card when it covers Text and import isn't running.
+    var importCardInPane = false
+    var onImportUnlock: @MainActor (String) async -> Void = { _ in }
+    /// The pane's own card unlocks a locked PDF; false for a wrong password.
+    var onUnlockPDF: @MainActor (String) -> Bool = { _ in false }
+    /// The Dark page hint shows, for the moon's one bounce.
+    var onDarkPageHint: () -> Void = {}
+    @State private var viewport = PageViewport()
+    @State private var bottomInset: CGFloat = 0
+    /// A page is on screen (`OriginalPageShowsKey`).
+    @State private var pageShows = false
+    @Environment(\.preferences) private var preferences
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var dark: DarkPageState {
+        DarkPageState(preference: preferences.darkPage, colorScheme: colorScheme)
+    }
+
+    /// The Dark page hint (#1070): a page on screen shown dark, as it is by
+    /// default in a dark app, and the hints' one-at-a-time rule letting it
+    /// show. It says where the moon is that switches it.
+    private var hintShows: Bool {
+        dark.isOn && pageShows && importPrompt == nil
+            && Hints.shared.teachable.contains(.darkPage)
+    }
 
     var body: some View {
+        Group {
+            if let importPrompt {
+                if importCardInPane {
+                    OriginalPasswordCard(prompt: importPrompt, purpose: .importing, unlock: onImportUnlock)
+                } else {
+                    ContentUnavailableView("This document is password-protected", systemImage: "lock")
+                }
+            } else {
+                page
+            }
+        }
+            .overlay(alignment: .bottom) {
+                ZStack {
+                    if hintShows {
+                        DarkPageHintCapsule { Hints.shared.learn(.darkPage, closed: true) }
+                        .padding(Space.m)
+                        .padding(.bottom, reachesBottom ? bottomInset : 0)
+                    }
+                }
+                .animation(Motion.snappy, value: hintShows)
+            }
+            // The page goes under the home indicator; its control stays
+            // above it.
+            .environment(\.pageControlInset, reachesBottom ? bottomInset : 0)
+            .ignoresSafeArea(.container, edges: reachesBottom ? .bottom : [])
+            // Read outside the page, where the home indicator is still unsafe.
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
+            .onPreferenceChange(OriginalPageShowsKey.self) { pageShows = $0 }
+            .onChange(of: hintShows, initial: true) { _, shows in
+                if shows { onDarkPageHint() }
+            }
+    }
+
+    @ViewBuilder
+    private var page: some View {
         switch original {
         case .none:
             ContentUnavailableView(
                 "No original page",
                 systemImage: "doc.plaintext",
-                description: Text("DOCX files and pasted text show their text only."))
-        case .pdf(let url):
-            PDFKitView(url: url)
-                .accessibilityLabel(Text("Original PDF"))
-        case .images(let urls):
+                description: Text("Pasted text shows its text only."))
+        case .pdf(let bytes):
+            PDFOriginal(bytes: bytes, unlocked: unlockedPDF, unlock: onUnlockPDF, viewport: viewport, darkPage: dark.isOn)
+        case .docx(let bytes):
+            DocxOriginalView(
+                source: bytes, unlocked: $unlockedDocx, importPending: importPending, waits: jobRuns,
+                darkPage: dark.isOn, onComments: onComments, activeComment: activeComment,
+                onOpenComment: onOpenComment)
+        case .images(let pages):
             TabView {
-                ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
-                    ZoomableImageView(url: url)
-                        .accessibilityLabel(Text("Original page \(index + 1) of \(urls.count)"))
+                ForEach(Array(pages.enumerated()), id: \.offset) { index, bytes in
+                    ZoomablePage(bytes: bytes, darkPage: dark.isOn)
+                        .accessibilityLabel(Text("Original page \(index + 1) of \(pages.count)"))
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: urls.count > 1 ? .always : .never))
+            .tabViewStyle(.page(indexDisplayMode: pages.count > 1 ? .always : .never))
             .indexViewStyle(.page(backgroundDisplayMode: .always))
             .background(Color(uiColor: .secondarySystemBackground))
         }
     }
 }
 
-struct PDFKitView: UIViewRepresentable {
-    let url: URL
+/// A PDF's pages. A locked PDF asks for its password in the pane, and
+/// PDFKit unlocks it in memory: no unlocked copy is written. A PDF locked
+/// only against editing opens as it is.
+private struct PDFOriginal: View {
+    let bytes: OriginalBytes
+    let unlocked: PDFDocument?
+    let unlock: @MainActor (String) -> Bool
+    let viewport: PageViewport
+    let darkPage: Bool
+    /// The file as read, once per original.
+    @State private var read: (bytes: OriginalBytes, document: PDFDocument?)?
+    @State private var prompt = DocumentViewModel.PasswordPrompt.needed
 
-    func makeUIView(context: Context) -> PDFView {
-        let view = FittingPDFView()
-        view.autoScales = true
-        view.displayMode = .singlePageContinuous
-        view.backgroundColor = .secondarySystemBackground
-        view.document = PDFDocument(url: url)
-        return view
+    private var document: PDFDocument? {
+        unlocked ?? read.flatMap { $0.bytes == bytes ? $0.document : nil }
     }
 
-    func updateUIView(_ view: PDFView, context: Context) {
-        if view.document?.documentURL != url {
-            view.document = PDFDocument(url: url)
+    var body: some View {
+        Group {
+            if document?.isLocked == true {
+                OriginalPasswordCard(prompt: prompt) { password in
+                    if !unlock(password) { prompt = .wrong }
+                }
+            } else {
+                PDFKitView(document: document, viewport: viewport)
+                    .darkPage(darkPage)
+                    .originalPage()
+                    .accessibilityLabel(Text("Original PDF"))
+                    .overlay(alignment: .bottomTrailing) { PageControlButton(viewport: viewport) }
+            }
+        }
+        .task(id: bytes) {
+            if read?.bytes != bytes {
+                // A stored original decrypts off the main thread. Gone
+                // before it came, the pane leaves nothing decrypted behind.
+                let decrypting = Task.detached(priority: .userInitiated) { [bytes] in
+                    try Task.checkCancellation()
+                    return try bytes.resolved()
+                }
+                let resolved = try? await withTaskCancellationHandler {
+                    try await decrypting.value
+                } onCancel: {
+                    decrypting.cancel()
+                }
+                if Task.isCancelled {
+                    bytes.closeIfStored()
+                    return
+                }
+                let document: PDFDocument? = switch resolved {
+                case .file(let url): PDFDocument(url: url)
+                case .memory(let data): PDFDocument(data: data.bytes)
+                case .stored, nil: nil
+                }
+                read = (bytes, document)
+            }
         }
     }
 }
 
-/// A PDF view that fits the page to its width again whenever that width
-/// changes (rotation, iPad's columns); `autoScales` alone keeps the scale it
-/// first computed.
-final class FittingPDFView: PDFView {
-    private var fittedWidth: CGFloat = 0
+struct PDFKitView: UIViewRepresentable {
+    let document: PDFDocument?
+    let viewport: PageViewport
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard bounds.width > 0, bounds.width != fittedWidth, document != nil else { return }
-        fittedWidth = bounds.width
-        // The page the reader was on, from its top: PDFKit's destinations
-        // land mid-page after a new scale.
-        let page = currentPage
-        // The fit is only right once PDFKit has laid out its own views.
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.scaleFactor = self.scaleFactorForSizeToFit
-            if let page { self.go(to: page) }
+    func makeUIView(context: Context) -> FittingPDFView {
+        let view = FittingPDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.backgroundColor = .secondarySystemBackground
+        view.document = document
+        view.onControl = { [weak viewport] in viewport?.report($0) }
+        viewport.attach { [weak view] in view?.perform($0) }
+        return view
+    }
+
+    func updateUIView(_ view: FittingPDFView, context: Context) {
+        if view.document !== document {
+            view.document = document
         }
+    }
+}
+
+/// A scan page and its ⤡ control, shown while zoomed past fit; a page
+/// turned sideways has no "top" to go back to.
+private struct ZoomablePage: View {
+    let bytes: OriginalBytes
+    let darkPage: Bool
+    @State private var viewport = PageViewport()
+
+    var body: some View {
+        ZoomableImageView(bytes: bytes, viewport: viewport)
+            .darkPage(darkPage)
+            .originalPage()
+            .overlay(alignment: .bottomTrailing) { PageControlButton(viewport: viewport) }
     }
 }
 
 /// One page image that pinches to zoom and double-taps between fit and 2×.
 struct ZoomableImageView: UIViewRepresentable {
-    let url: URL
+    let bytes: OriginalBytes
+    let viewport: PageViewport
+
+    init(bytes: OriginalBytes, viewport: PageViewport) {
+        self.bytes = bytes
+        self.viewport = viewport
+    }
+
+    init(url: URL, viewport: PageViewport) {
+        self.init(bytes: .file(url), viewport: viewport)
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -98,9 +243,18 @@ struct ZoomableImageView: UIViewRepresentable {
             image.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
             image.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
             image.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
-            image.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
+            // At least the view's height, so a wide page sits in its middle;
+            // a tall one grows past it (`fitWidth`) and scrolls.
+            image.heightAnchor.constraint(greaterThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor),
         ])
+        // The picture's own size never wins over the width rule: tied with
+        // it, a re-layout could take the picture's pixel height and leave
+        // the page in the middle of a screen of blank (#1070).
+        image.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        image.setContentHuggingPriority(.defaultLow, for: .vertical)
         context.coordinator.imageView = image
+        context.coordinator.viewport = viewport
+        viewport.attach { [weak scroll] _ in scroll?.setZoomScale(1, animated: true) }
         let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.toggleZoom(_:)))
         doubleTap.numberOfTapsRequired = 2
         scroll.addGestureRecognizer(doubleTap)
@@ -108,18 +262,47 @@ struct ZoomableImageView: UIViewRepresentable {
     }
 
     func updateUIView(_ scroll: UIScrollView, context: Context) {
-        guard context.coordinator.url != url else { return }
-        context.coordinator.url = url
-        context.coordinator.imageView?.image = UIImage(contentsOfFile: url.path)
+        guard context.coordinator.bytes != bytes else { return }
+        context.coordinator.bytes = bytes
+        let image = switch try? bytes.resolved() {
+        case .file(let url): UIImage(contentsOfFile: url.path)
+        case .memory(let data): UIImage(data: data.bytes)
+        case .stored, nil: nil as UIImage?
+        }
+        context.coordinator.imageView?.image = image
+        context.coordinator.fitWidth(image)
         scroll.zoomScale = 1
     }
 
     final class Coordinator: NSObject, UIScrollViewDelegate {
         var imageView: UIImageView?
-        var url: URL?
+        var bytes: OriginalBytes?
+        weak var viewport: PageViewport?
+        private var ratio: NSLayoutConstraint?
+
+        /// Zoom 1 is the page at the view's width, as a PDF's fit is: a
+        /// tall scan or receipt is never smaller than the width (#1036).
+        func fitWidth(_ image: UIImage?) {
+            ratio?.isActive = false
+            ratio = nil
+            guard let imageView, let image, image.size.width > 0 else { return }
+            let constraint = imageView.heightAnchor.constraint(
+                equalTo: imageView.widthAnchor, multiplier: image.size.height / image.size.width)
+            // Under the floor (at least the view's height), over the
+            // picture's own size.
+            constraint.priority = .required - 1
+            constraint.isActive = true
+            ratio = constraint
+        }
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? {
             imageView
+        }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            MainActor.assumeIsolated {
+                viewport?.report(scrollView.zoomScale > 1 + FittingPDFView.fitTolerance ? .fit : nil)
+            }
         }
 
         @objc func toggleZoom(_ gesture: UITapGestureRecognizer) {

@@ -5,6 +5,33 @@ use crate::rules::load::rust_classes;
 use mdoc_pii::Recognizer;
 use regex::Captures;
 
+/// Callers in one process share an immutable, lazily built pack.
+/// Nextest starts a process per test, so each test still pays for its first
+/// use; repeated calls and worker threads in that test reuse the same pack.
+#[test]
+fn rule_pack_is_shared_across_calls_and_threads() {
+    let start = std::sync::Barrier::new(4);
+    let packs = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    let first: &'static Pack = pack();
+                    assert!(std::ptr::eq(first, pack()));
+                    first
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    for shared in packs {
+        assert!(std::ptr::eq(shared, pack()));
+    }
+}
+
 #[test]
 fn every_rule_file_loads_and_each_entry_is_commented() {
     for file in FILES {
@@ -147,6 +174,10 @@ fn mistakes_in_a_rule_file_are_named() {
             "only a label before its value takes unless_slashed",
         ),
         (
+            "[[context]]\ncategory = \"DATE\"\nlabels = [\"birth date\"]\nafter = true\nglued = true\nbetween = ' '\nvalue = '\\d{4}'",
+            "only a label before its value takes glued",
+        ),
+        (
             "[[never]]\nmatch = \"plural\"\nwords = [\"Ms\"]",
             "not lowercase",
         ),
@@ -237,6 +268,14 @@ fn mistakes_in_a_rule_file_are_named() {
         ),
         (
             "[[span]]\ncategory = \"ORG\"\nperson_after = [\"Estate of\"]",
+            "not lowercase",
+        ),
+        (
+            "[[span]]\ncategory = \"ORG\"\nperson_nouns = [\"family\"]",
+            "only a PERSON fix takes person_titles, person_lists or person_nouns",
+        ),
+        (
+            "[[span]]\ncategory = \"PERSON\"\nperson_titles = [\"Senator\"]",
             "not lowercase",
         ),
         (
@@ -503,7 +542,7 @@ fn person_not_endings_need_a_stem() {
     assert!(Pack::load(&[("test.toml", source)]).is_ok());
 }
 
-/// ADR 0094: a public domain's subdomain is never listed beside it, in
+/// A public domain's subdomain is never listed beside it, in
 /// one file or across files.
 #[test]
 fn a_public_domain_inside_another_is_rejected() {
@@ -782,6 +821,9 @@ fn pack_regexes<'p>(pack: &'p Pack) -> Vec<(String, &'p Regex)> {
                 org_before: _,
                 org_after: _,
                 person_after: _,
+                person_titles: _,
+                person_lists: _,
+                person_nouns: _,
                 list_letter: _,
                 unless_over: _,
                 nested_quotes,

@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Usage: QUEUE_CI_JOB=windows|android scripts/queue-runner.sh [run|once|status]
 #
-# The PC's runner for merge-queue commits (ADR 0095). One job per instance:
+# The PC's runner for merge-queue commits. One job per instance:
 # QUEUE_CI_JOB=windows posts ci/windows (scripts/setup.sh, just lint, just
-# test), QUEUE_CI_JOB=android posts ci/android (scripts/setup.sh, just
-# android). The PC runs both side by side, each in its own home
+# test-tier rust: the Rust tests and doctests, not the script suites, which
+# hosted Linux and macOS run), QUEUE_CI_JOB=android posts
+# ci/android (scripts/setup.sh, just android). The PC runs both side by side, each in its own home
 # ($LOCAL_CI_HOME/queue-<job>, E:\ci\queue-<job>) with its own CI checkout,
 # target/ and state. It tests only queue commits, the branches under
 # gh-readonly-queue/main/ and ci-shadow/main/ (the shadow trial), never PR
 # heads or main: polled every 30 s with this machine's gh login, oldest
 # first, one at a time.
 #
-# scripts/merge-gate.sh reads its statuses (its header and pc_job):
+# scripts/ci/merge-gate.sh reads its statuses (its header and pc_job):
 #   - a commit outside the job's area: success "Not affected: no core or
 #     <area> change", or "Docs only", from the diff, without a build;
 #   - a group holding a fork or bot PR: nothing; merge-gate runs it hosted
@@ -23,32 +24,38 @@
 #     failure "Failed in <step>" or "Timed out in <step>", or error for a
 #     runner error or a commit the queue dropped while it ran. Each links its
 #     log folder. A failure names the failing tests: nextest's from the log,
-#     Gradle's from its JUnit XML (android:<class>#<method>).
+#     Gradle's from its JUnit XML (android:<class>#<method>); a checkout
+#     error names git's first error.
 # Whole-job limits: 30 minutes (windows), 40 (android); gh calls and fetches
 # end after a minute, so a stalled one cannot hold the limit or the heartbeat
 # up; setup and the checkout retry once, tests never. Upkeep: a job starts
 # only with 40 GB free (a pending status says so once, so the heartbeat goes
 # stale and merge-gate falls back), deletes target/ first when it is over
-# 60 GB or rust-toolchain.toml changed, keeps headless renders only from a
-# failed job, and output older than 7 days or past 20 GB goes, oldest first.
+# 60 GB or rust-toolchain.toml changed, removes a .git/index.lock over 10
+# minutes old and (Android) ends a Gradle daemon an earlier job left in the
+# checkout, keeps headless renders only from a failed job, and output older
+# than 7 days or past 20 GB goes, oldest first. While ci/android runs its
+# Android step on the same machine, ci/windows runs the Rust tests on half
+# its threads (12), as the PC's lanes build (#1163).
 # Results are under $LOCAL_CI_HOME/out/queue-<job>/<sha>/ (log.txt;
 # summary.txt with each step, the failing tests and, on a failure, the log's
 # last 60 lines), which the local CI web task serves at
 # $LOCAL_CI_URL/queue-<job>/; status.txt there has the runner's heartbeat, job
 # and queue, an "offline:" line while it cannot read GitHub or origin (status
-# then fails), and a "tailnet: /ci not served" line while `tailscale serve`
-# does not list /ci. status checks that at once, and that status.txt answers
-# at its tailnet URL, and fails when either does not.
+# then fails), a "checkout: failed on" line from a failed checkout until a
+# job checks out again, and a "tailnet: /ci not served" line while
+# `tailscale serve` does not list /ci. status checks that at once, and that
+# status.txt answers at its tailnet URL, and fails when either does not.
 #
 #   run     the runner loop (what the scheduled task runs)
 #   once    the loop until nothing is queued or running, then exit
 #   status  the runner's status file and recent log
 #
-# Installed by scripts/queue-runner-setup.ps1 as a copy in
+# Installed by scripts/ci/queue-runner-setup.ps1 as a copy in
 # $QUEUE_CI_HOME/runner/scripts/, which replaces itself with main's
 # queue-runner.sh and lib.sh when idle and they differ. Settings are the
 # QUEUE_CI_* variables in config(), also read from $QUEUE_CI_HOME/runner.env.
-# Bash 3.2 compatible; scripts/test-queue-runner.sh checks it against fakes.
+# Bash 3.2 compatible; scripts/ci/test-queue-runner.sh checks it against fakes.
 # The folder this copy runs from, before lib.sh moves to the repository root.
 runner_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=lib.sh
@@ -88,7 +95,17 @@ config() {
   net_s=${QUEUE_CI_NET_TIMEOUT:-60}
   # How long a failed checkout waits before its one retry.
   clean_wait_s=${QUEUE_CI_CLEAN_WAIT:-30}
-  # The job's area (scripts/ci-areas.txt), steps and whole-job limit (ADR 0095).
+  # A .git/index.lock this old is no live git's (stale_index_lock).
+  stale_lock_s=${QUEUE_CI_STALE_LOCK:-600}
+  # Where Gradle keeps its daemons' logs (stop_gradle_daemons).
+  gradle_home=${GRADLE_USER_HOME:-$HOME/.gradle}
+  [ -z "${GRADLE_USER_HOME:-}" ] || ! command -v cygpath >/dev/null || gradle_home=$(cygpath -u "$gradle_home")
+  # The Android runner's status.txt, which the Windows job's test step reads
+  # (android_running), and the threads that step keeps to while it runs.
+  android_status=${QUEUE_CI_ANDROID_STATUS:-$LOCAL_CI_HOME/out/queue-android/status.txt}
+  share_threads=${QUEUE_CI_SHARE_THREADS:-12}
+  procs_cmd=${QUEUE_CI_PROCS:-}
+  # The job's area (scripts/ci/ci-areas.txt), steps and whole-job limit.
   case "$job" in
     windows) area=desktop steps='setup lint test' limit_s=${QUEUE_CI_TIMEOUT:-1800} ;;
     android) area=android steps='setup android' limit_s=${QUEUE_CI_TIMEOUT:-2400} ;;
@@ -98,14 +115,31 @@ config() {
   out_max_kb=$((${QUEUE_CI_OUT_MAX_GB:-20} * 1048576))
   keep_days=${QUEUE_CI_KEEP_DAYS:-7}
   # The tailnet page: `tailscale serve` must list /ci (the web task of
-  # scripts/queue-runner-setup.ps1 sets it); status.txt checks every 10 min.
+  # scripts/ci/queue-runner-setup.ps1 sets it); status.txt checks every 10 min.
   tailscale_cmd=${QUEUE_CI_TAILSCALE:-tailscale}
   tailnet_s=600
 }
 
-log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+# Git Bash starts a process in about 0.1 s on the idle PC and several times
+# that beside a build, and a command substitution is one too, so what the
+# loop does every tick or for every listed commit asks bash itself: the time
+# from EPOCHSECONDS and printf (bash 5; macOS /bin/bash 3.2 runs date), a
+# commit's short name by expansion, the done list from memory.
 
-short() { printf '%s' "${1:0:7}"; }
+# Sets utc to the time now, as logs and status.txt write it.
+utc_now() {
+  if [ -n "${EPOCHSECONDS:-}" ]; then
+    TZ=UTC0 printf -v utc '%(%Y-%m-%dT%H:%M:%SZ)T' -1
+  else
+    utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  fi
+}
+
+log() {
+  local utc
+  utc_now
+  printf '%s %s\n' "$utc" "$*"
+}
 
 duration() { printf '%dm%02ds' $(($1 / 60)) $(($1 % 60)); }
 
@@ -114,6 +148,7 @@ label() {
   case "$1" in
     checkout) echo checkout ;;
     setup) echo scripts/setup.sh ;;
+    test) echo "just test-tier rust" ;;
     *) echo "just $1" ;;
   esac
 }
@@ -158,39 +193,56 @@ pr_kind() {
 # Sets post_ok to whether GitHub took it.
 post() { # sha state description [target url]
   local args=(api -X POST "repos/$repo/statuses/$1" -f "state=$2" -f "context=$context"
-    -f "description=${3:0:140}")
+    -f "description=$(fit_description "$3")")
   [ -z "${4:-}" ] || args+=(-f "target_url=$4")
   local try
   post_ok=true
   for try in 1 2 3; do
     if bounded gh "${args[@]}" >/dev/null; then
-      log "$2 $context on $(short "$1"): $3"
+      log "$2 $context on ${1:0:7}: $3"
       return 0
     fi
     [ "$try" -eq 3 ] || sleep "$tick_s"
   done
   post_ok=false
-  log "warning: could not post $2 $context on $(short "$1"): $3"
+  log "warning: could not post $2 $context on ${1:0:7}: $3"
 }
 
 # --- settling new commits -----------------------------------------------------
 
-is_done() { grep -qxF "$1" "$state/done" 2>/dev/null; }
+# Sets done_list to the commits of $state/done, one per line: every poll
+# asks is_done about every listed commit.
+read_done() {
+  done_list=''
+  [ ! -f "$state/done" ] || done_list=$(tr -d '\r' <"$state/done")
+  done_count=0
+  [ -z "$done_list" ] || done_count=$(($(wc -l <<<"$done_list")))
+}
+
+is_done() { [[ $'\n'$done_list$'\n' == *$'\n'"$1"$'\n'* ]]; }
 
 # A commit with a final status (or none to post) is never looked at again.
 mark_done() {
   echo "$1" >>"$state/done"
-  if [ "$(wc -l <"$state/done")" -gt 1000 ]; then
+  done_list+="${done_list:+$'\n'}$1"
+  done_count=$((done_count + 1))
+  if [ "$done_count" -gt 1000 ]; then
     tail -n 500 "$state/done" >"$state/done.new" && mv -f "$state/done.new" "$state/done"
+    read_done
   fi
 }
 
 # The areas a queue commit brings onto main: merge-base(main, sha)..sha, by
-# the commit's own area table (every area when it has none).
+# the commit's own area table (every area when it has none); none when its
+# own change, against its one parent, is docs only (docs_only in lib.sh).
 commit_areas() { # sha merge-base
   local table
-  if ! table=$(g show "$1:scripts/ci-areas.txt" 2>/dev/null); then
+  if ! table=$(g show "$1:scripts/ci/ci-areas.txt" 2>/dev/null); then
     echo "$every_area"
+    return 0
+  fi
+  if [ "$2" != "$1" ] && [ "$(g rev-list --parents -n 1 "$1" | wc -w)" -eq 2 ] &&
+    g diff --no-renames --name-only -z "$1^1" "$1" | docs_only "$table"; then
     return 0
   fi
   g diff --no-renames --name-only -z "$2" "$1" | changed_areas "$table"
@@ -236,11 +288,11 @@ third_party() { # merge-base sha
 settle() { # branch sha
   local branch=$1 sha=$2 mb areas text=''
   if ! mb=$(g merge-base refs/queue-ci/main "$sha"); then
-    log "warning: $(short "$sha") shares no history with main; building it"
+    log "warning: ${sha:0:7} shares no history with main; building it"
     mb=$sha
   fi
   if ! areas=$(commit_areas "$sha" "$mb"); then
-    log "warning: $(short "$sha"): could not read its areas; building it"
+    log "warning: ${sha:0:7}: could not read its areas; building it"
     areas=$every_area
   fi
   if [ -z "$areas" ]; then
@@ -257,17 +309,17 @@ settle() { # branch sha
   third_party "$mb" "$sha" || rc=$?
   case "$rc" in
     0)
-      log "$(short "$sha") $branch: third-party code ($third_why); left to hosted CI"
+      log "${sha:0:7} $branch: third-party code ($third_why); left to hosted CI"
       mark_done "$sha"
       return 0
       ;;
     2)
-      log "warning: $(short "$sha") $branch: $third_why; retrying at the next poll"
-      unsettled+="${unsettled:+, }$(short "$sha") ($third_why)"
+      log "warning: ${sha:0:7} $branch: $third_why; retrying at the next poll"
+      unsettled+="${unsettled:+, }${sha:0:7} ($third_why)"
       return 0
       ;;
   esac
-  log "$(short "$sha") $branch: queued ($areas)"
+  log "${sha:0:7} $branch: queued ($areas)"
   queued+="$(g log -1 --format=%ct "$sha") $(g rev-list --count "$sha") $sha $branch"$'\n'
 }
 
@@ -286,7 +338,7 @@ poll() {
     unreachable "could not fetch main from origin"
     return 1
   fi
-  [ -z "$offline_since" ] || log "GitHub reachable again after $(duration $(($(date +%s) - offline_since)))"
+  [ -z "$offline_since" ] || log "GitHub reachable again after $(duration $((${EPOCHSECONDS:-$(date +%s)} - offline_since)))"
   offline_since='' offline_why='' unsettled=''
   listed=$listing
   polled=true
@@ -302,8 +354,8 @@ poll() {
     [[ $queued != *" $sha "* ]] || continue
     if ! fetch "+refs/heads/$branch:refs/queue-ci/c/$sha" ||
       [ "$(g rev-parse "refs/queue-ci/c/$sha")" != "$sha" ]; then
-      log "warning: could not fetch $branch at $(short "$sha")"
-      unsettled+="${unsettled:+, }$(short "$sha") (could not fetch it)"
+      log "warning: could not fetch $branch at ${sha:0:7}"
+      unsettled+="${unsettled:+, }${sha:0:7} (could not fetch it)"
       continue
     fi
     settle "$branch" "$sha"
@@ -322,7 +374,11 @@ is_listed() { [[ $'\n'$listed$'\n' == *" $1"$'\n'* ]]; }
 # that cannot see GitHub (the PC lost its route to GitHub for hours on
 # 2026-11-04 while its status page looked idle).
 unreachable() { # why
-  [ -n "$offline_since" ] || offline_since=$(date +%s) offline_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  if [ -z "$offline_since" ]; then
+    local utc
+    utc_now
+    offline_since=${EPOCHSECONDS:-$(date +%s)} offline_at=$utc
+  fi
   offline_why=$1
 }
 
@@ -365,10 +421,11 @@ toolchain_reason() { # sha
 # Standard input without colours, cursor moves or carriage returns at line ends.
 plain() { sed -e "s/$(printf '\033')\[[0-9;?]*[A-Za-z]//g" -e "s/$(printf '\r')\$//"; }
 
-# The failing tests nextest named in a log, one per line.
+# The failing tests nextest named in a log, one per line, without its retry
+# count or padded progress counter ("( 958/1944)", as on the PC).
 failed_tests() { # log
   plain <"$1" |
-    sed -nE 's/^ *(FAIL|TIMEOUT|SIG[A-Z]+) +\[[^]]*\] +(\([0-9]+\/[0-9]+\) +)?//p' | sort -u
+    sed -nE 's/^ *(FAIL|TIMEOUT|SIG[A-Z]+) +\[[^]]*\] +(\( *[0-9]+\/[0-9]+\) +)?//p' | sort -u
 }
 
 # The failing tests in Gradle's JUnit XML under the folders, as
@@ -395,12 +452,146 @@ log_excerpt() { # dir
   { tail -n 60 "$1/log.txt" 2>/dev/null || true; } | plain
 }
 
-# The commit checked out with no untracked files but target/.
-checkout_clean() { # sha
-  git checkout --quiet --force --detach "$1" || return 1
+# Live processes named $1 (git, java) as "<pid> <start epoch> <command
+# line>" rows: Windows' own list on the PC (Git Bash's ps shows neither
+# native git.exe nor java.exe with its arguments), ps elsewhere.
+# QUEUE_CI_PROCS names a stand-in command (scripts/ci/test-queue-runner.sh).
+proc_rows() { # name
+  if [ -n "$procs_cmd" ]; then
+    "$procs_cmd" "$1" || true
+  elif [ "$(platform)" = windows-x64 ]; then
+    powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -Filter \"Name='$1.exe'\" |
+      ForEach-Object { '{0} {1} {2}' -f \$_.ProcessId, ([DateTimeOffset]\$_.CreationDate).ToUnixTimeSeconds(), \$_.CommandLine }" \
+      2>/dev/null | tr -d '\r' || true
+  else
+    # etime is [[dd-]hh:]mm:ss.
+    ps -A -o pid= -o etime= -o args= 2>/dev/null | awk -v now="${EPOCHSECONDS:-$(date +%s)}" -v name="$1" '{
+      e = $2; d = 0
+      if (index(e, "-")) { split(e, a, "-"); d = a[1]; e = a[2] }
+      n = split(e, t, ":")
+      s = (n == 3 ? t[1] * 3600 + t[2] * 60 + t[3] : t[1] * 60 + t[2]) + d * 86400
+      c = $3; sub(/.*\//, "", c)
+      if (c != name) next
+      $2 = now - s; print
+    }' || true
+  fi
+}
+
+# A git killed mid-command leaves .git/index.lock, and every checkout then
+# fails until it goes: from 04:38Z to 14:30Z on 2026-11-25 (E: was near full),
+# each job a runner error, each commit tested on hosted CI instead (#1245).
+# The runner is this checkout's only user. At the checkout its job runs no
+# other git, and its loop runs none that takes the index (fetch, update-ref,
+# merge-base, show, log, diff between commits). So a lock older than
+# stale_lock_s is removed, unless a job's `git checkout` that started before
+# the lock still runs: an earlier job's, stalled after its shell was killed.
+# A younger lock is left: the checkout's retry finds it again.
+stale_index_lock() { # dir
+  local f=$checkout/.git/index.lock at age
+  [ -f "$f" ] || return 0
+  at=$(file_epoch "$f")
+  age=$((${EPOCHSECONDS:-$(date +%s)} - at))
+  [ "$age" -ge "$stale_lock_s" ] || return 0
+  # Its owner created it, so started first (2 s for the clocks' rounding).
+  if proc_rows git | awk -v t=$((at + 2)) '$2 <= t && / checkout --quiet --force --detach /' | grep -q .; then
+    echo "queue-runner: an index.lock $((age / 60)) min old, but a git checkout older than it still runs; left"
+    return 0
+  fi
+  rm -f "$f" || return 0
+  echo "queue-runner: upkeep: removed a stale index.lock (age $((age / 60)) min)"
+  echo "upkeep: removed a stale index.lock (age $((age / 60)) min)" >>"$1/summary.txt"
+}
+
+# A Gradle daemon can outlive a stopped Android job: the single-use daemon
+# that --no-daemon forks for org.gradle.jvmargs, with its Kotlin daemon
+# under it. On Windows it keeps files in apps/android/.gradle/ and build/
+# open, so git clean cannot remove them, after the 30 s retry too: 55ae9d4
+# (18 minutes after a stopped job), 227221a and 8b13c92 (#1245). Before the
+# clean, the Android job ends each live Gradle daemon whose last build, by
+# its log in $gradle_home/daemon/, was in this checkout. The runner is the
+# checkout's only user and its job has not started Gradle yet, so that
+# daemon is a stopped job's. A lane's daemon builds elsewhere and stays;
+# `gradlew --stop` would stop every daemon of that Gradle version on the PC,
+# a lane's build too. Excluding apps/android/.gradle/ from the clean would
+# not do: two of the three also held files under app/build/. Windows only
+# (taskkill): elsewhere an open file can be deleted.
+stop_gradle_daemons() { # dir
+  command -v taskkill >/dev/null 2>&1 || return 0
+  local want pid start f last out stopped=false
+  want="currentDir=$(native_path "$checkout/apps/android")"
+  while read -r pid start _; do
+    [ -n "$pid" ] || continue
+    for f in "$gradle_home"/daemon/*/daemon-"$pid".out.log; do
+      [ -f "$f" ] || continue
+      # Written by this process, not by a daemon that had its pid before:
+      # a daemon writes its log from its start on.
+      [ "$(file_epoch "$f")" -ge $((start - 2)) ] || continue
+      # Gradle writes the folder with backslashes; native_path with slashes.
+      last=$(grep -o 'currentDir=[^}]*' "$f" 2>/dev/null | tail -n 1 | tr '\134' /)
+      [ "$last" = "$want" ] || continue
+      if out=$(taskkill //F //T //PID "$pid" 2>&1); then
+        echo "queue-runner: upkeep: stopped Gradle daemon $pid, which an earlier job left"
+        echo "upkeep: stopped a Gradle daemon an earlier job left (pid $pid)" >>"$1/summary.txt"
+        stopped=true
+      else
+        out=$(head -n 1 <<<"$out" | tr -d '\r')
+        echo "queue-runner: could not stop Gradle daemon $pid, which an earlier job left: $out"
+        echo "upkeep: could not stop a Gradle daemon an earlier job left (pid $pid): $out" >>"$1/summary.txt"
+      fi
+    done
+  done < <(proc_rows java | grep ' org\.gradle\.launcher\.daemon\.bootstrap\.GradleDaemon ' || true)
+  # Windows closes a killed process's files a moment after taskkill returns.
+  ! $stopped || sleep 2
+}
+
+# The commit checked out with no untracked files but target/. Git's errors
+# also go to $2/.checkout-err, which a failed job's status quotes.
+checkout_clean() { # sha dir
+  local rc=0
+  stale_index_lock "$2"
+  [ "$job" != android ] || stop_gradle_daemons "$2"
   # Keep the build cache. Git Bash rewrites a native program's argument that
   # starts with / as a Windows path, so /target/ would match nothing.
-  MSYS_NO_PATHCONV=1 git clean -ffdxq -e /target/
+  { git checkout --quiet --force --detach "$1" && MSYS_NO_PATHCONV=1 git clean -ffdxq -e /target/; } \
+    2>"$2/.checkout-err" || rc=$?
+  cat "$2/.checkout-err" >&2
+  return "$rc"
+}
+
+# Why the checkout failed, for its status: git's first error (else its first
+# line), a path in .git/ relative to the checkout, after a removed stale
+# lock if there was one.
+checkout_reason() { # dir
+  local line
+  line=$(grep -m 1 -E '^(fatal|error):' "$1/.checkout-err" 2>/dev/null) ||
+    line=$(head -n 1 "$1/.checkout-err" 2>/dev/null) || line=''
+  # 'E:/ci/queue-windows/mdoc/.git/index.lock' reads '.git/index.lock'.
+  line=$(tr -d '\r' <<<"$line" | sed "s#'[^']*/\.git/#'.git/#g")
+  if grep -q '^upkeep: removed a stale index.lock' "$1/summary.txt" 2>/dev/null; then
+    echo " (stale lock removed, still failing: ${line:-no git error})"
+  elif [ -n "$line" ]; then
+    echo ": $line"
+  fi
+}
+
+# A status description in GitHub's 140 characters: a longer one keeps its
+# start and its end (the file and git's error), cut in the middle.
+fit_description() {
+  if [ "${#1}" -le 140 ]; then
+    printf '%s' "$1"
+  else
+    printf '%s...%s' "${1:0:68}" "${1:$((${#1} - 69))}"
+  fi
+}
+
+# True while the Android runner beside this one runs its Android step (the
+# Gradle builds and the emulator): its status.txt, written every few seconds,
+# is fresh and says so. A stopped runner's stale file says nothing.
+android_running() {
+  local age
+  [ -f "$android_status" ] || return 1
+  age=$((${EPOCHSECONDS:-$(date +%s)} - $(file_epoch "$android_status")))
+  [ "$age" -le 120 ] && grep -q '^running: .*, just android for ' "$android_status"
 }
 
 # Runs in the background in its own process group; output goes to log.txt.
@@ -410,7 +601,7 @@ job() { # sha dir clean-reason
   local sha=$1 dir=$2 why=$3 step start rc kb
   cd "$checkout" || exit 3
   unset CARGO_TARGET_DIR RUSTFLAGS MDOC_HEADLESS_ARTIFACTS
-  printf 'checkout %s\n' "$(date +%s)" >"$dir/.step"
+  printf 'checkout %s\n' "${EPOCHSECONDS:-$(date +%s)}" >"$dir/.step"
   if [ -z "$why" ] && [ -d target ]; then
     kb=$(dir_kb target)
     [ "${kb:-0}" -le $((target_max_gb * 1048576)) ] || why="target/ is $((kb / 1048576)) GB, over $target_max_gb GB"
@@ -421,24 +612,25 @@ job() { # sha dir clean-reason
     rm -rf "${checkout:?}/target" || exit 3
   fi
   echo "queue-runner: checkout $sha"
-  if ! checkout_clean "$sha"; then
+  if ! checkout_clean "$sha" "$dir"; then
     # A stopped job's processes (Gradle, its test run) can hold files for a
     # while after they are killed; on Windows git then cannot remove them
     # (2026-11-04, the job after a stopped Android job). Infrastructure: one
-    # retry, logged (ADR 0095).
+    # retry, logged.
     echo "queue-runner: checkout failed; retrying once in ${clean_wait_s}s"
     echo "checkout: failed once; retried" >>"$dir/summary.txt"
     sleep "$clean_wait_s"
-    checkout_clean "$sha" || exit 3
+    checkout_clean "$sha" "$dir" || exit 3
   fi
+  rm -f "$dir/.checkout-err"
   for step in $steps; do
-    start=$(date +%s)
+    start=${EPOCHSECONDS:-$(date +%s)}
     printf '%s %s\n' "$step" "$start" >"$dir/.step"
     echo "queue-runner: $(label "$step")"
     rc=0
     case "$step" in
       # Not through just: setup may replace the just binary. Its downloads
-      # are infrastructure: one retry, logged (ADR 0095); tests never retry.
+      # are infrastructure: one retry, logged; tests never retry.
       setup)
         if ! bash scripts/setup.sh </dev/null; then
           echo "queue-runner: scripts/setup.sh failed; retrying once"
@@ -446,16 +638,29 @@ job() { # sha dir clean-reason
           bash scripts/setup.sh </dev/null || rc=$?
         fi
         ;;
-      test) MDOC_HEADLESS_ARTIFACTS=$dir/renders just test || rc=$? ;;
+      test)
+        # The PC's ci/android emulator slowed by about half beside this
+        # step at full width, 2026-11-19 to 11-25 (#1163): its run's
+        # median 1.8 min alone, 2.6 beside it. Half the threads then, the
+        # lanes' cap; decided when the step starts.
+        if android_running; then
+          echo "queue-runner: ci/android runs its Android step; the Rust tests keep to $share_threads threads"
+          echo "test: $share_threads threads, beside ci/android's Android step" >>"$dir/summary.txt"
+          CARGO_BUILD_JOBS=$share_threads NEXTEST_TEST_THREADS=$share_threads RUST_TEST_THREADS=$share_threads \
+            MDOC_HEADLESS_ARTIFACTS=$dir/renders just test-tier rust || rc=$?
+        else
+          MDOC_HEADLESS_ARTIFACTS=$dir/renders just test-tier rust || rc=$?
+        fi
+        ;;
       android) MDOC_ANDROID_JOB=always just android || rc=$? ;;
       *) just "$step" || rc=$? ;;
     esac
     # The Android job's Gradle reports and test results, passed or failed.
     [ "$step" != android ] || copy_android_outputs "$dir"
     if [ "$rc" -eq 0 ]; then
-      echo "$(label "$step"): passed in $(duration $(($(date +%s) - start)))" >>"$dir/summary.txt"
+      echo "$(label "$step"): passed in $(duration $((${EPOCHSECONDS:-$(date +%s)} - start)))" >>"$dir/summary.txt"
     else
-      echo "$(label "$step"): failed (exit $rc) after $(duration $(($(date +%s) - start)))" >>"$dir/summary.txt"
+      echo "$(label "$step"): failed (exit $rc) after $(duration $((${EPOCHSECONDS:-$(date +%s)} - start)))" >>"$dir/summary.txt"
       exit 1
     fi
   done
@@ -470,11 +675,11 @@ job() { # sha dir clean-reason
 
 start_job() { # branch sha
   local branch=$1 sha=$2 name why
-  name=$(short "$sha")
+  name=${sha:0:7}
   why=$(toolchain_reason "$sha")
   rm -rf "${out:?}/${name:?}"
   mkdir -p "$out/$name"
-  run_sha=$sha run_branch=$branch run_dir=$out/$name run_start=$(date +%s) run_step=checkout run_beat=0
+  run_sha=$sha run_branch=$branch run_dir=$out/$name run_start=${EPOCHSECONDS:-$(date +%s)} run_step=checkout run_beat=0
   run_url=''
   [ -z "$url" ] || run_url=$url/$name/
   cat >"$run_dir/summary.txt" <<EOF
@@ -490,7 +695,7 @@ EOF
   run_pid=$!
   set +m
   echo "$run_pid" >"$state/job.pid"
-  log "started $(short "$sha") $branch (pid $run_pid)"
+  log "started ${sha:0:7} $branch (pid $run_pid)"
 }
 
 # Stops the job's whole process group (cargo, rustc, test binaries).
@@ -522,7 +727,7 @@ finish() { # state description
   echo "result: $1, $2" >>"$run_dir/summary.txt"
   # A failed or timed-out step: where it ended, without opening log.txt.
   [ "$1" != failure ] || log_excerpt "$run_dir" >>"$run_dir/summary.txt"
-  rm -f "$state/job.pid" "$run_dir/.step"
+  rm -f "$state/job.pid" "$run_dir/.step" "$run_dir/.checkout-err"
   # Never run again, even when GitHub did not take the result: the heartbeat
   # stops, so merge-gate runs it hosted.
   mark_done "$run_sha"
@@ -533,17 +738,18 @@ finish() { # state description
 
 check_job() {
   local step now rc=0 elapsed tests first more
-  now=$(date +%s)
+  now=${EPOCHSECONDS:-$(date +%s)}
   elapsed=$((now - run_start))
   if kill -0 "$run_pid" 2>/dev/null; then
     read -r step _ 2>/dev/null <"$run_dir/.step" || step=$run_step
     if [ "$elapsed" -gt "$limit_s" ]; then
-      log "$(short "$run_sha"): the job passed its $((limit_s / 60)) min limit in $(label "$step")"
+      log "${run_sha:0:7}: the job passed its $((limit_s / 60)) min limit in $(label "$step")"
       echo "queue-runner: timed out after $(duration "$limit_s") in $(label "$step")" >>"$run_dir/log.txt"
       kill_job "$run_pid"
       finish failure "Timed out in $(label "$step") after $(duration "$limit_s")"
       return 0
     fi
+    [ "$step" = checkout ] || checkout_failed=''
     if [ "$step" != "$run_step" ] || [ $((now - run_beat)) -ge "$heartbeat_s" ]; then
       run_step=$step
       post "$run_sha" pending "Running $(label "$step") ($(duration "$elapsed"))" "$run_url"
@@ -559,6 +765,8 @@ check_job() {
     finish failure "Timed out in $(label "$step") after $(duration "$limit_s")"
     return 0
   fi
+  # The job got past its checkout.
+  case "$rc" in 0 | 1) checkout_failed='' ;; esac
   case "$rc" in
     0) finish success "Passed in $(duration "$elapsed")" ;;
     1)
@@ -579,7 +787,14 @@ check_job() {
         finish failure "Failed in $(label "$step")"
       fi
       ;;
-    3) finish error "Runner error: could not check out the commit; see the log" ;;
+    3)
+      local utc reason
+      utc_now
+      reason=$(checkout_reason "$run_dir")
+      # status.txt shows it until a job checks out again (#1245).
+      checkout_failed="${run_sha:0:7} at $utc${reason} ${run_url:-$run_dir}"
+      finish error "Runner error: could not check out the commit$reason"
+      ;;
     *) finish error "Runner error (exit $rc); see the log" ;;
   esac
 }
@@ -589,7 +804,7 @@ check_job() {
 stop_dropped() {
   local why="the queue dropped this commit"
   ! g merge-base --is-ancestor "$run_sha" refs/queue-ci/main 2>/dev/null || why="merged before this job finished"
-  log "$(short "$run_sha") $run_branch: left the queue ($why); stopping its job"
+  log "${run_sha:0:7} $run_branch: left the queue ($why); stopping its job"
   echo "queue-runner: stopped: $why" >>"$run_dir/log.txt"
   kill_job "$run_pid"
   finish error "Stopped: $why"
@@ -653,11 +868,11 @@ self_update() { # mode
     fi
   done
   if [ -n "$(outdated_files)" ]; then
-    log "warning: could not update this runner's $files from main@$(short "$main")"
+    log "warning: could not update this runner's $files from main@${main:0:7}"
     update_failed=$main
     return 0
   fi
-  log "updated this runner's $files from main@$(short "$main"); restarting"
+  log "updated this runner's $files from main@${main:0:7}; restarting"
   rm -rf "$state/lock"
   trap - EXIT
   exec bash "$runner_dir/queue-runner.sh" "$1"
@@ -684,7 +899,7 @@ page_answers() {
 # tailnet_s seconds.
 check_tailnet() {
   local now rc=0
-  now=$(date +%s)
+  now=${EPOCHSECONDS:-$(date +%s)}
   [ $((now - tailnet_at)) -ge "$tailnet_s" ] || return 0
   tailnet_at=$now
   ci_served || rc=$?
@@ -693,14 +908,16 @@ check_tailnet() {
 }
 
 write_status() {
-  local next=$out/.status.txt q
-  q=$(queue_sorted | awk '{ printf "%s%s %s", (NR > 1 ? ", " : ""), substr($3, 1, 7), $4 }')
+  local next=$out/.status.txt q='' utc
+  [ -z "$queued" ] || q=$(queue_sorted | awk '{ printf "%s%s %s", (NR > 1 ? ", " : ""), substr($3, 1, 7), $4 }')
   check_tailnet
+  : "${host:=$(hostname)}"
+  utc_now
   {
-    echo "$context queue runner on $(hostname)"
-    echo "heartbeat: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "$context queue runner on $host"
+    echo "heartbeat: $utc"
     if [ -n "$run_pid" ]; then
-      echo "running: $(short "$run_sha") $run_branch, $(label "$run_step") for $(duration $(($(date +%s) - run_start))) ${run_url:-$run_dir}"
+      echo "running: ${run_sha:0:7} $run_branch, $(label "$run_step") for $(duration $((${EPOCHSECONDS:-$(date +%s)} - run_start))) ${run_url:-$run_dir}"
     else
       echo "running: nothing"
     fi
@@ -712,7 +929,8 @@ write_status() {
     fi
     [ -z "$waiting" ] || echo "waiting: $waiting"
     [ -z "$unsettled" ] || echo "retrying: $unsettled"
-    [ -z "${update_failed:-}" ] || echo "outdated: could not update from main@$(short "$update_failed")"
+    [ -z "${update_failed:-}" ] || echo "outdated: could not update from main@${update_failed:0:7}"
+    [ -z "$checkout_failed" ] || echo "checkout: failed on $checkout_failed"
     [ -z "$tailnet" ] || echo "$tailnet"
   } >"$next" && mv -f "$next" "$out/status.txt"
 }
@@ -752,7 +970,7 @@ kill_stale_job() {
 # shellcheck disable=SC2317,SC2329 # the EXIT trap
 on_exit() {
   if [ -n "${run_pid:-}" ]; then
-    log "stopping; $(short "$run_sha") runs again when the runner starts"
+    log "stopping; ${run_sha:0:7} runs again when the runner starts"
     kill_job "$run_pid"
     rm -f "$state/job.pid"
   fi
@@ -761,7 +979,7 @@ on_exit() {
 
 cmd_run() { # run|once
   local mode=$1 now
-  [ -d "$checkout/.git" ] || die "no CI checkout at $checkout; install with scripts/queue-runner-setup.ps1"
+  [ -d "$checkout/.git" ] || die "no CI checkout at $checkout; install with scripts/ci/queue-runner-setup.ps1"
   mkdir -p "$out" "$state"
   lock
   if [ "$mode" = run ] && [ -z "${QUEUE_CI_FOREGROUND:-}" ]; then
@@ -771,14 +989,15 @@ cmd_run() { # run|once
   trap on_exit EXIT
   trap 'exit 0' TERM INT HUP
   log "runner started: $context for $repo ($prefixes), checkout $checkout, copy in $runner_dir"
+  read_done
   kill_stale_job
   queued='' listed='' polled=false run_pid='' run_sha='' run_branch='' run_step='' run_dir='' run_url=''
   waiting='' disk_noted='' next_poll=0 post_ok=true update_failed='' offline_since='' offline_at='' offline_why='' unsettled=''
-  tailnet='' tailnet_at=0
+  tailnet='' tailnet_at=0 checkout_failed=''
   prune_out
   while :; do
     [ -z "$run_pid" ] || check_job
-    now=$(date +%s)
+    now=${EPOCHSECONDS:-$(date +%s)}
     if [ "$now" -ge "$next_poll" ]; then
       next_poll=$((now + poll_s))
       if poll && [ -z "$run_pid" ]; then
@@ -816,7 +1035,7 @@ cmd_status() {
   ci_served || served=$?
   case "$served" in
     0)
-      # The page itself (ADR 0100): served is not enough if the web server
+      # The page itself: served is not enough if the web server
       # is down or serves another folder.
       if [ -z "$url" ]; then
         echo "tailnet: /ci served; no results URL (QUEUE_CI_URL) to fetch"
@@ -839,7 +1058,7 @@ cmd_status() {
     echo "unhealthy: the runner cannot read GitHub"
     return 1
   fi
-  age=$(($(date +%s) - $(file_epoch "$out/status.txt")))
+  age=$((${EPOCHSECONDS:-$(date +%s)} - $(file_epoch "$out/status.txt")))
   if [ "$age" -gt $((poll_s * 3)) ]; then
     echo "stale: last heartbeat ${age}s ago; the runner is not running"
     return 1
@@ -862,7 +1081,7 @@ main() {
 
 # The loop never returns to read more of this file, so replacing it while
 # it runs is safe; exit before bash reads past this line anyway.
-# scripts/test-queue-runner.sh sources the functions with QUEUE_RUNNER_SOURCED=1.
+# scripts/ci/test-queue-runner.sh sources the functions with QUEUE_RUNNER_SOURCED=1.
 if [ -z "${QUEUE_RUNNER_SOURCED:-}" ]; then
   main "$@"
   exit

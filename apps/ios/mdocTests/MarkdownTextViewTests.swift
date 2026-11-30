@@ -27,7 +27,7 @@ final class MarkdownTextViewTests: XCTestCase {
 
     private func harness(text: String = text, name: String = "Maya Bennett") throws -> Harness {
         let (core, _) = try Fixture.core()
-        let session = try core.library.importDocument(.text(text), title: "Agreement", into: .newCase(name: "Bennett"))
+        let session = try core.library.importDocument(.text(text), title: "Agreement", into: nil)
         _ = try session.recognize(observer: TestObserver())
         _ = try session.propose([SampleDocument.Name(wording: name, category: .person)])
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
@@ -46,11 +46,11 @@ final class MarkdownTextViewTests: XCTestCase {
 
     private func textView(
         _ snapshot: DocumentSnapshot, selected: CandidateID? = nil, scoped: Set<CandidateID> = [],
-        reveal: RevealRequest? = nil
+        reveal: RevealRequest? = nil, wordsFix: WordsFixRequest? = nil
     ) -> MarkdownTextView {
         MarkdownTextView(
             snapshot: snapshot, selected: selected, scoped: scoped, reveal: reveal,
-            onCandidate: { _ in }, onReplace: { _ in }, onReviewNext: {})
+            onCandidate: { _ in }, onReplace: { _ in }, wordsFix: wordsFix, onReviewNext: {})
     }
 
     private func show(_ harness: Harness, _ view: MarkdownTextView) {
@@ -209,6 +209,36 @@ final class MarkdownTextViewTests: XCTestCase {
         XCTAssertEqual(harness.coordinator.rebuilds, built + 1)
     }
 
+    /// Keep instead from a replaced name's menu, in a table cell: UIKit draws
+    /// the pressed alias over the text until the menu is gone, so the
+    /// original waits and shows in one frame once it is (iOS 29 P).
+    func testADecisionFromANamesMenuWaitsForTheMenuToClose() throws {
+        let harness = try harness()
+        let proposed = harness.session.snapshot()
+        let cellMention = try XCTUnwrap(proposed.candidates.sorted { $0.range.start < $1.range.start }.dropFirst().first)
+        let replaced = try harness.session.decide(cellMention.id, .replace, scope: .all)
+        show(harness, textView(replaced))
+        let built = harness.coordinator.rebuilds
+        let cellText = { harness.view.tableViews.flatMap { $0.cells.joined() }.map(\.attributedText.string).joined(separator: "|") }
+        XCTAssertFalse(cellText().contains("Maya Bennett"), "the cell shows the alias")
+
+        let alias = try XCTUnwrap(replaced.candidates.sorted { $0.range.start < $1.range.start }.dropFirst().first)
+        harness.coordinator.menuClosing = true
+        let kept = try harness.session.decide(alias.id, .keep, scope: .this)
+        show(harness, textView(kept, selected: alias.id))
+        XCTAssertEqual(harness.coordinator.rebuilds, built, "nothing is built while the menu closes")
+        XCTAssertFalse(cellText().contains("Maya Bennett"))
+        // A new width meanwhile (an iPad window resized) waits too.
+        harness.view.frame.size.width -= 60
+        harness.view.layoutIfNeeded()
+        XCTAssertEqual(harness.coordinator.rebuilds, built, "nor at a new width")
+
+        harness.coordinator.menuClosed()
+        harness.view.layoutIfNeeded()
+        XCTAssertEqual(harness.coordinator.rebuilds, built + 1)
+        XCTAssertTrue(cellText().contains("Maya Bennett"), "the original shows once the menu is gone")
+    }
+
     /// The bar on the last mention, kept; the reader scrolls to the top;
     /// Undo puts the bar back on the same name and asks for a reveal. The
     /// snapshot changed and the selection didn't: the text still scrolls.
@@ -266,7 +296,7 @@ final class MarkdownTextViewTests: XCTestCase {
     /// should, not at an old name (review of #699).
     func testANewViewIgnoresAnEarlierReveal() throws {
         let (core, _) = try Fixture.core()
-        let session = try core.library.importDocument(.text(Self.text), title: "Agreement", into: .newCase(name: "Bennett"))
+        let session = try core.library.importDocument(.text(Self.text), title: "Agreement", into: nil)
         _ = try session.recognize(observer: TestObserver())
         let snapshot = try session.propose([SampleDocument.Name(wording: "Maya Bennett", category: .person)])
         let last = try XCTUnwrap(snapshot.candidates.max { $0.range.start < $1.range.start })
@@ -284,7 +314,7 @@ final class MarkdownTextViewTests: XCTestCase {
         view.layoutIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(view.contentOffset.y, -view.adjustedContentInset.top, accuracy: 1, "still at the top")
-        XCTAssertNil(coordinator.pendingReveal)
+        XCTAssertNil(coordinator.reveal.pending)
     }
 
     /// Replacing can leave text that fits the screen. The scroll kept from
@@ -331,38 +361,6 @@ final class MarkdownTextViewTests: XCTestCase {
         return blocks.joined(separator: "\n\n") + "\n"
     }()
 
-    /// Where the name is drawn now, in the text view's coordinates: its
-    /// text's or its table cell's rect, after the layout pass the scroll's
-    /// end brings.
-    private func drawnRect(of candidate: Candidate, in view: CandidateTextView, offsets: TextOffsets) -> CGRect? {
-        view.setNeedsLayout()
-        view.layoutIfNeeded()
-        let range = offsets.nsRange(candidate.range)
-        let cell = view.tableViews.lazy.flatMap { $0.cells.joined() }.first { cell in
-            NSLocationInRange(range.location, NSRange(location: cell.location, length: cell.attributedText.length))
-        }
-        if let cell {
-            let location = range.location - cell.location
-            guard let start = cell.position(from: cell.beginningOfDocument, offset: location),
-                  let end = cell.position(from: start, offset: range.length),
-                  let text = cell.textRange(from: start, to: end) else { return nil }
-            let rect = cell.firstRect(for: text)
-            return rect.isNull ? nil : cell.convert(rect, to: view)
-        }
-        // The frame its line is drawn in, as the viewport laid it out:
-        // `firstRect(for:)` can still answer with an estimate.
-        guard let layout = view.textLayoutManager, let content = layout.textContentManager,
-              let from = content.location(content.documentRange.location, offsetBy: range.location),
-              let to = content.location(from, offsetBy: range.length),
-              let target = NSTextRange(location: from, end: to) else { return nil }
-        var first: CGRect?
-        layout.enumerateTextSegments(in: target, type: .standard, options: []) { _, frame, _, _ in
-            first = frame
-            return false
-        }
-        return first.map { $0.offsetBy(dx: view.textContainerInset.left, dy: view.textContainerInset.top) }
-    }
-
     /// Runs the run loop until the text stops scrolling.
     private func settle(_ view: UIScrollView) {
         let deadline = Date().addingTimeInterval(4)
@@ -380,10 +378,11 @@ final class MarkdownTextViewTests: XCTestCase {
     }
 
     /// Stepping to a name far down a long document lands with the name in
-    /// the band above the docked bar, in the text and in a table cell: the
-    /// text is laid out up to the name before it is measured, and measured
-    /// again once the scroll lands. Before, the scroll trusted TextKit 2's
-    /// estimate and the name stayed off screen ("14 of 16").
+    /// view above the docked bar (ADR 0098, amended 2026-11-11), in the
+    /// text and in a table cell: the text is laid out up to the name
+    /// before it is measured, and measured again once the scroll lands.
+    /// Before, the scroll trusted TextKit 2's estimate and the name stayed
+    /// off screen ("14 of 16").
     func testSteppingFarDownKeepsTheNameInView() throws {
         let probe = try harness(text: Self.longText)
         let mentions = probe.session.snapshot().candidates.sorted { $0.range.start < $1.range.start }
@@ -400,13 +399,16 @@ final class MarkdownTextViewTests: XCTestCase {
             settle(view)
             show(harness, textView(snapshot, selected: sorted[index].id))
             settle(view)
-            let rect = try XCTUnwrap(drawnRect(of: sorted[index], in: view, offsets: offsets))
+            // Where the name is drawn, after the pass the scroll's end brings.
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
+            let rect = try XCTUnwrap(view.place(of: offsets.nsRange(sorted[index].range), onlyShown: true)?.rect)
             let insets = view.adjustedContentInset
             let top = view.contentOffset.y + insets.top
             // Above the bar; room added below the end is no bar.
             let visible = view.bounds.height - insets.top - 190
             XCTAssertGreaterThanOrEqual(rect.minY, top - 1, "mention \(index + 1) of 17 below the top: \(rect), top \(top)")
-            XCTAssertLessThanOrEqual(rect.maxY, top + visible / 3 + 1, "mention \(index + 1) of 17 in the top third above the bar: \(rect), top \(top)")
+            XCTAssertLessThanOrEqual(rect.maxY, top + visible + 1, "mention \(index + 1) of 17 above the bar: \(rect), top \(top)")
         }
     }
 
@@ -415,15 +417,196 @@ final class MarkdownTextViewTests: XCTestCase {
         XCTAssertTrue(CandidateTextView().alwaysBounceVertical)
     }
 
-    /// A long document keeps its place across a Replace.
+    /// A long document keeps its place across a Replace: the line at the
+    /// top of the view stays there, though the name replaced above it
+    /// changed how the text before it wraps.
     func testALongDocumentKeepsItsScrollAcrossAReplace() throws {
         let harness = try harness()
+        let view = harness.view
         show(harness, textView(harness.session.snapshot()))
-        harness.view.setContentOffset(CGPoint(x: 0, y: 800), animated: false)
-        harness.view.layoutIfNeeded()
+        view.setContentOffset(CGPoint(x: 0, y: 800), animated: false)
+        view.layoutIfNeeded()
+        // A paragraph in view, and how far below the view's top it is drawn.
+        let paragraph = "Paragraph 16 of the agreement"
+        func place() throws -> CGFloat {
+            let range = (view.textStorage.string as NSString).range(of: paragraph)
+            XCTAssertNotEqual(range.location, NSNotFound)
+            let rect = try XCTUnwrap(view.laidOutRect(of: range, onlyShown: true), "in view")
+            return rect.minY - view.contentOffset.y
+        }
+        let before = try place()
+        XCTAssertGreaterThan(before, 0)
+        XCTAssertLessThan(before, view.bounds.height)
 
         show(harness, textView(try harness.session.replaceAllPending()))
 
-        XCTAssertEqual(harness.view.contentOffset.y, 800)
+        XCTAssertEqual(try place(), before, accuracy: 1)
+        XCTAssertEqual(view.contentOffset.y, 800, accuracy: 60, "about where it was")
+    }
+
+    // MARK: Fix the words in place (ADR 0115)
+
+    /// A candidate's link gets its own tap and menu in review, and never
+    /// the system's menu (the raw URL with Open, Copy and Share): not in
+    /// edit mode, not while a name's words are fixed, not without an id.
+    /// Other links keep UIKit's own.
+    func testACandidateLinkNeverShowsTheSystemMenu() throws {
+        typealias Coordinator = MarkdownTextView.Coordinator
+        let id = CandidateID(rawValue: "2")
+        let candidate = UITextItem.Content.link(MarkdownStyler.link(for: id))
+        XCTAssertEqual(Coordinator.use(of: candidate, editable: false, fixing: false), .candidate(id))
+        XCTAssertEqual(Coordinator.use(of: candidate, editable: false, fixing: true), .nothing)
+        XCTAssertEqual(Coordinator.use(of: candidate, editable: true, fixing: false), .nothing)
+        let noID = UITextItem.Content.link(try XCTUnwrap(URL(string: "mdoc-candidate://candidate")))
+        XCTAssertEqual(Coordinator.use(of: noID, editable: false, fixing: false), .nothing)
+        let web = UITextItem.Content.link(try XCTUnwrap(URL(string: "https://example.com")))
+        XCTAssertEqual(Coordinator.use(of: web, editable: false, fixing: false), .system)
+    }
+
+    /// Fix the words on `name`'s mention in a table cell: the request the
+    /// model would pass the view.
+    private func fixRequest(_ harness: Harness, inCell: Bool) throws -> (WordsFixRequest, DocumentSnapshot) {
+        let snapshot = harness.session.snapshot()
+        let offsets = TextOffsets(snapshot.markdown)
+        show(harness, textView(snapshot))
+        let inTable = { (candidate: Candidate) in
+            harness.view.tableViews.contains { NSLocationInRange(offsets.nsRange(candidate.range).location, $0.table.range) }
+        }
+        let candidate = try XCTUnwrap(snapshot.candidates.first { inTable($0) == inCell })
+        let draft = try harness.session.fixWordsDraft(candidate.id)
+        let target = try harness.session.fixWordsTarget(candidate.id, words: draft.wording)
+        let fix = WordsFix(candidate: candidate.id, draft: draft, selection: draft.wording, target: .success(target))
+        return (WordsFixRequest(fix), draft.snapshot)
+    }
+
+    /// Every attributed string the view shows: the text and each cell.
+    private func shownStrings(_ view: CandidateTextView) -> [NSAttributedString] {
+        [view.textStorage] + view.tableViews.flatMap { $0.cells.joined().map(\.textStorage) }
+    }
+
+    /// While a name's words are fixed the draft shows without candidate
+    /// links, so no press lifts one, and the name has no box or underline
+    /// under its selection; the other names keep their look. The links
+    /// come back after.
+    func testTheDraftShowsWithoutLinksWhileFixing() throws {
+        let harness = try harness()
+        let (request, draft) = try fixRequest(harness, inCell: false)
+        show(harness, textView(draft, selected: request.candidate, wordsFix: request))
+        for string in shownStrings(harness.view) {
+            string.enumerateAttribute(.link, in: NSRange(location: 0, length: string.length)) { value, _, _ in
+                XCTAssertNil(value, "no link while the words are fixed")
+            }
+        }
+        let offsets = TextOffsets(draft.markdown)
+        let fixed = offsets.nsRange(request.wording)
+        for key in MarkdownStyler.decorationKeys {
+            XCTAssertNil(harness.view.textStorage.attribute(key, at: fixed.location, effectiveRange: nil), "\(key.rawValue) on the fixed name")
+        }
+        let other = try XCTUnwrap(draft.candidates.first { candidate in
+            candidate.id != request.candidate && !harness.view.tableViews.contains {
+                NSLocationInRange(offsets.nsRange(candidate.range).location, $0.table.range)
+            }
+        })
+        let place = offsets.nsRange(other.range).location
+        XCTAssertNotNil(harness.view.textStorage.attribute(.underlineStyle, at: place, effectiveRange: nil), "another name keeps its look")
+
+        show(harness, textView(harness.session.snapshot()))
+        let snapshot = harness.session.snapshot()
+        let first = TextOffsets(snapshot.markdown).nsRange(snapshot.candidates.sorted { $0.range.start < $1.range.start }[0].range)
+        XCTAssertNotNil(harness.view.textStorage.attribute(.link, at: first.location, effectiveRange: nil), "the links are back")
+    }
+
+    /// The edit menu over a name being fixed is empty: Hide «…» is the
+    /// bar's alone.
+    func testNoMenuShowsOverANameBeingFixed() throws {
+        let harness = try harness()
+        let (request, draft) = try fixRequest(harness, inCell: false)
+        show(harness, textView(draft, selected: request.candidate, wordsFix: request))
+        harness.coordinator.fixSelection.follow(harness.view)
+        let range = TextOffsets(draft.markdown).nsRange(request.wording)
+        XCTAssertEqual(harness.view.selectedRange, range, "the name's words selected")
+        let menu = harness.coordinator.textView(harness.view, editMenuForTextIn: range, suggestedActions: [])
+        XCTAssertEqual(menu?.children.count, 0)
+    }
+
+    /// In a table cell too wide to show beside its neighbours, the table
+    /// first scrolls so the cell shows whole, then holds still while the
+    /// words are fixed, and scrolls again after.
+    func testATableHoldsStillWhileACellsWordsAreFixed() throws {
+        let wide: [String] = (1...6).map { "Column \($0) with a long heading" }
+        let row: String = wide.joined(separator: " | ")
+        let rule: String = String(repeating: " --- |", count: 7)
+        let text = "# Agreement\n\n| \(row) | Name |\n|\(rule)\n| \(row) | Maya Bennett |\n"
+        let harness = try harness(text: text)
+        let (request, draft) = try fixRequest(harness, inCell: true)
+        show(harness, textView(draft, selected: request.candidate, wordsFix: request))
+        let table = try XCTUnwrap(harness.view.tableViews.first)
+        XCTAssertGreaterThan(table.contentSize.width, table.bounds.width, "the table runs past the screen")
+        table.setContentOffset(.zero, animated: false)
+        harness.coordinator.fixSelection.follow(harness.view)
+        let cell = try XCTUnwrap(harness.coordinator.fixSelection.holder as? CellTextView)
+        XCTAssertTrue(cell.superview === table)
+        XCTAssertFalse(table.isScrollEnabled, "no sideways scroll while fixing")
+        let shown = CGRect(origin: table.contentOffset, size: table.bounds.size)
+        XCTAssertGreaterThanOrEqual(cell.frame.minX, shown.minX - 0.5, "the cell's start on screen")
+        XCTAssertLessThanOrEqual(cell.frame.maxX, shown.maxX + 0.5, "the cell's end on screen")
+
+        show(harness, textView(harness.session.snapshot()))
+        harness.coordinator.fixSelection.follow(harness.view)
+        XCTAssertTrue(table.isScrollEnabled, "the table scrolls again")
+        XCTAssertNil(harness.coordinator.fixSelection.holder)
+    }
+
+    /// A cell wider than the screen (a long identifier widens its column)
+    /// can't show whole: the table shows the name's words and keeps
+    /// scrolling sideways, so the rest of the cell stays in reach.
+    func testAnOversizedCellStillScrollsWhileFixing() throws {
+        let identifier = String(repeating: "A7", count: 60)
+        let text = "# Agreement\n\n| Note | Code |\n| --- | --- |\n| short | \(identifier) Maya Bennett |\n"
+        let harness = try harness(text: text)
+        let (request, draft) = try fixRequest(harness, inCell: true)
+        show(harness, textView(draft, selected: request.candidate, wordsFix: request))
+        let table = try XCTUnwrap(harness.view.tableViews.first)
+        table.setContentOffset(.zero, animated: false)
+        harness.coordinator.fixSelection.follow(harness.view)
+        let cell = try XCTUnwrap(harness.coordinator.fixSelection.holder as? CellTextView)
+        XCTAssertGreaterThan(cell.frame.width, table.bounds.width, "the cell runs past the screen")
+        XCTAssertTrue(table.isScrollEnabled, "the rest of the cell stays in reach")
+        XCTAssertNil(harness.coordinator.fixSelection.table)
+        let range = try XCTUnwrap(cell.selectedTextRange)
+        let words = cell.selectionRects(for: range).reduce(CGRect.null) { $0.union($1.rect) }
+        let shown = CGRect(origin: table.contentOffset, size: table.bounds.size)
+        XCTAssertTrue(shown.contains(cell.convert(words, to: table).insetBy(dx: 1, dy: 1)), "the name's words show")
+    }
+
+    /// The text built again while a name's words are fixed (a text size
+    /// or appearance change) puts the handles back on the words they last
+    /// held, and the table holds still again.
+    func testARebuildWhileFixingKeepsTheHandlesAndTheLock() throws {
+        let wide: [String] = (1...6).map { "Column \($0) with a long heading" }
+        let row: String = wide.joined(separator: " | ")
+        let rule: String = String(repeating: " --- |", count: 7)
+        let text = "# Agreement\n\n| \(row) | Name |\n|\(rule)\n| \(row) | Maya Bennett |\n"
+        let harness = try harness(text: text)
+        let (request, draft) = try fixRequest(harness, inCell: true)
+        let fixing = textView(draft, selected: request.candidate, wordsFix: request)
+        show(harness, fixing)
+        harness.coordinator.fixSelection.follow(harness.view)
+        let cell = try XCTUnwrap(harness.coordinator.fixSelection.holder as? CellTextView)
+        // The handles narrow onto the surname.
+        let surname = (cell.textStorage.string as NSString).range(of: "Bennett")
+        cell.selectedRange = surname
+        harness.coordinator.fixSelection.selectionChanged(cell)
+
+        harness.coordinator.update(harness.view, with: fixing, dynamicTypeSize: .large, colorScheme: .dark)
+        harness.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        let table = try XCTUnwrap(harness.view.tableViews.first)
+        XCTAssertFalse(table.isScrollEnabled, "the table holds still again")
+        let holder = try XCTUnwrap(harness.coordinator.fixSelection.holder as? CellTextView)
+        XCTAssertTrue(holder.superview === table)
+        XCTAssertEqual(holder.selectedRange, surname, "the words the handles held")
+        XCTAssertNotNil(harness.coordinator.fixSelection.shown, "still fixing")
     }
 }

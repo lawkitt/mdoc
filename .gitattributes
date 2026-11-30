@@ -20,11 +20,15 @@ tests/fixtures/mobile-parity/** text eol=lf
 *.sh text eol=lf
 scripts/tools.env text eol=lf
 # The area table (ADR 0091): read line by line on every runner.
-scripts/ci-areas.txt text eol=lf
+scripts/ci/ci-areas.txt text eol=lf
 
 # The render test's screen list: parallel branches each add lines, and a
 # union merge keeps both (ADR 0082).
-tests/headless_screens.txt merge=union text eol=lf
+apps/desktop/tests/headless_screens.txt merge=union text eol=lf
 
 # Recognition fixtures (ADR 0093): byte offsets and snapshots assume LF.
 tests/fixtures/recognition/** text eol=lf
+
+# CSV import fixtures in legacy encodings (#1023) are compared byte for byte
+# with their UTF-8 twins: never EOL-convert them.
+tests/fixtures/import/*.csv -text

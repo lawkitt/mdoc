@@ -1,9 +1,9 @@
 //! What the review screen draws, rebuilt after every transition: the text,
 //! its mentions with their source byte ranges, identities by category, merge
 //! hints and the undo history's ends. Swift and Kotlin keep only view state
-//! beside it (ADR 0085, ADR 0098).
+//! beside it.
 use super::review::{Focus, ReviewText, Step, StepKind};
-use crate::library::TextRange;
+use crate::text::TextRange;
 use std::collections::HashMap;
 
 /// `mdoc_pii::Category`, as the platforms see it.
@@ -85,7 +85,7 @@ pub struct Mention {
     pub category: Category,
     pub identity: Option<u64>,
     /// Stays the same while the mention does, across Replace, Keep, edits
-    /// elsewhere, Undo and Redo (ADR 0104); transitions by id take it.
+    /// elsewhere, Undo and Redo; transitions by id take it.
     pub id: u64,
 }
 
@@ -94,7 +94,9 @@ pub struct Mention {
 pub enum DocumentPhase {
     /// Never scanned, nor proposed names some other way.
     Unscanned,
-    /// Scanned, with proposals waiting.
+    /// Scanned, with proposals waiting. In a list with none proposed: moved
+    /// since its last save, so not Ready until its next save, which Copy for
+    /// AI and Share make (#1292); "Moved · open it to share".
     Reviewing,
     /// Scanned, nothing waiting: ready for Copy for AI.
     Ready,
@@ -142,7 +144,7 @@ pub struct CategoryChoice {
     pub current: bool,
 }
 
-/// An undo step Undo or Redo reaches (ADR 0098): the toast names it, and
+/// An undo step Undo or Redo reaches: the toast names it, and
 /// the bar moves to where it acted.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct HistoryStep {
@@ -159,7 +161,7 @@ pub struct HistoryStep {
     pub identity: Option<u64>,
 }
 
-/// Two identities that look like one subject (ADR 0080); linking them is
+/// Two identities that look like one subject; linking them is
 /// the user's explicit choice.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct LinkHint {
@@ -172,19 +174,26 @@ pub struct LinkHint {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ReviewSnapshot {
     pub title: String,
-    /// An import's partial-result warning.
+    /// An import's note as one line: the notice, then the counts. The apps
+    /// show it until they show `notice` and `left_out` apart (ROADMAP
+    /// Comments item 4).
     pub warning: Option<String>,
+    /// An import's notice: a partial import (pages OCR skipped).
+    pub notice: Option<String>,
+    /// The left-out line: what else the Markdown leaves out, counted
+    /// ("2 pictures not imported. 3 comments not shown.").
+    pub left_out: Option<String>,
     /// The Markdown source; mention ranges index it.
     pub text: String,
     pub mentions: Vec<Mention>,
     /// In category order (Person, Organization, …), then by first mention.
     pub identities: Vec<IdentityRow>,
-    /// Merge hints, without the ones dismissed here or in the case.
+    /// Merge hints, without the ones dismissed here or in the Project.
     pub link_hints: Vec<LinkHint>,
     pub proposed: u64,
     pub replaced: u64,
     pub kept: u64,
-    pub case_id: Option<String>,
+    pub project_id: Option<String>,
     pub can_undo: bool,
     pub can_redo: bool,
     /// The step Undo reverts; after a redo, the step it made again.
@@ -194,6 +203,9 @@ pub struct ReviewSnapshot {
     /// Scanned, or names proposed some other way, even if none were found;
     /// kept with the document.
     pub scanned: bool,
+    /// An edit changed paragraphs not scanned since: the document is not
+    /// Ready, even with nothing proposed, until `DocumentSession::scan_edits`.
+    pub edits_unscanned: bool,
     pub phase: DocumentPhase,
     /// Names kept everywhere: no identity in `identities` any more, but
     /// their kept mentions still name them, so the list shows them as kept.
@@ -207,9 +219,9 @@ pub struct ReviewSnapshot {
 /// The snapshot of `document`, whose ids are synced (`ReviewText::sync_ids`).
 pub(super) fn of(
     title: &str,
-    warning: Option<&str>,
+    note: &super::intake::ImportNote,
     document: &ReviewText,
-    case_id: Option<&str>,
+    project_id: Option<&str>,
     scanned: bool,
 ) -> ReviewSnapshot {
     let id = |range: &std::ops::Range<usize>| {
@@ -396,7 +408,9 @@ pub(super) fn of(
         undo_step,
         redo_step,
         title: title.to_owned(),
-        warning: warning.map(str::to_owned),
+        warning: note.warning.clone(),
+        notice: note.notice.clone(),
+        left_out: note.left_out.clone(),
         text: document.text.clone(),
         link_hints: document
             .merge_hints()
@@ -412,10 +426,38 @@ pub(super) fn of(
         kept: counts.kept,
         identities,
         mentions,
-        case_id: case_id.map(str::to_owned),
+        project_id: project_id.map(str::to_owned),
         scanned,
+        edits_unscanned: review.edits_unscanned(),
         phase: DocumentPhase::of(scanned, proposed),
         kept_identities,
         text_revision: document.text_revision,
     }
+}
+
+/// `snapshot` as Fix the words shows it for the mention at `range`
+/// (`review::Draft`): a replaced mention's original in place of its alias,
+/// as a proposal, and the mentions after it moved along.
+pub(super) fn draft(
+    mut snapshot: ReviewSnapshot,
+    range: &std::ops::Range<usize>,
+    draft: &super::review::words::Draft,
+) -> ReviewSnapshot {
+    let Some(alias) = draft.replaced.as_ref() else {
+        return snapshot;
+    };
+    let shift = draft.wording.len() as i64 - alias.len() as i64;
+    let at = TextRange::of(range);
+    for mention in &mut snapshot.mentions {
+        if mention.range == at {
+            mention.range = TextRange::of(&draft.wording);
+            mention.state = MentionState::Proposed;
+        } else if mention.range.start >= at.end {
+            mention.range.start = mention.range.start.saturating_add_signed(shift);
+            mention.range.end = mention.range.end.saturating_add_signed(shift);
+        }
+    }
+    snapshot.text = draft.text.clone();
+    snapshot.text_revision = super::review::text_revision(&draft.text);
+    snapshot
 }

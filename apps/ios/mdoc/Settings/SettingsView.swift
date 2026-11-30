@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Settings (ADR 0099): Appearance, Review, Models, Privacy and About, as
-/// inset-grouped rows with icon tiles.
+/// Settings (ADR 0099): Appearance, Review, Models, AI connector, Privacy
+/// and About, as inset-grouped rows with icon tiles.
 struct SettingsView: View {
     @Bindable var setup: SetupViewModel
     @Bindable var preferences: Preferences
@@ -37,6 +37,17 @@ struct SettingsView: View {
                     }
                 }
                 models
+                // Milestone 2's phone loop (#1164), off by default.
+                Section {
+                    Toggle(isOn: $preferences.aiConnectorPreview) {
+                        SettingsLabel("AI connector (preview)", systemImage: "sparkles", color: .purple)
+                    }
+                    .accessibilityIdentifier("settings-ai-connector-preview")
+                } header: {
+                    Text("AI connector")
+                } footer: {
+                    Text("Ask AI shares a ready document's text, names replaced, with an AI app. Back in mdoc, Paste reply? restores its answer.")
+                }
                 Section {
                     NavigationLink {
                         PrivacyView()
@@ -97,11 +108,6 @@ struct SettingsView: View {
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("settings-document-font")
-            // The source as Copy for AI sends it, markers dimmed (ADR 0096).
-            Toggle(isOn: $preferences.showsSource) {
-                SettingsLabel("Show Markdown", systemImage: "number", color: .blue)
-            }
-            .accessibilityIdentifier("settings-show-markdown")
         }
     }
 
@@ -146,7 +152,7 @@ struct SettingsView: View {
                 // Below the floor Settings says what the document
                 // says where Find names would be (ADR 0088).
                 if setup.snapshot.tier == .belowFloor {
-                    Text(BelowFloor.note)
+                    Text(BelowFloor.note(setup.snapshot.belowFloor))
                         .accessibilityIdentifier("below-floor-note")
                 }
                 Text("Models download once, on Wi-Fi unless you allow cellular, and then run on this device.")
@@ -254,10 +260,14 @@ struct ModelDetailView: View {
                 if offer.purpose == .detector {
                     Section {
                         LabeledContent(Self.deviceName, value: Self.memoryText(setup.physicalMemory))
+                        if let seconds = setup.snapshot.tenPagesSeconds {
+                            LabeledContent("Speed", value: ScanTime.perTenPages(seconds: seconds))
+                                .accessibilityIdentifier("detector-speed")
+                        }
                     } footer: {
                         Text(setup.snapshot.tier == .detector
                             ? String(localized: "Enough memory to find names on this device.")
-                            : BelowFloor.note)
+                            : BelowFloor.note(setup.snapshot.belowFloor))
                     }
                 }
             }
@@ -283,7 +293,7 @@ struct PrivacyView: View {
         Form {
             Section {
                 Label(SettingsView.storageNote, systemImage: "iphone")
-                Label("Case keys stay in this device's Keychain.", systemImage: "key")
+                Label("The Vault key stays in this device's Keychain.", systemImage: "key")
                 Label("Nothing you open leaves this device unless you share it.", systemImage: "square.and.arrow.up")
             } footer: {
                 Text("mdoc is free, has no accounts and collects no data.")

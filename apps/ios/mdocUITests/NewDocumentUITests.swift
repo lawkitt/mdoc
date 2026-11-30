@@ -1,22 +1,19 @@
 import XCTest
 
-/// New document and Find names again (ADR 0109, slice 6): New document is
-/// first in the sidebar's + menu and opens in edit mode with the keyboard
-/// up; it takes its first line's title and leaves no row when left empty;
-/// Find names again proposes a name typed after the first Find names.
+/// New document (ADR 0109, slice 6): New document is first in the
+/// sidebar's + menu and ⌘N, and opens in edit mode with the keyboard up;
+/// left empty it leaves no row. Its title and Find names again are
+/// NewDocumentTests' (ADR 0112's sweep). Paste opens in Unfiled.
 final class NewDocumentUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
     }
 
-    /// A fresh library. `rulesFindNames`: Find names runs the structured
-    /// rules in the detector's place, so an email typed is found without
-    /// the model.
+    /// A fresh library.
     @MainActor
-    private func launch(rulesFindNames: Bool = false) -> XCUIApplication {
+    private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-mdoc-ui-testing"]
-        if rulesFindNames { app.launchEnvironment["MDOC_UI_RULES_FIND_NAMES"] = "1" }
         app.launch()
         return app
     }
@@ -28,7 +25,7 @@ final class NewDocumentUITests: XCTestCase {
         MdocUITest.revealSidebar(app)
         app.buttons["new-menu"].firstMatch.tap()
         let item = app.collectionViews.buttons["New document"].firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        XCTAssertTrue(item.waitForExistence(timeout: MdocUITest.timeout))
         // First in the menu: nearest the + button, which is below the menu,
         // so the last row, with the camera farthest away (ADR 0088).
         let items = app.collectionViews.buttons
@@ -37,7 +34,7 @@ final class NewDocumentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["done-editing"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "the keyboard comes up")
         let text = app.textViews["document-text"]
-        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertTrue(text.waitForExistence(timeout: MdocUITest.timeout))
         return text
     }
 
@@ -63,23 +60,7 @@ final class NewDocumentUITests: XCTestCase {
         }
         XCTAssertTrue(done.exists, "edit mode")
         XCTAssertEqual(app.buttons["title-menu"].label, "New document")
-        XCTAssertTrue(app.textViews["document-text"].waitForExistence(timeout: 5))
-    }
-
-    /// Typed, a heading names the document: the title and the sidebar's
-    /// row follow it.
-    @MainActor
-    func testANewDocumentIsNamedAfterItsHeading() throws {
-        let app = launch()
-        let text = newDocument(app)
-        XCTAssertEqual(app.buttons["title-menu"].label, "New document")
-        app.typeText("# Lease agreement\n\nThe tenant pays rent.")
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS 'The tenant pays rent'"), timeout: 10))
-        app.buttons["done-editing"].tap()
-        XCTAssertTrue(app.buttons["edit-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["title-menu"].wait(until: NSPredicate(format: "label == 'Lease agreement'"), timeout: 10))
-        MdocUITest.revealSidebar(app)
-        XCTAssertTrue(row(app, title: "Lease agreement").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textViews["document-text"].waitForExistence(timeout: MdocUITest.timeout))
     }
 
     /// Left untouched, a new document leaves no row behind.
@@ -88,46 +69,39 @@ final class NewDocumentUITests: XCTestCase {
         let app = launch()
         _ = newDocument(app)
         MdocUITest.revealSidebar(app)
-        XCTAssertTrue(row(app, title: "New document").waitForExistence(timeout: 5), "listed while it is open")
+        // The sidebar's search lists recent documents before anything is
+        // typed.
+        let search = app.textFields["sidebar-search"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: MdocUITest.timeout))
+        search.tap()
+        XCTAssertTrue(row(app, title: "New document").waitForExistence(timeout: MdocUITest.timeout), "listed while it is open")
+        app.buttons["Cancel search"].firstMatch.tap()
         let documents = app.descendants(matching: .any)["sidebar-documents"].firstMatch
-        XCTAssertTrue(documents.waitForExistence(timeout: 5))
+        XCTAssertTrue(documents.waitForExistence(timeout: MdocUITest.timeout))
         documents.tap()
         XCTAssertTrue(row(app, title: "New document").waitForNonExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)["document-row"].firstMatch.exists)
     }
 
-    /// Find names again, from the title's menu, proposes an email typed
-    /// after the first Find names; the replaced one stays replaced.
+    /// One tap on the + menu's Paste opens the clipboard's text as a
+    /// document titled by its first line, with no sheet and no paste
+    /// prompt, in Unfiled: no import makes a Project of its own (#1091
+    /// Decision 35).
     @MainActor
-    func testFindNamesAgainProposesATypedName() throws {
-        let app = launch(rulesFindNames: true)
-        let text = newDocument(app)
-        app.typeText("Write to ann@example.com today.")
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS 'today.'"), timeout: 10))
-        app.buttons["done-editing"].tap()
-
-        let primary = app.buttons["primary-action"]
-        XCTAssertTrue(primary.wait(until: NSPredicate(format: "label == 'Find names'"), timeout: 10))
-        primary.tap()
-        XCTAssertTrue(primary.wait(until: NSPredicate(format: "label CONTAINS 'Replace' AND label CONTAINS '1'"), timeout: 30))
-        primary.tap()
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS 'EMAIL_1'"), timeout: 10))
-
-        app.buttons["edit-button"].tap()
-        XCTAssertTrue(app.buttons["done-editing"].waitForExistence(timeout: 5))
-        // Below the text: the caret at its end, and the keyboard.
-        text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-        app.typeText(" Copy bob@example.com ")
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS 'bob@example.com'"), timeout: 10))
-        app.buttons["done-editing"].tap()
-        XCTAssertTrue(app.buttons["edit-button"].waitForExistence(timeout: 5))
-
-        app.buttons["title-menu"].tap()
-        let again = app.descendants(matching: .any)["find-names-again"].firstMatch
-        XCTAssertTrue(again.waitForExistence(timeout: 5))
-        again.tap()
-        XCTAssertTrue(primary.wait(until: NSPredicate(format: "label CONTAINS 'Replace' AND label CONTAINS '1'"), timeout: 30))
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS 'EMAIL_1'"), timeout: 5), "the first stays replaced")
+    func testOneTapPastesIntoUnfiled() throws {
+        MdocUITest.copy("Lease for Ann Lee\n\nAnn Lee signed the lease.")
+        let app = launch()
+        MdocUITest.revealSidebar(app)
+        app.buttons["new-menu"].firstMatch.tap()
+        let paste = MdocUITest.menuItem("Paste", app)
+        XCTAssertTrue(paste.waitForExistence(timeout: MdocUITest.timeout))
+        paste.tap()
+        XCTAssertTrue(app.textViews["document-text"].waitForExistence(timeout: MdocUITest.timeout), "no document after one tap")
+        XCTAssertEqual(app.buttons["title-menu"].label, "Lease for Ann Lee")
+        MdocUITest.revealSidebar(app)
+        let unfiled = app.descendants(matching: .any)["sidebar-unfiled"].firstMatch
+        XCTAssertTrue(unfiled.waitForExistence(timeout: MdocUITest.timeout))
+        unfiled.tap()
+        XCTAssertTrue(row(app, title: "Lease for Ann Lee").waitForExistence(timeout: MdocUITest.timeout), "listed in Unfiled")
     }
 }

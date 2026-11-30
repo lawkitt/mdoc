@@ -25,8 +25,9 @@ concurrency:
 
 jobs:
   # The jobs this commit needs, from what it brings onto main: the same diff
-  # and the same table merge-gate reads (scripts/ci-areas.sh --queue), so a
-  # job skipped here is one merge-gate does not wait for.
+  # and the same table merge-gate reads (scripts/ci/ci-areas.sh --queue), so a
+  # job skipped here is one merge-gate does not wait for. None when the
+  # commit's own change, against its parent, is docs only.
   areas:
     name: areas
     runs-on: ubuntu-latest
@@ -46,7 +47,7 @@ jobs:
           filter: blob:none
 
       - id: areas
-        run: scripts/ci-areas.sh --queue | tee -a "$GITHUB_OUTPUT"
+        run: scripts/ci/ci-areas.sh --queue | tee -a "$GITHUB_OUTPUT"
 
   macos:
     needs: areas
@@ -60,11 +61,9 @@ jobs:
     if: needs.areas.outputs.ios == 'true'
     uses: ./.github/workflows/ci-ios.yml
 
-  # Four shards (ADR 0100): three ran 248-253 s of the 5-minute model
-  # budget each (84%, 2026-11-05), past the 80% at which a shard warns. With
-  # the desktop and iOS jobs that can be more macOS jobs than the account's
-  # five runners, so one may wait a few minutes; detection ends well before
-  # ci/macos either way.
+  # Four shards on hosted Windows, whose model budget only warns here
+  # (ci-detection.yml). They take runners from the pool Windows shares with
+  # Linux, not the account's five macOS runners.
   detection:
     needs: areas
     if: needs.areas.outputs.detection == 'true'

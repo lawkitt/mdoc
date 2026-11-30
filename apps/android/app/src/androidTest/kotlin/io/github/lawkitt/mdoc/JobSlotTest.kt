@@ -13,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** One job at a time (ADR 0006): a download asked for while another job runs says so, as on iOS. */
+/** One job at a time: a download asked for while another job runs says so, as on iOS. */
 @RunWith(AndroidJUnit4::class)
 class JobSlotTest {
     @get:Rule
@@ -27,7 +27,7 @@ class JobSlotTest {
             // On screen: a job's foreground service starts only from a visible app.
             val release = CountDownLatch(1)
             val started = CountDownLatch(1)
-            val other = app.jobs.start(JobKind.Recognize, null, "Another document") {
+            val other = app.jobs.start(JobKind.Recognize, null) {
                 started.countDown()
                 release.await()
             }!!

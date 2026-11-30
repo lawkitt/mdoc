@@ -1,30 +1,32 @@
-//! The mobile apps' bridge to the GUI-free core (ADR 0085), through UniFFI.
+//! The mobile apps' bridge to the GUI-free core, through UniFFI.
 //!
-//! Rust owns document, review, case and restore state; Swift and Kotlin hold
-//! view state only. ADR 0085's three coarse objects, one module each:
-//! [`library`] (cases, stored documents, storage paths, restoring replies),
-//! [`document_session`] (import and OCR, scan, review, Copy for AI and Share
-//! text, saving into a case) and [`setup`] (models that fit the device,
-//! verifying and installing downloads). [`editor`] exports the stateless
-//! editing rules edit mode calls (ADR 0109). [`spike`] holds the feasibility
-//! measurements and [`memory`] the footprint they report; they reach the
-//! bindings only with the `spike` feature, which the `tools/` harnesses
-//! turn on and the apps leave off.
+//! Rust owns document, review, Project and restore state; Swift and Kotlin
+//! hold view state only. Coarse objects, one module each:
+//! [`vault`] (the encrypted Vault's Projects, Documents, originals and AI
+//! Replies), [`document_session`] (import and OCR, scan, review, Copy for
+//! AI and Share text, saving into the Vault) and [`setup`] (models that fit
+//! the device, verifying and installing downloads). [`editor`] exports the stateless
+//! editing rules edit mode calls, and [`original`] renders a DOCX
+//! file for the Original pane.
 uniffi::setup_scaffolding!();
 
 pub mod document_session;
 pub mod editor;
 mod error;
-pub mod library;
+#[cfg(test)]
+mod exits;
+pub mod file_names;
 pub mod markdown;
-pub mod memory;
+#[cfg(not(target_os = "android"))]
+pub mod original;
 pub mod setup;
-pub mod spike;
+pub mod text;
+pub mod vault;
 
 pub use document_session::DocumentSession;
 pub use error::{CoreError, ReviewError};
-pub use library::Library;
 pub use setup::Setup;
+pub use vault::Vault;
 
 #[cfg(test)]
 pub(crate) mod test_support {

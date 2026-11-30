@@ -1,10 +1,10 @@
-//! `just recognize`: the recognition fixtures' tool (ADR 0093). Not shipped.
+//! `just recognize`: the recognition fixtures' tool. Not shipped.
 //!
 //! ```text
 //! just recognize <file.md|folder> [--gold] [--snapshot]
 //! just recognize --scoreboard [<folder>] [--snapshot]
 //! just recognize --refresh-snapshots [--shard <k>/<n>] [<file.md|folder>]
-//! just recognize --check [--shard <k>/<n>] [--out <dir>] [<folder>]
+//! just recognize --check [--shard <k>/<n>] [--out <dir>] [--budget-warns] [<folder>]
 //! just recognize --record-flaws [<file.md|folder>]
 //! just recognize --setup
 //! ```
@@ -14,18 +14,23 @@
 //! and fails when one is not as its status expects; a document without a
 //! status (the holdout) is expected to pass, and without a snapshot the
 //! model runs. The model is the
-//! installed pinned FP16 from the app data (read only, never downloaded;
+//! installed pinned FP16 from the app data (never downloaded, but an
+//! upstream encoder is re-saved in place as every load does;
 //! `MDOC_PII_MODEL_ROOT` and `MDOC_ONNX_RUNTIME` point elsewhere);
 //! `--snapshot` reads each fixture's committed `<id>.model.json` instead.
 //! `--scoreboard` prints recall and precision per language × category ×
-//! kind, and exits 0 whatever the documents did. `--refresh-snapshots` rewrites snapshots (on the Mac, the
-//! reference platform). `--check` is the detection gate: it reruns the model
+//! kind, and exits 0 whatever the documents did. `--refresh-snapshots` rewrites snapshots; the
+//! reference platform is CI's hosted Windows, so elsewhere it makes
+//! a draft that CI's `detection-snapshots-<k>` replace (`just snapshots-fetch`).
+//! `--check` is the detection gate: it reruns the model
 //! over every fixture, fails on a stale snapshot or an unexpected result,
-//! and on a model run over its 5-minute budget. `--shard k/n` checks (or
+//! and on a model run over its 5-minute budget, which `--budget-warns` makes
+//! a warning (the queue and PR heads: a shared VM's wall clock must not
+//! decide a merge; the nightly still fails on it). `--shard k/n` checks (or
 //! refreshes) every n-th fixture from the k-th (1-based) in sorted order,
 //! one CI shard, and `--out` writes each stale or missing snapshot afresh under that folder at
 //! its path in the repository (CI's `detection-snapshots-<k>` artifact, which
-//! `just snapshots-fetch` applies; ADR 0095). `--setup` installs the pinned
+//! `just snapshots-fetch` applies). `--setup` installs the pinned
 //! FP16 and the ONNX Runtime into the app data through mdoc's own verified
 //! setup, for CI's runner; no other mode downloads. `--record-flaws` writes each
 //! known-flaw fixture's flaws, from its snapshot, as its `expect:` lines:
@@ -73,7 +78,7 @@ fn usage() -> String {
     "usage: just recognize <file.md|folder> [--gold] [--snapshot]\n       \
      just recognize --scoreboard [<folder>] [--snapshot]\n       \
      just recognize --refresh-snapshots [--shard <k>/<n>] [<file.md|folder>]\n       \
-     just recognize --check [--shard <k>/<n>] [--out <dir>] [<folder>]\n       \
+     just recognize --check [--shard <k>/<n>] [--out <dir>] [--budget-warns] [<folder>]\n       \
      just recognize --record-flaws [<file.md|folder>]\n       \
      just recognize --setup"
         .into()
@@ -86,6 +91,7 @@ fn run() -> Result<bool, String> {
     let mut target = None;
     let mut shard = None;
     let mut out = None;
+    let mut budget_warns = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -98,6 +104,7 @@ fn run() -> Result<bool, String> {
             "--setup" => mode = Mode::Setup,
             "--shard" => shard = Some(parse_shard(&args.next().unwrap_or_default())?),
             "--out" => out = Some(PathBuf::from(args.next().ok_or_else(usage)?)),
+            "--budget-warns" => budget_warns = true,
             "-h" | "--help" => {
                 println!("{}", usage());
                 return Ok(true);
@@ -120,6 +127,9 @@ fn run() -> Result<bool, String> {
     }
     if out.is_some() && mode != Mode::Check {
         return Err(format!("--out goes with --check\n{}", usage()));
+    }
+    if budget_warns && mode != Mode::Check {
+        return Err(format!("--budget-warns goes with --check\n{}", usage()));
     }
     if mode == Mode::Setup {
         return setup().map(|()| true);
@@ -263,7 +273,14 @@ fn run() -> Result<bool, String> {
                 if let Err(error) = fixture.validate().and_then(|()| fixture.validate_layout()) {
                     problems.push(error);
                 }
+                let lap = Instant::now();
                 let fresh = model.snapshot(&fixture.source)?;
+                // Each fixture's model time, to balance the shards by.
+                println!(
+                    "time {:.2}s {}",
+                    lap.elapsed().as_secs_f64(),
+                    path.display()
+                );
                 let stale = match Snapshot::read(&fixture.snapshot_path()) {
                     Ok(saved) => saved
                         .stale(&fresh)
@@ -299,17 +316,24 @@ fn run() -> Result<bool, String> {
                 elapsed.as_secs_f64(),
                 BUDGET.as_secs()
             );
-            if elapsed > BUDGET {
+            // Warnings are GitHub Actions annotations, plain text elsewhere.
+            if elapsed > BUDGET && budget_warns {
+                println!(
+                    "::warning::detection gate{part}: the model run took {:.0}s, over its {}s budget (a slow runner; only the nightly fails on it)",
+                    elapsed.as_secs_f64(),
+                    BUDGET.as_secs()
+                );
+            } else if elapsed > BUDGET {
                 failures.push(format!(
-                    "the model run took {:.0}s, over its {}s budget: raise the detection gate's shards (ADR 0095)",
+                    "the model run took {:.0}s, over its {}s budget: raise the detection gate's shards",
                     elapsed.as_secs_f64(),
                     BUDGET.as_secs()
                 ));
-            } else if elapsed > BUDGET.mul_f64(0.8) {
-                // A GitHub Actions annotation, plain text elsewhere: the
-                // signal to add a shard before the budget fails (ADR 0100).
+            } else if elapsed > BUDGET.mul_f64(0.8) && !budget_warns {
+                // The signal to add a shard before the budget fails; where
+                // it only warns, a slow runner is no reason to.
                 println!(
-                    "::warning::detection gate{part}: the model run took {:.0}s, over 80% of its {}s budget: add a shard (queue.yml, nightly.yml)",
+                    "::warning::detection gate{part}: the model run took {:.0}s, over 80% of its {}s budget: add a shard (nightly.yml)",
                     elapsed.as_secs_f64(),
                     BUDGET.as_secs()
                 );
@@ -356,7 +380,7 @@ fn write_fresh(out: &Path, fixture: &Fixture, fresh: &Snapshot) -> Result<(), St
 }
 
 /// The pinned FP16 and the shared ONNX Runtime, downloaded and verified as
-/// mdoc's own setup does them (CI's detection gate; ADR 0095). Files already
+/// mdoc's own setup does them (CI's detection gate). Files already
 /// in place and verified are kept.
 fn setup() -> Result<(), String> {
     let config = mdoc_store::settings::PiiConfig {

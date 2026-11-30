@@ -1,9 +1,12 @@
 //! Live-document review policy. Source text is immutable during a detection job;
 //! every edit plan is checked against the current source and editor revision.
+#![forbid(unsafe_code)]
 mod candidates;
 pub mod columns;
 pub mod decisions;
 mod discovery;
+mod edited;
+pub mod fix_words;
 pub mod handoff;
 mod identities;
 mod manual;
@@ -13,12 +16,15 @@ mod propagation;
 pub use identities::{Identity, IdentitySnapshot};
 pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials};
 pub mod restore;
+pub mod saved;
+pub mod selection;
 mod syntax;
 pub mod tracking;
 pub mod view;
 pub mod web;
 use candidates::Candidates;
 pub use discovery::{DiscoveryInput, DiscoveryResult};
+pub use edited::EditedText;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     ops::Range,
@@ -30,12 +36,13 @@ use std::{
 use syntax::{plain_text_span, protected_syntax};
 use tracking::{Applied, Assignment, ReplacementPlan, Tracking};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Its variant names are part of a saved review's format (`saved`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Category {
     Person,
     Organization,
     Email,
-    /// An identifying web address (ADR 0094): a profile, a private site, a
+    /// An identifying web address: a profile, a private site, a
     /// share link. Public and legal addresses are never proposed.
     Url,
     Phone,
@@ -43,10 +50,9 @@ pub enum Category {
     Identity,
     Tax,
     Bank,
-    /// A claim or case number after its label (ADR 0092). Its token is
-    /// `CASE`, so an alias never reads as a saved case.
+    /// A claim or case number after its label. Its token is `CASE`.
     CaseNumber,
-    /// Scans propose only a date of birth (ADR 0092); any other date is a
+    /// Scans propose only a date of birth; any other date is a
     /// manual addition.
     Date,
     /// Manual additions only.
@@ -78,7 +84,7 @@ impl Category {
         }
     }
     /// What scans can return, in picker order: Categories to detect lists
-    /// these (ADR 0041, ADR 0076).
+    /// these.
     pub const DETECTED: [Self; 11] = [
         Self::Person,
         Self::Organization,
@@ -146,11 +152,11 @@ pub struct Variant {
     keep_default: bool,
     /// Manual additions win discovery overlaps, the latest first; 0 when detected.
     priority: u64,
-    /// Seeded by a scan, not by the user, a case or a restored mapping.
+    /// Seeded by a scan, not by the user, a Project or a restored mapping.
     detected: bool,
     /// What proposed it: the detector's recognizer for a scan's seed,
-    /// `Propagation` for a form of a known full name (ADR 0092); `None` for
-    /// a manual mark, a case or a restored mapping.
+    /// `Propagation` for a form of a known full name; `None` for
+    /// a manual mark, a Project or a restored mapping.
     recognizer: Option<Recognizer>,
     /// An ordinary word too ("Rose", "Мира"): only its capitalised
     /// mentions mid-sentence count.
@@ -170,7 +176,7 @@ pub struct Variant {
     surname: bool,
 }
 impl Variant {
-    /// What proposed it first; `None` for a manual mark, a case or a
+    /// What proposed it first; `None` for a manual mark, a Project or a
     /// restored mapping.
     pub fn recognizer(&self) -> Option<Recognizer> {
         self.recognizer
@@ -202,6 +208,8 @@ pub struct Review {
     /// An edit cleared the pending mentions; discovery has not found them
     /// again yet, so `remaining` may undercount.
     awaiting_discovery: bool,
+    /// The paragraphs as last scanned (`edited`).
+    scanned: edited::Scanned,
 }
 
 /// Advanced by every `&mut` method, so data derived from a review can be keyed
@@ -259,7 +267,7 @@ fn safe_span(value: &str) -> bool {
 /// its label proposed ("March 9,\n1984 birth date"; #363). Adjacent
 /// emphasis runs and paired inline `<sup>`/`<sub>` tags inside it are text too.
 ///
-/// A web address keeps its own characters (ADR 0094): a final `_` and
+/// A web address keeps its own characters: a final `_` and
 /// brackets that hold no Markdown link ("?ids[]=1"); the detector ends it at
 /// a link's own bracket. An email address may start with `_`
 /// ("_roman@…", #412) where that `_` is no emphasis delimiter, or with
@@ -348,7 +356,8 @@ fn intersects(protected: &[Range<usize>], range: &Range<usize>) -> bool {
     protected.get(i).is_some_and(|r| r.start < range.end)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Its variant names are part of a saved review's format (`saved`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Recognizer {
     Model,
     Email,
@@ -356,22 +365,22 @@ pub enum Recognizer {
     Snils,
     Ogrn,
     /// A value beside its label: a `context` rule of the rule pack
-    /// ("Claim No 6001842/2026", ADR 0092).
+    /// ("Claim No 6001842/2026").
     Context,
     /// A value before its label: a `context` rule's `after` form ("a March
     /// 9, 1984 birth date", «01.01.1980 года рождения»; #363). A date of
     /// birth's repeats count before the same label, never after a word.
     ContextAfter,
     /// A whole span by a pattern of the rule pack's `span` section: an
-    /// address (ADR 0092).
+    /// address.
     Span,
     /// A web address by its shape, outside the rule pack's public and legal
-    /// domains (ADR 0094). It wins over a name, an email or an ID inside it.
+    /// domains. It wins over a name, an email or an ID inside it.
     Url,
     /// A form of a known full name, found by the review after a scan or a
-    /// mark (ADR 0092); never a detector's.
+    /// mark; never a detector's.
     Propagation,
-    /// A wording on the user's Always list (ADR 0092), the last scan-time
+    /// A wording on the user's Always list, the last scan-time
     /// stage.
     UserList,
 }
@@ -387,6 +396,7 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 impl Review {
     pub fn on_transaction(&mut self, transaction: &mdoc_history::EditorTransaction, source: &str) {
         self.revision.advance();
+        self.settle_scanned();
         let unchanged_source = self.source.as_ref() == source;
         if self.tracking.on_transaction(transaction) {
             self.identities.on_transaction(transaction);
@@ -437,13 +447,114 @@ impl Review {
         &self.tracking.applied
     }
     /// Mentions kept as their originals (Keep decisions): range, wording, and
-    /// the occurrence's identity when it was kept (ADR 0048).
+    /// the occurrence's identity when it was kept.
     pub fn kept_mentions(&self) -> Vec<(Range<usize>, Arc<str>, Option<u64>)> {
         self.tracking
             .exclusions
             .iter()
+            .filter(|e| !e.silent)
             .map(|e| (e.range.clone(), e.original.clone(), e.identity))
             .collect()
+    }
+    /// Wordings taken off as Not a name, each with the identity
+    /// it was taken from, where no mention of that identity shows the
+    /// wording any more (proposed, replaced or kept): what a save takes
+    /// out of the Project. A homonym's other identity is not this one.
+    pub fn not_a_name_wordings(&self) -> Vec<(Option<u64>, Arc<str>)> {
+        let shown = |identity: Option<u64>, wording: &str| {
+            self.candidates().iter().any(|c| {
+                self.variant(c.variant)
+                    .is_some_and(|v| v.original.as_ref() == wording)
+                    && self.occurrence_identity(c.variant, &c.range) == identity
+            }) || self.applied().iter().any(|a| {
+                a.step.original_shared().as_ref() == wording
+                    && Some(a.step.identity).filter(|id| *id != 0) == identity
+            }) || self
+                .tracking
+                .exclusions
+                .iter()
+                .any(|e| !e.silent && e.original.as_ref() == wording && e.identity == identity)
+        };
+        let mut wordings: Vec<(Option<u64>, Arc<str>)> = Vec::new();
+        for exclusion in self.tracking.exclusions.iter().filter(|e| e.silent) {
+            let pair = (exclusion.identity, exclusion.original.clone());
+            if !wordings.contains(&pair) && !shown(pair.0, &pair.1) {
+                wordings.push(pair);
+            }
+        }
+        wordings
+    }
+    /// [`Self::not_a_name_wordings`] as (alias, wording) pairs, what a
+    /// Project save drops; a wording with no identity names nothing there.
+    pub fn not_a_name_pairs(&self) -> Vec<(String, String)> {
+        self.alias_pairs(self.not_a_name_wordings())
+    }
+    /// The kept mentions as (alias, wording) pairs: what a Project save puts
+    /// back after an undone Not a name.
+    pub fn kept_pairs(&self) -> Vec<(String, String)> {
+        self.alias_pairs(
+            self.kept_mentions()
+                .into_iter()
+                .map(|(_, wording, identity)| (identity, wording)),
+        )
+    }
+    fn alias_pairs(
+        &self,
+        pairs: impl IntoIterator<Item = (Option<u64>, Arc<str>)>,
+    ) -> Vec<(String, String)> {
+        pairs
+            .into_iter()
+            .filter_map(|(identity, wording)| {
+                let alias = self.identity(identity?)?.alias.clone();
+                Some((alias, wording.to_string()))
+            })
+            .collect()
+    }
+    /// Not a name again, with no undo step, for the proposed mentions of
+    /// these (alias, wording) pairs: a document opening in a Project that
+    /// keeps them for another of its documents.
+    pub fn leave_off(&mut self, pairs: &[(String, String)]) {
+        if pairs.is_empty() {
+            return;
+        }
+        let pending: Vec<_> = self
+            .candidates()
+            .iter()
+            .filter(|c| {
+                let Some(variant) = self.variant(c.variant) else {
+                    return false;
+                };
+                let alias = self
+                    .occurrence_identity(c.variant, &c.range)
+                    .and_then(|id| self.identity(id))
+                    .map(|identity| identity.alias.as_str());
+                pairs
+                    .iter()
+                    .any(|(a, w)| w == variant.original.as_ref() && alias == Some(a.as_str()))
+            })
+            .map(|c| (c.variant, c.range.clone()))
+            .collect();
+        if !pending.is_empty() {
+            self.not_a_name_mentions(pending, &HashSet::new());
+        }
+    }
+    /// Whether every mention of `variant` is taken off as Not a name: its
+    /// wording names nothing any more.
+    pub(crate) fn silenced(&self, variant: &Variant) -> bool {
+        let wording = variant.original.as_ref();
+        let excluded = |silent: bool| {
+            self.tracking
+                .exclusions
+                .iter()
+                .any(|e| e.silent == silent && e.original.as_ref() == wording)
+        };
+        excluded(true)
+            && !excluded(false)
+            && !self.candidates().iter().any(|c| c.variant == variant.id)
+            && !self
+                .applied()
+                .iter()
+                .any(|a| a.step.original_shared().as_ref() == wording)
     }
     pub fn applied_occurrence(&self, id: u64) -> Option<&Applied> {
         self.tracking.get(id)
@@ -469,10 +580,25 @@ impl Review {
     ) -> Result<Vec<(Range<usize>, String)>, String> {
         self.tracking.reversion_plan(source, ids)
     }
+    /// Text edits returning these applied occurrences to their first
+    /// originals, past every rename (Not a name).
+    pub fn reversion_edits_to_originals(
+        &self,
+        source: &str,
+        ids: &HashSet<u64>,
+    ) -> Result<Vec<(Range<usize>, String)>, String> {
+        self.tracking.reversion_plan_to(source, ids, true)
+    }
     /// Record restorations committed as history state `history`; each becomes Keep.
     pub fn commit_restore(&mut self, history: u64, restored: Vec<(Applied, Range<usize>)>) {
         self.revision.advance();
-        self.tracking.commit_restore(history, restored, true);
+        self.tracking.commit_restore(history, restored, true, false);
+    }
+    /// Record restorations committed as `history` that are Not a name:
+    /// excluded as Keep is, shown nowhere.
+    pub fn commit_not_a_name(&mut self, history: u64, restored: Vec<(Applied, Range<usize>)>) {
+        self.revision.advance();
+        self.tracking.commit_restore(history, restored, true, true);
     }
     /// Record reversions committed as `history` that become proposals again.
     /// A mention separated from its variant's identity stays pinned to it.
@@ -489,7 +615,8 @@ impl Review {
                     .commit_assignment(history, range.clone(), old.step.identity);
             }
         }
-        self.tracking.commit_restore(history, restored, false);
+        self.tracking
+            .commit_restore(history, restored, false, false);
     }
     /// Prepare provenance for plans before their text is committed.
     pub fn prepare_replacements(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
@@ -547,6 +674,7 @@ impl Review {
             });
             self.source = source.into();
         }
+        self.settle_scanned();
         self.discovery_version += 1;
         if let Some(result) = self
             .discovery_input()
@@ -811,8 +939,8 @@ impl Review {
             })
             .unwrap_or_default();
         selected.retain(|detection| !unseen.contains(&source[detection.range.clone()]));
-        // A form of a full name joins it when that is its one candidate
-        // (ADR 0092), so it waits for the full names and takes no alias of
+        // A form of a full name joins it when that is its one candidate,
+        // so it waits for the full names and takes no alias of
         // its own. Others keep their place in alias order.
         let mut people: Vec<(u64, &str)> = Vec::new();
         let mut provisional = HashMap::new();
@@ -852,7 +980,7 @@ impl Review {
         let mut forms = Vec::new();
         // A date of birth's labels limit its mentions (#466); a wording
         // another recognizer found too, such as the Always list, counts
-        // every mention (ADR 0092), and so does a date whose label before
+        // every mention, and so does a date whose label before
         // it is not found, rather than every other unlabelled date. A date
         // before its label is limited by that label (#363): what precedes
         // it ("суда от", a paragraph's start) is no label.
@@ -919,17 +1047,18 @@ impl Review {
         self.propagate(source, false);
         mark_detected(self);
         self.refresh(source);
+        self.mark_scanned();
         Ok(())
     }
     /// The recognizer of variant `id` when this scan created it (its id
-    /// is past `first`); a marked, case or restored variant keeps `None`.
+    /// is past `first`); a marked, Project or restored variant keeps `None`.
     fn recognized(&mut self, id: u64, first: u64, recognizer: Recognizer) {
         if let Some(variant) = self.candidates.variant_mut(id).filter(|v| v.id > first) {
             variant.recognizer.get_or_insert(recognizer);
         }
     }
     /// Date variant `id` counts mentions after `cue` too. One this scan
-    /// created counts only those; a marked, case or restored date keeps
+    /// created counts only those; a marked, Project or restored date keeps
     /// every mention.
     fn cued(&mut self, id: u64, first: u64, cue: discovery::Cue) {
         let Some(variant) = self.candidates.variant_mut(id) else {
@@ -1035,7 +1164,7 @@ impl Review {
         self.set_kept(id, false);
         self.tracking.remove_keeps_for(original);
         self.refresh(source);
-        // A marked full name proposes its forms elsewhere (ADR 0092), and
+        // A marked full name proposes its forms elsewhere, and
         // so does a surname with initials (#749).
         if category == Category::Person
             && (identities::split_full_name(original).is_some()
@@ -1047,7 +1176,7 @@ impl Review {
     }
     /// The category of `original`'s variant when the wording is proposed
     /// already. `add_manual` then keeps that variant and its category, so
-    /// a category is picked only for new wording (ADR 0024).
+    /// a category is picked only for new wording.
     pub fn proposed_wording_category(&self, original: &str) -> Option<Category> {
         let id = self.candidates.by_original(original)?;
         self.variant(id).map(|variant| variant.category)
@@ -1160,6 +1289,29 @@ impl Review {
             })
             .collect();
         self.tracking.keep_many(mentions);
+        let source = self.source.clone();
+        self.refresh(&source);
+    }
+    /// Not a name for these pending mentions and these kept
+    /// ranges, as one metadata change, refreshing once.
+    pub fn not_a_name_mentions(
+        &mut self,
+        mentions: impl IntoIterator<Item = (u64, Range<usize>)>,
+        kept: &HashSet<(usize, usize)>,
+    ) {
+        self.revision.advance();
+        let mentions: Vec<_> = mentions
+            .into_iter()
+            .filter_map(|(id, range)| {
+                let group = self.variant(id)?;
+                group.mentions.contains(&range).then(|| {
+                    let identity = self.occurrence_identity(id, &range);
+                    (range, group.original.clone(), identity)
+                })
+            })
+            .collect();
+        self.tracking.silence(kept);
+        self.tracking.exclude_many(mentions, true);
         let source = self.source.clone();
         self.refresh(&source);
     }

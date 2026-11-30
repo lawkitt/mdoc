@@ -4,6 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -16,11 +19,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -28,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.lawkitt.mdoc.R
 import io.github.lawkitt.mdoc.core.DeviceTier
+import io.github.lawkitt.mdoc.ui.ScanTime
 import io.github.lawkitt.mdoc.setup.SetupCard
 import io.github.lawkitt.mdoc.setup.SetupState
 
@@ -35,9 +43,9 @@ private const val SOURCE = "https://github.com/lawkitt/mdoc"
 private const val PERMISSION = "https://github.com/lawkitt/mdoc/blob/main/LICENSE-APP-STORES.md"
 
 /**
- * Settings (ADR 0085, 0088): the models and their downloads, where the
- * documents live, and About with the licence and the app-store permission
- * (ADR 0086). Below the detector floor it says the phone cannot find names.
+ * Settings: the models and their downloads, the AI connector preview, where the
+ * documents live, and About with the licence and the app-store permission.
+ * Below the detector floor it says the phone cannot find names.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,6 +56,9 @@ fun SettingsScreen(
     onCancel: () -> Unit,
     onUseCellular: () -> Unit,
     onBack: () -> Unit,
+    /** Settings › AI connector (preview), off by default (#1164). */
+    aiConnectorPreview: Boolean = false,
+    onAiConnectorPreview: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     fun open(url: String) = context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -64,9 +75,22 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Heading(R.string.models)
-            if (setup.snapshot.tier == DeviceTier.BelowFloor) Body(stringResource(R.string.below_floor_note))
+            if (setup.snapshot.tier == DeviceTier.BelowFloor) Body(ScanTime.belowFloor(setup.snapshot.belowFloor))
+            setup.snapshot.tenPagesSeconds?.let { Body(stringResource(R.string.detector_speed, ScanTime.perTenPages(it))) }
             SetupCard(setup, onDownload = onDownload, onNotNow = null, onCancel = onCancel, onUseCellular = onUseCellular)
             Body(stringResource(R.string.models_explanation))
+            HorizontalDivider()
+            // Milestone 2's phone loop (#1164), off by default.
+            Heading(R.string.ai_connector)
+            Row(
+                Modifier.fillMaxWidth().toggleable(aiConnectorPreview, role = Role.Switch, onValueChange = onAiConnectorPreview)
+                    .testTag("settings-ai-connector-preview"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.ai_connector_preview), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(checked = aiConnectorPreview, onCheckedChange = null)
+            }
+            Body(stringResource(R.string.ai_connector_explanation))
             HorizontalDivider()
             Body(stringResource(R.string.stays_on_phone))
             HorizontalDivider()

@@ -3,7 +3,7 @@ import UIKit
 @testable import mdoc
 
 /// The tests' fictional documents: a letter before claim and a quotation in
-/// one case, a tenancy scan in another. People, companies, addresses and
+/// one Project, a tenancy scan in another. People, companies, addresses and
 /// numbers are invented; the phone number is in Ofcom's drama range, the
 /// email uses the reserved example.com domain and the IBAN is the standard
 /// documentation example.
@@ -27,8 +27,8 @@ enum Letters {
         .init(wording: "GB82 WEST 1234 5698 7654 32", category: .bank),
     ]
 
-    static let ellisonCase = "Ellison v Brightwater"
-    static let harbourCase = "Harbour Street lease"
+    static let ellisonProject = "Ellison v Brightwater"
+    static let harbourProject = "Harbour Street lease"
 
     static let letterTitle = "Letter before claim"
 

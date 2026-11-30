@@ -12,6 +12,18 @@ extension CandidateTextView {
     /// Edit mode in live preview: tables are grids whose cells are edited.
     var editsCells: Bool { isEditMode && hidesMarkers }
 
+    /// A word selected in a cell (a long press, for Hide name) as a range
+    /// of this view's text: a cell's text is its source, offset by its
+    /// `location`, as Fix the words maps it. Nil with none.
+    var cellSelection: NSRange? {
+        for cell in tableViews.lazy.flatMap({ $0.cells.joined() }) where cell.isFirstResponder {
+            let selected = cell.selectedRange
+            let range = NSRange(location: cell.location + selected.location, length: selected.length)
+            return selected.length > 0 && NSMaxRange(range) <= textStorage.length ? range : nil
+        }
+        return nil
+    }
+
     /// The grid cell whose span holds the text's UTF-16 `offset`, and where
     /// in the cell's text that is. Nil outside a drawn table's cells, and
     /// outside live-preview edit mode.
@@ -75,7 +87,7 @@ extension CandidateTextView {
     }
 
     /// The text position under `point` when it falls on a grid: the
-    /// nearest cell's character there (drags, the loupe, the space bar's
+    /// nearest cell's character there (the loupe, the space bar's
     /// trackpad).
     func cellPosition(at point: CGPoint) -> UITextPosition? {
         guard editsCells else { return nil }
@@ -84,27 +96,6 @@ extension CandidateTextView {
             return position(from: beginningOfDocument, offset: offset)
         }
         return nil
-    }
-
-    /// The selection a handle dragged over a grid makes. UIKit moves a
-    /// selection's end with TextKit's own hit test, which finds the
-    /// table's hidden source, not the cell drawn over it; it asks
-    /// `closestPosition(to:)` for the same point first, so the cell's
-    /// character there is known (`lastCellHit`). When the selection in a
-    /// cell changes at one end only, just after such a hit in that cell,
-    /// the moved end is the hit, which is used once.
-    func handleDragged(from previous: NSRange?) -> NSRange? {
-        let new = selectedRange
-        // One hit moves one selection change: a key that changes the
-        // selection just after a drag is not a drag.
-        defer { lastCellHit = nil }
-        guard let previous, previous.length > 0, new != previous, let hit = lastCellHit,
-              CACurrentMediaTime() - hit.time < 0.5, let cell = cell(at: previous.location),
-              self.cell(at: hit.offset)?.view === cell.view else { return nil }
-        let ends = [new.location, NSMaxRange(new)]
-        let kept = [previous.location, NSMaxRange(previous)].filter(ends.contains)
-        guard kept.count == 1, let fixed = kept.first else { return nil }
-        return NSRange(location: min(fixed, hit.offset), length: abs(fixed - hit.offset))
     }
 
     /// Selects the word at the text's UTF-16 `offset` (in a cell); a place
@@ -143,7 +134,8 @@ extension CandidateTextView {
     /// no frame and no scroll offset until a layout pass: it is laid out
     /// first, so the grid scrolls to a new column's cell (ADR 0110).
     func revealCaretCell() {
-        guard let hit = caretCell else { return }
+        // A handle being dragged is under the finger, and in view.
+        guard !cellHandles.isDragging, let hit = caretCell else { return }
         if hit.table.bounds.width == 0 { layoutIfNeeded() }
         hit.table.layoutIfNeeded()
         guard let inCell = position(in: hit.view, at: hit.offset) else { return }
@@ -181,14 +173,30 @@ final class CellSelectionRect: UITextSelectionRect {
 extension MarkdownTextView.Coordinator {
     /// Points the grids' taps and scrolls at the caret (ADR 0109): a tap
     /// puts the caret in the cell's source at the character tapped.
+    ///
+    /// Only when the mode changes, and never inside SwiftUI's update of the
+    /// view (`followResponder` runs it): it switches every cell of every
+    /// table, and a cell holding a selection resigns the first responder
+    /// (`MarkdownTableView.onTap`). The closures set read the coordinator
+    /// as it is when they run, so a later update needs nothing new here.
     func connectTables(_ view: CandidateTextView) {
-        guard parent.edit != nil else {
+        let editing = parent.edit != nil
+        guard editing != (view.onTableTap != nil) else { return }
+        view.cellHandles.press.isEnabled = editing
+        guard editing else {
             view.onTableTap = nil
             view.onTableSelect = nil
             view.onTableScroll = nil
             view.onCellPaste = nil
             return
         }
+        // A word selected in a cell stays selected, in the cell's source,
+        // where edit mode keeps a cell's text, so the keyboard comes up on
+        // it as on any selection (ADR 0110).
+        if let selection = enteringCellSelection, NSMaxRange(selection) <= view.textStorage.length {
+            view.selectedRange = selection
+        }
+        enteringCellSelection = nil
         view.onTableTap = { [weak view] table, point in
             guard let view, let offset = table.offset(at: point) else { return }
             if !view.isFirstResponder { view.becomeFirstResponder() }

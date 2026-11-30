@@ -1,7 +1,7 @@
 import MdocFFI
 import SwiftUI
 
-/// Identities' rows (docs/mobile-ui.md, Identities): the line a name shows,
+/// Identities' rows (docs/specs/mobile.md, Identities): the line a name shows,
 /// what a tap, a swipe and a long press do, and in Select the ≡ handle.
 extension IdentitiesView {
     func row(_ identity: Identity) -> some View {
@@ -27,40 +27,36 @@ extension IdentitiesView {
             .accessibilityAction(named: Text("Review this identity")) { onFocus(.identity(identity.id)) }
             .accessibilityAction(named: Text("Same as…")) { onPickSameAs(identity.id) }
             .accessibilityIdentifier("identity-row")
-        return Group {
+        // One line in and out of Select: as two branches its text would
+        // cross-fade, drawn twice and offset, as Select's ticks slid in
+        // (ADR 0116). In Select the ≡ handle takes the state mark's place:
+        // an element of its own beside the row's, for VoiceOver.
+        return HStack(spacing: Space.s) {
+            line
             if selecting {
-                // In Select the ≡ handle takes the state mark's place: an
-                // element of its own beside the row's, for VoiceOver.
-                HStack(spacing: Space.s) {
-                    line
-                    dragHandle(identity)
-                }
-                .accessibilityElement(children: .contain)
-            } else {
-                line
+                dragHandle(identity)
             }
         }
+        .accessibilityElement(children: .contain)
         .modifier(DragMergeRow(
             id: identity.id, lifted: drag?.dragged == identity.id, targeted: drag?.target == identity.id,
             tracking: dragTracking))
         .listRowBackground(selected ? Palette.accent.opacity(0.08) : Color.clear)
         .listRowInsets(EdgeInsets(top: Space.xxs, leading: Space.m, bottom: Space.xxs, trailing: Space.xs))
-        // Right: Replace, a full swipe too. Left: Keep and Same as…, never
-        // a full swipe: Keep sends the original to the AI, so it is a tap
-        // (ADR 0106). In Select neither, nor the long press's menu: a row
-        // there ticks, and its ≡ handle drags.
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+        // Left only: Replace outermost, then Same as… and Keep. No full
+        // swipe: with one, swiping a row with its actions showing back to
+        // the right ran Replace (UIKit), and Keep sends the original to the
+        // AI (ADR 0106). A swipe right is the drawer's close (ADR 0115). In
+        // Select none, nor the long press's menu: a row there ticks, and
+        // its ≡ handle drags.
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if !selecting {
                 Button("Replace") { decide(identity, .replace) }
                     .tint(Palette.swipeAccent)
-            }
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if !selecting {
-                Button("Keep") { decide(identity, .keep) }
-                    .tint(.gray)
                 Button("Same as…") { onPickSameAs(identity.id) }
                     .tint(.indigo)
+                Button("Keep") { decide(identity, .keep) }
+                    .tint(.gray)
             }
         }
         .contextMenu {
@@ -84,6 +80,12 @@ extension IdentitiesView {
                     onPickSameAs(identity.id)
                 } label: {
                     Label("Same as…", systemImage: "link")
+                }
+                // Not a name (ADR 0122), for the whole identity.
+                Button {
+                    model.notAName(identities: [identity.id])
+                } label: {
+                    Label("Not a name", systemImage: "tag.slash")
                 }
             }
         }
@@ -141,7 +143,7 @@ extension IdentitiesView {
                 Button {
                     deciding([identity.id]) { model.toggle(identity) }
                 } label: {
-                    StateButtonLabel(state: identity.state)
+                    StateButtonLabel(state: identity.state, tint: identity.category.color)
                         .id(identity.state)
                         .transition(markTransition)
                 }

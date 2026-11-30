@@ -29,6 +29,7 @@
 //! # let _ = view;
 //! # }
 //! ```
+#![forbid(unsafe_code)]
 
 mod focus_ring;
 pub mod scrollbar;
@@ -48,6 +49,8 @@ use gpui::{
 // Only the forms layer maps field rects to window space.
 use gpui::{Bounds, Pixels};
 use hayro::hayro_interpret::InterpreterSettings;
+/// The bytes of a PDF, shared without copying (see [`PdfSource::Bytes`]).
+pub use hayro::hayro_syntax::PdfData;
 use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use image::{Frame, RgbaImage};
 
@@ -58,11 +61,14 @@ pub use text::{NormRect, PageText, extract_page_text};
 
 /// PDF outline / table-of-contents + link extraction (always available — no deps).
 mod outline;
-pub use outline::{LinkTarget, page_links};
+pub use outline::{LinkMark, LinkTarget, MARK_SCHEME, link_marks, page_links};
 pub(crate) use outline::{OutlineItem, PdfLink};
 
 mod forms;
-pub(crate) use forms::{FormField, form_fields, normalize_form_appearances};
+pub(crate) use forms::{FormField, form_fields};
+
+mod annotations;
+pub use annotations::PageFrame;
 
 // ─────────────────────────────── Low-level primitives ───────────────────────────────
 
@@ -78,13 +84,59 @@ pub enum LoadError {
     /// The PDF is encrypted and the supplied password was missing or wrong — the
     /// caller can prompt for a password and retry via [`parse_with_password`].
     Locked,
-    /// Any other failure (malformed file, unsupported encryption, …).
+    /// The PDF is encrypted in a way the renderer can't decrypt (an unknown
+    /// security handler or algorithm), so no password opens it.
+    Unsupported,
+    /// Any other failure (malformed file, damaged encryption, …).
     Other(String),
 }
 
-/// Parse a PDF's bytes into a reusable [`Document`]. The `Document` owns the bytes,
-/// so the caller can drop its own copy. Returns [`LoadError::Locked`] for a
-/// password-protected file (retry with [`parse_with_password`]).
+/// Where a [`PdfView`] reads its document.
+///
+/// `Debug` names the variant and the byte count only: never the bytes or the
+/// password, so neither reaches a log or a panic message.
+#[derive(Clone)]
+pub enum PdfSource {
+    /// A file, read off-thread when the view opens.
+    Path(PathBuf),
+    /// A document already in memory: an unlocked tab's bytes, a DOCX rendered
+    /// in memory, a built image PDF. `password` opens it when it's
+    /// encrypted. Nothing read, decrypted or rendered from it is written
+    /// anywhere; the view drops its handle on the password once the
+    /// document opens.
+    ///
+    /// Both are shared, never copied: [`PdfData`] wraps any
+    /// `Arc<T: AsRef<[u8]>>` (`PdfData::from(arc)`), and `password` any
+    /// `Arc` of a string type, so a host's wiped buffers stay the only copy
+    /// (beyond those lopdf and hayro make while opening the file).
+    Bytes {
+        bytes: PdfData,
+        password: Option<Password>,
+    },
+}
+
+/// A shared password: any string type, such as a host's wiped one.
+pub type Password = Arc<dyn AsRef<str> + Send + Sync>;
+
+impl From<PathBuf> for PdfSource {
+    fn from(path: PathBuf) -> Self {
+        Self::Path(path)
+    }
+}
+
+impl std::fmt::Debug for PdfSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Path(path) => f.debug_tuple("Path").field(path).finish(),
+            Self::Bytes { bytes, password } => f
+                .debug_struct("Bytes")
+                .field("len", &bytes.as_ref().len())
+                .field("password", &password.as_ref().map(|_| "***"))
+                .finish(),
+        }
+    }
+}
+
 /// A compact header button: the Original viewer's toolbar style.
 pub fn header_control(
     id: impl Into<gpui::ElementId>,
@@ -117,26 +169,104 @@ pub fn close_control(id: impl Into<gpui::ElementId>, style: &PdfStyle) -> FocusR
     header_control(id, "✕", style).text_size(px(11.0))
 }
 
-pub fn parse(bytes: Arc<Vec<u8>>) -> Result<Arc<Document>, LoadError> {
-    parse_with_password(bytes, "")
+/// Parse a PDF's bytes into a reusable [`Document`]. The `Document` owns the bytes,
+/// so the caller can drop its own copy. Returns [`LoadError::Locked`] for a
+/// password-protected file (retry with [`parse_with_password`]).
+pub fn parse(bytes: impl Into<PdfData>) -> Result<Arc<Document>, LoadError> {
+    parse_with_password(bytes, None)
 }
 
-/// Like [`parse`], but supplies a decryption `password` for an encrypted PDF.
-/// Returns [`LoadError::Locked`] if the file is password-protected and `password`
-/// is missing or incorrect.
-pub(crate) fn parse_with_password(
-    bytes: Arc<Vec<u8>>,
-    password: &str,
+/// Like [`parse`], but opens an encrypted PDF with `password`. Returns
+/// [`LoadError::Locked`] if the file is password-protected and `password` is
+/// missing or wrong.
+pub fn parse_with_password(
+    bytes: impl Into<PdfData>,
+    password: Option<&str>,
 ) -> Result<Arc<Document>, LoadError> {
-    // Form display correctness: give every form widget a directly-renderable
-    // appearance stream before hayro sees the bytes (see `forms`). A no-op
-    // (or an encrypted/unparseable file) keeps the original bytes.
-    let bytes = normalize_form_appearances(&bytes)
-        .map(Arc::new)
-        .unwrap_or(bytes);
-    match Pdf::new_with_password(bytes, password) {
-        Ok(pdf) => Ok(Arc::new(pdf)),
+    open_document(bytes.into(), password, ViewOptions::default()).map(|(doc, _)| doc)
+}
+
+/// How a [`PdfView`] draws its document.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ViewOptions {
+    /// Leave out the PDF's own drawing of comment annotations (notes,
+    /// popups, and FreeText and text markup that carry text), because the
+    /// host shows them itself; stamps, ink, form widgets and markup without
+    /// text stay drawn (see `annotations`).
+    pub hide_comment_annotations: bool,
+}
+
+/// What the display fix-up reads and makes from a document's bytes.
+struct FixedUp {
+    /// The form-field widgets, read before the fix-up changes them.
+    fields: Vec<FormField>,
+    /// The bytes hayro renders, when the fix-up changed something.
+    display: Option<Vec<u8>>,
+}
+
+/// One lopdf pass over `bytes`, opened with `password` when encrypted: the
+/// form fields, and the bytes hayro renders, with every form widget given a
+/// directly-renderable appearance stream (see `forms`) and, under `options`,
+/// comment annotations hidden. A file lopdf decrypted always comes out
+/// decrypted, in memory only: hayro 0.9 refuses an AES-128 file's owner
+/// password, which lopdf and other readers accept. `display` is `None` when
+/// nothing changed, or the file is unparseable or doesn't open with
+/// `password`: hayro then reads the original bytes and decides.
+fn fix_up(bytes: &[u8], password: Option<&str>, options: ViewOptions) -> FixedUp {
+    let none = || FixedUp {
+        fields: Vec::new(),
+        display: None,
+    };
+    // An owner-only lock opens with the empty password, as lopdf tries it first.
+    let load = match password {
+        Some(password) => lopdf::LoadOptions::with_password(password),
+        None => lopdf::LoadOptions::default(),
+    };
+    let Ok(mut doc) = lopdf::Document::load_mem_with_options(bytes, load) else {
+        return none();
+    };
+    // Still encrypted: it needs a password it wasn't given.
+    if doc.is_encrypted() {
+        return none();
+    }
+    let fields = form_fields(&doc);
+    let mut changed = doc.was_encrypted();
+    changed |= forms::normalize_forms(&mut doc);
+    if options.hide_comment_annotations {
+        changed |= annotations::hide_comment_annotations(&mut doc);
+    }
+    let display = changed
+        .then(|| {
+            let mut out = Vec::with_capacity(bytes.len() + 4096);
+            doc.save_to(&mut out).ok().map(|()| out)
+        })
+        .flatten();
+    FixedUp { fields, display }
+}
+
+/// The display bytes of an open file under `options` (see [`fix_up`]).
+#[cfg(test)]
+fn display_bytes(bytes: &[u8], options: ViewOptions) -> Option<Vec<u8>> {
+    fix_up(bytes, None, options).display
+}
+
+/// Open `bytes` with `password` and draw it under `options`: the parsed
+/// document and its form fields. Returns [`LoadError::Locked`] if the file is
+/// password-protected and `password` is missing or wrong.
+fn open_document(
+    bytes: PdfData,
+    password: Option<&str>,
+    options: ViewOptions,
+) -> Result<(Arc<Document>, Vec<FormField>), LoadError> {
+    let FixedUp { fields, display } = fix_up(bytes.as_ref(), password, options);
+    // Decrypted by the fix-up, the display bytes open without a password.
+    let bytes = display.map(PdfData::from).unwrap_or(bytes);
+    match Pdf::new_with_password(bytes, password.unwrap_or_default()) {
+        Ok(pdf) => Ok((Arc::new(pdf), fields)),
         Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected)) => Err(LoadError::Locked),
+        Err(LoadPdfError::Decryption(DecryptionError::UnsupportedAlgorithm)) => {
+            Err(LoadError::Unsupported)
+        }
         Err(e) => Err(LoadError::Other(format!("parse PDF: {e:?}"))),
     }
 }
@@ -148,17 +278,18 @@ struct Prepared {
     dims: Vec<(f32, f32)>,
     toc: Vec<OutlineItem>,
     links: Vec<Vec<PdfLink>>,
-    /// Enumerated from the ORIGINAL bytes (not the display-normalized ones), so
-    /// values/rects match what [`set_form_value`] will rewrite on disk.
+    /// Read from the ORIGINAL document (before the display fix-up), so
+    /// values and rects are the file's own.
     fields: Vec<FormField>,
 }
 
-/// Parse `bytes` with `password` and measure it — the off-thread half of a load,
-/// shared by the initial open, a password [`PdfView::unlock`], and
-/// [`PdfView::replace_bytes`].
-fn prepare(bytes: Arc<Vec<u8>>, password: &str) -> Result<Prepared, LoadError> {
-    let fields = form_fields(&bytes);
-    let doc = parse_with_password(bytes, password)?;
+/// Open `bytes` with `password` and measure it — the off-thread half of a load.
+fn prepare(
+    bytes: PdfData,
+    password: Option<&str>,
+    options: ViewOptions,
+) -> Result<Prepared, LoadError> {
+    let (doc, fields) = open_document(bytes, password, options)?;
     let dims = page_dims(&doc);
     let toc = crate::outline::outline(&doc);
     let links = crate::outline::page_links(&doc);
@@ -177,8 +308,14 @@ pub fn page_dims(doc: &Document) -> Vec<(f32, f32)> {
     doc.pages().iter().map(|p| p.render_dimensions()).collect()
 }
 
+/// Each page's visible box before `/Rotate`, to place annotation geometry
+/// on the page as drawn ([`PageFrame::norm_rect`]).
+pub fn page_frames(doc: &Document) -> Vec<PageFrame> {
+    doc.pages().iter().map(PageFrame::of).collect()
+}
+
 /// How rasterized pages are painted: the original paper, or *themed* — paper and
-/// ink remapped to a dark palette (ADR 0035).
+/// ink remapped to a dark palette.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PageTone {
     #[default]
@@ -253,6 +390,35 @@ fn composite(src: &[u8], out: &mut [u8], tone: impl Fn([u8; 3]) -> [u8; 3]) {
         ]);
         *out = [b, g, r, 255];
     }
+}
+
+/// A page (0-based) rasterized at `scale` as 8-bit luminance composited onto
+/// white: `(width, height, pixels)`, row-major. For comparing renders (the
+/// DOCX fidelity check), not for display.
+pub fn page_luma(doc: &Document, idx: usize, scale: f32) -> Result<(u32, u32, Vec<u8>), String> {
+    let pixmap = hayro::render_pdf(
+        doc,
+        scale,
+        InterpreterSettings::default(),
+        &hayro::RenderSettings::default(),
+        Some(idx..=idx),
+    )
+    .and_then(|pages| pages.into_iter().next())
+    .ok_or_else(|| format!("render page {idx}"))?;
+    let (w, h) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
+    let luma = pixmap
+        .data_as_u8_slice()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| {
+            // Premultiplied: white shows through what alpha leaves.
+            let white = 255 - u32::from(p[3]);
+            let [r, g, b] = [p[0], p[1], p[2]].map(|c| u32::from(c) + white);
+            ((r * 299 + g * 587 + b * 114) / 1000).min(255) as u8
+        })
+        .collect();
+    Ok((w, h, luma))
 }
 
 /// Rasterize a single page (0-based) of an already-parsed [`Document`] at `scale`
@@ -655,6 +821,66 @@ pub struct ThemedPages {
     pub overlays: PageOverlays,
 }
 
+/// A passage the host marks on a page: a tint behind its lines, with an
+/// underline under them when `underline` is set; a zero-width rectangle
+/// marks a point. A click on it emits [`PdfEvent::MarkClicked`] with its
+/// `key`; links drawn over it keep their clicks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageMark {
+    pub page: usize,
+    /// One rectangle per line, normalized to the page like search matches.
+    pub rects: Vec<NormRect>,
+    pub fill: Hsla,
+    pub underline: Option<Hsla>,
+    pub key: usize,
+}
+
+/// Supplies the host's [`PageMark`]s at paint time, for themed paper (`true`)
+/// or the original paper, so their tints follow the page tone.
+pub type MarksFn = Rc<dyn Fn(bool, &App) -> Vec<PageMark>>;
+
+/// What a host control does when clicked.
+pub type ActionFn = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// A host's on/off control in the source-name row, before the close button.
+#[derive(Clone)]
+pub struct HeaderToggle {
+    pub id: &'static str,
+    pub label: SharedString,
+    /// The accessible name and tooltip.
+    pub description: SharedString,
+    pub on: bool,
+    pub action: ActionFn,
+}
+
+/// A host view laid over the page column that scrolls with it, and the
+/// width it reserves to the right of the pages (a rail of cards). The view
+/// fills the pages' width plus that rail, from the first page's top to the
+/// last page's bottom, and reads where the pages are from
+/// [`PdfView::layout`]. Only its own controls take the mouse.
+#[derive(Clone)]
+pub struct PageOverlay {
+    pub view: AnyView,
+    /// The width reserved beside the pages in a viewport this wide; 0
+    /// reserves none, and the view draws over the pages alone.
+    pub rail_width: Rc<dyn Fn(f32) -> f32>,
+}
+
+/// Where the pages sit in a [`PageOverlay`]'s coordinates, whose origin is
+/// the first page's top-left corner.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PageLayout {
+    pub page_width: f32,
+    /// The width reserved beside the pages, right of `page_width`.
+    pub rail_width: f32,
+    /// Each page's top and height.
+    pub pages: Vec<(f32, f32)>,
+    /// The band the viewport shows: its top and height.
+    pub visible: (f32, f32),
+    /// The viewport's width, which decides the rail.
+    pub viewport_width: f32,
+}
+
 /// Supplies the current [`PdfStyle`] at paint time. Because [`PdfView`] is a
 /// persistent entity (not rebuilt by its parent each frame), it reads its colors
 /// through this closure — returning fresh colors each call lets the viewer follow
@@ -697,16 +923,17 @@ struct SearchMatch {
 /// the host's [quality](PdfQualityFn) multiplier; and no blanking on zoom/quality
 /// changes (the old bitmap is shown, rescaled, until the crisp one lands).
 ///
-/// Emitted when the view's lock state changes — encrypted-and-locked, unlocked, or a
-/// failed unlock — so a host rendering a password prompt around the viewer knows to
-/// re-render. (Fired only on these transitions, not on every redraw.)
+/// Emitted when the view's lock state changes — encrypted and locked (no password
+/// or a wrong one), or opened — so a host rendering a password prompt around the
+/// viewer knows to re-render. (Fired only on these transitions, not on every
+/// redraw.)
 pub enum PdfEvent {
     LockChanged,
     /// The file couldn't be read or parsed (see [`PdfView::load_error`]) —
     /// terminal for this view; the viewer shows the message in place of the
-    /// loading placeholder. Also fired when a retry-unlock fails with a
-    /// non-password error (e.g. an unsupported encryption handler discovered
-    /// at unlock time), so a password prompt knows to stand down.
+    /// loading placeholder. Also fired for encryption no password opens
+    /// ([`PdfView::is_unsupported_encryption`]), so a password prompt knows
+    /// to stand down.
     LoadFailed,
     /// A form-field widget was clicked (`forms` feature): the field's
     /// description and its current window-space bounds — everything a host
@@ -717,6 +944,8 @@ pub enum PdfEvent {
         field: FormField,
         bounds: Bounds<Pixels>,
     },
+    /// A [`PageMark`] was clicked: its key.
+    MarkClicked(usize),
 }
 
 /// The find bar's host-owned text input ([`PdfView::set_search_field`]).
@@ -736,18 +965,20 @@ pub struct PdfView {
     source_note: Option<SharedString>,
     #[cfg(test)]
     render_requests: usize,
-    path: PathBuf,
+    /// The file the view opened; `None` for bytes in memory.
+    path: Option<PathBuf>,
     style: PdfStyleFn,
     quality: PdfQualityFn,
     loading_indicator: Option<Rc<dyn Fn(SharedString) -> gpui::AnyElement>>,
     /// The parsed PDF (shared with the background render tasks); `None` until the
     /// off-thread load finishes.
     pdf: Option<Arc<Document>>,
-    /// The raw file bytes, kept so an encrypted PDF can be retried with a password
-    /// without re-reading the file. `None` until the load reads them.
-    bytes: Option<Arc<Vec<u8>>>,
-    /// The PDF is encrypted — the host shows a notice instead of the viewer.
+    /// The PDF is encrypted and the password was missing or wrong — the host
+    /// asks for one instead of showing the viewer.
     locked: bool,
+    /// The PDF is encrypted in a way no password opens (see
+    /// [`LoadError::Unsupported`]); the load failed for that reason.
+    unsupported_encryption: bool,
     /// A terminal read/parse failure — the viewer renders this message
     /// instead of sitting on "Loading PDF…" forever.
     load_error: Option<SharedString>,
@@ -825,6 +1056,16 @@ pub struct PdfView {
     matches: Vec<SearchMatch>,
     /// Index into `matches` of the focused match (the one ↑/↓/Enter cycle through).
     current_match: Option<usize>,
+    /// The host's marks on the pages ([`PdfView::set_marks`]).
+    marks: Option<MarksFn>,
+    /// The host's toggles in the source-name row.
+    header_toggles: Vec<HeaderToggle>,
+    /// The host's view over the pages ([`PdfView::set_overlay`]).
+    overlay: Option<PageOverlay>,
+    /// The width the overlay reserved at the last render.
+    rail_width: f32,
+    /// How the document is drawn ([`PdfView::with_options`]).
+    options: ViewOptions,
 }
 
 impl PdfView {
@@ -844,18 +1085,43 @@ impl PdfView {
         quality: PdfQualityFn,
         cx: &mut Context<Self>,
     ) -> Self {
-        let load_path = path.clone();
+        Self::with_options(path, style, quality, ViewOptions::default(), cx)
+    }
+
+    /// [`PdfView::new`] for any [`PdfSource`] (a path, or bytes in memory
+    /// with an optional password), drawing the document under `options`.
+    /// A source without a path has no name until
+    /// [`set_display_name`](PdfView::set_display_name).
+    pub fn with_options(
+        source: impl Into<PdfSource>,
+        style: PdfStyleFn,
+        quality: PdfQualityFn,
+        options: ViewOptions,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let source = source.into();
+        let path = match &source {
+            PdfSource::Path(path) => Some(path.clone()),
+            PdfSource::Bytes { .. } => None,
+        };
         cx.spawn(async move |this, cx| {
-            // Read the file off-thread, keep the bytes (so an encrypted PDF can be
-            // retried with a password without re-reading), then parse + measure.
+            // Read the file (or take the bytes) off-thread, then parse + measure.
+            // The password lives only in this task and drops when it ends.
             let loaded = cx
                 .background_executor()
                 .spawn(async move {
-                    let bytes = Arc::new(std::fs::read(&load_path).map_err(|e| e.to_string())?);
-                    Ok::<_, String>((bytes.clone(), prepare(bytes, "")))
+                    let (bytes, password) = match source {
+                        PdfSource::Path(path) => {
+                            let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                            (PdfData::from(bytes), None)
+                        }
+                        PdfSource::Bytes { bytes, password } => (bytes, password),
+                    };
+                    let password = password.as_ref().map(|p| (**p).as_ref());
+                    Ok::<_, String>(prepare(bytes, password, options))
                 })
                 .await;
-            let (bytes, prepared) = match loaded {
+            let prepared = match loaded {
                 Ok(x) => x,
                 Err(e) => {
                     log::error!("read pdf: {e}");
@@ -865,20 +1131,26 @@ impl PdfView {
                     return;
                 }
             };
-            let _ = this.update(cx, |this, cx| {
-                this.bytes = Some(bytes);
-                match prepared {
-                    Ok(p) => this.install_document(p, cx),
-                    // Encrypted: hold for the host to prompt + call `unlock`.
-                    Err(LoadError::Locked) => {
-                        this.locked = true;
-                        cx.emit(PdfEvent::LockChanged);
-                        cx.notify();
-                    }
-                    Err(LoadError::Other(e)) => {
-                        log::error!("parse pdf: {e}");
-                        this.fail_load(format!("Couldn’t open the PDF: {e}"), false, cx);
-                    }
+            let _ = this.update(cx, |this, cx| match prepared {
+                Ok(p) => this.install_document(p, cx),
+                // Encrypted, and the password was missing or wrong: the
+                // host asks for one and opens a new view with it.
+                Err(LoadError::Locked) => {
+                    this.locked = true;
+                    cx.emit(PdfEvent::LockChanged);
+                    cx.notify();
+                }
+                Err(LoadError::Unsupported) => {
+                    this.unsupported_encryption = true;
+                    this.fail_load(
+                        "This PDF is encrypted in a way that can’t be opened.".into(),
+                        false,
+                        cx,
+                    );
+                }
+                Err(LoadError::Other(e)) => {
+                    log::error!("parse pdf: {e}");
+                    this.fail_load(format!("Couldn’t open the PDF: {e}"), false, cx);
                 }
             });
         })
@@ -896,8 +1168,8 @@ impl PdfView {
             quality,
             loading_indicator: None,
             pdf: None,
-            bytes: None,
             locked: false,
+            unsupported_encryption: false,
             load_error: None,
             load_error_retryable: false,
             on_close: None,
@@ -937,12 +1209,107 @@ impl PdfView {
             search_field: None,
             matches: Vec::new(),
             current_match: None,
+            marks: None,
+            header_toggles: Vec::new(),
+            overlay: None,
+            rail_width: 0.0,
+            options,
         }
     }
 
-    /// Store a freshly parsed document + its measurements and clear the lock — the
-    /// shared tail of the initial load, a successful [`PdfView::unlock`], and
-    /// [`PdfView::replace_bytes`].
+    /// How this view draws its document.
+    pub fn options(&self) -> ViewOptions {
+        self.options
+    }
+
+    /// Each page's visible box before `/Rotate` ([`page_frames`]); empty
+    /// until the document loads.
+    pub fn page_frames(&self) -> Vec<PageFrame> {
+        self.pdf.as_deref().map(page_frames).unwrap_or_default()
+    }
+
+    /// Mark passages on the pages with what `marks` supplies at each paint;
+    /// the host notifies this view when they change.
+    pub fn set_marks(&mut self, marks: Option<MarksFn>, cx: &mut Context<Self>) {
+        self.marks = marks;
+        cx.notify();
+    }
+
+    /// The host's toggles in the source-name row, replacing those before.
+    pub fn set_header_toggles(&mut self, toggles: Vec<HeaderToggle>, cx: &mut Context<Self>) {
+        self.header_toggles = toggles;
+        cx.notify();
+    }
+
+    /// The host's toggles, as the source-name row draws them.
+    pub fn header_toggles(&self) -> &[HeaderToggle] {
+        &self.header_toggles
+    }
+
+    /// Lay `overlay` over the page column, or take it away.
+    pub fn set_overlay(&mut self, overlay: Option<PageOverlay>, cx: &mut Context<Self>) {
+        self.overlay = overlay;
+        self.update_rail(cx);
+        cx.notify();
+    }
+
+    /// Where the pages are, in the overlay's coordinates.
+    pub fn layout(&self) -> PageLayout {
+        let page_width = self.page_width();
+        let mut top = 0.0;
+        let pages = self
+            .dims
+            .iter()
+            .map(|dim| {
+                let height = display_height(*dim, page_width);
+                let page = (top, height);
+                top += height + PAGE_GAP;
+                page
+            })
+            .collect();
+        let viewport = self.scroll.bounds().size;
+        PageLayout {
+            page_width,
+            rail_width: self.rail_width,
+            pages,
+            visible: (
+                f32::from(-self.scroll.offset().y) - PAGE_PAD_Y,
+                f32::from(viewport.height),
+            ),
+            viewport_width: f32::from(viewport.width),
+        }
+    }
+
+    /// Scroll so the band from `top` to `bottom` (overlay coordinates) is
+    /// in view, a quarter down the viewport when it was not. A jump, never
+    /// an animation, so it honours Reduce Motion.
+    pub fn reveal(&mut self, top: f32, bottom: f32, cx: &mut Context<Self>) {
+        let (shown, height) = self.layout().visible;
+        if height > 1.0 && top >= shown && bottom <= shown + height {
+            return;
+        }
+        let y = (top + PAGE_PAD_Y - height.max(0.0) / 4.0).max(0.0);
+        self.scroll
+            .set_offset(point(self.scroll.offset().x, px(-y)));
+        cx.notify();
+    }
+
+    /// Recompute the overlay's rail for the viewport; a change re-fits.
+    fn update_rail(&mut self, cx: &mut Context<Self>) {
+        let viewport = f32::from(self.scroll.bounds().size.width);
+        let rail = self
+            .overlay
+            .as_ref()
+            .map_or(0.0, |overlay| (overlay.rail_width)(viewport).max(0.0));
+        if (rail - self.rail_width).abs() > 0.5 {
+            self.rail_width = rail;
+            // Fit width now fits the page beside the rail.
+            self.fit_viewport = (0.0, 0.0);
+            self.apply_fit(cx);
+        }
+    }
+
+    /// Store a freshly parsed document + its measurements and clear the lock.
     fn install_document(&mut self, prepared: Prepared, cx: &mut Context<Self>) {
         let n = prepared.dims.len();
         self.pdf = Some(prepared.doc);
@@ -1004,10 +1371,17 @@ impl PdfView {
         self.pdf.is_some()
     }
 
-    /// Whether the PDF is encrypted and awaiting a password — the host should show a
-    /// prompt and call [`PdfView::unlock`] rather than rendering the viewer.
+    /// Whether the PDF is encrypted and its password was missing or wrong — the
+    /// host should ask for one and open a new view from
+    /// [`PdfSource::Bytes`] with it, rather than rendering this one.
     pub fn is_locked(&self) -> bool {
         self.locked
+    }
+
+    /// Whether the load failed because the PDF's encryption can't be
+    /// opened by any password ([`LoadError::Unsupported`]).
+    pub fn is_unsupported_encryption(&self) -> bool {
+        self.unsupported_encryption
     }
 
     /// Record a terminal load failure (the message renders in the viewer) and
@@ -1414,7 +1788,7 @@ impl PdfView {
         self.fit_viewport = (vw, vh);
         // Chrome around the page column: the overlay scrollbar plus the page
         // slots' 1px borders and a hair of breathing room.
-        let avail_w = (vw - SCROLLBAR_W - 6.0).max(50.0);
+        let avail_w = (vw - SCROLLBAR_W - 6.0 - self.rail_width).max(50.0);
         let zoom = match mode {
             FitMode::Width => avail_w / PAGE_WIDTH,
             FitMode::Page => {
@@ -2147,6 +2521,7 @@ impl EventEmitter<PdfEvent> for PdfView {}
 
 impl Render for PdfView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.update_rail(cx);
         // A sticky fit mode re-fits when the viewport size changes (window or
         // sidebar resize) — and computes the first real fit once layout exists.
         if self.fit.is_some() {
@@ -2179,7 +2554,8 @@ impl Render for PdfView {
 
         let name = self.display_name.clone().unwrap_or_else(|| {
             self.path
-                .file_name()
+                .as_deref()
+                .and_then(|path| path.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         });
@@ -2192,6 +2568,11 @@ impl Render for PdfView {
         // Unrendered themed slots paint in the paper color, never a light box.
         let slot_bg = themed.map_or(style.placeholder_bg, |t| t.paper);
         let overlays = themed.map_or(style.overlays, |t| t.overlays);
+        let marks = self
+            .marks
+            .as_ref()
+            .map(|marks| marks(themed.is_some(), cx))
+            .unwrap_or_default();
 
         // Page slots are *direct* children of the scroll container (assembled below), so
         // `ScrollHandle::bounds_for_item(i)` yields page `i`'s real laid-out bounds —
@@ -2208,6 +2589,8 @@ impl Render for PdfView {
                 .flex_shrink_0()
                 .w(px(page_width))
                 .h(px(disp_h))
+                // Centred with the rail beside it.
+                .when(self.rail_width > 0.0, |slot| slot.mr(px(self.rail_width)))
                 .rounded(px(2.0))
                 .border_1()
                 .border_color(style.border)
@@ -2270,10 +2653,49 @@ impl Render for PdfView {
                 }
                 slot
             };
+            // The host's marks, under the links so a link keeps its click.
+            let mut slot = slot;
+            for (mi, mark) in marks.iter().enumerate() {
+                if mark.page != i {
+                    continue;
+                }
+                for (ri, r) in mark.rects.iter().enumerate() {
+                    let point = r.w <= 0.0;
+                    // A point is a short upright bar where the comment sits.
+                    let (x, w) = if point {
+                        (r.x * page_width - 1.5, 3.0)
+                    } else {
+                        (r.x * page_width, r.w * page_width)
+                    };
+                    let (y, h) = if point {
+                        (r.y * disp_h - 10.0, 12.0)
+                    } else {
+                        (r.y * disp_h, r.h * disp_h)
+                    };
+                    let key = mark.key;
+                    slot = slot.child(
+                        div()
+                            .id(SharedString::from(format!("pdf-mark-{i}-{mi}-{ri}")))
+                            .absolute()
+                            .left(px(x))
+                            .top(px(y))
+                            .w(px(w))
+                            .h(px(h))
+                            .rounded(px(1.0))
+                            .bg(mark.fill)
+                            .when_some(mark.underline.filter(|_| !point), |v, line| {
+                                v.border_b_2().border_color(line)
+                            })
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(PdfEvent::MarkClicked(key));
+                            })),
+                    );
+                }
+            }
             // Clickable link annotations: transparent overlays that navigate on click
             // (internal page jump or external URL), with a faint hover so they read as
             // links. Coordinates are normalized to the page, like search matches.
-            let mut slot = slot;
             if let Some(links) = self.links.get(i) {
                 for (li, link) in links.iter().enumerate() {
                     let target = link.target.clone();
@@ -2497,7 +2919,7 @@ impl Render for PdfView {
                     }
                     return;
                 }
-                let secondary = ev.keystroke.modifiers.secondary();
+                let secondary = ev.keystroke.modifiers.secondary(cx);
                 {
                     // ⌘F toggles the find bar; ⌘G / ⌘⇧G step matches (bar open or not).
                     if secondary && key == "f" {
@@ -2668,6 +3090,33 @@ impl Render for PdfView {
             root
         };
 
+        // The host's overlay: over the page column and its rail, from the
+        // first page's top to the last page's bottom, scrolling with them.
+        let fits = page_width + self.rail_width <= f32::from(self.scroll.bounds().size.width);
+        let overlay = self.overlay.as_ref().map(|overlay| {
+            let height = self
+                .layout()
+                .pages
+                .last()
+                .map_or(0.0, |(top, height)| top + height);
+            let width = page_width + self.rail_width;
+            div()
+                .absolute()
+                .top(px(PAGE_PAD_Y))
+                .left_0()
+                .right_0()
+                .min_w(px(width))
+                .flex()
+                .when(fits, |v| v.justify_center())
+                .child(
+                    div()
+                        .relative()
+                        .w(px(width))
+                        .min_h(px(height))
+                        .child(overlay.view.clone()),
+                )
+        });
+
         let scrollbar = scrollbar::overlay_scrollbar(
             "pdf-scrollbar-thumb",
             &self.scroll,
@@ -2799,6 +3248,20 @@ impl Render for PdfView {
                     )
                 })
                 .child(div().flex_1())
+                .children(self.header_toggles.iter().map(|toggle| {
+                    let action = toggle.action.clone();
+                    header_control(toggle.id, toggle.label.clone(), &style)
+                        .when(cfg!(test), |v| v.debug_selector(|| toggle.id.into()))
+                        .when(toggle.on, |v| v.bg(style.placeholder_bg))
+                        .aria_label(toggle.description.clone())
+                        .aria_toggled(if toggle.on {
+                            gpui::Toggled::True
+                        } else {
+                            gpui::Toggled::False
+                        })
+                        .tooltip(self.tip(toggle.description.clone()))
+                        .on_click(move |_, window, cx| action(window, cx))
+                }))
                 .when_some(on_close, |row, on_close| {
                     row.child(
                         close_control("pdf-close", &(self.style)())
@@ -2841,16 +3304,15 @@ impl Render for PdfView {
                                 .flex()
                                 .flex_col()
                                 .items_start()
-                                .when(
-                                    page_width <= f32::from(self.scroll.bounds().size.width),
-                                    |v| v.items_center(),
-                                )
+                                .when(fits, |v| v.items_center())
                                 .gap(px(PAGE_GAP))
                                 .py(px(PAGE_PAD_Y))
                                 // Scrolling doesn't re-run render on its own; notify so
                                 // the next frame re-runs `ensure_window` + page counter.
-                                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
-                                .children(slots),
+                                .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                                .children(slots)
+                                // After the pages, so page `i` stays scroll item `i`.
+                                .children(overlay),
                         )
                         .child(scrollbar)
                         .child(horizontal_scrollbar)
@@ -3095,6 +3557,9 @@ mod tests {
 mod perf_tests;
 
 #[cfg(test)]
+mod encrypted_tests;
+
+#[cfg(test)]
 mod scrolling_tests {
     use super::*;
 
@@ -3243,7 +3708,7 @@ mod scrolling_tests {
         }
         assert!(overflowed_somewhere);
         assert!(cx.debug_bounds("pdf-find").is_some());
-        // The highlight tools are gone (ADR 0031).
+        // The highlight tools are gone.
         for selector in ["pdf-mark", "pdf-area", "pdf-tools"] {
             assert!(cx.debug_bounds(selector).is_none());
         }
@@ -3345,6 +3810,86 @@ mod scrolling_tests {
             assert!(bar.left() >= px(0.) && bar.right() <= px(200.), "{bar:?}");
             assert!(close.right() <= bar.right());
         }
+    }
+
+    /// A host's overlay reserves its rail beside the pages, Fit width fits
+    /// the page beside it, a narrow viewport reserves none, and a mark's
+    /// click comes back with its key.
+    #[gpui::test]
+    async fn an_overlay_rail_narrows_the_page_and_marks_report_clicks(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        struct Blank;
+        impl Render for Blank {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        let file = reference_pdf();
+        let path = file.path().to_path_buf();
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            PdfView::new(path, Rc::new(PdfStyle::default), Rc::new(|| 1.), cx)
+        });
+        wait_for_load(&view, cx).await;
+        cx.simulate_resize(gpui::size(px(1000.), px(700.)));
+        view.update(cx, |view, cx| view.fit_width(cx));
+        draw(cx);
+        let plain = cx.update(|_, cx| view.read(cx).page_width());
+        let blank = cx.update(|_, cx| cx.new(|_| Blank));
+        view.update(cx, |view, cx| {
+            view.set_overlay(
+                Some(PageOverlay {
+                    view: blank.into(),
+                    rail_width: Rc::new(|viewport| if viewport >= 700. { 250. } else { 0. }),
+                }),
+                cx,
+            );
+            view.set_marks(
+                Some(Rc::new(|_, _: &App| {
+                    vec![PageMark {
+                        page: 0,
+                        rects: vec![NormRect {
+                            x: 0.2,
+                            y: 0.2,
+                            w: 0.4,
+                            h: 0.05,
+                        }],
+                        fill: hsla(0.1, 0.9, 0.5, 0.3),
+                        underline: None,
+                        key: 7,
+                    }]
+                })),
+                cx,
+            );
+        });
+        draw(cx);
+        draw(cx);
+        let layout = cx.update(|_, cx| view.read(cx).layout());
+        assert_eq!(layout.rail_width, 250.);
+        assert!(
+            (plain - layout.page_width - 250.).abs() < 1.,
+            "{plain} {layout:?}"
+        );
+        assert_eq!(layout.pages[0].0, 0.);
+        let clicked = Rc::new(std::cell::Cell::new(None));
+        let seen = clicked.clone();
+        let _subscription = cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, event: &PdfEvent, _| {
+                if let PdfEvent::MarkClicked(key) = event {
+                    seen.set(Some(*key));
+                }
+            })
+        });
+        let page = cx
+            .update(|_, cx| view.read(cx).scroll.bounds_for_item(0))
+            .unwrap();
+        let at = page.origin + gpui::point(page.size.width * 0.4, page.size.height * 0.225);
+        cx.simulate_click(at, Default::default());
+        assert_eq!(clicked.get(), Some(7));
+        cx.simulate_resize(gpui::size(px(600.), px(700.)));
+        draw(cx);
+        draw(cx);
+        cx.update(|_, cx| assert_eq!(view.read(cx).layout().rail_width, 0.));
     }
 
     #[gpui::test]
@@ -3450,16 +3995,17 @@ mod scrolling_tests {
         draw(cx);
         let viewport = cx.update(|_, cx| view.read(cx).scroll.bounds());
         cx.update(|_, cx| assert!(view.read(cx).scroll.max_offset().x > px(100.)));
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: viewport.center(),
             delta: gpui::ScrollDelta::Pixels(point(px(-80.), px(0.))),
             modifiers: Default::default(),
             touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         });
         draw(cx);
         cx.update(|_, cx| assert!(view.read(cx).scroll.offset().x < px(-10.)));
         let before = cx.update(|_, cx| view.read(cx).scroll.offset());
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: viewport.center(),
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-60.))),
             modifiers: gpui::Modifiers {
@@ -3467,6 +4013,7 @@ mod scrolling_tests {
                 ..Default::default()
             },
             touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         });
         draw(cx);
         cx.update(|_, cx| {

@@ -5,13 +5,14 @@ name: CI
 # models, the OCR download) stay out of everyday CI; release.yml adds the OCR
 # smoke test to the test jobs through the `smoke-ocr` input.
 #
-# On PRs (ADR 0095): `lint (ubuntu)` and the fast tier, `fast (ubuntu)`,
-# and on a recognition-area PR the detection gate (`detection-head`, ADR
+# On PRs (ADR 0095): `lint (ubuntu)` and the fast tier, `fast (ubuntu)`
+# (whose jobs skip their work on a docs-only PR head), and on a
+# recognition-area PR the detection gate (`detection-head`, ADR
 # 0100); `merge-gate` (merge-gate.yml) reads them, and the merge queue runs the
 # full suite (queue.yml and the PC). Fork and bot (Dependabot) PRs also get
 # the full hosted matrix here, as do manual runs and release.yml's call; the
 # areas job skips clippy and test for a change outside the desktop and core
-# areas (scripts/ci-areas.txt). On a queue commit only `lint (ubuntu)` runs,
+# areas (scripts/ci/ci-areas.txt). On a queue commit only `lint (ubuntu)` runs,
 # a required check. On `main` (ADR 0100) clippy runs as everywhere, with the
 # mdoc-ffi check on macOS, and test only builds the tests: these jobs save
 # the caches ci-desktop.yml's jobs of the same ids (`checks`, `test`)
@@ -19,8 +20,8 @@ name: CI
 on:
   push:
     branches: [main]
-    # The `none` lines of scripts/ci-areas.txt, word for word: files no job
-    # reads (scripts/test-local-ci.sh fails when the two disagree).
+    # The `none` lines of scripts/ci/ci-areas.txt, word for word: files no job
+    # reads (scripts/ci/test-ci-areas.sh fails when the two disagree).
     paths-ignore:
       - "**/*.md"
       - "LICENSE"
@@ -28,6 +29,7 @@ on:
       - "build/appicon.svg"
       - "docs/**"
       - ".github/workflows/actionlint.yml"
+      - ".github/actionlint.yaml"
       - ".github/dependabot.yml"
   # Any base branch, so a stacked PR gets CI too (fleet ADR 0016). No path
   # filter: `lint (ubuntu)` is required (ADR 0095), and a required check
@@ -58,10 +60,13 @@ permissions:
 # Replace superseded pushes and PR runs, including on PR close/merge (all jobs
 # skip on closed). A called workflow inherits the caller's event_name/ref, not
 # "workflow_call", so release.yml explicitly selects a separate per-run group
-# and disables cancellation. These groups cannot cancel one another.
+# and disables cancellation. These groups cannot cancel one another. `main`'s
+# pushes are never cancelled either, only replaced while waiting: their runs
+# save the caches, and a run cancelled while saving leaves its key reserved
+# and never written (main-caches.yml).
 concurrency:
   group: ci-${{ inputs.release-call && format('release-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ !inputs.release-call }}
+  cancel-in-progress: ${{ !inputs.release-call && github.ref != 'refs/heads/main' }}
 
 jobs:
   # Linux isn't shipped, but its cfg code must keep compiling. Formatting and
@@ -95,10 +100,9 @@ jobs:
       # mirror stalled on single packages for hours, on both attempts. A third
       # attempt goes to kernel.org's mirror over HTTPS: on 2026-11-11 the
       # runners reached neither Ubuntu host for over an hour.
-      - &linux-deps
-        name: Install Linux build deps
+      - name: Install Linux build deps
         timeout-minutes: 8
-        run: |
+        run: &linux-deps |
           for attempt in 1 2 3; do
             if sudo timeout 60 apt-get update &&
               sudo timeout 80 apt-get install -y -o DPkg::Lock::Timeout=20 \
@@ -122,14 +126,16 @@ jobs:
           exit 1
 
       - run: just fmt-check
-      # Advisories only when the dependencies change (scripts/deny-ci.sh);
+      # Advisories only when the dependencies change (scripts/ci/deny-ci.sh);
       # nightly.yml runs them every day.
-      - run: scripts/deny-ci.sh
+      - run: scripts/ci/deny-ci.sh
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           RELEASE_CALL: ${{ inputs.release-call }}
       - run: just lint-scripts
+      # Every iOS UI test class in exactly one of ci/ios's UI shards.
+      - run: scripts/ios/ios-ui-shards.sh --check
       - run: just lint
 
   # The fast tier (ADR 0095, ADR 0100): the crates' tests and the script
@@ -138,6 +144,12 @@ jobs:
   # merge-gate reads. Shown, not required; the full suite runs on the queue
   # commit. The mdoc-ffi check needs macOS (iOS targets, the NDK's darwin
   # toolchain), so it runs in ci/macos.
+  #
+  # A docs-only PR head (no area in scripts/ci/ci-areas.txt) skips both
+  # fast jobs' work, since merge-gate says "Docs only" without reading them;
+  # `lint (ubuntu)` still runs docs-lint. The `docs-only` step decides it
+  # from the merge commit and its base, as the areas job does; anything but
+  # a PR, or a diff it cannot read, runs the tier.
   #
   # The job id stays `fast-linux`: rust-cache keys its cache by job id, so
   # the unit job keeps the cache main's runs have saved under it. On `main`
@@ -158,18 +170,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its base, for the docs-only step.
+          fetch-depth: 2
+
+      - &docs-only
+        id: docs-only
+        if: github.event_name == 'pull_request'
+        run: |
+          if areas=$(scripts/ci/ci-areas.sh) && [ -z "$areas" ]; then
+            echo "Docs only: the fast tier does not run"
+            echo docs-only=true >>"$GITHUB_OUTPUT"
+          fi
 
       - uses: ./.github/actions/setup
+        if: steps.docs-only.outputs.docs-only != 'true'
         with:
           tools: just cargo-nextest
 
-      - *linux-deps
+      - name: Install Linux build deps
+        if: steps.docs-only.outputs.docs-only != 'true'
+        timeout-minutes: 8
+        run: *linux-deps
 
       # The test job's build step (below), for the unit tier's cache.
       - name: Build the tests
         if: env.BUILD_ONLY == 'true'
         run: cargo nextest run --locked --workspace --features headless-renders --no-run
-      - if: env.BUILD_ONLY != 'true'
+      - if: env.BUILD_ONLY != 'true' && steps.docs-only.outputs.docs-only != 'true'
         run: just test-tier unit
 
   # The script suites build nothing and fake cargo: just `just`, at its pin
@@ -186,14 +213,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      - *docs-only
 
       - name: Load the pinned just version
+        if: steps.docs-only.outputs.docs-only != 'true'
         run: grep '^JUST_VERSION=' scripts/tools.env >> "$GITHUB_ENV"
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        if: steps.docs-only.outputs.docs-only != 'true'
         with:
           tool: just@${{ env.JUST_VERSION }}
 
-      - run: just test-tier scripts
+      - if: steps.docs-only.outputs.docs-only != 'true'
+        run: just test-tier scripts
 
   # Green only when both fast jobs ran and passed, so a missing, cancelled or
   # skipped part never looks green (as ci/detection). Skipped where the tests
@@ -215,7 +248,7 @@ jobs:
           [ "$SCRIPTS" = success ] || echo "::error::fast (scripts): $SCRIPTS"
           [ "$UNIT" = success ] && [ "$SCRIPTS" = success ]
 
-  # Which areas the change touches (scripts/ci-areas.txt, ADR 0091). Clippy
+  # Which areas the change touches (scripts/ci/ci-areas.txt, ADR 0091). Clippy
   # and test run only for the desktop and core areas: a change to only the
   # iOS or Android app or their scripts skips them (lint (ubuntu) still runs).
   # A PR's merge commit is diffed against its base, a push against the commit
@@ -248,7 +281,7 @@ jobs:
           fetch-depth: 2
 
       - id: areas
-        run: scripts/ci-areas.sh --github >>"$GITHUB_OUTPUT"
+        run: scripts/ci/ci-areas.sh --github >>"$GITHUB_OUTPUT"
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
@@ -262,8 +295,8 @@ jobs:
   # for) and its shards; a stale snapshot is red here, not in the queue, and
   # `just snapshots-fetch <PR>` fetches the regenerated ones. Skipped, the
   # job is one check, `detection-head`, which merge-gate takes as not needed.
-  # The queue still runs ci/detection on the queue commit. Four shards, as
-  # queue.yml: three take 84% of the 5-minute model budget.
+  # The queue still runs ci/detection on the queue commit. Four shards on
+  # hosted Windows, as queue.yml, whose model budget only warns.
   detection-head:
     needs: areas
     if: needs.areas.outputs.detection-head == 'true'
@@ -311,7 +344,10 @@ jobs:
       matrix:
         runner: *shipped
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # Windows runs the build, then its test tiers in turn with the
+    # software-rendered headless renders last, in this one job; a release
+    # call does the same everywhere. The nightly splits Windows across two.
+    timeout-minutes: ${{ (inputs.release-call || matrix.runner == 'windows-latest') && 50 || 30 }}
     env:
       # A push to main builds the tests without running them (ADR 0100): it
       # saves the cache, and the nightly runs the full hosted suite.
@@ -334,17 +370,37 @@ jobs:
         with:
           tools: just cargo-nextest
 
-      # The build `just test`'s nextest runs make (scripts/test.sh), flag for
+      # The build `just test`'s nextest runs make (scripts/dev/test.sh), flag for
       # flag, so its dependencies are the ones the test tiers restore.
       - name: Build the tests
         if: env.BUILD_ONLY == 'true'
         run: cargo nextest run --locked --workspace --features headless-renders --no-run
-      - if: env.BUILD_ONLY != 'true'
+      - id: tests
+        if: env.BUILD_ONLY != 'true' && runner.os != 'Windows'
         run: just test
         env:
           MDOC_HEADLESS_ARTIFACTS: ${{ runner.temp }}/mdoc-headless-renders-${{ github.run_id }}-${{ github.run_attempt }}
+      # On Windows, WARP draws every render in software: beside the other
+      # tests it outruns its own time limit, so the tiers run one after
+      # another, renders last, as `just test` would run them all.
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier unit
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier recognition
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier app
+      - if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier scripts
+      - id: renders
+        if: env.BUILD_ONLY != 'true' && runner.os == 'Windows'
+        run: just test-tier renders
+        env:
+          MDOC_HEADLESS_ARTIFACTS: ${{ runner.temp }}/mdoc-headless-renders-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Headless screens and keyboard walks
-        if: ${{ !cancelled() && !inputs.release-call && env.BUILD_ONLY != 'true' }}
+        # Not when an earlier Windows tier failed and the renders never ran.
+        if: >-
+          ${{ !cancelled() && !inputs.release-call && env.BUILD_ONLY != 'true' &&
+          (steps.tests.outcome != 'skipped' || steps.renders.outcome != 'skipped') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: headless-renders-${{ matrix.runner }}-${{ github.run_attempt }}
@@ -377,7 +433,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - run: scripts/ci-cache-cleanup.sh
+      - run: scripts/ci/ci-cache-cleanup.sh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

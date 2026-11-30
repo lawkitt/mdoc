@@ -56,8 +56,41 @@
     "%@, replaced; was %@" : {
 
     },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
     "%lld" : {
 
+    },
+    "%lld comments" : {
+      "comment" : "How many comments: the comment sheet's title and Show comments' line.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld comment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld comments"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld documents" : {
 
@@ -69,6 +102,9 @@
 
     },
     "%lld left" : {
+
+    },
+    "%lld marked Not a name" : {
 
     },
     "%lld matches" : {
@@ -115,6 +151,29 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$lld of %2$lld, %3$lld decided"
+          }
+        }
+      }
+    },
+    "%lld pages couldn't be read and weren't imported." : {
+      "comment" : "The note when the camera or Photos couldn't hand over some pages of a batch.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld page couldn't be read and wasn't imported."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pages couldn't be read and weren't imported."
+                }
+              }
+            }
           }
         }
       }
@@ -188,6 +247,9 @@
     "%lld×" : {
 
     },
+    "**Paste reply?** Copy the AI app's answer, then paste it here to read it with the real names." : {
+
+    },
     "1 document" : {
 
     },
@@ -197,7 +259,7 @@
     "1 name" : {
 
     },
-    "A case keeps the names and their aliases together, so an AI reply about any of its documents can be restored." : {
+    "A Project keeps the names and their aliases together, so an AI reply about any of its documents can be restored. An Unfiled document keeps its own." : {
 
     },
     "A letter, contract or note. mdoc finds the names in it so you can share it with an AI without them." : {
@@ -207,6 +269,21 @@
 
     },
     "A short agreement with made-up names, to try review without your own documents." : {
+
+    },
+    "About %lld min left" : {
+
+    },
+    "About %lld min on this iPad" : {
+
+    },
+    "About %lld min on this iPhone" : {
+
+    },
+    "About %lld min per 10 pages" : {
+
+    },
+    "About %lld s per 10 pages" : {
 
     },
     "About mdoc" : {
@@ -236,7 +313,19 @@
     "Address" : {
 
     },
+    "AI connector" : {
+
+    },
+    "AI connector (preview)" : {
+
+    },
+    "AI replies you save with Restore with mdoc or Paste reply show here, restored." : {
+
+    },
     "AI reply" : {
+
+    },
+    "Adds the text to mdoc as a new document in a Project, or in Unfiled when no Project is chosen, and opens it for review. Once it is reviewed, Copy for AI in mdoc gives its text with names replaced." : {
 
     },
     "Alias" : {
@@ -257,16 +346,61 @@
     "All %lld reviewed" : {
 
     },
-    "All cases" : {
+    "All Documents" : {
 
     },
-    "All cases…" : {
+    "All Projects" : {
+
+    },
+    "All Projects…" : {
+
+    },
+    "Choose a Project: mdoc has no document or Project you shared last." : {
+
+    },
+    "Leave empty for a new Unfiled document." : {
+
+    },
+    "Leave empty for the last document or Project you shared." : {
+
+    },
+    "Project no longer in mdoc" : {
+
+    },
+    "Pseudonymize text" : {
+
+    },
+    "Restore text" : {
+
+    },
+    "Restores an AI reply with the real names, using a Project's names, or those of the last document or Project you shared. Nothing is saved; the restored text goes wherever the shortcut sends it next." : {
+
+    },
+    "That Project is no longer in mdoc." : {
+
+    },
+    "The text is in mdoc as a new document, not read yet while mdoc finishes another job. Open it in mdoc to read and review it." : {
+
+    },
+    "The text is in mdoc for review, open as a new document. Once it is reviewed, Copy for AI gives its text with names replaced." : {
+
+    },
+    "There is no reply to restore." : {
+
+    },
+    "There is no text to pseudonymize." : {
+
+    },
+    "Turn on AI connector (preview) in Settings" : {
 
     },
     "all decided" : {
 
     },
     "also %@" : {
+
+    },
+    "Always replace" : {
 
     },
     "An empty document to write in." : {
@@ -278,6 +412,12 @@
     "Appearance" : {
 
     },
+    "Ask AI" : {
+
+    },
+    "Ask AI shares a ready document's text, names replaced, with an AI app. Back in mdoc, Paste reply? restores its answer." : {
+
+    },
     "Asks before downloading over cellular." : {
 
     },
@@ -286,6 +426,9 @@
     },
     "Back to reviewing names. Your changes are saved." : {
 
+    },
+    "Back to top" : {
+      "comment" : "The control that scrolls back to the top of the text or the first page."
     },
     "Bank details" : {
 
@@ -317,22 +460,160 @@
     "Candidates" : {
 
     },
-    "Case" : {
+    "Create" : {
 
     },
-    "case %@" : {
+    "Delete %lld" : {
 
     },
-    "Case keys stay in this device's Keychain." : {
+    "Delete Project?" : {
+
+    },
+    "Delete Project…" : {
+
+    },
+    "Delete them" : {
+
+    },
+    "Delete “%@”?" : {
+
+    },
+    "Deleted %lld documents" : {
+
+    },
+    "Document" : {
+
+    },
+    "Documents you add from its page land in it." : {
+
+    },
+    "Documents you add outside a Project land here." : {
+
+    },
+    "Each document you add lands in Unfiled, or in the Project whose page you add it from." : {
+
+    },
+    "From a deleted AI reply" : {
+
+    },
+    "From AI reply" : {
+
+    },
+    "Home" : {
+
+    },
+    "Import Again" : {
+
+    },
+    "Its %lld documents can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way." : {
+
+    },
+    "Its document can move to Unfiled, or be deleted with it. Its own AI replies are deleted either way." : {
+
+    },
+    "Keeps the reply in mdoc with %@." : {
+
+    },
+    "Move its documents to Unfiled" : {
+
+    },
+    "Names" : {
+
+    },
+    "Names and wordings" : {
+
+    },
+    "Never replace" : {
+
+    },
+    "No documents yet" : {
+
+    },
+    "No replies yet" : {
+
+    },
+    "None" : {
+
+    },
+    "Notes" : {
+
+    },
+    "Notes about this document: deadlines, who to call, what to check. Only you see them." : {
+
+    },
+    "Nothing in Unfiled" : {
+
+    },
+    "Once the document is read" : {
+
+    },
+    "Only email addresses, links and ID numbers are marked. Names need the name finder: Find names downloads it." : {
+
+    },
+    "Open Existing" : {
+
+    },
+    "Open mdoc first: it has nothing to restore with yet." : {
+
+    },
+    "Open the document you imported before, or import the file again as a new document." : {
+
+    },
+    "Private to this device. Never sent with Copy for AI or Share." : {
+
+    },
+    "Project" : {
+
+    },
+    "Project %@" : {
+
+    },
+    "Promote to Document" : {
+
+    },
+    "Remove" : {
+
+    },
+    "Remove “%@”" : {
+
+    },
+    "Replies" : {
+
+    },
+    "Reply to %@" : {
+
+    },
+    "Reply: %@" : {
+
+    },
+    "Restore with" : {
+
+    },
+    "Restores the reply with another Project's or document's names." : {
+
+    },
+    "Save" : {
+
+    },
+    "Shares the text, names replaced, with an AI app. Back in mdoc, paste its answer." : {
+
+    },
+    "Show" : {
+
+    },
+    "Shows another saved reply." : {
+
+    },
+    "The names its documents replace show here, with their aliases." : {
+
+    },
+    "The Vault key stays in this device's Keychain." : {
 
     },
     "Case number" : {
 
     },
-    "Case: %@" : {
-
-    },
-    "Cases" : {
+    "Projects" : {
 
     },
     "Category, %@" : {
@@ -359,11 +640,17 @@
     "Clear the URL to remove the link and keep its text." : {
 
     },
+    "Close" : {
+      "comment" : "A notice card's × button."
+    },
     "Close Identities" : {
 
     },
     "Close sidebar" : {
 
+    },
+    "Closes this tip." : {
+      "comment" : "VoiceOver hint on the Dark page hint."
     },
     "Code block" : {
 
@@ -373,6 +660,9 @@
     },
     "Column right" : {
 
+    },
+    "Comments in a header, a footer or a passage the page doesn't mark." : {
+      "comment" : "VoiceOver hint for Not on the page (N)."
     },
     "Continue" : {
 
@@ -399,7 +689,7 @@
     "Copied reply" : {
 
     },
-    "Copies the text for an AI app, with the note about placeholders." : {
+    "Copies the text for an AI app, with the note about aliases." : {
 
     },
     "Copy" : {
@@ -416,6 +706,15 @@
     },
     "Dark" : {
 
+    },
+    "Dark page" : {
+      "comment" : "The button over the original that shows its page dark while the app is dark."
+    },
+    "Dark page is on. The moon at the top switches it." : {
+      "comment" : "VoiceOver label of the Dark page hint."
+    },
+    "Dark page · %@ above switches it" : {
+      "comment" : "The one-time hint over the original's dark page; %@ is the moon symbol of the button at the top."
     },
     "Date" : {
 
@@ -444,16 +743,13 @@
     "Documents" : {
 
     },
-    "Documents and cases" : {
+    "Documents and Projects" : {
 
     },
     "Documents stay on this iPad" : {
 
     },
     "Documents stay on this iPhone" : {
-
-    },
-    "Documents you add show here." : {
 
     },
     "DOCX files and pasted text show their text only." : {
@@ -501,9 +797,6 @@
     "Drag to make one with another name" : {
 
     },
-    "Each document you add starts a case, or joins one you choose." : {
-
-    },
     "Each gets its alias. You can still keep any of them." : {
 
     },
@@ -537,6 +830,12 @@
     "Enough memory to find names on this device." : {
 
     },
+    "Enter its password to import it. mdoc unlocks it in memory while this document is open and never saves the password or an unlocked copy." : {
+
+    },
+    "Enter its password to show the Original. mdoc unlocks it in memory while this document is open and never saves the password or an unlocked copy." : {
+
+    },
     "Failed · %@" : {
 
     },
@@ -564,10 +863,10 @@
     "Finding names" : {
 
     },
-    "Finding names in %@" : {
+    "Finding names stopped when mdoc left the screen." : {
 
     },
-    "Finding names stopped when mdoc left the screen." : {
+    "Finding names · %@" : {
 
     },
     "Finding names. Edit when it finishes." : {
@@ -578,6 +877,9 @@
     },
     "Finish import" : {
 
+    },
+    "Fit page" : {
+      "comment" : "The Original's control that zooms the page back to its width."
     },
     "Format" : {
 
@@ -607,6 +909,9 @@
 
     },
     "Hide name" : {
+
+    },
+    "Hide sidebar" : {
 
     },
     "Hide tip" : {
@@ -660,7 +965,7 @@
     "Italic" : {
 
     },
-    "Its case keeps its names." : {
+    "Its names stay with it." : {
 
     },
     "Just this one" : {
@@ -681,9 +986,6 @@
     "Keeps every mention." : {
 
     },
-    "Keeps the reply with %@." : {
-
-    },
     "Keeps this one." : {
 
     },
@@ -697,6 +999,9 @@
 
     },
     "Left" : {
+
+    },
+    "Less than a minute left" : {
 
     },
     "License" : {
@@ -748,7 +1053,7 @@
     "mdoc" : {
       "shouldTranslate" : false
     },
-    "mdoc could not make a case key (%lld)." : {
+    "mdoc could not make its key (%lld)." : {
 
     },
     "mdoc could not open its documents" : {
@@ -757,7 +1062,7 @@
     "mdoc could not open this file: %@" : {
 
     },
-    "mdoc could not read its case key from the Keychain (%lld)." : {
+    "mdoc could not read its key from the Keychain (%lld)." : {
 
     },
     "mdoc could not read or write a file: %@" : {
@@ -793,10 +1098,10 @@
     "mdoc opens PDF, DOCX and image files." : {
 
     },
-    "mdoc puts back the names from the case “%@”." : {
+    "mdoc puts back the names from the Project “%@”." : {
 
     },
-    "mdoc puts back the names from this document's case." : {
+    "mdoc puts back the names from this document." : {
 
     },
     "mdoc reads the text when recognition runs." : {
@@ -833,7 +1138,7 @@
     "Move the document once it is read." : {
 
     },
-    "Move to case" : {
+    "Move to Project" : {
 
     },
     "Moved back to %@" : {
@@ -860,10 +1165,10 @@
     "New alias" : {
 
     },
-    "New case" : {
+    "New Project" : {
 
     },
-    "New case…" : {
+    "New Project…" : {
 
     },
     "New document" : {
@@ -875,10 +1180,13 @@
     "Next cell" : {
 
     },
-    "No cases yet" : {
+    "Next comment" : {
+      "comment" : "VoiceOver label of the comment sheet's ›."
+    },
+    "No Projects yet" : {
 
     },
-    "No documents or cases match “%@”." : {
+    "No documents or Projects match “%@”." : {
 
     },
     "No names found. Select text to mark one." : {
@@ -896,6 +1204,12 @@
     "Nobody" : {
 
     },
+    "Not a name" : {
+
+    },
+    "Not a name: %@" : {
+
+    },
     "Not checked" : {
 
     },
@@ -904,6 +1218,9 @@
     },
     "Not now" : {
 
+    },
+    "Not on the page (%lld)" : {
+      "comment" : "The title menu's item for comments in a header, a footer or a passage the page doesn't mark."
     },
     "Not restored" : {
 
@@ -923,7 +1240,13 @@
     "Nothing you open leaves this device unless you share it." : {
 
     },
+    "Off" : {
+
+    },
     "OK" : {
+
+    },
+    "On" : {
 
     },
     "Open" : {
@@ -950,9 +1273,6 @@
     "Original PDF" : {
 
     },
-    "Original: %@" : {
-
-    },
     "Other" : {
 
     },
@@ -962,28 +1282,19 @@
     "Outdent" : {
 
     },
-    "Paste" : {
-
-    },
-    "Paste AI reply" : {
+    "Password" : {
 
     },
     "Paste another reply" : {
 
     },
-    "Paste or type the text to check" : {
-
-    },
     "Paste reply" : {
 
     },
-    "Paste text" : {
-
-    },
-    "Paste the AI's reply here" : {
-
-    },
     "Pasted text" : {
+
+    },
+    "Paused to cool down" : {
 
     },
     "Permission text (LICENSE-APP-STORES.md)" : {
@@ -1006,6 +1317,9 @@
     },
     "Previous cell" : {
 
+    },
+    "Previous comment" : {
+      "comment" : "VoiceOver label of the comment sheet's ‹."
     },
     "Privacy" : {
 
@@ -1046,7 +1360,7 @@
     "Recognize text" : {
 
     },
-    "Recognizing %@" : {
+    "Recognizing a document" : {
 
     },
     "Recognizing page %lld of %lld" : {
@@ -1076,7 +1390,7 @@
     "Rename" : {
 
     },
-    "Rename case" : {
+    "Rename Project" : {
 
     },
     "Rename document" : {
@@ -1149,6 +1463,9 @@
     "Reset tips" : {
 
     },
+    "Resolved" : {
+      "comment" : "A resolved comment thread's chip."
+    },
     "Restore" : {
 
     },
@@ -1156,9 +1473,6 @@
 
     },
     "Restore with mdoc" : {
-
-    },
-    "Restores the reply with another case's names." : {
 
     },
     "Resume" : {
@@ -1225,9 +1539,6 @@
     "Same as…" : {
 
     },
-    "Save to document" : {
-
-    },
     "Saved" : {
 
     },
@@ -1252,7 +1563,7 @@
     "Scrolls to this name's next mention." : {
 
     },
-    "Search documents and cases" : {
+    "Search documents and Projects" : {
 
     },
     "Search names" : {
@@ -1282,7 +1593,7 @@
     "Share" : {
 
     },
-    "Share a document from mdoc first; replies restore with its case." : {
+    "Share a document from mdoc first; replies restore with its Project." : {
 
     },
     "Share as Markdown file" : {
@@ -1294,13 +1605,13 @@
     "Share the AI's reply as text to restore it." : {
 
     },
+    "Show comments" : {
+      "comment" : "The title menu's toggle for the original's comments."
+    },
     "Show Markdown" : {
 
     },
     "Show mentions" : {
-
-    },
-    "Show original" : {
 
     },
     "Show sidebar" : {
@@ -1318,6 +1629,9 @@
     "Source code" : {
 
     },
+    "Speed" : {
+
+    },
     "Split off as %@" : {
 
     },
@@ -1332,6 +1646,9 @@
     },
     "Swipe the card for the next name" : {
 
+    },
+    "Switches between light and dark. Touch and hold for Automatic." : {
+      "comment" : "VoiceOver hint on the sidebar's theme button."
     },
     "System" : {
 
@@ -1366,10 +1683,13 @@
     "The document and its names stay as they are." : {
 
     },
-    "The document leaves its case. Replies already sent still restore with the old case." : {
+    "The document leaves where it is for a new Project. Replies already sent still restore with the names they were sent with." : {
 
     },
     "The download failed (HTTP %lld)." : {
+
+    },
+    "The import stopped before mdoc read the text." : {
 
     },
     "The import stopped before mdoc read the text. Finish import reads it now." : {
@@ -1379,6 +1699,12 @@
 
     },
     "The model could not be installed: %@" : {
+
+    },
+    "The name finder is too slow on this phone. Select text to mark a name." : {
+
+    },
+    "The password is incorrect. Check it and try again." : {
 
     },
     "The scanned pages could not be read." : {
@@ -1393,19 +1719,31 @@
     "This document is no longer in mdoc." : {
 
     },
+    "This document is password-protected" : {
+
+    },
     "This iPad" : {
 
     },
-    "This iPad can't find names: the name finder needs 8 GB of memory (an iPad with M1 or later). Select text to mark a name." : {
+    "This iPad can't find names: the name finder is too slow on it. Select text to mark a name." : {
+
+    },
+    "This iPad can't find names: the name finder needs 4 GB of memory. Select text to mark a name." : {
 
     },
     "This iPhone" : {
 
     },
-    "This iPhone can't find names: the name finder needs 8 GB of memory (iPhone 15 Pro or later). Select text to mark a name." : {
+    "This iPhone can't find names: the name finder is too slow on it. Select text to mark a name." : {
+
+    },
+    "This iPhone can't find names: the name finder needs 4 GB of memory. Select text to mark a name." : {
 
     },
     "This one" : {
+
+    },
+    "Timing the name finder" : {
 
     },
     "Tip" : {
@@ -1423,6 +1761,12 @@
     "Turn into" : {
 
     },
+    "Type a reply" : {
+
+    },
+    "Type or paste the AI's reply" : {
+
+    },
     "Typing" : {
 
     },
@@ -1436,6 +1780,15 @@
 
     },
     "Undone" : {
+
+    },
+    "Unfiled" : {
+
+    },
+    "Unlock" : {
+
+    },
+    "Unlock the document in Text to show its original." : {
 
     },
     "URL" : {
@@ -1465,6 +1818,9 @@
     "Web address" : {
 
     },
+    "What you add with + lands in this Project." : {
+
+    },
     "working" : {
 
     },
@@ -1475,6 +1831,12 @@
 
     },
     "Your edits to it will be lost." : {
+
+    },
+    "“%@” has no documents. Its names and its AI replies are deleted with it." : {
+
+    },
+    "“%@” is already in mdoc" : {
 
     }
   },

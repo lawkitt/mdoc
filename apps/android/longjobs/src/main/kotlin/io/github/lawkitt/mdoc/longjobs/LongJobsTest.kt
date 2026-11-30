@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
 
 /**
- * Long jobs on a phone (ADR 0089, roadmap Android 0.1 item 5): the model
+ * Long jobs on a phone (roadmap Android 0.1 item 5): the model
  * download, text recognition of a 120-page scan and Find names each go on
  * while mdoc is off screen, and each resumes after Android kills mdoc's
  * process mid-job. At the end no crash or ANR is in mdoc's
@@ -87,7 +87,7 @@ class LongJobsTest {
         device.pressHome()
         kill()
         openDocument(title)
-        // The scan is a PDF, so mdoc calls it an import (ADR 0087's wording).
+        // The scan is a PDF, so mdoc calls it an import.
         need(By.textStartsWith("The import stopped when mdoc left the screen"), 30_000)
         need(By.text(Pattern.compile("Resume recognition|Finish import")), 10_000).click()
         recognized()
@@ -101,7 +101,7 @@ class LongJobsTest {
         val find = device.wait(Until.findObject(By.text("Find names")), 20_000)
         assumeTrue("this phone is below the detector floor", find != null)
         find!!.click()
-        need(By.text("Finding names"), 30_000)
+        need(finding, 30_000)
         device.pressHome()
         awayWhileTheJobRuns()
         openDocument(title)
@@ -115,7 +115,7 @@ class LongJobsTest {
         val find = device.wait(Until.findObject(By.text("Find names")), 20_000)
         assumeTrue("this phone is below the detector floor", find != null)
         find!!.click()
-        need(By.text("Finding names"), 30_000)
+        need(finding, 30_000)
         SystemClock.sleep(10_000)
         device.pressHome()
         kill()
@@ -181,7 +181,7 @@ class LongJobsTest {
         assertTrue(device.wait(Until.gone(By.textContains("Downloading")), 60_000))
     }
 
-    /** Shares the file into mdoc as a file app would, then adds it in a new case. */
+    /** Shares the file into mdoc as a file app would, then adds it, Unfiled. */
     private fun share(file: File): String {
         // From Home, as the document opens over whatever screen mdoc shows.
         home()
@@ -222,7 +222,7 @@ class LongJobsTest {
         // What was found: Replace all, or the note that there was nothing.
         val result = device.wait(Until.findObject(By.text(Pattern.compile("Replace .*|No names found.*"))), 30 * 60_000L)
         assertNotNull("the document shows what was found", result)
-        assertTrue(device.findObjects(By.text("Finding names")).isEmpty())
+        assertTrue(device.findObjects(finding).isEmpty())
     }
 
     /**
@@ -242,6 +242,9 @@ class LongJobsTest {
 
     /** A job's progress line, as the document shows it while the job runs. */
     private val running = By.text(Pattern.compile(RUNNING))
+
+    /** Find names running: the stage, then with its time left. */
+    private val finding get() = By.text(Pattern.compile("Finding names( · .*)?"))
 
     private fun need(selector: BySelector, timeout: Long): UiObject2 =
         requireNotNull(device.wait(Until.findObject(selector), timeout)) { "not on screen: $selector" }

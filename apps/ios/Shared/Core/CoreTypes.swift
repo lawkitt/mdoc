@@ -11,7 +11,7 @@ import MdocFFI
 /// `Category` too.
 typealias Category = MdocFFI.Category
 
-struct CaseID: Hashable, Sendable, Codable {
+struct ProjectID: Hashable, Sendable, Codable {
     let rawValue: String
 }
 
@@ -63,15 +63,15 @@ extension SourceRange {
     }
 }
 
-/// The eight named case swatches (ADR 0077).
-enum CaseColour: String, CaseIterable, Sendable {
+/// The eight named Project swatches (ADR 0077).
+enum ProjectColour: String, CaseIterable, Sendable {
     case red, orange, amber, green, teal, blue, violet, pink
 }
 
-struct CaseSummary: Identifiable, Hashable, Sendable {
-    let id: CaseID
+struct ProjectSummary: Identifiable, Hashable, Sendable {
+    let id: ProjectID
     var name: String
-    var colour: CaseColour
+    var colour: ProjectColour
 }
 
 enum SourceKind: String, Sendable {
@@ -88,7 +88,7 @@ enum SourceKind: String, Sendable {
 struct LibraryDocument: Identifiable, Hashable, Sendable {
     let id: DocumentID
     var title: String
-    var caseID: CaseID?
+    var projectID: ProjectID?
     var kind: SourceKind
     /// Nil while the import or its text recognition has not finished.
     var phase: DocumentPhase?
@@ -101,18 +101,55 @@ struct LibraryDocument: Identifiable, Hashable, Sendable {
 }
 
 struct LibrarySnapshot: Sendable, Equatable {
-    var cases: [CaseSummary]
+    /// Pinned first, then most recently updated (#1091 Decision 28).
+    var projects: [ProjectSummary]
     var documents: [LibraryDocument]
-    /// The case of the document shared or copied for AI last. Restore uses
-    /// it unless the user picks another (ADR 0084's current case).
-    var currentCase: CaseID?
+    /// Each Project's saved AI replies, newest first: its own and those of
+    /// the documents in it now, for its page's Replies.
+    var projectReplies: [ProjectID: [SavedReply]] = [:]
 
-    static let empty = LibrarySnapshot(cases: [], documents: [], currentCase: nil)
+    static let empty = LibrarySnapshot(projects: [], documents: [])
 
-    /// The case's documents, most recently changed first.
-    func documents(in caseID: CaseID) -> [LibraryDocument] {
-        documents.filter { $0.caseID == caseID }.sorted { $0.updated > $1.updated }
+    /// The Project's documents, most recently changed first.
+    func documents(in projectID: ProjectID) -> [LibraryDocument] {
+        documents.filter { $0.projectID == projectID }.sorted { $0.updated > $1.updated }
     }
+}
+
+/// One of a Project's names on its page: its alias, its category and the
+/// wordings it stands for, the one restore puts back first.
+struct ProjectNameRow: Identifiable, Hashable, Sendable {
+    var alias: String
+    var category: Category
+    var originals: [String]
+    var id: String { alias }
+}
+
+/// A wording on a Project's Always list, in the category scans propose it
+/// in.
+struct AlwaysWording: Hashable, Sendable {
+    var wording: String
+    var category: Category
+}
+
+/// What a Project's page shows beside its documents and replies: its names
+/// and its Always and Never lists.
+struct ProjectDetails: Equatable, Sendable {
+    var names: [ProjectNameRow]
+    var always: [AlwaysWording]
+    var never: [String]
+
+    static let empty = ProjectDetails(names: [], always: [], never: [])
+}
+
+/// What deleting a Project that has documents does with them (#1091
+/// Decision 9): the app asks.
+enum ProjectDeletion: Hashable, Sendable {
+    /// Each goes to Unfiled with its names and its replies; the Project's
+    /// own AI replies go with the Project.
+    case moveToUnfiled
+    /// They are deleted with it, and their replies.
+    case deleteDocuments
 }
 
 /// What the user brought in. Files are already copied into mdoc's storage.
@@ -128,31 +165,156 @@ enum ImportSource: Sendable, Equatable {
     case sample(String)
 }
 
-/// Each prepared document starts a new case unless the user adds it to an
-/// existing one, so restore always has a mapping (ADR 0085).
-enum CaseChoice: Hashable, Sendable {
-    case newCase(name: String)
-    case existing(CaseID)
+/// Move to Project's target: a Project, or a new one named so. Intake
+/// takes a `ProjectID?` instead: Unfiled or the Project it was started
+/// from, and no import makes a Project (#1091 Decision 35).
+enum ProjectChoice: Hashable, Sendable {
+    case newProject(name: String)
+    case existing(ProjectID)
 }
 
-/// Where Move to case took a document, for "Moved to <case> · Undo".
-struct CaseMove: Hashable, Sendable {
+/// Where Move to Project took a document, for "Moved to <Project> · Undo".
+struct ProjectMove: Hashable, Sendable {
     var document: DocumentID
-    /// The case it is in now.
-    var to: CaseSummary
-    /// The case it left, if it was in one; it stays, even empty. Undo moves
-    /// the document back there.
-    var from: CaseID?
-    /// Aliases of the names the move added to `to`; Undo takes them out
-    /// again where nothing else uses them.
-    var added: [String]
+    /// The Project it is in now; nil: Unfiled.
+    var to: ProjectSummary?
+    /// The Project it left, which keeps its names; nil: it was Unfiled.
+    var from: ProjectID?
+    /// The Vault's handle for Undo, good while the app runs.
+    var undo: UInt64
+
+    /// Where it is now, as the toast names it.
+    var placeName: String {
+        to?.name ?? String(localized: "Unfiled")
+    }
 }
 
 /// The page the text came from.
 enum OriginalSource: Equatable, Sendable {
     case none
-    case pdf(URL)
-    case images([URL])
+    case pdf(OriginalBytes)
+    /// Rendered in process while the Original pane shows it.
+    case docx(OriginalBytes)
+    case images([OriginalBytes])
+}
+
+extension OriginalSource {
+    /// A Vault original's decrypted bytes go; received files stay.
+    func close() {
+        switch self {
+        case .pdf(.stored(let stored)), .docx(.stored(let stored)): stored.close()
+        case .images(let pages):
+            for case .stored(let stored) in pages { stored.close() }
+        default: break
+        }
+    }
+}
+
+/// An original's bytes as the Original pane reads them (#1091 Decision 24):
+/// a file (an import's received file, or a viewing copy in the app's
+/// private cache) or, under about 16 MiB, in memory.
+enum OriginalBytes: Hashable, Sendable {
+    case file(URL)
+    case memory(OriginalData)
+    /// A Vault document's original, decrypted when the pane first reads it.
+    case stored(StoredOriginal)
+
+    /// The file, when there is one.
+    var fileURL: URL? {
+        if case .file(let url) = self { url } else { nil }
+    }
+
+    /// A file or bytes in memory: a stored original decrypted now. Off the
+    /// main thread for a large one.
+    func resolved() throws -> OriginalBytes {
+        if case .stored(let original) = self { try original.load() } else { self }
+    }
+
+    /// A stored original's decrypted bytes and viewing copy go: the view
+    /// that read them went before they came (review 1).
+    func closeIfStored() {
+        if case .stored(let original) = self { original.close() }
+    }
+
+    func data() throws -> Data {
+        switch try resolved() {
+        case .file(let url): try Data(contentsOf: url, options: .mappedIfSafe)
+        case .memory(let data): data.bytes
+        case .stored: throw CoreError.notFound
+        }
+    }
+}
+
+/// A Vault document's original for the Original pane (#1091 Decision 24):
+/// decrypted once, on first use, into memory when small or into the app's
+/// private viewing cache, and let go when the document closes.
+final class StoredOriginal: Hashable, @unchecked Sendable {
+    private let lock = NSLock()
+    private let decrypt: @Sendable () throws -> OriginalBytes
+    private let remove: @Sendable () -> Void
+    private var loaded: OriginalBytes?
+    /// Bumped by each close: a decrypt that started before it throws its
+    /// result away (review 1).
+    private var generation = 0
+
+    init(decrypt: @escaping @Sendable () throws -> OriginalBytes, remove: @escaping @Sendable () -> Void) {
+        self.decrypt = decrypt
+        self.remove = remove
+    }
+
+    /// The bytes, decrypted the first time; never `.stored`. The decrypt
+    /// runs outside the lock, so a close never waits for it; one the
+    /// document closed during leaves nothing behind and throws
+    /// `CoreError.cancelled`.
+    func load() throws -> OriginalBytes {
+        let (cached, started) = lock.withLock { (loaded, generation) }
+        if let cached { return cached }
+        let bytes = try decrypt()
+        let kept = lock.withLock { () -> OriginalBytes? in
+            guard generation == started else { return nil }
+            if let loaded { return loaded }
+            loaded = bytes
+            return bytes
+        }
+        guard let kept else {
+            remove()
+            throw CoreError.cancelled
+        }
+        return kept
+    }
+
+    /// The document closed: the decrypted bytes go, and the viewing copy
+    /// with them, also one a decrypt running now writes. The next view
+    /// decrypts again.
+    func close() {
+        lock.withLock {
+            generation += 1
+            loaded = nil
+        }
+        remove()
+    }
+
+    static func == (lhs: StoredOriginal, rhs: StoredOriginal) -> Bool { lhs === rhs }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(ObjectIdentifier(self))
+    }
+}
+
+/// Bytes held in memory, compared by identity: snapshots compare their
+/// originals often, and never need to compare the bytes.
+final class OriginalData: Hashable, @unchecked Sendable {
+    let bytes: Data
+
+    init(_ bytes: Data) {
+        self.bytes = bytes
+    }
+
+    static func == (lhs: OriginalData, rhs: OriginalData) -> Bool { lhs === rhs }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(ObjectIdentifier(self))
+    }
 }
 
 /// One underlined mention in the text.
@@ -194,7 +356,7 @@ enum Decision: Hashable, Sendable {
 /// alias-shaped tokens no identity owns (never guessed).
 enum RestoredSegment: Hashable, Sendable {
     case text(String)
-    case restored(value: String, alias: String)
+    case restored(String)
     case unresolved(String)
 }
 
@@ -218,7 +380,7 @@ struct RestoreResult: Hashable, Sendable {
         var tokens = Set<String>()
         for segment in segments {
             switch segment {
-            case .restored(let value, _): values.insert(value)
+            case .restored(let value): values.insert(value)
             case .unresolved(let token): tokens.insert(token)
             case .text: break
             }
@@ -230,17 +392,56 @@ struct RestoreResult: Hashable, Sendable {
         segments.map { segment in
             switch segment {
             case .text(let text): text
-            case .restored(let value, _): value
+            case .restored(let value): value
             case .unresolved(let token): token
             }
         }.joined()
     }
 }
 
-/// The document's AI reply, kept in alias form with its restored reading.
+struct ReplyID: Hashable, Sendable {
+    let rawValue: String
+}
+
+/// An AI reply saved in the Vault (#1091 Decision 18), as lists show it:
+/// no text.
+struct SavedReply: Identifiable, Hashable, Sendable {
+    let id: ReplyID
+    var title: String
+    /// The app it came from, when known.
+    var sourceApp: String?
+    var created: Date
+}
+
+/// Where a promoted document came from (#1091 Decision 3): its saved AI
+/// reply, the way back to it, or one deleted since.
+enum PromotedFrom: Hashable, Sendable {
+    case reply(SavedReply)
+    case deletedReply
+
+    /// The quiet line under the title.
+    var label: String {
+        switch self {
+        case .reply: String(localized: "From AI reply")
+        case .deletedReply: String(localized: "From a deleted AI reply")
+        }
+    }
+}
+
+/// The document's AI reply shown in its Reply pane, kept in alias form with
+/// its restored reading. `id` is the saved reply's.
 struct ReplySnapshot: Hashable, Sendable {
+    var id: ReplyID? = nil
     var aliasText: String
     var restored: RestoreResult
+}
+
+/// Where the Restore extension restores a reply and saves it (#1091, the
+/// maintainer's (a)): a Project, or an Unfiled document, which restores with
+/// its own names.
+enum RestorePlace: Hashable, Sendable {
+    case project(ProjectID)
+    case document(DocumentID)
 }
 
 /// Mentions by state, as the core counts them.
@@ -253,8 +454,8 @@ struct MentionCounts: Hashable, Sendable {
 struct DocumentSnapshot: Equatable, Sendable {
     let id: DocumentID
     var title: String
-    var caseID: CaseID?
-    var caseName: String?
+    var projectID: ProjectID?
+    var projectName: String?
     var kind: SourceKind
     /// Nil while the import or its text recognition has not finished:
     /// finished pages are kept.
@@ -268,13 +469,19 @@ struct DocumentSnapshot: Equatable, Sendable {
     var candidates: [Candidate]
     var identities: [Identity]
     var original: OriginalSource
-    /// OCR pages finished and total; equal once recognition is done.
-    var pagesDone: Int
-    var pageCount: Int
+    /// The reply the Reply pane shows: the one picked, else the newest of
+    /// `replies`.
     var reply: ReplySnapshot?
-    /// The import's partial-result warning (pages OCR could not read, …),
-    /// shown with the text.
-    var warning: String? = nil
+    /// The saved replies that restore with this document's names, newest
+    /// first: its Project's while it is in one, else its own (#1091
+    /// Decision 4). Today's Reply pane lists them.
+    var replies: [SavedReply] = []
+    /// A partial import (pages OCR skipped or may have misread): the banner
+    /// over the text.
+    var notice: String? = nil
+    /// What the Markdown leaves out that no view shows, as counts: the
+    /// quiet line under the title, never orange.
+    var leftOut: String? = nil
     /// OCR stopped part-way (a cancel, or mdoc stopping): its finished pages
     /// are kept and recognition resumes with the rest.
     var resumesOCR = false
@@ -293,6 +500,9 @@ struct DocumentSnapshot: Equatable, Sendable {
     /// How it began: a new document follows its first line and is
     /// discarded when left empty; the sample restores (ADR 0109).
     var origin: DocumentOrigin = .ordinary
+    /// The saved AI reply it was promoted from (#1091 Decision 3); nil for
+    /// any other document.
+    var promotedFrom: PromotedFrom? = nil
 
     var pendingCount: Int {
         counts?.proposed ?? candidates.filter { $0.state == .proposed }.count
@@ -315,6 +525,27 @@ struct DocumentSnapshot: Equatable, Sendable {
     func mentions(of identity: IdentityID) -> [Candidate] {
         candidates.filter { $0.identityID == identity }
     }
+}
+
+/// Fix the words' draft (ADR 0114): the document as it shows while a
+/// name's words are fixed, where its handles start and how far they reach.
+struct WordsDraft: Equatable, Sendable {
+    var snapshot: DocumentSnapshot
+    /// The name's words in `snapshot.markdown`.
+    var wording: SourceRange
+    /// The paragraph or cell around them, up to Markdown formatting or
+    /// another name's alias: the handles stay inside.
+    var bounds: SourceRange
+}
+
+/// What Replace N and copy did (#1209).
+struct SelectionReplacement: Equatable, Sendable {
+    var snapshot: DocumentSnapshot
+    /// The selection in `snapshot.markdown`, widened over a proposal across
+    /// its edge so its alias is whole: what to copy.
+    var range: SourceRange
+    /// Proposals replaced; none made no undo step.
+    var replaced: Int
 }
 
 // MARK: - Setup
@@ -342,7 +573,8 @@ struct ModelOffer: Identifiable, Hashable, Sendable {
     var state: ModelState
 }
 
-/// What the device can run, decided by physical RAM rather than OS version.
+/// What the device can run, decided by physical RAM and the detector's
+/// timed run rather than OS version.
 enum DeviceTier: Hashable, Sendable {
     /// The GLiNER2 detector fits.
     case detector
@@ -355,6 +587,10 @@ struct SetupSnapshot: Hashable, Sendable {
     var physicalMemory: UInt64
     var tier: DeviceTier
     var offers: [ModelOffer]
+    /// Why the device is below the floor: too little memory, or too slow.
+    var belowFloor: FloorReason? = nil
+    /// Seconds 10 pages take on this device, once the detector was timed.
+    var tenPagesSeconds: UInt64? = nil
 
     var missing: [ModelOffer] {
         offers.filter { $0.state != .installed }
@@ -383,6 +619,8 @@ struct JobUpdate: Hashable, Sendable {
     var fraction: Double?
     var page: Int?
     var pageCount: Int?
+    /// A scan's estimate of the seconds it has left.
+    var secondsLeft: UInt64?
 }
 
 // MARK: - Errors
@@ -396,21 +634,26 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
     case notFound
     /// Copy for AI and Share wait until every proposal is replaced or kept.
     case pendingReview(Int)
+    /// Copy for AI or Share refused, in the app's own words (#1209).
+    case handOffRefused(HandOffRefusal)
     case emptySelection
-    case noCase
+    case noProject
     /// Scanning needs the detector, or recognition needs OCR, and it is not
     /// installed.
     case modelMissing
     /// Reading or converting the file.
     case importFailed(String)
+    /// A locked DOCX or PDF: its password is needed, or the one given was wrong.
+    case needsPassword
+    case wrongPassword
     /// Text recognition failed.
     case recognitionFailed(String)
     /// Finding names failed.
     case findNamesFailed(String)
     /// A review change no longer applies: the text or the mention changed.
     case reviewChanged(String)
-    /// A case rule (one case per document), or the case could not be read.
-    case caseRefused(String)
+    /// A Project rule (one Project per document), or the Project could not be read.
+    case projectRefused(String)
     /// A model file could not be verified or installed.
     case setupFailed(String)
     /// Something the core does not accept, such as a blank title.
@@ -436,14 +679,20 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
             String(localized: "This document is no longer in mdoc.")
         case .pendingReview(let count):
             String(localized: "Review \(count) proposals before sharing.")
+        case .handOffRefused(let refusal):
+            "\(refusal.reason). \(refusal.detail)"
         case .emptySelection:
             String(localized: "Select the words to replace first.")
-        case .noCase:
-            String(localized: "Share a document from mdoc first; replies restore with its case.")
+        case .noProject:
+            String(localized: "Share a document from mdoc first; replies restore with its Project.")
         case .modelMissing:
             String(localized: "Download the models first.")
         case .importFailed(let reason):
             String(localized: "mdoc could not open this file: \(reason)")
+        case .needsPassword:
+            String(localized: "This document is password-protected")
+        case .wrongPassword:
+            String(localized: "The password is incorrect. Check it and try again.")
         case .recognitionFailed(let reason):
             String(localized: "Text recognition stopped: \(reason)")
         case .findNamesFailed(let reason):
@@ -458,9 +707,9 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
             String(localized: "\(alias) is another name's alias.")
         case .nameNotFound:
             String(localized: "That name is no longer in the document.")
-        // Sentences of the core's (a blank title, the case a document is
+        // Sentences of the core's (a blank title, the Project a document is
         // in already, a mention that moved) or of the app's, as they are.
-        case .reviewChanged(let reason), .caseRefused(let reason), .invalid(let reason), .refused(let reason),
+        case .reviewChanged(let reason), .projectRefused(let reason), .invalid(let reason), .refused(let reason),
              .other(let reason):
             reason
         }

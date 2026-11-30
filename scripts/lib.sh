@@ -1,4 +1,4 @@
-# Shared helpers for scripts/*.sh. Sourced, never executed.
+# Shared helpers for the scripts under scripts/. Sourced, never executed.
 # shellcheck shell=bash
 
 set -euo pipefail
@@ -9,10 +9,10 @@ die() {
   exit 1
 }
 
-# The [package] version in Cargo.toml — the single source of truth (ADR 0037).
+# The [workspace.package] version in Cargo.toml — the single source of truth.
 version() {
   awk '
-    /^\[/ { in_pkg = ($0 == "[package]") }
+    /^\[/ { in_pkg = ($0 == "[workspace.package]") }
     in_pkg && /^version = / { gsub(/"/, "", $3); print $3; exit }
   ' Cargo.toml
 }
@@ -21,7 +21,7 @@ is_semver() {
   [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]
 }
 
-# Shipped targets (ADR 0037): macos-arm64 and windows-x64; anything else is
+# Shipped targets: macos-arm64 and windows-x64; anything else is
 # reported as-is so callers can refuse it.
 platform() {
   local os arch
@@ -50,7 +50,7 @@ confirm() {
   [[ $answer =~ ^[Yy]$ ]]
 }
 
-# Where the Android toolchain lives (ADR 0089, 0091): ~/Library/Android on
+# Where the Android toolchain lives: ~/Library/Android on
 # the Mac, ~/Android on Linux; on Windows the E: Dev Drive's E:\Android when
 # there is one, else %LOCALAPPDATA%\Android. MDOC_ANDROID_HOME overrides them.
 android_home() {
@@ -67,7 +67,7 @@ android_home() {
   fi
 }
 
-# The pinned SDK under android_home (scripts/install-android-sdk.sh): Sdk on
+# The pinned SDK under android_home (scripts/android/install-android-sdk.sh): Sdk on
 # Windows, mdoc-sdk on macOS and Linux, where Android Studio's own SDK is
 # ~/Library/Android/sdk (the same folder as Sdk on a case-insensitive disk)
 # or ~/Android/Sdk.
@@ -79,7 +79,7 @@ android_sdk() {
   fi
 }
 
-# The pinned JDK under android_home (scripts/install-android-sdk.sh): a macOS
+# The pinned JDK under android_home (scripts/android/install-android-sdk.sh): a macOS
 # JDK keeps its home inside the bundle.
 android_jdk() {
   if [ "$(platform)" = macos-arm64 ]; then
@@ -91,7 +91,7 @@ android_jdk() {
 
 # The ABI an Android emulator on this computer runs: arm64-v8a on Apple
 # Silicon, whose emulator runs no x86_64 image,
-# x86_64 elsewhere (ADR 0091).
+# x86_64 elsewhere.
 android_emulator_abi() {
   if [ "$(platform)" = macos-arm64 ]; then echo arm64-v8a; else echo x86_64; fi
 }
@@ -140,11 +140,25 @@ fetch_sha256() {
   mv -f "$3.part" "$3"
 }
 
-# Loads scripts/tools.env into the environment.
+# Loads scripts/tools.env into the environment, with XCODE_VERSION,
+# IOS_SIM_RUNTIME and IOS_SIM_RUNTIME_BUILD the Xcode pin MDOC_XCODE names
+# (ADR 0124): `tests` (hosted macos-26), `builds` (hosted xcode-27), or
+# unset, a Mac's: the builds' Xcode on the tests' runtime.
 load_tools() {
   set -a
   # shellcheck source=tools.env
   source scripts/tools.env
+  # shellcheck disable=SC2034 # exported (set -a) for the iOS scripts
+  case "${MDOC_XCODE:-}" in
+    tests) ;;
+    builds)
+      XCODE_VERSION=$XCODE_BUILDS_VERSION
+      IOS_SIM_RUNTIME=$IOS_SIM_BUILDS_RUNTIME
+      IOS_SIM_RUNTIME_BUILD=$IOS_SIM_BUILDS_RUNTIME_BUILD
+      ;;
+    '') XCODE_VERSION=$XCODE_BUILDS_VERSION ;;
+    *) die "MDOC_XCODE is tests, builds or unset, not $MDOC_XCODE" ;;
+  esac
   set +a
 }
 
@@ -165,11 +179,21 @@ for r in json.load(sys.stdin)["runtimes"]:
 ' "$IOS_SIM_RUNTIME_BUILD" "$IOS_SIM_RUNTIME"
 }
 
-# --- areas (ADR 0091) ---------------------------------------------------------
+# --- areas ---------------------------------------------------------
 
 # A GitHub filter glob as an anchored extended regex: ** crosses directories,
 # * and ? do not.
 glob_regex() {
+  local glob_re
+  set_glob_re "$1"
+  printf '%s' "$glob_re"
+}
+
+# The same, into the caller's glob_re, without a subshell: on Windows each
+# one is a process, and changed_areas reading the table's 60-odd lines that
+# way took 5 s a call on an idle PC and over 20 s beside nextest, which is
+# where the script suites' time went there.
+set_glob_re() {
   local glob=$1 re='' c i=0
   while [ "$i" -lt "${#glob}" ]; do
     c=${glob:i:1}
@@ -190,12 +214,12 @@ glob_regex() {
     esac
     i=$((i + 1))
   done
-  printf '^%s$' "$re"
+  glob_re="^$re\$"
 }
 
 # The areas the files on stdin touch, NUL-separated as `git diff -z` prints
 # them (newline-separated output quotes unusual names, which would then match
-# no line), by the area table given as text (scripts/ci-areas.txt): each
+# no line), by the area table given as text (scripts/ci/ci-areas.txt): each
 # file takes the areas of the table's first line that matches it, desktop
 # when none does. A table with CRLF line endings reads the same. Prints them on one line in
 # the order core, desktop, recognition, ios, android, ci; core brings in every
@@ -207,7 +231,7 @@ glob_regex() {
 # gate or PC runner) makes its line core, so the file runs every job rather
 # than none.
 changed_areas() { # table-text
-  local areas glob f i match seen=' ' a out=''
+  local areas glob f i match seen=' ' a out='' glob_re
   local -a line_areas=() line_res=()
   while read -r areas glob _; do
     case "$areas" in '' | '#'*) continue ;; esac
@@ -216,7 +240,8 @@ changed_areas() { # table-text
       case "$a" in none | core | desktop | recognition | ios | android | ci) ;; *) areas=core ;; esac
     done
     line_areas+=("$areas")
-    line_res+=("$(glob_regex "$glob")")
+    set_glob_re "$glob"
+    line_res+=("$glob_re")
   done <<<"${1//$'\r'/}"
   while IFS= read -r -d '' f; do
     [ -n "$f" ] || continue
@@ -241,34 +266,51 @@ changed_areas() { # table-text
 affects() { [[ " $2 " == *" $1 "* ]]; }
 
 # The jobs a queue commit needs, from its areas: macos, windows, ios,
-# android, detection, scripts (ADR 0095, ADR 0100). merge-gate.sh waits for
-# these and queue.yml (scripts/ci-areas.sh --queue) starts them, so the two
+# android, detection, scripts. merge-gate.sh waits for
+# these and queue.yml (scripts/ci/ci-areas.sh --queue) starts them, so the two
 # agree. The fixtures alone need only the detection gate; it decides itself
-# whether recognition changed. The CI machinery needs only the script suites
+# whether recognition changed. App-only desktop changes skip detection.
+# The CI machinery needs only the script suites
 # (ci/scripts), which ci/macos runs too, so a desktop change does not add it.
 needed_jobs() { # areas
   local a=$1 out=''
   if affects desktop "$a"; then out+=' macos windows'; fi
   if affects ios "$a"; then out+=' ios'; fi
   if affects android "$a"; then out+=' android'; fi
-  if affects desktop "$a" || affects recognition "$a"; then out+=' detection'; fi
+  if affects recognition "$a"; then out+=' detection'; fi
   if affects ci "$a" && ! affects desktop "$a"; then out+=' scripts'; fi
   echo "${out# }"
 }
 
 # The areas between two commits, by this checkout's table.
+# Whether the files on stdin (NUL-separated) are a docs-only change by the
+# area table given as text: 1 to 299 of them (GitHub's compare and commit
+# file lists stop at 300) and none in an area. A merge-queue commit whose own
+# change, against its one parent (the entry ahead, or main), is docs only
+# needs no job (scripts/ci/README.md, "Docs-only changes"): the entry ahead
+# passes on its own commit before either merges (the ruleset's ALLGREEN).
+# ci-areas.sh --queue, merge-gate.sh and queue-runner.sh read it alike.
+docs_only() { # table-text
+  local files n
+  files=$(tr '\0' '\n')
+  n=$(grep -c . <<<"$files") || n=0
+  [ "$n" -gt 0 ] && [ "$n" -lt 300 ] || return 1
+  [ -z "$(grep . <<<"$files" | tr '\n' '\0' | changed_areas "$1")" ]
+}
+
 diff_areas() { # from to
   local table
-  table=$(cat scripts/ci-areas.txt)
+  table=$(cat scripts/ci/ci-areas.txt)
   git diff --no-renames --name-only -z "$1" "$2" | changed_areas "$table"
 }
 
-# Whether a PR head runs the detection gate (ADR 0100): true when one of the
+# Whether a PR head runs the detection gate: true when one of the
 # files on stdin (NUL-separated, as changed_areas reads them) takes the
 # recognition area from its own line of the table given as text, the
-# fixtures' or the recognition code's. Core lists every area, so a core or
-# desktop change alone runs it only in the queue: macOS runners are scarce.
-# ci.yml's areas job (scripts/ci-areas.sh --github) starts the head run and
+# fixtures', recognition code's, resources' or gate machinery's. Core lists
+# every area, so a core change alone runs it only in the queue; app-only
+# desktop changes skip it.
+# ci.yml's areas job (scripts/ci/ci-areas.sh --github) starts the head run and
 # merge-gate.sh waits for it.
 head_detection() { # table-text
   local areas

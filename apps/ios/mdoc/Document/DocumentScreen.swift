@@ -1,9 +1,11 @@
 import MdocFFI
+import PDFKit
 import SwiftUI
 import UIKit
 
-/// One document: Text and Original switch on iPhone and sit side by side on
-/// iPad, with the Identities list beside the text there. In a narrow iPad
+/// One document: Text and Original switch on iPhone, from the panes' row
+/// under the bar (ADR 0111), and sit side by side on iPad, with the
+/// Identities list beside the text there. In a narrow iPad
 /// window (portrait) Identities take the Original's place instead of a third
 /// column (ADR 0087). Where Identities show comes from the window's
 /// `DocumentLayout`; whether they are wanted, from the model.
@@ -13,19 +15,29 @@ struct DocumentScreen: View {
     @Environment(\.documentLayout) private var layout
     @Environment(\.undoManager) private var undoManager
     @Environment(\.showSidebar) private var showSidebar
+    @Environment(\.hideSidebar) private var hideSidebar
     @Environment(\.appModel) private var app
     @Environment(\.preferences) private var preferences
+    /// The moon's bounces, one each time its hint appears.
+    @State private var darkPageBounces = 0
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     private var isRegular: Bool { layout.isRegular }
     @State private var screenHeight: CGFloat = 800
     @State private var screenWidth: CGFloat = 0
     /// The long press's Same as… with a long list: the searchable picker.
     @State private var sameAsCandidate: CandidateID?
-    /// Identities' Same as…: the identity it starts from.
-    @State private var sameAsIdentity: IdentityID?
     /// This screen, for the window's undo: a size-class change builds a new
     /// one for the same document (#672).
     @State private var screenID = UUID()
+    /// The text's ↑ control.
+    @State private var textViewport = PageViewport()
+    /// The saved reply a promoted document came from, shown restored.
+    @State private var shownFromReply: SavedReply?
+    /// Promote to Document from that sheet, once it has closed.
+    @State private var promoting: ReplyID?
 
     private var hasRightPane: Bool { model.hasRightPane }
 
@@ -34,6 +46,8 @@ struct DocumentScreen: View {
 
     var body: some View {
         content
+            // Pinned: the text scrolls under the row, never with it.
+            .safeAreaBar(edge: .top, spacing: 0) { panesRow }
             .navigationTitle(model.snapshot.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -42,28 +56,90 @@ struct DocumentScreen: View {
             .safeAreaInset(edge: .bottom) { bottomBar }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
-            .inspector(isPresented: inspectorBinding) {
+            // Only beside a standing sidebar (a wide iPad): elsewhere the
+            // screen sits in the drawer's hosting controller, where an
+            // inspector, even closed, reset its child's traits on every
+            // update without end; a narrow iPad's stands beside the drawer
+            // (RootView, ADR 0114).
+            .modifier(RegularInspector(isOn: layout.sidebarStands, isPresented: inspectorBinding) {
                 identities
                     .inspectorColumnWidth(min: 260, ideal: 320, max: 420)
                     .reviewSheetDetents()
-            }
+            })
             .sheet(isPresented: $model.showsFind) {
                 FindSheet(model: model)
+            }
+            .sheet(item: $model.commentSheet) { shown in
+                // While the sheet closes the state is already nil: the
+                // sheet keeps showing what it showed, never unwrapping nil.
+                CommentSheet(state: Binding(
+                    get: { model.commentSheet ?? shown },
+                    set: { model.commentSheet = $0 }))
+            }
+            // The sheet steps through the Original's comments: Text, where
+            // one pane shows at a time, closes it.
+            .onChange(of: model.pane) { _, _ in
+                if !isRegular && model.pane != .original { model.commentSheet = nil }
+            }
+            // "Not on the page" opens over Text too: stepping to a thread on
+            // the page shows the Original, where its passage is.
+            .onChange(of: model.commentSheet?.thread?.id) { _, id in
+                guard let sheet = model.commentSheet, let id, !sheet.unplaced.contains(id),
+                    !isRegular, model.pane != .original else { return }
+                model.show(.original)
             }
             .sheet(item: $model.linkDraft) { draft in
                 LinkSheet(draft: draft)
             }
-            .sheet(item: Binding(get: { sameAsCandidate.map(PickerSource.candidate) ?? sameAsIdentity.map(PickerSource.identity) },
-                                 set: { if $0 == nil { sameAsCandidate = nil; sameAsIdentity = nil } })) { source in
-                sameAsPicker(source)
+            .sheet(item: Binding(get: { sameAsCandidate.map(PickerSource.init) }, set: { if $0 == nil { sameAsCandidate = nil } })) {
+                sameAsPicker($0.id)
+            }
+            .sheet(isPresented: $model.showsNotes) {
+                NotesSheet(model: model)
+            }
+            .sheet(item: $shownFromReply, onDismiss: promoteFromSheet) { reply in
+                if let app {
+                    SavedReplySheet(reply: reply, restored: app.library.restore(reply.id)) {
+                        promoting = reply.id
+                    }
+                }
             }
             .sheet(isPresented: $model.showsReplySheet) {
-                ReplySheet(caseName: model.snapshot.caseName) { reply in
+                TypeReplySheet(projectName: model.snapshot.projectName) { reply in
                     model.restore(reply: reply)
                 }
             }
-            .sheet(item: $model.share, onDismiss: nil) { items in
+            // A reply saved through Restore with mdoc from this share sheet
+            // shows once it closes.
+            .sheet(item: $model.share, onDismiss: { app?.takeInChanges() }) { items in
                 ActivityView(items: items.items)
+            }
+            // Ask AI: its end starts the wait for the AI app's answer.
+            .sheet(item: $model.askAIShare, onDismiss: { app?.takeInChanges() }) { items in
+                ActivityView(
+                    items: items.items, excluded: DocumentViewModel.askAIExcludedActivities,
+                    onActivity: { model.askAIFinished(activity: $0) })
+            }
+            // Back from the AI app, "Paste reply?" shows (`+AskAI`).
+            .onChange(of: scenePhase) { _, phase in
+                switch phase {
+                case .background: model.appLeft()
+                case .active: model.appReturned()
+                default: break
+                }
+            }
+            // Copy for AI or Share refused on a tap: why, and its step (#1209).
+            .alert(
+                Text(model.refusal?.reason ?? ""),
+                isPresented: Binding(get: { model.refusal != nil }, set: { if !$0 { model.refusal = nil } }),
+                presenting: model.refusal
+            ) { refusal in
+                if let step = model.step(for: refusal) {
+                    Button(step.title) { model.take(step) }
+                }
+                Button(refusal.dismissTitle, role: .cancel) { model.refusal = nil }
+            } message: { refusal in
+                Text(refusal.detail)
             }
             .alert(
                 "Something went wrong",
@@ -92,9 +168,17 @@ struct DocumentScreen: View {
         IdentitiesPanel(model: model)
     }
 
+    /// A marker or passage on the Original: the comment sheet at its
+    /// thread, the sheet already up showing it in place.
+    private func openComment(_ threadID: String) {
+        guard let comments = model.originalComments else { return }
+        model.commentSheet = CommentSheetState(comments, at: threadID)
+    }
+
     /// The inspector stays closed while Identities show in the right column.
-    /// On iPhone Identities is the right-edge drawer (`IdentitiesDrawer`), so
-    /// the inspector, a sheet there, stays closed.
+    /// On iPhone Identities is the right-hand drawer
+    /// (`IdentitiesPanel.drawer`), so the inspector, a sheet there, stays
+    /// closed.
     private var inspectorBinding: Binding<Bool> {
         Binding(
             get: { model.identitiesPlacement == .inspector && model.wantsIdentities },
@@ -113,9 +197,11 @@ struct DocumentScreen: View {
                 if identitiesInPane && model.wantsIdentities {
                     identities
                 } else if model.pane == .reply, let reply = model.snapshot.reply {
-                    ReplyPane(reply: reply, onClear: model.clearReply)
+                    ReplyPane(
+                        reply: reply, replies: model.snapshot.replies, onShow: model.showReply,
+                        onPromote: promote(reply), onClear: model.clearReply)
                 } else {
-                    OriginalView(original: model.snapshot.original)
+                    originalPane()
                 }
             }
         } else {
@@ -130,13 +216,96 @@ struct DocumentScreen: View {
                 case .text:
                     EmptyView()
                 case .original:
-                    OriginalView(original: model.snapshot.original)
+                    // With no bar under it, the page runs to the screen's
+                    // bottom edge; its scroll keeps the home indicator clear.
+                    originalPane(reachesBottom: model.originalCoversText && model.runningJob == nil)
                 case .reply:
                     if let reply = model.snapshot.reply {
-                        ReplyPane(reply: reply, onClear: model.clearReply)
+                        ReplyPane(
+                            reply: reply, replies: model.snapshot.replies, onShow: model.showReply,
+                            onPromote: promote(reply), onClear: model.clearReply)
                     }
                 }
             }
+        }
+    }
+
+    /// Promote to Document asked for in the reply sheet that just closed.
+    private func promoteFromSheet() {
+        guard let reply = promoting else { return }
+        promoting = nil
+        app?.promote(reply)
+    }
+
+    /// Promote to Document of the reply the pane shows (#1091 Decision 3).
+    private func promote(_ reply: ReplySnapshot) -> (() -> Void)? {
+        guard let app, let id = reply.id else { return nil }
+        return { app.promote(id) }
+    }
+
+    private func originalPane(reachesBottom: Bool = false) -> some View {
+        OriginalView(
+            original: model.snapshot.original, unlockedDocx: model.docxUnlockBinding,
+            importPending: model.snapshot.phase == nil, jobRuns: model.runningJob != nil,
+            reachesBottom: reachesBottom,
+            onComments: { model.originalComments = $0 },
+            activeComment: model.commentSheet?.thread?.id,
+            onOpenComment: openComment,
+            unlockedPDF: model.unlockedOriginal, importPrompt: model.passwordPrompt,
+            importCardInPane: model.originalCoversText && model.runningJob == nil,
+            onImportUnlock: model.importUnlockAction, onUnlockPDF: model.pdfUnlockAction,
+            onDarkPageHint: bounceDarkPage)
+    }
+
+    /// The Original is in view, with a page to show: its pane on iPhone;
+    /// on iPad the right column whenever it holds neither Identities nor
+    /// the reply, as `content` lays it out.
+    private var originalShows: Bool {
+        guard model.snapshot.original != .none else { return false }
+        if isRegular && hasRightPane {
+            return !(identitiesInPane && model.wantsIdentities)
+                && !(model.pane == .reply && model.snapshot.reply != nil)
+        }
+        return model.pane == .original
+    }
+
+    /// The Original's Dark page, offered while the app is dark.
+    private var darkPage: DarkPageState {
+        DarkPageState(preference: preferences.darkPage, colorScheme: colorScheme)
+    }
+
+    /// The Dark page button shows: an Original in view while the app is dark.
+    private var offersDarkPage: Bool {
+        originalShows && darkPage.offered
+    }
+
+    /// The moon bounces each time its hint appears, a moment after, so a
+    /// moon put on screen with the hint bounces too.
+    private func bounceDarkPage() {
+        Task {
+            // timing: a beat after the moon shows, so it is on screen to bounce (#1070)
+            try? await Task.sleep(for: .milliseconds(400))
+            darkPageBounces += 1
+        }
+    }
+
+    /// The page theme button over the Original (#1070): the moon, filled
+    /// while the page is dark. It bounces as its hint shows (the capsule
+    /// over the page), and a tap teaches what the hint would have.
+    @ViewBuilder
+    private var darkPageButton: some View {
+        if offersDarkPage {
+            Button {
+                preferences.darkPage.toggle()
+                ReviewHint.darkPage.learn()
+            } label: {
+                Label("Dark page", systemImage: preferences.darkPage ? "moon.fill" : "moon")
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .symbolEffect(.bounce, options: .nonRepeating, value: darkPageBounces)
+            .accessibilityValue(preferences.darkPage ? Text("On") : Text("Off"))
+            .accessibilityAddTraits(.isToggle)
+            .accessibilityIdentifier("dark-page")
         }
     }
 
@@ -154,15 +323,29 @@ struct DocumentScreen: View {
         model.isEditing || !model.snapshot.markdown.isEmpty || model.snapshot.phase != nil
     }
 
-    @ViewBuilder
+    /// The notice cards over the text, or over its placeholder while a
+    /// stopped job has left no text yet.
     private var textPane: some View {
+        VStack(spacing: 0) {
+            noticeCards
+            textPaneContent
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .bottomTrailing) { PageControlButton(viewport: textViewport) }
+        }
+    }
+
+    @ViewBuilder
+    private var textPaneContent: some View {
         if showsTextView {
-            textColumn
+            markdownTextView
         } else if model.importNotFinished {
             ContentUnavailableView(
                 "Import not finished",
                 systemImage: "doc.badge.clock",
-                description: Text("The import stopped before mdoc read the text. Finish import reads it now."))
+                // The password card below is the way on, not Finish import.
+                description: model.passwordPrompt == nil
+                    ? Text("The import stopped before mdoc read the text. Finish import reads it now.")
+                    : Text("The import stopped before mdoc read the text."))
         } else if !model.snapshot.kind.needsRecognition {
             ContentUnavailableView(
                 "No text yet",
@@ -178,24 +361,38 @@ struct DocumentScreen: View {
         }
     }
 
-    private var textColumn: some View {
-        VStack(spacing: 0) {
-            if let warning = model.snapshot.warning {
-                Label(warning, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
-                    .background(Color.orange.opacity(0.15))
+    /// The document's notice cards over its text: the partial import, which
+    /// closes, and a job that stopped when mdoc left the screen, whose
+    /// button is the way on. Not in edit
+    /// mode, where the text is being typed.
+    @ViewBuilder
+    private var noticeCards: some View {
+        let notice = model.isEditing || model.noticeClosed
+            ? nil : model.snapshot.notice ?? LaunchConfiguration.current.uiNotice
+        let interruption = model.isEditing ? nil : model.interruption
+        if notice != nil || interruption != nil {
+            VStack(spacing: Space.xs) {
+                if let notice {
+                    NoticeCard(message: Text(notice), onClose: {
+                        withAnimation(Motion.move(reduced: reduceMotion)) { model.noticeClosed = true }
+                    })
                     .accessibilityIdentifier("import-warning")
+                }
+                if let interruption {
+                    InterruptionCard(kind: interruption.kind, isImport: model.importNotFinished) {
+                        Task { await model.resume() }
+                    }
+                }
             }
-            markdownTextView
+            .padding(.horizontal, Space.m)
+            .padding(.top, Space.xs)
+            .transition(.opacity)
         }
     }
 
     private var markdownTextView: some View {
         MarkdownTextView(
-            snapshot: model.snapshot,
+            snapshot: model.shownSnapshot,
             selected: model.reviewing,
             scoped: model.scopedMentions,
             reveal: model.review.reveal,
@@ -203,12 +400,18 @@ struct DocumentScreen: View {
             serif: preferences.serif,
             onCandidate: { model.open($0) },
             onReplace: { model.markSelection($0) },
+            hideTarget: { model.hideTarget(for: $0) },
+            onHideAs: { model.markSelection($0, as: $1) },
+            wordsFix: model.wordsFix.map(WordsFixRequest.init),
+            wordsFixActions: WordsFixActions(model),
             onReviewNext: { model.reviewNext() },
             onMenu: { model.menuOpened(on: $0) },
-            menu: { id in CandidateMenu.make(for: id, model: model) { sameAsCandidate = $0 } },
+            menu: { id in CandidateMenu.configuration(for: id, model: model) { sameAsCandidate = $0 } },
             edit: model.isEditing ? EditActions(model) : nil,
             findBar: model.findBarRequest,
-            shown: textShows)
+            shown: textShows,
+            viewport: textViewport,
+            selectionCopy: SelectionCopyActions(model))
     }
 
     /// Edit is offered while the text shows, in live preview or with Show
@@ -252,78 +455,181 @@ struct DocumentScreen: View {
         }
     }
 
-    private enum PickerSource: Identifiable, Hashable {
-        case candidate(CandidateID), identity(IdentityID)
-        var id: Self { self }
+    private struct PickerSource: Identifiable {
+        let id: CandidateID
     }
 
     @ViewBuilder
-    private func sameAsPicker(_ source: PickerSource) -> some View {
-        switch source {
-        case .candidate(let id):
-            if let candidate = model.snapshot.candidate(id) {
-                SameAsPicker(
-                    source: candidate.original, targets: model.sameAsTargets(for: candidate),
-                    categoryLabel: candidate.category.label) { target in
-                    model.select(id)
-                    model.sameAs(target)
-                }
-            }
-        case .identity(let id):
-            if let identity = model.snapshot.identities.first(where: { $0.id == id }) {
-                SameAsPicker(
-                    source: identity.primaryWording,
-                    targets: model.sameAsTargets(forIdentity: id, category: identity.category),
-                    categoryLabel: identity.category.label) { target in
-                    model.link(id, into: target)
-                }
+    private func sameAsPicker(_ id: CandidateID) -> some View {
+        if let candidate = model.snapshot.candidate(id) {
+            SameAsPicker(
+                source: candidate.original, targets: model.sameAsTargets(for: candidate),
+                categoryLabel: candidate.category.label) { target in
+                model.select(id)
+                model.sameAs(target)
             }
         }
     }
 
-    /// What the picker switches between: a pane, or Identities in iPad's
-    /// right column.
-    private enum Shown: Hashable {
-        case pane(DocumentViewModel.Pane)
-        case identities
+    /// The panes the row offers in this window.
+    private var panes: [DocumentViewModel.Shown] { model.panes(in: layout) }
+
+    /// The panes' row, pinned under the navigation bar, only with more
+    /// than one pane (ADR 0111). In edit mode too: the Original is what
+    /// recognized text is checked against.
+    @ViewBuilder
+    private var panesRow: some View {
+        if panes.count > 1 {
+            PanesRow(panes: panes, selection: paneBinding, natural: isRegular)
+        }
     }
 
-    /// The panes a picker offers: on iPhone all of them, on iPad the right
-    /// side, with Identities there in a narrow window.
-    private var panes: [Shown] {
-        var panes: [Shown] = isRegular ? [] : [.pane(.text)]
-        if model.hasOriginal || isRegular { panes.append(.pane(.original)) }
-        // Identities are hidden while editing (ADR 0110).
-        if identitiesInPane && !model.isEditing { panes.append(.identities) }
-        if model.snapshot.reply != nil { panes.append(.pane(.reply)) }
-        return panes
-    }
-
+    /// The document's one menu, under its title (ADR 0114), in groups:
+    /// finding, how the pane shows (Show Markdown on the text; comments
+    /// and Dark page on the Original), what leaves mdoc, the file, Delete.
     @ViewBuilder
     private var titleMenu: some View {
-        if model.offersFindNamesAgain {
-            // Only outside edit mode, the same job as Find names (ADR 0109).
+        let document = app.flatMap { $0.library.document(model.id) }
+        Section {
             Button {
-                Task { await model.findNamesAgain() }
+                // Editing: the system find bar, with Replace (ADR 0109).
+                if model.isEditing { model.findBarRequest += 1 } else { model.showsFind = true }
             } label: {
-                Label("Find names again", systemImage: "text.magnifyingglass")
-                if let reason = model.findNamesAgainBlockedReason {
-                    Text(reason)
+                Label("Find in document", systemImage: "magnifyingglass")
+            }
+            .disabled(model.snapshot.markdown.isEmpty)
+            .accessibilityIdentifier("find-in-document")
+            if model.offersFindNamesAgain {
+                // Only outside edit mode, the same job as Find names (ADR 0109).
+                Button {
+                    Task { await model.findNamesAgain() }
+                } label: {
+                    Label("Find names again", systemImage: "text.magnifyingglass")
+                    if let reason = model.findNamesAgainBlockedReason {
+                        Text(reason)
+                    }
+                }
+                .disabled(model.findNamesAgainBlockedReason != nil)
+                .accessibilityHint(Text("Looks for names in the text as it is now, typed text too."))
+                .accessibilityIdentifier("find-names-again")
+            }
+        }
+        Section {
+            // The source as Copy for AI sends it, markers dimmed (ADR 0096):
+            // the text's alone, so not over the Original (#1036).
+            if textShows {
+                Toggle(isOn: Bindable(preferences).showsSource) {
+                    Label("Show Markdown", systemImage: "number")
+                }
+                .accessibilityIdentifier("show-markdown")
+            }
+            // The original's comments, in place of a bar over the page:
+            // app-wide, on by default.
+            if let comments = model.originalComments, !comments.all.isEmpty {
+                Toggle(isOn: Bindable(preferences).showsComments) {
+                    Label("Show comments", systemImage: "text.bubble")
+                    Text("\(comments.all.count) comments")
+                }
+                .accessibilityIdentifier("show-comments")
+                if preferences.showsComments, !comments.unplaced.isEmpty {
+                    Button {
+                        model.commentSheet = CommentSheetState(comments, at: comments.unplaced.first?.id)
+                    } label: {
+                        Label("Not on the page (\(comments.unplaced.count))", systemImage: "doc.text")
+                    }
+                    .accessibilityHint(Text("Comments in a header, a footer or a passage the page doesn't mark."))
+                    .accessibilityIdentifier("comments-not-on-page")
                 }
             }
-            .disabled(model.findNamesAgainBlockedReason != nil)
-            .accessibilityHint(Text("Looks for names in the text as it is now, typed text too."))
-            .accessibilityIdentifier("find-names-again")
         }
-        if model.snapshot.phase == .ready {
+        // The document's own notes, and the reply it was promoted from
+        // (#1091 Decision 3).
+        Section {
+            // The core keeps notes with the document it has read: until
+            // then nothing typed could be kept.
+            Button {
+                model.showsNotes = true
+            } label: {
+                Label("Notes", systemImage: "note.text")
+                if model.snapshot.phase == nil {
+                    Text("Once the document is read")
+                }
+            }
+            .disabled(model.snapshot.phase == nil)
+            .accessibilityIdentifier("document-notes")
+            switch model.snapshot.promotedFrom {
+            case .reply(let reply):
+                Button {
+                    shownFromReply = reply
+                } label: {
+                    Label("From AI reply", systemImage: "text.bubble")
+                    Text(reply.title)
+                }
+                .accessibilityIdentifier("from-reply")
+            case .deletedReply:
+                Button {} label: {
+                    Label("From a deleted AI reply", systemImage: "text.bubble")
+                }
+                .disabled(true)
+                .accessibilityIdentifier("from-reply")
+            case nil:
+                EmptyView()
+            }
+        }
+        // The review bar takes the action bar's place while reviewing, so
+        // these are here too (ADR 0114).
+        // Always listed; until the document is ready, disabled with why,
+        // as Find names again is (ADR 0115), and the step that resolves it
+        // after them (#1209).
+        Section {
+            let refusal = model.handOffRefusal
+            let blocked = refusal?.reason
+            if preferences.aiConnectorPreview {
+                Button {
+                    model.askAI()
+                } label: {
+                    Label("Ask AI", systemImage: "sparkles")
+                    if let blocked {
+                        Text(blocked)
+                    }
+                }
+                .disabled(blocked != nil)
+                .accessibilityIdentifier("ask-ai")
+            }
             Button {
                 model.copyForAI { UIPasteboard.general.string = $0 }
             } label: {
                 Label("Copy for AI", systemImage: "doc.on.doc")
+                if let blocked {
+                    Text(blocked)
+                }
+            }
+            .disabled(blocked != nil)
+            .accessibilityIdentifier("copy-for-ai")
+            if let app, let document {
+                DocumentShareButton(app: app, document: document, blockedReason: blocked, alwaysListed: true)
+            }
+            if let refusal, let step = model.step(for: refusal) {
+                let waits = step == .findNames ? model.findNamesAgainBlockedReason : nil
+                Button {
+                    model.take(step)
+                } label: {
+                    Label(step.title, systemImage: step.systemImage)
+                    if let waits {
+                        Text(waits)
+                    }
+                }
+                .disabled(waits != nil)
+                .accessibilityIdentifier("hand-off-step")
             }
         }
-        if let app, let document = app.library.document(model.id) {
-            DocumentMenuItems(app: app, document: document)
+        if let app, let document {
+            Section {
+                DocumentFileItems(app: app, document: document)
+            }
+            Section {
+                DocumentDeleteButton(app: app, document: document)
+            }
         }
     }
 
@@ -331,15 +637,18 @@ struct DocumentScreen: View {
     private var toolbar: some ToolbarContent {
         if let showSidebar {
             SidebarButton(action: showSidebar)
+        } else if let hideSidebar {
+            HideSidebarButton(action: hideSidebar)
         }
-        if panes.count == 1 {
-            // Tapping the title: the document's menu, as in Claude. A title
-            // of its own truncates at its tail between ☰ and the trailing
-            // buttons, so they keep their place (ADR 0110).
-            ToolbarItem(placement: .principal) {
-                Menu {
-                    titleMenu
-                } label: {
+        // Tapping the title: the document's menu, as in Claude. The title
+        // truncates at its tail between ☰ and the trailing buttons, so they
+        // keep their place (ADR 0110); the panes have their own row below
+        // (ADR 0111).
+        ToolbarItem(placement: .principal) {
+            Menu {
+                titleMenu
+            } label: {
+                VStack(spacing: 0) {
                     HStack(spacing: Space.xxs) {
                         Text(model.snapshot.title)
                             .font(.headline)
@@ -353,51 +662,65 @@ struct DocumentScreen: View {
                             .accessibilityHidden(true)
                     }
                     .foregroundStyle(.primary)
-                }
-                .accessibilityLabel(Text(model.snapshot.title))
-                .accessibilityHint(Text("Rename, move, share or delete the document."))
-                .accessibilityIdentifier("title-menu")
-            }
-        }
-        if panes.count > 1 {
-            ToolbarItem(placement: .principal) {
-                Picker("View", selection: paneBinding) {
-                    ForEach(panes, id: \.self) { shown in
-                        switch shown {
-                        case .pane(.text): Text("Text").tag(shown)
-                        case .pane(.original): Text("Original").tag(shown)
-                        case .pane(.reply): Text("Reply").tag(shown)
-                        case .identities: Text("Identities").tag(shown)
-                        }
+                    // The left-out line: what the Markdown leaves out that
+                    // no view shows, as quiet counts (never orange).
+                    if let leftOut = model.snapshot.leftOut {
+                        Label(leftOut, systemImage: "info.circle")
+                            // A toolbar draws a Label as its icon alone; the
+                            // line is the text (#960 phone check).
+                            .labelStyle(.titleAndIcon)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: titleWidth)
+                            .accessibilityIdentifier("left-out-line")
+                    } else if let from = model.snapshot.promotedFrom {
+                        // The way back is in the menu, as Open… is.
+                        Label(from.label, systemImage: "text.bubble")
+                            .labelStyle(.titleAndIcon)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: titleWidth)
+                            .accessibilityIdentifier("from-reply-line")
                     }
                 }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .accessibilityIdentifier("pane-picker")
             }
+            .accessibilityLabel(Text(model.snapshot.title))
+            .accessibilityValue(Text(model.snapshot.leftOut ?? model.snapshot.promotedFrom?.label ?? ""))
+            .accessibilityHint(Text("Find, show Markdown, notes, share, rename, move or delete the document."))
+            .accessibilityIdentifier("title-menu")
         }
         if model.isEditing {
-            // Editing: the checkmark in its own capsule, apart from ⋯, and
-            // no Identities (ADR 0110).
+            // Editing: ☰, the title and the checkmark in its own capsule;
+            // no Identities (ADR 0110, 0114). On iPad the Original stays
+            // beside the text, and its moon with it.
+            if offersDarkPage {
+                ToolbarItem(placement: .topBarTrailing) {
+                    darkPageButton
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 doneButton
             }
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
-            ToolbarItem(placement: .topBarTrailing) {
-                moreMenu
-            }
         } else {
-            // One group: beside a title menu, separate items overflow into More.
+            // One capsule: the pencil and Identities (ADR 0114). Over the
+            // Original neither: nothing there acts on names; the moon for
+            // Dark page instead, while the app is dark (#1070).
             ToolbarItemGroup(placement: .topBarTrailing) {
                 editButton
-                Button {
-                    model.showIdentities(!model.identitiesShowing)
-                } label: {
-                    Label("Identities", systemImage: "person.text.rectangle")
+                if !model.originalCoversText {
+                    Button {
+                        model.showIdentities(!model.identitiesShowing)
+                    } label: {
+                        Label("Identities", systemImage: "person.text.rectangle")
+                    }
+                    .disabled(model.snapshot.identities.isEmpty && model.snapshot.phase != .ready)
+                    .accessibilityIdentifier("identities-button")
                 }
-                .disabled(model.snapshot.identities.isEmpty && model.snapshot.phase != .ready)
-                .accessibilityIdentifier("identities-button")
-                moreMenu
+                darkPageButton
             }
         }
     }
@@ -406,57 +729,20 @@ struct DocumentScreen: View {
     /// ☰ and the trailing buttons (ADR 0110). The bar offers a title any
     /// width and centres it, and a toolbar item's place can't be read, so
     /// the room comes from the screen's width less the bar's fixed
-    /// buttons: ☰ with its margin, and the trailing capsules (the review
-    /// capsule 48 pt a button, edit mode's checkmark and ⋯ capsules), a gap
-    /// either side and the chevron. The buttons keep their size at every
-    /// text size.
+    /// buttons: ☰ with its margin, and the trailing capsule (the review
+    /// capsule 48 pt a button, edit mode's checkmark), a gap either side and
+    /// the chevron. The buttons keep their size at every text size.
     private var titleWidth: CGFloat {
         let cap: CGFloat = isRegular ? 420 : 300
         guard screenWidth > 0 else { return isRegular ? 420 : 140 }
         let leading: CGFloat = 60
-        let trailing: CGFloat = model.isEditing ? 120 : 16 + 14 + 48 * (offersEdit ? 3 : 2)
+        let buttons: CGFloat = (offersEdit ? 1 : 0) + (model.originalCoversText ? 0 : 1) + (offersDarkPage ? 1 : 0)
+        let trailing: CGFloat = model.isEditing ? 76 + (offersDarkPage ? 62 : 0) : buttons == 0 ? 16 : 16 + 14 + 48 * buttons
         return min(cap, max(60, screenWidth - leading - trailing - 2 * Space.xs - 22))
     }
 
-    private var moreMenu: some View {
-        Menu {
-            Button {
-                // Editing: the system find bar, with Replace (ADR 0109).
-                if model.isEditing { model.findBarRequest += 1 } else { model.showsFind = true }
-            } label: {
-                Label("Find in document", systemImage: "magnifyingglass")
-            }
-            .disabled(model.snapshot.markdown.isEmpty)
-            .accessibilityIdentifier("find-in-document")
-            // The source as Copy for AI sends it, markers dimmed (ADR 0096).
-            Toggle(isOn: Bindable(preferences).showsSource) {
-                Label("Show Markdown", systemImage: "number")
-            }
-            .accessibilityIdentifier("show-markdown")
-            // The title's menu too, where the title shows Text and Original.
-            if panes.count > 1 {
-                Section { titleMenu }
-            }
-        } label: {
-            Label("More", systemImage: "ellipsis.circle")
-        }
-        .accessibilityIdentifier("document-menu")
-    }
-
-    private var paneBinding: Binding<Shown> {
-        Binding(
-            get: {
-                if identitiesInPane && model.wantsIdentities { return .identities }
-                return .pane(isRegular && model.pane == .text ? .original : model.pane)
-            },
-            set: { shown in
-                switch shown {
-                case .identities:
-                    model.showIdentities(true)
-                case .pane(let pane):
-                    model.show(pane)
-                }
-            })
+    private var paneBinding: Binding<DocumentViewModel.Shown> {
+        Binding(get: { model.shown(in: layout) }, set: { model.show($0) })
     }
 
     // MARK: Bottom bar
@@ -470,8 +756,24 @@ struct DocumentScreen: View {
                 noticeLabel(notice)
                     .padding(.vertical, 6)
             }
-        } else if model.isReviewing && model.runningJob == nil {
+        } else if model.originalCoversText {
+            // Over the Original nothing acts on names: only a running job's
+            // progress stays, and Text brings the bar back as it was.
+            if model.runningJob != nil {
+                ActionBar(model: model)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                    .background(.bar)
+            }
+        } else if model.wordsFix != nil {
+            // Fix the words (ADR 0114): its bar in the review bar's place.
+            FixWordsBar(model: model)
+        } else if model.isReviewing && model.runningJob == nil && !model.replyCoversText {
+            // Not under a reply that covers the text: its bar acts on the
+            // reply there (ADR 0111).
             ReviewBar(model: model, detailsHeight: ReviewBarMetrics.detailsHeight(screen: screenHeight))
+                // The cards swipe sideways; no drawer opens from the bar (ADR 0114).
+                .keepsSideSwipes()
         } else {
             actionBottomBar
         }
@@ -495,20 +797,26 @@ struct DocumentScreen: View {
             if let notice = model.notice {
                 noticeLabel(notice)
             }
-            if let needs = model.setupNeeds, setup.isWorking || !setup.missing(needs).isEmpty {
+            if preferences.aiConnectorPreview && model.showsReplyBanner {
+                ReplyBanner(
+                    onPaste: { model.restore(reply: $0) }, onType: { model.showsReplySheet = true },
+                    onClose: model.dismissReplyBanner)
+            }
+            if let prompt = model.passwordPrompt, model.runningJob == nil {
+                PasswordCard(prompt: prompt, unlock: model.importUnlockAction)
+            } else if let needs = model.setupNeeds, setup.isWorking || !setup.missing(needs).isEmpty {
                 // The card's download, of the model this job needs, is the
                 // one prominent button; Not now brings Find names back.
                 SetupCard(model: setup, needs: needs, dismissible: true, onDismiss: { model.skipSetup() }) {
                     await model.continueAfterSetup()
                 }
             } else {
-                if let interruption = model.interruption {
-                    InterruptionBanner(kind: interruption.kind, isImport: model.importNotFinished) {
-                        Task { await model.resume() }
-                    }
-                }
                 if model.showsBelowFloorNote {
-                    BelowFloorNote()
+                    BelowFloorNote(reason: setup.snapshot.belowFloor)
+                } else if model.showsRulesOnlyNote, !setup.missing(.detector).isEmpty {
+                    ActionNote(text: RulesOnly.note, identifier: "rules-only-note")
+                } else if let minutes = model.scanEstimate {
+                    ScanEstimateNote(minutes: minutes)
                 }
                 ActionBar(model: model)
             }
@@ -516,5 +824,20 @@ struct DocumentScreen: View {
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+}
+
+/// `.inspector` only when `isOn`.
+private struct RegularInspector<Inspector: View>: ViewModifier {
+    let isOn: Bool
+    @Binding var isPresented: Bool
+    @ViewBuilder var inspector: () -> Inspector
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.inspector(isPresented: $isPresented, content: inspector)
+        } else {
+            content
+        }
     }
 }

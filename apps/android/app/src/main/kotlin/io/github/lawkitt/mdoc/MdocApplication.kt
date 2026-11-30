@@ -9,7 +9,7 @@ import io.github.lawkitt.mdoc.setup.SetupController
 class MdocApplication : Application() {
     /**
      * Made on first use, off the main thread: opening the library reads the
-     * case key from the Keystore. A failure is not kept, so Try again retries.
+     * Vault key from the Keystore. A failure is not kept, so Try again retries.
      */
     val core: AppCore
         get() = synchronized(this) { opened ?: openCore(this).also { opened = it } }
@@ -24,10 +24,18 @@ class MdocApplication : Application() {
         setup.refresh()
     }
 
-    /** The one long job (ADR 0006, 0089). */
+    /** The camera scan in progress, which outlives Home's screen. */
+    val scan: io.github.lawkitt.mdoc.core.ScanSession by lazy {
+        io.github.lawkitt.mdoc.core.ScanSession(io.github.lawkitt.mdoc.core.CameraCapture.dir(this))
+    }
+
+    /** The one long job. */
     val jobs: Jobs by lazy { Jobs(this) }
 
     val network: NetworkWatch by lazy { NetworkWatch(this) }
+
+    /** Settings' choices the screens follow: the AI connector preview. */
+    val preferences: io.github.lawkitt.mdoc.settings.Preferences by lazy { io.github.lawkitt.mdoc.settings.Preferences(this) }
 
     /** Model setup, shared by Home and the documents. */
     val setup: SetupController by lazy { SetupController(this, { core.models }, { core.storage }, jobs, network) }

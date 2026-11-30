@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The app's design tokens (ADR 0099, docs/mobile-ui.md). Screens use these
+// The app's design tokens (ADR 0099, docs/specs/mobile.md). Screens use these
 // and the components beside them, never literal spacing, radii or colors.
 
 /// Spacing on a 4 pt grid.
@@ -22,6 +22,8 @@ enum Radius {
     static let card: CGFloat = 20
     /// Icon tiles.
     static let tile: CGFloat = 8
+    /// An alias on its category's tint (`AliasTag`).
+    static let tag: CGFloat = 4
     /// The screen's corners while a drawer slides it aside.
     static let screen: CGFloat = 44
 }
@@ -42,7 +44,7 @@ enum Size {
     static let toastRingLine: CGFloat = 2.5
 }
 
-/// The review bar's measures (ADR 0098, 0101, docs/mobile-ui.md).
+/// The review bar's measures (ADR 0098, 0101, docs/specs/mobile.md).
 enum ReviewBarMetrics {
     /// The bar's widest: centred beyond it on iPad.
     static let maxWidth: CGFloat = 560
@@ -81,6 +83,10 @@ enum Palette {
     static let surface = Color(uiColor: .secondarySystemGroupedBackground)
     static let background = Color(uiColor: .systemGroupedBackground)
     static let chipFill = Color(uiColor: .tertiarySystemFill)
+    /// A notice card's quiet fill on the text's background.
+    static let noticeFill = Color(uiColor: .secondarySystemBackground)
+    /// A notice card's icon: the only orange a notice has.
+    static let warning = Color.orange
     static let separator = Color(uiColor: .separator)
     static let secondaryText = Color.secondary
 

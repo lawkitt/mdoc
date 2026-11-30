@@ -28,9 +28,10 @@ final class AppModel {
     let startupError: String?
 
     private struct PendingDelete {
-        let id: DocumentID
+        let ids: [DocumentID]
         let toast: ToastMessage.ID
-        let wasOpen: Bool
+        /// The one of them that was open.
+        let wasOpen: DocumentID?
     }
 
     init(
@@ -40,18 +41,15 @@ final class AppModel {
         downloader: any ModelDownloader,
         network: any NetworkConditions,
         preferences: Preferences = .shared,
-        startupError: String? = nil,
-        findsNamesWithRules: Bool = false
+        startupError: String? = nil
     ) {
         self.startupError = startupError
         self.core = core
         self.storage = storage
         self.preferences = preferences
         let jobs = LongJobRunner(background: background)
-        // The UI tests' stand-in finds names with the rules (`rulesFindNames`).
-        let findsNames = findsNamesWithRules || core.setup.snapshot().tier == .detector
-        let library = LibraryModel(library: core.library, findsNames: findsNames)
         let setup = SetupViewModel(setup: core.setup, downloader: downloader, network: network, jobs: jobs, preferences: preferences)
+        let library = LibraryModel(library: core.library) { [weak setup] in setup?.snapshot.tier == .detector }
         self.jobs = jobs
         self.library = library
         self.setup = setup
@@ -59,7 +57,7 @@ final class AppModel {
         documents = DocumentStore { id in
             DocumentViewModel(
                 session: try core.library.session(for: id), jobs: jobs, storage: storage,
-                findsNames: findsNamesWithRules || setup.snapshot.tier == .detector
+                canFindNames: { [weak setup] in setup?.snapshot.tier == .detector }
             ) { [weak library] in
                 library?.refresh()
             }
@@ -92,11 +90,15 @@ final class AppModel {
             #endif
             let app = AppModel(
                 core: core, storage: storage, background: BackgroundContinuations.system(),
-                downloader: models, network: NetworkMonitor(), preferences: preferences,
-                findsNamesWithRules: launch.rulesFindNames)
+                downloader: models, network: NetworkMonitor(), preferences: preferences)
+            #if DEBUG
             if let seed = launch.seedFile {
                 UITestSeed.run(UITestSeed.fixture(seed), in: app)
             }
+            if launch.seedsRestorePlaces {
+                UITestSeed.seedRestorePlaces(in: app)
+            }
+            #endif
             return app
         } catch {
             let storage = MdocStorage(root: FileManager.default.temporaryDirectory.appendingPathComponent("mdoc-unavailable"))
@@ -112,12 +114,15 @@ final class AppModel {
         let storage = try CoreFactory.appStorage(launch)
         try storage.prepare()
         storage.clear(.handOff)
+        // Remove PDFs left by versions that rendered DOCX Originals to disk.
+        try? FileManager.default.removeItem(
+            at: FileManager.default.temporaryDirectory.appendingPathComponent("originals", isDirectory: true))
         return (storage, try CoreFactory.appCore(storage: storage, launch))
     }
 
     /// The model to show once the scene's phase changes. A launch in the
     /// background (a model download finishing) can find the device locked and
-    /// the case key unreadable; once mdoc is in front, it opens again.
+    /// the Vault key unreadable; once mdoc is in front, it opens again.
     func reopened(isActive: Bool, open: () -> AppModel) -> AppModel {
         isActive && startupError != nil ? open() : self
     }
@@ -140,23 +145,18 @@ final class AppModel {
         show(.document(id))
     }
 
-    /// Opens a section's page and closes the sidebar on iPhone. The
-    /// Documents row lists every document, whatever case was opened
-    /// before (#676).
+    /// Opens a section's page and closes the sidebar on iPhone.
     func open(_ section: SidebarSection) {
-        if section == .documents {
-            library.caseFilter = nil
-        }
         show(.section(section))
     }
 
-    /// A case's row: the Documents page filtered to that case.
-    func openCase(_ id: CaseID) {
-        open(.documents)
-        library.caseFilter = id
+    /// A Project's row: its page (#1091 Decision 34).
+    func openProject(_ id: ProjectID) {
+        guard library.project(id) != nil else { return }
+        show(.project(id))
     }
 
-    /// Start: no document and no section.
+    /// Home: no document and no section.
     func showStart() {
         show(.start)
     }
@@ -168,6 +168,7 @@ final class AppModel {
         if let open = navigator.openDocument, destination != .document(open) {
             // Marked (IME) text is committed first: it is text, not empty.
             documents.model(for: open)?.typing.flush?()
+            documents.model(for: open)?.closeOriginal()
             if !discardIfEmpty(open) {
                 followFirstLine(of: open)
                 saveChanges(of: open)
@@ -188,7 +189,7 @@ final class AppModel {
         }
     }
 
-    /// A new document left empty goes when it is left, with its case: no
+    /// A new document left empty goes when it is left, with its Project: no
     /// empty row stays in the lists (ADR 0109). True when it went.
     private func discardIfEmpty(_ id: DocumentID) -> Bool {
         guard documents.model(for: id)?.snapshot.origin == .new else { return false }
@@ -210,10 +211,13 @@ final class AppModel {
     /// Lets go of the models of documents not open, but those with work
     /// still to do: a job running, a job waiting for its model's download
     /// (Download & continue holds the model), or what a finished job has to
-    /// say that the document has not shown yet ("3 to review", an error).
+    /// say that the document has not shown yet ("3 to review", an error), or
+    /// Done's work still running, which Find names waits for (#1255).
     private func evictClosedDocuments() {
         var kept = Set([navigator.openDocument, jobs.current?.documentID].compactMap { $0 })
-        kept.formUnion(documents.all.filter { $0.needsSetup || $0.notice != nil || $0.errorMessage != nil }.map(\.id))
+        kept.formUnion(documents.all.filter {
+            $0.needsSetup || $0.notice != nil || $0.errorMessage != nil || $0.donesLeft > 0
+        }.map(\.id))
         documents.evict(keeping: kept)
     }
 
@@ -249,20 +253,39 @@ final class AppModel {
     }
 
     /// A save that followed taps ended: the lists show the document as
-    /// saved, and a document whose case changed elsewhere shows its review
+    /// saved, and a document whose Project changed elsewhere shows its review
     /// as joined again. A failure shows on the document, or over whatever
     /// shows once it is closed.
     func saved(_ event: SaveEvent) {
         switch event {
         case .saved(let id, let rejoined):
             library.refresh()
-            if rejoined { documents.model(for: id)?.refresh() }
+            // Its reply restores from the names as saved now.
+            if let model = documents.model(for: id), rejoined || model.snapshot.reply != nil { model.refresh() }
+            // Whether it may leave now, as saved (#1209).
+            documents.model(for: id)?.checkSaved()
         case .failed(let id, let error):
             if let model = documents.model(for: id), navigator.openDocument == id {
                 model.errorMessage = error.localizedDescription
             } else {
                 present(error)
             }
+        }
+    }
+
+    /// Shows what another handle saved in the Vault meanwhile: a reply
+    /// Restore with mdoc kept (#1091 Decision 20). mdoc comes to the
+    /// foreground, a list is pulled, or a share sheet closes.
+    func takeInChanges() {
+        guard core.library.takeInChanges() else { return }
+        library.refresh()
+        refreshDocuments()
+    }
+
+    /// Every open document shows the Vault as it is now.
+    private func refreshDocuments() {
+        for model in documents.all {
+            model.refresh()
         }
     }
 
@@ -301,15 +324,50 @@ final class AppModel {
 
     // MARK: Intake
 
-    /// New document (ADR 0109; also ⌘N): an empty document in a case of its own,
-    /// open in edit mode with the keyboard up. It is named after its first
+    /// The Project an intake is started from: the Project whose page shows,
+    /// else nil, Unfiled (#1091 Decision 35).
+    var intakeProject: ProjectID? {
+        navigator.project
+    }
+
+    /// Something brought in waits for its title and Project, unless its
+    /// file is already in mdoc: then it asks first (#1091 Decision 7).
+    func offer(_ pending: PendingImport) {
+        if let repeated = library.repeatOf(pending) {
+            navigator.present(.repeatedImport(repeated))
+        } else {
+            navigator.present(.importing(pending))
+        }
+    }
+
+    /// "Already in mdoc" answered Open Existing: the document imported
+    /// before opens, and what was brought in goes.
+    func openExisting(_ repeated: RepeatedImport) {
+        navigator.dismiss(Presentation.repeatedImport(repeated).id)
+        Importer.discard(repeated.pending)
+        open(repeated.existing)
+    }
+
+    /// Answered Import Again: it imports as a new document, as any other.
+    func importAgain(_ repeated: RepeatedImport) {
+        navigator.present(.importing(repeated.pending))
+    }
+
+    /// Answered Cancel: nothing is imported, and what was brought in goes.
+    func cancelImport(_ repeated: RepeatedImport) {
+        navigator.dismiss(Presentation.repeatedImport(repeated).id)
+        Importer.discard(repeated.pending)
+    }
+
+    /// New document (ADR 0109; also ⌘N): an empty document in Unfiled or the
+    /// Project it was started from, open in edit mode with the keyboard up. It is named after its first
     /// line until renamed, and goes if it is left empty.
     func newDocument() {
         if case .settings = navigator.presentation { navigator.dismiss() }
         let title = String(localized: "New document")
         do {
             let session = try library.importDocument(
-                PendingImport(source: .newDocument, suggestedTitle: title), title: title, into: .newCase(name: title))
+                PendingImport(source: .newDocument, suggestedTitle: title), title: title, into: intakeProject)
             // Its empty text is read now, outside the one job slot: a job on
             // another document never holds it back (ADR 0085 Long jobs).
             _ = try session.recognize(observer: JobToken { _ in })
@@ -320,12 +378,12 @@ final class AppModel {
         }
     }
 
-    /// Imports into the chosen case, opens the document and starts
-    /// recognition, which the user asked for by adding it.
+    /// Imports into Unfiled or the chosen Project, opens the document and
+    /// starts recognition, which the user asked for by adding it.
     @discardableResult
-    func finishImport(_ pending: PendingImport, title: String, into caseChoice: CaseChoice) -> DocumentViewModel? {
+    func finishImport(_ pending: PendingImport, title: String, into project: ProjectID?) -> DocumentViewModel? {
         do {
-            let session = try library.importDocument(pending, title: title, into: caseChoice)
+            let session = try library.importDocument(pending, title: title, into: project)
             if case .importing = navigator.presentation { navigator.dismiss() }
             open(session.id)
             guard let model = documents.model(for: session.id) else { return nil }
@@ -339,36 +397,73 @@ final class AppModel {
         }
     }
 
-    /// A file from Files or "Open in mdoc", waiting for its title and case.
-    func receiveFile(_ url: URL) {
-        do {
-            if let pending = try importer.file(url) {
-                navigator.present(.importing(pending))
+    /// A file from Files, waiting for its title and Project: picked from
+    /// the + menu, it starts in the Project it was started from.
+    @discardableResult
+    func receiveFile(_ url: URL) -> Task<Void, Never> {
+        receiveFile(url, from: intakeProject)
+    }
+
+    /// "Open in mdoc" from another app: started from no Project, it starts
+    /// in Unfiled whatever page shows (#1091 Decision 35).
+    @discardableResult
+    func openInMdoc(_ url: URL) -> Task<Void, Never> {
+        receiveFile(url, from: nil)
+    }
+
+    /// A file waiting for its title and Project. It is copied (an image
+    /// read, stripped and encoded) off the main actor; the task ends once
+    /// it waits.
+    private func receiveFile(_ url: URL, from project: ProjectID?) -> Task<Void, Never> {
+        let importer = importer
+        return Task {
+            do {
+                if var pending = try await Task.detached(priority: .userInitiated, operation: { try importer.file(url) }).value {
+                    pending.project = project
+                    offer(pending)
+                }
+            } catch {
+                present(error)
             }
-        } catch {
-            present(error)
         }
     }
 
-    /// Pages from the document camera or Photos.
-    func receiveImages(_ images: [Data], scanned: Bool) {
-        do {
-            if let pending = try importer.images(images, scanned: scanned) {
-                navigator.present(.importing(pending))
+    /// Pages from the document camera or Photos, each read, stripped and
+    /// encoded off the main actor; the task ends once they wait, in the
+    /// Project they were started from.
+    @discardableResult
+    func receiveImages(_ images: [Data?], scanned: Bool) -> Task<Void, Never> {
+        let importer = importer
+        let project = intakeProject
+        return Task {
+            do {
+                let pending = try await Task.detached(priority: .userInitiated) {
+                    try importer.images(images, scanned: scanned)
+                }.value
+                if var pending {
+                    pending.project = project
+                    offer(pending)
+                    // Never silent: the pages left out are counted.
+                    if pending.unreadPages > 0 {
+                        show(ToastMessage(text: Importer.unreadNote(pending.unreadPages)))
+                    }
+                }
+            } catch {
+                present(error)
             }
-        } catch {
-            present(error)
         }
     }
 
-    /// Paste's one sheet: the text, its title and its case at once (ADR 0087).
-    func addText(_ text: String, title: String, into caseChoice: CaseChoice) {
+    /// Paste: the clipboard's text opens as a document titled by its first
+    /// line, in the Project whose page shows, else in Unfiled. Rename and
+    /// Move to Project change either after, so it asks nothing.
+    func paste(_ text: String) {
         guard let pending = Importer.text(text) else { return }
-        finishImport(pending, title: title, into: caseChoice)
+        finishImport(pending, title: pending.suggestedTitle, into: intakeProject)
     }
 
     /// Try a sample (ADR 0099): the made-up agreement in the phone's
-    /// language, in a case of its own, opened for review. The sample is
+    /// language, in Unfiled, opened for review. The sample is
     /// editable; trying it again opens it with its text as it came, asking
     /// first when it was edited (ADR 0109).
     func trySample() {
@@ -391,7 +486,7 @@ final class AppModel {
         // finder is downloaded; only into the sample itself, never the
         // document open before when the import fails.
         let pending = PendingImport(source: .sample(sample.text), suggestedTitle: sample.title)
-        finishImport(pending, title: sample.title, into: .newCase(name: sample.title))?.proposeStored(sample.names)
+        finishImport(pending, title: sample.title, into: nil)?.proposeStored(sample.names)
     }
 
     /// "Restore the sample?" answered Restore: its text as it came, with its
@@ -401,7 +496,7 @@ final class AppModel {
         model.restore(SampleDocument.forLanguages())
     }
 
-    // MARK: Rename and Move to case (ADR 0102)
+    // MARK: Rename and Move to Project (ADR 0102)
 
     func rename(_ id: DocumentID, to title: String) {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -414,10 +509,10 @@ final class AppModel {
         }
     }
 
-    func renameCase(_ id: CaseID, to name: String) {
+    func renameProject(_ id: ProjectID, to name: String) {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
-            try library.renameCase(id, to: name)
+            try library.renameProject(id, to: name)
             documents.all.forEach { $0.refresh() }
             Haptics.decision()
         } catch {
@@ -425,28 +520,43 @@ final class AppModel {
         }
     }
 
-    /// Move to case: the names take the case's aliases; the toast offers
+    /// Move to Project: the names take the Project's aliases; the toast offers
     /// Undo, which moves the document back.
-    func move(_ id: DocumentID, to target: CaseChoice) {
+    func move(_ id: DocumentID, to target: ProjectChoice) {
         do {
             guard let move = try library.move(id, to: target) else { return }
-            documents.model(for: id)?.refresh()
+            // Every open document: a Project's replies follow its documents.
+            refreshDocuments()
             Haptics.decision()
             show(ToastMessage(
-                text: String(localized: "Moved to \(move.to.name)"),
-                actionTitle: move.from == nil ? nil : String(localized: "Undo"),
-                action: move.from == nil ? nil : { [weak self] in self?.undoMove(move) }))
+                text: String(localized: "Moved to \(move.placeName)"),
+                actionTitle: String(localized: "Undo"),
+                action: { [weak self] in self?.undoMove(move) }))
         } catch {
             present(error)
         }
     }
 
-    private func undoMove(_ move: CaseMove) {
+    private func undoMove(_ move: ProjectMove) {
         do {
             let back = try library.undoMove(move)
-            documents.model(for: move.document)?.refresh()
+            refreshDocuments()
             Haptics.warning()
-            show(ToastMessage(text: String(localized: "Moved back to \(back.to.name)")))
+            show(ToastMessage(text: String(localized: "Moved back to \(back.placeName)")))
+        } catch {
+            present(error)
+        }
+    }
+
+    // MARK: Promote to Document (#1091 Decision 3)
+
+    /// A saved reply becomes a new document in its place (its Project, or
+    /// Unfiled), which opens, not reviewed; the reply stays.
+    func promote(_ reply: ReplyID) {
+        do {
+            let id = try library.promote(reply)
+            Haptics.decision()
+            open(id)
         } catch {
             present(error)
         }
@@ -475,12 +585,58 @@ final class AppModel {
             return nil
         }
         model.share(asFile: false)
-        defer { model.share = nil }
-        if let message = model.errorMessage {
+        defer {
+            model.share = nil
+            // Goes on from here (`take(_:on:)`), not as the document's own.
+            model.askingExit = nil
+        }
+        if let refusal = model.refusal {
+            navigator.present(.refusal(id, refusal))
+            model.refusal = nil
+        } else if let message = model.errorMessage {
             navigator.present(.error(message))
             model.errorMessage = nil
         }
         return model.share
+    }
+
+    /// "I checked the names myself" for document `id`, open or not; false
+    /// when it could not be saved, which says why.
+    private func confirmNamesChecked(_ id: DocumentID) -> Bool {
+        let wasHeld = documents.ids.contains(id)
+        defer { if !wasHeld { evictClosedDocuments() } }
+        let model: DocumentViewModel
+        do {
+            model = try documents.open(id)
+        } catch {
+            present(error)
+            return false
+        }
+        guard model.confirmNamesChecked() else {
+            navigator.present(.refusal(id, model.refusal ?? .failed))
+            model.refusal = nil
+            return false
+        }
+        return true
+    }
+
+    /// The step a refused Share offers for document `id`, as its own menu
+    /// would.
+    func step(for refusal: HandOffRefusal, of id: DocumentID) -> HandOffRefusal.Step? {
+        refusal.step(findsNames: setup.snapshot.tier == .detector)
+    }
+
+    /// The step, on the document it refused: it opens, then takes it. I
+    /// checked the names myself saves the check, and the same Share goes
+    /// on, from where it was asked (item 48).
+    func take(_ step: HandOffRefusal.Step, on id: DocumentID) {
+        navigator.dismiss()
+        if step == .namesChecked {
+            if confirmNamesChecked(id) { share(id) }
+            return
+        }
+        open(id)
+        documents.model(for: id)?.take(step)
     }
 
     // MARK: Delete with Undo (Q17)
@@ -488,28 +644,38 @@ final class AppModel {
     /// Delete: the document leaves the lists and a toast offers Undo; it is
     /// deleted when the toast ends, or when mdoc leaves the foreground.
     func delete(_ id: DocumentID) {
+        delete([id])
+    }
+
+    /// Delete of documents selected together (Unfiled's Select): one toast
+    /// offers Undo for all of them, as Delete does for one.
+    func delete(_ ids: [DocumentID]) {
         commitPendingDelete()
-        guard let document = library.document(id) else { return }
-        let wasOpen = navigator.openDocument == id
-        if wasOpen { showStart() }
-        library.hide(id)
+        let listed = ids.compactMap { library.document($0) }
+        guard !listed.isEmpty else { return }
+        let ids = listed.map(\.id)
+        let open = navigator.openDocument.flatMap { ids.contains($0) ? $0 : nil }
+        if open != nil { showStart() }
+        library.hide(ids)
+        let text = listed.count == 1
+            ? String(localized: "Deleted \(listed[0].title)")
+            : String(localized: "Deleted \(listed.count) documents")
         let toast = ToastMessage(
-            text: String(localized: "Deleted \(document.title)"),
-            actionTitle: String(localized: "Undo"),
+            text: text, actionTitle: String(localized: "Undo"),
             action: { [weak self] in self?.undoDelete() })
-        pendingDelete = PendingDelete(id: id, toast: toast.id, wasOpen: wasOpen)
+        pendingDelete = PendingDelete(ids: ids, toast: toast.id, wasOpen: open)
         show(toast)
     }
 
-    /// Undo of Delete: the document is back where it was, open again if it
-    /// was open.
+    /// Undo of Delete: the documents are back where they were, the open one
+    /// open again.
     func undoDelete() {
         guard let pending = pendingDelete else { return }
         pendingDelete = nil
-        library.unhide(pending.id)
+        library.unhide(pending.ids)
         Haptics.warning()
         // Open again where it closed, unless something else opened since.
-        if pending.wasOpen && navigator.destination == .start { open(pending.id) }
+        if let open = pending.wasOpen, navigator.destination == .start { self.open(open) }
     }
 
     /// The Delete waiting on its toast happens now; its toast, and the
@@ -518,9 +684,75 @@ final class AppModel {
         guard let pending = pendingDelete else { return }
         pendingDelete = nil
         if toast?.id == pending.toast { toast = nil }
-        documents.remove(pending.id)
+        // Its job stops: a scan or import that finished later would save
+        // the document again.
+        if let working = jobs.current?.documentID, pending.ids.contains(working) { jobs.cancel() }
+        pending.ids.forEach(documents.remove)
         do {
-            try library.delete(pending.id)
+            try library.delete(pending.ids)
+        } catch {
+            present(error)
+        }
+        // Their replies went with them, from other documents' Reply panes
+        // too; after a failure, the ones deleted before it.
+        refreshDocuments()
+    }
+
+    // MARK: Projects (#1091 Decisions 9, 33, 34)
+
+    /// New Project: an empty Project, named as every new one is, whose page
+    /// opens.
+    func newProject(named name: String) {
+        do {
+            guard let project = try library.createProject(named: name) else { return }
+            Haptics.decision()
+            openProject(project.id)
+        } catch {
+            present(error)
+        }
+    }
+
+    /// Delete Project…: with documents it asks what becomes of them; empty,
+    /// it asks to delete (`Presenter`).
+    func askToDeleteProject(_ id: ProjectID) {
+        guard library.project(id) != nil else { return }
+        navigator.present(.deleteProject(id))
+    }
+
+    /// Delete Project, answered: the Project and its own AI replies go, and
+    /// its documents go to Unfiled or with it. No Undo: the question was
+    /// the confirmation. Its page, if it shows, gives way to All Projects.
+    func deleteProject(_ id: ProjectID, documents choice: ProjectDeletion) {
+        // The question goes even though its alert stops matching first.
+        navigator.dismiss(Presentation.deleteProject(id).id)
+        commitPendingDelete()
+        guard let project = library.project(id) else { return }
+        let members = library.documents(in: id).map(\.id)
+        if choice == .deleteDocuments {
+            if let open = navigator.openDocument, members.contains(open) { showStart() }
+            if let working = jobs.current?.documentID, members.contains(working) { jobs.cancel() }
+        }
+        do {
+            try library.deleteProject(id, documents: choice)
+        } catch {
+            present(error)
+        }
+        if choice == .deleteDocuments {
+            members.filter { library.document($0) == nil }.forEach(documents.remove)
+        }
+        // Moved ones show Unfiled, and their replies; the others lose the
+        // Project's own.
+        refreshDocuments()
+        guard library.project(id) == nil else { return }
+        if navigator.project == id { open(.projects) }
+        Haptics.warning()
+        show(ToastMessage(text: String(localized: "Deleted \(project.name)")))
+    }
+
+    /// A swipe on a Project page's Always or Never row.
+    func removeListed(_ wording: String, always: Bool, from project: ProjectID) {
+        do {
+            try library.removeListed(wording, always: always, from: project)
         } catch {
             present(error)
         }

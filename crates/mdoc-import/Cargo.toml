@@ -2,15 +2,15 @@
 name = "mdoc-import"
 version = "0.1.0"
 edition = "2024"
-description = "GUI-free document import: conversion, OCR and its verified setup, recognition languages, model downloads and the DOCX preview worker (ADR 0069)."
+description = "GUI-free document import: conversion, OCR and its verified setup, recognition languages, model downloads and the DOCX preview worker."
 license = "GPL-3.0-or-later"
 publish = false
 repository = "https://github.com/lawkitt/mdoc"
 
 [dependencies]
 mdoc-store = { path = "../mdoc-store" }
-anydoc = { git = "https://github.com/lawkitt/anydoc.git", rev = "d01cce0dda4a8918fc4b603c4afe9c329102371c" }
-pdf-inspector = { git = "https://github.com/lawkitt/pdf-inspector.git", rev = "dd94189df44a979c009192a5abda049d06580981", features = ["ocr"] }
+anydoc = { git = "https://github.com/lawkitt/anydoc.git", rev = "3393a1eb27c15f255e8245ad8834215affe55fc3", default-features = false }
+pdf-inspector = { git = "https://github.com/lawkitt/pdf-inspector.git", rev = "7e35e4daaafee464727a5bab952e9d3859f3cc7f", features = ["ocr"] }
 sha2 = "0.11"
 ureq = { version = "3.4", default-features = false, features = ["rustls", "platform-verifier"] }
 tar = "0.4"
@@ -21,22 +21,64 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 url = "2"
-# Exact: pre-release API, matched to ONNX Runtime 1.27.0: downloaded on desktop
-# (src/ocr.rs), linked into the app on iOS (ADR 0085), where ort finds it in the
-# app's own executable.
+# Unlocks password-protected DOCX, XLSX and PPTX in memory; pinned in the
+# workspace manifest.
+craft-offcrypto = { workspace = true }
+# Unlocks password-protected DOC in memory; pinned in the workspace manifest.
+craft-doc-binary = { workspace = true }
+# The unlocked DOC's compound file, and the RC4 CryptoAPI key derivation.
+craft-cfb = { workspace = true }
+sha1 = "0.11"
+# The password and an unlocked document's bytes are wiped when dropped.
+zeroize = "1"
+# The image builder (image_pdf): decoding within limits, EXIF orientation,
+# and photos re-encoded as JPEG. Already in the tree through pdf-inspector.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# TIFF pages (image_pdf::tiff): every directory, and CCITT strips read raw for
+# passthrough. Already in the tree through image.
+tiff = "0.11"
+# Only on a locked PDF's refusal: tells encryption no password opens
+# (an unknown handler or algorithm) from a missing or wrong password, which
+# pdf-inspector reports alike. The version pdf-inspector reads with.
+lopdf = { version = "0.45", default-features = false }
+# Exact: pre-release API. Without an `api-*` feature it asks ONNX Runtime for
+# C API 17, which 1.17 and later serve: 1.32.0 downloaded on desktop
+# (src/ocr.rs) and packaged on Android, 1.27.0 linked into the app on iOS,
+# where ort finds it in the app's own executable.
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic"] }
 # Probe the ONNX Runtime before ort sees it (ocr::load_onnx_runtime); ort's own version.
 libloading = "0.9"
 
-# The supervised DOCX preview worker is a child process: desktop only (ADR 0085).
-[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
-# Exact: DOCX preview rendering changes between releases; bump by hand (ADR 0053).
-docxide-pdf = { version = "=0.18.0", default-features = false }
+# The DOCX preview: a supervised worker process on desktop, in process on
+# iOS; Android has no Original pane for DOCX yet.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Exact: DOCX preview rendering changes between releases; bump by hand.
+docxide-pdf = { version = "=0.21.4", default-features = false }
 roxmltree = "0.21"
+
+[dev-dependencies]
+# The CJK font test (#1036) reads the rendered PDF's fonts and glyphs; both
+# are already in the tree (pdf-inspector, docxide-pdf).
+lopdf = { version = "0.45", default-features = false }
+ttf-parser = "0.25"
+# The TIFF tests' decoded twin of a fax page (image_pdf::tiff), a CCITT
+# decoder independent of PDFium. Already in the tree through gpui-pdf's hayro.
+hayro-ccitt = "0.5"
 
 [target.'cfg(windows)'.dependencies]
 # Recognition defaults read the keyboard layouts.
 windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+# HEIC through WIC (image_pdf::heic::wic): COM interfaces, which windows-sys
+# lacks. The same 0.62 as GPUI's; Win32_Graphics_Imaging is the one feature
+# it doesn't already enable (the PROPVARIANT pair reads the orientation).
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_Graphics_Imaging",
+] }
 
 [lints]
 workspace = true
+

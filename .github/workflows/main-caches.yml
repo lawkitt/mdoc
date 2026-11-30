@@ -6,8 +6,9 @@ name: Main caches
 # commit helps nothing. ci.yml's main run saves the desktop jobs' (`checks`
 # and `test`, ADR 0100); this saves the iOS core's (`ios`), the detection
 # build's (`detection`) and the detection model, and the built iOS core
-# itself (target/ios, scripts/ios-core-cache.sh), which ci/ios restores to
-# skip that build. Same job ids as the queue's jobs, so the keys match.
+# itself (target/ios, scripts/ios/ios-core-cache.sh), which ci/ios (core)
+# restores to skip that build: ci-ios.yml's tests pin, the queue's (ADR
+# 0124). Same cache keys as the queue's jobs.
 on:
   push:
     branches: [main]
@@ -19,16 +20,21 @@ on:
       - "build/appicon.svg"
       - "docs/**"
       - ".github/workflows/actionlint.yml"
+      - ".github/actionlint.yaml"
       - ".github/dependabot.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer main replaces an older one's builds.
+# One build at a time, never cancelled: a newer main waits, and replaces an
+# older one that is still waiting. Cancelling a run while it saves leaves its
+# cache key reserved and never written, and no later run can save that key:
+# on 2026-11-13 five merges in 30 minutes cancelled four runs, one partway
+# through saving the iOS core, so every iOS job rebuilt it (+3 to 5 min).
 concurrency:
   group: main-caches
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   ios:

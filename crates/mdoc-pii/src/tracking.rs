@@ -1,4 +1,5 @@
-//! Live occurrence provenance and a reversible metadata journal. Never serialized.
+//! Live occurrence provenance and a reversible metadata journal. A saved
+//! review (`saved`) keeps the provenance, never the journal.
 use super::Category;
 use mdoc_history::{EditorTransaction, SourceEdit, inverse_edits};
 use std::{
@@ -54,6 +55,8 @@ pub(super) struct Exclusion {
     pub original: Arc<str>,
     pub identity: Option<u64>,
     pub id: u64,
+    /// Not a name: excluded like a Keep, but shown nowhere.
+    pub silent: bool,
 }
 #[derive(Default)]
 struct Delta {
@@ -203,6 +206,31 @@ impl Tracking {
         self.next_id += 1;
         self.next_id
     }
+    /// The last id handed out, which a saved review keeps (`saved`).
+    pub(crate) fn last_id(&self) -> u64 {
+        self.next_id
+    }
+    /// Provenance from a saved review at editor history state `history`, the
+    /// current one: no journal, so Undo never reaches past it.
+    pub(crate) fn restored(
+        applied: Vec<Applied>,
+        assignments: Vec<Assignment>,
+        exclusions: Vec<Exclusion>,
+        next_id: u64,
+        history: u64,
+    ) -> Self {
+        let mut tracking = Self {
+            applied,
+            assignments,
+            exclusions,
+            next_id,
+            current: Some(history),
+            head: history,
+            ..Default::default()
+        };
+        tracking.index();
+        tracking
+    }
     fn index(&mut self) {
         self.lookup.clear();
         self.lookup
@@ -227,6 +255,14 @@ impl Tracking {
         &mut self,
         mentions: impl IntoIterator<Item = (Range<usize>, Arc<str>, Option<u64>)>,
     ) {
+        self.exclude_many(mentions, false);
+    }
+    /// Keep these mentions, or with `silent` take them off as Not a name.
+    pub(crate) fn exclude_many(
+        &mut self,
+        mentions: impl IntoIterator<Item = (Range<usize>, Arc<str>, Option<u64>)>,
+        silent: bool,
+    ) {
         let mut exclusions: Vec<_> = mentions
             .into_iter()
             .map(|(range, original, identity)| Exclusion {
@@ -234,6 +270,7 @@ impl Tracking {
                 range,
                 original,
                 identity,
+                silent,
             })
             .collect();
         exclusions.sort_by_key(|e| e.range.start);
@@ -247,6 +284,41 @@ impl Tracking {
         let mut removed = Vec::new();
         self.exclusions.retain(|e| {
             if e.original.as_ref() == original {
+                removed.push(e.clone());
+                false
+            } else {
+                true
+            }
+        });
+        if let Some(delta) = self.current.and_then(|id| self.journal.get_mut(&id)) {
+            delta.removed_keeps.extend(removed);
+        }
+    }
+    /// Turn these Keep decisions into Not a name, as part of the current
+    /// step: each is lifted and excluded again, silently.
+    pub(crate) fn silence(&mut self, ranges: &HashSet<(usize, usize)>) {
+        let kept: Vec<_> = self
+            .exclusions
+            .iter()
+            .filter(|e| !e.silent && ranges.contains(&(e.range.start, e.range.end)))
+            .map(|e| (e.range.clone(), e.original.clone(), e.identity))
+            .collect();
+        if kept.is_empty() {
+            return;
+        }
+        let lifted = kept.iter().map(|(r, _, _)| (r.start, r.end)).collect();
+        self.unkeep(&lifted);
+        self.exclude_many(kept, true);
+    }
+    /// Lift exactly these Keep decisions and nothing else, as part of the
+    /// current step: Fix the words keeps them again as the new words.
+    pub(crate) fn unkeep(&mut self, ranges: &HashSet<(usize, usize)>) {
+        if ranges.is_empty() {
+            return;
+        }
+        let mut removed = Vec::new();
+        self.exclusions.retain(|e| {
+            if ranges.contains(&(e.range.start, e.range.end)) {
                 removed.push(e.clone());
                 false
             } else {
@@ -562,6 +634,17 @@ impl Tracking {
         source: &str,
         ids: &HashSet<u64>,
     ) -> Result<Vec<(Range<usize>, String)>, String> {
+        self.reversion_plan_to(source, ids, false)
+    }
+    /// Text edits returning these applied occurrences to their prior values,
+    /// or with `to_original` past every rename to the first original
+    /// (Not a name).
+    pub(crate) fn reversion_plan_to(
+        &self,
+        source: &str,
+        ids: &HashSet<u64>,
+        to_original: bool,
+    ) -> Result<Vec<(Range<usize>, String)>, String> {
         let targets: Vec<_> = self
             .applied
             .iter()
@@ -578,7 +661,14 @@ impl Tracking {
         }
         Ok(targets
             .into_iter()
-            .map(|o| (o.range.clone(), o.step.before.to_string()))
+            .map(|o| {
+                let value = if to_original {
+                    o.step.original()
+                } else {
+                    o.step.before.as_ref()
+                };
+                (o.range.clone(), value.to_string())
+            })
             .collect())
     }
     pub fn prepare_restore(
@@ -596,12 +686,14 @@ impl Tracking {
             })
             .collect()
     }
-    /// Record reverted occurrences; `keep` also excludes them from rediscovery.
+    /// Record reverted occurrences; `keep` also excludes them from
+    /// rediscovery, shown as kept or, with `silent`, nowhere (Not a name).
     pub fn commit_restore(
         &mut self,
         history: u64,
         restored: Vec<(Applied, Range<usize>)>,
         keep: bool,
+        silent: bool,
     ) {
         let mut added = Vec::new();
         let mut keeps = Vec::new();
@@ -611,9 +703,18 @@ impl Tracking {
                 keeps.push(Exclusion {
                     id,
                     range: range.clone(),
-                    original: old.step.before.clone(),
+                    // Not a name went back past every rename.
+                    original: if silent {
+                        old.step.original_shared().clone()
+                    } else {
+                        old.step.before.clone()
+                    },
                     identity: (old.step.identity != 0).then_some(old.step.identity),
+                    silent,
                 });
+            }
+            if silent {
+                continue;
             }
             if let Some(step) = old.step.predecessor.clone() {
                 added.push(Applied {

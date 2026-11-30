@@ -3,7 +3,9 @@ import XCTest
 
 /// Open → review → share → restore on the Rust core (ADR 0085's short
 /// XCUITest). The app imports the demo DOCX at launch and scans it with the
-/// structured rules, so no model is needed.
+/// structured rules, so no model is needed. The scope chip from two
+/// mentions is ReviewSnapshotTests' (#1076); this run still checks that one
+/// mention shows none.
 final class ReviewFlowUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -26,8 +28,10 @@ final class ReviewFlowUITests: XCTestCase {
         MdocUITest.tapAboveBottomBar(email, in: text, app)
         // The review bar opens on it (ADR 0098); Replace takes every mention.
         let replace = app.buttons["review-replace"]
-        XCTAssertTrue(replace.waitForExistence(timeout: 5))
+        XCTAssertTrue(replace.waitForExistence(timeout: MdocUITest.timeout))
         XCTAssertTrue(app.descendants(matching: .any)["review-alias"].firstMatch.exists)
+        // One mention: no All 1 / This one to choose between (#1036).
+        XCTAssertFalse(app.descendants(matching: .any)["review-scope"].firstMatch.exists)
         replace.tap()
         // The text view rebuilds its elements after a change; ask the app.
         XCTAssertTrue(app.links["EMAIL_1"].firstMatch.waitForExistence(timeout: 10))
@@ -37,47 +41,73 @@ final class ReviewFlowUITests: XCTestCase {
         // the bar back on it with no toast (ADR 0106), and the Undo button's
         // long press redoes.
         let toastUndo = app.buttons["toast-action"]
-        XCTAssertTrue(toastUndo.waitForExistence(timeout: 5))
+        XCTAssertTrue(toastUndo.waitForExistence(timeout: MdocUITest.timeout))
         toastUndo.tap()
-        XCTAssertTrue(toastUndo.waitForNonExistence(timeout: 5), "no Redo toast")
+        XCTAssertTrue(toastUndo.waitForNonExistence(timeout: 10), "no Redo toast")
         XCTAssertTrue(app.links[MdocUITest.email].firstMatch.waitForExistence(timeout: 10))
         let undo = app.buttons["review-undo"]
         XCTAssertTrue(undo.exists)
         undo.press(forDuration: 1.0)
         let redo = app.buttons["Redo"].firstMatch
-        XCTAssertTrue(redo.waitForExistence(timeout: 5))
+        XCTAssertTrue(redo.waitForExistence(timeout: MdocUITest.timeout))
         redo.tap()
         XCTAssertTrue(app.links["EMAIL_1"].firstMatch.waitForExistence(timeout: 10))
         if app.buttons["review-end"].exists { app.buttons["review-end"].tap() }
 
         // Replace any remaining proposals, as reviewed.
         let primary = app.buttons["primary-action"]
-        XCTAssertTrue(primary.waitForExistence(timeout: 5))
+        XCTAssertTrue(primary.waitForExistence(timeout: MdocUITest.timeout))
         if primary.label.hasPrefix("Replace") {
             primary.tap()
         }
 
         // Share: the share sheet opens with the pseudonymized text.
-        XCTAssertTrue(primary.label.hasPrefix("Share"))
+        XCTAssertTrue(primary.wait(until: NSPredicate(format: "label BEGINSWITH 'Share'"), timeout: MdocUITest.timeout), primary.label)
         primary.tap()
         let sheet = app.otherElements["ActivityListView"].firstMatch
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        XCTAssertTrue(sheet.waitForExistence(timeout: MdocUITest.timeout))
         MdocUITest.closeShareSheet(app)
 
-        // Restore: paste the AI's reply into the document.
-        app.buttons["paste-reply"].tap()
+        // Restore: one Paste restores the AI's reply on the clipboard.
+        MdocUITest.pasteReply("Write to EMAIL_1 today. EMAIL_9 is new.", in: app)
+
+        let restored = app.textViews["restored-text"]
+        XCTAssertTrue(restored.waitForExistence(timeout: MdocUITest.timeout))
+        XCTAssertTrue(
+            restored.wait(until: NSPredicate(format: "value CONTAINS %@", "Write to \(MdocUITest.email) today."), timeout: MdocUITest.timeout),
+            "the reply, restored")
+        let summary = app.staticTexts["restore-summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: MdocUITest.timeout))
+        XCTAssertTrue(summary.label.contains("1 value restored"), summary.label)
+        XCTAssertTrue(summary.label.contains("1 unrecognized"), summary.label)
+    }
+
+    /// Type a reply, beside Paste: a reply written by hand is restored too.
+    @MainActor
+    func testATypedReplyIsRestored() throws {
+        let app = MdocUITest.launch()
+        let document = MdocUITest.documentRow(app)
+        XCTAssertTrue(document.waitForExistence(timeout: 60))
+        document.tap()
+        let primary = app.buttons["primary-action"]
+        XCTAssertTrue(primary.waitForExistence(timeout: 30))
+        if app.buttons["review-end"].exists { app.buttons["review-end"].tap() }
+        if primary.label.hasPrefix("Replace") { primary.tap() }
+
+        let typeReply = app.buttons["type-reply"]
+        XCTAssertTrue(typeReply.waitForExistence(timeout: MdocUITest.timeout))
+        typeReply.tap()
         let editor = app.textViews["reply-editor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.tap()
-        editor.typeText("Write to EMAIL_1 today. EMAIL_9 is new.")
+        XCTAssertTrue(editor.waitForExistence(timeout: MdocUITest.timeout))
+        if !editor.wait(until: NSPredicate(format: "hasKeyboardFocus == true"), timeout: 5) { editor.tap() }
+        editor.typeText("Call EMAIL_1 back.")
         app.buttons["reply-restore"].tap()
 
         let restored = app.textViews["restored-text"]
         XCTAssertTrue(restored.waitForExistence(timeout: 10))
-        XCTAssertTrue((restored.value as? String)?.contains("Write to \(MdocUITest.email) today.") ?? false)
-        let summary = app.staticTexts["restore-summary"]
-        XCTAssertTrue(summary.label.contains("1 value restored"))
-        XCTAssertTrue(summary.label.contains("1 unrecognized"))
+        XCTAssertTrue(
+            restored.wait(until: NSPredicate(format: "value CONTAINS %@", "Call \(MdocUITest.email) back."), timeout: 10),
+            "the typed reply, restored")
     }
 }
 
@@ -100,13 +130,15 @@ enum MdocUITest {
 
     /// Launches with a fresh library that imports `seed` from the repository.
     /// `slowToasts`: a toast stays 15 s, for a test that checks a lot before
-    /// it taps Undo.
+    /// it taps Undo. `showsTips`: TipKit shows every tip, for a test of a
+    /// hint (the others see none).
     @MainActor
-    static func launch(seed: String = defaultSeed, slowToasts: Bool = false) -> XCUIApplication {
+    static func launch(seed: String = defaultSeed, slowToasts: Bool = false, showsTips: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-mdoc-ui-testing"]
         app.launchEnvironment["MDOC_SEED_FILE"] = repo.appendingPathComponent(seed).path
         if slowToasts { app.launchEnvironment["MDOC_SLOW_TOASTS"] = "1" }
+        if showsTips { app.launchEnvironment["MDOC_SHOW_TIPS"] = "1" }
         app.launch()
         return app
     }
@@ -199,15 +231,15 @@ enum MdocUITest {
         element.tap()
     }
 
-    /// The sidebar holds the documents and Settings (docs/mobile-ui.md,
-    /// Sidebar): on iPhone it slides out from ☰; on a wide iPad it stands
+    /// The sidebar holds the documents and Settings (docs/specs/mobile.md,
+    /// Navigation): on iPhone it slides out from ☰; on a wide iPad it stands
     /// beside the screen already.
     @MainActor
     static func revealSidebar(_ app: XCUIApplication) {
         let sidebar = app.descendants(matching: .any)["sidebar"].firstMatch
         if sidebar.exists && sidebar.isHittable { return }
         let button = app.buttons["show-sidebar"].firstMatch
-        guard button.waitForExistence(timeout: 5) else { return }
+        guard button.waitForExistence(timeout: MdocUITest.probeTimeout) else { return }
         // A tap in the first seconds after launch can be lost (#711), so tap
         // again until the drawer is open.
         for _ in 0..<5 {
@@ -224,11 +256,81 @@ enum MdocUITest {
         app.buttons["settings-button"].firstMatch.tap()
     }
 
-    /// The first document row in the sidebar, which it slides out for.
+    /// Puts `text` on the clipboard, as copying it in another app would,
+    /// for the app's Paste to read. Simulator only: on a phone the runner's
+    /// write never reaches the clipboard (its change count stays 0), so
+    /// Paste would restore whatever was copied last.
+    static func copy(_ text: String) {
+        #if targetEnvironment(simulator)
+            UIPasteboard.general.string = text
+        #else
+            XCTFail("a phone's test runner cannot write the clipboard: copy in an app, as pasteReply does")
+        #endif
+    }
+
+    /// Paste on the document's bar: one tap restores the reply on the
+    /// clipboard.
+    @MainActor
+    static func pasteReply(_ text: String, in app: XCUIApplication) {
+        #if targetEnvironment(simulator)
+            copy(text)
+        #else
+            copyInReplySheet(text, in: app)
+        #endif
+        tapWhenEnabled(app.descendants(matching: .any)["paste-reply"].firstMatch)
+    }
+
+    /// Copies `text` from Type a reply's box, with ⌘A and ⌘C, and cancels
+    /// the sheet: on a phone only an app in front writes the clipboard.
+    @MainActor
+    static func copyInReplySheet(_ text: String, in app: XCUIApplication) {
+        let typeReply = app.buttons["type-reply"].firstMatch
+        XCTAssertTrue(typeReply.waitUntilHittable(timeout: timeout), "no Type a reply")
+        typeReply.tap()
+        let editor = app.textViews["reply-editor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: timeout))
+        if !editor.wait(until: NSPredicate(format: "hasKeyboardFocus == true"), timeout: 5) { editor.tap() }
+        editor.typeText(text)
+        editor.typeKey("a", modifierFlags: .command)
+        editor.typeKey("c", modifierFlags: .command)
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: timeout), "Type a reply stayed open")
+    }
+
+    /// Taps a Paste control once it is enabled: it dims while the
+    /// clipboard is empty and takes a moment to see a copy made in the
+    /// runner, and a tap before then does nothing.
+    @MainActor
+    static func tapWhenEnabled(_ paste: XCUIElement) {
+        XCTAssertTrue(paste.waitForExistence(timeout: timeout))
+        XCTAssertTrue(paste.wait(until: NSPredicate(format: "isEnabled == true"), timeout: timeout), "Paste stayed dimmed")
+        paste.tap()
+    }
+
+    /// The first document row the sidebar's search lists before anything is
+    /// typed: the sidebar itself lists only documents to review (#1091
+    /// Decision 33).
     @MainActor
     static func anyDocumentRow(_ app: XCUIApplication) -> XCUIElement {
+        listedRow(app, NSPredicate(format: "identifier == 'document-row'"))
+    }
+
+    /// A row of the recent documents the sidebar's search lists before
+    /// anything is typed, matching `predicate`, whatever its status. A tap
+    /// on it opens the document from where the app is, as the sidebar's
+    /// rows do, with no page between.
+    @MainActor
+    static func listedRow(_ app: XCUIApplication, _ predicate: NSPredicate) -> XCUIElement {
         revealSidebar(app)
-        return app.descendants(matching: .any).matching(identifier: "document-row").firstMatch
+        let search = app.textFields["sidebar-search"].firstMatch
+        if search.waitForExistence(timeout: timeout) { search.tap() }
+        return app.descendants(matching: .any).matching(predicate).firstMatch
+    }
+
+    /// A recent document's row by title, whatever its status.
+    @MainActor
+    static func listedRow(_ app: XCUIApplication, title: String) -> XCUIElement {
+        listedRow(app, NSPredicate(format: "identifier == 'document-row' AND label BEGINSWITH %@", "\(title),"))
     }
 
     @MainActor
@@ -246,22 +348,34 @@ enum MdocUITest {
     @MainActor
     static func showIdentities(_ app: XCUIApplication) -> Bool {
         let heading = app.staticTexts["Identities"].firstMatch
-        if !heading.exists {
-            let button = app.buttons["identities-button"].firstMatch
-            guard button.waitForExistence(timeout: 2) else { return false }
+        if heading.exists { return true }
+        let button = app.buttons["identities-button"].firstMatch
+        guard button.waitForExistence(timeout: 2) else { return false }
+        // A tap can be lost on a slow runner (the drawer never opened in
+        // queue run 44977712791), so tap again while the button still
+        // takes taps; once the drawer covers it, it is opening.
+        for _ in 0..<3 {
             button.tap()
+            if heading.waitForExistence(timeout: probeTimeout) { return true }
+            guard button.isHittable else { break }
         }
-        return heading.waitForExistence(timeout: 5)
+        return heading.waitForExistence(timeout: MdocUITest.timeout)
     }
 
     @MainActor
     static func closeShareSheet(_ app: XCUIApplication) {
         let sheet = app.otherElements["ActivityListView"].firstMatch
         let close = app.buttons["Close"].firstMatch
-        if close.waitForExistence(timeout: 2) {
-            close.tap()
-        } else {
-            sheet.swipeDown(velocity: .fast)
+        // A tap on Close while the sheet still slides in can go nowhere on
+        // a slow runner (the sheet stayed open in queue run 42123124586):
+        // close it again until it has gone.
+        for _ in 0..<3 where sheet.exists {
+            if close.waitUntilHittable(timeout: probeTimeout) {
+                close.tap()
+            } else {
+                sheet.swipeDown(velocity: .fast)
+            }
+            _ = sheet.waitForNonExistence(timeout: 10)
         }
         // A tap while the sheet still slides away goes nowhere (#542): wait
         // until it is gone and Paste reply takes taps.

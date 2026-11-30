@@ -4,16 +4,19 @@ import SwiftUI
 
 /// What the user chose and what the app has learned about them, in one
 /// store: the App Group's defaults, which the Restore extension reads too
-/// (ADR 0104). Theme, the document font and Show Markdown (Settings ›
-/// Appearance), haptics, the review's hints and the setup card. UI tests
-/// keep theirs under a prefix of their own, cleared at each launch, so a
-/// test never changes the user's choices.
+/// (ADR 0104). Theme and the document font (Settings › Appearance), Show
+/// Markdown and comments (the title menu), the Original's Dark page,
+/// haptics, the review's hints, the setup card and the AI connector
+/// preview. UI tests keep theirs under a prefix of their own, cleared at
+/// each launch, so a test never changes the user's choices.
 @Observable
 final class Preferences: @unchecked Sendable {
     enum Key: String, CaseIterable {
         case theme
         case serif = "documentFontSerif"
         case showsSource = "showsMarkdownSource"
+        case showsComments
+        case darkPage = "originalDarkPage"
         case haptics
         case swipeLearned = "hint.swipe.learned"
         case longPressLearned = "hint.longPress.learned"
@@ -22,6 +25,9 @@ final class Preferences: @unchecked Sendable {
         case grabberBounced = "hint.grabber.bounced"
         case nudged = "reviewNudged"
         case setupCardDismissed
+        /// Settings › AI connector (preview): Milestone 2's phone loop
+        /// (#1164), off by default.
+        case aiConnectorPreview
     }
 
     /// The keys the app kept in its own defaults before they moved to the
@@ -79,6 +85,20 @@ final class Preferences: @unchecked Sendable {
         set { withMutation(keyPath: \.showsSource) { store.set(newValue, forKey: name(.showsSource)) } }
     }
 
+    /// The Original pane's comments on a DOCX page, on by default.
+    var showsComments: Bool {
+        get { access(keyPath: \.showsComments); return bool(.showsComments, default: true) }
+        set { withMutation(keyPath: \.showsComments) { store.set(newValue, forKey: name(.showsComments)) } }
+    }
+
+    /// The Original's Dark page, while the app is dark: on until turned
+    /// off (#1070), so a dark app shows a dark page; a choice stored before
+    /// stays.
+    var darkPage: Bool {
+        get { access(keyPath: \.darkPage); return bool(.darkPage, default: true) }
+        set { withMutation(keyPath: \.darkPage) { store.set(newValue, forKey: name(.darkPage)) } }
+    }
+
     // MARK: Review
 
     /// Settings › Review › Haptics, on until turned off.
@@ -99,32 +119,28 @@ final class Preferences: @unchecked Sendable {
         set { withMutation(keyPath: \.nudged) { store.set(newValue, forKey: name(.nudged)) } }
     }
 
-    /// The hints' keys: each set once its hint is learned.
+    /// The hints' keys from before TipKit kept them (ADR 0114): each set
+    /// once its hint was learned. Read once at launch, moved into TipKit,
+    /// then forgotten (`Hints`).
     static let hintKeys: [Key] = [.swipeLearned, .longPressLearned, .dragMergeLearned]
 
-    /// Changes whenever a hint is learned or reset, so a view showing a hint
-    /// line hears of it.
-    private var hintsRevision = 0
-
-    /// A hint's key (`hintKeys`) is set: the hint was used once, or
-    /// dismissed, and never shows again.
+    /// A hint's old key (`hintKeys`) is set: the hint was learned before
+    /// TipKit.
     func isLearned(_ key: Key) -> Bool {
-        _ = hintsRevision
-        return bool(key)
+        bool(key)
     }
 
-    func learn(_ key: Key) {
-        guard !bool(key) else { return }
-        store.set(true, forKey: name(key))
-        hintsRevision += 1
+    /// The old key, moved into TipKit.
+    func forget(_ key: Key) {
+        store.removeObject(forKey: name(key))
     }
 
-    /// Settings › Review › Reset tips: every hint shows again, at once.
+    /// Settings › Review › Reset tips: the one-time motions show again
+    /// (the hints themselves are TipKit's, `Hints.resetAll`).
     func resetTips() {
         for key in Self.hintKeys {
             store.removeObject(forKey: name(key))
         }
-        hintsRevision += 1
         withMutation(keyPath: \.grabberBounced) { store.removeObject(forKey: name(.grabberBounced)) }
         withMutation(keyPath: \.nudged) { store.removeObject(forKey: name(.nudged)) }
     }
@@ -135,6 +151,16 @@ final class Preferences: @unchecked Sendable {
     var setupCardDismissed: Bool {
         get { access(keyPath: \.setupCardDismissed); return bool(.setupCardDismissed) }
         set { withMutation(keyPath: \.setupCardDismissed) { store.set(newValue, forKey: name(.setupCardDismissed)) } }
+    }
+
+    // MARK: AI connector
+
+    /// Settings › AI connector (preview), off until turned on: with it off
+    /// nothing of Milestone 2 shows (#1164), neither Ask AI nor the
+    /// "Paste reply?" banner.
+    var aiConnectorPreview: Bool {
+        get { access(keyPath: \.aiConnectorPreview); return bool(.aiConnectorPreview) }
+        set { withMutation(keyPath: \.aiConnectorPreview) { store.set(newValue, forKey: name(.aiConnectorPreview)) } }
     }
 
     // MARK: Store

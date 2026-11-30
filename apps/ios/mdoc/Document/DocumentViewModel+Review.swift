@@ -43,6 +43,7 @@ extension DocumentViewModel {
     /// decided.
     func beginReview(focus: ReviewFocus? = nil) {
         guard !reviewWaitsForJob() else { return }
+        showTextForReview()
         updateReview { $0.begin(focus: focus) }
     }
 
@@ -140,6 +141,33 @@ extension DocumentViewModel {
         allReviewed(advanced)
     }
 
+    /// Not a name on the card under review, in the bar's scope (ADR 0122):
+    /// its mentions leave the order, so the bar moves on to the next
+    /// undecided name after where it stood, with no toast, not even "All
+    /// reviewed".
+    func notAName() {
+        guard let candidate = reviewedCandidate, !reviewWaitsForJob() else { return }
+        let order = reviewOrder
+        let index = order.index(of: candidate.id)
+        // The mentions before it that go too: All takes the identity's.
+        let gone = index.map { index in
+            reviewScope == .all
+                ? (0..<index).filter { order.candidate(at: $0)?.identityID == candidate.identityID }.count
+                : 0
+        }
+        guard perform({ try session.notAName(candidate.id, scope: reviewScope) }) else { return }
+        Haptics.decision()
+        updateReview { state -> ReviewState.Advance in
+            state.decided()
+            // The name after it now stands at its place, less those gone.
+            let before = index.flatMap { index in
+                let place = index - (gone ?? 0) - 1
+                return place >= 0 ? place : nil
+            }
+            return state.advanceAfterRemoval(from: before)
+        }
+    }
+
     /// A state pill in the full view: that one mention changes, and the bar
     /// stays where it is.
     func decideMention(_ id: CandidateID, _ decision: Decision) {
@@ -184,8 +212,11 @@ extension DocumentViewModel {
     }
 
     /// "All 15 reviewed · Undo", or "3 reviewed" at the end of a focus.
+    /// When this visit of the bar changed nothing (Done on a document
+    /// reviewed before), the bar closes quietly: Next's light haptic, no
+    /// toast, whose Undo would reach an earlier decision (ADR 0116).
     private func allReviewed(_ advance: ReviewState.Advance) {
-        guard case .allReviewed(let count, let focused) = advance else { return }
+        guard case .allReviewed(let count, let focused) = advance, review.changedThisVisit else { return }
         Haptics.success()
         toast = undoToast(focused ? String(localized: "\(count) reviewed") : String(localized: "All \(count) reviewed"))
     }
@@ -201,14 +232,19 @@ extension DocumentViewModel {
     /// a haptic say it, and an earlier toast's Undo goes, since it would
     /// reach one step further (ADR 0106). VoiceOver hears what was undone.
     /// Redo is on the Undo button's long press, ⇧⌘Z and VoiceOver.
-    func undo(fromSystem: Bool = false) {
+    func undo() {
         guard canUndo, !reviewWaitsForJob() else { return }
         guard perform(undoable: false, { try session.undo() }) else { return }
         Haptics.warning()
         let step = snapshot.redoStep
         // In edit mode the bar stays hidden: the text shows what changed,
         // and the notice names the step (ADR 0109).
-        if !isEditing { updateReview { $0.follow(step) } }
+        if !isEditing {
+            updateReview {
+                $0.follow(step)
+                $0.undid()
+            }
+        }
         announceEditUndo(true)
         toast = nil
         UIAccessibility.post(
@@ -216,11 +252,16 @@ extension DocumentViewModel {
             argument: step.map { String(localized: "Undid \($0.label)") } ?? String(localized: "Undone"))
     }
 
-    func redo(fromSystem: Bool = false) {
+    func redo() {
         guard canRedo, !reviewWaitsForJob() else { return }
         guard perform(undoable: false, { try session.redo() }) else { return }
         let step = snapshot.undoStep
-        if !isEditing { updateReview { $0.follow(step) } }
+        if !isEditing {
+            updateReview {
+                $0.follow(step)
+                $0.changed()
+            }
+        }
         toast = ToastMessage(
             text: step.map { String(localized: "Redid \($0.label)") } ?? String(localized: "Redone"),
             actionTitle: String(localized: "Undo"), action: { [weak self] in self?.undoTapped() })
@@ -430,6 +471,7 @@ extension DocumentViewModel {
     /// Scrolls the text to a match: onto its candidate when it is one.
     func reveal(_ range: SourceRange) {
         let covering = candidate(covering: range)
+        showTextForReview()
         updateReview { state in
             if let covering {
                 state.select(covering.id)
@@ -513,14 +555,14 @@ extension DocumentViewModel {
 
     private func undoFromSystem() {
         systemUndoSteps = max(systemUndoSteps - 1, 0)
-        undo(fromSystem: true)
+        undo()
         systemUndo?.registerUndo(withTarget: self) { $0.redoFromSystem() }
         systemUndo?.setActionName(snapshot.redoStep?.label ?? "")
     }
 
     private func redoFromSystem() {
         systemUndoSteps = min(systemUndoSteps + 1, Self.systemUndoLevels)
-        redo(fromSystem: true)
+        redo()
         systemUndo?.registerUndo(withTarget: self) { $0.undoFromSystem() }
         systemUndo?.setActionName(snapshot.undoStep?.label ?? "")
     }

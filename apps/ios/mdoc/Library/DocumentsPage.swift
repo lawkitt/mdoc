@@ -1,9 +1,10 @@
 import SwiftUI
 import VisionKit
 
-/// The Documents page (the sidebar's Documents row): every document,
-/// newest first, with search, the case filter and adding at the bottom
-/// (ADR 0099). Its empty state is the setup card and Start's ways in.
+/// All Documents (the sidebar's All Documents row): every document, newest
+/// first, with search and adding at the bottom (ADR 0099). A Project's own
+/// documents are on its page. Its empty state is the setup card and Home's
+/// ways in.
 struct DocumentsPage: View {
     @Bindable var app: AppModel
 
@@ -28,7 +29,7 @@ struct DocumentsPage: View {
                 }
                 // Under the card, not over the list: the card grows while
                 // the models download.
-                if library.isEmpty {
+                if showsEmptyState {
                     Section {
                         emptyState
                             .listRowBackground(Color.clear)
@@ -38,41 +39,21 @@ struct DocumentsPage: View {
             // Its own section, so the setup card above reads apart from it.
             Section {
                 ForEach(library.shownDocuments) { document in
-                    DocumentRow(document: document, caseSummary: library.caseSummary(of: document), findsNames: library.findsNames)
+                    DocumentListRow(app: app, document: document)
                         .tag(document.id)
-                        .swipeActions {
-                            Button("Delete", role: .destructive) {
-                                app.delete(document.id)
-                            }
-                        }
-                        .contextMenu {
-                            Button {
-                                app.open(document.id)
-                            } label: {
-                                Label("Open", systemImage: "doc.text")
-                            }
-                            DocumentMenuItems(app: app, document: document)
-                        } preview: {
-                            DocumentPreview(document: document, caseSummary: library.caseSummary(of: document), findsNames: library.findsNames)
-                        }
                 }
             }
         }
         .overlay {
-            if library.isEmpty && !showsSetupCard {
+            if showsEmptyState && !showsSetupCard {
                 emptyState
             }
         }
-        .navigationTitle("Documents")
+        .navigationTitle("All Documents")
         .modifier(DocumentsSearch(library: library))
         .toolbar {
             if let showSidebar {
                 SidebarButton(action: showSidebar)
-            }
-            if library.offersCaseFilter {
-                ToolbarItem(placement: .primaryAction) {
-                    caseFilterMenu
-                }
             }
             // Adding sits within thumb reach: Scan prominent, the rest in
             // the + menu (ADR 0099).
@@ -91,8 +72,14 @@ struct DocumentsPage: View {
                 addMenu
             }
         }
-        .refreshable { library.refresh() }
+        .refreshable {
+            // A reply Restore with mdoc saved meanwhile.
+            app.takeInChanges()
+            library.refresh()
+        }
     }
+
+    private var showsEmptyState: Bool { library.isEmpty }
 
     private var showsSetupCard: Bool {
         app.setup.showsCard && !app.openDocumentShowsSetup
@@ -105,29 +92,17 @@ struct DocumentsPage: View {
             .frame(maxWidth: 520)
     }
 
-    /// From two cases: the page shows one case's documents, or all.
-    private var caseFilterMenu: some View {
-        Menu {
-            Picker("Case", selection: Bindable(library).caseFilter) {
-                Text("All cases").tag(CaseID?.none)
-                ForEach(library.cases) { summary in
-                    Label {
-                        Text(summary.name)
-                    } icon: {
-                        Image(systemName: "circle.fill")
-                    }
-                    .tint(summary.colour.color)
-                    .tag(CaseID?.some(summary.id))
-                }
-            }
-        } label: {
-            Label("Case", systemImage: library.caseFilter == nil
-                ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-        }
-        .accessibilityIdentifier("case-filter")
-    }
-
     private var addMenu: some View {
+        AddMenu(app: app)
+    }
+}
+
+/// The + menu of a page's bottom bar: what it adds lands in the Project
+/// whose page shows, else in Unfiled (#1091 Decision 35).
+struct AddMenu: View {
+    let app: AppModel
+
+    var body: some View {
         Menu {
             NewMenuItems(app: app)
         } label: {
@@ -138,14 +113,44 @@ struct DocumentsPage: View {
     }
 }
 
-/// Search over titles and case names, from `LibraryModel.searchThreshold`
+/// A document's row in a page's list: Delete on a swipe, and its menu on a
+/// long press. The Project tag shows where the list mixes Projects.
+struct DocumentListRow: View {
+    let app: AppModel
+    let document: LibraryDocument
+    var showsProject = true
+
+    private var library: LibraryModel { app.library }
+    private var summary: ProjectSummary? { showsProject ? library.projectSummary(of: document) : nil }
+
+    var body: some View {
+        DocumentRow(document: document, projectSummary: summary, findsNames: library.findsNames)
+            .swipeActions {
+                Button("Delete", role: .destructive) {
+                    app.delete(document.id)
+                }
+            }
+            .contextMenu {
+                Button {
+                    app.open(document.id)
+                } label: {
+                    Label("Open", systemImage: "doc.text")
+                }
+                DocumentMenuItems(app: app, document: document)
+            } preview: {
+                DocumentPreview(document: document, projectSummary: summary, findsNames: library.findsNames)
+            }
+    }
+}
+
+/// Search over titles and Project names, from `LibraryModel.searchThreshold`
 /// documents.
 private struct DocumentsSearch: ViewModifier {
     @Bindable var library: LibraryModel
 
     func body(content: Content) -> some View {
         if library.offersSearch {
-            content.searchable(text: $library.query, prompt: Text("Documents and cases"))
+            content.searchable(text: $library.query, prompt: Text("Documents and Projects"))
         } else {
             content
         }
@@ -153,10 +158,10 @@ private struct DocumentsSearch: ViewModifier {
 }
 
 /// A document on the Documents page (ADR 0099): a source tile, the title, then the state
-/// in its color, when it last changed, and the case as a tag.
+/// in its color, when it last changed, and the Project as a tag.
 struct DocumentRow: View {
     let document: LibraryDocument
-    let caseSummary: CaseSummary?
+    let projectSummary: ProjectSummary?
     let findsNames: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -173,20 +178,20 @@ struct DocumentRow: View {
                     .font(Typography.body.weight(.medium))
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
                     .fixedSize(horizontal: false, vertical: true)
-                // One line when it fits; else the case on its own line;
+                // One line when it fits; else the Project on its own line;
                 // else every part on its own line, so nothing truncates.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Space.xs) {
                         statusAndTime(stacked: false)
-                        caseTag
+                        projectTag
                     }
                     VStack(alignment: .leading, spacing: Space.xxs) {
                         statusAndTime(stacked: false)
-                        caseTag
+                        projectTag
                     }
                     VStack(alignment: .leading, spacing: Space.xxs) {
                         statusAndTime(stacked: true)
-                        caseTag
+                        projectTag
                     }
                 }
             }
@@ -197,7 +202,7 @@ struct DocumentRow: View {
         .accessibilityIdentifier("document-row")
     }
 
-    /// Stacked (narrow or large text): the status, the time and the case
+    /// Stacked (narrow or large text): the status, the time and the Project
     /// each on a line of their own, so nothing truncates.
     @ViewBuilder
     private func statusAndTime(stacked: Bool) -> some View {
@@ -223,9 +228,9 @@ struct DocumentRow: View {
     }
 
     @ViewBuilder
-    private var caseTag: some View {
-        if let caseSummary {
-            CaseTag(summary: caseSummary, showsName: caseSummary.name != document.title)
+    private var projectTag: some View {
+        if let projectSummary {
+            ProjectTag(summary: projectSummary, showsName: projectSummary.name != document.title)
         }
     }
 
@@ -236,11 +241,11 @@ struct DocumentRow: View {
             : .dateTime.day().month(.abbreviated)
     }
 
-    /// "Settlement agreement, 1 to review, case Settlement agreement".
+    /// "Settlement agreement, 1 to review, Project Settlement agreement".
     private var spoken: String {
         var parts = [document.title, status]
-        if let caseSummary {
-            parts.append(String(localized: "case \(caseSummary.name)"))
+        if let projectSummary {
+            parts.append(String(localized: "Project \(projectSummary.name)"))
         }
         return parts.joined(separator: ", ")
     }
@@ -270,25 +275,25 @@ struct DocumentRow: View {
 /// The long-press preview of a document: its row, larger.
 private struct DocumentPreview: View {
     let document: LibraryDocument
-    let caseSummary: CaseSummary?
+    let projectSummary: ProjectSummary?
     let findsNames: Bool
 
     var body: some View {
-        DocumentRow(document: document, caseSummary: caseSummary, findsNames: findsNames)
+        DocumentRow(document: document, projectSummary: projectSummary, findsNames: findsNames)
             .padding(Space.m)
             .frame(width: 320, alignment: .leading)
     }
 }
 
-/// The case as a small tag: its colour dot, and its name when it says
+/// The Project as a small tag: its colour dot, and its name when it says
 /// something the title does not.
-struct CaseTag: View {
-    let summary: CaseSummary
+struct ProjectTag: View {
+    let summary: ProjectSummary
     let showsName: Bool
 
     var body: some View {
         HStack(spacing: Space.xxs) {
-            CaseDot(colour: summary.colour)
+            ProjectDot(colour: summary.colour)
             if showsName {
                 Text(summary.name)
                     .lineLimit(1)

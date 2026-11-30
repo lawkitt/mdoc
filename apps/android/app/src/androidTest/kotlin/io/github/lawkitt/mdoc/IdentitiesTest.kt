@@ -9,7 +9,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.github.lawkitt.mdoc.core.CaseChoice
 import io.github.lawkitt.mdoc.core.Category
 import io.github.lawkitt.mdoc.core.ImportSource
 import io.github.lawkitt.mdoc.core.JobObserver
@@ -36,7 +35,7 @@ class IdentitiesTest {
         val title = "Identities ${System.nanoTime()}"
         // The name only at the end of a long letter, far below the first screen.
         val letter = (1..80).joinToString("\n\n") { "Paragraph $it of the letter." } + "\n\nSigned, Priya Shah."
-        val session = core.app.core.documents.importDocument(ImportSource.Text(letter), title, CaseChoice.New(title))
+        val session = core.app.core.documents.importDocument(ImportSource.Text(letter), title)
         session.recognize(object : JobObserver {
             override fun stage(stage: JobStage) = Unit
 
@@ -46,8 +45,7 @@ class IdentitiesTest {
         session.addReplacement(SourceRange(start, start + "Priya Shah".length), Category.Person)
 
         compose.activityRule.scenario.onActivity { it.recreate() }
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText(title)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(title).performClick()
+        compose.openDocument(title)
         compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Identities")).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasContentDescription("Identities")).onFirst().performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Priya Shah")).fetchSemanticsNodes().isNotEmpty() }
@@ -59,7 +57,7 @@ class IdentitiesTest {
     fun aLongPressKeepsAllOfAnIdentity() {
         val title = "Keep all ${System.nanoTime()}"
         val letter = "Dear Priya Shah, Priya Shah's claim is ready."
-        val session = core.app.core.documents.importDocument(ImportSource.Text(letter), title, CaseChoice.New(title))
+        val session = core.app.core.documents.importDocument(ImportSource.Text(letter), title)
         session.recognize(object : JobObserver {
             override fun stage(stage: JobStage) = Unit
 
@@ -76,16 +74,16 @@ class IdentitiesTest {
         )
 
         compose.activityRule.scenario.onActivity { it.recreate() }
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText(title)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(title).performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Identities")).fetchSemanticsNodes().isNotEmpty() }
+        compose.openDocument(title)
+        compose.waitUntil(HOST_STALLS) { compose.onAllNodes(hasContentDescription("Identities")).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasContentDescription("Identities")).onFirst().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Proposed", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(HOST_STALLS) { compose.onAllNodes(hasText("Proposed", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasText("Priya Shah")).onFirst().performTouchInput { longClick() }
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Keep all")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(HOST_STALLS) { compose.onAllNodes(hasText("Keep all")).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasText("Keep all")).onFirst().performClick()
-        // Both mentions kept: the identity leaves the list and nothing is left to review.
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText("PERSON_1", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        // Both mentions kept: nothing is left to review, then the identity leaves the list.
+        compose.waitUntil(HOST_STALLS) { session.snapshot().pendingCount == 0 }
+        compose.waitUntil(HOST_STALLS) { compose.onAllNodes(hasText("PERSON_1", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
         assertEquals(0, session.snapshot().pendingCount)
     }
 }

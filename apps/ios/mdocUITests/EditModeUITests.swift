@@ -21,45 +21,47 @@ final class EditModeUITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 10))
 
         // Edit is offered with Show Markdown on, as in live preview.
-        XCTAssertTrue(app.buttons["edit-button"].waitForExistence(timeout: 5))
-        app.buttons["document-menu"].tap()
-        let showMarkdown = app.descendants(matching: .any)["show-markdown"].firstMatch
-        XCTAssertTrue(showMarkdown.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["edit-button"].waitForExistence(timeout: MdocUITest.timeout))
+        app.buttons["title-menu"].tap()
+        let showMarkdown = MdocUITest.menuItem("Show Markdown", app)
+        XCTAssertTrue(showMarkdown.waitForExistence(timeout: MdocUITest.timeout))
         showMarkdown.tap()
         let edit = app.buttons["edit-button"]
-        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertTrue(edit.waitForExistence(timeout: MdocUITest.timeout))
         XCTAssertEqual(edit.label, "Edit text")
         edit.tap()
 
         // Done shows and the review bar stays away; with no selection the
-        // keyboard waits for a tap in the text (ADR 0110).
+        // keyboard waits for a tap in the text (ADR 0110). Once the screen
+        // has settled, a keyboard on its way would have slid in.
         let done = app.buttons["done-editing"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.waitForExistence(timeout: MdocUITest.timeout))
         XCTAssertEqual(done.label, "Done editing")
         XCTAssertFalse(app.descendants(matching: .any)["review-bar"].firstMatch.exists)
-        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2), "the keyboard waits for a tap")
+        MdocUITest.settledScreen()
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard waits for a tap")
         MdocUITest.tapIntoText(app)
 
         app.typeText(Self.marker)
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS %@", Self.marker), timeout: 5))
+        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS %@", Self.marker), timeout: MdocUITest.timeout))
 
-        // ⌘Z undoes the typing as one step; ⇧⌘Z makes it again. The first
-        // hardware key after the software keyboard can be lost in the
-        // switch (see `caretToTheEnd`): then ⌘Z goes again, which with the
-        // typing the only step changes nothing more.
+        // ⌘Z undoes the typing as one step; ⇧⌘Z makes it again.
         let undone = NSPredicate(format: "NOT (value CONTAINS %@)", "Zephyrine")
-        app.typeKey("z", modifierFlags: .command)
-        if !text.wait(until: undone, timeout: 3) { app.typeKey("z", modifierFlags: .command) }
-        XCTAssertTrue(text.wait(until: undone, timeout: 5))
+        XCTAssertTrue(press("z", .command, until: undone, in: text, app), "⌘Z undid the typing")
         let redone = NSPredicate(format: "value CONTAINS %@", Self.marker)
-        app.typeKey("z", modifierFlags: [.command, .shift])
-        if !text.wait(until: redone, timeout: 3) { app.typeKey("z", modifierFlags: [.command, .shift]) }
-        XCTAssertTrue(text.wait(until: redone, timeout: 5))
+        XCTAssertTrue(press("z", [.command, .shift], until: redone, in: text, app), "⇧⌘Z made it again")
 
-        // Done, then mdoc leaves the foreground: the typing is saved.
+        // Done, then mdoc leaves the foreground: the typing is saved as the
+        // scene leaves the active phase, before iOS lets it run in the
+        // background (`MdocApp`), so it is stopped only once it is there
+        // (#818).
         done.tap()
-        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertTrue(edit.waitForExistence(timeout: MdocUITest.timeout))
         XCUIDevice.shared.press(.home)
+        XCTAssertTrue(
+            MdocUITest.wait(timeout: MdocUITest.timeout) {
+                app.state == .runningBackground || app.state == .runningBackgroundSuspended
+            }, "mdoc is in the background")
         app.terminate()
 
         // The same library, as the last launch left it.
@@ -73,6 +75,22 @@ final class EditModeUITests: XCTestCase {
         let reopened = again.textViews["document-text"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 10))
         XCTAssertTrue(reopened.wait(until: NSPredicate(format: "value CONTAINS %@", "Zephyrine notes"), timeout: 10))
+    }
+
+    /// `key` with `flags` until `text` matches `done`. The first hardware
+    /// key after the software keyboard can be lost in the switch (see
+    /// `caretToTheEnd`), so it goes again; with the typing the only step, a
+    /// key past it changes nothing more (#818).
+    @MainActor
+    private func press(
+        _ key: String, _ flags: XCUIElement.KeyModifierFlags, until done: NSPredicate, in text: XCUIElement,
+        _ app: XCUIApplication
+    ) -> Bool {
+        for _ in 0..<4 {
+            app.typeKey(key, modifierFlags: flags)
+            if text.wait(until: done, timeout: 3) { return true }
+        }
+        return false
     }
 
     // MARK: Modes (ADR 0110)
@@ -119,76 +137,80 @@ final class EditModeUITests: XCTestCase {
         let edit = app.buttons["edit-button"]
         edit.tap()
         let done = app.buttons["done-editing"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        // No selection: nothing moves and the keyboard waits for a tap.
-        XCTAssertFalse(app.buttons["toolbar-bold"].waitForExistence(timeout: 2), "the keyboard waits for a tap")
+        XCTAssertTrue(done.waitForExistence(timeout: MdocUITest.timeout))
+        // No selection: nothing moves and the keyboard waits for a tap
+        // (checked on the settled screen, as above).
+        MdocUITest.settledScreen()
+        XCTAssertFalse(app.buttons["toolbar-bold"].exists, "the keyboard waits for a tap")
         done.tap()
-        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertTrue(edit.waitForExistence(timeout: MdocUITest.timeout))
         let after = text.links[label].firstMatch
-        XCTAssertTrue(after.waitForExistence(timeout: 5))
+        XCTAssertTrue(after.waitForExistence(timeout: MdocUITest.timeout))
         MdocUITest.settledScreen()
         XCTAssertEqual(after.frame.minY, before, accuracy: 24, "the pencil and Done keep the place")
 
         // A word selected in edit mode stays selected through Done.
         edit.tap()
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.waitForExistence(timeout: MdocUITest.timeout))
         MdocUITest.tapIntoText(app)
         MdocUITest.caretToTheEnd(app)
         app.typeText("\nZephyrine")
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value ENDSWITH %@", "Zephyrine"), timeout: 5))
+        XCTAssertTrue(text.wait(until: NSPredicate(format: "value ENDSWITH %@", "Zephyrine"), timeout: MdocUITest.timeout))
         app.typeKey(.leftArrow, modifierFlags: [.option, .shift])
         done.tap()
-        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertTrue(edit.waitForExistence(timeout: MdocUITest.timeout))
         // The next pencil brings the keyboard up on it: typing replaces it.
         edit.tap()
         XCTAssertTrue(app.buttons["toolbar-bold"].waitForExistence(timeout: 10), "a selection brings the keyboard up")
         app.typeText("Quillon")
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value ENDSWITH %@", "Quillon"), timeout: 5))
+        XCTAssertTrue(text.wait(until: NSPredicate(format: "value ENDSWITH %@", "Quillon"), timeout: MdocUITest.timeout))
         XCTAssertFalse((text.value as? String ?? "").contains("Zephyrine"), "the selection was replaced")
     }
 
-    /// iPhone: no Identities button and no right-edge swipe while editing;
-    /// Done brings the button back.
+    /// iPhone: no Identities button and no right-edge swipe while editing,
+    /// and Done brings the button back; Original while editing hides the
+    /// keyboard and keeps edit mode, and Text brings the keyboard back at
+    /// the same caret. (Two tests until ADR 0112's sweep, which saved a
+    /// launch: Identities' header shows with no names too, so the swipe
+    /// still has a drawer to open.)
     @MainActor
-    func testIdentitiesHiddenWhileEditing() throws {
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the iPhone drawer")
-        let (app, text) = open(seed: MdocUITest.markdownFixture, title: MdocUITest.markdownTitle)
-        XCTAssertTrue(text.links[MdocUITest.markdownEmail].firstMatch.waitForExistence(timeout: 30))
+    func testIdentitiesHideAndTheOriginalRoundTripKeepsTheCaret() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the iPhone drawer and switch")
+        let (app, text) = open(seed: "tests/fixtures/import/text.pdf", title: nil)
         let identities = app.buttons["identities-button"]
         XCTAssertTrue(identities.exists)
         app.buttons["edit-button"].tap()
         let done = app.buttons["done-editing"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.waitForExistence(timeout: MdocUITest.timeout))
         XCTAssertFalse(identities.exists, "no Identities button while editing")
-        // The right edge's swipe opens nothing.
+        // The right edge's swipe opens nothing: the drawer decides during
+        // the drag, and XCUITest waits for a slide to end before it looks.
         let window = app.windows.firstMatch
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
-        XCTAssertFalse(app.staticTexts["Identities"].firstMatch.waitForExistence(timeout: 2), "no drawer while editing")
+        XCTAssertFalse(app.staticTexts["Identities"].firstMatch.exists, "no drawer while editing")
         XCTAssertTrue(done.isHittable)
-        done.tap()
-        XCTAssertTrue(identities.waitForExistence(timeout: 5))
-    }
-
-    /// iPhone: Original while editing hides the keyboard and keeps edit
-    /// mode; Text brings the keyboard back at the same caret.
-    @MainActor
-    func testTheOriginalRoundTripKeepsTheCaret() throws {
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the iPhone switch")
-        let (app, text) = open(seed: "tests/fixtures/import/text.pdf", title: nil)
-        app.buttons["edit-button"].tap()
-        XCTAssertTrue(app.buttons["done-editing"].waitForExistence(timeout: 5))
         MdocUITest.tapIntoText(app)
         app.typeText("Zephyrine ")
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS %@", "Zephyrine "), timeout: 5))
+        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS %@", "Zephyrine "), timeout: MdocUITest.timeout))
         let original = app.segmentedControls.buttons["Original"].firstMatch
         XCTAssertTrue(original.exists, "the switch stays in edit mode")
-        original.tap()
+        // A tap on the switch can be lost on a slow runner while the
+        // keyboard is up (queue run 43386960651): tap until Original is
+        // chosen, then the keyboard goes.
+        let chosen = NSPredicate(format: "isSelected == true")
+        for _ in 0..<3 {
+            original.tap()
+            if original.wait(until: chosen, timeout: MdocUITest.probeTimeout) { break }
+        }
+        XCTAssertTrue(original.isSelected, "Original is chosen")
         XCTAssertTrue(app.buttons["toolbar-bold"].wait(until: NSPredicate(format: "exists == false"), timeout: 5), "Original hides the keyboard")
         XCTAssertTrue(app.buttons["done-editing"].exists, "edit mode stays on")
         app.segmentedControls.buttons["Text"].firstMatch.tap()
         XCTAssertTrue(app.buttons["toolbar-bold"].waitForExistence(timeout: 10), "Text brings the keyboard back")
         app.typeText("Quillon")
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS %@", "Zephyrine Quillon"), timeout: 5), "the same caret")
+        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS %@", "Zephyrine Quillon"), timeout: MdocUITest.timeout), "the same caret")
+        done.tap()
+        XCTAssertTrue(identities.waitForExistence(timeout: MdocUITest.timeout), "Done brings Identities back")
     }
 }

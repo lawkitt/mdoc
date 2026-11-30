@@ -8,7 +8,7 @@ import XCTest
 /// .docx keeps running in the background past the short grace iOS gives
 /// without that task; a text PDF comes in. `just ios-device-test <udid>`
 /// copies the fixtures into the app's container and runs this; it skips on the Simulator. It needs a phone at
-/// the detector tier (8 GB); the detector comes from the phone's own
+/// the detector tier (4 GB); the detector comes from the phone's own
 /// library or, the first time, a download that later runs keep.
 final class DeviceLongJobsUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -60,7 +60,7 @@ final class DeviceLongJobsUITests: XCTestCase {
         // A phone with no detector in either library: Find names offers its
         // download (ADR 0090) and goes on once it is in.
         let detector = app.buttons["setup-download"].firstMatch
-        if detector.waitForExistence(timeout: 5) {
+        if detector.waitForExistence(timeout: MdocUITest.probeTimeout) {
             detector.tap()
             MdocUITest.answerCellularQuestion(app)
         }
@@ -168,13 +168,10 @@ final class DeviceLongJobsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [found], timeout: timeout), .completed, "\(element) never matched \(predicate)")
     }
 
-    /// A sidebar row by title, whatever its status.
+    /// A row on All Documents by title, whatever its status.
     @MainActor
     private static func row(_ app: XCUIApplication, title: String) -> XCUIElement {
-        MdocUITest.revealSidebar(app)
-        return app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier == 'document-row' AND label BEGINSWITH %@", "\(title),"))
-            .firstMatch
+        MdocUITest.listedRow(app, title: title)
     }
 }
 

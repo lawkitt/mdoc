@@ -3,14 +3,16 @@
 //! `mdoc_pii::Review` as the same `mdoc_history` transactions, in the same
 //! order, as on desktop (`src/pii/ui.rs` `commit_plans` and
 //! `checkpoint_review`, `src/pii/ui/mapping/popup.rs`, `src/pii/ui/mapping.rs`
-//! and `src/pii/ui/case_sync.rs`). The history is a line of states, each
-//! one user action, typing coalesced into "Typing" steps (`typing`, ADR
-//! 0109): Undo and Redo travel it as desktop's editor does (`history`, ADR
-//! 0098), and the identity tools are desktop's mapping changes (`mapping`).
+//! and `src/pii/ui/project_sync.rs`). The history is a line of states, each
+//! one user action, typing coalesced into "Typing" steps (`typing`): Undo
+//! and Redo travel it as desktop's editor does (`history`), and the identity
+//! tools are desktop's mapping changes (`mapping`).
 mod history;
 mod ids;
 mod mapping;
+mod selection;
 mod typing;
+pub(crate) mod words;
 
 use crate::CoreError;
 pub use history::StepKind;
@@ -20,6 +22,7 @@ use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
     restore::{ExportedIdentity, plan_join},
+    saved::SavedReview,
     tracking::ReplacementPlan,
 };
 use std::{
@@ -29,14 +32,25 @@ use std::{
 };
 pub use typing::Typed;
 
-/// Where a decision or an identity change reaches (ADR 0085's review sheet,
-/// ADR 0098's scope chip).
+/// Where a decision or an identity change reaches (the review sheet's
+/// scope chip).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Scope {
     /// Just this mention.
     This,
     /// Every mention of its identity.
     All,
+}
+
+/// What reverted replacements become.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reverted {
+    /// Proposals again.
+    Proposed,
+    /// Kept as their originals.
+    Kept,
+    /// Not a name: excluded, shown nowhere.
+    NotAName,
 }
 
 /// What sits at a mention's range.
@@ -65,8 +79,8 @@ pub(crate) struct ReviewText {
     base: Option<history::Saved>,
     /// The step in progress's edits, one sorted batch per transaction.
     edits: Vec<Vec<SourceEdit>>,
-    /// Merge hints dismissed here or in the case, by the wordings that
-    /// matched (`MergeHint::pair`, ADR 0080).
+    /// Merge hints dismissed here or in the Project, by the wordings that
+    /// matched (`MergeHint::pair`).
     dismissed: HashSet<(Arc<str>, Arc<str>)>,
     /// Mention ids that survive changes (`ids`).
     pub ids: ids::MentionIds,
@@ -78,14 +92,14 @@ pub(crate) struct ReviewText {
 }
 
 /// A review's counts (`ReviewText::counts`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Counts {
     pub proposed: u64,
     pub replaced: u64,
     pub kept: u64,
 }
 
-fn text_revision(text: &str) -> u64 {
+pub(crate) fn text_revision(text: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
@@ -102,6 +116,35 @@ impl ReviewText {
         let text = document.text.clone();
         document.review.refresh(&text);
         document
+    }
+
+    /// The review as the document keeps it (`mdoc_pii::saved`).
+    pub(crate) fn saved_review(&self) -> SavedReview {
+        self.review.save()
+    }
+
+    /// The review `saved` from this text in place of the one here, with no
+    /// rescan: undo starts afresh and the mentions take new ids, as in a
+    /// document just opened; hints dismissed here stay dismissed.
+    pub(crate) fn reopen(&mut self, saved: SavedReview) -> Result<(), CoreError> {
+        let mut reopened = Self {
+            text: self.text.clone(),
+            text_revision: self.text_revision,
+            ..Default::default()
+        };
+        reopened.review = Review::restore(saved, &reopened.text, reopened.history)
+            .map_err(|error| CoreError::review(error.to_string()))?;
+        reopened.dismissed = std::mem::take(&mut self.dismissed);
+        *self = reopened;
+        self.sync_ids();
+        Ok(())
+    }
+
+    /// Undo and Redo start here, as in a document just opened.
+    pub(crate) fn forget_undo(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+        self.step = None;
     }
 
     /// Every mention's range, proposed, replaced or kept, in source order.
@@ -137,12 +180,6 @@ impl ReviewText {
             replaced: review.applied().len() as u64,
             kept: review.kept_mentions().len() as u64,
         }
-    }
-
-    /// Any mention at all: how a document saved before scans were recorded
-    /// tells it was scanned, on opening and in lists alike.
-    pub(crate) fn has_mentions(&self) -> bool {
-        !self.mention_ranges().is_empty()
     }
 
     /// Give the mentions as they are now their ids.
@@ -280,23 +317,25 @@ impl ReviewText {
     fn revert_applied(
         &mut self,
         ids: &HashSet<u64>,
-        keep: bool,
+        reverted: Reverted,
     ) -> Result<Vec<(Range<usize>, String)>, CoreError> {
         if !self.review.matches_history(self.history) {
             return Err(CoreError::review(
                 "Document changed. Review the replacement again.",
             ));
         }
-        let edits = self
-            .review
-            .reversion_edits(&self.text, ids)
-            .map_err(CoreError::review)?;
+        let edits = if reverted == Reverted::NotAName {
+            self.review.reversion_edits_to_originals(&self.text, ids)
+        } else {
+            self.review.reversion_edits(&self.text, ids)
+        }
+        .map_err(CoreError::review)?;
         let restored = self.review.prepare_restore(&edits);
         self.commit_edits(&edits)?;
-        if keep {
-            self.review.commit_restore(self.history, restored);
-        } else {
-            self.review.commit_unapply(self.history, restored);
+        match reverted {
+            Reverted::Kept => self.review.commit_restore(self.history, restored),
+            Reverted::NotAName => self.review.commit_not_a_name(self.history, restored),
+            Reverted::Proposed => self.review.commit_unapply(self.history, restored),
         }
         self.refresh();
         Ok(edits)
@@ -391,7 +430,7 @@ impl ReviewText {
 
     // ---- Merge hints --------------------------------------------------------
 
-    /// Merge hints (ADR 0080) without the dismissed ones
+    /// Merge hints without the dismissed ones
     /// (`MappingUi::hint_dismissed`).
     pub fn merge_hints(&self) -> Vec<MergeHint> {
         let mut hints = self.review.merge_hints();
@@ -404,7 +443,7 @@ impl ReviewText {
     }
 
     /// × on the hint from `from` into `into`: it stays hidden, and saving
-    /// keeps it hidden in the case. Not an undo step, as on desktop.
+    /// keeps it hidden in the Project. Not an undo step, as on desktop.
     pub fn dismiss_hint(&mut self, from: u64, into: u64) -> Result<(), CoreError> {
         let hint = self
             .merge_hints()
@@ -415,7 +454,7 @@ impl ReviewText {
         Ok(())
     }
 
-    /// Hints the case's members dismissed (`dismiss_case_hints`).
+    /// Hints the Project's documents dismissed (`dismiss_project_hints`).
     pub fn dismiss_pairs(&mut self, pairs: &[(String, String)]) {
         for (a, b) in pairs {
             self.dismissed
@@ -423,7 +462,7 @@ impl ReviewText {
         }
     }
 
-    /// Every dismissed pair, sorted, for the case (`dismissed_hint_pairs`).
+    /// Every dismissed pair, sorted, for the Project (`dismissed_hint_pairs`).
     pub fn dismissed_pairs(&self) -> Vec<(String, String)> {
         let mut pairs: Vec<_> = self
             .dismissed
@@ -446,12 +485,23 @@ impl ReviewText {
 
     /// A selection added as proposals of every exact repeat
     /// (`add_manual_candidate`): `picked` is taken for new wording, else the
-    /// guess; proposed wording keeps its own category (ADR 0024).
+    /// guess; proposed wording keeps its own category.
+    ///
+    /// The selection is taken as Hide name's callout shows it: snapped to
+    /// whole words and trimmed (`hide_target`) when that leaves a name to
+    /// hide, else as it is. Returns the range marked.
     pub fn add_selection(
         &mut self,
         range: Range<usize>,
         picked: Option<Category>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<Range<usize>, CoreError> {
+        let range = match self.text.get(range.clone()) {
+            Some(_) => self
+                .review
+                .selection_target(&self.text, range.clone())
+                .unwrap_or(range),
+            None => range,
+        };
         let source = self.text.clone();
         let wording = source
             .get(range.clone())
@@ -476,10 +526,11 @@ impl ReviewText {
                 .map_err(CoreError::review)?;
             step.after = Focus {
                 identity: document.at(&range).and_then(|at| document.entity(&at)),
-                range: Some(range),
+                range: Some(range.clone()),
             };
             Ok(())
-        })
+        })?;
+        Ok(range)
     }
 
     /// Replace the proposals in scope (`apply_scope`): this mention, or
@@ -575,6 +626,86 @@ impl ReviewText {
         Ok(())
     }
 
+    /// Not a name: every mark in scope comes off, shown nowhere
+    /// but still excluded, so Find names again doesn't propose it; applied
+    /// mentions return to their originals first. One step.
+    pub fn not_a_name(&mut self, range: Range<usize>, scope: Scope) -> Result<(), CoreError> {
+        let step = self.decision(StepKind::NotAName, &range);
+        self.step(step, |document, _| document.not_a_name_now(range, scope))
+    }
+
+    fn not_a_name_now(&mut self, range: Range<usize>, scope: Scope) -> Result<(), CoreError> {
+        let kept_of = |document: &Self, identity: u64| -> HashSet<(usize, usize)> {
+            document
+                .review
+                .kept_mentions()
+                .into_iter()
+                .filter(|(_, _, id)| *id == Some(identity))
+                .map(|(r, _, _)| (r.start, r.end))
+                .collect()
+        };
+        let (pending, applied, kept) = match (self.mention(&range)?, scope) {
+            (
+                At::Kept {
+                    identity: Some(identity),
+                },
+                Scope::All,
+            )
+            | (
+                At::Proposed {
+                    identity: Some(identity),
+                    ..
+                },
+                Scope::All,
+            )
+            | (At::Replaced { identity, .. }, Scope::All) => {
+                let (pending, applied) = self.occurrences(identity);
+                (pending, applied, kept_of(self, identity))
+            }
+            (At::Kept { .. }, _) => (
+                Vec::new(),
+                Vec::new(),
+                HashSet::from([(range.start, range.end)]),
+            ),
+            (At::Proposed { variant, .. }, _) => {
+                (vec![(variant, range)], Vec::new(), HashSet::new())
+            }
+            (At::Replaced { id, .. }, Scope::This) => (Vec::new(), vec![id], HashSet::new()),
+        };
+        if pending.is_empty() && applied.is_empty() && kept.is_empty() {
+            return Ok(());
+        }
+        if applied.is_empty() {
+            self.checkpoint(|review| review.not_a_name_mentions(pending, &kept))?;
+            return Ok(());
+        }
+        let edits = self.revert_applied(&applied.into_iter().collect(), Reverted::NotAName)?;
+        let shift_of = |range: &Range<usize>| -> isize {
+            edits
+                .iter()
+                .filter(|(r, _)| r.end <= range.start)
+                .map(|(r, text)| text.len() as isize - r.len() as isize)
+                .sum()
+        };
+        let shifted = |range: Range<usize>| {
+            let shift = shift_of(&range);
+            range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift)
+        };
+        let pending: Vec<_> = pending
+            .into_iter()
+            .map(|(variant, range)| (variant, shifted(range)))
+            .collect();
+        let kept: HashSet<_> = kept
+            .into_iter()
+            .map(|(start, end)| {
+                let r = shifted(start..end);
+                (r.start, r.end)
+            })
+            .collect();
+        self.review.not_a_name_mentions(pending, &kept);
+        Ok(())
+    }
+
     /// Keep the originals in scope: proposals stop being proposed and
     /// applied mentions return to their originals, as one step
     /// (`keep_originals`, `keep_mentions_now`).
@@ -610,7 +741,7 @@ impl ReviewText {
             self.checkpoint(|review| review.keep_mentions(pending))?;
             return Ok(());
         }
-        let edits = self.revert_applied(&applied.into_iter().collect(), true)?;
+        let edits = self.revert_applied(&applied.into_iter().collect(), Reverted::Kept)?;
         let shifted: Vec<_> = pending
             .into_iter()
             .map(|(variant, range)| {
@@ -630,32 +761,32 @@ impl ReviewText {
         Ok(())
     }
 
-    /// Line this document up with a case (`join_case_identities`): names the
-    /// case knows take its aliases, colliding ones the next free number, and
-    /// the case's other names are proposed wherever they occur.
+    /// Line this document up with a Project (`join_project_identities`):
+    /// names the Project knows take its aliases, colliding ones the next free
+    /// number, and the Project's other names are proposed wherever they occur.
     pub fn join(
         &mut self,
-        case: &[ExportedIdentity],
+        project: &[ExportedIdentity],
         reserved: &[String],
     ) -> Result<(), CoreError> {
-        let step = Step::new(StepKind::JoinCase, String::new(), Focus::default());
-        self.step(step, |document, _| document.join_now(case, reserved))
+        let step = Step::new(StepKind::JoinProject, String::new(), Focus::default());
+        self.step(step, |document, _| document.join_now(project, reserved))
     }
 
     fn join_now(
         &mut self,
-        case: &[ExportedIdentity],
+        project: &[ExportedIdentity],
         reserved: &[String],
     ) -> Result<(), CoreError> {
         let document = self.review.export_identities_with_ids();
-        let plan = plan_join(case, &document, reserved);
+        let plan = plan_join(project, &document, reserved);
         self.review.reserve_aliases(reserved);
         let history = self.history;
         let old = self.review.identity_snapshot();
         self.retag(&plan.changes)?;
-        // Joining again (each save does, against the case as stored now)
-        // seeds only names this review does not know yet, as a case-wide
-        // sync does (`sync_case_identities`).
+        // Joining again (each save does, against the Project as stored now)
+        // seeds only names this review does not know yet, as a Project-wide
+        // sync does (`sync_project_identities`).
         let unmatched: Vec<_> = plan
             .unmatched
             .into_iter()
@@ -677,14 +808,15 @@ impl ReviewText {
         Ok(())
     }
 
-    /// A saved member reopened (`open_case_mapping`): the case's names are
-    /// proposed, and alias tokens already in the text become their applied
-    /// replacements, so Copy for AI and restore know them.
-    pub fn open_case(&mut self, case: &[ExportedIdentity], reserved: &[String]) {
+    /// A saved document reopened (`open_project_mapping`): its mapping's
+    /// names are proposed with every retired alias in `reserved` kept
+    /// back, and alias tokens already in the text become their applied
+    /// replacements, so Copy for AI and restore know them. No step.
+    pub fn open_mapping(&mut self, mapping: &[ExportedIdentity], reserved: &[String]) {
         let text = self.text.clone();
         self.review.reserve_aliases(reserved);
-        let ids = self.review.seed(case, &text);
-        self.review.relink(&text, case, &ids, self.history);
+        let ids = self.review.seed(mapping, &text);
+        self.review.relink(&text, mapping, &ids, self.history);
     }
 
     /// Retag identities and rewrite their applied aliases as one step
@@ -794,6 +926,156 @@ mod tests {
         assert_eq!(document.text, "Ann Lee met Ann Lee and PERSON_1.");
     }
 
+    /// Not a name from a proposed mention, for All: the kept,
+    /// replaced and proposed mentions all come off, the replaced one back
+    /// to its original, and nothing shows them; one Undo brings them back;
+    /// Find names again doesn't propose the wording.
+    #[test]
+    fn not_a_name_takes_every_mark_off_without_a_trace() {
+        let text = "Ann Lee met Ann Lee and Ann Lee. Bob Hart too.";
+        let names = [
+            ("Ann Lee", Category::Person),
+            ("Bob Hart", Category::Person),
+        ];
+        let mut document = document(text, &names);
+        document
+            .keep(range(text, "Ann Lee", 0), Scope::This)
+            .unwrap();
+        document
+            .replace(range(text, "Ann Lee", 1), Scope::This)
+            .unwrap();
+        let before = document.text.clone();
+        assert_eq!(before, "Ann Lee met PERSON_1 and Ann Lee. Bob Hart too.");
+
+        let proposed = range(&before, "Ann Lee", 1);
+        document.not_a_name(proposed, Scope::All).unwrap();
+        assert_eq!(document.text, text, "the replaced mention returns");
+        assert!(document.review.applied().is_empty());
+        assert!(
+            document.review.kept_mentions().is_empty(),
+            "nothing shows as kept"
+        );
+        assert_eq!(document.review.remaining(), 1, "only Bob Hart is proposed");
+        assert_eq!(document.review.active_identities().len(), 1);
+        assert_eq!(document.counts().kept, 0);
+        let wordings: Vec<_> = document
+            .review
+            .not_a_name_wordings()
+            .iter()
+            .map(|(_, w)| w.to_string())
+            .collect();
+        assert_eq!(wordings, ["Ann Lee"]);
+        assert!(
+            document.review.never_wordings().is_empty(),
+            "no Never entry"
+        );
+        assert_eq!(
+            document.undo_step().map(|(step, _)| step.kind),
+            Some(StepKind::NotAName)
+        );
+
+        // Find names again: still off.
+        let detections = names
+            .iter()
+            .flat_map(|(wording, category)| detect(text, wording, *category))
+            .collect();
+        document.ingest(detections).unwrap();
+        assert_eq!(document.review.remaining(), 1);
+
+        assert!(document.undo());
+        assert_eq!(document.text, before);
+        assert_eq!(document.review.kept_mentions().len(), 1);
+        assert_eq!(document.review.applied().len(), 1);
+        assert_eq!(document.review.remaining(), 2);
+        assert!(document.review.not_a_name_wordings().is_empty());
+    }
+
+    /// A replaced name renamed since goes back past every rename to its
+    /// first original, with nothing left replaced.
+    #[test]
+    fn not_a_name_on_a_renamed_replacement_returns_the_original() {
+        let text = "Ann Lee signed.";
+        let mut document = document(text, &[("Ann Lee", Category::Person)]);
+        document
+            .replace(range(text, "Ann Lee", 0), Scope::All)
+            .unwrap();
+        let replaced = document.text.clone();
+        document
+            .rename(range(&replaced, "PERSON_1", 0), Scope::All, "Seller")
+            .unwrap();
+        assert_eq!(document.text, "Seller signed.");
+        document
+            .not_a_name(range(&document.text.clone(), "Seller", 0), Scope::All)
+            .unwrap();
+        assert_eq!(document.text, text);
+        assert!(document.review.applied().is_empty());
+        assert_eq!(document.review.remaining(), 0);
+        assert!(document.undo());
+        assert_eq!(document.text, "Seller signed.");
+    }
+
+    /// Not a name on the one mention of a wording linked into another
+    /// identity's: the identity stays, without that wording.
+    #[test]
+    fn not_a_name_leaves_a_linked_wording_out_of_its_identity() {
+        let text = "Ann Lee met Bo Lee.";
+        let mut document = document(
+            text,
+            &[("Ann Lee", Category::Person), ("Bo Lee", Category::Person)],
+        );
+        let identity = |document: &ReviewText, wording: &str| {
+            let range = range(&document.text, wording, 0);
+            document
+                .at(&range)
+                .and_then(|at| document.entity(&at))
+                .unwrap()
+        };
+        let (ann, bo) = (
+            identity(&document, "Ann Lee"),
+            identity(&document, "Bo Lee"),
+        );
+        document.link(ann, bo).unwrap();
+        let wordings = |document: &ReviewText| -> Vec<String> {
+            document
+                .review
+                .export_identities()
+                .into_iter()
+                .flat_map(|e| e.originals.into_iter().map(|o| o.to_string()))
+                .collect()
+        };
+        assert!(wordings(&document).contains(&"Ann Lee".to_string()));
+        document
+            .not_a_name(range(text, "Ann Lee", 0), Scope::This)
+            .unwrap();
+        assert_eq!(wordings(&document), ["Bo Lee"]);
+    }
+
+    /// This one takes off only that mark; a mark from a selection goes the
+    /// same way.
+    #[test]
+    fn not_a_name_this_one_and_a_marked_selection() {
+        let text = "Ann Lee met Ann Lee. Date of issue: 2020.";
+        let mut document = document(text, &[("Ann Lee", Category::Person)]);
+        document
+            .not_a_name(range(text, "Ann Lee", 0), Scope::This)
+            .unwrap();
+        assert_eq!(document.review.remaining(), 1);
+        assert!(
+            document.review.not_a_name_wordings().is_empty(),
+            "Ann Lee still shows once"
+        );
+
+        document
+            .add_selection(range(text, "issue", 0), Some(Category::Other))
+            .unwrap();
+        assert_eq!(document.review.remaining(), 2);
+        document
+            .not_a_name(range(text, "issue", 0), Scope::All)
+            .unwrap();
+        assert_eq!(document.review.remaining(), 1);
+        assert_eq!(document.text, text);
+    }
+
     /// All reaches the identity's other mentions from a mention in any
     /// state: replaced, kept or proposed.
     #[test]
@@ -829,7 +1111,7 @@ mod tests {
 
     #[test]
     fn a_reopened_member_relinks_its_aliases() {
-        let case = [ExportedIdentity {
+        let project = [ExportedIdentity {
             alias: "PERSON_1".into(),
             previous: Vec::new(),
             category: Category::Person,
@@ -837,7 +1119,7 @@ mod tests {
             originals: vec![Arc::from("Ann Lee")],
         }];
         let mut document = ReviewText::new("PERSON_1 wrote to Ann Lee.".into());
-        document.open_case(&case, &[]);
+        document.open_mapping(&project, &[]);
         assert_eq!(document.review.applied().len(), 1);
         assert_eq!(document.review.remaining(), 1);
         document.replace_all().unwrap();
@@ -872,7 +1154,7 @@ mod tests {
     #[test]
     fn linking_is_explicit_and_moves_applied_aliases() {
         // Two full names, one a slip: a short form ("Ms Bennett") would join
-        // the name by propagation (ADR 0092).
+        // the name by propagation.
         let text = "Maya Bennett met Maya Benett.";
         let mut document = document(
             text,
@@ -894,27 +1176,27 @@ mod tests {
     }
 
     #[test]
-    fn joining_a_case_takes_its_aliases_and_proposes_its_names() {
+    fn joining_a_project_takes_its_aliases_and_proposes_its_names() {
         let text = "Ivan Petrov and Anna Ivanova signed.";
         let mut document = document(text, &[("Anna Ivanova", Category::Person)]);
-        let case = [ExportedIdentity {
+        let project = [ExportedIdentity {
             alias: "PERSON_4".into(),
             previous: Vec::new(),
             category: Category::Person,
             custom: false,
             originals: vec![Arc::from("Ivan Petrov")],
         }];
-        document.join(&case, &["PERSON_1".into()]).unwrap();
+        document.join(&project, &["PERSON_1".into()]).unwrap();
         document.replace_all().unwrap();
         assert_eq!(document.text, "PERSON_4 and PERSON_5 signed.");
     }
 
-    // ---- Undo, redo and the identity tools (ADR 0098) -------------------------
+    // ---- Undo, redo and the identity tools -------------------------
 
     /// What the review screen shows, without the history's ends.
     fn shown(document: &mut ReviewText) -> String {
         document.sync_ids();
-        let snapshot = super::super::snapshot::of("", None, document, None, true);
+        let snapshot = super::super::snapshot::of("", &Default::default(), document, None, true);
         let mut shown = format!("{}\n", snapshot.text);
         for m in &snapshot.mentions {
             shown += &format!(
@@ -961,7 +1243,7 @@ mod tests {
 
     fn aliases(document: &mut ReviewText) -> Vec<String> {
         document.sync_ids();
-        super::super::snapshot::of("", None, document, None, true)
+        super::super::snapshot::of("", &Default::default(), document, None, true)
             .mentions
             .into_iter()
             .map(|m| m.alias.unwrap_or_default())
@@ -1277,23 +1559,23 @@ mod tests {
     }
 
     #[test]
-    fn joining_a_case_is_one_step() {
+    fn joining_a_project_is_one_step() {
         let text = "Ivan Petrov and Anna Ivanova signed.";
         let mut document = document(text, &[("Anna Ivanova", Category::Person)]);
         document.replace_all().unwrap();
         let before = shown(&mut document);
-        let case = [ExportedIdentity {
+        let project = [ExportedIdentity {
             alias: "PERSON_1".into(),
             previous: Vec::new(),
             category: Category::Person,
             custom: false,
             originals: vec![Arc::from("Ivan Petrov")],
         }];
-        document.join(&case, &[]).unwrap();
+        document.join(&project, &[]).unwrap();
         // Anna renumbered and Ivan proposed, in one step.
         assert_eq!(document.text, "Ivan Petrov and PERSON_2 signed.");
         assert_eq!(document.review.remaining(), 1);
-        assert_eq!(undo_label(&document), "Join case");
+        assert_eq!(undo_label(&document), "Join Project");
         round_trip(&mut document, &before);
     }
 
@@ -1306,7 +1588,7 @@ mod tests {
         ];
         let hinted = || {
             let mut document = document(text, &names);
-            // A short form joins its full name by propagation (ADR 0092):
+            // A short form joins its full name by propagation:
             // split it off to see the hint.
             if document.review.active_identities().len() == 1 {
                 document.new_alias(range(text, "Ms Bennett", 0)).unwrap();
@@ -1323,7 +1605,7 @@ mod tests {
         assert_eq!(document.review.merge_hints().len(), 1);
         assert_eq!(document.undo.len(), steps, "no step");
         assert!(document.dismiss_hint(from, into).is_err(), "hidden already");
-        // The case keeps it hidden in another document.
+        // The Project keeps it hidden in another document.
         let mut other = hinted();
         other.dismiss_pairs(&document.dismissed_pairs());
         assert!(other.merge_hints().is_empty());

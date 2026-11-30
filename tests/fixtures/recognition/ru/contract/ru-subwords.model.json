@@ -4,7 +4,7 @@
   "entities": [
     {"start":10753,"end":10774,"label":"person","score":0.9826243,"text":"Анна Ёлкина"},
     {"start":10776,"end":10796,"label":"email","score":0.9992678,"text":"anna@example.invalid"},
-    {"start":10753,"end":10774,"label":"person","score":0.9810583,"text":"Анна Ёлкина"},
-    {"start":10776,"end":10796,"label":"email","score":0.993807,"text":"anna@example.invalid"}
+    {"start":10753,"end":10774,"label":"person","score":0.9810946,"text":"Анна Ёлкина"},
+    {"start":10776,"end":10796,"label":"email","score":0.99378294,"text":"anna@example.invalid"}
   ]
 }

@@ -90,13 +90,14 @@ trim = [
 # letters at a line start or list break are no initials (#546). A Lord
 # Justice's "LJ" ("LJJ" for several) is a judge's post-nominal, not part
 # of the name: "per Ivo Ostrand LJ" is "Ivo Ostrand" (#499). "J" alone
-# stays, since it may be an initial.
+# stays, since it may be an initial. A doctor's dotted "M.D." and "Ph.D."
+# come off too: "Darren Holt, Ph.D." is "Darren Holt" (#503).
 [[span]]
 category = "PERSON"
 trim = [
     "mr", "mrs", "ms", "miss", "mx", "dr", "prof", "professor", "sir", "dame",
     "lord", "lady", "madam", "madame", "mme", "mlle", "herr", "frau", "monsieur",
-    "kc", "qc", "esq", "phd", "lj", "ljj",
+    "kc", "qc", "esq", "phd", "lj", "ljj", "m.d", "ph.d",
 ]
 list_letter = true
 
@@ -118,11 +119,13 @@ list_letter = true
 # ("Earl", "Dean", "Duke", "Baron", "Prince", "Gen"), and "Sen" (a
 # surname) counts only with its period. "Hon" only with its period: "Hon
 # Wai Keung" is a surname first; "HHJ", "DJ" and "DDJ" only in capitals.
-# Not `trim` words: those also mark a titled surname.
+# A pleading's line number of one or two digits may follow a title, and
+# goes with it: "former President 21 Quillfeather" is "Quillfeather"
+# (#503). Not `trim` words: those also mark a titled surname.
 [[span]]
 category = "PERSON"
 trim_start = [
-    '(?:(?i:the)[ \t]+)?(?:(?:(?i:late|former|then|acting|deputy|assistant|associate|chief|senior|vice|lord|lady|mr|mrs|ms|miss|mx|dr|sir|dame|dear|honourable|honorable|(?:his|her)[ \t]+hono(?:u)?r|employment|district|circuit|county|high|regional|presiding|retired|immigration|defendants?|plaintiffs?|claimant|respondent|petitioner|appellant|appellee|complainant|intervenor|movant|witness|decedent|officer|ofc|dep|sheriff|undersheriff|sergeant|sgt|lieutenant|lt|captain|capt|colonel|col|major|maj|corporal|cpl|private|pvt|admiral|commander|cmdr|detective|det|trooper|tpr|constable|inspector|insp|superintendent|supt|agent|marshal|warden|investigator|attorney|senator|sen\.|representative|rep|congressman|congresswoman|assemblyman|assemblywoman|governor|gov|mayor|president|councillor|councilor|councilman|councilwoman|commissioner|secretary|ambassador|minister|chancellor|speaker|alderman|judge|justice|magistrate|master|recorder|registrar|referee|coroner|bailiff|trustee|examiner|viscount|viscountess|marquess|baroness)\.?|HHJ|DJ|DDJ|Hon\.|HON\.)[ \t]+)+(?P<rest>(?:(?:(?:\p{Lu}[\x27’])?\p{Lu}(?:\p{L}*\p{Ll}|\p{Lu}+)(?:-\p{Lu}(?:\p{L}*\p{Ll}|\p{Lu}+))*|\p{Lu}\.?)[ \t]+)*(?:\p{Lu}[\x27’])?\p{Lu}(?:\p{L}*\p{Ll}|\p{Lu}+)(?:-\p{Lu}(?:\p{L}*\p{Ll}|\p{Lu}+))*(?:[\x27’]s)?)\z',
+    '(?:(?i:the)[ \t]+)?(?:(?:(?i:late|former|then|acting|deputy|assistant|associate|chief|senior|vice|lord|lady|mr|mrs|ms|miss|mx|dr|sir|dame|dear|honourable|honorable|(?:his|her)[ \t]+hono(?:u)?r|employment|district|circuit|county|high|regional|presiding|retired|immigration|defendants?|plaintiffs?|claimant|respondent|petitioner|appellant|appellee|complainant|intervenor|movant|witness|decedent|officer|ofc|dep|sheriff|undersheriff|sergeant|sgt|lieutenant|lt|captain|capt|colonel|col|major|maj|corporal|cpl|private|pvt|admiral|commander|cmdr|detective|det|trooper|tpr|constable|inspector|insp|superintendent|supt|agent|marshal|warden|investigator|attorney|senator|sen\.|representative|rep|congressman|congresswoman|assemblyman|assemblywoman|governor|gov|mayor|president|councillor|councilor|councilman|councilwoman|commissioner|secretary|ambassador|minister|chancellor|speaker|alderman|judge|justice|magistrate|master|recorder|registrar|referee|coroner|bailiff|trustee|examiner|viscount|viscountess|marquess|baroness)\.?|HHJ|DJ|DDJ|Hon\.|HON\.)[ \t]+(?:\d{1,2}[ \t]+)?)+(?P<rest>(?:(?:(?:\p{Lu}[\x27’])?\p{Lu}(?:\p{L}*\p{Ll}|\p{Lu}+)(?:-\p{Lu}(?:\p{L}*\p{Ll}|\p{Lu}+))*|\p{Lu}\.?)[ \t]+)*(?:\p{Lu}[\x27’])?\p{Lu}(?:\p{L}*\p{Ll}|\p{Lu}+)(?:-\p{Lu}(?:\p{L}*\p{Ll}|\p{Lu}+))*(?:[\x27’]s)?)\z',
 ]
 
 # The head noun of a team's or a body's name is no one alone: the model's
@@ -387,6 +390,80 @@ trim_end = [
 [[span]]
 category = "ORG"
 person_after = ["estate of"]
+
+# A person's other name forms the model proposed as an organization are
+# the person (guide rule 1, #503; `person_forms` in rules/): a surname a
+# person span gives ("Ostrander confirmed" beside "Talwen Ostrander", in
+# any letter case), or one the document writes after a person's title
+# anywhere ("Senator Quillfeather"); a title and a name ("Dr. Pellow",
+# "HHJ Penrow", "Judge Marrow" are the name); and surnames listed after a
+# plural title, each its own span ("Senators Quillfeather, Brannock and
+# Ostley"). Never a company with a legal form or a body word ("Ostrander
+# Holdings Ltd", "Ostrander Foundation"), nor a surname such a company of
+# the document holds (its short name, #506 item 10).
+# `person_titles` are titles only a person holds, besides the courtesy
+# titles and post-nominals above (`trim`). "Sen" counts only with its
+# period, as in the title chain above.
+# `person_lists` are plural titles or a list's heading word before
+# surnames ("Signatories: Quillfeather, Brannock").
+# `person_nouns` are words after a name that are no part of it: a
+# person's span loses one ("the Ostrander campaign", "Ostrander Lab",
+# "Ashby Kestrel Site" are "Ostrander" and "Ashby Kestrel"), and a model
+# organization of a name and one is the person where the document names
+# the person so ("the Pellow family", a researcher's "Pellow laboratory").
+# A company's own name with a legal form stays ("Kestrel Labs Inc"), and a
+# prize, an act or a programme is no noun here ("Pellow Prize").
+[[span]]
+category = "PERSON"
+person_titles = [
+    "senator", "sen.", "congressman", "congresswoman", "representative", "rep.",
+    "assemblyman", "assemblywoman", "governor", "gov.", "mayor", "president",
+    "secretary", "chairman", "chairwoman", "councillor", "councilor",
+    "councilman", "councilwoman", "commissioner", "ambassador", "minister",
+    "chancellor", "speaker", "alderman", "judge", "justice", "magistrate", "hhj",
+    "detective", "sergeant", "sgt.", "lieutenant", "captain", "colonel",
+    "officer", "sheriff", "deputy", "inspector", "constable",
+]
+person_lists = [
+    "senators", "sens.", "congressmen", "congresswomen", "representatives",
+    "reps.", "assemblymen", "assemblywomen", "governors", "mayors",
+    "councillors", "councilors", "councilmen", "commissioners", "judges",
+    "justices", "magistrates", "messrs", "drs", "doctors",
+    "professors", "profs.", "detectives", "officers", "deputies",
+    "signatories", "witnesses",
+]
+person_nouns = [
+    "family", "families", "household", "campaign", "administration", "laptop",
+    "laboratory", "lab", "site",
+]
+
+# A capitalised given name right before a surname in an all-capitals
+# caption belongs to the name: the model's "ODEGAARD" in "PLAINTIFF SIGNE
+# ODEGAARD" or "SIGNE ODEGAARD, Defendant" grows to "SIGNE ODEGAARD"
+# (guide rule 1, #503). The `lead`, outside the span, marks a caption's
+# position: a caption's party word, "and", "&", "v." or a comma, or a
+# line's start (list, quote and table marks allowed); a party word at a
+# line's start is the lead, not a given name. A role or title there
+# is a `never` word and never comes in ("PLAINTIFF ODEGAARD"), nor is an
+# `unless_over` word: a role modifier, a title, a connector, a heading or
+# a place's word ("DEPUTY ODEGAARD", "STATE ODEGAARD"). Never over a
+# company or another category's span (in code).
+[[span]]
+category = "PERSON"
+extend = [
+    '(?P<lead>(?:(?m:^)[ \t>*_#|-]*)?\b(?:PLAINTIFFS?|DEFENDANTS?|PETITIONERS?|RESPONDENTS?|APPELLANTS?|APPELLEES?|CLAIMANTS?|INTERVENORS?|MOVANTS?|AND|and|V\.?|VS\.?|v\.|vs\.)[ \t]+|(?m:^)[ \t>*_#|-]*|&[ \t]+|,[ \t]+)[A-Z][A-Z\x27’]+(?:-[A-Z][A-Z\x27’]+)?[ \t]+[A-Z][A-Z\x27’]+(?:-[A-Z][A-Z\x27’]+)?\b',
+]
+unless_over = [
+    "deputy", "officer", "detective", "sergeant", "sgt", "lieutenant", "captain",
+    "agent", "trooper", "inspector", "judge", "justice", "magistrate", "senator",
+    "governor", "mayor", "president", "secretary", "chief", "acting", "former",
+    "late", "honorable", "honourable", "hon", "the", "of", "and", "to", "by",
+    "for", "in", "re", "on", "at", "from", "with", "estate", "minor", "child",
+    "exhibit", "schedule", "case", "court", "county", "district", "superior",
+    "state", "states", "united", "people", "commonwealth", "city", "town",
+    "counsel", "attorney", "attorneys", "esq", "doe", "roe", "does", "roes",
+    "dear", "mr", "mrs", "ms", "miss", "dr", "sir", "dame", "lord", "lady",
+]
 
 # An organization ends with its legal form, not the sentence's period or
 # comma: "Northbridge Legal Ltd." at a sentence end is "Northbridge Legal
@@ -1736,20 +1813,29 @@ guess = [
     '(?i)\s*\d{1,2}-(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)-(?:\d{2}|\d{4})\s*',
 ]
 
-# Claim and case numbers after their label (ADR 0092): "Claim No.
+# Claim and case numbers after their label: "Claim No.
 # 6001842/2026", "**Case number:** 2026/314", "Case No. 1:26-cv-01234-JAB",
 # "Claim No CL-2026-000123". The value is the whole identifier. Statute,
 # article and clause numbers have no such label and stay unmarked. A value
 # needs four digits: the review proposes a wording everywhere it appears,
 # and "Claim No. 12" would mark "article 12" too. A date is not one.
+#
+# Two spaced English forms come first (part of #364): the Court of Appeal
+# (Criminal Division)'s number, a year, five digits and its letter-digit
+# suffix ("CASE NO 203199912 B2", the suffix inside); and a tribunal's
+# letters, a space and digits ("Case Number: TC 19991"), a separator's
+# parts after it kept ("CV 2031-0099"). A UK tribunal's own "Appeal
+# reference: TC/2031/09991" is the same label; its neutral citation
+# ("[2031] UKFTT 09999 (TC)") has none and stays unmarked.
 [[context]]
 category = "CASE"
 labels = [
     "claim no", "claim number", "case no", "case number", "proceedings no",
-    "proceedings number", "proceedings are numbered",
+    "proceedings number", "proceedings are numbered", "appeal reference",
+    "appeal ref", "tribunal reference", "tribunal ref",
 ]
 between = '[\p{Zs}\t:*_№#.]{1,8}'
-value = '(?:\p{Alphabetic}+[-/:.]?)*\d[\p{Alphabetic}\p{N}]*(?:[-/:.][\p{Alphabetic}\p{N}]+)*'
+value = '(?:19|20)\d{7}[\p{Zs}\t][A-Z]\d|\p{Lu}{2,3}[\p{Zs}\t]\d{4,6}(?:[-/:.][\p{Alphabetic}\p{N}]+)*|(?:\p{Alphabetic}+[-/:.]?)*\d[\p{Alphabetic}\p{N}]*(?:[-/:.][\p{Alphabetic}\p{N}]+)*'
 min_digits = 4
 unless_guessed = ["DATE"]
 
@@ -1824,6 +1910,19 @@ value = '\d{2}[\p{Zs}\t]?(?:CV|cv|Cv|CIV|Civ|civ)[\p{Zs}\t]?\d{3,}|\d{3,}/\d{2,4
 min_digits = 4
 unless_guessed = ["DATE"]
 
+# The same label glued to a running header's time before it ("05:03
+# PMINDEX NO. 799912/2031", part of #364). Only New York's own shape, five
+# or six digits and the year after a slash, follows such a label. A number glued to a
+# label's letter ("Index Number799912/2031", OCR) is found here, but the
+# review takes whole words only, so it is not proposed yet.
+[[context]]
+category = "CASE"
+labels = ["index no", "index number"]
+glued = true
+between = '[\p{Zs}\t:*_№#.]{0,8}'
+value = '\d{5,6}/(?:19|20)\d{2}'
+min_digits = 4
+
 # A Texas appeal's own caption (issue #364): "No. 02-31-00999-CV" on a line
 # of its own at the top. "No." is a common word, so only as a line's first
 # word, never right after a line ending in a comma (a wrapped citation,
@@ -1873,6 +1972,44 @@ labels = ["bankruptcy no", "bankruptcy case no", "bankr. no", "bankr. case no"]
 between = '[\p{Zs}\t:*_№#.]{1,8}'
 value = '\d{2}-\d{5}(?:-[a-z]{2,4})?'
 min_digits = 4
+
+# A Crown Court indictment's number is the case's own (guide rule 5, part
+# of #364): a "T", the year and four to six digits, after "indictment"
+# with "No." or not, or in brackets: "on indictment No. T20319981",
+# "counts 2 to 4 on indictment T20319982", "a second indictment
+# (T20319983)". The model's TAX guess on it gives way. A T-number with no
+# such label ("part T20319999" of a parts list) stays unmarked.
+[[context]]
+category = "CASE"
+labels = ["indictment", "indictment no", "indictment number"]
+between = '(?:[\p{Zs}\t]*(?:[Nn]o\.?|NO\.?|[Nn]umber|NUMBER))?[\p{Zs}\t:*_#.(]{1,6}'
+value = 'T(?:19|20)\d{4,6}'
+min_digits = 4
+
+# The indictments' numbers listed in square brackets under the Crown
+# Court's name at a judgment's head (part of #364): "IN THE CROWN COURT AT
+# BRANWICK", then "[T20319981 T20319984 & T20319985]", each number a CASE
+# span of its own, the brackets and the "&", "and" or comma between them
+# outside. Only the document's own court heading counts: a line that is
+# the court's name alone, "In the", "On appeal from the" or "The" before
+# it and "at" or "sitting at" and a place after it (Markdown marks around
+# it), then the bracket alone on the next line (a blank line between or
+# not) or ending the heading's own line. "Crown Court" in prose ("R v
+# Quill (Crown Court [T20319907])", a precedent's, #506 item 3) and a
+# bracket of T-numbers with no such heading stay unmarked. The heading
+# opens the text or follows a blank line or another heading's line: one
+# with no lowercase letter ("IN THE COURT OF APPEAL (CRIMINAL DIVISION)")
+# or one opening with "In the Court", "Neutral Citation", "Case No" or
+# "Royal Courts". Under any other line it is a wrapped citation ("See R v
+# Quill", "R v Quill and Another", "Quill v Harrow,", then "Crown Court at
+# Branwick [T20319907]") and stays unmarked; a match inside a precedent's
+# citation goes too (code).
+[[span]]
+category = "CASE"
+pattern = '(?m)(?P<lead>(?:\A|^(?:[^\n\p{Ll}]*|[\p{Zs}\t>*_#]*(?i:in[\p{Zs}\t]+the[\p{Zs}\t]+court|neutral[\p{Zs}\t]+citation|case[\p{Zs}\t]+no|royal[\p{Zs}\t]+courts)[^\n]*)\r?\n)[\p{Zs}\t>*_#]*(?i:(?:in|on[\p{Zs}\t]+appeal[\p{Zs}\t]+from)[\p{Zs}\t]+)?(?i:the[\p{Zs}\t]+)?(?i:crown[\p{Zs}\t]+court)(?:[\p{Zs}\t]+(?i:at|sitting[\p{Zs}\t]+at)[\p{Zs}\t]+[^\n\[\]()]{1,60}?)?[\p{Zs}\t*_]*(?:\r?\n(?:[\p{Zs}\t]*\r?\n)?[\p{Zs}\t>*_]*)?\[[\p{Zs}\t]*)(?:{number}(?:{between}{number})*)(?P<tail>[\p{Zs}\t]*\][\p{Zs}\t*_]*\r?$)'
+parts.number = 'T(?:19|20)\d{4,6}'
+parts.between = '[\p{Zs}\t]*(?:[,;&]|\band\b)[\p{Zs}\t]*|[\p{Zs}\t]+'
+split = '[\p{Zs}\t]*(?:[,;&]|\band\b)[\p{Zs}\t]*|[\p{Zs}\t]+'
 
 # A bank account after its label, whatever the model guessed: "**Bank
 # account:** 47-29-16/00318572" (sort code and account number, a slash or a
@@ -2006,7 +2143,62 @@ between = '\.?,?[\p{Zs}\t]*\('
 value = '[A-Z]{2,3}-?\d{3,7}'
 min_digits = 3
 
-# Addresses (ADR 0092, issues #361, #498): from the first element, a
+# An officer's ID or badge number after the officer's rank and name is a
+# number assigned to one person, IDENTITY, the value only (guide rule 6
+# and its register-number example; part of #483): "DEPUTY HALVERSEN ID
+# #8812", "Officer Pell, Badge No. 4471", "Sgt. Ivo Ostrand (ID 9912)".
+# The rank, the name (the model's PERSON) and the label stay outside. An
+# "ID" with no rank and name before it ("Order ID #12345") is left to the
+# model.
+[[span]]
+category = "IDENTITY"
+pattern = '(?P<lead>\b(?:{rank})[\p{Zs}\t]+(?:{name})[\p{Zs}\t]*,?[\p{Zs}\t]*\(?(?:{label})[\p{Zs}\t]*(?:#|(?:No|NO|Number|NUMBER)\.?)?[\p{Zs}\t:#.]*)\d{2,8}\b'
+parts.rank = '(?i:deputy|officer|sergeant|sgt\.?|detective|det\.|trooper|corporal|cpl\.|lieutenant|lt\.|captain|capt\.|constable|patrolman|investigator)'
+parts.name = '\p{Lu}[\p{L}\x27’-]*\.?(?:[\p{Zs}\t]+\p{Lu}[\p{L}\x27’-]*\.?){0,2}'
+parts.label = 'ID|I\.D\.|Badge|BADGE|Shield|SHIELD'
+
+# A notary's commission number after "State No." in the notary's block is
+# a number assigned to one person, IDENTITY, the value only (guide rule 6:
+# a notary's register number; part of #483): "Notary Public, State No.
+# QX9988771", and "State No.QX9988771" with the label glued by OCR, on the
+# line under "Notary Public" too. "Notary" opens the block on the same
+# line or the one above, a blank line between or not; a "State No."
+# anywhere else stays unmarked.
+[[span]]
+category = "IDENTITY"
+pattern = '(?P<lead>(?i:\bnotary\b)[^\n]{0,80}?(?:\r?\n(?:[\p{Zs}\t]*\r?\n)?[^\n]{0,80}?)?\b(?:State|STATE)[\p{Zs}\t]*(?:No|NO|Number|NUMBER)\b\.?[\p{Zs}\t:#]*)[A-Z]{0,3}\d{4,10}(?:-\d{1,4})?\b'
+
+# A registered aircraft's registration mark is the register number of one
+# owner's asset, IDENTITY, the value only, like a cadastral number (guide
+# rule 6; part of #483): a US "N" number or a hyphenated ICAO mark after
+# its label ("registration number N9971Q", "tail number N9971Q",
+# "registration mark G-ZQXY"). An ICAO mark's nationality prefix is one or
+# two letters, or a digit and a letter either way round ("9H-ZQX",
+# "4X-ZQX", "C6-ZQX"), and letters only follow its hyphen, so a part
+# number or a range ("A320-200", "9-12") is none. A company's or a
+# vehicle's registration number has another shape and is left to the
+# model.
+[[context]]
+category = "IDENTITY"
+labels = [
+    "registration number", "registration no", "registration mark", "tail number",
+    "tail no",
+]
+between = '[\p{Zs}\t:*_#.]{1,8}'
+value = 'N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2}|(?:[A-Z]{1,2}|[2-9][A-Z]|[A-Z][2-9])-[A-Z]{3,4}'
+
+# The same mark right after the aircraft's maker and type: "EQUIPMENT:
+# Airbus A320, N9971Q", "a Boeing 737-800 (N9971Q)", "a Cessna 172,
+# registration N9971Q", "Airbus A320, 9H-ZQX". A space, a comma or a
+# bracket parts the type from the mark. The maker and type stay outside,
+# and alone ("Boeing 737-800", "Airbus A320-200") they give nothing.
+[[span]]
+category = "IDENTITY"
+pattern = '(?P<lead>\b(?:{maker})[\p{Zs}\t]+[A-Z0-9][A-Za-z0-9-]*(?:[\p{Zs}\t]+[A-Z0-9][A-Za-z0-9-]*){0,2}(?:[\p{Zs}\t]+|[\p{Zs}\t]*[,(][\p{Zs}\t]*)(?:(?i:registration|reg\.|tail)(?:[\p{Zs}\t]+(?i:number|no\.?|mark))?[\p{Zs}\t:#.]*)?)\b(?:{mark})\b'
+parts.maker = 'Boeing|BOEING|Airbus|AIRBUS|Embraer|EMBRAER|Bombardier|BOMBARDIER|Cessna|CESSNA|Gulfstream|GULFSTREAM|Learjet|LEARJET|Beechcraft|BEECHCRAFT|Dassault|DASSAULT|Pilatus|PILATUS|Cirrus|CIRRUS|Sikorsky|SIKORSKY|ATR'
+parts.mark = 'N[1-9]\d{0,4}[A-HJ-NP-Z]{0,2}|(?:[A-Z]{1,2}|[2-9][A-Z]|[A-Z][2-9])-[A-Z]{3,4}'
+
+# Addresses (issues #361, #498): from the first element, a
 # building name included, to the postcode or town: "Flat 3, 41 Larch Road,
 # Bristol BS6 9ZY", "123 Main Street, Apt 4, Boston, MA 02110", "27 Wisp
 # Lane<br>Norwich NR2 8ZZ". Two elements at least, so a number before "High
@@ -2060,7 +2252,7 @@ min_digits = 3
 # street after it ("Harrow House Ltd agreed", "Harrow House agreed") or
 # not ending in a building word ("Tower Records") stays a company.
 #
-# The shapes of #498's third round (ADR 0108):
+# The shapes of #498's third round:
 # - A city, a state and a ZIP with no street are an address (guide rule 3,
 #   #506 item 6), on a line of their own or after a body's name ("Bureau of
 #   Records, Haddon, VA 20170": the name stays out): the last form. Its
@@ -2483,7 +2675,7 @@ words = ["unit"]
 anywhere_in = ["BANK", "IDENTITY"]
 last_word_of = ["ORG"]
 
-# Dates of birth (ADR 0092): a date after born, DOB or date of birth is a
+# Dates of birth: a date after born, DOB or date of birth is a
 # personal date ("born 14 March 1988", "**DOB:** 23 September 1991"). Every
 # other date stays: signing, deadlines, hearings. The value must be one the
 # DATE guesses take. The label may be in the cell before or on the line
@@ -2530,7 +2722,7 @@ value = '\d{1,2}[./]\d{1,2}[./]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}-\p{Alphabetic}+
 only_guessed = ["DATE"]
 
 # English-speaking courts, public bodies, laws and legal databases are never
-# web addresses to replace (ADR 0094, guide rule 8): "www.gov.uk/…",
+# web addresses to replace (guide rule 8): "www.gov.uk/…",
 # "https://www.legislation.gov.uk/ukpga/2018/12" (every "*.gov.uk"; US
 # courts are "*.gov"). Justia and FindLaw also host lawyers' profiles, so
 # only their case-law hosts are listed.

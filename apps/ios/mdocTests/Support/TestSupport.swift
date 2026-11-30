@@ -1,4 +1,5 @@
 import Foundation
+import MdocFFI
 import XCTest
 @testable import mdoc
 
@@ -6,7 +7,7 @@ enum Fixture {
     static let gigabyte: UInt64 = 1_073_741_824
     /// Below the detector floor: the core scans with its structured rules
     /// and no model, so the tests need none.
-    static let belowFloor: UInt64 = 4 * gigabyte
+    static let belowFloor: UInt64 = 3 * gigabyte
     /// At the detector tier: a scan needs the name detector, which the
     /// tests never download, so it asks for setup.
     static let detectorTier: UInt64 = 8 * gigabyte
@@ -32,11 +33,11 @@ enum Fixture {
         .deletingLastPathComponent().deletingLastPathComponent()
 
     /// A copy of the repository's `path` in a folder of its own under the
-    /// storage's originals, as the app's intake leaves a file: an import
+    /// storage's intake folder, as the app's intake leaves a file: an import
     /// renames its file to the title.
     static func copy(_ path: String, into storage: MdocStorage) throws -> URL {
         let source = repository.appendingPathComponent(path)
-        let folder = storage.url(.originals).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = storage.url(.intake).appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let copy = folder.appendingPathComponent(source.lastPathComponent)
         try FileManager.default.copyItem(at: source, to: copy)
@@ -57,43 +58,75 @@ enum Fixture {
             network: FakeNetwork(.wifi), preferences: preferences())
     }
 
-    /// The real core over fresh temporary storage, with a fixed case key.
+    /// The real core over fresh temporary storage, with a fixed Vault key.
     static func core(memory: UInt64 = belowFloor) throws -> (Core, MdocStorage) {
         let storage = try temporaryStorage()
-        return (try RealCore.make(storage: storage, keys: FixedCaseKeyStore(), physicalMemory: memory), storage)
+        return (try RealCore.make(storage: storage, keys: FixedVaultKeyStore(), physicalMemory: memory), storage)
     }
 
     /// The fictional library (`Letters`) on the real core: the quotation,
-    /// replaced and shared, and the letter waiting for review in "Ellison v
-    /// Brightwater"; the tenancy scan, not yet recognized, in "Harbour
-    /// Street lease". The letter's and quotation's names are proposed as
-    /// Try a sample proposes its own, so no model is needed.
+    /// replaced and shared, and the letter waiting for review in the Project
+    /// "Ellison v Brightwater"; the tenancy scan, not yet recognized, in the
+    /// Project "Harbour Street lease". The letter's and quotation's names
+    /// are proposed as Try a sample proposes its own, so no model is needed.
+    /// The Vault dates a document by its last save, to the second, and lists
+    /// a tie by title: the letter, then the quotation. The tenancy, an
+    /// import not yet read, is dated by its import, which comes after every
+    /// save: it lists first however the saves fall across seconds (#1136).
     static func seeded(memory: UInt64 = belowFloor) throws -> Seeded {
         let (core, storage) = try core(memory: memory)
         let library = core.library
-        let pages = try Letters.pageImages(
-            Letters.tenancyPages, named: "tenancy", in: storage.url(.originals).appendingPathComponent(UUID().uuidString))
-        let tenancy = try library.importDocument(.scan(pages), title: Letters.tenancyTitle, into: .newCase(name: Letters.harbourCase))
-        let quotation = try library.importDocument(.text(Letters.quotation), title: Letters.quotationTitle, into: .newCase(name: Letters.ellisonCase))
+        let ellison = try createProject(Letters.ellisonProject, in: core)
+        let harbour = try createProject(Letters.harbourProject, in: core)
+        let quotation = try library.importDocument(.text(Letters.quotation), title: Letters.quotationTitle, into: ellison)
         _ = try quotation.recognize(observer: TestObserver())
         _ = try quotation.propose(Letters.names)
         _ = try quotation.replaceAllPending()
         _ = try quotation.copyForAI()
-        let ellison = try XCTUnwrap(quotation.snapshot().caseID)
-        let letter = try library.importDocument(.text(Letters.letter), title: Letters.letterTitle, into: .existing(ellison))
+        let letter = try library.importDocument(.text(Letters.letter), title: Letters.letterTitle, into: ellison)
         _ = try letter.recognize(observer: TestObserver())
         _ = try letter.propose(Letters.names)
-        // The core dates a saved document by its file, to the second: the
-        // letter an hour ago and the quotation two, so the order is the
-        // fixture's (the tenancy, an import not yet read, dates from now).
-        for (session, hours) in [(letter, 1.0), (quotation, 2.0)] {
-            let path = try XCTUnwrap((session as? RealSession)?.path)
-            try FileManager.default.setAttributes(
-                [.modificationDate: Date().addingTimeInterval(-hours * 3600)], ofItemAtPath: path)
-        }
+        try library.saveChanges()
+        let pages = try Letters.pageImages(
+            Letters.tenancyPages, named: "tenancy", in: storage.url(.intake).appendingPathComponent(UUID().uuidString))
+        let tenancy = try library.importDocument(.scan(pages), title: Letters.tenancyTitle, into: harbour)
         return Seeded(
-            core: core, storage: storage, ellison: ellison, harbour: try XCTUnwrap(tenancy.snapshot().caseID),
+            core: core, storage: storage, ellison: ellison, harbour: harbour,
             letter: letter.id, quotation: quotation.id, tenancy: tenancy.id)
+    }
+
+    /// Every folder of the Vault made read-only, or writable again: a save
+    /// then fails as one does while the phone is locked.
+    static func setVault(_ storage: MdocStorage, writable: Bool) throws {
+        let files = FileManager.default
+        var folders = [storage.vault]
+        if let items = files.enumerator(at: storage.vault, includingPropertiesForKeys: [.isDirectoryKey]) {
+            for case let item as URL in items where (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                folders.append(item)
+            }
+        }
+        for folder in folders {
+            try setFolder(folder, writable: writable)
+        }
+    }
+
+    /// One folder made read-only, or writable again: a file written in it
+    /// then fails to save.
+    static func setFolder(_ folder: URL, writable: Bool) throws {
+        try FileManager.default.setAttributes([.posixPermissions: writable ? 0o700 : 0o500], ofItemAtPath: folder.path)
+    }
+
+    /// The text a document has saved in the Vault, read through a session
+    /// of its own.
+    static func savedText(_ vaultID: String, in library: RealLibrary) throws -> String {
+        try MdocFFI.DocumentSession().openFromVault(vault: library.vault, id: vaultID).text
+    }
+
+    /// A Project made in the Vault, as the Project page will make one:
+    /// no import makes one.
+    static func createProject(_ name: String, in core: Core) throws -> ProjectID {
+        let library = try XCTUnwrap(core.library as? RealLibrary)
+        return ProjectID(rawValue: try library.vault.createProject(name: name).id)
     }
 }
 
@@ -101,13 +134,22 @@ enum Fixture {
 struct Seeded {
     let core: Core
     let storage: MdocStorage
-    let ellison: CaseID
-    let harbour: CaseID
+    let ellison: ProjectID
+    let harbour: ProjectID
     let letter: DocumentID
     let quotation: DocumentID
     let tenancy: DocumentID
 
-    var library: any Library { core.library }
+    var library: any mdoc.Library { core.library }
+
+    /// The Restore extension's store on the same Vault folder: a second
+    /// handle, as the extension's process opens it.
+    func replyStore() throws -> any ReplyStore {
+        try RealCore.replyStore(storage: storage, keys: FixedVaultKeyStore())
+    }
+
+    /// The place of the last Copy for AI or Share, as the extension reads it.
+    var sharedLast: RestorePlace? { RestorePlaceFile(storage).read() }
 
     func session(_ id: DocumentID) throws -> any mdoc.DocumentSession {
         try core.library.session(for: id)
@@ -210,4 +252,12 @@ final class TestObserver: JobObserver, @unchecked Sendable {
         defer { lock.unlock() }
         return cancelled
     }
+}
+
+/// Fails unless `name` is the core's neutral share name, "Document 3 –
+/// 2026-11-25", with `.md` when it names a file: nothing of the stored
+/// title leaves with a share (#1205).
+func XCTAssertNeutralShareName(_ name: String, asFile: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+    let pattern = "^Document [0-9]+ – [0-9]{4}-[0-9]{2}-[0-9]{2}" + (asFile ? "\\.md$" : "$")
+    XCTAssertNotNil(name.range(of: pattern, options: .regularExpression), "not a neutral share name: \(name)", file: file, line: line)
 }

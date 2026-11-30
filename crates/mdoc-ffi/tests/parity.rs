@@ -1,12 +1,13 @@
-//! Parity (ADR 0085): the same document and candidates give the same bytes
+//! Parity: the same document and candidates give the same bytes
 //! through the FFI objects as through the desktop's GUI-free path, import →
 //! review → Copy for AI → restore. The goldens under
 //! `tests/fixtures/mobile-parity/` are the Swift parity suite's too; with
 //! `MDOC_BLESS_PARITY=1` this test rewrites them.
 use mdoc_ffi::{
-    DocumentSession, Library,
+    DocumentSession, Vault,
     document_session::{Candidate, Category, ImportOptions, MentionState, ReviewSnapshot, Scope},
-    library::TextRange,
+    text::TextRange,
+    vault::{ReplyVault, SharedFrom},
 };
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
@@ -591,70 +592,6 @@ fn candidates(
 
 // ---- Tests ----------------------------------------------------------------
 
-/// The captured Claude round trip (ADR 0056): the demo joins a case holding
-/// the reviewed mapping, Copy for AI gives exactly what desktop put on the
-/// clipboard (`sent.md`), and the reply restores to `expected.md` through
-/// the session (desktop's reply box) and through the library (the Restore
-/// extension).
-#[test]
-fn the_captured_claude_round_trip_matches_desktop() {
-    let scratch = Scratch::new("claude");
-    let capture = repo().join("tests/fixtures/restore/claude-en");
-    let mapping = identities(&read(&capture.join("identities.json")));
-    let case = mdoc_store::cases::Case::new("Bennett".into(), &mapping, None);
-    mdoc_store::cases::Store::with_key(scratch.0.join("cases"), &KEY)
-        .save(&case)
-        .unwrap();
-    let library = Library::new(scratch.0.display().to_string(), KEY.to_vec()).unwrap();
-    let demo = repo().join("docs/product-media/Settlement agreement.md");
-
-    let session = DocumentSession::new();
-    session
-        .import_file(demo.display().to_string(), ImportOptions::default(), None)
-        .unwrap();
-    session.join_case(library.clone(), case.id.clone()).unwrap();
-    let snapshot = session.replace_all().unwrap();
-    assert_eq!(snapshot.proposed, 0);
-    let sent = read(&capture.join("sent.md"));
-    let copied = session.copy_for_ai().unwrap();
-    assert_eq!(copied, sent, "Copy for AI differs from desktop's capture");
-    assert_eq!(session.share_text().unwrap(), sent);
-
-    // The desktop's GUI-free path on the same input.
-    let source = read(&demo);
-    let mut review = Review::default();
-    review.seed(&case.exported(), &source);
-    let text = desktop_apply_all(&mut review, &source, 1);
-    assert_eq!(desktop_copy_for_ai(&review, &text), copied);
-
-    let reply = read(&capture.join("reply.md"));
-    let expected = read(&capture.join("expected.md"));
-    let desktop = RestoreMap::new(review.export_identities()).restore_in_place(&reply);
-    assert_eq!(desktop.text, expected);
-    let in_session = session.restore_reply(reply.clone()).unwrap();
-    assert_eq!(in_session.text, expected);
-    assert_eq!(in_session.values, desktop.values as u64);
-    assert_eq!(in_session.unrecognised, 0);
-    let in_extension = library.restore(case.id.clone(), reply.clone()).unwrap();
-    assert_eq!(in_extension.text, expected);
-
-    // Saving keeps the mapping in the case and the reply with the document.
-    let saved = session.save(library.clone()).unwrap();
-    assert_eq!(saved.case.id, case.id);
-    assert_eq!(
-        read(Path::new(&saved.path)),
-        copied.split_once("\n\n---\n\n").unwrap().1
-    );
-    library
-        .save_reply(case.id.clone(), saved.path.clone(), reply.clone())
-        .unwrap();
-    assert_eq!(
-        library.reply(case.id.clone(), saved.path).unwrap(),
-        Some(reply.clone())
-    );
-    assert_eq!(library.restore(case.id, reply).unwrap().text, expected);
-}
-
 /// The demo's DOCX, converted in-process, reviewed with injected candidates
 /// (no scan), replaced, copied for AI and restored: the FFI objects and the
 /// desktop's GUI-free path give the same bytes, and those are the goldens.
@@ -670,7 +607,7 @@ fn the_demo_docx_with_injected_candidates_matches_desktop_and_goldens() {
         .import_file(docx.display().to_string(), ImportOptions::default(), None)
         .unwrap();
     let markdown =
-        mdoc_import::import::prepare_cancellable(&docx, None, false, &AtomicBool::new(false))
+        mdoc_import::import::prepare_cancellable(&docx, None, None, false, &AtomicBool::new(false))
             .unwrap()
             .markdown;
     assert_eq!(opened.text, markdown, "conversion differs from desktop's");
@@ -729,7 +666,7 @@ fn the_demo_docx_with_injected_candidates_matches_desktop_and_goldens() {
     assert_eq!(desktop_copy_for_ai(&review, &text), copied);
 
     // An AI that answers with the document itself gets every original back;
-    // "Maya" alone joined her full name (ADR 0092), so it comes back as that.
+    // "Maya" alone joined her full name, so it comes back as that.
     let (_, body) = copied.split_once("\n\n---\n\n").unwrap();
     let reply = format!("Summary of the agreement:\n\n{body}");
     let desktop = RestoreMap::new(review.export_identities()).restore_in_place(&reply);
@@ -746,7 +683,7 @@ fn the_demo_docx_with_injected_candidates_matches_desktop_and_goldens() {
     golden("settlement-docx/restored.md", &restored.text);
 }
 
-/// ADR 0098: Replace, Keep, Same as (a whole-identity merge) and Rename,
+/// Replace, Keep, Same as (a whole-identity merge) and Rename,
 /// then Undo and Redo, reach the same text and mentions through the FFI as
 /// through desktop's editor and mapping changes, step by step.
 #[test]
@@ -843,7 +780,7 @@ fn identity_tools_and_undo_match_desktop() {
     );
 }
 
-/// ADR 0098's This-one paths and the other identity tools: category (All
+/// The This-one paths and the other identity tools: category (All
 /// and This one), New alias, Same as one mention, Belongs to…, each with
 /// every undo and redo, reach desktop's text, mentions and identities.
 #[test]
@@ -979,4 +916,153 @@ fn scoped_identity_tools_and_undo_match_desktop() {
     let snapshot = session.undo().unwrap();
     desktop.travel(true);
     same(&snapshot, &desktop, "new alias, proposed, undone");
+}
+
+// ---- Through the Vault ----------------------------------------------------
+
+/// The Vault's handle for a parity test, its Project `names` made with
+/// `mdoc_vault` directly, as desktop will save them.
+fn vault_with_project(scratch: &Scratch, names: &[ExportedIdentity]) -> (Arc<Vault>, String) {
+    let root = scratch.0.join("vault");
+    let project = {
+        let store = mdoc_vault::Vault::open(&root, &KEY).unwrap();
+        let project = store
+            .create_project(mdoc_vault::NewProject {
+                name: "Bennett".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        store
+            .update_project(&project.id, |p| p.mapping.merge(names))
+            .unwrap();
+        project.id
+    };
+    let vault = Vault::open(root.display().to_string(), KEY.to_vec()).unwrap();
+    (vault, project)
+}
+
+/// A real Claude round trip, captured on desktop
+/// (`tests/fixtures/restore/claude-en`): the document joins a Project in
+/// the Vault holding the reviewed mapping, is saved there and opened again
+/// by id, and Copy for AI and the Vault's outbound text give exactly what
+/// desktop put on the clipboard (`sent.md`), under today's note. The reply restores to
+/// `expected.md` through the session (desktop's reply box) and through the
+/// Restore extension's `ReplyVault`, before and after it is saved.
+#[test]
+fn the_captured_claude_round_trip_matches_desktop_through_the_vault() {
+    let scratch = Scratch::new("claude-vault");
+    let capture = repo().join("tests/fixtures/restore/claude-en");
+    let mapping = identities(&read(&capture.join("identities.json")));
+    let (vault, project) = vault_with_project(&scratch, &mapping);
+    let demo = repo().join("docs/product-media/Settlement agreement.md");
+
+    let session = DocumentSession::new();
+    session
+        .import_file(demo.display().to_string(), ImportOptions::default(), None)
+        .unwrap();
+    session
+        .join_project(vault.clone(), project.clone())
+        .unwrap();
+    // As a scan that finds no other name: Ready needs one.
+    session.add_candidates(Vec::new()).unwrap();
+    assert_eq!(session.replace_all().unwrap().proposed, 0);
+    // The capture keeps the note it was sent with; Copy for AI gives today's
+    // note (pinned in `mdoc_pii::handoff`) before the same text (#1315).
+    let captured = read(&capture.join("sent.md"));
+    let (_, body) = captured.split_once("\n\n---\n\n").unwrap();
+    let sent = mdoc_pii::handoff::note_for(["REDACTED_1", "ORG_1"]) + body;
+    assert_eq!(session.copy_for_ai().unwrap(), sent);
+    let saved = session.save_into_vault(vault.clone()).unwrap();
+    assert_eq!(saved.project.unwrap().id, project);
+
+    let reopened = DocumentSession::new();
+    let snapshot = reopened
+        .open_from_vault(vault.clone(), saved.id.clone())
+        .unwrap();
+    assert_eq!(snapshot.proposed, 0);
+    assert_eq!(snapshot.text, sent.split_once("\n\n---\n\n").unwrap().1);
+    assert_eq!(reopened.copy_for_ai().unwrap(), sent);
+    assert_eq!(vault.text_for_ai(saved.id.clone()).unwrap(), sent);
+
+    let source = read(&demo);
+    let mut review = Review::default();
+    let exported = vault.project_page(project).unwrap().names;
+    assert_eq!(exported.len(), mapping.len());
+    review.seed(&mapping, &source);
+    let text = desktop_apply_all(&mut review, &source, 1);
+    assert_eq!(desktop_copy_for_ai(&review, &text), sent);
+    let reply = read(&capture.join("reply.md"));
+    let expected = read(&capture.join("expected.md"));
+    let desktop = RestoreMap::new(review.export_identities()).restore_in_place(&reply);
+    assert_eq!(desktop.text, expected);
+    let restored = reopened.restore_reply(reply.clone()).unwrap();
+    assert_eq!(restored.text, expected);
+    assert_eq!(restored.values, desktop.values as u64);
+    assert_eq!(restored.unrecognised, 0);
+
+    // The Restore extension's handle on the same folder, before and after
+    // the reply is saved.
+    let extension =
+        ReplyVault::open(scratch.0.join("vault").display().to_string(), KEY.to_vec()).unwrap();
+    let from = SharedFrom::Document { id: saved.id };
+    let shown = extension.restore_text(from.clone(), reply.clone()).unwrap();
+    assert_eq!(shown.text, expected);
+    let info = extension
+        .save_reply(from, "Reply".into(), None, reply)
+        .unwrap();
+    vault.refresh().unwrap();
+    assert_eq!(vault.restore_reply(info.id).unwrap().text, expected);
+}
+
+fn listed_id(vault: &Vault) -> String {
+    vault.unfiled()[0].id.clone()
+}
+
+/// The demo DOCX's review saved Unfiled into the Vault and opened again by
+/// id gives the goldens' mentions and Copy for AI, with no rescan.
+#[test]
+fn the_demo_docx_reopened_from_the_vault_matches_the_goldens() {
+    let scratch = Scratch::new("docx-vault");
+    let docx = repo().join("docs/product-media/Settlement agreement.docx");
+    let mapping = identities(&read(
+        &repo().join("tests/fixtures/restore/claude-en/identities.json"),
+    ));
+    let vault = Vault::open(scratch.0.join("vault").display().to_string(), KEY.to_vec()).unwrap();
+    let session = DocumentSession::new();
+    let opened = session
+        .import_file(docx.display().to_string(), ImportOptions::default(), None)
+        .unwrap();
+    let found = candidates(&opened.text, &mapping);
+    session
+        .add_candidates(
+            found
+                .iter()
+                .map(|(range, category)| Candidate {
+                    range: text_range(range),
+                    category: Category::from(*category),
+                    score: 0.9,
+                })
+                .collect(),
+        )
+        .unwrap();
+    session.replace_all().unwrap();
+    let saved = session.save_into_vault(vault.clone()).unwrap();
+    assert_eq!(saved.project, None);
+
+    let reopened = DocumentSession::new();
+    let snapshot = reopened.open_from_vault(vault.clone(), saved.id).unwrap();
+    golden("settlement-docx/replaced.tsv", &mentions(&snapshot));
+    golden(
+        "settlement-docx/copy-for-ai.md",
+        &reopened.copy_for_ai().unwrap(),
+    );
+    assert_eq!(
+        vault.text_for_ai(listed_id(&vault)).unwrap(),
+        reopened.copy_for_ai().unwrap()
+    );
+    let listed = &vault.unfiled()[0];
+    assert_eq!(
+        (listed.proposed, listed.replaced, listed.kept),
+        (snapshot.proposed, snapshot.replaced, snapshot.kept)
+    );
 }

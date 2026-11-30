@@ -23,6 +23,23 @@ extension Category {
 
     var color: Color { Color(uiColor: uiColor) }
 
+    /// The tint behind an alias, as the document draws a replaced name:
+    /// the category's colour, stronger in dark mode (`MarkdownStyler.fill`).
+    var aliasFill: UIColor {
+        let colour = uiColor
+        return UIColor { traits in
+            let fill = MarkdownStyler.fill(dark: traits.userInterfaceStyle == .dark)
+            return colour.resolvedColor(with: traits).withAlphaComponent(fill.replaced)
+        }
+    }
+
+    /// The category's symbol in its colour, for a row of a system menu. A
+    /// menu draws every title in its own colour and font; only an image
+    /// keeps a colour, so the row's icon carries the category's.
+    var menuIcon: UIImage? {
+        UIImage(systemName: symbol)?.withTintColor(uiColor, renderingMode: .alwaysOriginal)
+    }
+
     var symbol: String {
         switch self {
         case .person: "person"
@@ -41,7 +58,7 @@ extension Category {
     }
 }
 
-extension CaseColour {
+extension ProjectColour {
     var color: Color {
         switch self {
         case .red: .red
@@ -56,9 +73,9 @@ extension CaseColour {
     }
 }
 
-/// The case's colour dot; it marks the case, never a state (ADR 0077).
-struct CaseDot: View {
-    let colour: CaseColour
+/// The Project's colour dot; it marks the Project, never a state (ADR 0077).
+struct ProjectDot: View {
+    let colour: ProjectColour
 
     var body: some View {
         Circle()

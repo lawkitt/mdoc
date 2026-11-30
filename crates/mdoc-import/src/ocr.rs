@@ -124,6 +124,61 @@ impl Installed {
             ..OcrPdfOptions::default()
         }
     }
+
+    /// Measurement only, never the app: `pdf` through [`Self::options`] at
+    /// this config's resolution (or without OCR when `ocr` is false), timed,
+    /// with the raw recognition kept. The outputs are the files
+    /// `tools/ocr-upstream/compare.py` scores.
+    pub fn measure(&self, pdf: &[u8], ocr: bool) -> Result<Measured, SetupError> {
+        let mut options = OcrPdfOptions {
+            retain_recognition: true,
+            ..self.options()
+        };
+        if !ocr {
+            options.ocr = options.ocr.mode(OcrMode::Off);
+        }
+        let start = std::time::Instant::now();
+        let result = pdf_inspector::vision::process_pdf_with_ocr_mem(pdf, options)
+            .map_err(|e| SetupError::Engine(e.to_string()))?;
+        let seconds = start.elapsed().as_secs_f64();
+        let page = result
+            .pages
+            .first()
+            .ok_or_else(|| SetupError::Engine("The PDF has no pages.".into()))?;
+        Ok(Measured {
+            recognition: result
+                .recognition
+                .iter()
+                .flat_map(|page| page.spans.iter())
+                .map(|span| span.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            metadata: format!(
+                "source={:?}\nrouted={:?}\nrecommended={:?}\nwarnings={:?}\nmodel={:?}\n",
+                page.provenance.source,
+                result.pages_routed_to_ocr,
+                result.pages_recommended_for_ocr,
+                page.provenance.warnings,
+                result.recognition.first().map(|page| &page.model),
+            ),
+            pages: result.page_count,
+            markdown: result.markdown,
+            seconds,
+        })
+    }
+}
+
+/// One [`Installed::measure`] run.
+#[derive(Clone, Debug)]
+pub struct Measured {
+    pub markdown: String,
+    /// Every recognized span's text, one per line.
+    pub recognition: String,
+    /// Routing, provenance and model, as the corpus captures record them.
+    pub metadata: String,
+    pub pages: u32,
+    /// Wall time of the conversion, the engine's loading included.
+    pub seconds: f64,
 }
 
 /// Plain-language row title for a bundle: the languages it reads,
@@ -131,7 +186,7 @@ impl Installed {
 pub fn title(model: OcrModel) -> String {
     crate::recognition::label(languages(model))
 }
-/// The recognition languages the bundle reads (ADR 0065).
+/// The recognition languages the bundle reads.
 pub fn languages(model: OcrModel) -> &'static [Language] {
     match model {
         OcrModel::V6Small => &[ENGLISH],
@@ -168,35 +223,93 @@ pub fn source_and_license(model: OcrModel) -> (String, String) {
     )
 }
 
+/// A native runtime setup installs as `library`, from the first of `sources`
+/// that can be downloaded.
 struct Runtime {
     name: &'static str,
+    library: &'static str,
+    library_sha: &'static str,
+    /// Names earlier releases installed this runtime as. One left beside a
+    /// missing `library` makes setup an update ([`onnx_runtime_superseded`]);
+    /// a version bump adds the outgoing name.
+    superseded: &'static [&'static str],
+    /// Tried in order; a later source only when an earlier one could not be
+    /// downloaded (see [`source_unavailable`]), never after a failed check.
+    sources: &'static [Source],
+}
+
+/// One pinned archive that holds a runtime's library.
+struct Source {
     url: &'static str,
     size: u64,
     archive_sha: &'static str,
-    library: &'static str,
     archive_library: &'static str,
-    library_sha: &'static str,
+    /// The library's digest when this source's build differs from the
+    /// runtime's `library_sha`.
+    library_sha: Option<&'static str>,
+}
+
+impl Runtime {
+    /// Bytes of the first source's archive, which setup plans for.
+    fn size(&self) -> u64 {
+        self.sources[0].size
+    }
+    /// Every digest an installed library may have, one per distinct build.
+    fn library_shas(&self) -> impl Iterator<Item = &'static str> + '_ {
+        std::iter::once(self.library_sha).chain(self.sources.iter().filter_map(|s| s.library_sha))
+    }
+}
+
+impl Source {
+    fn library_sha(&self, runtime: &Runtime) -> &'static str {
+        self.library_sha.unwrap_or(runtime.library_sha)
+    }
+    fn is_zip(&self) -> bool {
+        self.url.ends_with(".zip") || self.url.ends_with(".nupkg")
+    }
+}
+
+/// NuGet's Microsoft.ML.OnnxRuntime 1.32.0, the only source of ONNX Runtime
+/// 1.32.0 that can be pinned (#925). GitHub's release
+/// (github.com/microsoft/onnxruntime) has returned 404 since 2026-11-17, so
+/// its v1.32.0 assets could not be downloaded or hashed; once they can, they
+/// go first in each `sources` list with their own archive and library pins.
+/// One package holds every platform's library: 184 MB.
+const fn onnx_runtime_nuget(archive_library: &'static str) -> Source {
+    Source {
+        url: "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.32.0/microsoft.ml.onnxruntime.1.32.0.nupkg",
+        size: 184_391_411,
+        archive_sha: "a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db",
+        archive_library,
+        library_sha: None,
+    }
 }
 
 #[cfg(any(test, not(all(target_os = "windows", target_arch = "x86_64"))))]
 const MAC_RUNTIMES: &[Runtime] = &[
     Runtime {
         name: "pdfium",
-        url: "https://github.com/firecrawl/pdfium-rs/releases/download/native-v7988/firecrawl-pdfium-mac-arm64.tgz",
-        size: 3_460_583,
-        archive_sha: "4168356c2e62ad5e79553e2e9162f5c99949759d90cb83876a50311f0c32b9b3",
         library: "libpdfium.dylib",
-        archive_library: "lib/libpdfium.dylib",
         library_sha: "fbdec47c3f2eaa80705ed25cf8bed5ac420998ba0f3e786d4d297b6238749064",
+        superseded: &[],
+        sources: &[Source {
+            url: "https://github.com/firecrawl/pdfium-rs/releases/download/native-v7988/firecrawl-pdfium-mac-arm64.tgz",
+            size: 3_460_583,
+            archive_sha: "4168356c2e62ad5e79553e2e9162f5c99949759d90cb83876a50311f0c32b9b3",
+            archive_library: "lib/libpdfium.dylib",
+            library_sha: None,
+        }],
     },
     Runtime {
         name: "onnx",
-        url: "https://github.com/microsoft/onnxruntime/releases/download/v1.27.0/onnxruntime-osx-arm64-1.27.0.tgz",
-        size: 32_485_368,
-        archive_sha: "545e81c58152353acb0d1e8bd6ce4b62f830c0961f5b3acfedc790ffd76e477a",
-        library: "libonnxruntime.1.27.0.dylib",
-        archive_library: "lib/libonnxruntime.1.27.0.dylib",
-        library_sha: "299e5a2c6ea00531ecd6bf3217e23798c1fcba1698bb386d313c8e16d7317d60",
+        library: "libonnxruntime.1.32.0.dylib",
+        // Signed with Microsoft's Developer ID (team UBF8T346G9).
+        library_sha: "21ff304871400e846a30c8a1165d15173add56598afb45f98227e2dfc716a497",
+        // 0.4.0-rc.3 and earlier.
+        superseded: &["libonnxruntime.1.27.0.dylib"],
+        sources: &[onnx_runtime_nuget(
+            "runtimes/osx-arm64/native/libonnxruntime.dylib",
+        )],
     },
 ];
 
@@ -204,21 +317,31 @@ const MAC_RUNTIMES: &[Runtime] = &[
 const WINDOWS_RUNTIMES: &[Runtime] = &[
     Runtime {
         name: "pdfium",
-        url: "https://github.com/firecrawl/pdfium-rs/releases/download/native-v7988/firecrawl-pdfium-win-x64.tgz",
-        size: 3_764_191,
-        archive_sha: "6f398552d8021a89078f64466557251a204999177287b876be49877eb8750d50",
         library: "pdfium.dll",
-        archive_library: "bin/pdfium.dll",
         library_sha: "03cc8de22238ea9ffbbf41703f8ef8aae77faeab735583815481f5c2c70a63c7",
+        superseded: &[],
+        sources: &[Source {
+            url: "https://github.com/firecrawl/pdfium-rs/releases/download/native-v7988/firecrawl-pdfium-win-x64.tgz",
+            size: 3_764_191,
+            archive_sha: "6f398552d8021a89078f64466557251a204999177287b876be49877eb8750d50",
+            archive_library: "bin/pdfium.dll",
+            library_sha: None,
+        }],
     },
     Runtime {
         name: "onnx",
-        url: "https://github.com/microsoft/onnxruntime/releases/download/v1.27.0/onnxruntime-win-x64-1.27.0.zip",
-        size: 77_086_915,
-        archive_sha: "c5c81710938e68079ff1a192b04897faabe4b43830d48f39f27ecd4e16138bfc",
-        library: "onnxruntime.dll",
-        archive_library: "lib/onnxruntime.dll",
-        library_sha: "fd6dd0a8b1f5562d642abdcbd36bc54251482d2ebaa3f4f88669bfdad92e7525",
+        // Named by version, like the macOS library, so the 1.27.0
+        // `onnxruntime.dll` an earlier setup left reads as a runtime still to
+        // download (OCR's and pseudonymization's setup cards count it), not
+        // as a damaged one. Nothing links to the DLL by name: it is loaded
+        // by full path.
+        library: "onnxruntime.1.32.0.dll",
+        library_sha: "348c3d29d6995eee37e3451825eaddb7ea7400be3afda6ca2286b12bc775f042",
+        // 1.27.0, from 0.4.0-rc.3 and earlier.
+        superseded: &["onnxruntime.dll"],
+        sources: &[onnx_runtime_nuget(
+            "runtimes/win-x64/native/onnxruntime.dll",
+        )],
     },
 ];
 
@@ -247,18 +370,19 @@ pub fn pending(
         .collect();
     crate::model_download::Pending {
         full: artifacts.iter().map(|a| a.size).sum::<u64>()
-            + RUNTIMES.iter().map(|r| r.size).sum::<u64>(),
+            + RUNTIMES.iter().map(Runtime::size).sum::<u64>(),
         model: missing.iter().sum(),
         runtime: RUNTIMES
             .iter()
             .filter(|r| root.is_none_or(|root| !root.join(r.library).exists()))
-            .map(|r| r.size)
+            .map(Runtime::size)
             .sum(),
+        replaces_runtime: onnx_runtime_superseded(root),
     }
 }
 /// Bytes of the shared ONNX Runtime archive.
 pub fn onnx_runtime_size() -> u64 {
-    RUNTIMES[1].size
+    RUNTIMES[1].size()
 }
 /// Bytes of the shared ONNX Runtime archive when it is not installed under
 /// `root` (the OCR root) yet.
@@ -266,8 +390,20 @@ pub fn onnx_runtime_pending(root: Option<&Path>) -> u64 {
     let runtime = &RUNTIMES[1];
     match root {
         Some(root) if root.join(runtime.library).exists() => 0,
-        _ => runtime.size,
+        _ => runtime.size(),
     }
+}
+
+/// Whether the shared ONNX Runtime under `root` (the OCR root) is missing
+/// while an earlier release's is installed: its download is an update. The
+/// pinned library is named by its version, so the earlier one is found by
+/// name; nothing is read.
+pub fn onnx_runtime_superseded(root: Option<&Path>) -> bool {
+    let runtime = &RUNTIMES[1];
+    root.is_some_and(|root| {
+        !root.join(runtime.library).exists()
+            && runtime.superseded.iter().any(|old| root.join(old).exists())
+    })
 }
 
 pub fn root() -> Result<PathBuf, SetupError> {
@@ -291,6 +427,11 @@ pub fn model_files(root: &Path, model: mdoc_store::settings::OcrModel) -> Vec<Pa
 /// Shared runtime required by the detection model's check.
 pub fn onnx_runtime_path(root: &Path) -> PathBuf {
     root.join(RUNTIMES[1].library)
+}
+
+/// The PDFium library OCR setup installs under `root`.
+pub fn pdfium_path(root: &Path) -> PathBuf {
+    root.join(RUNTIMES[0].library)
 }
 
 /// No downloads, including when files are missing or invalid.
@@ -374,7 +515,7 @@ fn validate_config(
     config: &mdoc_store::settings::OcrConfig,
 ) -> Result<Installed, SetupError> {
     for runtime in RUNTIMES {
-        verify(&root.join(runtime.library), runtime.library_sha)?;
+        verify_library(root, runtime)?;
     }
     let (installed, models) = resolve_models(
         root,
@@ -427,7 +568,7 @@ fn resolve_models(
     Ok((installed, models))
 }
 
-/// The PDFium and ONNX Runtime that ship inside the iOS app (ADR 0085): no
+/// The PDFium and ONNX Runtime that ship inside the iOS app: no
 /// runtime is downloaded there.
 #[cfg(target_os = "ios")]
 #[derive(Clone, Debug)]
@@ -441,6 +582,7 @@ pub struct LinkedRuntimes {
 }
 
 #[cfg(target_os = "ios")]
+#[allow(unsafe_code)] // dladdr (#897).
 pub fn linked_runtimes() -> Result<LinkedRuntimes, SetupError> {
     use std::ffi::{CStr, c_char, c_int, c_void};
     #[repr(C)]
@@ -509,6 +651,7 @@ pub fn load_onnx_runtime(path: &Path) -> Result<(), SetupError> {
     result
 }
 
+#[allow(unsafe_code)] // Loads the runtime to check it (#897).
 fn probe_onnx_runtime(path: &Path) -> Result<(), SetupError> {
     // SAFETY: the pinned, digest-verified runtime; loading it runs its initializers.
     let library = unsafe { libloading::Library::new(path) }.map_err(|e| {
@@ -542,11 +685,11 @@ pub fn onnx_runtime(install: bool) -> Result<PathBuf, SetupError> {
     let root = root()?;
     let runtime = &RUNTIMES[1];
     let path = root.join(runtime.library);
-    if verify(&path, runtime.library_sha).is_err() && install {
+    if verify_library(&root, runtime).is_err() && install {
         fs::create_dir_all(&root)?;
         install_runtime(&root, runtime)?;
     }
-    verify(&path, runtime.library_sha)?;
+    verify_library(&root, runtime)?;
     Ok(path)
 }
 
@@ -554,7 +697,7 @@ pub fn onnx_runtime(install: bool) -> Result<PathBuf, SetupError> {
 pub fn onnx_runtime_in(root: &Path) -> Result<PathBuf, SetupError> {
     let runtime = &RUNTIMES[1];
     let path = root.join(runtime.library);
-    verify(&path, runtime.library_sha)?;
+    verify_library(root, runtime)?;
     Ok(path)
 }
 
@@ -565,10 +708,10 @@ pub fn onnx_runtime_with_progress(
     fs::create_dir_all(&root)?;
     let runtime = &RUNTIMES[1];
     let path = root.join(runtime.library);
-    if verify(&path, runtime.library_sha).is_err() {
+    if verify_library(&root, runtime).is_err() {
         install_runtime_progress(&root, runtime, progress)?;
     }
-    verify(&path, runtime.library_sha)?;
+    verify_library(&root, runtime)?;
     Ok(path)
 }
 
@@ -626,7 +769,7 @@ fn install_checked_in(
     fs::create_dir_all(root)?;
     for runtime in RUNTIMES {
         progress.check()?;
-        if verify(&root.join(runtime.library), runtime.library_sha).is_ok() {
+        if verify_library(root, runtime).is_ok() {
             continue;
         }
         install_runtime_progress(root, runtime, progress)?;
@@ -683,6 +826,18 @@ fn remove_model_files(
 }
 
 fn verify(path: &Path, expected: &str) -> Result<(), SetupError> {
+    verify_any(path, std::iter::once(expected))
+}
+
+/// The installed library matches the build of any of its sources.
+fn verify_library(root: &Path, runtime: &Runtime) -> Result<(), SetupError> {
+    verify_any(&root.join(runtime.library), runtime.library_shas())
+}
+
+fn verify_any<'a>(
+    path: &Path,
+    expected: impl IntoIterator<Item = &'a str>,
+) -> Result<(), SetupError> {
     let mut file = File::open(path).map_err(|e| SetupError::Open {
         path: path.to_path_buf(),
         source: Arc::new(e),
@@ -696,13 +851,12 @@ fn verify(path: &Path, expected: &str) -> Result<(), SetupError> {
         }
         digest.update(&buffer[..count]);
     }
-    if digest
+    let actual = digest
         .finalize()
         .iter()
         .map(|byte| format!("{byte:02x}"))
-        .collect::<String>()
-        != expected
-    {
+        .collect::<String>();
+    if !expected.into_iter().any(|sha| sha == actual) {
         return Err(SetupError::Integrity(path.to_path_buf()));
     }
     Ok(())
@@ -716,25 +870,89 @@ fn install_runtime_progress(
     runtime: &Runtime,
     progress: &crate::model_download::Progress,
 ) -> Result<(), SetupError> {
-    let temporary = tempfile::tempdir_in(root)?;
-    let path = temporary.path().join("runtime.archive");
-    crate::model_download::fetch(
-        runtime.url,
-        runtime.size,
-        runtime.archive_sha,
-        &path,
-        progress,
-    )?;
-    let file = File::open(path)?;
-    progress.check()?;
-    extract_runtime(root, runtime, &file)?;
-    verify(&root.join(runtime.library), runtime.library_sha)
+    install_runtime_with(root, runtime, progress, crate::model_download::fetch)
 }
 
-fn extract_runtime(root: &Path, runtime: &Runtime, archive: &File) -> Result<(), SetupError> {
+/// Download, check and install `runtime` from the first source that can be
+/// downloaded. `fetch` is [`crate::model_download::fetch`] outside tests.
+fn install_runtime_with(
+    root: &Path,
+    runtime: &Runtime,
+    progress: &crate::model_download::Progress,
+    fetch: impl Fn(
+        &str,
+        u64,
+        &str,
+        &Path,
+        &crate::model_download::Progress,
+    ) -> Result<(), crate::model_download::DownloadError>,
+) -> Result<(), SetupError> {
+    // Another mdoc of this profile may be installing it: its archive is
+    // this one's until installed and removed.
+    let _held =
+        crate::model_download::hold(&root.join(format!("{}.lock", runtime.name)), progress)?;
+    if verify_library(root, runtime).is_ok() {
+        return Ok(());
+    }
+    let mut sources = runtime.sources.iter().peekable();
+    while let Some(source) = sources.next() {
+        // Named by its digest and kept between tries, so a download that
+        // failed partway resumes (#1288); removed once installed.
+        let sha = source.archive_sha.get(..16).unwrap_or(source.archive_sha);
+        let path = root.join(format!("{}-{sha}.archive", runtime.name));
+        match fetch(source.url, source.size, source.archive_sha, &path, progress) {
+            Ok(()) => {
+                let file = File::open(&path)?;
+                progress.check()?;
+                extract_runtime(root, runtime, source, &file)?;
+                drop(file);
+                let _ = fs::remove_file(&path);
+                return verify(&root.join(runtime.library), source.library_sha(runtime));
+            }
+            Err(error) if source_unavailable(&error) => {
+                let Some(next) = sources.peek() else {
+                    return Err(error.into());
+                };
+                eprintln!(
+                    "OCR setup: {} runtime unavailable from {} ({error}); trying {}",
+                    runtime.name, source.url, next.url
+                );
+                // The bundle grows by the difference between the archives.
+                let mut state = progress.state.lock().unwrap();
+                if state.planned > 0 {
+                    state.planned = (state.planned + next.size).saturating_sub(source.size);
+                }
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    unreachable!("every runtime has a source")
+}
+
+/// The source could not deliver its archive, so the next one may. A wrong
+/// digest or size cap, a cancel or a local error stops setup instead.
+fn source_unavailable(error: &crate::model_download::DownloadError) -> bool {
+    use crate::model_download::DownloadError;
+    matches!(
+        error,
+        DownloadError::Unreachable { .. }
+            | DownloadError::Tls { .. }
+            | DownloadError::Status { .. }
+            | DownloadError::Other { .. }
+            // A transfer that ended early.
+            | DownloadError::SizeMismatch
+    )
+}
+
+fn extract_runtime(
+    root: &Path,
+    runtime: &Runtime,
+    source: &Source,
+    archive: &File,
+) -> Result<(), SetupError> {
     let notices = root.join("licenses").join(runtime.name);
     fs::create_dir_all(&notices)?;
-    if runtime.url.ends_with(".zip") {
+    if source.is_zip() {
         let mut zip = zip::ZipArchive::new(archive)?;
         for index in 0..zip.len() {
             let mut entry = zip.by_index(index)?;
@@ -744,7 +962,7 @@ fn extract_runtime(root: &Path, runtime: &Runtime, archive: &File) -> Result<(),
             let Some(path) = entry.enclosed_name() else {
                 continue;
             };
-            copy_runtime_entry(root, runtime, &path, entry.size(), &mut entry)?;
+            copy_runtime_entry(root, runtime, source, &path, entry.size(), &mut entry)?;
         }
         return Ok(());
     }
@@ -755,7 +973,7 @@ fn extract_runtime(root: &Path, runtime: &Runtime, archive: &File) -> Result<(),
             continue;
         }
         let path = entry.path()?.into_owned();
-        copy_runtime_entry(root, runtime, &path, entry.size(), &mut entry)?;
+        copy_runtime_entry(root, runtime, source, &path, entry.size(), &mut entry)?;
     }
     Ok(())
 }
@@ -763,6 +981,7 @@ fn extract_runtime(root: &Path, runtime: &Runtime, archive: &File) -> Result<(),
 fn copy_runtime_entry(
     root: &Path,
     runtime: &Runtime,
+    source: &Source,
     path: &Path,
     size: u64,
     entry: &mut impl Read,
@@ -771,7 +990,7 @@ fn copy_runtime_entry(
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return Ok(());
     };
-    let destination = if path.ends_with(runtime.archive_library) && size < 100_000_000 {
+    let destination = if path.ends_with(source.archive_library) && size < 100_000_000 {
         root.join(runtime.library)
     } else if (name == "LICENSE"
         || name == "ThirdPartyNotices.txt"
@@ -878,7 +1097,7 @@ mod tests {
         fs::write(dir.path().join(RUNTIMES[1].library), b"shared-runtime").unwrap();
         assert_eq!(
             pending(Some(dir.path()), model).runtime,
-            full.runtime - RUNTIMES[1].size
+            full.runtime - RUNTIMES[1].size()
         );
         // A runtime already here: the card says what is left, not "download".
         assert!(!full.resumed());
@@ -1011,7 +1230,13 @@ mod tests {
             tar.into_inner().unwrap().finish().unwrap();
         }
         archive.rewind().unwrap();
-        extract_runtime(dir.path(), &MAC_RUNTIMES[0], &archive).unwrap();
+        extract_runtime(
+            dir.path(),
+            &MAC_RUNTIMES[0],
+            &MAC_RUNTIMES[0].sources[0],
+            &archive,
+        )
+        .unwrap();
         assert_eq!(
             fs::read(dir.path().join("libpdfium.dylib")).unwrap(),
             b"runtime"
@@ -1030,25 +1255,53 @@ mod tests {
         {
             let mut zip = zip::ZipWriter::new(&mut archive);
             let options = zip::write::SimpleFileOptions::default();
+            // Laid out like NuGet's Microsoft.ML.OnnxRuntime package.
             for (name, contents) in [
-                ("package/lib/onnxruntime.dll", b"runtime".as_slice()),
-                ("package/lib/onnxruntime.pdb", b"debug".as_slice()),
+                (
+                    "runtimes/win-x64/native/onnxruntime.dll",
+                    b"runtime".as_slice(),
+                ),
+                (
+                    "runtimes/win-x64/native/onnxruntime.lib",
+                    b"import".as_slice(),
+                ),
+                (
+                    "runtimes/win-x64/native/onnxruntime_providers_shared.dll",
+                    b"provider".as_slice(),
+                ),
+                (
+                    "runtimes/win-arm64/native/onnxruntime.dll",
+                    b"arm".as_slice(),
+                ),
                 ("debug/onnxruntime.dll", b"wrong".as_slice()),
-                ("package/LICENSE", b"license".as_slice()),
-                ("package/ThirdPartyNotices.txt", b"notice".as_slice()),
-                ("../lib/onnxruntime.dll", b"traversal".as_slice()),
+                ("LICENSE", b"license".as_slice()),
+                ("ThirdPartyNotices.txt", b"notice".as_slice()),
+                (
+                    "../runtimes/win-x64/native/onnxruntime.dll",
+                    b"traversal".as_slice(),
+                ),
             ] {
                 zip.start_file(name, options).unwrap();
                 zip.write_all(contents).unwrap();
             }
-            zip.add_symlink("link/lib/onnxruntime.dll", "/outside", options)
-                .unwrap();
+            zip.add_symlink(
+                "link/runtimes/win-x64/native/onnxruntime.dll",
+                "/outside",
+                options,
+            )
+            .unwrap();
             zip.finish().unwrap();
         }
         archive.rewind().unwrap();
-        extract_runtime(dir.path(), &WINDOWS_RUNTIMES[1], &archive).unwrap();
+        extract_runtime(
+            dir.path(),
+            &WINDOWS_RUNTIMES[1],
+            &WINDOWS_RUNTIMES[1].sources[0],
+            &archive,
+        )
+        .unwrap();
         assert_eq!(
-            fs::read(dir.path().join("onnxruntime.dll")).unwrap(),
+            fs::read(dir.path().join(WINDOWS_RUNTIMES[1].library)).unwrap(),
             b"runtime"
         );
         assert_eq!(
@@ -1075,6 +1328,7 @@ mod tests {
             copy_runtime_entry(
                 dir.path(),
                 &WINDOWS_RUNTIMES[0],
+                &WINDOWS_RUNTIMES[0].sources[0],
                 Path::new(path),
                 bytes.len() as u64,
                 &mut bytes,
@@ -1083,6 +1337,367 @@ mod tests {
         }
         assert_eq!(fs::read(dir.path().join("pdfium.dll")).unwrap(), b"runtime");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    fn sha(bytes: &[u8]) -> &'static str {
+        let hex = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        Box::leak(hex.into_boxed_str())
+    }
+
+    fn tgz(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        for (name, contents) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(contents.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar.append_data(&mut header, name, *contents).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    }
+
+    fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, contents) in entries {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(contents).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    const GITHUB: &str = "https://github.test/onnxruntime-osx-arm64-1.32.0.tgz";
+    const NUGET: &str = "https://nuget.test/microsoft.ml.onnxruntime.1.32.0.nupkg";
+
+    /// A runtime pinned like the real ONNX Runtime entry: a GitHub tarball
+    /// first, then a NuGet package whose library is a separate build.
+    fn two_source_runtime(github: &[u8], nuget: &[u8]) -> Runtime {
+        let sources = vec![
+            Source {
+                url: GITHUB,
+                size: github.len() as u64,
+                archive_sha: sha(github),
+                archive_library: "lib/libonnxruntime.1.32.0.dylib",
+                library_sha: None,
+            },
+            Source {
+                url: NUGET,
+                size: nuget.len() as u64,
+                archive_sha: sha(nuget),
+                archive_library: "runtimes/osx-arm64/native/libonnxruntime.dylib",
+                library_sha: Some(sha(b"nuget build")),
+            },
+        ];
+        Runtime {
+            name: "onnx",
+            library: "libonnxruntime.1.32.0.dylib",
+            library_sha: sha(b"github build"),
+            superseded: &[],
+            sources: Vec::leak(sources),
+        }
+    }
+
+    /// Serves `served` by URL like `model_download::fetch`: it writes the
+    /// bytes, then checks them against the pinned size and digest.
+    fn fake_fetch<'a>(
+        served: &'a [(
+            &'a str,
+            Result<Vec<u8>, crate::model_download::DownloadError>,
+        )],
+        calls: &'a std::cell::RefCell<Vec<String>>,
+    ) -> impl Fn(
+        &str,
+        u64,
+        &str,
+        &Path,
+        &crate::model_download::Progress,
+    ) -> Result<(), crate::model_download::DownloadError>
+    + 'a {
+        move |url, size, sha, path, _| {
+            calls.borrow_mut().push(url.into());
+            let (_, response) = served.iter().find(|(u, _)| *u == url).unwrap();
+            fs::write(path, response.clone()?)?;
+            crate::model_download::verify(path, size, sha)
+        }
+    }
+
+    fn github_archive() -> Vec<u8> {
+        tgz(&[
+            (
+                "onnxruntime/lib/libonnxruntime.1.32.0.dylib",
+                b"github build",
+            ),
+            ("onnxruntime/LICENSE", b"license"),
+        ])
+    }
+
+    fn nuget_package() -> Vec<u8> {
+        zip(&[
+            ("runtimes/win-x64/native/onnxruntime.dll", b"windows build"),
+            (
+                "runtimes/osx-arm64/native/libonnxruntime.dylib",
+                b"nuget build",
+            ),
+            (
+                "runtimes/linux-x64/native/libonnxruntime.so",
+                b"linux build",
+            ),
+            ("runtimes/android/native/onnxruntime.aar", b"android build"),
+            ("LICENSE", b"license\r\n"),
+            ("ThirdPartyNotices.txt", b"notices"),
+            ("Microsoft.ML.OnnxRuntime.nuspec", b"<package/>"),
+        ])
+    }
+
+    fn not_found() -> crate::model_download::DownloadError {
+        crate::model_download::DownloadError::Status {
+            host: "github.test".into(),
+            code: 404,
+        }
+    }
+
+    #[test]
+    fn runtime_installs_from_github_without_trying_nuget() {
+        let dir = tempfile::tempdir().unwrap();
+        let (github, nuget) = (github_archive(), nuget_package());
+        let runtime = two_source_runtime(&github, &nuget);
+        let served = [(GITHUB, Ok(github)), (NUGET, Ok(nuget))];
+        let calls = Default::default();
+        install_runtime_with(
+            dir.path(),
+            &runtime,
+            &Default::default(),
+            fake_fetch(&served, &calls),
+        )
+        .unwrap();
+        assert_eq!(calls.take(), [GITHUB]);
+        assert_eq!(
+            fs::read(dir.path().join(runtime.library)).unwrap(),
+            b"github build"
+        );
+        verify_library(dir.path(), &runtime).unwrap();
+    }
+
+    #[test]
+    fn unavailable_github_release_falls_back_to_the_nuget_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let (github, nuget) = (github_archive(), nuget_package());
+        let runtime = two_source_runtime(&github, &nuget);
+        let served = [(GITHUB, Err(not_found())), (NUGET, Ok(nuget.clone()))];
+        let calls = Default::default();
+        let progress = crate::model_download::Progress::default();
+        progress.state.lock().unwrap().planned = 1_000 + github.len() as u64;
+        install_runtime_with(dir.path(), &runtime, &progress, fake_fetch(&served, &calls)).unwrap();
+        assert_eq!(calls.take(), [GITHUB, NUGET]);
+        // Only the platform's library, under the same installed name.
+        assert_eq!(
+            fs::read(dir.path().join(runtime.library)).unwrap(),
+            b"nuget build"
+        );
+        assert_eq!(
+            fs::read(dir.path().join("licenses/onnx/LICENSE")).unwrap(),
+            b"license\r\n"
+        );
+        let mut files = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect::<Vec<_>>();
+        files.sort();
+        // The archive is gone once installed; the install's lock stays, empty.
+        assert_eq!(
+            files,
+            ["libonnxruntime.1.32.0.dylib", "licenses", "onnx.lock"]
+        );
+        // Setup's checks accept the NuGet build from now on.
+        verify_library(dir.path(), &runtime).unwrap();
+        // The planned bundle now counts the larger package.
+        assert_eq!(
+            progress.state.lock().unwrap().planned,
+            1_000 + nuget.len() as u64
+        );
+    }
+
+    #[test]
+    fn a_damaged_nuget_package_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let (github, nuget) = (github_archive(), nuget_package());
+        let runtime = two_source_runtime(&github, &nuget);
+        let mut damaged = nuget.clone();
+        *damaged.last_mut().unwrap() ^= 1;
+        let served = [(GITHUB, Err(not_found())), (NUGET, Ok(damaged))];
+        let calls = Default::default();
+        let error = install_runtime_with(
+            dir.path(),
+            &runtime,
+            &Default::default(),
+            fake_fetch(&served, &calls),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                SetupError::Download(crate::model_download::DownloadError::Integrity)
+            ),
+            "{error}"
+        );
+        assert!(!dir.path().join(runtime.library).exists());
+    }
+
+    #[test]
+    fn a_damaged_github_archive_never_falls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (github, nuget) = (github_archive(), nuget_package());
+        let runtime = two_source_runtime(&github, &nuget);
+        let mut damaged = github.clone();
+        *damaged.last_mut().unwrap() ^= 1;
+        let served = [(GITHUB, Ok(damaged)), (NUGET, Ok(nuget))];
+        let calls = Default::default();
+        let error = install_runtime_with(
+            dir.path(),
+            &runtime,
+            &Default::default(),
+            fake_fetch(&served, &calls),
+        )
+        .unwrap_err();
+        assert!(matches!(error, SetupError::Download(_)), "{error}");
+        assert_eq!(calls.take(), [GITHUB]);
+        assert!(!dir.path().join(runtime.library).exists());
+    }
+
+    #[test]
+    fn a_package_library_is_checked_against_its_own_source_pin() {
+        let dir = tempfile::tempdir().unwrap();
+        let github = github_archive();
+        // A correctly pinned package that holds the GitHub build: the NuGet
+        // source's own library pin refuses it.
+        let nuget = zip(&[(
+            "runtimes/osx-arm64/native/libonnxruntime.dylib",
+            b"github build",
+        )]);
+        let runtime = two_source_runtime(&github, &nuget);
+        let served = [(GITHUB, Err(not_found())), (NUGET, Ok(nuget))];
+        let calls = Default::default();
+        let error = install_runtime_with(
+            dir.path(),
+            &runtime,
+            &Default::default(),
+            fake_fetch(&served, &calls),
+        )
+        .unwrap_err();
+        assert!(matches!(error, SetupError::Integrity(_)), "{error}");
+    }
+
+    #[test]
+    fn only_unreachable_sources_fall_back() {
+        use crate::model_download::DownloadError;
+        let host = || "github.com".to_string();
+        for error in [
+            DownloadError::Unreachable { host: host() },
+            DownloadError::Tls { host: host() },
+            not_found(),
+            DownloadError::Other {
+                host: host(),
+                message: "redirect loop".into(),
+            },
+            DownloadError::SizeMismatch,
+        ] {
+            assert!(source_unavailable(&error), "{error}");
+        }
+        for error in [
+            DownloadError::Integrity,
+            DownloadError::Oversize,
+            DownloadError::Cancelled,
+            DownloadError::NetworkDisabled,
+            DownloadError::InvalidPath,
+        ] {
+            assert!(!source_unavailable(&error), "{error}");
+        }
+    }
+
+    #[test]
+    fn every_runtime_source_is_pinned() {
+        for runtime in MAC_RUNTIMES.iter().chain(WINDOWS_RUNTIMES) {
+            assert!(!runtime.sources.is_empty(), "{}", runtime.name);
+            for source in runtime.sources {
+                assert!(source.url.starts_with("https://"), "{}", source.url);
+                assert!(source.size > 0, "{}", source.url);
+                for pin in [source.archive_sha, source.library_sha(runtime)] {
+                    assert_eq!(pin.len(), 64, "{}", source.url);
+                    assert!(pin.bytes().all(|b| b.is_ascii_hexdigit()), "{}", source.url);
+                }
+            }
+        }
+    }
+
+    /// 1.27.0's libraries, left by an earlier setup, are a runtime still to
+    /// download: setup cards count it and checks read "not set up".
+    #[test]
+    fn an_earlier_onnx_runtime_reads_as_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        for old in ["libonnxruntime.1.27.0.dylib", "onnxruntime.dll"] {
+            fs::write(dir.path().join(old), b"ONNX Runtime 1.27.0").unwrap();
+        }
+        assert_eq!(onnx_runtime_pending(Some(dir.path())), onnx_runtime_size());
+        assert_eq!(
+            pending(Some(dir.path()), OcrModel::Cyrillic).runtime,
+            RUNTIMES.iter().map(Runtime::size).sum::<u64>()
+        );
+        assert!(onnx_runtime_in(dir.path()).unwrap_err().is_missing());
+    }
+
+    /// An earlier release's ONNX Runtime in place of the pinned one makes
+    /// its download an update; none, or the pinned one beside it, does not.
+    #[test]
+    fn an_earlier_onnx_runtime_is_superseded() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!onnx_runtime_superseded(None));
+        assert!(!onnx_runtime_superseded(Some(dir.path())));
+        assert!(!pending(Some(dir.path()), OcrModel::Cyrillic).replaces_runtime);
+        for runtime in [&MAC_RUNTIMES[1], &WINDOWS_RUNTIMES[1]] {
+            assert!(!runtime.superseded.is_empty());
+            assert!(!runtime.superseded.contains(&runtime.library));
+            for old in runtime.superseded {
+                fs::write(dir.path().join(old), b"ONNX Runtime 1.27.0").unwrap();
+            }
+        }
+        assert!(onnx_runtime_superseded(Some(dir.path())));
+        assert!(pending(Some(dir.path()), OcrModel::Cyrillic).replaces_runtime);
+        assert_eq!(onnx_runtime_pending(Some(dir.path())), onnx_runtime_size());
+        fs::write(onnx_runtime_path(dir.path()), b"ONNX Runtime 1.32.0").unwrap();
+        assert!(!onnx_runtime_superseded(Some(dir.path())));
+    }
+
+    /// A version bump changes every ONNX Runtime source and both installed
+    /// library names together, so an earlier version's library reads as
+    /// missing rather than damaged.
+    #[test]
+    fn onnx_runtime_sources_match_the_installed_version() {
+        let version = MAC_RUNTIMES[1]
+            .library
+            .strip_prefix("libonnxruntime.")
+            .and_then(|name| name.strip_suffix(".dylib"))
+            .unwrap();
+        assert_eq!(
+            WINDOWS_RUNTIMES[1].library,
+            format!("onnxruntime.{version}.dll")
+        );
+        for runtime in [&MAC_RUNTIMES[1], &WINDOWS_RUNTIMES[1]] {
+            assert_eq!(runtime.name, "onnx");
+            for source in runtime.sources {
+                assert!(
+                    source.url.contains(&format!("/{version}/"))
+                        || source.url.contains(&format!("/v{version}/")),
+                    "{} is not ONNX Runtime {version}",
+                    source.url
+                );
+            }
+        }
     }
 
     /// Explicit qualification only: downloads pinned artifacts to throwaway storage.

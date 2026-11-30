@@ -18,6 +18,17 @@ extension XCUIElement {
 }
 
 extension MdocUITest {
+    /// How long a test waits for something to appear: an element, a value
+    /// or a state. A pass waits only until it shows, so the room is for a
+    /// slow hosted runner, not a cost to every run. Waits for something to
+    /// go away keep their own, shorter timeouts.
+    static let timeout: TimeInterval = 15
+
+    /// How long a test looks for something that may rightly never show (a
+    /// question only some networks ask, a sheet a step may skip), where the
+    /// full `timeout` would slow every run that goes the other way.
+    static let probeTimeout: TimeInterval = 5
+
     /// Waits up to `timeout` for `done`, checking it every `interval` (ten
     /// times a second by default, as XCTest's own waits do) while the run
     /// loop goes on.
@@ -159,5 +170,83 @@ extension MdocUITest {
         return CGRect(
             x: region.minX + CGFloat(box.minX) / first.scale, y: region.minY + CGFloat(box.minY) / first.scale,
             width: CGFloat(box.maxX - box.minX + 1) / first.scale, height: CGFloat(box.maxY - box.minY + 1) / first.scale)
+    }
+}
+
+extension MdocUITest {
+    /// An item of an open menu by the start of its words ("Not on the page"
+    /// for "Not on the page (1)"). iOS 27 drops a SwiftUI menu item's
+    /// accessibility identifier, which iOS 26 kept, so the identifiers the
+    /// app sets on them name them in code only.
+    @MainActor
+    static func menuItem(_ words: String, _ app: XCUIApplication) -> XCUIElement {
+        app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
+    }
+
+    /// Find in document, then Hide name on its first match; the review bar
+    /// that opens on it is ended.
+    @MainActor
+    static func hideFromFind(_ word: String, _ app: XCUIApplication) {
+        app.buttons["title-menu"].tap()
+        let find = MdocUITest.menuItem("Find in document", app)
+        XCTAssertTrue(find.waitForExistence(timeout: MdocUITest.timeout))
+        find.tap()
+        typeInFindField(word, app)
+        let hide = app.buttons["find-hide-name"]
+        XCTAssertTrue(hide.waitForExistence(timeout: MdocUITest.timeout))
+        hide.tap()
+        let end = app.buttons["review-end"]
+        XCTAssertTrue(end.waitForExistence(timeout: 10))
+        end.tap()
+    }
+
+    /// Types `word` into the open Find sheet's field once it has focus,
+    /// which the sheet gives it when it is up (#634), and waits until the
+    /// field holds the whole word.
+    @MainActor
+    static func typeInFindField(_ word: String, _ app: XCUIApplication) {
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: MdocUITest.timeout))
+        XCTAssertTrue(field.wait(until: NSPredicate(format: "hasKeyboardFocus == true"), timeout: 10), "the Find field never took focus")
+        // The Simulator drops a keystroke now and then while matches load,
+        // and the field's value can lag what it shows: a retype after a
+        // short wait, sized by that value, once doubled the word (#1255).
+        // So wait for the whole word, and only then type it again, into
+        // the field its clear button emptied.
+        let typed = NSPredicate(format: "value == %@", word)
+        var holds = false
+        for attempt in 0..<3 where !holds {
+            if attempt > 0 { clear(field) }
+            field.typeText(word)
+            holds = field.wait(until: typed, timeout: MdocUITest.timeout)
+        }
+        XCTAssertTrue(holds, "the field holds \(field.value ?? "")")
+    }
+
+    /// Empties a search field by its clear button and waits until it
+    /// shows its placeholder alone.
+    @MainActor
+    static func clear(_ field: XCUIElement) {
+        let clear = field.buttons.firstMatch
+        if clear.exists { clear.tap() }
+        let empty = NSPredicate(format: "value == nil OR value == '' OR value == %@", field.placeholderValue ?? "")
+        XCTAssertTrue(field.wait(until: empty, timeout: MdocUITest.timeout), "the field holds \(field.value ?? "")")
+    }
+
+    /// Closes the open title menu with a tap beside it, in the text's
+    /// margin: a tap lower down can reach the bottom bar through the menu,
+    /// as one on Replace 1 did (#1255).
+    @MainActor
+    static func closeMenu(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.6)).tap()
+    }
+
+    /// Closes the Identities drawer by its sliver; on iPad, where the list
+    /// stands beside the text, nothing.
+    @MainActor
+    static func closeIdentities(_ app: XCUIApplication) {
+        let close = app.buttons["Close Identities"].firstMatch
+        if close.exists { close.tap() }
+        _ = close.waitForNonExistence(timeout: 5)
     }
 }

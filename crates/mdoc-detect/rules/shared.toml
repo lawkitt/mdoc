@@ -1,4 +1,4 @@
-# mdoc's rule pack, part 1 of 3: rules for any language (ADR 0092).
+# mdoc's rule pack, part 1 of 3: rules for any language.
 # Compiled in with `include_str!`; `src/rules/` checks every entry when it
 # loads. The pack is shared.toml, then en.toml, then ru.toml.
 #
@@ -61,7 +61,12 @@
 #                                just before or after it, spaces aside
 #                                ("ИНН/ОГРН"): the list's values are one run
 #                                left to the model; not with `after`
-#   after          = true        the labels follow the value instead ("a
+#   glued          = true        the label matches inside a longer word,
+#                                touching the text before it and the value
+#                                after it ("PMINDEX NO." of a running
+#                                header), so `value` is the number's own
+#                                strict shape; not with `after`
+#   after          = true       the labels follow the value instead ("a
 #                                March 9, 1984 birth date"): `between` is
 #                                what sits after the value; the labels are
 #                                lowercase and match as written, a space in
@@ -222,6 +227,21 @@
 #                         as the" before "Brindle Harriers"); a leading
 #                         "the" of the span comes off; the name must end
 #                         with the span
+#   person_titles = […]   for PERSON: lowercase titles only a person holds
+#                         ("senator", "sen."), besides the person fixes'
+#                         `trim` words: a model organization of one and a
+#                         name, or a surname the document writes after one,
+#                         is the person (`person_forms`, #503)
+#   person_lists = […]    for PERSON: lowercase plural titles or a list's
+#                         heading word ("senators", "signatories"): each
+#                         surname listed after one is a person's span
+#   person_nouns = […]    for PERSON: lowercase nouns after a name that are
+#                         no part of it ("family", "lab"): a person's span
+#                         loses one, and a model organization of a name the
+#                         document gives a person and one is that person
+# Before these fixes a model organization that is a person's surname or
+# titled name in the same document becomes that person (`person_forms` in
+# rules/person_forms.rs, #503); never one with a legal form or a body word.
 # After these fixes a model person's span that is a company's short name
 # in the same document becomes that company (`company_short_names` in
 # rules/companies.rs, #548).
@@ -640,7 +660,7 @@ forbid = [
     '^\s*[A-Za-z0-9_-]*(?:[a-z]{3}[A-Za-z0-9_-]*[A-Z]|[A-Z][A-Za-z0-9_-]*[a-z]{3})[A-Za-z0-9_-]*\s*$',
 ]
 
-# Web addresses (ADR 0094, guide rule 9). Scans propose a URL by its shape:
+# Web addresses (guide rule 9). Scans propose a URL by its shape:
 # a scheme (`http://`, `https://`, `ftp://`), `www.`, or a bare domain
 # written as an address (no space, not inside an email) that ends in one of
 # the `zones` below. The span runs from the scheme (or `www.`, or the bare
