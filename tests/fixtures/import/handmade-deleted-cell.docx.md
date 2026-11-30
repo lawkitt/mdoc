@@ -6,4 +6,8 @@ The parties to the lease.
 | Landlord Ltd |  | Owner |
 | The Tenant |  | Occupier |
 
+|  |  |  |  |
+| --- | --- | --- | --- |
+| Witness |  |  | signed |
+
 End of the schedule.

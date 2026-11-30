@@ -36,12 +36,13 @@ as inline bold, not a heading; the table's cell text is kept.
 - `handmade-deleted-revisions.rtf`: RTF written by hand for #373, no
   application involved. Tracked deletions (a `\deleted` run, a deleted
   paragraph, an inline `\deleted`…`\deleted0` switch, a table cell's
-  deleted text, a link's deleted old target, a deleted list label, and a
-  cell deleted with `\cldel`) name a made-up person; the `\revised`
-  insertions, the link's new target among them, are accepted. The pinned
-  AnyDoc drops deleted revisions, a field instruction's since
-  lawkitt/anydoc#13 and a `\cldel` cell's and a list label's since #14,
-  so its expected Markdown holds no name.
+  deleted text, a link's deleted old target, a deleted list label, and
+  cells deleted with `\cldel`, one declared after its text and one with a
+  footnote) name a made-up person; the `\revised` insertions, the link's
+  new target among them, are accepted. The pinned AnyDoc drops deleted
+  revisions, a field instruction's since lawkitt/anydoc#13, a `\cldel`
+  cell's and a list label's since #14, and a late `\cldel`'s and a deleted
+  cell's footnote since #15, so its expected Markdown holds no name.
 - `handmade-revisions.doc`: built with `document` and `run` from upstream
   PR 174's `tests/doc_revisions.rs` at
   `96d59988d6e9f0b946d7849c1d64d80b61680502`. Recipe: deleted `Old clause`
@@ -100,4 +101,5 @@ reads no comment or property parts and skips `w:del` and `w:moveFrom`,
 with no option to keep them. `handmade-deleted-cell.docx.md` holds none
 either: since lawkitt/anydoc#13 and #14 the pinned AnyDoc leaves a table
 cell deleted as a tracked change (`w:cellDel`) empty in its place, and
-drops a note only deleted content references (#395).
+drops a note only deleted content references (#395), one in a deleted
+cell's merged continuation since #15 (#1330).
