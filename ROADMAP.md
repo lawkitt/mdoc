@@ -35,6 +35,10 @@ In this order:
 4. **[Vault transfer](https://github.com/lawkitt/mdoc/milestone/15)** between
    devices.
 
+Beside the redesign,
+**[Recognition 0.5](https://github.com/lawkitt/mdoc/milestone/17)**: two
+name forms an accepted name leaves unreplaced, about two days.
+
 ## Not planned
 
 - **Realistic fake names as pseudonyms:** harder to restore, and they may
