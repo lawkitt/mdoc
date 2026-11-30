@@ -1,9 +1,11 @@
 ---
-status: pass
+status: known-flaw
 flaw: en-address
 issue: 498
 kind: power-of-attorney
 source: probe-r4
+expect: false hit: ORG "law of Iowa"
+expect: false hit: BANK "59993"
 ---
 <!-- SPDX-License-Identifier: CC0-1.0; synthetic, invented values only. -->
 # Authority to collect, scanned form
