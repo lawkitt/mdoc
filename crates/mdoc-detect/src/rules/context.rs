@@ -63,11 +63,13 @@ impl Pack {
             .flat_map(|context| {
                 context.pattern.captures_iter(source).filter_map(|found| {
                     let value = found.get(1)?;
-                    // The value ends where a word does ("1234_5678" is one word).
-                    let ends = !source[value.end()..]
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_alphanumeric() || c == '_');
+                    // The value ends where a word does ("1234_5678" is one
+                    // word), unless `follow` says what comes after it (a
+                    // form's "____41827365____").
+                    let ends = !source[value.end()..].chars().next().is_some_and(|c| {
+                        c.is_alphanumeric()
+                            || (c == '_' && (context.after || context.follow.is_none()))
+                    });
                     // A value before its label starts after a space, a
                     // quote or a bracket: "23 March", not "123 March", nor
                     // a number's tail ("AB-12/04/1979", "No.12/04/1979").
@@ -94,8 +96,8 @@ impl Pack {
                                 && word.chars().count() > 2
                                 && (word.ends_with("'s") || word.ends_with("’s")))
                     };
-                    // What follows an `after` label: "г.р." closes with a
-                    // dot, "birth date" ends its phrase.
+                    // What follows the value, or an `after` label: "г.р."
+                    // closes with a dot, "birth date" ends its phrase.
                     let followed = context.follow.as_ref().is_none_or(|follow| {
                         found
                             .get(0)
@@ -123,6 +125,20 @@ impl Pack {
                         .next()
                         .unwrap_or_default()
                         .to_lowercase();
+                    // A phrase before the label that rules it out, an
+                    // instruction to a user among them.
+                    let ruled_out = context.unless_before.as_ref().is_some_and(|before| {
+                        let mut from = start.saturating_sub(200);
+                        while !source.is_char_boundary(from) {
+                            from += 1;
+                        }
+                        before.is_match(&source[from..start])
+                    });
+                    // What after the value rules it out, an amount's decimals.
+                    let spoilt = context
+                        .unless_follow
+                        .as_ref()
+                        .is_some_and(|follow| follow.is_match(&source[value.end()..]));
                     // Only whitespace and Markdown marks before a line's
                     // label, and no line just above it that ends in a comma:
                     // there a wrapped sentence or citation goes on ("Grant
@@ -153,7 +169,8 @@ impl Pack {
                     let slashed = context.unless_slashed.as_ref().is_some_and(|label| {
                         let blank = [' ', '\t', '\u{a0}'];
                         let end = label.find(&source[start..]).map_or(0, |found| found.end());
-                        source[..start].trim_end_matches(blank).ends_with('/')
+                        let first = self.phrase_start(source, start, end, context.category);
+                        source[..first].trim_end_matches(blank).ends_with('/')
                             || source[start + end..]
                                 .trim_start_matches(blank)
                                 .starts_with('/')
@@ -165,6 +182,8 @@ impl Pack {
                         || !wrapped
                         || inside
                         || slashed
+                        || ruled_out
+                        || spoilt
                         || context.unless_after.contains(&before)
                         || (context.line_start && !opens())
                         || !self.takes(context, value.as_str())
@@ -188,6 +207,39 @@ impl Pack {
             .collect();
         found.extend(self.table_columns(source));
         found
+    }
+
+    /// Where the longest label phrase of `category` that ends with the label
+    /// at `start`, `len` bytes long, starts: "код" of "код по ОКПО", for a
+    /// match on "ОКПО" alone. A label glued to what follows it has no length
+    /// of its own: its letters and digits are it.
+    fn phrase_start(&self, source: &str, start: usize, len: usize, category: Category) -> usize {
+        let text = &source[start..];
+        let len = if len > 0 {
+            len
+        } else {
+            text.find(|c: char| !c.is_alphanumeric())
+                .unwrap_or(text.len())
+        };
+        let mut phrase = text[..len].to_lowercase();
+        let (mut first, mut at) = (start, start);
+        for _ in 0..3 {
+            let before = source[..at].trim_end();
+            let word = before.trim_end_matches(char::is_alphanumeric).len();
+            if word == before.len() {
+                break;
+            }
+            at = word;
+            phrase = format!("{} {phrase}", before[word..].to_lowercase());
+            if self
+                .contexts
+                .iter()
+                .any(|c| !c.after && c.category == category && c.labels.contains(&phrase))
+            {
+                first = at;
+            }
+        }
+        first
     }
 
     /// Whether `context` proposes `value`: enough digits, no guess that rules
