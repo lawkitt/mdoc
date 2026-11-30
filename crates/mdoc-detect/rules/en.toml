@@ -2361,8 +2361,10 @@ pattern = [
     '{fstreet}(?:(?:{sep}|{nl}|[\p{Zs}\t]+|[\p{Zs}\t]*-[\p{Zs}\t]*){flat}){0,2}{beyond}',
     '{fstreet}(?:(?:{sep}|{nl}|[\p{Zs}\t]+|[\p{Zs}\t]*-[\p{Zs}\t]*){flat}){0,2}{after}',
     # A named house or farm with its postcode and town, no street (#551).
-    # A house number may come before the farm (#498): "3 Fazenda …".
-    '(?:\b\d{1,5}[A-Za-z]?[\p{Zs}\t]+)?{fbuilding}(?:(?:{sep}|{nl})(?:(?:CH|FL|D|F|A|I|L|B)[-–][\p{Zs}\t]*)?\d{4,5}[\p{Zs}\t]+{village}|{sep}{village}[\p{Zs}\t]+\d{4}\b|(?:{sep}{village}){1,2}(?:[\p{Zs}\t]*[-–/][\p{Zs}\t]*{uf})?(?:{sep}|[\p{Zs}\t]+){cep})',
+    # A house number may come before a farm with its Brazilian postcode
+    # (#498): "3 Fazenda …".
+    '\b\d{1,5}[A-Za-z]?[\p{Zs}\t]+(?:Quinta|Fazenda|Sítio|Chácara)(?:[\p{Zs}\t]+(?:(?:de|du|des|la|le|da|do|das|dos)[\p{Zs}\t]+)?[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿĀ-ſ\x27’-]*){1,3}(?:{sep}{village}){1,2}(?:[\p{Zs}\t]*[-–/][\p{Zs}\t]*{uf})?(?:{sep}|[\p{Zs}\t]+){cep}',
+    '{fbuilding}(?:(?:{sep}|{nl})(?:(?:CH|FL|D|F|A|I|L|B)[-–][\p{Zs}\t]*)?\d{4,5}[\p{Zs}\t]+{village}|{sep}{village}[\p{Zs}\t]+\d{4}\b|(?:{sep}{village}){1,2}(?:[\p{Zs}\t]*[-–/][\p{Zs}\t]*{uf})?(?:{sep}|[\p{Zs}\t]+){cep})',
     # A named private house is an address alone (guide rule 3, #551):
     # "Chalet Les Ostrands". A venue or a business so named is none
     # (`skip`). After the forms with a street, which win where it opens one.
@@ -2379,7 +2381,7 @@ pattern = [
     # ("Pellow Haus Kestrel Highway, Port Vila", "Larch Building</u>
     # <u>Pellow Lane, London, EC9 9ZZ"; #498): with its town or postcode
     # after it only.
-    '(?:{flat}(?:{sep}|{nl})){0,2}{building}[\p{Zs}\t]+{named}(?:(?:{sep}|{nl}){flat}){0,3}{after}',
+    '(?:{flat}(?:{sep}|{nl})){0,2}{building}[\p{Zs}\t]+(?:{named}|{street})(?:(?:{sep}|{nl}){flat}){0,3}{after}',
     # A floor and a building with no street before a Pacific capital
     # (#498): "2nd Floor, Pellow Hous, Port Vila".
     '(?:{flat}(?:{sep}|{nl})){1,2}{building}{sep}(?:{pacific})\b',
@@ -2423,7 +2425,7 @@ parts.after = '{after_zip}|[\p{Zs}\t]+(?:\p{Uppercase}[\p{Ll}\x27’-]+[\p{Zs}\t
 # "Zhongshan District, Taipei City 10499", "Taipei City".
 parts.beyond = '(?:{sep}{estate})?(?:{sep}(?:Off|OFF|off)[\p{Zs}\t]+{ftype}{fword})?(?:{sep}|{nl})(?:(?:CH|FL|D|F|A|I|L|B)[-–][\p{Zs}\t]*)?\d{4,5}[\p{Zs}\t]+{village}|{sep}{village}[\p{Zs}\t]+(?:(?:CH|FL|D|F|A|I|L|B)[-–][\p{Zs}\t]*)?\d{4}\b|(?:{sep}(?:Bairro[\p{Zs}\t]+)?{village}){0,2}(?:[\p{Zs}\t]*[-–/][\p{Zs}\t]*{uf})?(?:{sep}|[\p{Zs}\t]+){cep}|(?:{sep}(?:Bairro[\p{Zs}\t]+)?{village}){1,2}[\p{Zs}\t]*[-–/][\p{Zs}\t]*{uf}|{sep}(?:[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿĀ-ſ\x27’-]*[\p{Zs}\t]+){1,2}(?:District|Dist\.|Township|Twp\.)(?:{sep}(?:\d{3}(?:\d{2,3})?[\p{Zs}\t]+)?{village}(?:[\p{Zs}\t]+\d{3}(?:\d{2,3})?\b)?)?|{sep}(?:\d{3}(?:\d{2,3})?[\p{Zs}\t]+)?(?:[A-Z][a-z]+[\p{Zs}\t]+){1,2}(?:City|County)\b(?:[\p{Zs}\t]+\d{3}(?:\d{2,3})?\b)?'
 # A Brazilian postcode, "CEP" before it or not.
-parts.cep = '\b(?:(?:CEP|Cep|cep):?[\p{Zs}\t]*\d{5}-?\d{3}|\d{5}-\d{3})\b'
+parts.cep = '\b(?:(?i:cep):?[\p{Zs}\t]*\d{5}-?\d{3}|\d{5}-\d{3})\b'
 # A Malaysian estate or a Brazilian district before the postcode.
 parts.estate = '\b(?:Taman|Tmn\.|Bandar|Kampung|Kg\.|Desa|Bairro)[\p{Zs}\t]+(?:[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿĀ-ſ\x27’-]*|\d+)(?:[\p{Zs}\t]+(?:[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿĀ-ſ\x27’-]*|\d+)){0,2}'
 # A named house, farm or building whose type comes first: "Chalet Les
@@ -2476,7 +2478,7 @@ parts.after_zip = '(?:{sep}|\s+){postcode}|(?:{sep}|{nl}|[\p{Zs}\t]+)(?:\d{1,2}[
 parts.box = '\b(?i:P\.?[\p{Zs}\t]*O\.?[\p{Zs}\t]+Box)[\p{Zs}\t]+\d+[A-Za-z]?\b'
 # A level or a lot (#551) opens a Hong Kong or Malaysian address as a unit
 # does: "Level 12, …", "Lot 8-2, …".
-parts.flat = '\b(?:(?:Flat|Unit|Apartment|Suite|Room|Floor|Building|Level|Lot|FLAT|UNIT|APARTMENT|SUITE|ROOM|FLOOR|BUILDING|LEVEL|LOT|Apt\.?|APT\.?|Ste\.?|STE\.?|Rm\.?|RM\.?|Fl\.|FL\.|Bldg\.?|BLDG\.?|Mail[\p{Zs}\t]?Stop|MAIL[\p{Zs}\t]?STOP)(?:[\p{Zs}\t]*#[\p{Zs}\t]*|[\p{Zs}\t]+)(?:\d+[A-Za-z]?(?:[-.][\dA-Za-z]+)?|[A-Z])\b|\d+(?:st|nd|rd|th)[\p{Zs}\t]+(?:Floor\b|FLOOR\b|Fl\.|FL\.|Fl\b|FL\b)|(?:(?:Lower|Upper|LOWER|UPPER)[\p{Zs}\t]+)?(?:Ground|First|Second|Third|Lower|Upper|GROUND|FIRST|SECOND|THIRD|LOWER|UPPER)[\p{Zs}\t]+(?:Floor|FLOOR)\b|(?:(?:Lower|Upper)[\p{Zs}\t]+Ground|(?:LOWER|UPPER)[\p{Zs}\t]+GROUND|Mezzanine|MEZZANINE|Basement|BASEMENT)(?:[\p{Zs}\t]+(?:Floor|FLOOR|Level|LEVEL))?\b|\d{1,2}/?F\b)|\#[\p{Zs}\t]*\d+[A-Za-z]?\b'
+parts.flat = '\b(?:(?:Flat|Unit|Apartment|Suite|Room|Floor|Building|Level|Lot|FLAT|UNIT|APARTMENT|SUITE|ROOM|FLOOR|BUILDING|LEVEL|LOT|Apt\.?|APT\.?|Ste\.?|STE\.?|Rm\.?|RM\.?|Fl\.|FL\.|Bldg\.?|BLDG\.?|Mail[\p{Zs}\t]?Stop|MAIL[\p{Zs}\t]?STOP)(?:[\p{Zs}\t]*#[\p{Zs}\t]*|[\p{Zs}\t]+)(?:\d+[A-Za-z]?(?:[-.][\dA-Za-z]+)?|[A-Z])\b|\d+(?:st|nd|rd|th)[\p{Zs}\t]+(?:Floor\b|FLOOR\b|Fl\.|FL\.|Fl\b|FL\b)|(?:(?:Lower|Upper|LOWER|UPPER)[\p{Zs}\t]+)?(?:Ground|First|Second|Third|Lower|Upper|GROUND|FIRST|SECOND|THIRD|LOWER|UPPER)[\p{Zs}\t]+(?:Floor|FLOOR)\b|(?:(?:Lower|Upper)[\p{Zs}\t]+Ground|(?:LOWER|UPPER)[\p{Zs}\t]+GROUND|Mezzanine|MEZZANINE|Basement|BASEMENT)(?:[\p{Zs}\t]+(?i:floor|level))?\b|\d{1,2}/?F\b)|\#[\p{Zs}\t]*\d+[A-Za-z]?\b'
 parts.building = '\b(?:\p{Uppercase}[\p{Alphabetic}\x27’-]*[\p{Zs}\t]+){1,3}(?:House|Building|Buildings|Tower|Towers|Mansions|Haus|Hous|HOUSE|BUILDING|BUILDINGS|TOWER|TOWERS|MANSIONS|HAUS)\b|\b(?:\p{Uppercase}[\p{Alphabetic}\x27’-]*[\p{Zs}\t]+){1,3}(?:Plaza|PLAZA)[\p{Zs}\t]+(?:No\.?|NO\.?|#)[\p{Zs}\t]*\d+[A-Za-z]?\b'
 parts.street = '{street_core}(?:,?[\p{Zs}\t]+(?:[NS]\.[EW]\.|[NSEW]\.|(?:[NS][EW]|[NSEW]|North|South|East|West)\b))?'
 # A street without its compass part after its type.
@@ -2505,7 +2507,7 @@ parts.zip = '(?:\d{5}|[OoIliB]\d{4}|\d[OoIliB]\d{3}|\d{2}[OoIliB]\d{2}|\d{3}[OoI
 # item 2). So is a model's company or person that is the whole of a named
 # private house alone, an address by guide rule 3 ("Chalet Les Ostrands"),
 # or a building that ends a match.
-absorbs.ORG = '(?P<span>(?:\p{Uppercase}[\p{Alphabetic}\x27’-]*[\p{Zs}\t]+){1,3}(?:Plaza|PLAZA)|{building}|{fbuilding}|{commercial})(?:[\p{Zs}\t]+(?:No\.?|NO\.?|#)[\p{Zs}\t]*\d+[A-Za-z]?)?(?:(?:{sep}|{nl}|[\p{Zs}\t]+[–—-][\p{Zs}\t]+)(?:(?:\p{Uppercase}\p{Ll}+[\p{Zs}\t]+)?{flat}(?:{sep}|{nl})){0,3}(?:\d|{box}|{named}|{fstreet}|{ftype}|No\.|{village}(?:{sep}{village})?(?:{sep}|[\p{Zs}\t]+){cep})|[\p{Zs}\t]+{named}|{sep}(?:{pacific})\b|\z)'
+absorbs.ORG = '(?P<span>(?:\p{Uppercase}[\p{Alphabetic}\x27’-]*[\p{Zs}\t]+){1,3}(?:Plaza|PLAZA)|{building}|{fbuilding}|{commercial})(?:[\p{Zs}\t]+(?:No\.?|NO\.?|#)[\p{Zs}\t]*\d+[A-Za-z]?)?(?:(?:{sep}|{nl}|[\p{Zs}\t]+[–—-][\p{Zs}\t]+)(?:(?:\p{Uppercase}\p{Ll}+[\p{Zs}\t]+)?{flat}(?:{sep}|{nl})){0,3}(?:\d|{box}|{named}|{fstreet}|{ftype}|No\.|{village}(?:{sep}{village})?(?:{sep}|[\p{Zs}\t]+){cep})|[\p{Zs}\t]+(?:{named}|{street})|{sep}(?:{pacific})\b|\z)'
 absorbs.PERSON = '(?P<span>{fhouse})\z'
 # The street/units, box, stray-comma street or corner are definite
 # components; the guessed town after them is not allowed to absorb a model
@@ -2537,7 +2539,8 @@ absorbs.PERSON = '(?P<span>{fhouse})\z'
 # "International" ends a guessed town wherever it stands, after a comma
 # too: a union's or a body's name ends so ("Pilots Union, International
 # Slocombe, VA 20999" is "Slocombe, VA 20999"), and "International Falls"
-# is the only city it opens, the `place` group. An inspectorate's or a
+# and a locality's word ("International District") are all it opens, the
+# `place` group. An inspectorate's or a
 # standards office's last word is a body's ("Rail Inspectorate", "Office
 # of Larch Standards Washington, D.C. 20999"; #498).
 # A foreign street (#551) is definite too: a Taiwanese "No." street, a
@@ -2548,11 +2551,11 @@ absorbs.PERSON = '(?P<span>{fhouse})\z'
 # guessed whole, as a city is. A Hong Kong district, a direction word and
 # the city after the street are definite (#498): the model may read the
 # city ("Victoria") as a person.
-continuation_after = '{street}(?:(?:{sep}|{nl}|[\p{Zs}\t]+|[\p{Zs}\t]*-[\p{Zs}\t]*){flat}){0,3}(?:(?:{sep}|{nl}|:[\p{Zs}\t]*|[\p{Zs}\t]+){box})?|\b\d+[\p{Zs}\t]+\p{Uppercase}[\p{Alphabetic}\x27’-]*(?:{sep}|[\p{Zs}\t]*-[\p{Zs}\t]*){flat}|{box}|(?:\bNo\.?[\p{Zs}\t]*\d{1,4}[A-Za-z]?{sep})?{named}[\p{Zs}\t]+[A-Z][a-z]+[\p{Zs}\t]+(?:North|South|East|West)[\p{Zs}\t]+[A-Z][a-z]+,[\p{Zs}\t]*Hong[\p{Zs}\t]+Kong\b|{named}|\b\d+[A-Za-z]?[\p{Zs}\t]+(?:\p{Uppercase}\p{Ll}+,[\p{Zs}\t]+(?:(?:Avenue|Street|Road|Boulevard|Ave|St|Rd|Blvd)\b\.?(?:,?[\p{Zs}\t]+(?:[NS]\.[EW]\.|[NS][EW]\b))?|(?:[NS]\.[EW]\.|[NS][EW]\b))|\p{Uppercase},[\p{Zs}\t]+(?:[NS]\.[EW]\.|[NS][EW]\b))|\b\d{1,5}[A-Za-z]?[\p{Zs}\t]+{fbuilding}|(?:{flat}(?:{sep}|{nl})){1,2}{building}{sep}(?:{pacific})\b|\b(?:{corner}[\p{Zs}\t]+and[\p{Zs}\t]+{corner}|{corners})|{numbered}|{fstreet}|(?:{flat}|{fbuilding}|{house_no})(?:{sep}|{nl}){ftype}{fword}(?:[\p{Zs}\t]+\d{1,5}[A-Za-z]?(?:[-/]\d{1,4}[A-Za-z]?)?\b)?'
+continuation_after = '{street}(?:(?:{sep}|{nl}|[\p{Zs}\t]+|[\p{Zs}\t]*-[\p{Zs}\t]*){flat}){0,3}(?:(?:{sep}|{nl}|:[\p{Zs}\t]*|[\p{Zs}\t]+){box})?|\b\d+[\p{Zs}\t]+\p{Uppercase}[\p{Alphabetic}\x27’-]*(?:{sep}|[\p{Zs}\t]*-[\p{Zs}\t]*){flat}|{box}|(?:\bNo\.?[\p{Zs}\t]*\d{1,4}[A-Za-z]?{sep})?{named}[\p{Zs}\t]+[A-Z][a-z]+[\p{Zs}\t]+(?:North|South|East|West)[\p{Zs}\t]+[A-Z][a-z]+,[\p{Zs}\t]*Hong[\p{Zs}\t]+Kong\b|{named}|\b\d+[A-Za-z]?[\p{Zs}\t]+(?:\p{Uppercase}\p{Ll}+,[\p{Zs}\t]+(?:(?:Avenue|Street|Road|Boulevard|Ave|St|Rd|Blvd)\b\.?(?:,?[\p{Zs}\t]+(?:[NS]\.[EW]\.|[NS][EW]\b))?|(?:[NS]\.[EW]\.|[NS][EW]\b))|\p{Uppercase},[\p{Zs}\t]+(?:[NS]\.[EW]\.|[NS][EW]\b))|\b\d{1,5}[A-Za-z]?[\p{Zs}\t]+{fbuilding}|(?:{flat}(?:{sep}|{nl})){1,2}{building}{sep}(?:{pacific})\b|\b(?:{corner}[\p{Zs}\t]+and[\p{Zs}\t]+{corner}|{corners})|{numbered}|{fstreet}|(?:{flat}|{fbuilding}|{house_no})(?:{sep}|{nl}){ftype}{fword}(?:[\p{Zs}\t]+\d{1,5}[A-Za-z]?(?:[-/]\d{1,4}[A-Za-z]?)?\b)?(?:(?:{sep}{estate})?{sep}(?:Off|OFF|off)[\p{Zs}\t]+{ftype}{fword})?'
 # A country after a comma ends a foreign address's guessed town, outside
 # it: "Rua das Acácias, 412, São Paulo, Brazil" ends at "São Paulo"
 # (guide rule 3, #551). Hong Kong is a territory that ends an address.
-continuation_stop = '(?P<recipient>\b(?i:attn|attention|c/o)\b)|\b(?i:contact|email|e-mail|phone|telephone|tel|fax)\b|\bTo\b|(?P<place>\b(?i:council[\p{Zs}\t]+bluffs|safety[\p{Zs}\t]+harbor|international[\p{Zs}\t]+falls)\b)|\b(?i:international)\b|(?P<body>\b(?i:agency|administration|association|authority|board|bureau|commission|committee|company|corporation|corp|council|department|dept|division|foundation|group|inc|inspectorate|llc|llp|ltd|office|police|protection|safety|services|standards)\b)|,[\p{Zs}\t]*(?:Switzerland|Canada|Brazil|Brasil|Taiwan|Malaysia|Vanuatu|Singapore|Indonesia|Philippines)\b'
+continuation_stop = '(?P<recipient>\b(?i:attn|attention|c/o)\b)|\b(?i:contact|email|e-mail|phone|telephone|tel|fax)\b|\bTo\b|(?P<place>\b(?i:council[\p{Zs}\t]+bluffs|safety[\p{Zs}\t]+harbor|international[\p{Zs}\t]+(?:falls|city|district|village|park|quarter|zone|airport|plaza|center|centre|gardens))\b)|\b(?i:international)\b|(?P<body>\b(?i:agency|administration|association|authority|board|bureau|commission|committee|company|corporation|corp|council|department|dept|division|foundation|group|inc|inspectorate|llc|llp|ltd|office|police|protection|safety|services|standards)\b)|,[\p{Zs}\t]*(?:Switzerland|Canada|Brazil|Brasil|Taiwan|Malaysia|Vanuatu|Singapore|Indonesia|Philippines)\b'
 # A field's label and its value are no city, state and ZIP: "Account ID
 # 12345", "Claim No CA 90999", "Policy Form New York 10999" (a word that
 # names a field, then "No", "Number" or a second such word and a state, or
@@ -2653,11 +2656,14 @@ forbid_unless_after = ['(?i)\b(?:home|house|residence|cottage|chalet)[\p{Zs}\t]+
 
 # A city, or a county named "County of …", and its state with no street,
 # house or ZIP are no address, a model's guess included (guide rule 3,
-# #386): "Kestrel Bay, NY", "County of Larch, Nevada". With a ZIP they are
-# one (#506 item 6).
+# #386): "Kestrel Bay, NY", "County of Larch, Nevada", "Region 6, Larch, CO"
+# or a location code before it ("003 Larch, NY"). With a ZIP they are one
+# (#506 item 6).
 [[shape]]
 category = "ADDRESS"
-forbid = ['^[\s\p{P}]*(?:(?:St|Ft|Mt)\.?[\p{Zs}\t]+)?\p{Uppercase}[\p{Alphabetic}\x27’-]*(?:[\p{Zs}\t]+(?:of[\p{Zs}\t]+)?\p{Uppercase}[\p{Alphabetic}\x27’-]*){0,3},?[\p{Zs}\t]+(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|GU|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|PR|RI|S[CD]|T[NX]|UT|V[AIT]|W[AIVY]|[A-Z]\.[A-Z]\.|(?i:alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new[\p{Zs}\t]+hampshire|new[\p{Zs}\t]+jersey|new[\p{Zs}\t]+mexico|new[\p{Zs}\t]+york|north[\p{Zs}\t]+carolina|north[\p{Zs}\t]+dakota|ohio|oklahoma|oregon|pennsylvania|rhode[\p{Zs}\t]+island|south[\p{Zs}\t]+carolina|south[\p{Zs}\t]+dakota|tennessee|texas|utah|vermont|virginia|washington|west[\p{Zs}\t]+virginia|wisconsin|wyoming))[\s\p{P}]*$']
+forbid = ['^[\s\p{P}]*(?:0\d{1,2}[\p{Zs}\t]+|(?i:region|district|unit)[\p{Zs}\t]+\d{1,2}(?:,[\p{Zs}\t]*|[\p{Zs}\t]+))?(?:(?:St|Ft|Mt)\.?[\p{Zs}\t]+)?\p{Uppercase}[\p{Alphabetic}\x27’-]*(?:[\p{Zs}\t]+(?:of[\p{Zs}\t]+)?\p{Uppercase}[\p{Alphabetic}\x27’-]*){0,3}(?:,[\p{Zs}\t]*|[\p{Zs}\t]+)(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|GU|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|PR|RI|S[CD]|T[NX]|UT|V[AIT]|W[AIVY]|[A-Z]\.[A-Z]\.|(?i:alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new[\p{Zs}\t]+hampshire|new[\p{Zs}\t]+jersey|new[\p{Zs}\t]+mexico|new[\p{Zs}\t]+york|north[\p{Zs}\t]+carolina|north[\p{Zs}\t]+dakota|ohio|oklahoma|oregon|pennsylvania|rhode[\p{Zs}\t]+island|south[\p{Zs}\t]+carolina|south[\p{Zs}\t]+dakota|tennessee|texas|utah|vermont|virginia|washington|west[\p{Zs}\t]+virginia|wisconsin|wyoming))[\s\p{P}]*$']
+# A numbered street is an address ("003 Larch Road, NY").
+forbid_unless = ['^[\s\p{P}]*\d+[A-Za-z]?[\p{Zs}\t]+(?:\p{Uppercase}[\p{Alphabetic}\x27’-]*[\p{Zs}\t]+){1,4}(?i:road|street|avenue|lane|drive|court|place|boulevard|way|parkway|highway|terrace|circle|trail|square|crescent|close|row|rd|st|ave|ln|dr|ct|pl|blvd|pkwy|hwy|ter|cir)\b']
 
 # A plant's locations and equipment are no address, a model's guess
 # included (guide rule 3, #792): a fire area or zone ("Fire Area 9, Cable
@@ -2674,6 +2680,8 @@ forbid = [
     '\b\d+(?:\.\d+)?[\p{Zs}\t]?(?:V|kV|KV)[\p{Zs}\t]+(?:\p{Uppercase}[\p{Alphabetic}]*[\p{Zs}\t]+){0,3}(?i:board|bus|panel|switchgear|switchboard|transformer|breaker|mcc)\b',
     '\b(?i:cable[\p{Zs}\t]+vault|cable[\p{Zs}\t]+spreading[\p{Zs}\t]+room|switchgear[\p{Zs}\t]+room|control[\p{Zs}\t]+room|parking[\p{Zs}\t]+(?:lot|garage|deck|structure))\b',
 ]
+# A numbered street named after one stays ("42 Parking Lot Road").
+forbid_unless = ['^[\s\p{P}]*\d+[A-Za-z]?[\p{Zs}\t]+(?:\p{Uppercase}[\p{Alphabetic}\x27’-]*[\p{Zs}\t]+){0,2}(?i:cable[\p{Zs}\t]+vault|control[\p{Zs}\t]+room|switchgear[\p{Zs}\t]+room|parking[\p{Zs}\t]+(?:lot|garage|deck|structure))[\p{Zs}\t]+(?:\p{Uppercase}[\p{Alphabetic}\x27’-]*[\p{Zs}\t]+)?(?i:road|street|avenue|lane|drive|court|place|boulevard|way|parkway|highway|terrace|circle|trail|square|crescent|close|row|rd|st|ave|ln|dr|ct|pl|blvd|pkwy|hwy|ter|cir)\b']
 
 # A country or the word "address" at the edge of a model's address is no
 # part of it: "… OX2 0EL\nUK" ends at the postcode, "… Street address" at

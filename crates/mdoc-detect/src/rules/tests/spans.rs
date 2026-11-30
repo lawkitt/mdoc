@@ -4298,6 +4298,7 @@ fn an_address_opens_at_a_floor_named_without_a_number() {
         "Lower Ground Floor, 7 Pellin Row, Brindlecombe BX9 9ZZ",
         "Mezzanine, 41 Harrow Street, Leeds LS9 9ZZ",
         "Mezzanine Floor, 41 Harrow Street, Leeds LS9 9ZZ",
+        "Mezzanine floor, 41 Harrow Street, Leeds LS9 9ZZ",
         "Basement, 4 Kestrel Street, Ashby Falls, OH 45999",
         "Ground Floor, 12 Marrow Lane, London EC9 9ZZ",
     ] {
@@ -4334,6 +4335,7 @@ fn foreign_address_follow_ups_run_from_their_first_element() {
         "12-1, 12-2, 12-3, Wisma Larch, Jalan Pellow,Taman Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur",
         "Wisma Larch, Jalan Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur",
         "3 Fazenda Santa Pellow, Kestrelândia, Cep 37999-000",
+        "3 Fazenda Santa Pellow, Kestrelândia, CeP:37999000",
     ] {
         let source = format!("Write to {address}.");
         assert_eq!(proposed_addresses(&source), [address], "{source}");
@@ -4354,6 +4356,11 @@ fn foreign_address_follow_ups_run_from_their_first_element() {
             "Fazenda Santa Pellow",
             "organization",
         ),
+        (
+            "Wisma Larch, Jalan Pellow, Off Jalan Kestrel Baru, 59999 Kuala Lumpur",
+            "Kestrel Baru",
+            "person",
+        ),
     ] {
         let source = format!("Write to {address}.");
         assert_eq!(
@@ -4367,6 +4374,7 @@ fn foreign_address_follow_ups_run_from_their_first_element() {
         "Pages 12-1, 12-2 and 12-3 were read.",
         "Kestrel Point Kowloon is a district.",
         "In 3 Fazenda cases the court agreed.",
+        "3 Villa Park, Birmingham 1999",
     ] {
         assert!(proposed_addresses(source).is_empty(), "{source}");
     }
@@ -4457,6 +4465,19 @@ fn a_building_and_its_street_split_by_underline_tags_are_one_address() {
         proposed_addresses("Write to Larch Building Pellow Lane, London, EC9 9ZZ."),
         ["Larch Building Pellow Lane, London, EC9 9ZZ"]
     );
+    // A numbered street as well.
+    for address in [
+        "Larch Building 12 Pellow Lane, London, EC9 9ZZ",
+        "Larch Building</u> <u>12 Pellow Lane, London, EC9 9ZZ",
+    ] {
+        let source = format!("Write to <u>{address}</u>.");
+        assert_eq!(proposed_addresses(&source), [address], "{source}");
+        assert_eq!(
+            shown(&source, &[("Larch Building", "organization")]),
+            pairs(&[(address, "ADDRESS")]),
+            "{source}"
+        );
+    }
     for source in [
         "<u>Larch Building</u> <u>was sold</u>.",
         "Larch Building Pellow Lane was closed.",
@@ -4492,7 +4513,15 @@ fn a_letterhead_bodys_words_stay_before_its_city() {
             "Pilots Union, International Slocombe, VA 20999",
             "Slocombe, VA 20999",
         ),
-        // A real city with the word keeps it.
+        // A real city with the word keeps it, and so does a district.
+        (
+            "Write to 12 Larch Street, International City today.",
+            "12 Larch Street, International City",
+        ),
+        (
+            "Write to 12 Larch Road, International District, WA 98999 today.",
+            "12 Larch Road, International District, WA 98999",
+        ),
         (
             "Pilots Union, International Falls, MN 56999",
             "International Falls, MN 56999",
@@ -4531,6 +4560,11 @@ fn a_letterhead_bodys_words_stay_before_its_city() {
 fn cities_with_states_and_plant_locations_are_no_address() {
     for (source, model) in [
         ("The plant in Kestrel Bay, NY closed.", "Kestrel Bay, NY"),
+        ("The plant in Kestrel Bay,NY closed.", "Kestrel Bay,NY"),
+        ("003 Larch, NY was audited.", "003 Larch, NY"),
+        ("Region 6, Larch, CO.", "Region 6, Larch, CO."),
+        ("District 6, Larch, CO.", "District 6, Larch, CO."),
+        ("Unit 6, Larch, CO.", "Unit 6, Larch, CO."),
         (
             "The County of Larch, Nevada sued.",
             "County of Larch, Nevada",
@@ -4562,6 +4596,18 @@ fn cities_with_states_and_plant_locations_are_no_address() {
         (
             "Write to 1100 V Street NW, Washington, DC 20999.",
             "1100 V Street NW, Washington, DC 20999",
+        ),
+        (
+            "The shop at 42 Parking Lot Road closed.",
+            "42 Parking Lot Road",
+        ),
+        (
+            "The shop at 42 Parking Lot Parkway closed.",
+            "42 Parking Lot Parkway",
+        ),
+        (
+            "The shop at 003 Larch Road, NY closed.",
+            "003 Larch Road, NY",
         ),
     ] {
         assert_eq!(

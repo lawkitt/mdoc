@@ -1,0 +1,10 @@
+{
+  "model": "gliner2-pii-fp16-e5948986",
+  "threshold": 0.5,
+  "entities": [
+    {"start":901,"end":928,"label":"organization","score":0.897336,"text":"Office of Thistle Standards"},
+    {"start":872,"end":888,"label":"organization","score":0.58859354,"text":"standards office"},
+    {"start":969,"end":992,"label":"email","score":0.99908173,"text":"records@thistle.invalid"},
+    {"start":1176,"end":1188,"label":"person","score":0.995752,"text":"Mabel Thursk"}
+  ]
+}
