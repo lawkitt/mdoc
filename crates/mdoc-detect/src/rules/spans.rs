@@ -6,6 +6,7 @@ use super::context::CONTEXT_SCORE;
 use super::{Pack, Span, SpanMatch};
 use mdoc_pii::{Category, Detection, Recognizer};
 use regex::Regex;
+use std::sync::OnceLock;
 
 impl Pack {
     /// Whether a model span of `category` at `at` of `text`, inside the
@@ -232,6 +233,8 @@ impl Pack {
                     split,
                     line_length,
                     skip,
+                    unless_sentence,
+                    unless_match,
                     gaps_only,
                     cells,
                     ..
@@ -240,7 +243,14 @@ impl Pack {
                     pattern,
                     continuation_after,
                     continuation_stop,
-                    (split, skip, *gaps_only, *cells, entry),
+                    (
+                        split,
+                        skip,
+                        (unless_sentence, unless_match),
+                        *gaps_only,
+                        *cells,
+                        entry,
+                    ),
                     line_length,
                 )),
                 Span::Fix(_) => None,
@@ -251,7 +261,7 @@ impl Pack {
                     pattern,
                     continuation_after,
                     continuation_stop,
-                    (split, skip, gaps_only, cells, entry),
+                    (split, skip, (unless_sentence, unless_match), gaps_only, cells, entry),
                     line_length,
                 )| {
                     // A split match's pieces are skipped one by one below
@@ -260,8 +270,35 @@ impl Pack {
                     // a row's run of cells.
                     let skip_whole = skip.as_ref().filter(|_| split.is_none() || cells);
                     let skip = skip.as_ref().filter(|_| !cells);
-                    span_ranges_sized(pattern, source, line_length.as_ref(), skip_whole)
+                    let length = line_length.as_ref();
+                    let found = match unless_sentence {
+                        None => span_ranges_sized(pattern, source, length, skip_whole),
+                        Some(cites) => sentences(source)
+                            .into_iter()
+                            .flat_map(|sentence| {
+                                let text = &source[sentence.clone()];
+                                let mut found =
+                                    span_ranges_sized(pattern, text, length, skip_whole);
+                                if !found.is_empty() && cites.is_match(text) {
+                                    found.clear();
+                                }
+                                found.into_iter().map(move |(range, whole)| {
+                                    let at = sentence.start;
+                                    (
+                                        at + range.start..at + range.end,
+                                        at + whole.start..at + whole.end,
+                                    )
+                                })
+                            })
+                            .collect(),
+                    };
+                    found
                         .into_iter()
+                        .filter(move |(_, whole)| {
+                            unless_match
+                                .as_ref()
+                                .is_none_or(|cites| !cites.is_match(&source[whole.clone()]))
+                        })
                         .map(move |(mut range, whole)| {
                             if let Some(after) = continuation_after.as_ref() {
                                 let core = after.find(&source[range.clone()]);
@@ -407,6 +444,60 @@ impl Pack {
             )
             .collect()
     }
+}
+
+/// The sentences of `text`, for a pattern's `unless_sentence`: each ends
+/// with its closing marks before a capital letter or a digit, at a blank
+/// line or at a table's "|". A period after an abbreviation ("R v. Quill",
+/// "Mrs. Pell") ends none, so an unsure one joins the next; one after a
+/// company's suffix does before a word that opens a sentence ("R v Quill
+/// Ltd. The appellant …").
+fn sentences(text: &str) -> Vec<std::ops::Range<usize>> {
+    static END: OnceLock<Regex> = OnceLock::new();
+    let end = END.get_or_init(|| {
+        Regex::new(
+            r#"(?P<end>(?P<word>[\p{L}\p{N}'’-]*)(?P<close>[\])”"’*_]*)(?P<mark>[.!?])[\])”"’*_]*\s+)[>*_#\s“"‘(\[]*[\p{Lu}\p{N}]|\n[\p{Zs}\t>]*\r?\n|\|"#,
+        )
+        .expect("a pattern")
+    });
+    const ABBREVIATIONS: [&str; 18] = [
+        "mrs", "ltd", "inc", "rev", "hon", "corp", "crim", "civ", "app", "para", "paras", "art",
+        "arts", "sec", "esq", "prof", "nos", "vol",
+    ];
+    const COMPANIES: [&str; 4] = ["ltd", "inc", "corp", "co"];
+    const OPENERS: [&str; 24] = [
+        "The", "This", "That", "These", "Those", "A", "An", "In", "On", "At", "By", "After",
+        "Before", "When", "He", "She", "It", "They", "We", "His", "Her", "Its", "Their", "However",
+    ];
+    let mut found = Vec::new();
+    let mut start = 0;
+    let mut at = 0;
+    while let Some(next) = end.captures_at(text, at) {
+        let whole = next.get(0).expect("group 0 is the match");
+        let stop = next.name("end").map_or(whole.end(), |end| end.end());
+        at = stop;
+        let word = next.name("word").map_or("", |word| word.as_str());
+        let closed = next
+            .name("close")
+            .is_some_and(|c| c.as_str().contains([']', ')']));
+        let lower = word.to_lowercase();
+        let opens = || {
+            text[stop..]
+                .split(|c: char| !c.is_alphanumeric())
+                .find(|word| !word.is_empty())
+                .is_some_and(|word| OPENERS.contains(&word))
+        };
+        let abbreviation = next.name("mark").is_some_and(|mark| mark.as_str() == ".")
+            && !closed
+            && (word.chars().count() < 3 || ABBREVIATIONS.contains(&lower.as_str()))
+            && !(COMPANIES.contains(&lower.as_str()) && opens());
+        if !abbreviation {
+            found.push(start..stop);
+            start = stop;
+        }
+    }
+    found.push(start..text.len());
+    found
 }
 
 /// Where the guessed part of an address match `range`, from `tail`, ends:

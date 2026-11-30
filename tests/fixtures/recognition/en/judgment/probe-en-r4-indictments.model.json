@@ -1,0 +1,11 @@
+{
+  "model": "gliner2-pii-fp16-e5948986",
+  "threshold": 0.5,
+  "entities": [
+    {"start":151,"end":160,"label":"person","score":0.8593099,"text":"appellant"},
+    {"start":75,"end":86,"label":"organization","score":0.9418684,"text":"Crown Court"},
+    {"start":19,"end":34,"label":"organization","score":0.93891287,"text":"COURT OF APPEAL"},
+    {"start":36,"end":53,"label":"organization","score":0.78613067,"text":"CRIMINAL DIVISION"},
+    {"start":610,"end":615,"label":"person","score":0.7503699,"text":"judge"}
+  ]
+}

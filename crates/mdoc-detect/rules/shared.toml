@@ -146,7 +146,7 @@
 #                             at each of its matches: every piece between
 #                             them is a span of its own (a passport's name
 #                             fields between their `<` fillers); no
-#                             continuation. A model span inside the whole
+#                             continuation; the parts work here too. A model span inside the whole
 #                             match, `lead` and `tail` included, is no
 #                             evidence against its pieces
 #   line_length = [least, most]  each line of the whole match that is not
@@ -158,6 +158,12 @@
 #                             blockquote's marks, a label)
 #   skip        = regex       a span in which it matches is not proposed (a
 #                             masked name, "XXXXX"); the parts work here too
+#   unless_sentence = regex   each sentence, paragraph and table cell is
+#                             searched alone, and one in which it matches
+#                             anywhere gives nothing (a cited case's "v")
+#   unless_match = regex      a whole match, `lead` and `tail` included, in
+#                             which it matches gives nothing (a heading
+#                             with a cited case's "v")
 #   gaps_only   = true        a match that a span of its category already
 #                             overlaps (the model's, a name cell's) is not
 #                             proposed: the pattern only fills gaps
