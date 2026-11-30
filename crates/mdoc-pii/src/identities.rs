@@ -39,7 +39,8 @@ pub type IdentitySnapshot = Arc<IdentityPolicy>;
 /// A mark's policy while a scan reads as if it was not made.
 pub(super) struct SetAside {
     group: u64,
-    identity: Option<u64>,
+    /// The identity it was seeded with, where no policy moves it.
+    base: Option<u64>,
     kept: Option<bool>,
     assigned: Option<u64>,
     automatic: bool,
@@ -828,30 +829,14 @@ impl Review {
             .iter()
             .filter(|variant| !self.cancelled_mark(variant.id))
     }
-    /// [`Self::cancelled_mark`]s as (alias, wording) pairs: what a save of
-    /// an Unfiled document notes in its mapping as left off. Each wording
-    /// under every alias this review gave: an earlier mark of it may have
-    /// been saved under another.
-    pub fn cancelled_pairs(&self) -> Vec<(String, String)> {
-        let cancelled: Vec<_> = self
-            .variants()
+    /// The wordings of [`Self::cancelled_mark`]s: what a save of an Unfiled
+    /// document notes in its mapping as left off, under whatever alias an
+    /// earlier save gave them.
+    pub fn cancelled_wordings(&self) -> Vec<String> {
+        self.variants()
             .iter()
             .filter(|variant| self.cancelled_mark(variant.id))
-            .map(|variant| variant.original.as_ref())
-            .collect();
-        if cancelled.is_empty() {
-            return Vec::new();
-        }
-        let mut aliases: Vec<_> = self.identities.aliases().collect();
-        aliases.sort_unstable();
-        aliases.dedup();
-        cancelled
-            .into_iter()
-            .flat_map(|wording| {
-                aliases
-                    .iter()
-                    .map(move |alias| (alias.to_string(), wording.to_string()))
-            })
+            .map(|variant| variant.original.to_string())
             .collect()
     }
     /// Whether this review knows `name` neither by its alias in use nor by
@@ -993,7 +978,7 @@ impl Review {
         let policy = Arc::make_mut(&mut self.identities.policy);
         let aside = SetAside {
             group,
-            identity,
+            base,
             kept: policy.kept.remove(&group),
             assigned: policy.variants.remove(&group),
             automatic: policy.automatic.remove(&group),
@@ -1038,8 +1023,11 @@ impl Review {
     pub(super) fn put_back_mark(&mut self, aside: SetAside) {
         let group = aside.group;
         let moved = aside
-            .identity
+            .base
             .filter(|id| self.variant(group).is_some_and(|v| v.identity != *id));
+        // Each step keeps the identity it gave the mark: its own link, a
+        // link of the spelling it came from, or the mark's seed.
+        let lineage: Vec<u64> = self.variant_lineage(group).map(|g| g.id).collect();
         let policy = Arc::make_mut(&mut self.identities.policy);
         if let Some(kept) = aside.kept {
             policy.kept.insert(group, kept);
@@ -1058,8 +1046,10 @@ impl Review {
             }
             let policy = Arc::make_mut(policy);
             policy.every_mention.insert(group);
-            if let Some(identity) = moved {
-                policy.variants.entry(group).or_insert(identity);
+            if let Some(base) = moved
+                && !lineage.iter().any(|id| policy.variants.contains_key(id))
+            {
+                policy.variants.insert(group, base);
             }
         }
         self.sync_identity_variants();

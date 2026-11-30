@@ -1604,3 +1604,104 @@ fn an_undone_mark_that_was_saved_is_no_known_name() {
     session.save_pending_into_vault(vault.clone()).unwrap();
     assert!(known());
 }
+
+/// Whether Unfiled document `id` counts `wording` as a name it knows.
+fn knows(vault: &Arc<Vault>, id: &str, wording: &str) -> bool {
+    let names = vault.store().known_identities(id).unwrap();
+    names
+        .iter()
+        .any(|n| n.originals.iter().any(|o| &**o == wording))
+}
+
+/// Codex on #1465: a reply bound to a name whose mark and replacement were
+/// undone keeps restoring through a move, its undo, a reopen and a save.
+/// Bound before that save, the name still blocks, as it did.
+#[test]
+fn a_reply_to_an_undone_mark_restores_after_a_move_is_undone() {
+    for late in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let (session, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+        let text = session.snapshot().unwrap().text;
+        session
+            .add_selection(at(&text, "signed", 0), Some(Category::Organization))
+            .unwrap();
+        session.replace_all().unwrap();
+        session.save_pending_into_vault(vault.clone()).unwrap();
+        let save_reply = || {
+            vault
+                .store()
+                .save_reply(mdoc_vault::NewReply {
+                    owner: mdoc_vault::ReplyOwner::Document(saved.id.clone()),
+                    title: "Reply".into(),
+                    source_app: None,
+                    markdown: "So ORG_1 it was.".into(),
+                })
+                .unwrap()
+        };
+        let early = (!late).then(save_reply);
+        session.undo().unwrap();
+        session.undo().unwrap();
+        session.save_pending_into_vault(vault.clone()).unwrap();
+        assert_eq!(knows(&vault, &saved.id, "signed"), !late, "late: {late}");
+        let reply = early.unwrap_or_else(save_reply);
+        let restores = |when: &str| {
+            assert_eq!(
+                vault.store().restore_reply(&reply.id).unwrap().text,
+                "So signed it was.",
+                "late: {late}, {when}"
+            );
+        };
+        restores("saved");
+        let project = vault
+            .store()
+            .create_project(mdoc_vault::NewProject {
+                name: "Lease".into(),
+                colour: None,
+                pinned: false,
+            })
+            .unwrap();
+        let moved = vault
+            .store()
+            .move_document(&saved.id, Some(&project.id))
+            .unwrap();
+        restores("moved");
+        vault.store().undo_move(&moved.undo).unwrap();
+        restores("move undone");
+        for round in ["reopened", "reopened again"] {
+            session
+                .open_from_vault(vault.clone(), saved.id.clone())
+                .unwrap();
+            session.save_pending_into_vault(vault.clone()).unwrap();
+            restores(round);
+        }
+    }
+}
+
+/// Codex on #1465: a mark renamed before its first save is left off, once
+/// both are undone, under the alias the Vault knows, reopened too.
+#[test]
+fn an_undone_renamed_mark_is_no_known_name() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (session, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    let text = session.snapshot().unwrap().text;
+    let signed = at(&text, "signed", 0);
+    session
+        .add_selection(signed, Some(Category::Organization))
+        .unwrap();
+    session.rename(signed, Scope::All, "CLIENT".into()).unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(knows(&vault, &saved.id, "signed"));
+    session.undo().unwrap();
+    session.undo().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(!knows(&vault, &saved.id, "signed"));
+    // Reopened, with no undo history, and saved for another change.
+    session
+        .open_from_vault(vault.clone(), saved.id.clone())
+        .unwrap();
+    session.set_notes("Noted.".into()).unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(!knows(&vault, &saved.id, "signed"));
+}

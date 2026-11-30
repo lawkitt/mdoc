@@ -56,7 +56,7 @@ pub(super) fn vault_save(
             identities: names.export_identities(),
             kept: names.kept_pairs(),
             not_names: names.not_a_name_pairs(),
-            cancelled: names.cancelled_pairs(),
+            cancelled: names.cancelled_wordings(),
         },
         ready: crate::workspace::shelf_source::ready(view, cx),
         edits_unscanned: names.edits_unscanned(),
@@ -88,6 +88,9 @@ pub(super) fn save_vault(
     id: &VaultId,
     save: &Save,
 ) -> Result<(), String> {
+    let bound = (!save.names.cancelled.is_empty())
+        .then(|| vault.reply_bound(id.as_str()))
+        .flatten();
     vault
         .update_document(id.as_str(), |document| {
             // A phone's "I checked the names myself" was of the text as it
@@ -114,7 +117,12 @@ pub(super) fn save_vault(
                 let (names, mapping) = (&save.names, &mut document.mapping);
                 mapping.merge_from(&names.identities, Some(id.as_str()));
                 mapping.refill(&names.kept, id.as_str());
-                mapping.leave_off(&names.not_names, &names.cancelled, id.as_str());
+                mapping.leave_off(
+                    &names.not_names,
+                    &names.cancelled,
+                    bound.as_ref(),
+                    id.as_str(),
+                );
             }
             // `scanned`: all of its text was scanned.
             document.scanned =

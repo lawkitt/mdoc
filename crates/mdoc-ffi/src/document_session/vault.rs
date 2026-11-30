@@ -377,8 +377,8 @@ struct Pending {
     /// Not a name (alias, wording) pairs the mapping drops on this save,
     /// and the kept ones it may take back from an undone one.
     not_names: Vec<(String, String)>,
-    /// Marks taken back (`Review::cancelled_pairs`).
-    cancelled: Vec<(String, String)>,
+    /// Marks taken back (`Review::cancelled_wordings`).
+    cancelled: Vec<String>,
     kept: Vec<(String, String)>,
     dismissed: Vec<(String, String)>,
     counts: super::Counts,
@@ -420,7 +420,7 @@ impl Document {
             text: self.review.text.clone(),
             identities: self.review.review.export_identities(),
             not_names: self.review.review.not_a_name_pairs(),
-            cancelled: self.review.review.cancelled_pairs(),
+            cancelled: self.review.review.cancelled_wordings(),
             kept: self.review.review.kept_pairs(),
             dismissed: self.review.dismissed_pairs(),
             counts: self.review.counts(),
@@ -757,6 +757,9 @@ impl Pending {
         // since is never overwritten (it is rewritten unchanged instead).
         let (revision, place) = (self.place.revision, self.place.project.clone());
         let mut moved = false;
+        let bound = (!self.cancelled.is_empty())
+            .then(|| store.reply_bound(&id))
+            .flatten();
         let saved = store.update_document(&id, |record| {
             if record.revision != revision || record.project != place {
                 moved = true;
@@ -781,7 +784,7 @@ impl Pending {
                 // Unfiled: no other document shares its names.
                 record.mapping.merge_from(&self.identities, Some(&id));
                 record.mapping.refill(&self.kept, &id);
-                (record.mapping).leave_off(&self.not_names, &self.cancelled, &id);
+                (record.mapping).leave_off(&self.not_names, &self.cancelled, bound.as_ref(), &id);
             }
             record.set_ready(ready);
         })?;

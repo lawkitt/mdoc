@@ -13,7 +13,7 @@ use crate::{
     },
 };
 use mdoc_pii::restore::{RestoreMap, RestoredText};
-use std::{io, path::PathBuf};
+use std::{collections::HashSet, io, path::PathBuf};
 
 /// The Restore extension's handle (#1091 Decision 20): it reads the
 /// manifest, Projects and Documents, and writes nothing but new AI Reply
@@ -390,6 +390,23 @@ impl Vault {
             }
         }
         Ok((self.replies(), !unopened.is_empty()))
+    }
+
+    /// The ids of the identities that Document `document`'s replies are
+    /// bound to; `None` when one of them may be a reply that does not open.
+    pub fn reply_bound(&self, document: &str) -> Option<HashSet<String>> {
+        let (replies, unopened) = self.current_replies().ok()?;
+        if unopened {
+            return None;
+        }
+        let mut bound = HashSet::new();
+        for summary in replies {
+            if matches!(&summary.owner, ReplyOwner::Document(id) if id == document) {
+                let reply = self.load_record::<Reply>(&summary.id).ok()?;
+                bound.extend(reply.bindings.into_iter().map(|b| b.identity));
+            }
+        }
+        Some(bound)
     }
 
     /// The identities in `from` that `document`'s replies are bound to and

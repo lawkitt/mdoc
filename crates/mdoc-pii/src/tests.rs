@@ -3663,18 +3663,15 @@ fn a_mark_taken_back_is_not_known_and_redo_knows_it_again() {
     let marked = review.identity_snapshot();
     take_back(&mut review, source, before.clone());
     assert!(known(&review).is_empty());
-    assert_eq!(
-        review.cancelled_pairs(),
-        [("PERSON_1".to_string(), "lease".to_string())]
-    );
+    assert_eq!(review.cancelled_wordings(), ["lease"]);
     assert_eq!(review.proposed_wording_category("lease"), None);
     let reopened = Review::restore(review.save(), source, 0).unwrap();
     assert!(known(&reopened).is_empty());
-    assert_eq!(reopened.cancelled_pairs(), review.cancelled_pairs());
+    assert_eq!(reopened.cancelled_wordings(), review.cancelled_wordings());
 
     take_back(&mut review, source, marked);
     assert_eq!(known(&review), ["lease"]);
-    assert!(review.cancelled_pairs().is_empty());
+    assert!(review.cancelled_wordings().is_empty());
     assert_eq!(review.remaining(), 2);
 
     take_back(&mut review, source, before);
@@ -3709,7 +3706,7 @@ fn a_mark_taken_back_keeps_what_was_known_already() {
     review.keep(id, Some(at));
     take_back(&mut review, source, before);
     assert_eq!(known(&review), ["Boris Ivanov"]);
-    assert!(review.cancelled_pairs().is_empty());
+    assert!(review.cancelled_wordings().is_empty());
     // A Project's.
     let names = ingest_names(source, &["Anna Petrova"]).export_identities();
     let mut project = Review::default();
@@ -3729,7 +3726,7 @@ fn a_mark_taken_back_keeps_what_was_known_already() {
     let text = crate::restore::tests::apply_pending(&mut replaced, source, 1);
     take_back(&mut replaced, &text, before);
     assert_eq!(known(&replaced), ["Boris Ivanov"]);
-    assert!(replaced.cancelled_pairs().is_empty());
+    assert!(replaced.cancelled_wordings().is_empty());
     assert_eq!(replaced.export_identities().len(), 1);
 }
 
@@ -4058,4 +4055,64 @@ fn redo_after_a_scan_is_the_users_mark_again() {
     assert_eq!(pending(&review), [(full, Category::Organization)]);
     travel(&mut review, 3, 0, 1);
     assert_eq!(pending(&review), expected);
+}
+
+/// Codex on #1465: a merge of a mark's identity is undone as it was made,
+/// though a scan found the wording in between; a second Undo shows the
+/// scan's proposal.
+#[test]
+fn a_scan_keeps_a_marks_merge_undoable() {
+    let source = "Northwind met Acme Ltd.";
+    let mut review = ingest_names(source, &["Northwind"]);
+    let northwind = review
+        .variant_identity(proposed(&review, "Northwind").id)
+        .unwrap();
+    let travel = |review: &mut Review, before: u64, after: u64| {
+        review.on_transaction(
+            &mdoc_history::EditorTransaction {
+                revision: review.revision(),
+                changes: vec![mdoc_history::HistoryChange {
+                    before,
+                    after,
+                    edits: Vec::new(),
+                }],
+                retained: vec![0, 1, 2],
+            },
+            source,
+        );
+        review.refresh(source);
+    };
+    let alias = |review: &Review| proposed(review, "Acme Ltd").replacement.clone();
+    travel(&mut review, 0, 1);
+    let old = review.identity_snapshot();
+    let at = source.find("Acme Ltd").unwrap()..source.len() - 1;
+    let id = review
+        .add_manual(source, at.clone(), Category::Other)
+        .unwrap();
+    review.commit_identity_snapshot(0, 1, old);
+    let marked = alias(&review);
+    travel(&mut review, 1, 2);
+    let old = review.identity_snapshot();
+    let own = review.variant_identity(id).unwrap();
+    review.merge_identity(own, northwind).unwrap();
+    review.commit_identity_snapshot(1, 2, old);
+    let merged = alias(&review);
+    assert_ne!(merged, marked);
+
+    review
+        .ingest(source, vec![detection(at, Category::Organization)])
+        .unwrap();
+    assert_eq!(alias(&review), merged);
+    travel(&mut review, 2, 1);
+    assert_eq!(alias(&review), marked);
+    assert_eq!(proposed(&review, "Acme Ltd").category, Category::Other);
+    travel(&mut review, 1, 0);
+    assert_eq!(
+        proposed(&review, "Acme Ltd").category,
+        Category::Organization
+    );
+    travel(&mut review, 0, 1);
+    assert_eq!(alias(&review), marked);
+    travel(&mut review, 1, 2);
+    assert_eq!(alias(&review), merged);
 }
