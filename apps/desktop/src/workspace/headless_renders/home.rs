@@ -6,6 +6,7 @@ use super::{Driver, Result};
 use mdoc_vault::{
     DocumentOrigin, NewDocument, NewProject, NewReply, ReplyOwner, SourceKind, Vault,
 };
+use serde_json::json;
 use std::{sync::Arc, time::Duration};
 
 pub(super) fn scenes(d: &mut Driver) -> Result<()> {
@@ -74,9 +75,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         w.open_palette(window, cx);
         w.palette_query_for_render("lease", cx);
     })?;
-    d.capture("palette-search-title")?;
+    d.capture_with("palette-search-title", json!({"palette": true}))?;
     d.change(|w, _, cx| w.palette_query_for_render("smith", cx))?;
-    d.capture("palette-search-project")?;
+    d.capture_with("palette-search-project", json!({"palette": true}))?;
     d.change(|w, window, cx| w.close_palette(window, cx))?;
 
     // Nothing left to review: one reviewed document.

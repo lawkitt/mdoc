@@ -30,6 +30,18 @@ pub(in crate::workspace::headless_renders) struct Stage {
 }
 
 impl Stage {
+    /// What every companion screen shows unless its scene says otherwise
+    /// (ADR 0128): what is shared, named, and nothing restored or proposed.
+    pub(in crate::workspace::headless_renders) fn resting(&self) -> Value {
+        json!({
+            "companion": true,
+            "shared": PROJECT,
+            "reply_shown": false,
+            "review": null,
+            "proposals_shown": false,
+        })
+    }
+
     pub(in crate::workspace::headless_renders) fn state(&self, cx: &App) -> Value {
         let view = self.companion.read(cx);
         let content = view.content();
@@ -149,8 +161,14 @@ enum Hover {
 }
 
 /// Capture `name` with the companion showing `content` on the stage, the
-/// pointer resting on `hover`.
-fn stage(d: &mut Driver, name: &str, content: CompanionContent, hover: Hover) -> Result<()> {
+/// pointer resting on `hover`, as `expected`.
+fn stage(
+    d: &mut Driver,
+    name: &str,
+    content: CompanionContent,
+    hover: Hover,
+    expected: Value,
+) -> Result<()> {
     let workspace = d
         .window
         .downcast::<Workspace>()
@@ -173,7 +191,7 @@ fn stage(d: &mut Driver, name: &str, content: CompanionContent, hover: Hover) ->
         .map_err(|e| e.to_string())?;
     let workspace_window = d.window;
     d.window = window.into();
-    let result = rest_on(d, window, hover).and_then(|()| d.capture(name));
+    let result = rest_on(d, window, hover).and_then(|()| d.capture_with(name, expected));
     d.cx.update_window(d.window, |_, window, _| window.remove_window())
         .map_err(|e| e.to_string())?;
     d.window = workspace_window;
@@ -226,6 +244,11 @@ fn review(step: ReviewStep) -> CompanionContent {
     content
 }
 
+/// A review at `step`, its proposals shown or not.
+fn reviewing(step: &str, proposals_shown: bool) -> Value {
+    json!({"review": "Document 3", "review_step": step, "proposals_shown": proposals_shown})
+}
+
 /// What Document 3's review proposes, with public, synthetic names.
 fn proposals() -> Vec<CompanionProposal> {
     [
@@ -245,26 +268,77 @@ fn proposals() -> Vec<CompanionProposal> {
 pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<()> {
     let mut nothing = content(false, true);
     nothing.reply = Some(reply());
-    stage(d, "companion-nothing-shared", nothing, Hover::Nothing)?;
-    stage(d, "companion-shared", content(true, true), Hover::Nothing)?;
+    stage(
+        d,
+        "companion-nothing-shared",
+        nothing,
+        Hover::Nothing,
+        json!({"shared": null}),
+    )?;
+    stage(
+        d,
+        "companion-shared",
+        content(true, true),
+        Hover::Nothing,
+        json!({}),
+    )?;
     let mut replied = content(true, false);
     replied.reply = Some(reply());
-    stage(d, "companion-reply-hidden", replied.clone(), Hover::Nothing)?;
-    stage(d, "companion-reply-shown", replied, Hover::Reply)?;
+    // The restored reply, and a review's proposals, which are names, show
+    // only with the pointer over them.
+    stage(
+        d,
+        "companion-reply-hidden",
+        replied.clone(),
+        Hover::Nothing,
+        json!({}),
+    )?;
+    stage(
+        d,
+        "companion-reply-shown",
+        replied,
+        Hover::Reply,
+        json!({"reply_shown": true}),
+    )?;
     let proposed = review(ReviewStep::Proposals(proposals()));
-    stage(d, "companion-review", proposed.clone(), Hover::Nothing)?;
+    stage(
+        d,
+        "companion-review",
+        proposed.clone(),
+        Hover::Nothing,
+        reviewing("proposals", false),
+    )?;
     stage(
         d,
         "companion-review-proposals-shown",
         proposed,
         Hover::Proposals,
+        reviewing("proposals", true),
     )?;
     let mut ready = review(ReviewStep::Ready);
     if let Ok(documents) = ready.documents.as_mut() {
         documents[2] = document(2, "Document 3", "Ready");
     }
-    stage(d, "companion-review-ready", ready, Hover::Nothing)?;
+    stage(
+        d,
+        "companion-review-ready",
+        ready,
+        Hover::Nothing,
+        reviewing("ready", false),
+    )?;
     let left = ReviewStep::InMdoc("Needs review · 2 names not replaced".into());
-    stage(d, "companion-review-in-mdoc", review(left), Hover::Nothing)?;
-    stage(d, "companion-empty", content(false, false), Hover::Nothing)
+    stage(
+        d,
+        "companion-review-in-mdoc",
+        review(left),
+        Hover::Nothing,
+        reviewing("in-mdoc", false),
+    )?;
+    stage(
+        d,
+        "companion-empty",
+        content(false, false),
+        Hover::Nothing,
+        json!({"shared": null}),
+    )
 }

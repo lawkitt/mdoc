@@ -1,10 +1,11 @@
 //! The window's overlays: the command palette and the keyboard shortcuts
 //! sheet.
 use super::{Driver, Result};
+use serde_json::json;
 
 pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     d.change(|w, window, cx| w.open_palette(window, cx))?;
-    d.capture("command-palette")?;
+    d.capture_with("command-palette", json!({"palette": true}))?;
     // Tab may leave a popover's key context. Reset state explicitly between
     // scenes rather than assuming Escape still reaches the previous overlay.
     d.change(|w, window, cx| w.close_palette(window, cx))?;
@@ -14,7 +15,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     } else {
         "ctrl-/"
     })?;
-    d.capture("keyboard-shortcuts")?;
+    d.capture_with("keyboard-shortcuts", json!({"shortcuts": true}))?;
     d.change(|w, window, cx| w.close_shortcuts(window, cx))?;
     Ok(())
 }

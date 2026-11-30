@@ -190,9 +190,12 @@ pub(super) fn recovery_key(d: &mut Driver) -> Result<()> {
         w.settings
             .update(cx, |p, cx| p.show_category(Category::Vault, window, cx));
     })?;
-    d.capture("settings-vault")?;
+    d.capture_with("settings-vault", super::settings::open_at("Vault"))?;
     d.change(|w, _, cx| w.show_recovery_key(cx))?;
-    d.capture("settings-vault-recovery-key")?;
+    d.capture_with(
+        "settings-vault-recovery-key",
+        super::settings::open_at("Vault"),
+    )?;
     // The first Project brings the nudge, counted on the bell, which the
     // scene opens: the nudge doesn't open it by itself (#1286).
     let project = d.change(|w, window, cx| {

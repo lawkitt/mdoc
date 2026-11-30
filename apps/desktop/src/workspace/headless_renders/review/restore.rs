@@ -4,7 +4,7 @@
 use crate::workspace::headless_renders::{Driver, Result};
 use crate::{document::DocumentView, review::PiiApplyAll};
 use gpui::Entity;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::sync::Arc;
 
 /// A reply with one invented alias, in the Reply view beside Share, then
@@ -33,7 +33,11 @@ pub(in crate::workspace::headless_renders) fn reply_view(
             v.fill_reply(&reply, window, cx);
         })
     })?;
-    d.capture("reply-view")?;
+    // ADR 0078: the Reply view marks the one invented alias.
+    d.capture_with(
+        "reply-view",
+        json!({"reply_view": true, "reply_unresolved": 1}),
+    )?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             v.set_view_mode(None, window, cx);
@@ -42,7 +46,7 @@ pub(in crate::workspace::headless_renders) fn reply_view(
             window.focus(&v.replacements_focus(), cx);
         })
     })?;
-    d.capture("share-reply")?;
+    d.capture_with("share-reply", json!({"reply_unresolved": 1}))?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
             v.fill_reply("", window, cx);

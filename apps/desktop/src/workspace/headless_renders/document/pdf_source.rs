@@ -9,7 +9,22 @@
 //! opened the same way: the same pages, the PDF's own comment drawing hidden.
 use crate::workspace::headless_renders::{Driver, HEIGHT, Result, WIDTH};
 use gpui_pdf::PdfSource;
+use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
+
+/// A window of `viewport` with the annotations' toggle on or off and, when
+/// `rail` says which, the rail or the markers. No hidden-text control.
+fn comments(viewport: [f32; 2], shown: bool, rail: Option<bool>) -> Value {
+    let mut expected = json!({
+        "viewport": viewport,
+        "comment_rail": {"shown": shown},
+        "source_toggles": [{"label": "💬 10", "on": shown}],
+    });
+    if let Some(rail) = rail {
+        expected["comment_rail"]["rail"] = json!(rail);
+    }
+    expected
+}
 
 pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<()> {
     d.resize(1500., 900.)?;
@@ -41,17 +56,26 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     d.change(|_, _, cx| {
         rail.update(cx, |rail, cx| rail.show_open(Some("2"), false, cx));
     })?;
-    d.capture("pdf-comments-rail")?;
+    d.capture_with(
+        "pdf-comments-rail",
+        comments([1500., 900.], true, Some(true)),
+    )?;
     d.change(|_, _, cx| {
         rail.update(cx, |rail, cx| rail.show_open(Some("0"), false, cx));
     })?;
-    d.capture("pdf-comments-resolved")?;
+    d.capture_with(
+        "pdf-comments-resolved",
+        comments([1500., 900.], true, Some(true)),
+    )?;
     // The second page, turned a quarter, with its highlight open.
     d.change(|_, _, cx| {
         pdf.update(cx, |pdf, cx| pdf.go_to_page(1, cx));
         rail.update(cx, |rail, cx| rail.show_open(Some("8"), false, cx));
     })?;
-    d.capture("pdf-comments-rotated")?;
+    d.capture_with(
+        "pdf-comments-rotated",
+        comments([1500., 900.], true, Some(true)),
+    )?;
     // A 640×480 window: markers, the highlight's card open under its line.
     d.change(|_, _, cx| {
         pdf.update(cx, |pdf, cx| pdf.go_to_page(0, cx));
@@ -64,7 +88,10 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         });
         rail.update(cx, |rail, cx| rail.show_open(Some("2"), false, cx));
     })?;
-    d.capture("pdf-comments-markers")?;
+    d.capture_with(
+        "pdf-comments-markers",
+        comments([640., 480.], true, Some(false)),
+    )?;
     d.change(|_, _, cx| {
         view.update(cx, |v, cx| {
             v.original_selected = false;
@@ -80,7 +107,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         })
     };
     show(d, false)?;
-    d.capture("pdf-comments-hidden")?;
+    d.capture_with("pdf-comments-hidden", comments([1500., 900.], false, None))?;
     show(d, true)?;
     d.resize(WIDTH, HEIGHT)
 }
@@ -166,7 +193,7 @@ pub(in crate::workspace::headless_renders) fn unlocked(d: &mut Driver) -> Result
             state => Err(format!("pdf-unlocked: loaded, locked, rail: {state:?}")),
         }
     })??;
-    d.capture("pdf-unlocked")?;
+    d.capture_with("pdf-unlocked", json!({"viewport": [1500., 900.]}))?;
     d.resize(WIDTH, HEIGHT)
 }
 

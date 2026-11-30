@@ -6,6 +6,7 @@
 use crate::workspace::headless_renders::{Driver, Result};
 use crate::workspace::projects::project_page::Place;
 use mdoc_store::settings::AskWith;
+use serde_json::json;
 
 fn preview(d: &mut Driver, on: bool) -> Result<()> {
     d.change(|w, window, cx| {
@@ -45,7 +46,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
         let at = gpui::point(width / 2. + gpui::px(285.), gpui::px(118.));
         w.open_project_ask_menu(project, at, window, cx);
     })?;
-    d.capture("project-ask-menu")?;
+    d.capture_with("project-ask-menu", json!({"project_page": true}))?;
     d.key("escape")?;
     d.change(|w, window, cx| match was {
         (true, _) => w.show_project_page(project, Place::Header, window, cx),

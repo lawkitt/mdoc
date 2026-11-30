@@ -13,6 +13,7 @@ use crate::workspace::{
     projects::project_page::{Place, Segment},
 };
 use mdoc_mcp::wire::{self, Answer, Call, Kind, Request};
+use serde_json::{Value, json};
 
 /// AI app `app` makes `call`; the window hears of it as its poll would.
 fn call(d: &mut Driver, app: &str, call: Call) -> Result<Answer> {
@@ -28,10 +29,15 @@ fn call(d: &mut Driver, app: &str, call: Call) -> Result<Answer> {
     })?
 }
 
+/// On the Project page.
+fn on_page() -> Value {
+    json!({"project_page": true})
+}
+
 /// Captured with no control focused, so no focus ring shows.
-fn capture(d: &mut Driver, name: &str) -> Result<()> {
+fn capture(d: &mut Driver, name: &str, expected: Value) -> Result<()> {
     d.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
-    d.capture(name)
+    d.capture_with(name, expected)
 }
 
 fn preview(d: &mut Driver, on: bool) -> Result<()> {
@@ -74,13 +80,13 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
     })??;
     // Claude asks with nothing shared: the prompt, this Project first.
     call(d, "claude-ai", Call::ListDocuments)?;
-    capture(d, "ai-share-prompt")?;
+    capture(d, "ai-share-prompt", on_page())?;
     d.change(|w, _, cx| {
         if let Some(project) = w.ai.project.take_choice() {
             w.share_with_ai(&project, cx);
         }
     })?;
-    capture(d, "ai-project-shared")?;
+    capture(d, "ai-project-shared", on_page())?;
     // Reads and a delivery, then the page's AI activity.
     let read = || Call::GetDocument {
         doc_id: witness.clone(),
@@ -102,23 +108,23 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, project: &s
     if notes.borrow().len() != 1 {
         return Err("the delivery's notification".into());
     }
-    capture(d, "ai-delivery-badge")?;
+    capture(d, "ai-delivery-badge", on_page())?;
     let Answer::Ok(wire::Done::Delivered { reply, .. }) = &delivered else {
         return Err("the delivery".into());
     };
     let reply = reply.clone();
     d.change(|w, window, cx| w.open_arrived(&Arrived::Reply(reply), window, cx))?;
     d.settle()?;
-    capture(d, "ai-reply-delivered")?;
+    capture(d, "ai-reply-delivered", json!({}))?;
     d.change(|w, window, cx| w.show_project_page(project, Place::Header, window, cx))?;
     call(d, "openai-chatgpt", read())?;
     d.change(|w, _, cx| w.show_project_segment(Segment::Activity, cx))?;
-    capture(d, "project-page-activity")?;
+    capture(d, "project-page-activity", on_page())?;
     d.change(|w, _, cx| {
         w.sidebar.restore(false, Some(false));
         cx.notify();
     })?;
-    capture(d, "ai-project-rail")?;
+    capture(d, "ai-project-rail", on_page())?;
     // As it was: the delivered reply gone, the member not Ready, the
     // setting off and the sidebar as it was.
     d.change(|w, _, cx| -> Result<()> {

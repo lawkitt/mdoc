@@ -6,7 +6,7 @@
 //! The shelf is drawn on a stage window of the usual size, at the top right
 //! as it sits under the menu bar item; no status item or native popup (nor
 //! its blur) is involved.
-use super::{Driver, HEIGHT, Result, WIDTH};
+use super::{Driver, HEIGHT, Result, WIDTH, expect::ensure};
 use crate::{
     shelf::shelf_ui::{NOTE_HEIGHT, NOTE_WIDTH, NoteView, ShelfContent, ShelfView},
     shelf::{OpenTab, ShelfDocument, StoredDocument},
@@ -33,6 +33,15 @@ pub(super) struct Stage {
 }
 
 impl Stage {
+    /// What every shelf shows unless its scene says otherwise: no "Copied",
+    /// and the Vault open.
+    pub(super) fn resting(&self) -> Value {
+        match self.shelf {
+            Some(_) => json!({"copied": null, "clipboard_locked": false}),
+            None => json!({}),
+        }
+    }
+
     pub(super) fn state(&self, cx: &App) -> Value {
         let Some(shelf) = &self.shelf else {
             return json!({
@@ -332,12 +341,39 @@ fn content(documents: Vec<ShelfDocument>, source: ClipboardSource) -> ShelfConte
     }
 }
 
-/// Capture `name` with a popup, built in its own window, on the stage.
+/// Only ready rows copy or drag and show a preview, of prose without
+/// Markdown syntax or an original (ADR 0084). The first-close note has no
+/// rows.
+fn rows(state: &Value) -> Result<()> {
+    if state["shelf_note"] == true {
+        return Ok(());
+    }
+    for row in state["rows"].as_array().ok_or("the shelf has no rows")? {
+        let title = row["title"].as_str().ok_or("a row has no title")?;
+        ensure(!title.ends_with(".md"), format!("the title {title}"))?;
+        let preview = row["preview"].as_str();
+        ensure(
+            preview.is_some() == (row["state"] == "ready"),
+            format!("{title} is {}, its preview {preview:?}", row["state"]),
+        )?;
+        for hidden in ["**", "_notice_", "#", "Page 1", "Anna", "Northwind"] {
+            ensure(
+                !preview.is_some_and(|preview| preview.contains(hidden)),
+                format!("{title} shows {hidden}: {preview:?}"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Capture `name` with a popup, built in its own window, on the stage, as
+/// `expected`.
 fn stage(
     d: &mut Driver,
     name: &str,
     (width, height): (f32, f32),
     hover: Option<usize>,
+    expected: Value,
     popup: impl FnOnce(
         gpui::WindowHandle<Workspace>,
         Rc<Cell<Theme>>,
@@ -365,7 +401,8 @@ fn stage(
         .map_err(|e| e.to_string())?;
     let workspace_window = d.window;
     d.window = window.into();
-    let result = hover_count(d, window, hover).and_then(|()| d.capture(name));
+    let result =
+        hover_count(d, window, hover).and_then(|()| d.capture_checked(name, expected, rows));
     d.cx.update_window(d.window, |_, window, _| window.remove_window())
         .map_err(|e| e.to_string())?;
     d.window = workspace_window;
@@ -398,8 +435,14 @@ fn hover_count(
     Ok(())
 }
 
-fn shelf(d: &mut Driver, name: &str, content: ShelfContent, copied: Option<usize>) -> Result<()> {
-    shelf_hovering(d, name, content, copied, None)
+fn shelf(
+    d: &mut Driver,
+    name: &str,
+    content: ShelfContent,
+    copied: Option<usize>,
+    expected: Value,
+) -> Result<()> {
+    shelf_hovering(d, name, content, copied, None, expected)
 }
 
 /// The shelf with Copy for AI refused on row `row`, as ⌘C on it does.
@@ -410,6 +453,7 @@ fn shelf_refused(d: &mut Driver, name: &str, content: ShelfContent, row: usize) 
         name,
         (crate::shelf::menu_bar::SHELF_WIDTH, height),
         None,
+        json!({}),
         move |workspace, _, window, cx| {
             let shelf = cx.new(|cx| ShelfView::new(workspace, content, window, cx));
             shelf.update(cx, |view, cx| view.copy(row, window, cx));
@@ -424,6 +468,7 @@ fn shelf_hovering(
     content: ShelfContent,
     copied: Option<usize>,
     hover: Option<usize>,
+    expected: Value,
 ) -> Result<()> {
     let height = content.height();
     stage(
@@ -431,6 +476,7 @@ fn shelf_hovering(
         name,
         (crate::shelf::menu_bar::SHELF_WIDTH, height),
         hover,
+        expected,
         move |workspace, _, window, cx| {
             let shelf = cx.new(|cx| {
                 let mut view = ShelfView::new(workspace, content, window, cx);
@@ -445,12 +491,24 @@ fn shelf_hovering(
 }
 
 pub(super) fn scenes(d: &mut Driver) -> Result<()> {
+    let states = json!([
+        {"state": "ready"},
+        {"state": "ready"},
+        {"state": "2 left to review"},
+        {"state": "Changed since review"},
+    ]);
     let (rows, source) = documents(false);
-    shelf(d, "shelf", content(rows, source.clone()), None)?;
+    shelf(
+        d,
+        "shelf",
+        content(rows, source.clone()),
+        None,
+        json!({"rows": states}),
+    )?;
     let (rows, refusal_source) = refusals();
     let mut not_ready = content(rows, refusal_source.clone());
     not_ready.drag_hint = false;
-    shelf(d, "shelf-refusals", not_ready, None)?;
+    shelf(d, "shelf-refusals", not_ready, None, json!({}))?;
     let (rows, _) = refusals();
     let mut refused = content(rows, refusal_source);
     refused.drag_hint = false;
@@ -458,23 +516,40 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
     for (name, hover) in [("shelf-demos", None), ("shelf-demos-count", Some(0))] {
         let mut demos = content(demos()?, source.clone());
         demos.drag_hint = false;
-        shelf_hovering(d, name, demos, None, hover)?;
+        shelf_hovering(d, name, demos, None, hover, json!({}))?;
     }
     let (rows, _) = documents(false);
     let mut copied = content(rows, source.clone());
     copied.drag_hint = false;
-    shelf(d, "shelf-copied", copied, Some(0))?;
+    shelf(
+        d,
+        "shelf-copied",
+        copied,
+        Some(0),
+        json!({"rows": states, "copied": 0}),
+    )?;
     stage(
         d,
         "shelf-note",
         (NOTE_WIDTH, NOTE_HEIGHT),
         None,
+        json!({"title": if cfg!(windows) {
+            "mdoc is still in the system tray."
+        } else {
+            "mdoc is still in the menu bar."
+        }}),
         |workspace, theme, window, cx| {
             let note = cx.new(|cx| NoteView::new(workspace, theme, window, cx));
             (note.into(), None)
         },
     )?;
-    shelf(d, "shelf-empty", content(Vec::new(), source), None)?;
+    shelf(
+        d,
+        "shelf-empty",
+        content(Vec::new(), source),
+        None,
+        json!({"rows": []}),
+    )?;
     // Locked as on a launch whose quiet probe could not read the key: open
     // tabs still show; the clipboard buttons ask to unlock.
     d.change(|w, _, _| {
@@ -482,5 +557,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<()> {
         w.projects.clear();
     })?;
     let (rows, source) = documents(true);
-    shelf(d, "shelf-locked", content(rows, source), None)
+    // A locked Vault lists open tabs only.
+    let expected = json!({"rows": [{}, {}, {}], "clipboard_locked": true});
+    shelf(d, "shelf-locked", content(rows, source), None, expected)
 }
