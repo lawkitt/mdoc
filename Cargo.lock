@@ -300,7 +300,7 @@ dependencies = [
 [[package]]
 name = "anydoc"
 version = "0.2.4"
-source = "git+https://github.com/lawkitt/anydoc.git?rev=6f589e06370289741bedda6ebb46118e3946c6cd#6f589e06370289741bedda6ebb46118e3946c6cd"
+source = "git+https://github.com/lawkitt/anydoc.git?rev=acac5c622cdafa820bb130666dc9ef2f39e8ddeb#acac5c622cdafa820bb130666dc9ef2f39e8ddeb"
 dependencies = [
  "cfb",
  "chardetng",

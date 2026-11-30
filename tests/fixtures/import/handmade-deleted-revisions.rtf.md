@@ -21,6 +21,8 @@ The inventory.
 | Keys |  |
 | Meters | read |
 | Doors[^1] |  |
+| Windows |  |
+| Floors | See photo.<br>Oak boards |
 
 The keys are returned.
 
