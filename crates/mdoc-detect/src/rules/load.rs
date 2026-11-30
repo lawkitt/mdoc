@@ -406,6 +406,14 @@ pub(super) struct SpanEntry {
     /// "XXXXX").
     #[serde(default)]
     skip: Option<String>,
+    /// A regex: the pattern is searched in each sentence alone, and not in
+    /// one this matches anywhere (a cited case's "v").
+    #[serde(default)]
+    unless_sentence: Option<String>,
+    /// A regex: a whole match, `lead` and `tail` included, in which it
+    /// matches gives nothing.
+    #[serde(default)]
+    unless_match: Option<String>,
     /// A match that a span of its category already overlaps (the model's,
     /// a name cell's) is not proposed: the pattern only fills gaps.
     #[serde(default)]
@@ -1323,7 +1331,17 @@ impl Pack {
                     let split = entry
                         .split
                         .as_ref()
-                        .map(|split| Regex::new(&rust_classes(split)).map_err(|e| e.to_string()))
+                        .map(|split| {
+                            let split =
+                                entry
+                                    .parts
+                                    .iter()
+                                    .fold(split.clone(), |split, (name, part)| {
+                                        split
+                                            .replace(&format!("{{{name}}}"), &format!("(?:{part})"))
+                                    });
+                            Regex::new(&rust_classes(&split)).map_err(|e| e.to_string())
+                        })
                         .transpose()
                         .map_err(at)?;
                     if split.as_ref().is_some_and(|split| split.is_match("")) {
@@ -1355,6 +1373,33 @@ impl Pack {
                     if skip.as_ref().is_some_and(|skip| skip.is_match("")) {
                         return Err(at("skip matches every span".into()));
                     }
+                    let unless_sentence = entry
+                        .unless_sentence
+                        .as_ref()
+                        .map(|cites| Regex::new(&rust_classes(cites)).map_err(|e| e.to_string()))
+                        .transpose()
+                        .map_err(at)?;
+                    if unless_sentence
+                        .as_ref()
+                        .is_some_and(|cites| cites.is_match(""))
+                    {
+                        return Err(at("unless_sentence matches every sentence".into()));
+                    }
+                    if unless_sentence.is_some() && continuation_after.is_some() {
+                        return Err(at("unless_sentence takes no continuation".into()));
+                    }
+                    let unless_match = entry
+                        .unless_match
+                        .as_ref()
+                        .map(|cites| Regex::new(&rust_classes(cites)).map_err(|e| e.to_string()))
+                        .transpose()
+                        .map_err(at)?;
+                    if unless_match
+                        .as_ref()
+                        .is_some_and(|cites| cites.is_match(""))
+                    {
+                        return Err(at("unless_match matches every match".into()));
+                    }
                     pack.spans.push(Span::Pattern {
                         category,
                         pattern,
@@ -1364,6 +1409,8 @@ impl Pack {
                         split,
                         line_length,
                         skip,
+                        unless_sentence,
+                        unless_match,
                         gaps_only: entry.gaps_only,
                     });
                     continue;
@@ -1375,10 +1422,12 @@ impl Pack {
                     || entry.split.is_some()
                     || entry.line_length.is_some()
                     || entry.skip.is_some()
+                    || entry.unless_sentence.is_some()
+                    || entry.unless_match.is_some()
                     || entry.gaps_only
                 {
                     return Err(at(
-                        "parts, absorbs, continuations, split, line_length, skip and gaps_only need a pattern"
+                        "parts, absorbs, continuations, split, line_length, skip, unless_sentence, unless_match and gaps_only need a pattern"
                             .into(),
                     ));
                 }

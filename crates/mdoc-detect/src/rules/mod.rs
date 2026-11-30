@@ -174,6 +174,11 @@ enum Span {
         line_length: Option<std::ops::RangeInclusive<usize>>,
         /// A span in which it matches is not proposed.
         skip: Option<Regex>,
+        /// The pattern is searched in each sentence alone, and not in one
+        /// this matches anywhere.
+        unless_sentence: Option<Regex>,
+        /// A whole match in which it matches is not proposed.
+        unless_match: Option<Regex>,
         /// A match a name span of the category overlaps is not proposed.
         gaps_only: bool,
     },

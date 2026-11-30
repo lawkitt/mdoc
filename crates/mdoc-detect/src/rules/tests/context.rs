@@ -1,6 +1,6 @@
 //! Labelled values: case numbers, identifiers, dates of birth and register numbers.
 use super::*;
-use crate::rules::test_support::{cases, pairs, proposed, shown};
+use crate::rules::test_support::{cases, pairs, proposed, shown, shown_at};
 
 /// Claim and case numbers after their label, the value only;
 /// statute and article numbers and "case" as a common word stay out.
@@ -2231,5 +2231,294 @@ fn a_bare_okpo_label_is_no_company() {
             pairs(&[(name, "ORG")]),
             "{name}"
         );
+    }
+}
+
+/// Part of #364: a "T" and seven to nine digits is an indictment's number
+/// after "indictment" in its usual sentences: a comma, a dash or a bracket
+/// between, "numbered", a wrapped line, a list. The model's TAX guess
+/// gives way.
+#[test]
+fn indictment_numbers_in_their_usual_sentences_are_case_numbers() {
+    for (source, expected) in [
+        (
+            "The second indictment, T20418893, charged fraud.",
+            &["T20418893"][..],
+        ),
+        ("on the fraud indictment T20418893.", &["T20418893"]),
+        (
+            "convicted on an indictment, numbered T20418893, of fraud",
+            &["T20418893"],
+        ),
+        (
+            "the first indictment (T20418893) and the other (indictment number T20420057)",
+            &["T20418893", "T20420057"],
+        ),
+        (
+            "Counts 1 to 3 of the trial indictment – T20418893 – were tried.",
+            &["T20418893"],
+        ),
+        ("arraigned on indictment\nT20418893 in May", &["T20418893"]),
+        (
+            "indictment T7418893 and indictment T204188931",
+            &["T7418893", "T204188931"],
+        ),
+        (
+            "Indictment Nos. T20418893 and T20420057",
+            &["T20418893", "T20420057"],
+        ),
+        (
+            "indictments T20418893, T20420057, and T20418901 were joined",
+            &["T20418893", "T20420057", "T20418901"],
+        ),
+        (
+            "> The indictments T20418893,\n> T20420057 and\n> T20418901 were joined.",
+            &["T20418893", "T20420057", "T20418901"],
+        ),
+        (
+            "| Indictment No | Count |\n|---|---|\n| T20418893 | 2 |\n| T20420057 | 3 |",
+            &["T20418893", "T20420057"],
+        ),
+        (
+            "| Count | Indictment Number |\n|---|---|\n| 2 | T20418893 |",
+            &["T20418893"],
+        ),
+    ] {
+        assert_eq!(cases(source), expected, "{source}");
+        let model: Vec<(&str, &str)> = expected.iter().map(|text| (*text, "tax_id")).collect();
+        let case: Vec<(&str, &str)> = expected.iter().map(|text| (*text, "CASE")).collect();
+        assert_eq!(shown(source, &model), pairs(&case), "{source}");
+    }
+}
+
+/// Part of #364: the bracketed list of indictments after the Crown Court
+/// or a judge, in a heading or in a sentence of the case at hand, each
+/// number a span of its own, also over the model's TAX on one or on the
+/// whole list.
+#[test]
+fn a_bracketed_indictment_list_after_a_court_or_a_judge_is_case_numbers() {
+    let three = &["T20418893", "T20420057", "T20418901"][..];
+    for (source, expected) in [
+        (
+            "On appeal from the Crown Court sitting at Ostrand [T20418893, T20420057 and T20418901]",
+            three,
+        ),
+        (
+            "ON APPEAL FROM THE CROWN COURT AT OSTRAND\nHIS HONOUR JUDGE PELLAM KC\n[T20418893 T20420057 & T20418901]",
+            three,
+        ),
+        (
+            "# Judgment\n\nOn appeal from the Crown Court at Ostrand\n\nHHJ Pellam KC\n\n[T20418893]",
+            &three[..1],
+        ),
+        (
+            "IN THE COURT OF APPEAL CRIMINAL DIVISION ON APPEAL FROM THE CROWN COURT SITTING AT OSTRAND [T20418893, T20420057, and T20418901] Royal Courts of Justice",
+            three,
+        ),
+        (
+            "1. The appellant was convicted on 3 May 2041 in the Crown Court\nsitting at Ostrand [T20418893 T20420057\n& T20418901] of fraud.",
+            three,
+        ),
+        (
+            "The trial was long. He was sentenced by Her Honour Judge Pellam KC [T20418893 & T20420057].",
+            &three[..2],
+        ),
+        (
+            "On appeal from the Crown Court at Pellam upon Ostrand (HHJ Quill KC) (T20418893)",
+            &three[..1],
+        ),
+    ] {
+        assert_eq!(cases(source), expected, "{source}");
+        let case: Vec<(&str, &str)> = expected.iter().map(|text| (*text, "CASE")).collect();
+        assert_eq!(
+            shown(source, &[(expected[0], "tax_id")]),
+            pairs(&case),
+            "{source}"
+        );
+    }
+    // Each sentence is read alone: two in a row, and one beside a
+    // precedent's.
+    for (source, expected) in [
+        (
+            "The defendant was convicted in the Crown Court at Ostrand [T20418893]. The appellant was sentenced by HHJ Pellam [T20420057].",
+            &three[..2],
+        ),
+        (
+            "The court followed R v Quill. The appellant was sentenced by HHJ Pellam [T20418893]. In R v Harrow the defendant was convicted by HHJ Pell [T20319907].",
+            &three[..1],
+        ),
+        (
+            "The court followed R v Quill Ltd. The appellant was convicted by HHJ Pellam [T20418893].",
+            &three[..1],
+        ),
+        (
+            "See Quill v Harrow & Co. In May the appellant was convicted by HHJ Pellam [T20418893].",
+            &three[..1],
+        ),
+        (
+            "The appellant was convicted by Mr. Justice Pellam [T20418893].",
+            &three[..1],
+        ),
+        (
+            "The appellant was convicted by Mrs. Justice Pellam [T20418893 & T20420057].",
+            &three[..2],
+        ),
+        (
+            "IN THE COURT OF APPEAL\nREX V QUILL\nON APPEAL FROM THE CROWN COURT AT OSTRAND\n\nHHJ VELL KC\n\n[T20418893]",
+            &three[..1],
+        ),
+        (
+            "> On appeal from the Crown Court at Ostrand [T20418893,\n> T20420057\n> and T20418901] before the jury.",
+            three,
+        ),
+    ] {
+        assert_eq!(cases(source), expected, "{source}");
+    }
+    let source = "On appeal from the Crown Court sitting at Ostrand [T20418893 and T20420057]";
+    assert_eq!(
+        shown(source, &[("T20418893 and T20420057", "tax_id")]),
+        pairs(&[("T20418893", "CASE"), ("T20420057", "CASE")])
+    );
+}
+
+/// A code of an indictment number's shape with no indictment, court or
+/// judge of the case at hand before it stays unmarked, a precedent's too
+/// (part of #364).
+#[test]
+fn t_numbers_without_the_case_at_hands_court_stay_unmarked() {
+    for source in [
+        "Valve T20418893 fits the pump; spares [T20420057, T20418901].",
+        "The appellant ordered valves [T20418893, T20420057].",
+        "the counts in the indictment. T20418893 is a valve.",
+        "an indictment, with part T20418893 exhibited",
+        "the indictment lists T20418893 as a part",
+        "indictment T304188 and indictment T2041889312 and indictment TX20418893",
+        "The Crown Court at Ostrand has a boiler [T20418893].",
+        "The judge was told of the valve [T20418893].",
+        "In R v Quill the defendant was convicted in the Crown Court at Branwick [T20319907].",
+        "In R v. Quill, where the defendant was convicted in the Crown Court at Branwick [T20319907].",
+        "In R *v* Quill the defendant was sentenced by HHJ Pellam KC [T20319907].",
+        "The defendant was convicted by HHJ Pellam [T20418893] in R v Quill.",
+        "The defendant was convicted by HHJ Pellam [T20418893], see s. 18 and R v. Quill.",
+        "The defendant was convicted by HHJ Pellam [T20418893] as Mrs. Pell\nvs. Quill holds.",
+        // A company's suffix inside a citation ends no sentence.
+        "R v Quill Ltd. Harrow convicted the defendant by HHJ Pellam [T20418893].",
+        "The defendant was convicted by Mr. Justice Pellam [T20418893] in R v Quill.",
+        "On appeal from the Crown Court at Ostrand in R v Quill (T20418893)",
+        "ON APPEAL FROM THE CROWN COURT AT OSTRAND IN R V QUILL\n\nHHJ PELLAM KC\n\n[T20418893]",
+        "IN THE CROWN COURT AT OSTRAND\nHHJ PELLAM V QUILL\n[T20418893]",
+        "The appellant relies on Pell vs Quill, Crown Court at Branwick [T20319907].",
+        "See R v Quill\nHHJ Pellam KC [T20319907]",
+        "| Part | Code |\n|---|---|\n| Valve | T20418893 |",
+    ] {
+        assert!(
+            proposed(source).is_empty(),
+            "{source}: {:?}",
+            proposed(source)
+        );
+    }
+}
+
+/// A case number labelled once is CASE everywhere, though the model reads
+/// an earlier or later unlabelled mention as TAX (part of #364, guide rule
+/// 5); a value after its own tax label keeps its category, and so does a
+/// longer value that holds the number.
+#[test]
+fn a_labelled_case_number_wins_over_the_models_guess_on_its_repeats() {
+    let twice = pairs(&[("T20418893", "CASE"), ("T20418893", "CASE")]);
+    for source in [
+        "T20418893 was opened first. Indictment T20418893 was preferred.",
+        "Indictment T20418893 was preferred. T20418893 was opened.",
+        "T20418893 is listed.\n\nThe appellant was convicted in the Crown Court at Ostrand [T20418893].",
+        "T20418893 is listed.\n\nIN THE CROWN COURT AT OSTRAND\n[T20418893]",
+    ] {
+        assert_eq!(cases(source).len(), 2, "{source}");
+        for n in [0, 1] {
+            assert_eq!(
+                shown_at(source, &[("T20418893", n, "tax_id")]),
+                twice,
+                "{source}"
+            );
+        }
+    }
+    for source in [
+        "Tax reference: T20418893. The second indictment, T20420057.",
+        "UTR T20418893. The second indictment, T20420057.",
+    ] {
+        assert_eq!(
+            shown(source, &[("T20418893", "tax_id")]),
+            pairs(&[("T20418893", "TAX"), ("T20420057", "CASE")]),
+            "{source}"
+        );
+    }
+    // One wording is one variant with one alias in the review, so the same
+    // number under both labels takes the first one's category everywhere.
+    assert_eq!(
+        shown_at(
+            "UTR T20418893 was registered. Indictment T20418893 was preferred.",
+            &[("T20418893", 0, "tax_id")]
+        ),
+        pairs(&[("T20418893", "TAX"), ("T20418893", "TAX")])
+    );
+    assert_eq!(
+        shown_at(
+            "Indictment T20418893 was preferred. UTR T20418893 was registered.",
+            &[("T20418893", 1, "tax_id")]
+        ),
+        twice
+    );
+    // A repeat in another letter case is a wording of its own: after its
+    // own label it keeps its category, and unlabelled it is the number.
+    let source =
+        "UTR t20418893 was registered.\n\nThe appellant was convicted by HHJ Pellam [T20418893].";
+    assert_eq!(
+        shown(source, &[("t20418893", "tax_id")]),
+        pairs(&[("t20418893", "TAX"), ("T20418893", "CASE")])
+    );
+    let source = "Number t20418893 was registered.\n\nThe appellant was convicted by HHJ Pellam [T20418893].";
+    assert_eq!(
+        shown(source, &[("t20418893", "tax_id")]),
+        pairs(&[("t20418893", "CASE"), ("T20418893", "CASE")])
+    );
+    let source = "Account T20418893-0098 was opened. Indictment T20418893 was preferred.";
+    assert_eq!(
+        shown(source, &[("T20418893-0098", "bank_account")]),
+        pairs(&[("T20418893-0098", "BANK"), ("T20418893", "CASE")])
+    );
+}
+
+/// Part of #364: New York's index number with its label glued to a tag or
+/// a header, its year in two digits too; the label and the tag stay
+/// outside.
+#[test]
+fn an_index_number_label_glued_to_a_tag_gives_its_case_number() {
+    for source in [
+        "NYSCEF DOC. NO. 9</u>INDEX NO. 60123/41",
+        "RECEIVED 05:03 PMINDEX NO. 60123/41",
+        "RECEIVED 05:03 AMINDEX NO. 60123/41",
+        "<u>INDEX NO.</u> 60123/41",
+        "<u>INDEX NO.</u>60123/41",
+        "<u>INDEX NO. 60123/41</u>",
+    ] {
+        assert_eq!(cases(source), ["60123/41"], "{source}");
+    }
+    // Glued to the label's letter, the rule finds the number, but the
+    // review takes whole words only.
+    let source = "Index Number60123/2041";
+    let found: Vec<&str> = pack()
+        .context(source)
+        .into_iter()
+        .map(|d| &source[d.range])
+        .collect();
+    assert_eq!(found, ["60123/2041"]);
+    assert!(cases(source).is_empty());
+    for source in [
+        "PRICEINDEX NO. 2031/12",
+        "WHOLESALE PRICEINDEX NO. 60123/41, baseline 100",
+        "<u>WHOLESALE PRICEINDEX NO.</u>60123/41, baseline 100",
+        "Index Number of prices 60123",
+        "INDEX NO.</u> page 60123",
+    ] {
+        assert!(cases(source).is_empty(), "{source}");
     }
 }
