@@ -99,10 +99,10 @@ detection-gate:
 snapshots-fetch pr-or-run:
     scripts/ci/snapshots-fetch.sh "$1"
 
-# Offscreen macOS/Windows screen/Tab evidence in a new output directory (dev only)
+# Offscreen macOS/Windows screen/Tab evidence in a new output directory; --tab-steps <screen>[,<screen>...] adds pictures of those screens' Tab steps (dev only)
 [positional-arguments]
-headless-renders out:
-    cargo run --locked --features headless-renders --bin mdoc -- --headless-renders "$1"
+headless-renders out *args:
+    cargo run --locked --features headless-renders --bin mdoc -- --headless-renders "$@"
 
 # Ignored performance tests, serially; run on an idle machine
 perf:
