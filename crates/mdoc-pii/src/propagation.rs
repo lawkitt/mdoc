@@ -2011,12 +2011,21 @@ impl Review {
         let mut added = Vec::new();
         let mut widened = false;
         for (wording, common, surname) in found {
-            self.forget_cancelled(wording);
+            let target = people.target_of(wording, surname);
+            if marked {
+                self.forget_cancelled(wording);
+            } else if let Some(id) = self.reseed_cancelled(wording, target) {
+                if let Some(variant) = self.candidates.variant_mut(id) {
+                    variant.mid_sentence = common;
+                    variant.surname = surname;
+                }
+                added.push(id);
+                continue;
+            }
             if let Some(id) = self.candidates.by_original(wording) {
                 widened |= self.count_outside_cells(id);
                 continue;
             }
-            let target = people.target_of(wording, surname);
             let id = self.seed_form(wording, target);
             if let Some(variant) = self.candidates.variant_mut(id) {
                 variant.recognizer = Some(Recognizer::Propagation);
@@ -2050,7 +2059,13 @@ impl Review {
             .map(|(wording, index)| (wording.to_owned(), names[index].0))
             .collect();
         for (wording, owner) in repeats {
-            self.forget_cancelled(&wording);
+            if marked {
+                self.forget_cancelled(&wording);
+            } else if let Some(id) = self.reseed_cancelled(&wording, Some(owner)) {
+                added.push(id);
+                widened = true;
+                continue;
+            }
             if let Some(id) = self.candidates.by_original(&wording) {
                 widened |= self.count_outside_cells(id);
                 continue;
@@ -2134,7 +2149,7 @@ impl Review {
         let mut aside = Vec::new();
         for (wording, common, surname, target) in found {
             let id = match self.candidates.by_original(wording) {
-                Some(id) if self.cancellable_mark(id) => {
+                Some(id) if self.cancellable_mark(id) || self.cancelled_mark(id) => {
                     aside.push(self.set_aside_mark(id, Category::Person, target));
                     id
                 }
@@ -2155,6 +2170,18 @@ impl Review {
             self.put_back_mark(mark);
         }
         self.refresh(source);
+    }
+    /// A cancelled mark of `wording` found as a form of `target`: proposed as
+    /// one, the mark kept for Redo. Its variant.
+    fn reseed_cancelled(&mut self, wording: &str, target: Option<u64>) -> Option<u64> {
+        let id = (self.candidates.by_original(wording)).filter(|id| self.cancelled_mark(*id))?;
+        let aside = self.set_aside_mark(id, Category::Person, target);
+        self.put_back_mark(aside);
+        if let Some(variant) = self.candidates.variant_mut(id) {
+            variant.recognizer = Some(Recognizer::Propagation);
+            variant.managed = true;
+        }
+        Some(id)
     }
     /// Links to a full name whose mark was put back, part of the undo step
     /// that holds it: its base links stay for when it is taken back.

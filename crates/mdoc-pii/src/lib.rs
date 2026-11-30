@@ -920,11 +920,10 @@ impl Review {
         let mut found = HashSet::new();
         for detection in &selected {
             let text = &source[detection.range.clone()];
-            self.forget_cancelled(text);
             if let Some(id) = self
                 .candidates
                 .by_original(text)
-                .filter(|id| self.cancellable_mark(*id))
+                .filter(|id| self.cancellable_mark(*id) || self.cancelled_mark(*id))
             {
                 marks.push(self.set_aside_mark(id, detection.category, None));
                 found.insert(id);

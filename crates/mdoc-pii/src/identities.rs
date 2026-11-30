@@ -885,8 +885,9 @@ impl Review {
                 .iter()
                 .any(|original| !self.known_variants().any(|v| v.original == *original))
     }
-    /// Forget the cancelled mark of `original`, so what seeds it now starts
-    /// as if it was never marked. Its identity stays: Redo may need it.
+    /// Forget the cancelled mark of `original`, so the undo step that seeds
+    /// it now starts as if it was never marked: Redo cannot reach the mark
+    /// any more. Outside a step, [`Self::set_aside_mark`] keeps it for Redo.
     pub(super) fn forget_cancelled(&mut self, original: &str) {
         let Some(id) = self
             .candidates
@@ -930,10 +931,10 @@ impl Review {
             0
         }
     }
-    /// A scan found what the cancellable mark `group` marks, in `category`
-    /// (as a form of identity `link`): until [`Self::put_back_mark`], as if
-    /// the scan alone had seeded it, which is what taking the mark back
-    /// returns to. The mark's category and matching become part of the
+    /// A scan found what `group`, a cancellable mark or a cancelled one,
+    /// marks, in `category` (or identity `link` takes it): until
+    /// [`Self::put_back_mark`], as if the scan alone had seeded it, which is
+    /// what taking the mark back returns to. The mark's category and matching become part of the
     /// undo steps that hold it.
     pub(super) fn set_aside_mark(
         &mut self,
@@ -949,19 +950,19 @@ impl Review {
             .and_then(|id| self.identities.definitions.get(&id))
             .is_some_and(|i| i.category == category);
         let same = same && link.is_none();
+        let cancelled = self.cancelled_mark(group);
         let target = match (same, &original) {
             (true, _) | (_, None) => base,
             (false, Some(original)) => {
-                let id = self
-                    .identities
-                    .normalized_identity(original, category)
-                    .or(link)
+                let id = link
+                    .or_else(|| self.identities.normalized_identity(original, category))
                     .unwrap_or_else(|| self.new_identity(category));
                 self.identities.remember_normalized(original, category, id);
                 Some(id)
             }
         };
-        // The forms the mark found too.
+        // The forms the mark of a person found too, while it is in place.
+        let forms = category == Category::Person && !cancelled;
         let groups: HashSet<_> = self
             .variants()
             .iter()
@@ -969,7 +970,8 @@ impl Review {
                 variant.keep_default
                     && self.variant_lineage(variant.id).any(|g| {
                         g.id == group
-                            || (g.recognizer == Some(super::Recognizer::Propagation)
+                            || (forms
+                                && g.recognizer == Some(super::Recognizer::Propagation)
                                 && self.variant_identity(g.id) == identity)
                     })
             })

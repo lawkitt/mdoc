@@ -900,8 +900,16 @@ impl Review {
                 }
             }
             for original in &exported.originals {
-                if !on_step {
-                    self.forget_cancelled(original);
+                if !on_step
+                    && let Some(group) = (self.candidates.by_original(original))
+                        .filter(|group| self.cancelled_mark(*group))
+                {
+                    let mark = self.set_aside_mark(group, exported.category, Some(id));
+                    self.put_back_mark(mark);
+                    if let Some(variant) = self.candidates.variant_mut(group) {
+                        variant.detected = false;
+                    }
+                    continue;
                 }
                 if let Some(group) = self.candidates.by_original(original) {
                     // A proposal an undone join withdrew returns on this

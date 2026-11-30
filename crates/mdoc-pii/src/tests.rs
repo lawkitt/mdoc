@@ -3942,3 +3942,120 @@ fn a_mark_taken_back_leaves_a_cell_part_to_its_cells() {
     take_back(&mut marked, source, before);
     assert_eq!(marked.remaining(), 0);
 }
+
+/// Codex on #1465: a form under a mark is proposed once the mark is taken
+/// back, though an earlier mark of the form itself was cancelled.
+#[test]
+fn a_form_under_a_mark_outlives_its_own_cancelled_mark() {
+    let full = "Павлова Марина Сергеевна";
+    let source = "Павлова Марина Сергеевна пришла. Позже дело Павловой ждали.";
+    for category in [Category::Organization, Category::Person] {
+        let mut review = Review::default();
+        let before = mark(&mut review, source, "Павловой", category);
+        take_back(&mut review, source, before);
+        let before = mark(&mut review, source, "дело Павловой", Category::Other);
+        review
+            .ingest(source, vec![detection(0..full.len(), Category::Person)])
+            .unwrap();
+        take_back(&mut review, source, before);
+        assert_eq!(
+            pending(&review),
+            [(full, Category::Person), ("Павловой", Category::Person)]
+        );
+        assert_eq!(review.export_identities().len(), 1, "one person");
+    }
+}
+
+/// Codex on #1465: a mark undone before a scan or a Project's sync found
+/// its wording, or a form of it, is the user's again on Redo, and theirs
+/// once more on Undo.
+#[test]
+fn redo_after_a_scan_is_the_users_mark_again() {
+    let full = "Павлова Марина Сергеевна";
+    let source = "Павлова Марина Сергеевна пришла. Позже Павловой ждали.";
+    let travel = |review: &mut Review, revision: u64, before: u64, after: u64| {
+        review.on_transaction(
+            &mdoc_history::EditorTransaction {
+                revision,
+                changes: vec![mdoc_history::HistoryChange {
+                    before,
+                    after,
+                    edits: Vec::new(),
+                }],
+                retained: vec![0, 1],
+            },
+            source,
+        );
+        review.refresh(source);
+    };
+    let marked = |word: &str, category: Category| {
+        let mut review = Review::default();
+        review.refresh(source);
+        travel(&mut review, 1, 0, 1);
+        let old = review.identity_snapshot();
+        let start = source.find(word).unwrap();
+        review
+            .add_manual(source, start..start + word.len(), category)
+            .unwrap();
+        review.commit_identity_snapshot(0, 1, old);
+        travel(&mut review, 2, 1, 0);
+        assert_eq!(review.remaining(), 0);
+        review
+    };
+    let found = || vec![detection(0..full.len(), Category::Person)];
+    let mut scanned = Review::default();
+    scanned.ingest(source, found()).unwrap();
+    let expected = [(full, Category::Person), ("Павловой", Category::Person)];
+    assert_eq!(pending(&scanned), expected);
+    let names = scanned.export_identities();
+
+    for word in [full, "Павловой"] {
+        for sync in [false, true] {
+            let mut review = marked(word, Category::Organization);
+            if sync {
+                review.seed(&names, source);
+            } else {
+                review.ingest(source, found()).unwrap();
+            }
+            assert_eq!(pending(&review), expected, "{word} {sync}");
+            let alias = |review: &Review| {
+                let id = review.candidates()[0].variant;
+                review.variant(id).unwrap().replacement.clone()
+            };
+            assert_eq!(review.export_identities().len(), 1, "{word} {sync}");
+            let person = alias(&review);
+            travel(&mut review, 3, 0, 1);
+            let redone: Vec<_> = expected
+                .iter()
+                .map(|(w, c)| {
+                    (
+                        *w,
+                        if *w == word {
+                            Category::Organization
+                        } else {
+                            *c
+                        },
+                    )
+                })
+                .collect();
+            assert_eq!(pending(&review), redone, "{word} {sync}");
+            travel(&mut review, 4, 1, 0);
+            assert_eq!(pending(&review), expected, "{word} {sync}");
+            assert_eq!(alias(&review), person);
+            assert_eq!(review.export_identities().len(), 1, "{word} {sync}");
+        }
+    }
+
+    // A mark of a person whose wording is an organization to the scan takes
+    // no forms with it.
+    let mut review = marked(full, Category::Person);
+    review
+        .ingest(
+            source,
+            vec![detection(0..full.len(), Category::Organization)],
+        )
+        .unwrap();
+    assert_eq!(pending(&review), [(full, Category::Organization)]);
+    travel(&mut review, 3, 0, 1);
+    assert_eq!(pending(&review), expected);
+}
