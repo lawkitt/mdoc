@@ -2006,8 +2006,10 @@ impl Review {
             }
         }
         let mut added = Vec::new();
+        let mut widened = false;
         for (wording, common, surname) in found {
-            if self.candidates.by_original(wording).is_some() {
+            if let Some(id) = self.candidates.by_original(wording) {
+                widened |= self.count_outside_cells(id);
                 continue;
             }
             let target = people.target_of(wording, surname);
@@ -2044,7 +2046,8 @@ impl Review {
             .map(|(wording, index)| (wording.to_owned(), names[index].0))
             .collect();
         for (wording, owner) in repeats {
-            if self.candidates.by_original(&wording).is_some() {
+            if let Some(id) = self.candidates.by_original(&wording) {
+                widened |= self.count_outside_cells(id);
                 continue;
             }
             // Into the name's identity now, even after a merge moved it.
@@ -2060,7 +2063,8 @@ impl Review {
             }
             added.push(id);
         }
-        if marked {
+        // A form that is an address's part too counts in the text now (#498).
+        if marked || widened {
             self.refresh(source);
         }
         added

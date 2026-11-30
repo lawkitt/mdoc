@@ -1315,11 +1315,14 @@ pub fn correct(source: &str, raw: &[RawEntity]) -> Vec<Detection> {
     // A model span inside the whole match a split span was cut from is no
     // evidence against it either: "KRENC<<LIDIIA" across a machine-readable
     // zone's filler holds two names, and the review turns it down for its
-    // "<" (#495).
-    let held = |detection: &Detection, whole: &Option<Range<usize>>| {
+    // "<" (#495). Nor is one across a table row's cells against an address's
+    // parts in them: the review turns it down for its "|" (#498).
+    let held = |detection: &Detection, span: &Detection, whole: &Option<Range<usize>>| {
         detection.recognizer == mdoc_pii::Recognizer::Model
             && whole.as_ref().is_some_and(|whole| {
-                whole.start <= detection.range.start && detection.range.end <= whole.end
+                (whole.start <= detection.range.start && detection.range.end <= whole.end)
+                    || (span.category == Category::Address
+                        && source[detection.range.clone()].contains('|'))
             })
     };
     // Span matches stand only where they are the widest evidence.
@@ -1328,7 +1331,7 @@ pub fn correct(source: &str, raw: &[RawEntity]) -> Vec<Detection> {
         .filter(|(span, whole, entry)| {
             stands(
                 detections.iter().filter(|detection| {
-                    !absorbed(detection, span, *entry) && !held(detection, whole)
+                    !absorbed(detection, span, *entry) && !held(detection, span, whole)
                 }),
                 span,
             )

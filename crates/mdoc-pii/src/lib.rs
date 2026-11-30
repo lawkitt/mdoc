@@ -365,7 +365,8 @@ pub enum Recognizer {
     Snils,
     Ogrn,
     /// A value beside its label: a `context` rule of the rule pack
-    /// ("Claim No 6001842/2026").
+    /// ("Claim No 6001842/2026"). An address's part in one cell of a table
+    /// row (#498) too: its repeats count only as a cell's whole text.
     Context,
     /// A value before its label: a `context` rule's `after` form ("a March
     /// 9, 1984 birth date", «01.01.1980 года рождения»; #363). A date of
@@ -701,6 +702,22 @@ impl Review {
                 .iter()
                 .map(|g| g.category == Category::CaseNumber)
                 .collect(),
+            cell: self
+                .variants()
+                .iter()
+                .map(|g| {
+                    g.category == Category::Address && g.recognizer == Some(Recognizer::Context)
+                })
+                .collect(),
+            address: self
+                .variants()
+                .iter()
+                .map(|g| g.category == Category::Address)
+                .collect(),
+            replaced: (self.tracking.applied.iter())
+                .filter(|a| a.step.category == Category::Address)
+                .map(|a| a.range.clone())
+                .collect(),
             url: self
                 .variants()
                 .iter()
@@ -913,6 +930,20 @@ impl Review {
                     && source[detection.range.clone()] == **text
             })
         }));
+        input.cell.extend(fresh.iter().map(|text| {
+            selected
+                .iter()
+                .filter(|detection| source[detection.range.clone()] == **text)
+                .all(|detection| {
+                    detection.category == Category::Address
+                        && detection.recognizer == Recognizer::Context
+                })
+        }));
+        input.address.extend(fresh.iter().map(|text| {
+            selected.iter().any(|detection| {
+                detection.category == Category::Address && source[detection.range.clone()] == **text
+            })
+        }));
         input.url.extend(fresh.iter().map(|text| {
             selected.iter().any(|detection| {
                 detection.category == Category::Url && source[detection.range.clone()] == **text
@@ -1012,6 +1043,11 @@ impl Review {
             } else {
                 let id = self.add_seed(text, detection.category);
                 self.recognized(id, first, detection.recognizer);
+                if (detection.category, detection.recognizer)
+                    != (Category::Address, Recognizer::Context)
+                {
+                    self.count_outside_cells(id);
+                }
                 if unlimited.contains(text) {
                     if let Some(variant) = self.candidates.variant_mut(id) {
                         variant.cues = None;
@@ -1034,6 +1070,7 @@ impl Review {
             let target = self.propagation_target(text);
             let id = self.seed_form(text, target);
             self.recognized(id, first, detection.recognizer);
+            self.count_outside_cells(id);
         }
         // Variants this scan seeded, including the name forms derived from
         // them; marked first, so propagation can link this scan's own lone
@@ -1056,6 +1093,16 @@ impl Review {
         if let Some(variant) = self.candidates.variant_mut(id).filter(|v| v.id > first) {
             variant.recognizer.get_or_insert(recognizer);
         }
+    }
+    /// An address's part in a table cell (#498) that another rule, the model
+    /// or a known name finds too counts every mention, not only in cells.
+    /// Whether that changed the variant.
+    fn count_outside_cells(&mut self, id: u64) -> bool {
+        let part = self.candidates.variant_mut(id).filter(|v| {
+            v.category == Category::Address && v.recognizer == Some(Recognizer::Context)
+        });
+        part.map(|variant| variant.recognizer = Some(Recognizer::Span))
+            .is_some()
     }
     /// Date variant `id` counts mentions after `cue` too. One this scan
     /// created counts only those; a marked, Project or restored date keeps

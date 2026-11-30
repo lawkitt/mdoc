@@ -25,6 +25,13 @@ pub struct DiscoveryInput {
     /// Case numbers: a repeat counts only standing alone, never inside a
     /// longer identifier or number, nor as an amount ([`whole_value`]).
     pub(super) whole: Vec<bool>,
+    /// An address's parts in table cells ("Iowa", "North"): a mention counts
+    /// only there ([`cell_part`]), or as a manual mark's.
+    pub(super) cell: Vec<bool>,
+    /// Addresses: what a cell part's neighbour may be.
+    pub(super) address: Vec<bool>,
+    /// Addresses replaced already, in source order: a neighbour too.
+    pub(super) replaced: Vec<Range<usize>>,
     /// Web addresses: a mention is a whole address
     /// ([`crate::web::whole`]), and one shields the names, emails and IDs inside it
     /// even when kept.
@@ -134,6 +141,38 @@ impl DiscoveryInput {
         // match; only a scan's repeats must be whole addresses and stay out
         // of a kept address.
         let manual = |index: usize| self.priority[index] > 0;
+        // An address's wording, proposed, kept or replaced, whole in `cell`,
+        // or at its end or start (the side that faces a neighbour).
+        let rows = std::cell::OnceCell::new();
+        let address_at = |cell: Range<usize>, end: bool| {
+            let side = |part: &str| {
+                let rest = &source[cell.clone()];
+                let rest = if end {
+                    rest.strip_suffix(part).map(|r| r.chars().next_back())
+                } else {
+                    rest.strip_prefix(part).map(|r| r.chars().next())
+                };
+                rest.is_some_and(|c| c.is_none_or(|c| !c.is_alphanumeric()))
+            };
+            self.replaced.iter().any(|r| {
+                if end {
+                    r.end == cell.end && cell.start <= r.start
+                } else {
+                    r.start == cell.start && r.end <= cell.end
+                }
+            }) || (self.originals.iter().zip(&self.address))
+                .any(|(original, address)| *address && side(original))
+        };
+        let in_cell = |range: &Range<usize>| {
+            let rows = rows.get_or_init(|| crate::columns::TableRows::new(source));
+            rows.holds(source, range.start)
+                && cell_part(source, range, &address_at)
+                // A number in an amounts' column is no ZIP.
+                && (source[range.clone()].contains(char::is_alphabetic)
+                    || !rows
+                        .header(source, range.start)
+                        .is_some_and(|header| amount_header(&header)))
+        };
         let url_hit = |index: usize, range: &Range<usize>| {
             self.url[index]
                 && exact_boundary(source, range, &self.originals[index])
@@ -202,6 +241,7 @@ impl DiscoveryInput {
                         glued(source, range)
                     })
                 && !(self.whole[*index] && !whole_value(source, range))
+                && !(self.cell[*index] && !manual(*index) && !in_cell(range))
                 && self.cues[*index]
                     .as_ref()
                     .is_none_or(|cues| cues.iter().any(|cue| cue.labels(source, range)))
@@ -411,6 +451,90 @@ fn column_header(source: &str, start: usize) -> Option<String> {
     }
 }
 
+/// Whether a column's header, as `header_name` writes it, names amounts:
+/// the words that make no address's cell in the rule pack's `cells` entry.
+fn amount_header(header: &str) -> bool {
+    const WORDS: [&str; 25] = [
+        "total", "subtotal", "balance", "amount", "amounts", "paid", "due", "rent", "fee", "fees",
+        "deposit", "price", "value", "tax", "cost", "invoice", "qty", "quantity", "usd", "gbp",
+        "eur", "cad", "aud", "totals", "costs",
+    ];
+    header
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| WORDS.contains(&word))
+}
+
+/// Whether `range`, in a table's row, is a cell's whole text, a comma after
+/// it aside, or the part of an address that the cell's other words precede
+/// ("Forty" of "|the owner of Forty|Marsh|") or follow ("50999" of
+/// "|Iowa|50999 on Monday|"): a part of the address is in the next cell or
+/// the one before, as `address_at` finds it at a cell's start or end. So the
+/// place the rule found counts again after an edit, an undo or a restore,
+/// its neighbours replaced or not, and the same word in a sentence or an
+/// amount ("50999.00") does not.
+fn cell_part(
+    source: &str,
+    range: &Range<usize>,
+    address_at: &dyn Fn(Range<usize>, bool) -> bool,
+) -> bool {
+    const SPACE: [char; 5] = [' ', '\t', '\u{a0}', '*', '_'];
+    let line = source[..range.start].rfind('\n').map_or(0, |at| at + 1);
+    let end = source[range.end..]
+        .find('\n')
+        .map_or(source.len(), |at| range.end + at);
+    // Marks after a part that are none of it; an abbreviation's dot is
+    // inside its own range.
+    let after = |c: char| SPACE.contains(&c) || matches!(c, ',' | ';' | '.');
+    // A cell's text in the row, without its spaces and emphasis.
+    let trimmed = |cell: Range<usize>| {
+        let text = &source[cell.clone()];
+        let start = cell.start + text.len() - text.trim_start_matches(SPACE).len();
+        let text = text.trim_end_matches(SPACE);
+        start..(cell.start + text.len()).max(start)
+    };
+    let cells: Vec<Range<usize>> = crate::view::cells(source[line..end].trim_end())
+        .into_iter()
+        .map(|cell| trimmed(line + cell.start..line + cell.end))
+        .filter(|cell| !cell.is_empty())
+        .collect();
+    let Some(index) = cells
+        .iter()
+        .position(|cell| cell.start <= range.start && range.end <= cell.end)
+    else {
+        return false;
+    };
+    let cell = &cells[index];
+    let rest = source[range.end..cell.end].trim_matches(after);
+    match (cell.start == range.start, rest.is_empty()) {
+        (true, true) => true,
+        (false, true) => {
+            let before = &source[cell.start..range.start];
+            before.ends_with([' ', '\t'])
+                && before
+                    .trim_end_matches([' ', '\t', ',', ':'])
+                    .ends_with(char::is_lowercase)
+                && cells
+                    .get(index + 1)
+                    .is_some_and(|next| address_at(next.clone(), false))
+        }
+        (true, false) => {
+            (rest.starts_with(char::is_lowercase)
+                || ["USA", "U.S.A", "US", "U.S"].contains(&rest)
+                || rest.starts_with("United States"))
+                && source[range.end..].starts_with([' ', '\t', ','])
+                && index.checked_sub(1).is_some_and(|last| {
+                    let last = cells[last].clone();
+                    let text = &source[last.clone()];
+                    let comma = |c: char| after(c) && c != '.';
+                    [text.trim_end_matches(after), text.trim_end_matches(comma)]
+                        .iter()
+                        .any(|text| address_at(last.start..last.start + text.len(), true))
+                })
+        }
+        (false, false) => false,
+    }
+}
+
 /// Whether `range` stands alone as a value: not joined to a longer
 /// identifier ("2-7316/2026") or a digit group ("14 632"), and not an amount
 /// ("7316 рублей", "£7316"; the fixture guide never marks amounts). A case
@@ -483,7 +607,7 @@ pub(crate) fn whole_value(source: &str, range: &Range<usize>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{cue_after, cue_before, whole_value};
+    use super::{cell_part, cue_after, cue_before, whole_value};
 
     /// #363: the label after a date, its case kept, so "Date of birth:"
     /// opening the next field is no "date of birth".
@@ -543,6 +667,53 @@ mod tests {
                 cue,
                 "{source}"
             );
+        }
+    }
+
+    /// #498: an address's part counts as a cell's whole text, or beside
+    /// another part's cell; its neighbours may be replaced.
+    #[test]
+    fn an_address_part_counts_only_in_a_cell() {
+        let at = |source: &str, part: &str| {
+            let start = source.rfind(part).unwrap();
+            let address = |cell: std::ops::Range<usize>, end: bool| {
+                ["Road", "Iowa", "ADDRESS_2"].iter().any(|word| {
+                    let cell = &source[cell.clone()];
+                    if end {
+                        cell.ends_with(word)
+                    } else {
+                        cell.starts_with(word)
+                    }
+                })
+            };
+            cell_part(source, &(start..start + part.len()), &address)
+        };
+        for (source, part) in [
+            ("|ADDRESS_1|ADDRESS_2,|Iowa|50999|", "Iowa"),
+            ("> | Ostrand, | Iowa", "Ostrand"),
+            ("27 Marsh | Road", "27 Marsh"),
+            ("| the owner of 27 Marsh | Road |", "27 Marsh"),
+            ("| the owner of Forty | | Road |", "Forty"),
+            ("| the owner of Forty | ADDRESS_2, |", "Forty"),
+            ("| Iowa | 50999 on Monday |", "50999"),
+            ("text\n| **Iowa** |\r\n", "Iowa"),
+            ("| 27 Marsh | Rd., | Iowa |", "Rd."),
+            ("| Iowa, | 50999, USA |", "50999"),
+        ] {
+            assert!(at(source, part), "{source}");
+        }
+        for (source, part) in [
+            ("| State of Iowa | law |", "Iowa"),
+            ("| Iowa law |", "Iowa"),
+            ("| by 27 Marsh now |", "27 Marsh"),
+            ("| Iowa | 50999.00 |", "50999"),
+            ("| by $50999 | Road |", "50999"),
+            ("| Boxes | 50999 on hand |", "50999"),
+            ("| of Forty | men |", "Forty"),
+            ("| Boxes | 50999, USA |", "50999"),
+            ("| Iowa | 50999 Boxes |", "50999"),
+        ] {
+            assert!(!at(source, part), "{source}");
         }
     }
 

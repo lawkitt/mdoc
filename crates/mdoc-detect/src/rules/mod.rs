@@ -170,6 +170,8 @@ enum Span {
         continuation_stop: Option<Regex>,
         /// Cuts a match into its spans: the pieces between its matches.
         split: Option<Regex>,
+        /// The pieces are cells of one table row, two at least.
+        cells: bool,
         /// How many characters each line of a whole match has.
         line_length: Option<std::ops::RangeInclusive<usize>>,
         /// A span in which it matches is not proposed.

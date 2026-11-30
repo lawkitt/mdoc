@@ -380,6 +380,11 @@ pub(super) struct SpanEntry {
     /// their `<` fillers).
     #[serde(default)]
     split: Option<String>,
+    /// The pieces are cells of one table row, two at least, and none loses a
+    /// part to a name; `split` is the cells' border and `skip` judges the
+    /// whole match.
+    #[serde(default)]
+    cells: bool,
     /// The least and most characters of each line of a whole match that is
     /// not blank, `lead` and `tail` included, without the whitespace at its
     /// ends, its backslashes and its `mark` groups.
@@ -1284,6 +1289,9 @@ impl Pack {
                     if split.is_some() && continuation_after.is_some() {
                         return Err(at("split takes no continuation".into()));
                     }
+                    if entry.cells && (split.is_none() || entry.gaps_only) {
+                        return Err(at("cells needs a split and takes no gaps_only".into()));
+                    }
                     let line_length = match entry.line_length {
                         Some([least, most]) if least == 0 || most < least => {
                             return Err(at("line_length is [least, most], least 1".into()));
@@ -1341,6 +1349,7 @@ impl Pack {
                         continuation_after,
                         continuation_stop,
                         split,
+                        cells: entry.cells,
                         line_length,
                         skip,
                         unless_sentence,
@@ -1354,6 +1363,7 @@ impl Pack {
                     || entry.continuation_after.is_some()
                     || entry.continuation_stop.is_some()
                     || entry.split.is_some()
+                    || entry.cells
                     || entry.line_length.is_some()
                     || entry.skip.is_some()
                     || entry.unless_sentence.is_some()
@@ -1361,7 +1371,7 @@ impl Pack {
                     || entry.gaps_only
                 {
                     return Err(at(
-                        "parts, absorbs, continuations, split, line_length, skip, unless_sentence, unless_match and gaps_only need a pattern"
+                        "parts, absorbs, continuations, split, cells, line_length, skip, unless_sentence, unless_match and gaps_only need a pattern"
                             .into(),
                     ));
                 }
