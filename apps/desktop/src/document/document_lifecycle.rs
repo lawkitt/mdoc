@@ -113,7 +113,7 @@ impl DocumentLifecycle {
     pub(crate) fn edited(&mut self) {
         self.generated_unedited = false;
         self.blank_disposable = false;
-        self.edited_at = Some(std::time::SystemTime::now());
+        self.edited_at = Some(crate::app::clock::stamp());
     }
 
     /// When the user last edited the text in this session.

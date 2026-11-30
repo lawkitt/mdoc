@@ -22,6 +22,7 @@
 //! its Project's names as they are then ([`Readiness`]).
 #![forbid(unsafe_code)]
 
+mod clock;
 mod manifest;
 mod mapping;
 mod original;
@@ -30,6 +31,8 @@ pub mod recovery;
 mod seal;
 mod vault;
 
+#[cfg(all(debug_assertions, feature = "headless-renders"))]
+pub use clock::{pin_clock_for_renders, stamp_for_renders, time_for_renders};
 pub use mapping::{Binding, Identity, Mapping, NotName};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{

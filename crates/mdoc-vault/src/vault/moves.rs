@@ -2,9 +2,11 @@
 //! (#1091 Decisions 4 and 9), by Document id.
 use super::{Vault, WriteLock};
 use crate::{
-    VaultError, is_id,
+    VaultError,
+    clock::now,
+    is_id,
     mapping::{Identity, Mapping},
-    records::{Document, NewProject, Project, Reply, ReplyOwner, now},
+    records::{Document, NewProject, Project, Reply, ReplyOwner},
 };
 use mdoc_pii::{
     Review,

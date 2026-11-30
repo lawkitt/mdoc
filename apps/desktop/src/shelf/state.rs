@@ -364,7 +364,7 @@ impl ShelfDocument {
         }
         match &self.share_name {
             Some(name) => format!("{name}.md"),
-            None => format!("{}.md", neutral_name(SystemTime::now())),
+            None => format!("{}.md", neutral_name(crate::app::clock::now())),
         }
     }
 

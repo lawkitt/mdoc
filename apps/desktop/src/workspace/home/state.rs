@@ -3,6 +3,7 @@
 //! GPUI.
 
 use super::text;
+use crate::app::clock;
 use mdoc_vault::{DocumentSummary, ProjectSummary, ReplySummary};
 use std::{cmp::Reverse, collections::HashMap};
 
@@ -105,9 +106,7 @@ pub(in crate::workspace) fn strip(
 
 /// Seconds since the epoch now, as the Vault stamps its records.
 pub(in crate::workspace) fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
+    clock::seconds(clock::now())
 }
 
 /// How long ago `at` was, at `now` (both seconds since the epoch): "just

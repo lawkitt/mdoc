@@ -1,6 +1,7 @@
 //! The app's process-level parts: crash reports, one mdoc per session, a
 //! quit from outside mdoc, updates, the packaged self-test, the system's
 //! file pickers and the downloadable models' list.
+pub(crate) mod clock;
 pub(crate) mod crash;
 pub(crate) mod models;
 pub(crate) mod native_picker;

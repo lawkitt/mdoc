@@ -2,6 +2,7 @@
 //! and kept here while the window edits them, and the pure work on their
 //! names. GPUI-free.
 
+use crate::app::clock;
 use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
 use mdoc_vault::{Colour, Mapping, Project, ProjectSummary};
 use std::collections::HashSet;
@@ -107,7 +108,7 @@ impl Projects {
     ) -> Option<R> {
         let project = self.projects.iter_mut().find(|project| project.id == id)?;
         let result = change(project)?;
-        project.updated = now();
+        project.updated = clock::seconds(clock::stamp());
         Some(result)
     }
 
@@ -139,12 +140,6 @@ impl Projects {
         self.counted();
         self.projects.len() != before
     }
-}
-
-pub(super) fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }
 
 /// The renames a member that closed before them has not followed: each

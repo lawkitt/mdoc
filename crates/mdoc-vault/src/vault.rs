@@ -19,7 +19,9 @@ pub use replies::ReplyHandle;
 pub use staging::StagedImport;
 
 use crate::{
-    ObjectKind, VaultError, is_id,
+    ObjectKind, VaultError,
+    clock::now,
+    is_id,
     manifest::{
         Entry, LoadError, MANIFEST_ID, Manifest, Record, Stamp, document_dir, document_path, load,
         original_path, write_dirs,
@@ -29,7 +31,7 @@ use crate::{
     original::{self, IMPORT_PREFIX, OriginalReader},
     records::{
         Document, DocumentSummary, NewDocument, NewProject, Original, OriginalInfo, Project,
-        ProjectSummary, ReplyOwner, UserLists, now,
+        ProjectSummary, ReplyOwner, UserLists,
     },
     seal::{MAX_FILE, Sealer, TEMP_PREFIX, Unseal, read_limited, temp_beside},
 };
