@@ -79,6 +79,8 @@ check_ceiling() { # path text what
 check_ceiling ROADMAP.md "$(words 601)" "ROADMAP.md over 600 passes"
 check_ceiling docs/backlog.md "- $(words 31)" "a backlog line over 30 passes"
 check_ceiling docs/backlog.md "$(ideas 51)" "51 backlog ideas pass"
+check_ceiling docs/backlog.md "- $(words 15)
+  $(words 20)" "a wrapped backlog entry passes"
 check_ceiling docs/development.md "$(words 1501)" "development.md over 1,500 passes"
 check_ceiling docs/specs/ci.md "$(words 501)" "ci.md over 500 passes"
 check_ceiling docs/specs/originals.md "$(words 1501)" "a spec over 1,500 passes"
