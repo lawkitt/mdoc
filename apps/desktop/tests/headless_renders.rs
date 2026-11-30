@@ -45,6 +45,25 @@ fn png(path: &Path, viewport: &Value) {
     );
 }
 
+/// The PNGs under `dir`, at any depth.
+fn pngs(dir: &Path) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .map(|path| {
+            if path.is_dir() {
+                pngs(&path)
+            } else {
+                usize::from(path.extension().is_some_and(|ext| ext == "png"))
+            }
+        })
+        .sum()
+}
+
+/// The one screen whose Tab steps this run draws, so the flag is tested
+/// without a second run; every other screen is as in a default run.
+const TAB_STEPS: &str = "home";
+
 #[cfg(target_os = "macos")]
 fn render_command() -> Command {
     // The child must succeed even when the real app profile and update cache
@@ -117,6 +136,7 @@ fn writes_both_themes_tab_walk_and_frame_costs_without_real_profile_access() {
     let mut child = render_command()
         .arg("--headless-renders")
         .arg(&out)
+        .args(["--tab-steps", TAB_STEPS])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -159,7 +179,7 @@ fn writes_both_themes_tab_walk_and_frame_costs_without_real_profile_access() {
     );
     let summary: Value =
         serde_json::from_slice(&std::fs::read(out.join("summary.json")).unwrap()).unwrap();
-    assert_eq!(summary["schema_version"], 1);
+    assert_eq!(summary["schema_version"], 2);
     assert_eq!(summary["platform"], std::env::consts::OS);
     assert_eq!(
         summary["renderer"],
@@ -189,6 +209,7 @@ fn writes_both_themes_tab_walk_and_frame_costs_without_real_profile_access() {
         );
     }
     assert_eq!(records.len(), screens.len() * 2);
+    let mut pictures = 0;
     for theme in ["light", "dark"] {
         for name in &screens {
             let matches: Vec<_> = records
@@ -615,18 +636,26 @@ fn writes_both_themes_tab_walk_and_frame_costs_without_real_profile_access() {
             assert_eq!(record["truncated"], false, "{theme}/{name}");
             let cycle = record["cycle_to"].as_u64().unwrap() as usize;
             assert_eq!(tabs[cycle]["focus_id"], tabs.last().unwrap()["focus_id"]);
-            for step in tabs {
+            for (i, step) in tabs.iter().enumerate() {
                 assert!(
                     step["focus_id"].is_string(),
                     "missing focus on {theme}/{name}"
                 );
                 assert!(!step["key_contexts"].as_str().unwrap().is_empty());
                 assert!(step["input_ms"].as_f64().unwrap() >= 0.);
-                assert!(step["raster_readback_ms"].as_f64().unwrap() > 0.);
-                png(
-                    &out.join(theme).join(step["png"].as_str().unwrap()),
-                    viewport,
-                );
+                // A default run draws no Tab step; the flag draws its screen's.
+                if *name == TAB_STEPS {
+                    assert!(step["raster_readback_ms"].as_f64().unwrap() > 0.);
+                    assert_eq!(step["png"], format!("{name}/tab-{i:03}.png"));
+                    png(
+                        &out.join(theme).join(step["png"].as_str().unwrap()),
+                        viewport,
+                    );
+                    pictures += 1;
+                } else {
+                    assert_eq!(step.get("png"), None, "{theme}/{name}");
+                    assert_eq!(step.get("raster_readback_ms"), None, "{theme}/{name}");
+                }
             }
             let frames = record["frames"].as_array().unwrap();
             assert_eq!(frames.len(), tabs.len() * 4 + 3);
@@ -645,6 +674,13 @@ fn writes_both_themes_tab_walk_and_frame_costs_without_real_profile_access() {
     // only an accent outline; selected/on-state fills and labels stay intact.
     let rings = summary["focus_rings"].as_array().unwrap();
     assert_eq!(rings.len(), 18);
+    // One picture per screen and theme, the focus-ring pairs and the named
+    // screen's Tab steps: nothing else is drawn.
+    assert!(pictures > 0);
+    assert_eq!(
+        pngs(&out),
+        summary["screens"].as_array().unwrap().len() + rings.len() * 2 + pictures
+    );
     for theme in ["light", "dark"] {
         for control in [
             "toggle-on",

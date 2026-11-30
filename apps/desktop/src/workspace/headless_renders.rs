@@ -10,7 +10,8 @@
 //! `just headless-renders <dir>` (macOS and Windows) builds the dev binary
 //! with the `headless-renders` feature and writes light and dark PNGs, Tab
 //! walks and frame costs into `<dir>`, which must be new and whose parent
-//! must exist. Release builds have no runner, even with the feature on. It
+//! must exist; `--tab-steps <screen>[,<screen>...]` after it adds a picture of
+//! each Tab step on the screens it names. Release builds have no runner, even with the feature on. It
 //! uses `HeadlessAppContext` with native text shaping (Core Text,
 //! DirectWrite): the headless Metal renderer on macOS; on Windows a test-only
 //! DirectX 11 WARP device with offscreen textures and staging readback, and
@@ -31,12 +32,13 @@
 //! isolation, not an OS boundary: no ACL, AppContainer or firewall policy, so
 //! a new unguarded native filesystem or network call would not be denied.
 //!
-//! Output: `summary.json` (schema version 1) and `light/`, `dark/` with one
-//! PNG per screen (2200 × 1520, 1100 × 760 points at 2×) and a folder of
-//! Tab-step PNGs per screen. Each record lists the baseline PNG, ordered
-//! `tab_order` entries with a run-local `focus_id` (not stable across runs),
-//! `key_contexts`, focus-ring PNGs and input cost; `cycle_to` indexes the
-//! first repeated focus and `truncated` flags the 128-press limit. These are
+//! Output: `summary.json` (schema version 2) and `light/`, `dark/` with one
+//! PNG per screen (2200 × 1520, 1100 × 760 points at 2×), the focus-ring
+//! pairs and, for a screen `--tab-steps` names, a folder of Tab-step PNGs.
+//! Each record lists the baseline PNG and ordered `tab_order` entries with a
+//! run-local `focus_id` (not stable across runs), `key_contexts` and input
+//! cost; only a named screen's entries have `png` and `raster_readback_ms`
+//! (in version 1 every entry did). `cycle_to` indexes the first repeated focus and `truncated` flags the 128-press limit. These are
 //! real Tab keystrokes, so the editor may indent and a panel may keep Tab in
 //! its own loop; F6 regions are separate. `focus_rings` pairs check that only
 //! the 2 px accent outline changes. `frames` records each settle or Tab
@@ -71,6 +73,7 @@ use mdoc_store::session_store::{Session, ThemeChoice};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
+    ffi::OsString,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -90,6 +93,8 @@ struct Driver {
     records: Vec<Value>,
     frames: Vec<Value>,
     focus_rings: Vec<Value>,
+    /// The screens whose Tab steps are drawn to PNGs too.
+    tab_steps: Vec<String>,
     /// PNG encoding overlaps the next frames on a background thread.
     pngs: encoder::Encoder,
 }
@@ -296,8 +301,10 @@ impl Driver {
             .update_window(self.window, |_, window, _| window.viewport_size())
             .map_err(|e| e.to_string())?;
         let raster_ms = self.png(&out.join(format!("{name}.png")))?;
-        let tab_dir = out.join(name);
-        std::fs::create_dir(&tab_dir).map_err(|e| e.to_string())?;
+        let pictured = self.tab_steps.iter().any(|screen| screen == name);
+        if pictured {
+            std::fs::create_dir(out.join(name)).map_err(|e| e.to_string())?;
+        }
         let mut seen = HashMap::new();
         let mut sequence = Vec::new();
         let mut cycle = None;
@@ -307,7 +314,8 @@ impl Driver {
             let input_ms = start.elapsed().as_secs_f64() * 1000.;
             self.draw("tab")?;
             // Focus reveal defers the scroll until after prepaint. Let that
-            // scroll and its resulting layout settle before rasterizing.
+            // scroll and its resulting layout settle, pictured or not, so a
+            // picture changes no state or timing after it.
             self.settle()?;
             let (focus, contexts) = self
                 .cx
@@ -318,10 +326,15 @@ impl Driver {
                     )
                 })
                 .map_err(|e| e.to_string())?;
-            let file = format!("{name}/tab-{step:03}.png");
-            let raster_ms = self.png(&out.join(&file))?;
             let first = seen.insert(focus.clone(), step);
-            sequence.push(json!({"focus_id": focus, "key_contexts": contexts, "png": file, "input_ms": input_ms, "raster_readback_ms": raster_ms}));
+            let mut entry =
+                json!({"focus_id": focus, "key_contexts": contexts, "input_ms": input_ms});
+            if pictured {
+                let file = format!("{name}/tab-{step:03}.png");
+                entry["raster_readback_ms"] = json!(self.png(&out.join(&file))?);
+                entry["png"] = json!(file);
+            }
+            sequence.push(entry);
             if let Some(first) = first {
                 cycle = Some(first);
                 break;
@@ -561,7 +574,37 @@ impl Drop for Profile {
     }
 }
 
-pub(crate) fn run(out: &Path) -> Result<()> {
+/// What follows `--headless-renders`: the new output folder, then the screens
+/// `--tab-steps` names, which must be listed, so a mistyped one fails before
+/// anything is drawn.
+fn arguments(args: &[OsString]) -> Result<(&Path, Vec<String>)> {
+    let (out, names) = match args {
+        [out] => (out, None),
+        [out, flag, names] if flag == "--tab-steps" => (out, Some(names)),
+        _ => return Err(crate::app::text::RENDERS_USAGE.into()),
+    };
+    if out.to_string_lossy().starts_with("--") {
+        return Err(crate::app::text::RENDERS_USAGE.into());
+    }
+    let Some(names) = names else {
+        return Ok((Path::new(out), Vec::new()));
+    };
+    let names = names.to_str().ok_or("--tab-steps is not UTF-8")?;
+    let listed = include_str!("../../tests/headless_screens.txt");
+    let screens = names.split(',').map(|name| {
+        let name = name.trim();
+        if name.is_empty() || !listed.lines().any(|line| line.trim() == name) {
+            return Err(format!(
+                "--tab-steps: no screen {name:?} in tests/headless_screens.txt"
+            ));
+        }
+        Ok(name.to_owned())
+    });
+    Ok((Path::new(out), screens.collect::<Result<_>>()?))
+}
+
+pub(crate) fn run(args: &[OsString]) -> Result<()> {
+    let (out, tab_steps) = arguments(args)?;
     // One profile name in every run, as scenes show paths inside it (the AI
     // connector's files): a random one changed those screens (#1339). Not
     // #1368's name, which older builds still use without the lock.
@@ -680,6 +723,7 @@ pub(crate) fn run(out: &Path) -> Result<()> {
             records: Vec::new(),
             frames: Vec::new(),
             focus_rings: Vec::new(),
+            tab_steps: tab_steps.clone(),
             pngs: encoder::Encoder::new()?,
         };
         d.change(|w, window, cx| {
@@ -715,12 +759,12 @@ pub(crate) fn run(out: &Path) -> Result<()> {
     } else {
         "headless-metal"
     };
-    let summary = json!({"schema_version": 1, "platform": std::env::consts::OS, "renderer": renderer, "viewport": [WIDTH, HEIGHT],
+    let summary = json!({"schema_version": 2, "platform": std::env::consts::OS, "renderer": renderer, "viewport": [WIDTH, HEIGHT],
         "profile_directory": profile.path(), "screens": screens, "focus_rings": focus_rings,
         "isolation": {"data_directory": data_directory, "cache_directory": cache_directory,
             "os_keys_disabled": true, "network_requests_disabled": true},
         "timing_scope": "CPU layout/paint and synchronous GPU raster/readback measured separately; PNG encoding excluded",
-        "tab_scope": "Actual Tab dispatch until first repeated focus handle, or 128 presses. Focus IDs are run-local; each step includes a PNG with the focus ring. A cycle can be a local panel loop, not whole-window coverage."});
+        "tab_scope": "Actual Tab dispatch until first repeated focus handle, or 128 presses. Focus IDs are run-local; a screen --tab-steps names has a PNG of each step. A cycle can be a local panel loop, not whole-window coverage."});
     std::fs::write(
         out.join("summary.json"),
         serde_json::to_vec_pretty(&summary).map_err(|e| e.to_string())?,
@@ -732,8 +776,38 @@ pub(crate) fn run(out: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PROFILE_MARKER, Profile};
-    use std::path::Path;
+    use super::{PROFILE_MARKER, Profile, arguments};
+    use std::{ffi::OsString, path::Path};
+
+    /// No Tab-step picture unless the flag names a listed screen.
+    #[test]
+    fn tab_steps_are_only_for_the_listed_screens_the_flag_names() {
+        let parse = |args: &[&str]| {
+            let args: Vec<_> = args.iter().map(OsString::from).collect();
+            arguments(&args).map(|(out, screens)| (out.to_path_buf(), screens))
+        };
+        let out = Path::new("out").to_path_buf();
+        assert_eq!(parse(&["out"]), Ok((out.clone(), vec![])));
+        assert_eq!(
+            parse(&["out", "--tab-steps", "home, settings-general"]),
+            Ok((out, vec!["home".into(), "settings-general".into()]))
+        );
+        for unlisted in ["no-such-screen", "home,", ""] {
+            let error = parse(&["out", "--tab-steps", unlisted]).unwrap_err();
+            assert!(error.contains("no screen"), "{error}");
+        }
+        for misuse in [
+            &[][..],
+            &["out", "--tab-steps"],
+            &["out", "more"],
+            &["--tab-steps", "home"],
+            &["--tab-steps"],
+            &["--tab-steps", "--tab-steps", "home"],
+        ] {
+            let error = parse(misuse).unwrap_err();
+            assert!(error.contains("usage:"), "{error}");
+        }
+    }
 
     fn marked(dir: &Path) {
         std::fs::create_dir_all(dir.join("light")).unwrap();

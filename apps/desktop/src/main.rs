@@ -56,11 +56,7 @@ fn main() {
             any(target_os = "macos", target_os = "windows")
         ))]
         {
-            let result = match args.as_slice() {
-                [_, _, out] => workspace::headless_renders::run(std::path::Path::new(out)),
-                _ => Err(app::text::RENDERS_USAGE.into()),
-            };
-            match result {
+            match workspace::headless_renders::run(&args[2..]) {
                 Ok(()) => return,
                 Err(error) => eprintln!("{}", app::text::renders_failed(error)),
             }
