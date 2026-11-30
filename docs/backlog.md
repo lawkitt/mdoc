@@ -69,3 +69,6 @@ Each waits for what it names.
 - Extra recognizers, full PII engines and source or page references: when a concrete workflow qualifies.
 - Dynamic XFA forms: when three real legal XFA PDFs are found in public sources.
 - An all-users `.msi`: when an admin or buyer asks.
+- A fresh probe round scored once, then a structure check on unlabelled bank and tax values and petrovich's name rules: when recognition work resumes ([#1470](https://github.com/lawkitt/mdoc/issues/1470)).
+- The address-label spike and the GLiNER2 fine-tune spike: after the fresh probe round's score ([#1470](https://github.com/lawkitt/mdoc/issues/1470)).
+- An "Also check" review tier, ORG as a leaking category and an ADR replacing 0092: after the two recognition spikes report ([#1470](https://github.com/lawkitt/mdoc/issues/1470)).
