@@ -1249,10 +1249,17 @@ pub fn correct(source: &str, raw: &[RawEntity]) -> Vec<Detection> {
         .collect();
     // A case number repeated in another letter case is the same number
     // ("33А-2090/2026" in an act's title after "по делу № 33а-2090/2026",
-    // issue #364); the review finds each wording's exact repeats.
+    // issue #364); the review finds each wording's exact repeats, where the
+    // model read none of them as another value.
+    let numbers: Vec<&Detection> = rules
+        .iter()
+        .chain(spans.iter().map(|(span, _, _)| span))
+        .filter(|number| number.category == Category::CaseNumber)
+        .collect();
     let rules: Vec<Detection> = case_repeats(
         source,
-        &rules,
+        &view,
+        &numbers,
         &precedents,
         detections
             .iter()
@@ -1975,14 +1982,28 @@ fn identifier_shaped(value: &str, category: Category, labelled: bool) -> bool {
 }
 
 /// Each labelled case number's mentions in `source` in another letter case,
-/// as whole values, outside a precedent's citation and outside any value
-/// of another category in `others`.
+/// or in the same wording where the model read one as another value, as
+/// whole values, outside a precedent's citation and outside any value of
+/// another category in `others` that reaches past the mention.
 fn case_repeats<'a>(
     source: &str,
-    rules: &[Detection],
+    view: &mdoc_pii::view::View,
+    numbers: &[&Detection],
     precedents: &[Range<usize>],
-    others: impl Iterator<Item = &'a Detection>,
+    others: impl Iterator<Item = &'a Detection> + Clone,
 ) -> Vec<Detection> {
+    // The model's identifier spans, a case number it read as TAX or the
+    // like among them; one after its own category's label ("UTR T20418893")
+    // is that category's value.
+    let guessed: std::collections::HashSet<(usize, usize)> = others
+        .clone()
+        .filter(|other| {
+            other.recognizer == mdoc_pii::Recognizer::Model
+                && rules::identifier_field(other.category)
+                && !labelled_as(view, other)
+        })
+        .map(|other| (other.range.start, other.range.end))
+        .collect();
     // An email, an account, an address or a web address may hold the
     // number ("claims+cl-2026-000123@insurer.example", "account
     // gb-2031-4471-0098", "Suite 2a-1234, 12 Harbour Road"): it is theirs,
@@ -1994,9 +2015,9 @@ fn case_repeats<'a>(
         .collect();
     let mut seen = std::collections::HashSet::new();
     let mut found = Vec::new();
-    for rule in rules {
+    for rule in numbers {
         let text = &source[rule.range.clone()];
-        if rule.category != Category::CaseNumber || !seen.insert(text.to_lowercase()) {
+        if !seen.insert(text.to_lowercase()) {
             continue;
         }
         let Ok(pattern) = regex::RegexBuilder::new(&regex::escape(text))
@@ -2016,7 +2037,12 @@ fn case_repeats<'a>(
             let mut ahead = source[mention.end()..].chars();
             let (b1, b2) = (back.next(), back.next());
             let (a1, a2) = (ahead.next(), ahead.next());
-            if mention.as_str() == text
+            // The review finds the wording's own repeats, unless the model's
+            // guess on one of them, earlier in the text, names them all.
+            let repeats = mention.as_str() == text
+                && (mention.range() == rule.range
+                    || !guessed.contains(&(mention.start(), mention.end())));
+            if repeats
                 || word(b1)
                 || word(a1)
                 || joined(b1, b2)
@@ -2037,11 +2063,23 @@ fn case_repeats<'a>(
             }
             found.push(Detection {
                 range: mention.range(),
-                ..rule.clone()
+                ..(*rule).clone()
             });
         }
     }
     found
+}
+
+/// Whether `value` stands after a label of its own category on its line
+/// ("UTR T20418893" for TAX).
+fn labelled_as(view: &mdoc_pii::view::View, value: &Detection) -> bool {
+    let start = view.view_range(value.range.clone()).start;
+    let line = view.text[..start].rfind('\n').map_or(0, |at| at + 1);
+    matches!(
+        rules::pack().field_label(&view.text[line..start]),
+        Some(rules::FieldLabel::Labelled(category, _) | rules::FieldLabel::Strict(category))
+            if category == value.category
+    )
 }
 
 /// The model's wordings where the source spells them otherwise and the view
