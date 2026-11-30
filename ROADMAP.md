@@ -26,13 +26,16 @@ Desktop, iOS and Android release separately, each when ready.
 
 In this order:
 
-1. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
-   0.5.0, once 0.4.0 is tagged.
-2. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**, on by
+1. **[Headless renders](https://github.com/lawkitt/mdoc/milestone/18)**,
+   once 0.4.0 is tagged: cheaper runs and a sheet of what changed, before
+   the redesign's tokens start.
+2. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
+   0.5.0.
+3. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**, on by
    default from 0.5.0.
-3. **[Personal documents](https://github.com/lawkitt/mdoc/milestone/14)**,
+4. **[Personal documents](https://github.com/lawkitt/mdoc/milestone/14)**,
    once its form set passes.
-4. **[Vault transfer](https://github.com/lawkitt/mdoc/milestone/15)** between
+5. **[Vault transfer](https://github.com/lawkitt/mdoc/milestone/15)** between
    devices.
 
 ## Not planned
