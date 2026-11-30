@@ -3135,12 +3135,14 @@ EMC\n";
 
     /// #373: an RTF's tracked deletions (`\deleted` revisions: a run, a
     /// whole paragraph, an inline switch, a table cell's text, a link's
-    /// old target and a list label, and a cell deleted with `\cldel`)
-    /// naming a made-up person never reach the Markdown; the insertions are
-    /// accepted, the link's new target among them, and the deleted cell
-    /// keeps its place, empty. AnyDoc drops them (ADR 0092's grill, round 3
+    /// old target and a list label, and cells deleted with `\cldel`, before
+    /// or after their text, with their footnotes) naming a made-up person
+    /// never reach the Markdown; the insertions are accepted, the link's new
+    /// target among them, a deleted cell keeps its place, empty, and the row
+    /// after it keeps its text. AnyDoc drops them (ADR 0092's grill, round 3
     /// decision 1, as #370 checked for DOCX); the link's target since
-    /// lawkitt/anydoc#13, the cell and the label since #14.
+    /// lawkitt/anydoc#13, the cell and the label since #14, a late `\cldel`
+    /// and the footnote since #15 (#1330).
     #[test]
     fn tracked_rtf_deletions_never_reach_the_markdown() {
         let path = fixture("handmade-deleted-revisions.rtf");
@@ -3161,6 +3163,10 @@ EMC\n";
             "none",
             "[the register](https://example.com/register)",
             "| Witness |  | signed |",
+            "| Keys |  |",
+            "| Meters | read |",
+            "| Doors[^1] |  |",
+            "[^1]: Two locks.",
             "The keys are returned.",
         ] {
             assert!(markdown.contains(kept), "{kept} not in {markdown}");
@@ -3170,7 +3176,8 @@ EMC\n";
 
     /// #395: a DOCX table's cells deleted as a tracked change (`w:cellDel`)
     /// naming a made-up person and a phone number never reach the
-    /// Markdown, nor does the footnote only a deleted cell references;
+    /// Markdown, nor does a footnote only a deleted cell references, or an
+    /// unmarked cell merged into one (#1330);
     /// each deleted cell keeps its place, empty, so the columns after it
     /// stay, and an inserted cell (`w:cellIns`) stays.
     #[test]
@@ -3188,6 +3195,7 @@ EMC\n";
             "555-0173",
             "Guarantor",
             "guarantees",
+            "deposit",
             "[^1]",
         ] {
             assert!(!markdown.contains(deleted), "{deleted} in {markdown}");
@@ -3195,6 +3203,7 @@ EMC\n";
         for kept in [
             "| Landlord Ltd |  | Owner |",
             "| The Tenant |  | Occupier |",
+            "| Witness |  |  | signed |",
         ] {
             assert!(markdown.contains(kept), "{kept} not in {markdown}");
         }

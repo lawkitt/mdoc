@@ -1,7 +1,8 @@
 """Generate handmade-deleted-cell.docx: a synthetic DOCX whose table has
 cells deleted as a tracked change (w:cellDel) holding a made-up person's
 name, a phone number and a footnote reference whose note names the person
-again, none of which may reach the Markdown (#395). Word does not track
+again, and a deleted cell's merged continuation with another such note, none
+of which may reach the Markdown (#395, #1330). Word does not track
 cell deletions; other programs write them. Deterministic; no Office needed.
 Run: python gen_deleted_cell.py
 """
@@ -37,12 +38,19 @@ body = ''.join([
     cell('Marisol Quenby', deleted(2), '<w:r><w:footnoteReference w:id="1"/></w:r>'), cell('Owner'), '</w:tr>',
     '<w:tr>', cell('The Tenant'), cell('Call 555-0173', deleted(3)), cell('Occupier', inserted(4)),
     '</w:tr></w:tbl>',
+    # A deleted cell's merged continuation, not marked itself, goes with it.
+    '<w:tbl><w:tblPr/><w:tblGrid>', '<w:gridCol w:w="2400"/>' * 4, '</w:tblGrid><w:tr>',
+    cell('Witness'), cell('Marisol', '<w:hMerge w:val="restart"/>' + deleted(5)),
+    cell('Quenby', '<w:hMerge/>', '<w:r><w:footnoteReference w:id="2"/></w:r>'), cell('signed'),
+    '</w:tr></w:tbl>',
     '<w:p><w:r><w:t>End of the schedule.</w:t></w:r></w:p>',
 ])
 
-# Referenced only from the deleted cell, so it goes with it.
+# Referenced only from the deleted cells, so they go with them.
 footnotes = (f'<w:footnotes xmlns:w="{W}"><w:footnote w:id="1"><w:p>'
-             '<w:r><w:t>Marisol Quenby guarantees the rent.</w:t></w:r></w:p></w:footnote></w:footnotes>')
+             '<w:r><w:t>Marisol Quenby guarantees the rent.</w:t></w:r></w:p></w:footnote>'
+             '<w:footnote w:id="2"><w:p><w:r><w:t>Marisol Quenby guarantees the deposit.</w:t></w:r></w:p>'
+             '</w:footnote></w:footnotes>')
 
 parts = {
     '_rels/.rels': (f'<Relationships xmlns="{PKG}"><Relationship Id="document" '
