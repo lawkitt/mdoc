@@ -52,6 +52,9 @@
 #   min_digits     = n           a value with fewer digits is not proposed
 #   unless_after   = [word…]     no label just after one of these words
 #                                ("in case")
+#   unless_before  = regex       no label whose text before it (200 bytes
+#                                at most) matches; it ends in \z; not with
+#                                `after`
 #   unless_guessed = [category…] no value these categories' guesses take
 #   only_guessed   = [category…] only a value one of them takes
 #   line_start     = true        the label opens its line: only whitespace

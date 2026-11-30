@@ -63,11 +63,13 @@ impl Pack {
             .flat_map(|context| {
                 context.pattern.captures_iter(source).filter_map(|found| {
                     let value = found.get(1)?;
-                    // The value ends where a word does ("1234_5678" is one word).
-                    let ends = !source[value.end()..]
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_alphanumeric() || c == '_');
+                    // The value ends where a word does ("1234_5678" is one
+                    // word), unless `follow` says what comes after it (a
+                    // form's "____41827365____").
+                    let ends = !source[value.end()..].chars().next().is_some_and(|c| {
+                        c.is_alphanumeric()
+                            || (c == '_' && (context.after || context.follow.is_none()))
+                    });
                     // A value before its label starts after a space, a
                     // quote or a bracket: "23 March", not "123 March", nor
                     // a number's tail ("AB-12/04/1979", "No.12/04/1979").
@@ -123,6 +125,15 @@ impl Pack {
                         .next()
                         .unwrap_or_default()
                         .to_lowercase();
+                    // A phrase before the label that rules it out, an
+                    // instruction to a user among them.
+                    let ruled_out = context.unless_before.as_ref().is_some_and(|before| {
+                        let mut from = start.saturating_sub(200);
+                        while !source.is_char_boundary(from) {
+                            from += 1;
+                        }
+                        before.is_match(&source[from..start])
+                    });
                     // Only whitespace and Markdown marks before a line's
                     // label, and no line just above it that ends in a comma:
                     // there a wrapped sentence or citation goes on ("Grant
@@ -165,6 +176,7 @@ impl Pack {
                         || !wrapped
                         || inside
                         || slashed
+                        || ruled_out
                         || context.unless_after.contains(&before)
                         || (context.line_start && !opens())
                         || !self.takes(context, value.as_str())

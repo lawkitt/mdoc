@@ -275,6 +275,11 @@ struct ContextEntry {
     /// claimant's"). Empty, and any word may.
     #[serde(default)]
     only_after: Vec<String>,
+    /// Not with `after`: a regex that no text before the label, the last 200
+    /// bytes of it, matches ("введите полученный" before "регистрационный
+    /// код"); it ends in `\z`.
+    #[serde(default)]
+    unless_before: Option<String>,
     /// What must follow the value, or with `after` the label ("." after
     /// "г.р"; the end of a phrase, not a noun of a longer one: "birth date
     /// records").
@@ -1125,6 +1130,17 @@ impl Pack {
                 }) {
                     return Err(at(format!("{word:?} is not one lowercase word or 's")));
                 }
+                if entry.after && entry.unless_before.is_some() {
+                    return Err(at(
+                        "only a label before its value takes unless_before".into()
+                    ));
+                }
+                let unless_before = entry
+                    .unless_before
+                    .as_ref()
+                    .map(|before| Regex::new(&rust_classes(before)))
+                    .transpose()
+                    .map_err(|e| at(e.to_string()))?;
                 let follow = entry
                     .follow
                     .as_ref()
@@ -1174,6 +1190,7 @@ impl Pack {
                     line_start: entry.line_start,
                     after: entry.after,
                     only_after: entry.only_after.clone(),
+                    unless_before,
                     follow,
                     unless_slashed,
                 });
