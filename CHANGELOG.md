@@ -4,6 +4,772 @@ All notable changes to **mdoc** are documented here.
 
 ## Unreleased
 
+- **Undo after Move to New Project takes the new Project away.** The
+  sidebar no longer lists the deleted Project; if its page showed, mdoc
+  shows the document again, now Unfiled, or Home. An import into a
+  Project gone meanwhile says so in words, not by its id (fixes #1337).
+
+- **A deleted table cell's text no longer reaches the AI.** In a Word file
+  from a program that tracks deleted table cells, the deleted cells' text was
+  imported, so a name in one could reach Copy for AI. Those cells are now
+  empty, and a footnote only deleted text refers to is left out too
+  (fixes #395).
+
+- **Move into an existing Project from the document.** The Share tab's
+  Move to Project…, the document's ⋯ menu and the Project menu open the
+  sidebar's move menu, which now lists every Project, and each move is
+  undoable as from the sidebar. Ask on an Unfiled document offers the
+  Project you share first, then a new Project (fixes #1312).
+
+- **Deleted text in an RTF file no longer reaches the AI.** With tracked
+  changes, a link's deleted old address, a table cell marked deleted and a
+  deleted list label kept their text in the import, so a name in them could
+  reach Copy for AI. They are now left out (fixes #373).
+
+- **A moved document's shelf row says it moved.** A Ready document moved
+  into another Project, or to Unfiled by deleting its Project, read "Not
+  reviewed" on the shelf. It now reads "Moved · open it to share", and it is
+  Ready again once opened, with no new scan (fixes #1292).
+
+- **Move to New Project leaves the new name ready to edit.** The document
+  still moves in one click, with Undo, and the new Project's name is then
+  ready to edit in the document's header, its name selected: typing
+  replaces it, and Enter or Esc keeps what is there. Moved from the sidebar
+  while another page shows, the Project's page opens with the name ready
+  (fixes #1313).
+
+- **Model downloads resume after a network error.** A download that fails
+  partway keeps what it has and goes on from there, on an automatic retry
+  of a dropped connection or the next Download or Repair; the whole file's
+  digest is still checked. A slow connection no longer fails a large file
+  after 10 minutes, and a stalled one fails within a minute or so rather
+  than holding setup (fixes #1288).
+
+- **Counts of names agree side by side.** The Review tab, the Share status
+  and the header's Apply all count names, and the status says how many
+  places they appear in ("2 names in 3 places still to replace"); after
+  Apply it counts the names replaced. The AI connector's delivery answer
+  counts restored values as the Reply page does (fixes #1314).
+
+- **"AI connector (preview)" off means off.** A model check finishing, or
+  another setting saving, while the switch shows off and its save hasn't
+  landed no longer restarts the connector from the setting still stored
+  (fixes #1273).
+
+- **"Alias", never "placeholder".** The note Copy for AI and the AI
+  connector put before a document's text now asks the AI to keep every
+  alias exactly as written, and the Share tab's hint and the selection
+  menu's "Replace with alias" use the same word as the rest of the app
+  (fixes #1315).
+
+- **The AI connector starts from a profile with a long path.** On macOS
+  and Linux, when the connector's usual socket path is too long for the
+  system, mdoc and `mdoc-mcp` use a short owner-only folder of the
+  profile's own; if even that can't fit, Settings says the path is too long
+  in plain words instead of "SUN_LEN" and a retry (fixes #1311).
+
+- **A scan with no text says so plainly.** When text recognition finds
+  nothing in a scan, mdoc says "No text found in this scan. Try a clearer
+  photo." instead of the recognition engine's message (fixes #1295).
+
+- **Review in the companion.** Behind "AI connector (preview)", a review
+  request in the companion lists the document's proposals, shown only
+  while the pointer is over them, with Replace all: it runs the document's
+  own review in mdoc's window, which stays behind, and the save makes it
+  Ready by the same rules, so the AI app's next read gets it. Anything
+  else goes through Open in mdoc, which opens the review in front
+  (Milestone 2 item 16, [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **The recovery-key reminder waits behind the bell.** After the first
+  Project, and at each launch until it is answered, the reminder to save
+  the recovery key no longer opens the notices popover over the page's
+  header: the bell counts it, and a click on the bell shows it. Locked
+  Projects, crash reports and other notices still open it
+  ([#1286](https://github.com/lawkitt/mdoc/issues/1286)).
+
+- **A shortcut for the companion.** Behind "AI connector (preview)", off by
+  default, ⌥M shows or hides the companion window from any app on macOS,
+  as the menu bar icon does, without taking focus from the app you are in.
+  Settings › AI connector records another shortcut or turns it off; one
+  that another app or macOS already holds is named there, and the menu bar
+  icon still opens the companion (Milestone 2 item 15,
+  [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **The Window menu lists the open documents.** On macOS, Window lists
+  each live view by title, and choosing one brings mdoc forward to it. The
+  list follows documents as they open, are evicted or retitled
+  ([#1160](https://github.com/lawkitt/mdoc/issues/1160)).
+
+- **A file picker keeps deliveries waiting.** With "Open deliveries when
+  they arrive" on, a delivery that arrives while a system file or folder
+  picker is open no longer opens behind it: it waits on the AI badge with
+  its notification, as it does under a dialog
+  ([#1251](https://github.com/lawkitt/mdoc/issues/1251)).
+
+- **The companion window on Windows, from a tray icon.** Behind "AI
+  connector (preview)", off by default, Windows gets a notification-area
+  icon that toggles the companion window (a click, or Enter or Space) and
+  offers Open mdoc, Settings and Quit (a right click). As on macOS the
+  companion never takes focus from the app in front, is left out of screen
+  capture, and hides the restored reply until the pointer is over it; its
+  rows copy and open but don't drag out yet. With Settings › General ›
+  "Keep mdoc in the system tray" on, the default, closing the window hides
+  it in the tray; the first time, a note says so. With the preview off
+  Windows is as before (Milestone 2 item 17,
+  [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **Recovery clears its notice.** Once the recovery key opens your
+  documents, "Documents can't be added until your recovery key opens the
+  documents you have" leaves the bell and its popover at once, not at the
+  next launch ([#1161](https://github.com/lawkitt/mdoc/issues/1161),
+  [#1287](https://github.com/lawkitt/mdoc/issues/1287)).
+
+- **Preview: work with Claude Desktop or ChatGPT through the AI connector.**
+  Turn on Settings › AI connector › "AI connector (preview)", off by
+  default, and add mdoc to Claude Desktop or ChatGPT there (in ChatGPT,
+  only Work threads can use it). An AI app then reads one Project you
+  share, its Ready documents with aliases in place of the names you
+  replaced, and delivers its answers back to mdoc, which restores the names
+  on your computer. Ask opens the AI app from a document or a
+  Project; notifications and, on macOS, the companion window show what
+  arrives; each Project page lists its AI activity. Stop sharing ends it.
+  Any program running under your account can read what a connected AI app
+  can, so [privacy.md](docs/privacy.md#ai-connector-preview) lists what that
+  is ([ADR 0126](docs/adr/0126-local-mcp-ai-connector.md),
+  [ADR 0128](docs/adr/0128-floating-companion-window.md),
+  [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **The companion window.** Behind "AI connector (preview)", off by
+  default, the menu bar icon on macOS toggles a small window floating above
+  other apps in place of the shelf popup. It names the Project shared with
+  AI apps, with Stop sharing; lists its documents by AI label with their
+  state; shows the latest reply with the names restored, only while the
+  pointer is over it, with Copy and Save as document; takes dropped files
+  into the shared Project; and holds the shelf's rows. It opens by itself
+  for a delivery or a review request and never takes focus. It asks macOS
+  to keep it out of screen capture, which only some capture paths honour
+  (Milestone 2 item 14,
+  [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **The AI connector stops at once.** With "AI connector (preview)" turned
+  off, a call an AI app was still waiting on gets no answer, so no text
+  leaves after the switch shows off. A connector that couldn't start, for
+  example while another copy of mdoc holds it, now says so in Settings › AI
+  connector. A reply delivered by Claude Desktop names Claude rather than
+  "claude-ai", and uninstalling mdoc on Windows removes its notification
+  registration
+  ([#1220](https://github.com/lawkitt/mdoc/issues/1220)).
+
+- **Ask Claude or ChatGPT from a document or a Project.** Behind "AI
+  connector (preview)", off by default, the document header and the Project
+  page have an Ask button. Ask Claude and Ask in a ChatGPT thread share
+  that Project with AI apps as part of the click, in place of any other,
+  and open the app with a prompt that names the document only by the label
+  AI apps know it by, never its title. ChatGPT opens a local Work thread,
+  since its ordinary chats can't read mdoc. Copy for AI, the third choice on a
+  document, copies it as before and shares nothing. The button repeats the
+  last choice (`ai_connector.ask`). On an Unfiled document, Ask offers
+  "Move to a new Project and share" (Milestone 2 item 10,
+  [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **Copying a selection says what it holds.** The right-click menu offers
+  "Replace N and Copy" when names in a selection aren't replaced yet: it
+  replaces them as one undo step and copies the result. A copy that mdoc
+  can't confirm is clean is marked on the clipboard, as a restored reply's
+  copy is. This applies in Edit, Original, Pseudonymized and Side by side,
+  and to Copy Markdown and to a comment card's text. ⌘C still copies at
+  once, with no notice
+  ([#1209](https://github.com/lawkitt/mdoc/issues/1209)).
+
+- **Notifications for AI deliveries and review requests.** Behind "AI
+  connector (preview)", off by default, a reply or document delivered by an
+  AI app raises a system notification, and so does an AI app asking for a
+  document that needs review, once until it is opened. A notification names
+  only the AI app and the label the app knows the document by, never a
+  title or a name. Clicking it brings mdoc forward on the reply's Reply
+  page, or on the document, ready for review. mdoc never takes focus by
+  itself: a "new" badge on the shared Project's card in the sidebar counts
+  what arrived and opens the newest, and the setting "Open deliveries when
+  they arrive" (`ai_connector.open_deliveries`) opens each delivery as it
+  lands (Milestone 2 item 9,
+  [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **Settings › AI connector.** A new page holds the "AI connector (preview)"
+  switch, off by default; with it on, mdoc can add itself to Claude Desktop.
+  Add shows the file and the exact `mcpServers` entry it will write, and writes
+  it only on a yes, keeping everything else in the file and the old file as
+  `claude_desktop_config.json.mdoc-backup`; Remove takes the entry out again,
+  and a file mdoc can't read is left alone. Test connection opens a new Claude
+  chat. Add works for ChatGPT's desktop app too, through `~/.codex/config.toml`,
+  which Codex also reads; only ChatGPT's Work threads call it. The installer and
+  the macOS app now ship the `mdoc-mcp` shim beside mdoc
+  ([ADR 0126](docs/adr/0126-local-mcp-ai-connector.md),
+  [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **New names typed into a reviewed document are found.** Once typing
+  pauses, the paragraphs you changed are scanned for names as a new
+  document is, and a new name is proposed; until you decide it, the
+  document is not Ready and Copy for AI waits for the scan rather than
+  refusing. A document scanned with nothing to replace is now Ready, and
+  Copy for AI copies it ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **The AI project in the window, the share prompt and AI activity.**
+  Behind "AI connector (preview)", off by default, the sidebar always shows
+  which Project AI apps may read, with Stop sharing, and so does that
+  Project's page. When an AI app asks while nothing is shared, a card
+  offers to share the Project viewed last, or another, and only its Share
+  button shares: moving between documents and Projects never changes what
+  is shared. A document entering the shared Project is scanned in its tab
+  as Pseudonymize would scan it, proposing names and replacing none. The
+  Project page gains an "AI activity" list of which app read which
+  document and what it delivered, and when (Milestone 2 item 8,
+  [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **The AI connector's shim and local pipe.** Behind "AI connector
+  (preview)", off by default, mdoc listens for the new `mdoc-mcp` shim on a
+  pipe only the signed-in user can open (on macOS, a socket in a folder only
+  they can enter). The shim speaks MCP to Claude Desktop or ChatGPT's
+  desktop app in both protocol eras, with three tools (list the shared
+  documents, read one, deliver an answer) and a "restore" prompt, and it
+  can start mdoc in the background. It holds no key, reads no Vault file
+  and never sees a real name: every call is answered by the connector
+  service. With the setting off, nothing listens. Nothing registers it
+  with an AI app yet (Milestone 2 item 7,
+  [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **A refused Copy for AI offers the fix.** Copy for AI, the Share tab and
+  the shelf name the reason a document can't leave yet and carry the one
+  step that resolves it: "Replace 3 and copy", "Review" or "Find names". The
+  Share tab's button shows the step and its count before the click. Copy for
+  AI on a shelf row that isn't ready says why, and a document never reviewed
+  reads "Not reviewed" rather than "Changed since review"
+  ([#1209](https://github.com/lawkitt/mdoc/issues/1209)).
+
+- **Shelf drags leave under a neutral name.** A document dragged from the
+  menu bar shelf now drops as "Document 3 – 2026-11-25.md", its place in
+  the Vault and the day it was created, never its title, which may hold a
+  name no review saw (fixes #1208).
+
+- **The AI connector's deliveries and AI activity.** Behind "AI connector
+  (preview)", off by default, the connector service takes an AI app's
+  answer back. It lands as an AI Reply of the shared Project, restored by
+  the identities its aliases meant, or as a new unreviewed Document
+  promoted from that reply. A delivery must name documents the app read
+  since the Project was shared, and is refused for a document in another
+  Project, Unfiled, deleted or excluded from AI. It answers with ids and
+  counts only; nothing restored goes back to the app. Each read and
+  delivery is recorded in the Vault with its app and time, for the
+  Project page's AI activity list. Nothing of it runs or shows yet
+  (Milestone 2 item 6, [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **The AI connector's service: the AI project and reads.** Behind a new
+  setting, "AI connector (preview)", off by default, a service holds the
+  one Project shared with AI apps (none until mdoc shares one) and lists
+  its documents by AI label, size and state. It returns a Ready
+  document's text, its "needs review" state, or above 60,000 characters
+  an outline with numbered parts. Every read checks the document against
+  its Project's names again, never reaches another Project or Unfiled,
+  and never names a document by its title. The connector joins the suite
+  of ways text leaves mdoc. Nothing of it runs or shows yet (Milestone 2
+  item 5, [#1164](https://github.com/lawkitt/mdoc/issues/1164)).
+
+- **Copy for AI checks a document and its Project's names at one moment.**
+  The outbound check reads both under the Vault's lock. A write that lands
+  between the two reads, from another window or app, can no longer let the
+  text from before a name was taken out of it leave with that name as
+  written ([#1198](https://github.com/lawkitt/mdoc/issues/1198)).
+
+- **The shelf's rows are a view of their own.** The menu bar shelf's
+  document rows, with Copy for AI and drag, move into a view that the shelf
+  popup hosts and the coming companion window can host
+  ([ADR 0128](docs/adr/0128-floating-companion-window.md)); the shelf looks
+  and works as before.
+
+- **Every way text leaves is checked.** A test suite lists each way text
+  leaves for an AI: the editor's Copy for AI (Share tab, ⋯ menu, File
+  menu, shortcut, palette) and the menu bar shelf's Copy for AI and drag
+  on desktop, and the Copy for AI and Share that iOS and Android build
+  from the mobile core. It checks that none of them hands out a document
+  that is not Ready against its Project's names now. The Share tab's
+  "Send to an AI" section offers only Copy for AI: Copy Markdown and
+  Export Markdown hand the text out as it is, and stay in the ⋯ menu, the
+  File menu, their shortcuts and the palette (Vault & Projects item 29).
+
+- **Pseudonymization setup says when it is only a runtime update.** A
+  profile whose model is installed beside an earlier release's ONNX Runtime
+  (0.4.0-rc.3 and before) sees "Update pseudonymization" with the 185 MB
+  runtime update, not a first setup
+  ([#1153](https://github.com/lawkitt/mdoc/issues/1153)).
+
+- **New Project.** Project › New Project…, the command palette, ⌘⇧N
+  (Ctrl+Shift+N) and a "+" on the sidebar's Projects header ask for a name
+  and make an empty Project, then open its page, as the iOS and Android
+  apps do. A name already taken gets a number ("Smith 2").
+
+- **One ordering rule for Vault operations.** Saves, moves, deletes,
+  exports, imports, replies and the quit follow one order: each is a job
+  that reads what the window shows only when its turn comes, names before
+  text, and changes the window only once the Vault has it. Typing during a
+  move, delete, export or quit is never lost, and a large import no longer
+  holds up saves ([ADR 0130](docs/adr/0130-one-ordering-rule-for-vault-operations.md),
+  #1153).
+
+- **A dev profile folder for debug builds.** A debug build on macOS or
+  Windows started with `MDOC_DEV_PROFILE=<folder>` keeps its settings,
+  session, Vault, models and a plain Vault key file in that folder, never
+  asks the Keychain or Windows data protection, and says "dev profile" in
+  its window title. Release builds ignore it
+  ([#1153](https://github.com/lawkitt/mdoc/issues/1153)).
+
+- **Restore outstanding replies before updating.** This version keeps
+  documents in the encrypted Vault and no longer opens saved cases: it leaves
+  the old cases folder and its key untouched, but cannot restore a reply with
+  a case's names. Paste any AI reply you still need restored into the
+  earlier version first. [privacy.md](docs/privacy.md) now says that mdoc
+  keeps what you import, encrypted in the Vault, until you delete it, and
+  the app, its messages and the docs say Project wherever they said case
+  ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **Moves, deletes, quits and imports keep the latest edits.** A name
+  applied while a move waits moves with its document and keeps its person,
+  and Move to New Project no longer reports a failure after it moved.
+  Deleting Unfiled documents deletes nothing when one moved into a Project
+  while it asked, and asks again. A quit writes notes and a reply typed
+  while it saved, and Export Project exports notes typed while it waited.
+  Correcting a reply keeps a promoted document's link to it. Import Again
+  stores the Markdown and the original from the same bytes. A document
+  with a proposal left still shows Needs review after a restart.
+
+- **Copy for AI checks the document as the shelf does, and the cut-over
+  keeps edits.** In the editor, Copy for AI (the Share tab, the menu and
+  its shortcut) copies nothing while a name the Project knows is still
+  written out or a proposal is left, and says why; Copy Markdown still
+  copies the text as it is. Delete Project deletes only the documents it
+  asked about, and Move to Unfiled saves open edits first or stops. A quit
+  saves a keystroke typed while it saved. A conversion's warning comes
+  back after a restart, a missing original no longer hides its Markdown,
+  and a file replaced at its path imports its new contents. Export
+  Project exports nothing while an edit is unsaved, and writes an empty
+  `.md` for a converted text its user cleared.
+
+- **Documents live only in the Vault.** File › Open Recent and Settings ›
+  General › Recent files go: opening a file again imports it, and the
+  repeated-import question offers the copy already in mdoc. Export
+  Markdown starts in the folder of the last file imported or exported,
+  remembered only while mdoc runs. The old cases folder, its key and the
+  old recent-files list stay on disk, untouched.
+
+- **Notes on a document, and AI replies promoted to documents.** Each
+  document's Inspector gains a Notes tab for private notes, saved as you type
+  and sealed with the document; they never go into Copy for AI, Share or the
+  shelf, and Export Project writes them as `<Title>.notes.md` beside the
+  document. A saved AI reply's page gains Promote to Document: its text, with
+  the real names back, becomes a new document in the reply's Project or
+  Unfiled, reviewed like any other, and the document links back to the reply
+  ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **Documents live in the Vault and save themselves.** Every file you open,
+  drop or paste, and every new document, becomes a document in mdoc's
+  encrypted Vault, with the file kept as its original; it saves as you
+  type, with its replacements, so there is no unsaved dot, save question or
+  quit question, and a reopened document needs no rescan. Opening a file
+  mdoc already holds asks once whether to open the existing document or
+  import it again. Save writes at once; Save As is now Export Markdown…,
+  which writes a copy. The tab list remembers documents by id, never by
+  title or path. Without a system key store, Home says why documents are
+  unavailable and nothing can be added.
+
+- **Home is a launcher, and search finds your documents.** Home keeps the
+  drop zone and its quick actions, New document among them, and adds a
+  Continue strip of documents that need review and saved replies; it no
+  longer lists Projects or recent files. Search (⌘K / Ctrl+K) finds documents
+  by title or by their Project's name, and Projects by name. Pseudonymize
+  clipboard never adds a document.
+
+- **The menu bar shelf reads the Vault.** Below the open tabs it lists
+  the documents no tab shows, from Projects and Unfiled. A row is ready
+  only when the Vault's check of its saved text passes, and Copy for AI or
+  a drag runs that check again. So a name that another document adds to the
+  Project takes a row off ready without changing its file.
+
+- **Project page and saved AI replies.** A Project's page has a header
+  with its colour, name, counts, Add document and a ⋯ menu (Rename, Colour,
+  Categories to detect, Export Project…, Delete Project…), and three
+  views: Documents, Replies and Names, where names are searchable, grouped
+  by category and shown with the Always and Never lists. An AI reply pasted
+  into a document's reply box, or with Paste AI Reply, is saved to the
+  Vault as received and opens on its own page with the real names restored
+  from the people it named, even after its document moves or a name is
+  renumbered. Share lists a document's saved replies, and Paste AI Reply no
+  longer opens an editable restored tab.
+
+- **Projects replace cases.** A Project lives in the Vault and holds its
+  documents by id. Move to New Project, Move to “X” and Move to Unfiled
+  line a document's names up with where it goes and rewrite its text, and
+  a toast offers Undo. Deleting a Project with documents asks whether they
+  move to Unfiled or are deleted with it. Unfiled documents keep their own
+  names, and the Always and Never lists of Settings are kept in the Vault.
+  "Project" replaces "Case" in the app.
+
+- **A recovery key, and Export Project.** Settings › Vault shows the key
+  that opens your documents as 52 characters and a QR code; mdoc never
+  writes it to disk. After your first Project, a reminder offers to show
+  it once. When the Vault was sealed with another key, as after a
+  reinstall or on a new computer, Home asks for the recovery key and keeps
+  it as this computer's key. Export Project… writes each document's
+  Markdown and its original to a folder you pick.
+
+- **The Vault tree is the navigation.** The sidebar has no Open section or
+  tabs any more: Search, Home, then Projects, which start collapsed,
+  expand to all their documents and remember it, then Unfiled with its 7
+  newest imports and Show all. Drag a document onto a Project or Unfiled
+  to move it; select Unfiled documents to delete them together. The 8
+  documents viewed last stay alive with their undo and scroll, `⌃Tab`
+  (`Ctrl+Tab` on Windows) switches between them by recency, and `⌘W`
+  returns to Home ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **The mobile core saves and restores AI replies through the Vault.** The
+  phones' core saves a reply for a Project or an Unfiled document, lists a
+  Project's and a document's replies, restores one with the people it named
+  when saved, and deletes it. A new handle for the Restore extension reads
+  Projects and documents and writes only new replies, never the Vault's
+  manifest; the app picks them up on refresh. Both apps still use the old
+  library until they switch
+  ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **The mobile core keeps documents and Projects in the Vault.** New
+  objects in the phones' core open and save documents by id with their
+  review, land imports in Unfiled or the Project they start from, and move,
+  rename and delete documents and Projects, with lists read from the Vault's
+  summaries. Both apps still use the old library until they switch
+  ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **Source originals in the Vault.** `mdoc-vault` keeps each imported
+  file as it was, locked ones still locked, sealed under its own key in
+  1 MiB chunks that are written and read without holding the file in
+  memory. It records the file's SHA-256 so a second import of the same
+  file can be found, and writes a viewing copy into a folder the caller
+  names. Nothing uses it yet
+  ([ADR 0125](docs/adr/0125-unified-encrypted-vault-and-projects.md),
+  [#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **A Document keeps its review in the Vault.** A Document record in
+  `mdoc-vault` now holds its saved review, so a reopened document needs no
+  rescan. Nothing uses it yet
+  ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **AI replies in the Vault.** `mdoc-vault` now saves an AI reply as
+  received for a Project or an Unfiled document, with the person each alias
+  in it meant, and restores it with those people's names as they are now:
+  after the document moves and its aliases change, after a merge, and never
+  once a name is forgotten. Nothing uses it yet
+  ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **Readiness checked when text leaves.** `mdoc-vault` decides whether a
+  document may go to an AI at the moment it is read for Copy for AI, Share,
+  the shelf or MCP: it must have been saved while Ready and hold none of
+  its Project's names as written, so a name another document adds makes it
+  not Ready. The text for the AI is built then and never stored. Nothing
+  uses it yet ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **Names in the Vault.** `mdoc-vault` now keeps each Project's identities,
+  with ids that never change, its Always and Never lists and the user-wide
+  ones, and an Unfiled document's own names. Moving a document into or out
+  of a Project gives its names the aliases there and rewrites its text, and
+  can be undone; deleting a Project moves its documents to Unfiled or
+  deletes them. Nothing uses it yet
+  ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **A review can be saved and reopened as it was.** The review behind
+  desktop and the mobile apps now saves its proposals, replacements, Keep and
+  Not a name decisions and mentions moved to another identity, and reopens
+  them over the same text without a rescan. Nothing stores it yet; the Vault
+  will keep it with each document
+  ([#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **The Vault's store.** A new core crate, `mdoc-vault`, keeps Projects and
+  Documents as one encrypted file each, in the saved cases' format, with a
+  rebuildable list of them and one write at a time across processes. Nothing
+  uses it yet; later Vault & Projects items move the apps onto it
+  ([ADR 0125](docs/adr/0125-unified-encrypted-vault-and-projects.md),
+  [#1091](https://github.com/lawkitt/mdoc/issues/1091)).
+
+- **Desktop names an open document by one document id.** Tabs, the saved
+  session and the lookups that find an open document now go through one
+  document identity instead of a file path, so the Vault can name documents
+  its own way ([#1091](https://github.com/lawkitt/mdoc/issues/1091)). Nothing
+  changes for users.
+
+- **A hosted iOS UI part retries a test runner that failed to start.** When
+  the runner crashes while preparing to run tests or times out initializing
+  for UI testing, before any test, the part runs once more without
+  building and passes with a warning (fixes #1065).
+
+- **HEIC photos import.** iPhone photos and other HEIC or HEIF images open
+  like a scan: macOS decodes them itself, and Windows through Microsoft's
+  HEIF and HEVC extensions (a card names them when they're missing).
+  The photo shows upright, and none of its metadata (location, camera,
+  dates) is kept.
+
+- **Faxes and multi-page TIFFs import.** Every page of a TIFF imports, each
+  at its own size, so a fax sent in normal mode keeps its shape. Group 3 and
+  Group 4 fax pages reach text recognition and the Original exactly as the
+  fax coded them; LZW, Deflate and PackBits scans are read like other
+  images.
+
+- **Photos and scans import.** JPEG, PNG, WebP and GIF files open like a
+  scanned PDF: text recognition reads them, and the Original shows the
+  image upright. Nothing from the photo's metadata (location, camera,
+  dates) is kept, and nothing is written to disk. An animated image gives
+  its first frame, and the note counts the others.
+
+- **Password-protected PDFs import.** A locked PDF asks for its password on
+  the same card as a locked Word, Excel or PowerPoint file, imports, and
+  shows its Original, all in memory: mdoc keeps the password only while the
+  tab is open and never saves it or an unlocked copy. A wrong password asks
+  again; encryption mdoc can’t open says so; a PDF locked only against
+  editing opens as before. A reopened tab’s Original asks for the password
+  again (#1024).
+
+- **Word documents preview without a temporary copy, and unlocked ones
+  preview too.** The DOCX preview now renders in memory: the rendered PDF
+  is never written to a temporary folder. A password-protected Word file
+  shows its Original once unlocked, and after reopening, the Original asks
+  for the password itself and unlocks the tab (part of
+  [#1024](https://github.com/lawkitt/mdoc/issues/1024)).
+
+- **Branch iOS runs test what they touched.** A `ci-ios.yml` dispatch on a
+  branch runs, by default, the UI shards holding the UI test classes it
+  changed against `main`, else the unit part (`parts: all` or a list such
+  as `unit,ui 2` picks others), one dispatch at a time; the queue and the
+  nightly still run every part, and only a run of every part is `ci/ios`
+  (#1041).
+
+- **The iOS UI shard target is 20 minutes.** The nightly's CI targets
+  report judges the slowest UI shard's job against a 20-minute median
+  instead of 15: on `macos-26` a balanced shard's tests take about 17
+  minutes, which the maintainer accepted over another test sweep
+  ([#1041](https://github.com/lawkitt/mdoc/issues/1041)). The core and
+  iOS UI targets count from #1053's merge.
+
+- **CI: the three iOS UI shards balance on `macos-26` times.**
+  `apps/ios/ui-class-times.tsv` holds the class times measured on `macos-26`,
+  where the shards run, instead of the 2–3 times slower `xcode-27` ones, and
+  the nightly refreshes it from the tests pin's UI parts only.
+
+- **CI: iOS tests on `macos-26`, builds on `xcode-27`.** The queue's iOS
+  tests run with Xcode 26.2 on the iOS 26.2 Simulator, and the archive and a
+  nightly test pass with Xcode 27.2 on iOS 27.2: two pins in
+  `scripts/tools.env`, which `MDOC_XCODE` picks
+  ([ADR 0124](docs/adr/0124-ios-tests-on-xcode-26-builds-on-xcode-27.md)).
+  `main` keeps a built iOS core for each Xcode.
+
+- **CI: the iOS core builds once per run.** `ci/ios (core)` restores it
+  from `main`'s cache or builds it, and the unit and UI parts download it as
+  an artifact instead of each building it; its cache key hashes the Xcode
+  that builds it.
+
+- **Detection's model budget warns in the queue.** The merge queue and
+  recognition-area PR heads run the detection gate in 4 shards instead of
+  12, and a shard past its 5-minute model budget warns there instead of
+  failing; the nightly still runs 12 and fails on it (#1041).
+
+- **A core change's CI target is 30 minutes.** The nightly's CI targets
+  report judges a core change's queue time against a 30-minute median
+  instead of 20, and a missed core target says that missing it reopens a
+  self-hosted Mac ([#1041](https://github.com/lawkitt/mdoc/issues/1041)).
+
+- **An unlocked document stays unlocked while its tab is open.** After its
+  password, a locked Word, Excel or PowerPoint file converts again, and its
+  preview reloads, without asking; the tab keeps the unlocked document in
+  memory only and drops it when the tab closes. The session never saves it,
+  so reopening the document asks again (part of
+  [#1024](https://github.com/lawkitt/mdoc/issues/1024)).
+
+- **Russian CSVs import correctly.** A CSV saved by Excel in Windows-1251,
+  or one in KOI8-R, now imports as Russian text instead of garbled Latin
+  letters, so the PII scan finds the names in it. UTF-8 and Western European
+  CSVs import as before (fixes #1023).
+
+- **The Original viewer opens a PDF from memory, with a password.**
+  gpui-pdf takes a document's bytes and an optional password, and an
+  encrypted PDF now gets its form fields, the display fix-up and hidden
+  comment annotations like an open one, all in memory; nothing decrypted is
+  written to disk. The app's locked-PDF card comes with password-protected
+  PDF imports ([#1024](https://github.com/lawkitt/mdoc/issues/1024)).
+
+- **Hidden spreadsheet content is counted.** A workbook's hidden sheets,
+  rows and columns stay out of the Markdown, and the import note now says
+  so, one line per kind ("1 hidden sheet not imported."). ODS files leave
+  them out too instead of importing them (fixes #1019).
+
+- **Password-protected Word 97-2003 files import.** The conversion card asks
+  for a locked DOC file's password, as for a DOCX, and asks again if it's
+  wrong. mdoc unlocks the file in memory and never stores the password or
+  writes an unlocked copy to disk. DOC files from Word (RC4 CryptoAPI) and
+  LibreOffice (RC4) both open (part of
+  [#1007](https://github.com/lawkitt/mdoc/issues/1007)).
+
+- **The import note counts a PDF's attached files.** Files a PDF carries
+  (embedded files, a portfolio's files, file attachment annotations) are
+  still not imported, and the note now says how many, for example "1
+  attached file not imported."; it never names them
+  ([#1005](https://github.com/lawkitt/mdoc/issues/1005)).
+
+- **Password-protected Word, Excel and PowerPoint files import.** The
+  conversion card asks for a locked DOCX, XLSX or PPTX file's password, and
+  asks again if it's wrong. mdoc unlocks the file in memory and never stores
+  the password or writes an unlocked copy to disk, so a locked DOCX shows no
+  preview. RC4 and rights-managed files still need an unlocked copy
+  (part of [#1007](https://github.com/lawkitt/mdoc/issues/1007)).
+
+- **Text in a hidden PDF layer stays out of the import.** A PDF can keep a
+  layer turned off, so no reader shows its text. That text, including text
+  in forms, annotations and form fields on such a layer, no longer reaches
+  the Markdown; the import note counts it with the other hidden passages
+  (fixes [#1004](https://github.com/lawkitt/mdoc/issues/1004)).
+
+- **An import reads its file once.** Conversion, the DOCX preview and the
+  comments beside it all use the bytes the import read, and the preview's
+  worker gets them on its input instead of opening the file itself
+  (part of [#1007](https://github.com/lawkitt/mdoc/issues/1007)).
+
+- **Not a name.** A name found by mistake can come off with no trace: Not
+  a name, at the end of the replacement popup's category menu (the only
+  item there for a kept name) and of a Replacements row's menu, takes the
+  mark off in the scope shown. Replaced text returns to its original, no
+  list gains an entry (a hand-marked wording leaves Always), and the case
+  drops the wording on its next save unless another member still uses
+  its alias. Undo brings it back
+  ([ADR 0122](https://github.com/lawkitt/mdoc/blob/b5ac9dba6c9aa8ce79029722ac906ce4e44a5bac/docs/adr/0122-not-a-name.md)).
+
+- **The import note counts removed headers more exactly.** When OCR adds a
+  line that looks like a removed header but differs from it by a symbol,
+  such as an asterisk, the header still counts as removed
+  ([#925](https://github.com/lawkitt/mdoc/issues/925)).
+
+- **A sentence that matches the header stays on a short page, even right
+  under the header.** When a page with only a line or two shows the
+  running header where the other pages have it and the same sentence again
+  just below, only the header is removed now, and only it is counted; the
+  sentence stays. It also holds for repeated footers
+  ([#925](https://github.com/lawkitt/mdoc/issues/925)).
+
+- **A sentence that matches the header stays on a sparse page after pages
+  of mixed sizes.** When Letter and Legal pages carry the running header at
+  the same height, a short last page no longer loses a body line that
+  matches the header where no full page has it; the header is still
+  removed where the full pages keep it
+  ([#925](https://github.com/lawkitt/mdoc/issues/925)).
+
+- **One comment count everywhere.** The Source header's "💬 N" now counts
+  replies too, as the phones' "Comments N" and the left-out line already
+  did (fixes #964).
+
+- **A sentence that matches the header stays in the body of a sparse
+  page.** On a PDF page with only a line or two, such as a short last page,
+  a line with the running header's words is removed only where the header
+  sits; the same sentence in the page's body stays and is no longer counted
+  as a repeated header line
+  ([#925](https://github.com/lawkitt/mdoc/issues/925)).
+
+- **Crashes on Windows no longer reach Windows Error Reporting.** When mdoc or
+  one of its conversion workers crashed, Windows filed a crash report under
+  ProgramData and could send it to Microsoft, although the process held
+  document text. Every mdoc process now opts out of Windows Error Reporting
+  when it starts, without changing any system setting; mdoc's own crash
+  report is unchanged ([#925](https://github.com/lawkitt/mdoc/issues/925)).
+
+- **PDF annotations beside the page.** A PDF's sticky notes, FreeText boxes
+  and commented highlights, underlines, strikeouts and squiggles now sit on
+  the same comment rail and markers as a DOCX's comments, at their place on
+  the page, rotated and cropped pages included, with replies and resolved
+  notes ([spec](docs/specs/originals.md)). mdoc tints the marked words and
+  leaves out the PDF's own note icons, popups and boxes, so nothing draws
+  twice; stamps, ink, form fields and highlights without a comment stay as
+  the PDF draws them. Annotations the rail shows no longer count in the
+  left-out line.
+
+- **Invoice and case numbers in a PDF's header stay, and so do spaced
+  dashes.** A header number that rises page by page, such as "Invoice 4171"
+  to "4174", or one after "No.", "№" or a word like "Invoice", is no longer
+  dropped as a repeated header or a page number; the copy of a repeated
+  header that stays is always on a page that is imported; and "a - b" keeps
+  its spaces instead of becoming "a-b"
+  ([#925](https://github.com/lawkitt/mdoc/issues/925),
+  [#952](https://github.com/lawkitt/mdoc/issues/952)).
+
+- **Comments counted from every format.** The converters now report the
+  comments a document carries beside its Markdown, never in it: the DOCX
+  Source cards and the left-out line come from the same reading. RTF
+  comments, PDF notes, FreeText and text-markup comments, and PowerPoint and
+  Excel comments now count as "N comments not shown", like ODT's
+  ([spec](docs/specs/originals.md)).
+
+- **Repeated headers and footers are counted, and case numbers stay.** A
+  PDF's running header or footer stays on the first page that shows it, and
+  the import note counts its repeats left out on later pages, for example
+  "3 repeated header and footer lines removed."; scans of three or more
+  pages now drop them too. Rows that differ only in a number, such as two
+  case numbers, are no longer dropped as repeats, and a short scan keeps its
+  small top or bottom line. PDF text drawn in its background's colour or
+  covered by a box is left out and counted with the other hidden passages.
+  Imports also pick up the converters' table fixes (headings above a table,
+  wrapped and page-split rows, a continued table's header row), paragraphs
+  and turned pages on scans, small print on scans, Word list numbering and
+  nested tables, and sparse Excel sheets; comment annotations no longer
+  reach OCR's text ([#925](https://github.com/lawkitt/mdoc/issues/925)).
+
+- **Text recognition gives memory back after each page.** mdoc no longer
+  keeps the working memory of the biggest scanned page it has read until it
+  quits: after recognizing many pages at the default 150 dpi, it holds about
+  0.25 GiB instead of 1.2 GiB on a Mac, with the same text. Recognition
+  takes about a tenth longer
+  ([#925](https://github.com/lawkitt/mdoc/issues/925)).
+
+- **Screen readers read the import note.** VoiceOver and Narrator now read
+  the "left out" line beside the title and the text of notices such as
+  "Review conversion" (refs #948).
+
+- **Skipped scans aren't counted as pictures too.** When a PDF is imported
+  without text recognition, the pictures on the pages it skipped are no
+  longer added to "N pictures not imported."; the partial-import notice
+  already reports those pages (fixes #949).
+
+- **A document that crashes the converter no longer closes mdoc.** Word,
+  Excel, PowerPoint, OpenDocument, RTF, EPUB and CSV files now convert in a
+  separate worker process, as the DOCX preview already did. If the
+  converter crashes, runs out of memory or takes longer than two minutes,
+  only the worker stops: the tab shows an import error and your other
+  documents stay open. Cancelling an import stops the worker at once. PDFs
+  are unchanged ([#925](https://github.com/lawkitt/mdoc/issues/925)).
+
+- **OCR and pseudonymization run on ONNX Runtime 1.32.0.** Setup downloads
+  it from Microsoft's NuGet package (184 MB), checked against pinned
+  digests, because GitHub no longer serves Microsoft's ONNX Runtime
+  releases. A computer set up with 1.27.0 downloads the new runtime once,
+  when OCR or pseudonymization setup runs again; its models stay
+  ([#925](https://github.com/lawkitt/mdoc/issues/925)).
+
+- **Comments beside the page.** A DOCX's comments now sit beside its Source
+  page at their passages, with replies and resolved threads, instead of a list
+  under it ([spec](docs/specs/originals.md)). A narrow pane, a 640×480 window
+  included, shows markers in the margin that open a card under the line.
+  "💬 N" in the Source header shows or hides them, and "Hidden text (N)" draws
+  Word's hidden text in place; both choices are remembered for every document.
+  Next and previous comment are Alt+↓ and Alt+↑ (⌥↓ and ⌥↑ on a Mac) in the
+  Source. The import note keeps only a partial import; what else the Markdown
+  leaves out is a quiet line by the document's name.
+
+- **DOCX previews follow Word more closely.** The renderer moves to docxide
+  0.21: line spacing, page counts, footnote numbers and symbols such as emoji
+  now match Word's export more often. Documents in Calibri, Cambria, Arial,
+  Times New Roman or Courier New keep their line breaks on a computer without
+  those fonts, through bundled Carlito, Caladea and Liberation fonts
+  ([licences](resources/fonts/README.md)); installed fonts still win. The
+  preview now knows where each comment sits on the page, for the comment rail
+  to come.
+
 - **OCR setup works while GitHub's ONNX Runtime releases are unavailable.**
   When the ONNX Runtime 1.27.0 download from GitHub fails, setup takes the
   same version from Microsoft's NuGet package, checked against its own
