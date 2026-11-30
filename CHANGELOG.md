@@ -4,6 +4,63 @@ All notable changes to **mdoc** are documented here.
 
 ## Unreleased
 
+- **Cancel on a name marked by hand leaves its word as it was.** In an
+  Unfiled document the word no longer counts as a name that is not replaced,
+  so Copy for AI does not refuse it. A document already left that way comes
+  right once it is opened, unless a saved reply uses the word's alias
+  (#1451).
+
+- **A text box in an RTF table stays in its cell.** It used to break the
+  table: cells before it in the row were lost, and in a cell deleted as a
+  tracked change its text, and the cell's, could reach the AI (fixes #1446).
+
+- **Deleted text in a Word or RTF table no longer reaches the AI.** With
+  tracked changes, a deleted cell's footnote, a cell merged into a deleted
+  one, a link whose whole text was deleted, and an RTF cell marked deleted
+  after its text could still show a name in the import. They are now left
+  out, and an RTF row below a deleted cell keeps its text (#1330).
+
+- **Russian register codes in scanned forms are proposed.** An ОКПО is
+  found when a scan breaks its label or a digit ("0КПО", "418Д7365") or the
+  code stands in the next cell, on the next line or in groups, and so is a
+  company's register code after its label ("регистрационным кодом
+  418Д7265", "реестровый код 72943816")
+  ([ADR 0092](docs/adr/0092-recognition-correction-pipeline.md), #1336).
+
+- **Addresses spread over table cells are proposed.** A street address
+  that a scanned form's table cuts into the cells of one row ("27 Marsh",
+  "Avenue,", "Flat 6,", …) is proposed cell by cell, up to its ZIP; its
+  words repeat only as a cell's whole text, so "Iowa" in a sentence stays. A
+  margin line number glued to an address's city ("Unit 7 9Ostrand, Iowa
+  50999") and a Hong Kong building with its own number stay inside one
+  address (part of #498).
+
+- **More English indictment numbers are proposed.** A Crown Court
+  indictment's "T" number is a case number after "indictment" with a
+  comma, a dash, a bracket or "numbered" between, in a list
+  ("indictments T… and T…"), and in the bracketed list after the Crown
+  Court or a judge, in a heading or in a sentence of the case at hand. A
+  case number labelled once is a case number everywhere, though another
+  mention was read as a tax number. A New York index number is found with
+  a tag at its label and a two-digit year. A part's code of the same shape
+  and a precedent's number stay unmarked
+  ([ADR 0092](docs/adr/0092-recognition-correction-pipeline.md); part of
+  #364).
+
+- **More street addresses are proposed whole.** An address opens at a
+  floor named without a number ("Upper Ground", "Mezzanine", "Basement"),
+  at a Malaysian list of lot numbers, at a house number before a Brazilian
+  farm and at a Washington street with no type before its quadrant ("1999
+  Kestrel, NW, …"); a Hong Kong district after the road with no comma, an
+  "Off Jalan" street and "Cep" in mixed case stay inside. A building and
+  its street with only a space between, a Bislama "Haus" or underline
+  tags closed and reopened between them, are one address. A letterhead
+  body's last words ("… Inspectorate", "…, International") stay outside
+  the city after them. A city and its state with no ZIP, and a plant's
+  fire areas, elevations, switchboards and parking lots, are no address
+  ([ADR 0108](https://github.com/lawkitt/mdoc/blob/0aaf8f706e754d8b4c9ad905305b7bac194218a1/docs/adr/0108-recognition-targets.md); part of #498, #792,
+  #386).
+
 - **Undo after Move to New Project takes the new Project away.** The
   sidebar no longer lists the deleted Project; if its page showed, mdoc
   shows the document again, now Unfiled, or Home. An import into a
