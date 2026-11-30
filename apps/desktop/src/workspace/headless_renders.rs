@@ -10,8 +10,11 @@
 //! `just headless-renders <dir>` (macOS and Windows) builds the dev binary
 //! with the `headless-renders` feature and writes light and dark PNGs, Tab
 //! walks and frame costs into `<dir>`, which must be new and whose parent
-//! must exist; `--tab-steps <screen>[,<screen>...]` after it adds a picture of
-//! each Tab step on the screens it names. Release builds have no runner, even with the feature on. It
+//! must exist. `<glob>[,<glob>...]` after it draws only the screens whose names
+//! match (`*`, `?`): the whole story still runs, and every other screen's Tab
+//! presses with it, so a picture is the one a full run draws; the focus-ring
+//! pairs are a full run's only. `--tab-steps <screen>[,<screen>...]`, last, adds a
+//! picture of each Tab step on drawn screens. Release builds have no runner, even with the feature on. It
 //! uses `HeadlessAppContext` with native text shaping (Core Text,
 //! DirectWrite): the headless Metal renderer on macOS; on Windows a test-only
 //! DirectX 11 WARP device with offscreen textures and staging readback, and
@@ -72,7 +75,7 @@ use image::ImageEncoder;
 use mdoc_store::session_store::{Session, ThemeChoice};
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::OsString,
     path::{Path, PathBuf},
     sync::Arc,
@@ -93,6 +96,8 @@ struct Driver {
     records: Vec<Value>,
     frames: Vec<Value>,
     focus_rings: Vec<Value>,
+    /// The screens this run draws, when it names some.
+    globs: Option<Globs>,
     /// The screens whose Tab steps are drawn to PNGs too.
     tab_steps: Vec<String>,
     /// PNG encoding overlaps the next frames on a background thread.
@@ -102,18 +107,23 @@ struct Driver {
 impl Driver {
     /// Paired images of the same state: only keyboard focus changes. The
     /// contract test checks pixels, including that the control keeps its fill.
+    /// A subset run draws no pair: globs name screens.
     fn focus_pair(&mut self, name: &str, target: gpui::FocusHandle) -> Result<()> {
         let out = self.out.clone();
         let rest = format!("focus-{name}-rest.png");
         let focused = format!("focus-{name}.png");
         self.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
         self.settle()?;
-        self.png(&out.join(&rest))?;
+        if self.globs.is_none() {
+            self.png(&out.join(&rest))?;
+        }
         self.change(|_, window, cx| window.focus(&target, cx))?;
         self.settle()?;
-        self.png(&out.join(&focused))?;
-        self.focus_rings
-            .push(json!({"control": name, "rest": rest, "focused": focused}));
+        if self.globs.is_none() {
+            self.png(&out.join(&focused))?;
+            self.focus_rings
+                .push(json!({"control": name, "rest": rest, "focused": focused}));
+        }
         Ok(())
     }
 
@@ -144,11 +154,16 @@ impl Driver {
 
     fn settle(&mut self) -> Result<()> {
         for _ in 0..3 {
-            self.cx.run_until_parked();
-            self.cx.advance_clock(Duration::from_millis(25));
+            self.tick();
             self.draw("settle")?;
         }
         Ok(())
+    }
+
+    /// One step of settling, not drawn.
+    fn tick(&mut self) {
+        self.cx.run_until_parked();
+        self.cx.advance_clock(Duration::from_millis(25));
     }
 
     /// Resize the window; each capture records the size it was taken at.
@@ -185,8 +200,42 @@ impl Driver {
         Ok(ms)
     }
 
-    /// Settles, records the screen's state, its PNG and its Tab walk.
+    /// What `capture` leaves for the scenes after it, with nothing recorded:
+    /// the same Tab presses and the same time on the clock, since they move
+    /// the focus, indent the text and let timed work (saves, toasts) run.
+    /// Between presses only the frame the next Tab needs is drawn.
+    fn replay(&mut self) -> Result<()> {
+        self.settle()?;
+        let mut seen = HashSet::new();
+        for _ in 0..MAX_TABS {
+            self.key("tab")?;
+            self.draw("tab")?;
+            for _ in 0..3 {
+                self.tick();
+            }
+            let focus = self
+                .cx
+                .update_window(self.window, |_, window, cx| {
+                    window.focused(cx).map(|f| format!("{f:?}"))
+                })
+                .map_err(|e| e.to_string())?;
+            if !seen.insert(focus) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Settles, records the screen's state, its PNG and its Tab walk. A
+    /// screen outside a subset run is replayed instead.
     fn capture(&mut self, name: &str) -> Result<()> {
+        if self
+            .globs
+            .as_ref()
+            .is_some_and(|globs| !globs.matches(name))
+        {
+            return self.replay();
+        }
         let out = self.out.clone();
         eprintln!(
             "Rendering {}/{name}",
@@ -574,37 +623,100 @@ impl Drop for Profile {
     }
 }
 
-/// What follows `--headless-renders`: the new output folder, then the screens
-/// `--tab-steps` names, which must be listed, so a mistyped one fails before
-/// anything is drawn.
-fn arguments(args: &[OsString]) -> Result<(&Path, Vec<String>)> {
-    let (out, names) = match args {
-        [out] => (out, None),
-        [out, flag, names] if flag == "--tab-steps" => (out, Some(names)),
-        _ => return Err(crate::app::text::RENDERS_USAGE.into()),
-    };
-    if out.to_string_lossy().starts_with("--") {
-        return Err(crate::app::text::RENDERS_USAGE.into());
+/// What follows `--headless-renders`.
+#[derive(Debug)]
+struct Arguments {
+    /// The new output folder.
+    out: PathBuf,
+    /// The screens to draw; `None` draws every screen.
+    globs: Option<Globs>,
+    /// The screens whose Tab steps are drawn too.
+    tab_steps: Vec<String>,
+}
+
+/// Patterns of screen names: `*` is any run of characters, `?` is one.
+#[derive(Clone, Debug)]
+struct Globs(Vec<regex::Regex>);
+
+impl Globs {
+    /// Comma-separated globs, each of which must match a listed screen.
+    fn parse(globs: &str) -> Result<Self> {
+        let parsed = globs.split(',').map(|glob| {
+            let glob = glob.trim();
+            let pattern = regex::escape(glob).replace(r"\*", ".*").replace(r"\?", ".");
+            let pattern = regex::Regex::new(&format!("^{pattern}$")).map_err(|e| e.to_string())?;
+            if !listed().any(|name| pattern.is_match(name)) {
+                return Err(format!(
+                    "no screen in tests/headless_screens.txt matches {glob:?}"
+                ));
+            }
+            Ok(pattern)
+        });
+        Ok(Self(parsed.collect::<Result<_>>()?))
     }
-    let Some(names) = names else {
-        return Ok((Path::new(out), Vec::new()));
-    };
-    let names = names.to_str().ok_or("--tab-steps is not UTF-8")?;
-    let listed = include_str!("../../tests/headless_screens.txt");
-    let screens = names.split(',').map(|name| {
-        let name = name.trim();
-        if name.is_empty() || !listed.lines().any(|line| line.trim() == name) {
-            return Err(format!(
-                "--tab-steps: no screen {name:?} in tests/headless_screens.txt"
-            ));
+
+    fn matches(&self, name: &str) -> bool {
+        self.0.iter().any(|glob| glob.is_match(name))
+    }
+}
+
+/// Every screen's name.
+fn listed() -> impl Iterator<Item = &'static str> {
+    include_str!("../../tests/headless_screens.txt")
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
+impl Arguments {
+    /// A name or glob that finds no listed screen is refused here, before
+    /// anything is drawn. So is a `--tab-steps` screen outside the globs: a
+    /// screen that isn't drawn has no steps to draw.
+    fn parse(args: &[OsString]) -> Result<Self> {
+        let (out, globs, names) = match args {
+            [out] => (out, None, None),
+            [out, flag, names] if flag == "--tab-steps" => (out, None, Some(names)),
+            [out, globs] => (out, Some(globs), None),
+            [out, globs, flag, names] if flag == "--tab-steps" => (out, Some(globs), Some(names)),
+            _ => return Err(crate::app::text::RENDERS_USAGE.into()),
+        };
+        let flag = |arg: &OsString| arg.to_string_lossy().starts_with("--");
+        if flag(out) || globs.is_some_and(flag) {
+            return Err(crate::app::text::RENDERS_USAGE.into());
         }
-        Ok(name.to_owned())
-    });
-    Ok((Path::new(out), screens.collect::<Result<_>>()?))
+        let globs = globs
+            .map(|globs| Globs::parse(globs.to_str().ok_or("the globs are not UTF-8")?))
+            .transpose()?;
+        let mut tab_steps = Vec::new();
+        if let Some(names) = names {
+            let names = names.to_str().ok_or("--tab-steps is not UTF-8")?;
+            for name in names.split(',').map(str::trim) {
+                if !listed().any(|listed| listed == name) {
+                    return Err(format!(
+                        "--tab-steps: no screen {name:?} in tests/headless_screens.txt"
+                    ));
+                }
+                if globs.as_ref().is_some_and(|globs| !globs.matches(name)) {
+                    return Err(format!("--tab-steps: no glob matches {name:?}"));
+                }
+                tab_steps.push(name.to_owned());
+            }
+        }
+        Ok(Self {
+            out: out.into(),
+            globs,
+            tab_steps,
+        })
+    }
 }
 
 pub(crate) fn run(args: &[OsString]) -> Result<()> {
-    let (out, tab_steps) = arguments(args)?;
+    let Arguments {
+        out,
+        globs,
+        tab_steps,
+    } = Arguments::parse(args)?;
+    let out = out.as_path();
     // One profile name in every run, as scenes show paths inside it (the AI
     // connector's files): a random one changed those screens (#1339). Not
     // #1368's name, which older builds still use without the lock.
@@ -723,6 +835,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
             records: Vec::new(),
             frames: Vec::new(),
             focus_rings: Vec::new(),
+            globs: globs.clone(),
             tab_steps: tab_steps.clone(),
             pngs: encoder::Encoder::new()?,
         };
@@ -776,36 +889,78 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PROFILE_MARKER, Profile, arguments};
+    use super::{Arguments, PROFILE_MARKER, Profile, listed};
     use std::{ffi::OsString, path::Path};
 
-    /// No Tab-step picture unless the flag names a listed screen.
+    fn parse(args: &[&str]) -> Result<Arguments, String> {
+        let args: Vec<_> = args.iter().map(OsString::from).collect();
+        Arguments::parse(&args)
+    }
+
+    /// The listed screens a run with `args` draws.
+    fn drawn(args: &[&str]) -> Vec<&'static str> {
+        let globs = parse(args).unwrap().globs;
+        listed()
+            .filter(|name| globs.as_ref().is_none_or(|globs| globs.matches(name)))
+            .collect()
+    }
+
+    /// A glob matches a whole name, every glob must match one, and no glob
+    /// draws every screen.
     #[test]
-    fn tab_steps_are_only_for_the_listed_screens_the_flag_names() {
-        let parse = |args: &[&str]| {
-            let args: Vec<_> = args.iter().map(OsString::from).collect();
-            arguments(&args).map(|(out, screens)| (out.to_path_buf(), screens))
-        };
-        let out = Path::new("out").to_path_buf();
-        assert_eq!(parse(&["out"]), Ok((out.clone(), vec![])));
+    fn globs_choose_the_listed_screens_a_run_draws() {
+        assert_eq!(drawn(&["out"]).len(), listed().count());
+        assert_eq!(drawn(&["out", "--tab-steps", "home"]), drawn(&["out"]));
+        assert_eq!(drawn(&["out", "home"]), ["home"]);
+        assert_eq!(drawn(&["out", "hom?, find-*"]), ["home", "find-replace"]);
+        let settings = drawn(&["out", "*settings*"]);
+        assert!(settings.contains(&"settings-general") && !settings.contains(&"home"));
+        for unmatched in [
+            "no-such-*",
+            "home,no-such-*",
+            "home,",
+            "",
+            "settings",
+            "[h]ome",
+        ] {
+            let error = parse(&["out", unmatched]).unwrap_err();
+            assert!(error.contains("no screen"), "{unmatched}: {error}");
+        }
+    }
+
+    /// No Tab-step picture unless the flag names a listed screen, which a
+    /// subset run must draw.
+    #[test]
+    fn tab_steps_are_only_for_the_drawn_screens_the_flag_names() {
+        let steps = |args: &[&str]| parse(args).map(|args| args.tab_steps);
+        assert_eq!(parse(&["out"]).unwrap().out, Path::new("out"));
+        assert_eq!(steps(&["out"]), Ok(vec![]));
         assert_eq!(
-            parse(&["out", "--tab-steps", "home, settings-general"]),
-            Ok((out, vec!["home".into(), "settings-general".into()]))
+            steps(&["out", "--tab-steps", "home, settings-general"]),
+            Ok(vec!["home".into(), "settings-general".into()])
         );
-        for unlisted in ["no-such-screen", "home,", ""] {
-            let error = parse(&["out", "--tab-steps", unlisted]).unwrap_err();
+        assert_eq!(
+            steps(&["out", "home,review", "--tab-steps", "home"]),
+            Ok(vec!["home".into()])
+        );
+        let error = steps(&["out", "review", "--tab-steps", "home"]).unwrap_err();
+        assert!(error.contains("no glob matches"), "{error}");
+        for unlisted in ["no-such-screen", "home,", "", "hom*"] {
+            let error = steps(&["out", "--tab-steps", unlisted]).unwrap_err();
             assert!(error.contains("no screen"), "{error}");
         }
         for misuse in [
             &[][..],
             &["out", "--tab-steps"],
-            &["out", "more"],
+            &["out", "home", "review"],
+            &["out", "--tab-steps", "home", "home"],
             &["--tab-steps", "home"],
             &["--tab-steps"],
             &["--tab-steps", "--tab-steps", "home"],
+            &["out", "--tabs"],
         ] {
-            let error = parse(misuse).unwrap_err();
-            assert!(error.contains("usage:"), "{error}");
+            let error = steps(misuse).unwrap_err();
+            assert!(error.contains("usage:"), "{misuse:?}: {error}");
         }
     }
 
