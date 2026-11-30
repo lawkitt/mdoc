@@ -78,8 +78,9 @@
 #                                label (mdoc-pii `Cue::After`). With it:
 #   only_after     = [word…]     one of these words just before the value
 #                                ("a", "his"); "'s" is any possessive
-#   follow         = regex       what must follow the label ("." after
-#                                "г.р"; punctuation, not a noun)
+#   follow         = regex       (or without it) what must follow the label
+#                                ("." after "г.р"; punctuation, not a noun),
+#                                and without `after` the value
 # A context match wins over a model span on the same text.
 #
 # A `never` entry lists lowercase `words`, matched `whole`, `plural` (with an

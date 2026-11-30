@@ -275,8 +275,9 @@ struct ContextEntry {
     /// claimant's"). Empty, and any word may.
     #[serde(default)]
     only_after: Vec<String>,
-    /// With `after`: what must follow the label ("." after "г.р"; the end of
-    /// a phrase, not a noun of a longer one: "birth date records").
+    /// What must follow the value, or with `after` the label ("." after
+    /// "г.р"; the end of a phrase, not a noun of a longer one: "birth date
+    /// records").
     #[serde(default)]
     follow: Option<String>,
     /// Before its value only: no label joined to another by a slash, just
@@ -1057,10 +1058,8 @@ impl Pack {
                         "a label after its value takes no line_start or unless_after".into(),
                     ));
                 }
-                if !entry.after && (!entry.only_after.is_empty() || entry.follow.is_some()) {
-                    return Err(at(
-                        "only a label after its value takes only_after or follow".into(),
-                    ));
+                if !entry.after && !entry.only_after.is_empty() {
+                    return Err(at("only a label after its value takes only_after".into()));
                 }
                 if entry.after && entry.unless_slashed {
                     return Err(at(

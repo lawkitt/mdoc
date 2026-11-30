@@ -263,7 +263,7 @@ struct Context {
     after: bool,
     /// Words one of which sits just before a value its `after` label takes.
     only_after: Vec<String>,
-    /// What follows an `after` label, anchored at its end.
+    /// What follows the value, or an `after` label, anchored at its end.
     follow: Option<Regex>,
     /// With `unless_slashed`: the labels, longest first, anchored at a
     /// match's start, to find where its label ends.

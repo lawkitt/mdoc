@@ -1479,12 +1479,89 @@ unless_slashed = true
 # more for a damaged value. A classifier's code (ОКТМО, ОКВЭД, КБК) is a
 # reference, not this (guide rule 6, #553 item 1), and a slash-joined
 # label ("ОКТМО/ОКПО 45382000/99887766") leaves the run to the model.
+#
+# A scan gives more (#1336): the label in look-alike letters ("OKПO",
+# "0КП0"), the classifier's name spelled out, a dash after it or whose code
+# it is ("ОКПО организации 41827365"), and any Cyrillic letter read for a
+# digit, at either end too ("418Д7365", "4182736Б").
 [[context]]
 category = "TAX"
-labels = ["окпо", "код окпо", "код по окпо"]
-between = '[\p{Zs}\t:*_№#.(]{1,8}'
-value = '[0-9OОoIlІЗBВ]{7,11}'
+labels = [
+    "окпо", "код окпо", "код по окпо", "по окпо", "код организации по окпо",
+    "классификатору предприятий и организаций",
+    "окпo", "окп0", "окpо", "окpo", "окp0", "оkпо", "оkпo", "оkп0", "оkpо",
+    "оkpo", "оkp0", "oкпо", "oкпo", "oкп0", "oкpо", "oкpo", "oкp0", "okпо",
+    "okпo", "okп0", "okpо", "okpo", "okp0", "0кпо", "0кпo", "0кп0", "0кpо",
+    "0кpo", "0кp0", "0kпо", "0kпo", "0kп0", "0kpо", "0kpo", "0kp0", "okiio",
+]
+between = '(?:[\p{Zs}\t]+(?:организации|предприятия|учреждения|общества|юридического[\p{Zs}\t]+лица|должника|взыскателя|заявителя|ответчика|истца|поставщика|покупателя|заказчика|исполнителя))?(?:[\p{Zs}\t]*\((?i:окпо)\))?[\p{Zs}\t:*_№#.()=«"„—–-]{1,8}'
+value = '[0-9OОoIlІЗBВ]{8,11}|[А-ЯЁІ][0-9]{7}|[0-9]{7}[А-ЯЁІ]|[0-9][0-9OоIlBА-ЯЁІ]{8}[0-9]|[0-9][0-9OоIlBА-ЯЁІ]{6}[0-9]|[0-9OОoIlІЗBВ]{7}'
 min_digits = 6
+unless_slashed = true
+
+# The same where the label's place is looser, so only a whole code's eight
+# or ten characters (#1336): a label glued to the word before it ("код
+# поОКПО 41827365"; a code glued to its label is no word of its own, and
+# the review proposes none), after OCR's comma or semicolon for a colon, or
+# in the next cell of a table's row ("| по ОКПО | 41827365 |"). An empty
+# cell is a blank: the one after it is none of the label's.
+[[context]]
+category = "TAX"
+labels = [
+    "окпо", "окпo", "окп0", "окpо", "окpo", "окp0", "оkпо", "оkпo", "оkп0", "оkpо",
+    "оkpo", "оkp0", "oкпо", "oкпo", "oкп0", "oкpо", "oкpo", "oкp0", "okпо",
+    "okпo", "okп0", "okpо", "okpo", "okp0", "0кпо", "0кпo", "0кп0", "0кpо",
+    "0кpo", "0кp0", "0kпо", "0kпo", "0kп0", "0kpо", "0kpo", "0kp0", "okiio",
+]
+between = '(?:[\p{Zs}\t:;,*№#.()=«"„—–-]{1,8}|[\p{Zs}\t:*_]{0,40}\|[\p{Zs}\t*_]{0,40})'
+value = '[0-9][0-9OОoIlІЗBВ]{9}|[0-9][0-9OоIlBА-ЯЁІ]{6}[0-9]'
+min_digits = 6
+unless_slashed = true
+glued = true
+
+# And where what follows the code tells it (#1336): on the line below the
+# label or past one blank line, in groups ("41 827 365", "4182 7365", never
+# two years), or broken at a line's end. It ends its line or punctuation
+# follows, never a unit, a word or more digits.
+[[context]]
+category = "TAX"
+labels = [
+    "окпо", "окпo", "окп0", "окpо", "окpo", "окp0", "оkпо", "оkпo", "оkп0", "оkpо",
+    "оkpo", "оkp0", "oкпо", "oкпo", "oкп0", "oкpо", "oкpo", "oкp0", "okпо",
+    "okпo", "okп0", "okpо", "okpo", "okp0", "0кпо", "0кпo", "0кп0", "0кpо",
+    "0кpo", "0кp0", "0kпо", "0kпo", "0kп0", "0kpо", "0kpo", "0kp0", "okiio",
+]
+between = '[\p{Zs}\t:*№#.()—–-]{0,8}(?:\r?\n[\p{Zs}\t>]{0,4}){1,2}[*_]{0,3}|[\p{Zs}\t:*_№#.(]{1,8}'
+value = '[0-9][0-9OОoIlІЗBВ]{9}|[0-9][0-9OОoIlBА-ЯЁІ]{6}[0-9]|[0-9]{2}\p{Zs}[0-9]{3}\p{Zs}[0-9]{3}|(?:[03-9][0-9]|1[0-8]|2[1-9])[0-9]{2}\p{Zs}[0-9]{4}|[0-9]{2}-?\r?\n[0-9]{6}|[0-9]{3}-?\r?\n[0-9]{5}|[0-9]{4}-?\r?\n[0-9]{4}|[0-9]{5}-?\r?\n[0-9]{3}|[0-9]{6}-?\r?\n[0-9]{2}'
+min_digits = 6
+unless_slashed = true
+follow = '[\p{Zs}\t*_]*(?:[\r\n;)]|\z|[,.](?:\s|\z))'
+
+# A form's filled line: "ОКПО ____41827365____" (#1336).
+[[span]]
+category = "TAX"
+pattern = '(?P<lead>(?:\A|[\p{L}\p{N}][\p{Zs}\t]+|[^/\p{L}\p{N}_\p{Zs}\t][\p{Zs}\t]*)(?i:[оo0][кk][пp][оo0])[\p{Zs}\t:№#.]{0,8}[_\\]{1,80})[0-9]{8}(?:[0-9]{2})?(?P<tail>[_\\])'
+
+# A company's register code, seven to nine digits, OCR's Cyrillic letter
+# for a digit or two included (TAX like an ОГРН, #1336): "компания с
+# регистрационным кодом 418Д7265". A user's own code to enter ("введите
+# регистрационный код …", "ваш регистрационный код") is none, nor is one
+# of a product, a form or a participant: only a company's noun may follow
+# the label.
+[[context]]
+category = "TAX"
+labels = [
+    "регистрационный код", "регистрационного кода", "регистрационному коду",
+    "регистрационным кодом", "регистрационном коде",
+]
+between = '(?:[\p{Zs}\t]+(?:компании|организации|предприятия|общества|фирмы|юридического[\p{Zs}\t]+лица))?(?:[\p{Zs}\t:*№#.(]{0,8}\r?\n[\p{Zs}\t>]{0,4}|[\p{Zs}\t:*_№#.(—–-]{1,8})'
+value = '[0-9][0-9OОоIlBА-ЯЁІ]{5,7}[0-9]'
+min_digits = 6
+unless_after = [
+    "введите", "ввести", "введя", "вводит", "вводите", "ваш", "вашего", "вашему", "вашим",
+    "свой", "своего", "своему", "своим", "получите", "получить", "используйте", "активируйте",
+    "одноразовый", "одноразового", "одноразовым",
+]
 unless_slashed = true
 
 # СНИЛС: "123-456-789 00" or eleven digits, whatever its checksum (guide

@@ -94,8 +94,8 @@ impl Pack {
                                 && word.chars().count() > 2
                                 && (word.ends_with("'s") || word.ends_with("’s")))
                     };
-                    // What follows an `after` label: "г.р." closes with a
-                    // dot, "birth date" ends its phrase.
+                    // What follows the value, or an `after` label: "г.р."
+                    // closes with a dot, "birth date" ends its phrase.
                     let followed = context.follow.as_ref().is_none_or(|follow| {
                         found
                             .get(0)
