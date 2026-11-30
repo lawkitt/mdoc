@@ -3615,3 +3615,504 @@ fn a_misdecoded_no_break_space_ends_a_name() {
     assert!(!view::mojibake_space("Âgé"));
     assert!(!view::mojibake_space(" Â"));
 }
+
+/// Mark `word` by hand, and what taking the mark back (Cancel, Undo)
+/// returns to.
+fn mark(
+    review: &mut Review,
+    source: &str,
+    word: &str,
+    category: Category,
+) -> crate::identities::IdentitySnapshot {
+    let before = review.identity_snapshot();
+    let start = source.find(word).unwrap();
+    review
+        .add_manual(source, start..start + word.len(), category)
+        .unwrap();
+    let (from, to) = (review.revision(), review.revision() + 1);
+    review.commit_identity_snapshot(from, to, before.clone());
+    before
+}
+fn take_back(review: &mut Review, source: &str, before: crate::identities::IdentitySnapshot) {
+    review.restore_identity_snapshot(before);
+    review.refresh(source);
+}
+fn known(review: &Review) -> Vec<&str> {
+    review
+        .known_variants()
+        .map(|variant| variant.original.as_ref())
+        .collect()
+}
+fn pending(review: &Review) -> Vec<(&str, Category)> {
+    review
+        .candidates()
+        .iter()
+        .map(|c| review.variant(c.variant).unwrap())
+        .map(|variant| (variant.original.as_ref(), variant.category))
+        .collect()
+}
+
+/// #1451: a mark taken back is no known wording, saved and reopened too,
+/// and Redo brings it back; marked again it takes a new pick.
+#[test]
+fn a_mark_taken_back_is_not_known_and_redo_knows_it_again() {
+    let source = "The lease and the lease.";
+    let mut review = Review::default();
+    let before = mark(&mut review, source, "lease", Category::Person);
+    assert_eq!(known(&review), ["lease"]);
+    let marked = review.identity_snapshot();
+    take_back(&mut review, source, before.clone());
+    assert!(known(&review).is_empty());
+    assert_eq!(review.cancelled_wordings(), ["lease"]);
+    assert_eq!(review.proposed_wording_category("lease"), None);
+    let reopened = Review::restore(review.save(), source, 0).unwrap();
+    assert!(known(&reopened).is_empty());
+    assert_eq!(reopened.cancelled_wordings(), review.cancelled_wordings());
+
+    take_back(&mut review, source, marked);
+    assert_eq!(known(&review), ["lease"]);
+    assert!(review.cancelled_wordings().is_empty());
+    assert_eq!(review.remaining(), 2);
+
+    take_back(&mut review, source, before);
+    let again = mark(&mut review, source, "lease", Category::Organization);
+    assert_eq!(pending(&review), [("lease", Category::Organization); 2]);
+    take_back(&mut review, source, again);
+    assert!(known(&review).is_empty());
+}
+
+/// Guard of #1451: a wording known for another reason stays known when a
+/// mark of it is taken back.
+#[test]
+fn a_mark_taken_back_keeps_what_was_known_already() {
+    let source = "Anna Petrova met Boris Ivanov. Anna Petrova left.";
+    // A scan's proposal.
+    let mut review = ingest_names(source, &["Anna Petrova"]);
+    let before = mark(&mut review, source, "Anna Petrova", Category::Person);
+    take_back(&mut review, source, before);
+    assert_eq!(known(&review), ["Anna Petrova"]);
+    assert_eq!(review.remaining(), 2);
+    // One kept, whole or at one mention.
+    let id = review.variants()[0].id;
+    review.keep(id, None);
+    let before = mark(&mut review, source, "Anna Petrova", Category::Person);
+    take_back(&mut review, source, before);
+    assert_eq!(known(&review), ["Anna Petrova"]);
+    assert_eq!(review.remaining(), 0);
+    let mut review = Review::default();
+    let before = mark(&mut review, source, "Boris Ivanov", Category::Person);
+    let id = review.variants()[0].id;
+    let at = review.candidates()[0].range.clone();
+    review.keep(id, Some(at));
+    take_back(&mut review, source, before);
+    assert_eq!(known(&review), ["Boris Ivanov"]);
+    assert!(review.cancelled_wordings().is_empty());
+    // A Project's.
+    let names = ingest_names(source, &["Anna Petrova"]).export_identities();
+    let mut project = Review::default();
+    project.seed(&names, source);
+    let before = mark(&mut project, source, "Anna Petrova", Category::Person);
+    take_back(&mut project, source, before);
+    assert_eq!(known(&project), ["Anna Petrova"]);
+    // A Project's whose join was undone.
+    let mut joined = Review::default();
+    let before = joined.identity_snapshot();
+    joined.seed_on_step(&names, source);
+    take_back(&mut joined, source, before);
+    assert_eq!(known(&joined), ["Anna Petrova"]);
+    // One still replaced.
+    let mut replaced = Review::default();
+    let before = mark(&mut replaced, source, "Boris Ivanov", Category::Person);
+    let text = crate::restore::tests::apply_pending(&mut replaced, source, 1);
+    take_back(&mut replaced, &text, before);
+    assert_eq!(known(&replaced), ["Boris Ivanov"]);
+    assert!(replaced.cancelled_wordings().is_empty());
+    assert_eq!(replaced.export_identities().len(), 1);
+}
+
+/// Guard of #1451: what a scan or a Project finds is proposed and known,
+/// whether before the mark is taken back or after, as if it was never
+/// marked.
+#[test]
+fn a_scan_or_a_project_proposes_a_wording_whose_mark_was_taken_back() {
+    let source = "Павлова Марина Сергеевна пришла. Позже Павлову ждали.";
+    let full = "Павлова Марина Сергеевна";
+    let found = vec![detection(0..full.len(), Category::Person)];
+    let mut scanned = Review::default();
+    scanned.ingest(source, found.clone()).unwrap();
+    let expected = [(full, Category::Person), ("Павлову", Category::Person)];
+    assert_eq!(pending(&scanned), expected);
+
+    // Scanned after, though marked in another category.
+    let mut after = Review::default();
+    for word in [full, "Павлову"] {
+        let before = mark(&mut after, source, word, Category::Organization);
+        take_back(&mut after, source, before);
+    }
+    after.ingest(source, found.clone()).unwrap();
+    assert_eq!(pending(&after), expected);
+    assert_eq!(after.export_identities().len(), 1, "a form of one person");
+
+    // Scanned while marked: the mark's forms stay too.
+    let mut during = Review::default();
+    let before = mark(&mut during, source, full, Category::Person);
+    during.ingest(source, found).unwrap();
+    take_back(&mut during, source, before);
+    assert_eq!(pending(&during), expected);
+    assert_eq!(known(&during).len(), 2);
+
+    // Marked and taken back with no scan: its forms go with it.
+    let mut synced = Review::default();
+    let before = mark(&mut synced, source, full, Category::Person);
+    assert_eq!(known(&synced).len(), 2);
+    take_back(&mut synced, source, before);
+    assert!(known(&synced).is_empty());
+    // The Project learns it from another document.
+    synced.seed(&scanned.export_identities(), source);
+    assert_eq!(pending(&synced), expected);
+}
+
+/// Codex on #1465: what a scan finds, or propagates, at a mark that can
+/// still be undone stands as the scan alone proposes it once the mark is
+/// taken back; while the mark is in place it decides.
+#[test]
+fn a_scan_reads_under_a_mark_as_if_it_was_not_made() {
+    let full = "Павлова Марина Сергеевна";
+    let cases = [
+        // (text, marked, category, detected, category)
+        (
+            "Павлова Марина Сергеевна пришла. Позже Павлову ждали.",
+            full,
+            Category::Organization,
+            vec![(full, Category::Person)],
+        ),
+        // The mark is a form of the name, or holds one.
+        (
+            "Павлова Марина Сергеевна пришла. Позже Павлову ждали.",
+            "Павлову",
+            Category::Organization,
+            vec![(full, Category::Person)],
+        ),
+        (
+            "Павлова Марина Сергеевна пришла. Позже дело Павловой ждали.",
+            "дело Павловой",
+            Category::Other,
+            vec![(full, Category::Person)],
+        ),
+        (
+            "Павлова Марина Сергеевна пришла. Позже г-жу Павлову ждали.",
+            "г-жу Павлову",
+            Category::Person,
+            vec![(full, Category::Person)],
+        ),
+        // The mark holds the name.
+        (
+            "Вот Павлова Марина Сергеевна пришла. Позже Павлову ждали.",
+            "Вот Павлова Марина Сергеевна",
+            Category::Other,
+            vec![(full, Category::Person)],
+        ),
+        // Marked as a person, found as an organization.
+        (
+            "Acme Ltd paid. Acme Ltd left.",
+            "Acme Ltd",
+            Category::Person,
+            vec![("Acme Ltd", Category::Organization)],
+        ),
+    ];
+    let shown = |review: &Review, source: &str| -> Vec<(String, Category)> {
+        review
+            .candidates()
+            .iter()
+            .map(|c| {
+                let category = review.variant(c.variant).unwrap().category;
+                (source[c.range.clone()].to_string(), category)
+            })
+            .collect()
+    };
+    for (source, marked, category, found) in cases {
+        let detections = || -> Vec<_> {
+            found
+                .iter()
+                .map(|(wording, category)| {
+                    let start = source.find(wording).unwrap();
+                    detection(start..start + wording.len(), *category)
+                })
+                .collect()
+        };
+        let mut scanned = Review::default();
+        scanned.ingest(source, detections()).unwrap();
+        let expected = shown(&scanned, source);
+
+        let mut review = Review::default();
+        let before = mark(&mut review, source, marked, category);
+        review.ingest(source, detections()).unwrap();
+        assert!(
+            shown(&review, source).contains(&(marked.to_string(), category)),
+            "{marked}: {:?}",
+            shown(&review, source)
+        );
+        take_back(&mut review, source, before);
+        assert_eq!(shown(&review, source), expected, "{marked}");
+    }
+}
+
+/// Codex on #1465: a date of birth's labels limit it again once its mark is
+/// taken back, as a scan of it alone does.
+#[test]
+fn a_scanned_date_keeps_its_labels_under_a_mark() {
+    let source = "Born 3 May 1984. Signed 3 May 1984.";
+    let date = "3 May 1984";
+    let at = source.find(date).unwrap();
+    let found = || {
+        vec![Detection {
+            recognizer: Recognizer::Context,
+            ..detection(at..at + date.len(), Category::Date)
+        }]
+    };
+    let mut scanned = Review::default();
+    scanned.ingest(source, found()).unwrap();
+    assert_eq!(scanned.remaining(), 1);
+    let mut review = Review::default();
+    let before = mark(&mut review, source, date, Category::Date);
+    review.ingest(source, found()).unwrap();
+    assert_eq!(review.remaining(), 2, "marked: every mention");
+    take_back(&mut review, source, before);
+    assert_eq!(review.remaining(), 1);
+}
+
+/// An address's part that counts only in table cells (#498) and a mark of
+/// it (#1451): while marked every mention counts, and taking the mark back
+/// returns to the cells, whenever the scan came. A mark taken back is no
+/// part's neighbour.
+#[test]
+fn a_mark_taken_back_leaves_a_cell_part_to_its_cells() {
+    let source = "| Street | State |\n| --- | --- |\n| 27 Marsh Road | Iowa |\n\nIowa law governs.";
+    let cell = source.find("Iowa").unwrap();
+    let found = || {
+        vec![Detection {
+            recognizer: Recognizer::Context,
+            ..detection(cell..cell + 4, Category::Address)
+        }]
+    };
+    let mut scanned = Review::default();
+    scanned.ingest(source, found()).unwrap();
+    assert_eq!(pending(&scanned), [("Iowa", Category::Address)]);
+    for category in [Category::Address, Category::Organization] {
+        // Marked, then scanned.
+        let mut during = Review::default();
+        let before = mark(&mut during, source, "Iowa", category);
+        during.ingest(source, found()).unwrap();
+        assert_eq!(pending(&during), [("Iowa", category); 2]);
+        let reopened = Review::restore(during.save(), source, 0).unwrap();
+        assert_eq!(pending(&reopened), [("Iowa", category); 2]);
+        take_back(&mut during, source, before);
+        assert_eq!(pending(&during), [("Iowa", Category::Address)]);
+        // Marked, taken back, then scanned.
+        let mut after = Review::default();
+        let before = mark(&mut after, source, "Iowa", category);
+        take_back(&mut after, source, before);
+        after.ingest(source, found()).unwrap();
+        assert_eq!(pending(&after), [("Iowa", Category::Address)]);
+    }
+    // Scanned, then marked.
+    let before = mark(&mut scanned, source, "Iowa", Category::Address);
+    assert_eq!(scanned.remaining(), 2);
+    take_back(&mut scanned, source, before);
+    assert_eq!(scanned.remaining(), 1);
+
+    let source = "| Owner | Street |\n| --- | --- |\n| the owner of Forty | Road |";
+    let forty = source.find("Forty").unwrap();
+    let found = || {
+        vec![Detection {
+            recognizer: Recognizer::Context,
+            ..detection(forty..forty + 5, Category::Address)
+        }]
+    };
+    let mut scanned = Review::default();
+    scanned.ingest(source, found()).unwrap();
+    assert_eq!(scanned.remaining(), 0, "no neighbour");
+    let mut marked = Review::default();
+    let before = mark(&mut marked, source, "Road", Category::Address);
+    marked.ingest(source, found()).unwrap();
+    assert_eq!(marked.remaining(), 2);
+    take_back(&mut marked, source, before);
+    assert_eq!(marked.remaining(), 0);
+}
+
+/// Codex on #1465: a form under a mark is proposed once the mark is taken
+/// back, though an earlier mark of the form itself was cancelled.
+#[test]
+fn a_form_under_a_mark_outlives_its_own_cancelled_mark() {
+    let full = "Павлова Марина Сергеевна";
+    let source = "Павлова Марина Сергеевна пришла. Позже дело Павловой ждали.";
+    for category in [Category::Organization, Category::Person] {
+        let mut review = Review::default();
+        let before = mark(&mut review, source, "Павловой", category);
+        take_back(&mut review, source, before);
+        let before = mark(&mut review, source, "дело Павловой", Category::Other);
+        review
+            .ingest(source, vec![detection(0..full.len(), Category::Person)])
+            .unwrap();
+        take_back(&mut review, source, before);
+        assert_eq!(
+            pending(&review),
+            [(full, Category::Person), ("Павловой", Category::Person)]
+        );
+        assert_eq!(review.export_identities().len(), 1, "one person");
+    }
+}
+
+/// Codex on #1465: a mark undone before a scan or a Project's sync found
+/// its wording, or a form of it, is the user's again on Redo, and theirs
+/// once more on Undo.
+#[test]
+fn redo_after_a_scan_is_the_users_mark_again() {
+    let full = "Павлова Марина Сергеевна";
+    let source = "Павлова Марина Сергеевна пришла. Позже Павловой ждали.";
+    let travel = |review: &mut Review, revision: u64, before: u64, after: u64| {
+        review.on_transaction(
+            &mdoc_history::EditorTransaction {
+                revision,
+                changes: vec![mdoc_history::HistoryChange {
+                    before,
+                    after,
+                    edits: Vec::new(),
+                }],
+                retained: vec![0, 1],
+            },
+            source,
+        );
+        review.refresh(source);
+    };
+    let marked = |word: &str, category: Category| {
+        let mut review = Review::default();
+        review.refresh(source);
+        travel(&mut review, 1, 0, 1);
+        let old = review.identity_snapshot();
+        let start = source.find(word).unwrap();
+        review
+            .add_manual(source, start..start + word.len(), category)
+            .unwrap();
+        review.commit_identity_snapshot(0, 1, old);
+        travel(&mut review, 2, 1, 0);
+        assert_eq!(review.remaining(), 0);
+        review
+    };
+    let found = || vec![detection(0..full.len(), Category::Person)];
+    let mut scanned = Review::default();
+    scanned.ingest(source, found()).unwrap();
+    let expected = [(full, Category::Person), ("Павловой", Category::Person)];
+    assert_eq!(pending(&scanned), expected);
+    let names = scanned.export_identities();
+
+    for word in [full, "Павловой"] {
+        for sync in [false, true] {
+            let mut review = marked(word, Category::Organization);
+            if sync {
+                review.seed(&names, source);
+            } else {
+                review.ingest(source, found()).unwrap();
+            }
+            assert_eq!(pending(&review), expected, "{word} {sync}");
+            let alias = |review: &Review| {
+                let id = review.candidates()[0].variant;
+                review.variant(id).unwrap().replacement.clone()
+            };
+            assert_eq!(review.export_identities().len(), 1, "{word} {sync}");
+            let person = alias(&review);
+            travel(&mut review, 3, 0, 1);
+            let redone: Vec<_> = expected
+                .iter()
+                .map(|(w, c)| {
+                    (
+                        *w,
+                        if *w == word {
+                            Category::Organization
+                        } else {
+                            *c
+                        },
+                    )
+                })
+                .collect();
+            assert_eq!(pending(&review), redone, "{word} {sync}");
+            travel(&mut review, 4, 1, 0);
+            assert_eq!(pending(&review), expected, "{word} {sync}");
+            assert_eq!(alias(&review), person);
+            assert_eq!(review.export_identities().len(), 1, "{word} {sync}");
+        }
+    }
+
+    // A mark of a person whose wording is an organization to the scan takes
+    // no forms with it.
+    let mut review = marked(full, Category::Person);
+    review
+        .ingest(
+            source,
+            vec![detection(0..full.len(), Category::Organization)],
+        )
+        .unwrap();
+    assert_eq!(pending(&review), [(full, Category::Organization)]);
+    travel(&mut review, 3, 0, 1);
+    assert_eq!(pending(&review), expected);
+}
+
+/// Codex on #1465: a merge of a mark's identity is undone as it was made,
+/// though a scan found the wording in between; a second Undo shows the
+/// scan's proposal.
+#[test]
+fn a_scan_keeps_a_marks_merge_undoable() {
+    let source = "Northwind met Acme Ltd.";
+    let mut review = ingest_names(source, &["Northwind"]);
+    let northwind = review
+        .variant_identity(proposed(&review, "Northwind").id)
+        .unwrap();
+    let travel = |review: &mut Review, before: u64, after: u64| {
+        review.on_transaction(
+            &mdoc_history::EditorTransaction {
+                revision: review.revision(),
+                changes: vec![mdoc_history::HistoryChange {
+                    before,
+                    after,
+                    edits: Vec::new(),
+                }],
+                retained: vec![0, 1, 2],
+            },
+            source,
+        );
+        review.refresh(source);
+    };
+    let alias = |review: &Review| proposed(review, "Acme Ltd").replacement.clone();
+    travel(&mut review, 0, 1);
+    let old = review.identity_snapshot();
+    let at = source.find("Acme Ltd").unwrap()..source.len() - 1;
+    let id = review
+        .add_manual(source, at.clone(), Category::Other)
+        .unwrap();
+    review.commit_identity_snapshot(0, 1, old);
+    let marked = alias(&review);
+    travel(&mut review, 1, 2);
+    let old = review.identity_snapshot();
+    let own = review.variant_identity(id).unwrap();
+    review.merge_identity(own, northwind).unwrap();
+    review.commit_identity_snapshot(1, 2, old);
+    let merged = alias(&review);
+    assert_ne!(merged, marked);
+
+    review
+        .ingest(source, vec![detection(at, Category::Organization)])
+        .unwrap();
+    assert_eq!(alias(&review), merged);
+    travel(&mut review, 2, 1);
+    assert_eq!(alias(&review), marked);
+    assert_eq!(proposed(&review, "Acme Ltd").category, Category::Other);
+    travel(&mut review, 1, 0);
+    assert_eq!(
+        proposed(&review, "Acme Ltd").category,
+        Category::Organization
+    );
+    travel(&mut review, 0, 1);
+    assert_eq!(alias(&review), marked);
+    travel(&mut review, 1, 2);
+    assert_eq!(alias(&review), merged);
+}

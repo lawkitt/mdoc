@@ -1610,3 +1610,38 @@ fn a_move_clears_the_documents_saved_review() {
     drop(vault);
     assert_eq!(summary(&folder.open()), None);
 }
+
+/// A mark taken back (#1451) is noted by its own (alias, wording) pair and
+/// stays in the mapping; another wording of its alias that is Not a name
+/// goes, and so does the same one once it is Not a name itself.
+#[test]
+fn a_mark_taken_back_is_left_off_by_its_own_pair() {
+    let document = "a".repeat(32);
+    let pair = |alias: &str, wording: &str| (alias.to_string(), wording.to_string());
+    let mut mapping = mapping(&[person("PERSON_1", &["ACME", "acme"])]);
+    let cancelled = ["acme".to_string()];
+    let none = Default::default();
+    let bound = Some(&none);
+    mapping.leave_off(&[pair("PERSON_1", "ACME")], &cancelled, bound, &document);
+    assert_eq!(mapping.identities[0].originals, ["acme"]);
+    assert_eq!(mapping.not_names_of(&document), [pair("PERSON_1", "acme")]);
+    // Reopened without its review, the document calls it Not a name: it
+    // stays, as a reply may be bound to it since.
+    mapping.leave_off(&[pair("PERSON_1", "acme")], &[], None, &document);
+    assert_eq!(mapping.identities[0].originals, ["acme"]);
+    assert_eq!(mapping.not_names_of(&document), [pair("PERSON_1", "acme")]);
+    // Bound by a reply, or not known not to be, it is not left off.
+    let ids = mapping.identities[0].ids().cloned().collect();
+    for bound in [Some(&ids), None] {
+        mapping.leave_off(&[], &cancelled, bound, &document);
+        assert!(mapping.not_names.is_empty());
+        assert_eq!(mapping.identities[0].originals, ["acme"]);
+    }
+    // Known again: no longer left off, and a Not a name of it then goes.
+    mapping.leave_off(&[], &cancelled, bound, &document);
+    mapping.leave_off(&[], &[], bound, &document);
+    assert!(mapping.not_names.is_empty());
+    mapping.leave_off(&[pair("PERSON_1", "acme")], &cancelled, bound, &document);
+    assert!(mapping.identities[0].originals.is_empty());
+    assert!(mapping.not_names.is_empty());
+}

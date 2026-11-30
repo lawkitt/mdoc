@@ -139,7 +139,7 @@ impl DocumentView {
         }
         let missing: Vec<_> = identities
             .iter()
-            .filter(|c| self.pii.review.identity_by_alias(&c.alias).is_none())
+            .filter(|c| self.pii.review.lacks(c))
             .cloned()
             .collect();
         if !missing.is_empty() {

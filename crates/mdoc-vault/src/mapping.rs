@@ -6,7 +6,7 @@ use mdoc_pii::{
     restore::{ExportedIdentity, RestoreMap},
 };
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 /// One person, organization or other named thing and the aliases it has
 /// had. Its id never changes, so a saved reply can name it whatever its
@@ -523,6 +523,52 @@ impl Mapping {
         document: &str,
         in_use: impl Fn(&Identity) -> bool,
     ) {
+        self.drop_or_note(pairs, document, |identity, _| in_use(identity));
+    }
+
+    /// [`Self::drop_wordings`] of an Unfiled `document`'s `not_names`, with
+    /// the `cancelled` wordings of marks it took back noted as left off
+    /// under the aliases they have here. Such a wording stays, as a reply
+    /// may use its alias; one whose identity a reply is bound to already
+    /// (`bound`; `None` when that is not known) is not left off. An earlier
+    /// note is a cancelled mark's too, though the document, reopened without
+    /// its review, calls the wording Not a name.
+    pub fn leave_off(
+        &mut self,
+        not_names: &[(String, String)],
+        cancelled: &[String],
+        bound: Option<&HashSet<String>>,
+        document: &str,
+    ) {
+        let noted = self.not_names_of(document);
+        self.drop_or_note(not_names, document, |identity, wording| {
+            noted
+                .iter()
+                .any(|(alias, w)| w == wording && identity.names(alias))
+        });
+        for identity in &self.identities {
+            if !bound.is_some_and(|bound| !identity.ids().any(|id| bound.contains(id))) {
+                continue;
+            }
+            for wording in cancelled.iter().filter(|w| identity.originals.contains(w)) {
+                let note = NotName {
+                    document: document.to_string(),
+                    alias: identity.alias.clone(),
+                    wording: wording.clone(),
+                };
+                if !self.not_names.contains(&note) {
+                    self.not_names.push(note);
+                }
+            }
+        }
+    }
+
+    fn drop_or_note(
+        &mut self,
+        pairs: &[(String, String)],
+        document: &str,
+        in_use: impl Fn(&Identity, &str) -> bool,
+    ) {
         let mut kept = Vec::new();
         for (alias, wording) in pairs {
             let Some(identity) = self.identities.iter_mut().find(|i| i.names(alias)) else {
@@ -531,7 +577,7 @@ impl Mapping {
             if !identity.originals.contains(wording) {
                 continue;
             }
-            if in_use(identity) {
+            if in_use(identity, wording) {
                 kept.push((identity.alias.clone(), wording.clone()));
                 continue;
             }
