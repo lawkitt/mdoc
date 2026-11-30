@@ -4712,6 +4712,23 @@ fn an_address_over_a_table_rows_cells_is_proposed_cell_by_cell() {
             "> |27 Pellin|Road|New|York,|New|York|50999|",
             &["27 Pellin", "Road", "New", "York", "New", "York", "50999"],
         ),
+        // Dotted abbreviations at a cell's edge; a country after the ZIP.
+        (
+            "|27 Marsh|Rd.|N.W.|New York|N.Y.|50999|",
+            &["27 Marsh", "Rd.", "N.W.", "New York", "N.Y.", "50999"],
+        ),
+        (
+            "|27 Marsh|Rd.,|Ostrand|N.Y.,|50999 in all|",
+            &["27 Marsh", "Rd.", "Ostrand", "N.Y.", "50999"],
+        ),
+        (
+            "|27 Marsh|Avenue|Ostrand|Iowa|50999, USA|",
+            &["27 Marsh", "Avenue", "Ostrand", "Iowa", "50999"],
+        ),
+        (
+            "|27 Marsh|Avenue|Ostrand|Iowa 50999, United States|",
+            &["27 Marsh", "Avenue", "Ostrand", "Iowa 50999"],
+        ),
         // Two runs in one row.
         (
             "|27 Marsh|Lane|Ostrand|50999|and|41 Quill|Road|Calder|50998|",
@@ -4776,6 +4793,7 @@ fn a_cell_of_an_address_is_no_name() {
 #[test]
 fn tables_that_are_no_address_over_cells_stay_unmarked() {
     for source in [
+        "| 27 Marsh | Avenue | Ostrand | Iowa | 50999 Boxes |",
         "| Quarter | Units | Total |\n| --- | --- | --- |\n| One | 27 | 50999 |\n| Two | 41 | 50998 |",
         // A schedule of dates and amounts, of properties and rents.
         "| 12 January 2031 | Payment | 45000 |",
@@ -4871,7 +4889,9 @@ fn a_cells_part_hides_no_person_in_prose() {
             "{source}"
         );
     }
-    let hidden = |source: &str, name: &str, at: usize| {
+    // The review groups by wording: both occurrences of "Ostrand" get the
+    // category of the first one in the text.
+    let categories = |source: &str, name: &str| {
         let start = source.rfind(name).unwrap();
         let raw = crate::RawEntity {
             start,
@@ -4882,17 +4902,24 @@ fn a_cells_part_hides_no_person_in_prose() {
         };
         crate::recognition::proposals(source, &[raw])
             .unwrap()
-            .iter()
-            .any(|s| s.range.start <= at && at < s.range.end)
+            .into_iter()
+            .filter(|s| source[s.range.clone()].contains("Ostrand"))
+            .map(|s| (source[s.range].to_owned(), s.category))
+            .collect::<Vec<_>>()
     };
-    let source = format!("{row}\n\nThen Ostrand signed.");
-    assert!(hidden(&source, "Ostrand", source.rfind("Ostrand").unwrap()));
+    assert_eq!(
+        categories(&format!("{row}\n\nThen Ostrand signed."), "Ostrand"),
+        pairs(&[("Ostrand", "ADDRESS"), ("Ostrand", "ADDRESS")])
+    );
     let source = format!("{row}\n\nThen Ostrand signed for Jane Ostrand.");
-    assert!(hidden(
-        &source,
-        "Jane Ostrand",
-        source.find("Ostrand signed").unwrap()
-    ));
+    assert_eq!(
+        categories(&source, "Jane Ostrand"),
+        pairs(&[
+            ("Ostrand", "ADDRESS"),
+            ("Ostrand", "ADDRESS"),
+            ("Jane Ostrand", "PERSON"),
+        ])
+    );
 }
 
 /// #1450 review 3, 5: a part found with words beside it in its cell keeps
@@ -4908,6 +4935,18 @@ fn a_cells_part_keeps_its_span_beside_words_and_repeats_whole() {
     let mut expected = parts.to_vec();
     expected.push("Iowa");
     assert_eq!(proposed_addresses(&source), expected);
+    // An amounts' column holds no ZIP, a leading pipe or not.
+    for table in [
+        "| Item | Amount due |\n| --- | --- |\n| Boxes | 50999 |",
+        "Item | Total\n--- | ---\nBoxes | 50999",
+    ] {
+        let source = format!("{row}\n\n{table}");
+        assert_eq!(proposed_addresses(&source), parts, "{source}");
+        let source = format!("{table}\n\n{row}");
+        assert_eq!(proposed_addresses(&source), parts, "{source}");
+    }
+    let source = format!("{row}\n\n| Place | Code |\n| --- | --- |\n| Depot | 50999 |");
+    assert_eq!(proposed_addresses(&source).len(), 7);
     let source = format!("{row}\n\n| 50999 |");
     assert_eq!(proposed_addresses(&source).len(), 7);
 }
@@ -4936,6 +4975,8 @@ fn a_line_number_glued_to_the_city_stays_in_the_address() {
         "88 Pellin Lane, Unit 7 9Ostrand, Iowa 50999",
         "88 Pellin Lane, Unit 7, 12Ostrand, Iowa 50999",
         "88 Pellin Lane 9Ostrand, IA 50999",
+        "88 Pellin Lane, Unit 7 9OSTRAND, IA 50999",
+        "88 Pellin Lane, Unit 7 12PORT OSTRAND, IA 50999",
     ] {
         let source = format!("He lives at {address}.");
         assert_eq!(proposed_addresses(&source), [address], "{source}");
@@ -4948,6 +4989,7 @@ fn a_line_number_glued_to_the_city_stays_in_the_address() {
     for source in [
         "He lives at 88 Pellin Lane, Unit 7 9Ostrand agreed.",
         "He lives at 88 Pellin Lane, Unit 7 9th Ostrand agreed.",
+        "He lives at 88 Pellin Lane, Unit 7 9OSTRAND agreed.",
     ] {
         assert_eq!(
             proposed_addresses(source),

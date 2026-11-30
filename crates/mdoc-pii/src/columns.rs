@@ -146,10 +146,10 @@ pub fn name_cells(source: &str) -> Vec<Range<usize>> {
     out
 }
 
-/// Where the rows of the source's tables start: a GFM table's, with or
-/// without a leading pipe. Any line that opens with a pipe, a quote's
+/// Where the rows of the source's tables start, each with its header row's
+/// start: a GFM table's, with or without a leading pipe. Any line that opens with a pipe, a quote's
 /// marker before it or not, is a row too, as an imported scan leaves it.
-pub struct TableRows(Vec<usize>);
+pub struct TableRows(Vec<(usize, usize)>);
 
 impl TableRows {
     pub fn new(source: &str) -> Self {
@@ -157,7 +157,10 @@ impl TableRows {
             tables(source)
                 .iter()
                 .flat_map(|table| {
-                    std::iter::once(table.header.0).chain(table.rows.iter().map(|row| row.0))
+                    let header = table.header.0;
+                    std::iter::once(header)
+                        .chain(table.rows.iter().map(|row| row.0))
+                        .map(move |row| (row, header))
                 })
                 .collect(),
         )
@@ -169,7 +172,20 @@ impl TableRows {
         source[line..]
             .trim_start_matches([' ', '\t', '>'])
             .starts_with('|')
-            || self.0.binary_search(&line).is_ok()
+            || self.0.binary_search_by_key(&line, |row| row.0).is_ok()
+    }
+
+    /// The header of the column `at` of the `source` is in, as
+    /// [`header_name`] writes it.
+    pub(crate) fn header(&self, source: &str, at: usize) -> Option<String> {
+        let start = source[..at].rfind('\n').map_or(0, |line| line + 1);
+        let row = self.0.binary_search_by_key(&start, |row| row.0).ok()?;
+        let line = |from: usize| source[from..].lines().next().unwrap_or_default();
+        let header = line(self.0[row].1);
+        let column = cells(line(start))
+            .iter()
+            .position(|cell| (cell.start..=cell.end).contains(&(at - start)))?;
+        Some(header_name(&header[cells(header).get(column)?.clone()]))
     }
 }
 

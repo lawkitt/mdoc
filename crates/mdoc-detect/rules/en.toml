@@ -2474,7 +2474,7 @@ parts.village = '[A-ZÀ-ÖØ-Þ][a-zß-öø-ÿ\d][A-Za-zÀ-ÖØ-öø-ÿĀ-ſ\d\x
 parts.uf = '\b(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b'
 # The end with its postcode, after a pleading's line number too, glued to
 # the city or not ("Unit 7 9Ostrand, Iowa 50999", #498).
-parts.after_zip = '(?:{sep}|\s+){postcode}|(?:{sep}|{nl}|[\p{Zs}\t]+)(?:\d{1,2}[\p{Zs}\t]*)?(?:{town}|{caps_town})(?:{sep}(?:{town}|{caps_town}))?(?:{sep}|\s+){postcode}'
+parts.after_zip = '(?:{sep}|\s+){postcode}|(?:{sep}|{nl}|[\p{Zs}\t]+)(?:(?:\d{1,2}[\p{Zs}\t]*)?(?:{town}|{caps_town})|\d{1,2}[A-Z]{2,}(?:[\p{Zs}\t]+[A-Z]{2,}){0,2}\b)(?:{sep}(?:{town}|{caps_town}))?(?:{sep}|\s+){postcode}'
 parts.box = '\b(?i:P\.?[\p{Zs}\t]*O\.?[\p{Zs}\t]+Box)[\p{Zs}\t]+\d+[A-Za-z]?\b'
 # A level or a lot (#551) opens a Hong Kong or Malaysian address as a unit
 # does: "Level 12, …", "Lot 8-2, …".
@@ -2609,8 +2609,8 @@ parts.number = '\d{1,5}[A-Za-z]?(?:[-–]\d{1,5}[A-Za-z]?)?|One|Two|Three|Four|F
 parts.unit = '(?:{xj}(?:[NS]\.[EW]\.|[NS][EW]\b))?(?:{xj}(?:(?:Flat|Unit|Apartment|Suite|Room|Floor|Building|Level|Lot|FLAT|UNIT|APARTMENT|SUITE|ROOM|FLOOR|BUILDING|LEVEL|LOT|(?:Apt|APT|Ste|STE|Rm|RM|Bldg|BLDG)\b\.?)(?:{xj}|[\p{Zs}\t]*#[\p{Zs}\t]*)(?:\d{1,5}[A-Za-z]?(?:[-.][\dA-Za-z]{1,4})?|[A-Z])\b|(?:\d{1,3}(?:[A-Za-z]{1,2}|["\x27‘’“”″′°º]{1,2}[A-Za-z]{0,2})?|Ground|First|Second|Third|Fourth|Fifth|Sixth|Seventh|Eighth|Ninth|Tenth|GROUND|FIRST|SECOND|THIRD|FOURTH|FIFTH)(?:{xk}|[\p{Zs}\t]+)(?:Floor\b|FLOOR\b|Fl\b\.?|FL\.)|\#[\p{Zs}\t]*\d{1,5}[A-Za-z]?\b)){0,3}'
 parts.city = '{xj}(?:{word}(?:[\p{Zs}\t]+{word}){0,2}|{word}(?:{xk}{word}){1,2}|{word}[\p{Zs}\t]+{word}{xk}(?:City|Falls|Springs|Beach|Heights|Village|Township|Harbor|Hills))'
 parts.state = '[A-Z]\.[A-Z]\.|(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|GU|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|P[AR]|RI|S[CD]|T[NX]|UT|V[AIT]|W[AIVY])\b|(?:(?i:alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|ohio|oklahoma|oregon|pennsylvania|tennessee|texas|utah|vermont|virginia|washington|wisconsin|wyoming)|(?i:new){xj}(?i:hampshire|jersey|mexico|york)|(?i:north|south){xj}(?i:carolina|dakota)|(?i:rhode){xj}(?i:island)|(?i:west){xj}(?i:virginia))\b'
-# The ZIP ends its cell, or a lowercase word comes after it.
-parts.tail = '[,.;]?[\p{Zs}\t]*(?:\||\r?\n|\z)|,?[\p{Zs}\t]+[a-z][^|\n]*'
+# The ZIP ends its cell, or a lowercase word or the country comes after it.
+parts.tail = '[,.;]?[\p{Zs}\t]*(?:\||\r?\n|\z)|(?:,[\p{Zs}\t]*|[\p{Zs}\t]+)(?:U\.?S\.?A\b|U\.S\.|US\b|United[\p{Zs}\t]+States\b)[^|\n]*|,?[\p{Zs}\t]+[a-z][^|\n]*'
 parts.wname = '(?:{word}|[NSEW]\b\.?|\d{1,3}(?:st|nd|rd|th))(?:[\p{Zs}\t]+(?:{word}|[NSEW]\b\.?|\d{1,3}(?:st|nd|rd|th))){0,3}'
 parts.word = '[A-ZÀ-ÖØ-Þ][a-zß-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ\x27’-]*|[A-Z]{2,}|(?:St|Ft|Mt)\.'
 parts.wtype = '(?:Road|Street|Lane|Avenue|Mews|Close|Court|Drive|Way|Place|Square|Crescent|Gardens|Terrace|Yard|Row|Hill|Grove|Walk|Parade|Boulevard|Parkway|Highway|Freeway|Expressway|Plaza|Circle|Trail|Quay|Wharf|Vale|Pike|Turnpike|Embankment|ROAD|STREET|LANE|AVENUE|MEWS|CLOSE|COURT|DRIVE|WAY|PLACE|SQUARE|CRESCENT|GARDENS|TERRACE|YARD|ROW|HILL|GROVE|WALK|PARADE|BOULEVARD|PARKWAY|HIGHWAY|FREEWAY|EXPRESSWAY|PLAZA|CIRCLE|TRAIL|QUAY|WHARF|VALE|PIKE|TURNPIKE|EMBANKMENT)\b|(?:Rd|St|Ave|Blvd|Ln|Dr|Pkwy|Hwy|Fwy|Expy|Pl|Ct|Cir|Sq|Ter|Trl|RD|ST|AVE|BLVD|LN|DR|PKWY|HWY|FWY|EXPY|PL|CT|CIR|SQ|TER|TRL)\b\.?'

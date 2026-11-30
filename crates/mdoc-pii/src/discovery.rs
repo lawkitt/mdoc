@@ -164,9 +164,14 @@ impl DiscoveryInput {
                 .any(|(original, address)| *address && side(original))
         };
         let in_cell = |range: &Range<usize>| {
-            rows.get_or_init(|| crate::columns::TableRows::new(source))
-                .holds(source, range.start)
+            let rows = rows.get_or_init(|| crate::columns::TableRows::new(source));
+            rows.holds(source, range.start)
                 && cell_part(source, range, &address_at)
+                // A number in an amounts' column is no ZIP.
+                && (source[range.clone()].contains(char::is_alphabetic)
+                    || !rows
+                        .header(source, range.start)
+                        .is_some_and(|header| amount_header(&header)))
         };
         let url_hit = |index: usize, range: &Range<usize>| {
             self.url[index]
@@ -446,6 +451,19 @@ fn column_header(source: &str, start: usize) -> Option<String> {
     }
 }
 
+/// Whether a column's header, as `header_name` writes it, names amounts:
+/// the words that make no address's cell in the rule pack's `cells` entry.
+fn amount_header(header: &str) -> bool {
+    const WORDS: [&str; 25] = [
+        "total", "subtotal", "balance", "amount", "amounts", "paid", "due", "rent", "fee", "fees",
+        "deposit", "price", "value", "tax", "cost", "invoice", "qty", "quantity", "usd", "gbp",
+        "eur", "cad", "aud", "totals", "costs",
+    ];
+    header
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| WORDS.contains(&word))
+}
+
 /// Whether `range`, in a table's row, is a cell's whole text, a comma after
 /// it aside, or the part of an address that the cell's other words precede
 /// ("Forty" of "|the owner of Forty|Marsh|") or follow ("50999" of
@@ -464,14 +482,14 @@ fn cell_part(
     let end = source[range.end..]
         .find('\n')
         .map_or(source.len(), |at| range.end + at);
-    // A cell's text in the row, without its spaces, marks and comma.
+    // Marks after a part that are none of it; an abbreviation's dot is
+    // inside its own range.
+    let after = |c: char| SPACE.contains(&c) || matches!(c, ',' | ';' | '.');
+    // A cell's text in the row, without its spaces and emphasis.
     let trimmed = |cell: Range<usize>| {
         let text = &source[cell.clone()];
         let start = cell.start + text.len() - text.trim_start_matches(SPACE).len();
-        let text = text
-            .trim_end_matches(SPACE)
-            .trim_end_matches(['\r', ',', ';', '.'])
-            .trim_end_matches(SPACE);
+        let text = text.trim_end_matches(SPACE);
         start..(cell.start + text.len()).max(start)
     };
     let cells: Vec<Range<usize>> = crate::view::cells(source[line..end].trim_end())
@@ -486,7 +504,8 @@ fn cell_part(
         return false;
     };
     let cell = &cells[index];
-    match (cell.start == range.start, cell.end == range.end) {
+    let rest = source[range.end..cell.end].trim_matches(after);
+    match (cell.start == range.start, rest.is_empty()) {
         (true, true) => true,
         (false, true) => {
             let before = &source[cell.start..range.start];
@@ -499,14 +518,18 @@ fn cell_part(
                     .is_some_and(|next| address_at(next.clone(), false))
         }
         (true, false) => {
-            source[range.end..cell.end]
-                .trim_start_matches(',')
-                .trim_start_matches([' ', '\t'])
-                .starts_with(char::is_lowercase)
+            (rest.starts_with(char::is_lowercase)
+                || ["USA", "U.S.A", "US", "U.S"].contains(&rest)
+                || rest.starts_with("United States"))
                 && source[range.end..].starts_with([' ', '\t', ','])
-                && index
-                    .checked_sub(1)
-                    .is_some_and(|last| address_at(cells[last].clone(), true))
+                && index.checked_sub(1).is_some_and(|last| {
+                    let last = cells[last].clone();
+                    let text = &source[last.clone()];
+                    let comma = |c: char| after(c) && c != '.';
+                    [text.trim_end_matches(after), text.trim_end_matches(comma)]
+                        .iter()
+                        .any(|text| address_at(last.start..last.start + text.len(), true))
+                })
         }
         (false, false) => false,
     }
@@ -674,6 +697,8 @@ mod tests {
             ("| the owner of Forty | ADDRESS_2, |", "Forty"),
             ("| Iowa | 50999 on Monday |", "50999"),
             ("text\n| **Iowa** |\r\n", "Iowa"),
+            ("| 27 Marsh | Rd., | Iowa |", "Rd."),
+            ("| Iowa, | 50999, USA |", "50999"),
         ] {
             assert!(at(source, part), "{source}");
         }
@@ -685,6 +710,8 @@ mod tests {
             ("| by $50999 | Road |", "50999"),
             ("| Boxes | 50999 on hand |", "50999"),
             ("| of Forty | men |", "Forty"),
+            ("| Boxes | 50999, USA |", "50999"),
+            ("| Iowa | 50999 Boxes |", "50999"),
         ] {
             assert!(!at(source, part), "{source}");
         }
