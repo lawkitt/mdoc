@@ -849,3 +849,234 @@ fn a_cancelled_mark_another_document_knows_stays_the_projects(cx: &mut TestAppCo
             .any(|name| name.originals.iter().any(|o| &**o == "lease"))
     );
 }
+
+/// Mark `word` by hand in `category`, as a pick in the pill's menu does.
+fn mark_as(
+    view: &Entity<DocumentView>,
+    cx: &mut VisualTestContext,
+    word: &str,
+    category: mdoc_pii::Category,
+) {
+    view.update_in(cx, |view, window, cx| {
+        let start = view.editor.read(cx).text().find(word).unwrap();
+        view.editor.update(cx, |editor, cx| {
+            editor.set_selection(start..start + word.len(), cx)
+        });
+        view.add_manual_candidate(Some(category), window, cx);
+    });
+    draw(cx);
+}
+
+/// Codex on #1465: a person a scan finds while marked as an organization is
+/// the scan's person once the mark is undone, and the inflected surname
+/// elsewhere never leaves as written.
+#[gpui::test]
+fn undoing_a_mark_keeps_the_person_a_scan_found(cx: &mut TestAppContext) {
+    const FULL: &str = "Павлова Марина Сергеевна";
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let text = format!("Anna Petrova и {FULL} пришли. Позже Павлову ждали.");
+    open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        &text,
+        &[("Anna Petrova", Person)],
+    );
+    let view = active(&tabs, cx);
+    mark_as(&view, cx, FULL, mdoc_pii::Category::Organization);
+    view.update(cx, |view, cx| {
+        let text = view.editor.read(cx).text().to_owned();
+        let start = text.find(FULL).unwrap();
+        let found = vec![mdoc_pii::Detection {
+            range: start..start + FULL.len(),
+            category: Person,
+            score: 0.9,
+            recognizer: mdoc_pii::Recognizer::Model,
+        }];
+        view.pii.review_mut().ingest(&text, found).unwrap();
+        view.review_changed(cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let marked = (view.pii.review().variants().iter())
+            .find(|v| &*v.original == FULL)
+            .unwrap();
+        assert_eq!(marked.category, mdoc_pii::Category::Organization);
+    });
+    view.update_in(cx, |view, window, cx| {
+        window.focus(&view.editor.read(cx).focus_handle(cx), cx);
+    });
+    cx.dispatch_action(mdoc_editor::Undo);
+    written(cx);
+    view.read_with(cx, |view, _| {
+        let review = view.pii.review();
+        let pending: Vec<_> = (review.candidates().iter())
+            .map(|c| review.variant(c.variant).unwrap())
+            .map(|v| (v.original.to_string(), v.category, v.replacement.clone()))
+            .collect();
+        assert_eq!(
+            pending,
+            [FULL, "Павлову"].map(|w| (w.to_string(), Person, "PERSON_2".to_string()))
+        );
+    });
+    // Redo is the mark again, and Undo the scan's.
+    cx.dispatch_action(mdoc_editor::Redo);
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let review = view.pii.review();
+        let marked = review.variant(review.candidates()[0].variant).unwrap();
+        assert_eq!(marked.category, mdoc_pii::Category::Organization);
+    });
+    cx.dispatch_action(mdoc_editor::Undo);
+    cx.run_until_parked();
+    view.update_in(cx, |view, window, cx| {
+        view.apply_all_pii(&PiiApplyAll, window, cx)
+    });
+    let (left, refused, copied) = leaves(&view, cx);
+    assert_eq!((left, refused), (0, None));
+    assert!(
+        copied.ends_with("PERSON_1 и PERSON_2 пришли. Позже PERSON_2 ждали."),
+        "{copied}"
+    );
+}
+
+/// Codex on #1465: a second mark of a word, in another category, and its
+/// Cancel bring no name back that the first one saved.
+#[gpui::test]
+fn a_second_cancelled_mark_brings_the_first_back_no_more(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        TEXT,
+        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
+    );
+    let view = active(&tabs, cx);
+    written(cx);
+    mark_as(&view, cx, "lease", Person);
+    written(cx);
+    cancel_mark(cx);
+    written(cx);
+    mark_as(&view, cx, "lease", mdoc_pii::Category::Organization);
+    cancel_mark(cx);
+    let (left, refused, _) = leaves(&view, cx);
+    assert_eq!((left, refused), (0, None));
+    // Saved between, and reopened, it stays so.
+    mark_as(&view, cx, "lease", mdoc_pii::Category::Organization);
+    written(cx);
+    cancel_mark(cx);
+    let (left, refused, _) = leaves(&view, cx);
+    assert_eq!((left, refused), (0, None));
+    let view = reopened(&tabs, cx, id);
+    let (left, refused, copied) = leaves(&view, cx);
+    assert_eq!((left, refused), (0, None));
+    assert!(copied.ends_with("about the lease."), "{copied}");
+}
+
+/// Codex on #1465: a mark taken back keeps only its own wording in the
+/// mapping: Not a name on another of the same alias still removes that one.
+#[gpui::test]
+fn a_cancelled_mark_leaves_not_a_name_of_another_wording_alone(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        "Anna Petrova of ACME met acme.",
+        &[("Anna Petrova", Person)],
+    );
+    let view = active(&tabs, cx);
+    mark_as(&view, cx, "ACME", mdoc_pii::Category::Organization);
+    written(cx);
+    mark_as(&view, cx, "acme", mdoc_pii::Category::Organization);
+    written(cx);
+    cancel_mark(cx);
+    view.update(cx, |view, cx| {
+        let review = view.pii.review_mut();
+        let mentions: Vec<_> = (review.candidates().iter())
+            .map(|c| (c.variant, c.range.clone()))
+            .collect();
+        assert_eq!(mentions.len(), 1);
+        review.not_a_name_mentions(mentions, &Default::default());
+        view.review_changed(cx);
+        view.save_now(cx);
+    });
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+    let stored = vault(&tabs, cx).document(document.as_str()).unwrap();
+    let wordings: Vec<_> = (stored.mapping.identities.iter())
+        .flat_map(|i| i.originals.clone())
+        .collect();
+    assert_eq!(wordings, ["Anna Petrova", "acme"]);
+}
+
+/// Codex on #1465: a word whose mark was taken back before any save is
+/// proposed when another member gives it to the Project, under the alias
+/// the mark had here.
+#[gpui::test]
+fn a_members_name_is_proposed_where_its_mark_was_cancelled(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let other = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "other.md",
+        "Clara Moss read the lease.",
+        &[("Clara Moss", Person)],
+    );
+    let project = new_project(&tabs, cx, other);
+    let letter = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        TEXT,
+        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
+    );
+    move_tab(&tabs, cx, letter, Some(&project));
+    written(cx);
+    let view = active(&tabs, cx);
+    mark_as(&view, cx, "lease", Person);
+    cancel_mark(cx);
+    written(cx);
+    let (left, refused, _) = leaves(&view, cx);
+    assert_eq!((left, refused), (0, None));
+
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(other, window, cx));
+    cx.run_until_parked();
+    let member = active(&tabs, cx);
+    mark_as(&member, cx, "lease", Person);
+    let alias = member.read_with(cx, |v, _| {
+        let review = v.pii.review();
+        (review.variant(review.candidates()[0].variant))
+            .map(|v| v.replacement.clone())
+            .unwrap()
+    });
+    assert!(
+        view.read_with(cx, |v, _| v
+            .pii
+            .review()
+            .identity_by_alias(&alias)
+            .is_some()),
+        "{alias}: the same next alias"
+    );
+    key(cx, "escape");
+    written(cx);
+    view.read_with(cx, |v, _| assert_eq!(v.pii.review().remaining(), 1));
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(letter, window, cx));
+    let (_, refused, copied) = leaves(&view, cx);
+    assert_eq!(copied, "before");
+    assert_eq!(refused.as_deref(), Some("1 proposal is left to review."));
+}

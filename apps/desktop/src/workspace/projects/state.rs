@@ -158,21 +158,21 @@ pub(super) fn renames_of(mapping: &Mapping) -> Vec<(String, ExportedIdentity)> {
         .collect()
 }
 
-/// Fold a document's names into `mapping`, the Project's or its own while
-/// Unfiled: its identities, what an undo of its Not a name gave back, and
-/// its Not a name wordings, left off this document alone where `in_use`
-/// finds their identity needed (restored in another document).
-pub(in crate::workspace) fn fold(
+/// Fold a document's names into `mapping`, its Project's: its identities,
+/// what an undo of its Not a name gave back, and its Not a name wordings,
+/// which stay where `in_use` finds their alias restored in another
+/// document.
+pub(super) fn fold(
     mapping: &mut Mapping,
     identities: &[ExportedIdentity],
     kept: &[(String, String)],
     not_names: &[(String, String)],
     document: &str,
-    in_use: impl Fn(&mdoc_vault::Identity) -> bool,
+    in_use: impl Fn(&str) -> bool,
 ) {
     mapping.merge_from(identities, Some(document));
     mapping.refill(kept, document);
-    mapping.drop_wordings(not_names, document, in_use);
+    mapping.drop_wordings(not_names, document, |identity| in_use(&identity.alias));
 }
 
 /// Copy what this window keeps of a Project over `stored`: everything a

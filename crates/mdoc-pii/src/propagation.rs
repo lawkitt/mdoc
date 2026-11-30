@@ -1939,7 +1939,10 @@ impl Review {
             .iter()
             .filter(|_| !marked)
             .filter(|v| {
-                v.category == Category::Person && v.detected && v.priority == 0 && !v.mid_sentence
+                v.category == Category::Person
+                    && v.detected
+                    && self.mark_priority(v) == 0
+                    && !v.mid_sentence
             })
             .filter(|v| match parse_form(&v.original) {
                 Some(form @ Form::Word { titled: false, .. }) => {
@@ -1965,7 +1968,7 @@ impl Review {
             self.variant(c.variant).is_some_and(|v| {
                 v.category == Category::Person
                     && !v.kept
-                    && v.priority == 0
+                    && self.mark_priority(v) == 0
                     && !self.identities.reassigned(v.id)
             })
         };
@@ -2067,6 +2070,92 @@ impl Review {
         }
         added
     }
+    /// Forms of the other known names inside marks that may be taken back,
+    /// as a scan without those marks proposes them: seeded now, though the
+    /// mark holds their mentions until then.
+    pub(super) fn propagate_under_marks(&mut self, source: &str) {
+        let marks: HashSet<u64> = self
+            .variants()
+            .iter()
+            .map(|v| v.id)
+            .filter(|id| self.cancellable_mark(*id))
+            .collect();
+        let (under, free): (Vec<_>, Vec<_>) = self
+            .candidates()
+            .iter()
+            .map(|c| (c.variant, c.range.clone()))
+            .partition(|(id, _)| marks.contains(id));
+        if under.is_empty() {
+            return;
+        }
+        let marked: HashSet<&str> = marks
+            .iter()
+            .filter_map(|id| self.variant(*id))
+            .map(|v| v.original.as_ref())
+            .collect();
+        let names: Vec<_> = self
+            .known_people()
+            .into_iter()
+            .filter(|(_, wording)| !marked.contains(wording.as_ref()))
+            .collect();
+        let people =
+            People::new(names.iter().map(|(id, w)| (*id, w.as_ref()))).reading(&self.source);
+        let mut covered: Vec<_> = free
+            .into_iter()
+            .map(|(_, range)| range)
+            .chain(self.applied().iter().map(|a| a.range.clone()))
+            .chain(self.tracking.exclusions.iter().map(|e| e.range.clone()))
+            .collect();
+        covered.sort_by_key(|r| r.start);
+        let mut found: Vec<(&str, bool, bool, Option<u64>)> = Vec::new();
+        for (range, common, surname) in find_forms_with(source, &people, &covered, &covered, true) {
+            let wording = &source[range.clone()];
+            if under.iter().any(|(_, mark)| super::overlaps(mark, &range))
+                && !found.iter().any(|(w, ..)| *w == wording)
+            {
+                let target = people.target_of(wording, surname);
+                found.push((wording, common, surname, target));
+            }
+        }
+        let wordings: Vec<_> = names
+            .iter()
+            .filter(|(_, w)| crate::identities::split_full_name(w).is_some())
+            .collect();
+        let texts: Vec<&str> = wordings.iter().map(|(_, w)| w.as_ref()).collect();
+        for (wording, index) in case_repeats(source, &texts, &covered) {
+            if !found.iter().any(|(w, ..)| *w == wording) {
+                found.push((wording, false, false, Some(wordings[index].0)));
+            }
+        }
+        let mut aside = Vec::new();
+        for (wording, common, surname, target) in found {
+            let id = match self.candidates.by_original(wording) {
+                Some(id) if self.cancellable_mark(id) => {
+                    aside.push(self.set_aside_mark(id, Category::Person, target));
+                    id
+                }
+                Some(_) => continue,
+                None => self.seed_form(wording, target),
+            };
+            if let Some(variant) = self.candidates.variant_mut(id) {
+                variant.recognizer = Some(Recognizer::Propagation);
+                variant.mid_sentence = common;
+                variant.surname = surname;
+                variant.managed = true;
+            }
+        }
+        for mark in aside {
+            self.put_back_mark(mark);
+        }
+        self.refresh(source);
+    }
+    /// Links to a full name whose mark was put back, part of the undo step
+    /// that holds it: its base links stay for when it is taken back.
+    pub(super) fn relink_marked(&mut self, source: &str) {
+        self.refresh(source);
+        let people = self.people();
+        self.relink_forms(&people, true);
+    }
     /// Link forms again as names come and go: a form joins its one
     /// candidate full name, and with none (another person shares it, or the
     /// name is gone) returns to an identity of its own. A scan's lone
@@ -2157,7 +2246,7 @@ impl Review {
     fn loose(&self, v: &super::Variant) -> bool {
         v.detected
             && !v.managed
-            && v.priority == 0
+            && self.mark_priority(v) == 0
             && v.identity == v.id
             && !self.tracking.uses_identity(v.identity)
             && self.variants().iter().all(|other| {

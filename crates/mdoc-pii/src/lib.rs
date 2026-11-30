@@ -689,8 +689,16 @@ impl Review {
             version: self.discovery_version,
             originals: self.variants().iter().map(|g| g.original.clone()).collect(),
             enabled: self.variants().iter().map(|g| !g.kept).collect(),
-            priority: self.variants().iter().map(|g| g.priority).collect(),
-            mid_sentence: self.variants().iter().map(|g| g.mid_sentence).collect(),
+            priority: self
+                .variants()
+                .iter()
+                .map(|g| self.mark_priority(g))
+                .collect(),
+            mid_sentence: self
+                .variants()
+                .iter()
+                .map(|g| g.mid_sentence && !self.identities.every_mention(g.id))
+                .collect(),
             unglued: self
                 .variants()
                 .iter()
@@ -889,10 +897,26 @@ impl Review {
             selected.push(detection);
         }
         self.refresh(source);
+        // Marks of what this scan finds are set aside while it reads, so
+        // what it proposes stands when a mark is taken back.
+        let mut marks = Vec::new();
+        let mut found = HashSet::new();
         for detection in &selected {
             let text = &source[detection.range.clone()];
             self.forget_cancelled(text);
-            self.found_by_scan(text);
+            if let Some(id) = self
+                .candidates
+                .by_original(text)
+                .filter(|id| self.cancellable_mark(*id))
+            {
+                marks.push(self.set_aside_mark(id, detection.category, None));
+                found.insert(id);
+            }
+        }
+        let ranges: Vec<_> = selected.iter().map(|d| d.range.clone()).collect();
+        let hidden = self.hide_marks_over(&ranges);
+        if !marks.is_empty() || !hidden.is_empty() {
+            self.refresh(source);
         }
         let first = self.next_id;
         selected.sort_by_key(|detection| detection.range.start);
@@ -1016,7 +1040,7 @@ impl Review {
                 forms.push(detection);
             } else {
                 let id = self.add_seed(text, detection.category);
-                self.recognized(id, first, detection.recognizer);
+                self.recognized(id, first, &found, detection.recognizer);
                 if unlimited.contains(text) {
                     if let Some(variant) = self.candidates.variant_mut(id) {
                         variant.cues = None;
@@ -1027,7 +1051,7 @@ impl Review {
                     } else {
                         discovery::Cue::Before(discovery::cue_before(source, detection.range.start))
                     };
-                    self.cued(id, first, cue);
+                    self.cued(id, first, &found, cue);
                 }
             }
         }
@@ -1038,7 +1062,7 @@ impl Review {
             let text = &source[detection.range];
             let target = self.propagation_target(text);
             let id = self.seed_form(text, target);
-            self.recognized(id, first, detection.recognizer);
+            self.recognized(id, first, &found, detection.recognizer);
         }
         // Variants this scan seeded, including the name forms derived from
         // them; marked first, so propagation can link this scan's own lone
@@ -1050,26 +1074,38 @@ impl Review {
         };
         mark_detected(self);
         self.propagate(source, false);
+        self.propagate_under_marks(source);
         mark_detected(self);
+        if !marks.is_empty() || !hidden.is_empty() {
+            for mark in marks {
+                self.put_back_mark(mark);
+            }
+            self.show_marks(hidden);
+            self.relink_marked(source);
+        }
         self.refresh(source);
         self.mark_scanned();
         Ok(())
     }
     /// The recognizer of variant `id` when this scan created it (its id
-    /// is past `first`); a marked, Project or restored variant keeps `None`.
-    fn recognized(&mut self, id: u64, first: u64, recognizer: Recognizer) {
-        if let Some(variant) = self.candidates.variant_mut(id).filter(|v| v.id > first) {
+    /// is past `first`) or `found` what a set-aside mark marks; a marked, Project or restored variant keeps `None`.
+    fn recognized(&mut self, id: u64, first: u64, found: &HashSet<u64>, recognizer: Recognizer) {
+        if let Some(variant) = self
+            .candidates
+            .variant_mut(id)
+            .filter(|v| v.id > first || found.contains(&v.id))
+        {
             variant.recognizer.get_or_insert(recognizer);
         }
     }
     /// Date variant `id` counts mentions after `cue` too. One this scan
     /// created counts only those; a marked, Project or restored date keeps
     /// every mention.
-    fn cued(&mut self, id: u64, first: u64, cue: discovery::Cue) {
+    fn cued(&mut self, id: u64, first: u64, found: &HashSet<u64>, cue: discovery::Cue) {
         let Some(variant) = self.candidates.variant_mut(id) else {
             return;
         };
-        if variant.id > first {
+        if variant.id > first || found.contains(&variant.id) {
             variant.cues.get_or_insert_default();
         }
         if let Some(cues) = variant.cues.as_mut().filter(|cues| !cues.contains(&cue)) {

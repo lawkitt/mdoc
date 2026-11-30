@@ -781,12 +781,7 @@ impl Pending {
                 // Unfiled: no other document shares its names.
                 record.mapping.merge_from(&self.identities, Some(&id));
                 record.mapping.refill(&self.kept, &id);
-                // A mark saved and then undone is left off as a Not a name
-                // is, but stays in the mapping: a reply may use its alias.
-                let left_off = [&self.not_names[..], &self.cancelled[..]].concat();
-                (record.mapping).drop_wordings(&left_off, &id, |identity| {
-                    (self.cancelled.iter()).any(|(alias, _)| identity.names(alias))
-                });
+                (record.mapping).leave_off(&self.not_names, &self.cancelled, &id);
             }
             record.set_ready(ready);
         })?;

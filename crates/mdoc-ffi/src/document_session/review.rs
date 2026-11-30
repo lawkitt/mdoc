@@ -790,7 +790,7 @@ impl ReviewText {
         let unmatched: Vec<_> = plan
             .unmatched
             .into_iter()
-            .filter(|c| self.review.identity_by_alias(&c.alias).is_none())
+            .filter(|c| self.review.lacks(c))
             .collect();
         if !unmatched.is_empty() {
             if plan.changes.is_empty() {

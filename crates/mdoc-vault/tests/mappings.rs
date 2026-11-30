@@ -1610,3 +1610,23 @@ fn a_move_clears_the_documents_saved_review() {
     drop(vault);
     assert_eq!(summary(&folder.open()), None);
 }
+
+/// A mark taken back (#1451) is noted by its own (alias, wording) pair and
+/// stays in the mapping; another wording of its alias that is Not a name
+/// goes, and so does the same one once it is Not a name itself.
+#[test]
+fn a_mark_taken_back_is_left_off_by_its_own_pair() {
+    let document = "a".repeat(32);
+    let pair = |alias: &str, wording: &str| (alias.to_string(), wording.to_string());
+    let mut mapping = mapping(&[person("PERSON_1", &["ACME", "acme"])]);
+    let cancelled = [pair("PERSON_1", "acme"), pair("PERSON_9", "acme")];
+    mapping.leave_off(&[pair("PERSON_1", "ACME")], &cancelled, &document);
+    assert_eq!(mapping.identities[0].originals, ["acme"]);
+    assert_eq!(mapping.not_names_of(&document), [pair("PERSON_1", "acme")]);
+    // Known again: no longer left off.
+    mapping.leave_off(&[], &[], &document);
+    assert!(mapping.not_names.is_empty());
+    mapping.leave_off(&[pair("PERSON_1", "acme")], &cancelled, &document);
+    assert!(mapping.identities[0].originals.is_empty());
+    assert!(mapping.not_names.is_empty());
+}

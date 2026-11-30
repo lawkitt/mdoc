@@ -366,7 +366,7 @@ impl Workspace {
                 &kept,
                 &not_names,
                 &member,
-                |identity| used.contains(&identity.alias),
+                |alias| used.contains(alias),
             );
             // A wording taken off leaves both lists, whatever session put it
             // there, unless another open member lists it.

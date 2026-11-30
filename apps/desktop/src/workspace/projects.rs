@@ -22,7 +22,7 @@ use gpui::{App, Entity};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::MoveUndo;
 pub(crate) use state::ProjectLink;
-pub(super) use state::{Projects, fold, keep_fields};
+pub(super) use state::{Projects, keep_fields};
 use std::collections::HashSet;
 
 gpui::actions!(

@@ -523,6 +523,39 @@ impl Mapping {
         document: &str,
         in_use: impl Fn(&Identity) -> bool,
     ) {
+        self.drop_or_note(pairs, document, |identity, _| in_use(identity));
+    }
+
+    /// [`Self::drop_wordings`] of an Unfiled `document`'s `not_names`, with
+    /// the (alias, wording) pairs of marks it took back noted as left off:
+    /// such a wording stays, as a reply may use its alias, unless it is
+    /// Not a name itself.
+    pub fn leave_off(
+        &mut self,
+        not_names: &[(String, String)],
+        cancelled: &[(String, String)],
+        document: &str,
+    ) {
+        let has = |pairs: &[(String, String)], identity: &Identity, wording: &str| {
+            pairs
+                .iter()
+                .any(|(alias, w)| w == wording && identity.names(alias))
+        };
+        self.drop_or_note(
+            &[not_names, cancelled].concat(),
+            document,
+            |identity, wording| {
+                has(cancelled, identity, wording) && !has(not_names, identity, wording)
+            },
+        );
+    }
+
+    fn drop_or_note(
+        &mut self,
+        pairs: &[(String, String)],
+        document: &str,
+        in_use: impl Fn(&Identity, &str) -> bool,
+    ) {
         let mut kept = Vec::new();
         for (alias, wording) in pairs {
             let Some(identity) = self.identities.iter_mut().find(|i| i.names(alias)) else {
@@ -531,8 +564,11 @@ impl Mapping {
             if !identity.originals.contains(wording) {
                 continue;
             }
-            if in_use(identity) {
-                kept.push((identity.alias.clone(), wording.clone()));
+            if in_use(identity, wording) {
+                let pair = (identity.alias.clone(), wording.clone());
+                if !kept.contains(&pair) {
+                    kept.push(pair);
+                }
                 continue;
             }
             identity.originals.retain(|o| o != wording);

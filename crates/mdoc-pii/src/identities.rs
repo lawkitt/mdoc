@@ -30,11 +30,20 @@ pub struct IdentityPolicy {
     /// Variants whose entry in `variants` propagation made, not the user;
     /// it may move them again.
     automatic: HashSet<u64>,
-    /// Dates of birth marked by hand: every mention counts, not only those
-    /// after its labels (#466); undone with the mark.
+    /// Marked by hand: every mention of a date of birth counts, not only
+    /// those after its labels (#466), and of an ordinary word, at a
+    /// sentence's start too; undone with the mark.
     every_mention: HashSet<u64>,
 }
 pub type IdentitySnapshot = Arc<IdentityPolicy>;
+/// A mark's policy while a scan reads as if it was not made.
+pub(super) struct SetAside {
+    group: u64,
+    identity: Option<u64>,
+    kept: Option<bool>,
+    assigned: Option<u64>,
+    automatic: bool,
+}
 /// `HashMap` entries sorted by key.
 fn sorted_pairs<V: Clone>(map: &HashMap<u64, V>) -> Vec<(u64, V)> {
     let mut pairs: Vec<_> = map.iter().map(|(id, value)| (*id, value.clone())).collect();
@@ -623,7 +632,7 @@ impl Review {
                     .peekable();
                 self.identity(id).is_some_and(|i| i.category == category)
                     && variants.peek().is_some()
-                    && variants.all(|variant| variant.detected && variant.priority == 0)
+                    && variants.all(|variant| variant.detected && self.mark_priority(variant) == 0)
                     && !self.tracking.uses_identity(id)
             })
             .collect();
@@ -817,14 +826,51 @@ impl Review {
             .filter(|variant| !self.cancelled_mark(variant.id))
     }
     /// [`Self::cancelled_mark`]s as (alias, wording) pairs: what a save of
-    /// an Unfiled document notes in its mapping as left off.
+    /// an Unfiled document notes in its mapping as left off. Each wording
+    /// under every alias this review gave: an earlier mark of it may have
+    /// been saved under another.
     pub fn cancelled_pairs(&self) -> Vec<(String, String)> {
-        self.alias_pairs(
-            self.variants()
+        let cancelled: Vec<_> = self
+            .variants()
+            .iter()
+            .filter(|variant| self.cancelled_mark(variant.id))
+            .map(|variant| variant.original.as_ref())
+            .collect();
+        if cancelled.is_empty() {
+            return Vec::new();
+        }
+        let mut aliases: Vec<_> = self.identities.aliases().collect();
+        aliases.sort_unstable();
+        aliases.dedup();
+        cancelled
+            .into_iter()
+            .flat_map(|wording| {
+                aliases
+                    .iter()
+                    .map(move |alias| (alias.to_string(), wording.to_string()))
+            })
+            .collect()
+    }
+    /// Whether this review knows `name` neither by its alias in use nor by
+    /// its wordings: a Project's name to seed. An identity left by a mark
+    /// taken back may hold the alias, and counts for nothing.
+    pub fn lacks(&self, name: &super::restore::ExportedIdentity) -> bool {
+        if self.identity_by_alias(&name.alias).is_none() {
+            return true;
+        }
+        let named = |id: Option<u64>| {
+            id.and_then(|id| self.identity(id))
+                .is_some_and(|identity| identity.alias == name.alias)
+        };
+        let in_use = self
+            .known_variants()
+            .any(|variant| named(self.variant_identity(variant.id)))
+            || self.applied().iter().any(|a| named(Some(a.step.identity)));
+        !in_use
+            && name
+                .originals
                 .iter()
-                .filter(|variant| self.cancelled_mark(variant.id))
-                .map(|variant| (self.variant_identity(variant.id), variant.original.clone())),
-        )
+                .any(|original| !self.known_variants().any(|v| v.original == *original))
     }
     /// Forget the cancelled mark of `original`, so what seeds it now starts
     /// as if it was never marked. Its identity stays: Redo may need it.
@@ -847,33 +893,172 @@ impl Review {
         self.candidates.forget(&groups);
         self.discovery_version += 1;
     }
-    /// A scan found `original`, which a mark still in place seeded: it and
-    /// its forms stay proposed when the mark is taken back.
-    pub(super) fn found_by_scan(&mut self, original: &str) {
-        let Some(id) = self
-            .candidates
-            .by_original(original)
-            .filter(|id| self.marked(*id) && self.variant(*id).is_some_and(|v| v.keep_default))
-        else {
-            return;
+    /// A mark in place that Cancel or Undo can still take back.
+    pub(super) fn cancellable_mark(&self, group: u64) -> bool {
+        self.marked(group)
+            && self
+                .variant(group)
+                .is_some_and(|v| v.keep_default && !v.kept)
+            && self.identities.history.values().any(|policy| {
+                !self
+                    .variant_lineage(group)
+                    .any(|g| policy.kept.contains_key(&g.id))
+            })
+    }
+    /// A manual mark's priority, while the mark is in place.
+    pub(super) fn mark_priority(&self, variant: &super::Variant) -> u64 {
+        if variant.priority > 0
+            && self
+                .variant_lineage(variant.id)
+                .any(|g| self.identities.policy.kept.contains_key(&g.id))
+        {
+            variant.priority
+        } else {
+            0
+        }
+    }
+    /// A scan found what the cancellable mark `group` marks, in `category`
+    /// (as a form of identity `link`): until [`Self::put_back_mark`], as if
+    /// the scan alone had seeded it, which is what taking the mark back
+    /// returns to. The mark's category and matching become part of the
+    /// undo steps that hold it.
+    pub(super) fn set_aside_mark(
+        &mut self,
+        group: u64,
+        category: Category,
+        link: Option<u64>,
+    ) -> SetAside {
+        let identity = self.variant_identity(group);
+        let original = self.variant(group).map(|v| v.original.clone());
+        let base = self.variant(group).map(|v| v.identity);
+        // Its base as the undone steps leave it, not as edited since.
+        let same = base
+            .and_then(|id| self.identities.definitions.get(&id))
+            .is_some_and(|i| i.category == category);
+        let same = same && link.is_none();
+        let target = match (same, &original) {
+            (true, _) | (_, None) => base,
+            (false, Some(original)) => {
+                let id = self
+                    .identities
+                    .normalized_identity(original, category)
+                    .or(link)
+                    .unwrap_or_else(|| self.new_identity(category));
+                self.identities.remember_normalized(original, category, id);
+                Some(id)
+            }
         };
-        let identity = self.variant_identity(id);
+        // The forms the mark found too.
         let groups: HashSet<_> = self
             .variants()
             .iter()
             .filter(|variant| {
-                self.variant_lineage(variant.id).any(|g| {
-                    g.id == id
-                        || (g.recognizer == Some(super::Recognizer::Propagation)
-                            && self.variant_identity(g.id) == identity)
-                })
+                variant.keep_default
+                    && self.variant_lineage(variant.id).any(|g| {
+                        g.id == group
+                            || (g.recognizer == Some(super::Recognizer::Propagation)
+                                && self.variant_identity(g.id) == identity)
+                    })
             })
             .map(|variant| variant.id)
             .collect();
+        let spellings: HashSet<_> = groups
+            .iter()
+            .copied()
+            .filter(|id| self.variant_lineage(*id).any(|g| g.id == group))
+            .collect();
         for variant in &mut self.candidates.variants {
-            variant.keep_default &= !groups.contains(&variant.id);
+            if !groups.contains(&variant.id) {
+                continue;
+            }
+            variant.keep_default = false;
+            if spellings.contains(&variant.id) {
+                variant.detected = true;
+                variant.recognizer = None;
+                variant.mid_sentence = false;
+                variant.cues = None;
+                variant.managed = false;
+                variant.own = None;
+                variant.surname = false;
+                if let (Some(target), true) = (target, Some(variant.identity) == base) {
+                    variant.identity = target;
+                }
+            }
+        }
+        let policy = Arc::make_mut(&mut self.identities.policy);
+        let aside = SetAside {
+            group,
+            identity,
+            kept: policy.kept.remove(&group),
+            assigned: policy.variants.remove(&group),
+            automatic: policy.automatic.remove(&group),
+        };
+        policy.every_mention.remove(&group);
+        self.sync_identity_variants();
+        self.discovery_version += 1;
+        aside
+    }
+    /// Cancellable marks with a mention over one of `ranges` propose nothing
+    /// until [`Self::show_marks`]: what a scan found there has its own.
+    pub(super) fn hide_marks_over(&mut self, ranges: &[Range<usize>]) -> Vec<(u64, Option<bool>)> {
+        let marks: HashSet<u64> = (self.variants().iter())
+            .map(|v| v.id)
+            .filter(|id| self.cancellable_mark(*id))
+            .collect();
+        let over: HashSet<u64> = (self.candidates().iter())
+            .filter(|c| marks.contains(&c.variant))
+            .filter(|c| ranges.iter().any(|r| super::overlaps(r, &c.range)))
+            .map(|c| c.variant)
+            .collect();
+        over.into_iter()
+            .map(|id| {
+                let kept = self.identities.policy.kept.get(&id).copied();
+                self.set_kept(id, true);
+                (id, kept)
+            })
+            .collect()
+    }
+    pub(super) fn show_marks(&mut self, hidden: Vec<(u64, Option<bool>)>) {
+        for (id, kept) in hidden {
+            let policy = Arc::make_mut(&mut self.identities.policy);
+            match kept {
+                Some(kept) => policy.kept.insert(id, kept),
+                None => policy.kept.remove(&id),
+            };
         }
         self.sync_identity_variants();
+        self.discovery_version += 1;
+    }
+    /// The mark is in place again.
+    pub(super) fn put_back_mark(&mut self, aside: SetAside) {
+        let group = aside.group;
+        let moved = aside
+            .identity
+            .filter(|id| self.variant(group).is_some_and(|v| v.identity != *id));
+        let policy = Arc::make_mut(&mut self.identities.policy);
+        if let Some(kept) = aside.kept {
+            policy.kept.insert(group, kept);
+        }
+        if let Some(assigned) = aside.assigned {
+            policy.variants.insert(group, assigned);
+        }
+        if aside.automatic {
+            policy.automatic.insert(group);
+        }
+        for policy in
+            std::iter::once(&mut self.identities.policy).chain(self.identities.history.values_mut())
+        {
+            if !policy.kept.contains_key(&group) {
+                continue;
+            }
+            let policy = Arc::make_mut(policy);
+            policy.every_mention.insert(group);
+            if let Some(identity) = moved {
+                policy.variants.entry(group).or_insert(identity);
+            }
+        }
+        self.sync_identity_variants();
+        self.discovery_version += 1;
     }
     pub(super) fn set_kept(&mut self, group: u64, kept: bool) {
         Arc::make_mut(&mut self.identities.policy)

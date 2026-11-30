@@ -3629,6 +3629,8 @@ fn mark(
     review
         .add_manual(source, start..start + word.len(), category)
         .unwrap();
+    let (from, to) = (review.revision(), review.revision() + 1);
+    review.commit_identity_snapshot(from, to, before.clone());
     before
 }
 fn take_back(review: &mut Review, source: &str, before: crate::identities::IdentitySnapshot) {
@@ -3771,4 +3773,113 @@ fn a_scan_or_a_project_proposes_a_wording_whose_mark_was_taken_back() {
     // The Project learns it from another document.
     synced.seed(&scanned.export_identities(), source);
     assert_eq!(pending(&synced), expected);
+}
+
+/// Codex on #1465: what a scan finds, or propagates, at a mark that can
+/// still be undone stands as the scan alone proposes it once the mark is
+/// taken back; while the mark is in place it decides.
+#[test]
+fn a_scan_reads_under_a_mark_as_if_it_was_not_made() {
+    let full = "Павлова Марина Сергеевна";
+    let cases = [
+        // (text, marked, category, detected, category)
+        (
+            "Павлова Марина Сергеевна пришла. Позже Павлову ждали.",
+            full,
+            Category::Organization,
+            vec![(full, Category::Person)],
+        ),
+        // The mark is a form of the name, or holds one.
+        (
+            "Павлова Марина Сергеевна пришла. Позже Павлову ждали.",
+            "Павлову",
+            Category::Organization,
+            vec![(full, Category::Person)],
+        ),
+        (
+            "Павлова Марина Сергеевна пришла. Позже дело Павловой ждали.",
+            "дело Павловой",
+            Category::Other,
+            vec![(full, Category::Person)],
+        ),
+        (
+            "Павлова Марина Сергеевна пришла. Позже г-жу Павлову ждали.",
+            "г-жу Павлову",
+            Category::Person,
+            vec![(full, Category::Person)],
+        ),
+        // The mark holds the name.
+        (
+            "Вот Павлова Марина Сергеевна пришла. Позже Павлову ждали.",
+            "Вот Павлова Марина Сергеевна",
+            Category::Other,
+            vec![(full, Category::Person)],
+        ),
+        // Marked as a person, found as an organization.
+        (
+            "Acme Ltd paid. Acme Ltd left.",
+            "Acme Ltd",
+            Category::Person,
+            vec![("Acme Ltd", Category::Organization)],
+        ),
+    ];
+    let shown = |review: &Review, source: &str| -> Vec<(String, Category)> {
+        review
+            .candidates()
+            .iter()
+            .map(|c| {
+                let category = review.variant(c.variant).unwrap().category;
+                (source[c.range.clone()].to_string(), category)
+            })
+            .collect()
+    };
+    for (source, marked, category, found) in cases {
+        let detections = || -> Vec<_> {
+            found
+                .iter()
+                .map(|(wording, category)| {
+                    let start = source.find(wording).unwrap();
+                    detection(start..start + wording.len(), *category)
+                })
+                .collect()
+        };
+        let mut scanned = Review::default();
+        scanned.ingest(source, detections()).unwrap();
+        let expected = shown(&scanned, source);
+
+        let mut review = Review::default();
+        let before = mark(&mut review, source, marked, category);
+        review.ingest(source, detections()).unwrap();
+        assert!(
+            shown(&review, source).contains(&(marked.to_string(), category)),
+            "{marked}: {:?}",
+            shown(&review, source)
+        );
+        take_back(&mut review, source, before);
+        assert_eq!(shown(&review, source), expected, "{marked}");
+    }
+}
+
+/// Codex on #1465: a date of birth's labels limit it again once its mark is
+/// taken back, as a scan of it alone does.
+#[test]
+fn a_scanned_date_keeps_its_labels_under_a_mark() {
+    let source = "Born 3 May 1984. Signed 3 May 1984.";
+    let date = "3 May 1984";
+    let at = source.find(date).unwrap();
+    let found = || {
+        vec![Detection {
+            recognizer: Recognizer::Context,
+            ..detection(at..at + date.len(), Category::Date)
+        }]
+    };
+    let mut scanned = Review::default();
+    scanned.ingest(source, found()).unwrap();
+    assert_eq!(scanned.remaining(), 1);
+    let mut review = Review::default();
+    let before = mark(&mut review, source, date, Category::Date);
+    review.ingest(source, found()).unwrap();
+    assert_eq!(review.remaining(), 2, "marked: every mention");
+    take_back(&mut review, source, before);
+    assert_eq!(review.remaining(), 1);
 }
