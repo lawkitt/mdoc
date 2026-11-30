@@ -39,3 +39,7 @@ android:io.github.lawkitt.mdoc.AskAiTest#theBannerRestoresAPastedReply  #1233  2
 
 # Dropped #1241 and #1246 from the queue on the PC runner, 2026-11-25; its
 # sibling aPdfShowsItsOriginalPage is quarantined under #537.
+
+# Failed ci/ios (unit) on two unrelated queue commits, #1483 and #1485,
+# 2026-11-30 (desktop render code only).
+ios:mdocTests/LargeTableEditModeTests/testThePencilLeavesASelectedCellAloneInsideTheUpdate  #1484  2026-12-30
