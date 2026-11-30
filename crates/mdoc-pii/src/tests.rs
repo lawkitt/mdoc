@@ -3883,3 +3883,62 @@ fn a_scanned_date_keeps_its_labels_under_a_mark() {
     take_back(&mut review, source, before);
     assert_eq!(review.remaining(), 1);
 }
+
+/// An address's part that counts only in table cells (#498) and a mark of
+/// it (#1451): while marked every mention counts, and taking the mark back
+/// returns to the cells, whenever the scan came. A mark taken back is no
+/// part's neighbour.
+#[test]
+fn a_mark_taken_back_leaves_a_cell_part_to_its_cells() {
+    let source = "| Street | State |\n| --- | --- |\n| 27 Marsh Road | Iowa |\n\nIowa law governs.";
+    let cell = source.find("Iowa").unwrap();
+    let found = || {
+        vec![Detection {
+            recognizer: Recognizer::Context,
+            ..detection(cell..cell + 4, Category::Address)
+        }]
+    };
+    let mut scanned = Review::default();
+    scanned.ingest(source, found()).unwrap();
+    assert_eq!(pending(&scanned), [("Iowa", Category::Address)]);
+    for category in [Category::Address, Category::Organization] {
+        // Marked, then scanned.
+        let mut during = Review::default();
+        let before = mark(&mut during, source, "Iowa", category);
+        during.ingest(source, found()).unwrap();
+        assert_eq!(pending(&during), [("Iowa", category); 2]);
+        let reopened = Review::restore(during.save(), source, 0).unwrap();
+        assert_eq!(pending(&reopened), [("Iowa", category); 2]);
+        take_back(&mut during, source, before);
+        assert_eq!(pending(&during), [("Iowa", Category::Address)]);
+        // Marked, taken back, then scanned.
+        let mut after = Review::default();
+        let before = mark(&mut after, source, "Iowa", category);
+        take_back(&mut after, source, before);
+        after.ingest(source, found()).unwrap();
+        assert_eq!(pending(&after), [("Iowa", Category::Address)]);
+    }
+    // Scanned, then marked.
+    let before = mark(&mut scanned, source, "Iowa", Category::Address);
+    assert_eq!(scanned.remaining(), 2);
+    take_back(&mut scanned, source, before);
+    assert_eq!(scanned.remaining(), 1);
+
+    let source = "| Owner | Street |\n| --- | --- |\n| the owner of Forty | Road |";
+    let forty = source.find("Forty").unwrap();
+    let found = || {
+        vec![Detection {
+            recognizer: Recognizer::Context,
+            ..detection(forty..forty + 5, Category::Address)
+        }]
+    };
+    let mut scanned = Review::default();
+    scanned.ingest(source, found()).unwrap();
+    assert_eq!(scanned.remaining(), 0, "no neighbour");
+    let mut marked = Review::default();
+    let before = mark(&mut marked, source, "Road", Category::Address);
+    marked.ingest(source, found()).unwrap();
+    assert_eq!(marked.remaining(), 2);
+    take_back(&mut marked, source, before);
+    assert_eq!(marked.remaining(), 0);
+}

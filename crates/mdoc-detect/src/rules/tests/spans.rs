@@ -4654,3 +4654,401 @@ fn address_follow_ups_keep_names_numbers_and_paragraphs_apart() {
         );
     }
 }
+
+/// #498: an address spread over a table row's cells is one ADDRESS per
+/// cell, without the words before it or a trailing comma.
+#[test]
+fn an_address_over_a_table_rows_cells_is_proposed_cell_by_cell() {
+    for (source, parts) in [
+        (
+            "|lodged with|the clerk by|the owner of|27 Marsh|Avenue,|Flat 6,|Ostrand,|Iowa|50999|on Monday|",
+            &["27 Marsh", "Avenue", "Flat 6", "Ostrand", "Iowa", "50999"][..],
+        ),
+        (
+            "|writes from|Forty Pellin|Road|3rd|Floor,|North|Ostrand|50999|as agent|",
+            &[
+                "Forty Pellin",
+                "Road",
+                "3rd",
+                "Floor",
+                "North",
+                "Ostrand",
+                "50999",
+            ],
+        ),
+        // The words before in its cell, and after the ZIP in its own.
+        (
+            "| the owner of 27 Marsh | Avenue, Ostrand, | Iowa | 50999 on Monday |",
+            &["27 Marsh", "Avenue, Ostrand", "Iowa", "50999"],
+        ),
+        // The number alone, its type two cells on.
+        (
+            "|by|27|Marsh|Avenue|Ostrand|IA|50999|",
+            &["27", "Marsh", "Avenue", "Ostrand", "IA", "50999"],
+        ),
+        (
+            "|the owner of|27|Marsh Avenue|Ostrand|IA 50999|",
+            &["27", "Marsh Avenue", "Ostrand", "IA 50999"],
+        ),
+        // Damaged ordinals are floors.
+        (
+            "|from|27 Pellin|Road|3\"|Floor,|Ostrand|50999|",
+            &["27 Pellin", "Road", "3\"", "Floor", "Ostrand", "50999"],
+        ),
+        (
+            "|from|27 Pellin|Road|3td Floor,|Ostrand|50999|",
+            &["27 Pellin", "Road", "3td Floor", "Ostrand", "50999"],
+        ),
+        // An empty cell between, a table with a header, a quoted row.
+        (
+            "|from|27 Pellin| |Road|Ostrand|50999|",
+            &["27 Pellin", "Road", "Ostrand", "50999"],
+        ),
+        (
+            "|a|b|c|d|\n|---|---|---|---|\n|27 Pellin|Road|Salt Lake|City, Utah 50999|",
+            &["27 Pellin", "Road", "Salt Lake", "City, Utah 50999"],
+        ),
+        (
+            "> |27 Pellin|Road|New|York,|New|York|50999|",
+            &["27 Pellin", "Road", "New", "York", "New", "York", "50999"],
+        ),
+        // Dotted abbreviations at a cell's edge; a country after the ZIP.
+        (
+            "|27 Marsh|Rd.|N.W.|New York|N.Y.|50999|",
+            &["27 Marsh", "Rd.", "N.W.", "New York", "N.Y.", "50999"],
+        ),
+        (
+            "|27 Marsh|Rd.,|Ostrand|N.Y.,|50999 in all|",
+            &["27 Marsh", "Rd.", "Ostrand", "N.Y.", "50999"],
+        ),
+        (
+            "|27 Marsh|Avenue|Ostrand|Iowa|50999, USA|",
+            &["27 Marsh", "Avenue", "Ostrand", "Iowa", "50999"],
+        ),
+        (
+            "|27 Marsh|Avenue|Ostrand|Iowa 50999, United States|",
+            &["27 Marsh", "Avenue", "Ostrand", "Iowa 50999"],
+        ),
+        // Two runs in one row.
+        (
+            "|27 Marsh|Lane|Ostrand|50999|and|41 Quill|Road|Calder|50998|",
+            &[
+                "27 Marsh", "Lane", "Ostrand", "50999", "41 Quill", "Road", "Calder", "50998",
+            ],
+        ),
+    ] {
+        assert_eq!(proposed_addresses(source), parts, "{source}");
+    }
+}
+
+/// #498: a run's cell the model takes as a person or a company is an
+/// address, and the model's span across cells costs the run nothing.
+#[test]
+fn a_cell_of_an_address_is_no_name() {
+    let source =
+        "|by Jane Quill|the owner of|27 Marsh|Avenue,|Flat 6,|Ostrand,|Iowa|50999|on Monday|";
+    let expected = [
+        ("Jane Quill", "PERSON"),
+        ("27 Marsh", "ADDRESS"),
+        ("Avenue", "ADDRESS"),
+        ("Flat 6", "ADDRESS"),
+        ("Ostrand", "ADDRESS"),
+        ("Iowa", "ADDRESS"),
+        ("50999", "ADDRESS"),
+    ];
+    let joined = "| the owner of 27 Marsh | Avenue | Ostrand, Iowa 50999 on Monday |";
+    assert_eq!(
+        shown(
+            joined,
+            &[
+                ("the owner of 27 Marsh", "address"),
+                ("Iowa 50999 on Monday", "organization")
+            ]
+        ),
+        pairs(&[
+            ("27 Marsh", "ADDRESS"),
+            ("Avenue", "ADDRESS"),
+            ("Ostrand, Iowa 50999", "ADDRESS"),
+        ])
+    );
+    for model in [
+        &[("Marsh", "person"), ("Ostrand", "person")][..],
+        &[("27 Marsh", "address"), ("Ostrand", "organization")],
+        &[
+            ("the owner of|27 Marsh|Avenue", "address"),
+            ("Iowa", "organization"),
+        ],
+        &[("Ostrand,|Iowa|50999|on", "organization")],
+        &[("the owner of|27 Marsh|", "person")],
+    ] {
+        let mut raw = vec![("Jane Quill", "person")];
+        raw.extend(model);
+        assert_eq!(shown(source, &raw), pairs(&expected), "{model:?}");
+    }
+}
+
+/// #498 guards: tables of figures, directories, schedules and rows with a
+/// ZIP-like number give no cell run; a whole address in one cell stays one
+/// span.
+#[test]
+fn tables_that_are_no_address_over_cells_stay_unmarked() {
+    for source in [
+        "| 27 Marsh | Avenue | Ostrand | Iowa | 50999 Boxes |",
+        "| Quarter | Units | Total |\n| --- | --- | --- |\n| One | 27 | 50999 |\n| Two | 41 | 50998 |",
+        // A schedule of dates and amounts, of properties and rents.
+        "| 12 January 2031 | Payment | 45000 |",
+        "| 27 March | Road | Repair | 50999 |",
+        "| 12 Quarry Lane | Leasehold | 45000 |",
+        "| 12 Quarry | Lane | Rent | 45000 |",
+        "| 27 Marsh | Road | USD | 50999 |",
+        "| 27 Marsh | Road | Works | 50,999 |",
+        "| 27 Marsh | Road | Works | 50999.00 |",
+        // A ZIP-like number and no street; a street and no ZIP.
+        "| Lot 7 | Ostrand | Works | 50999 |",
+        "| 27 Marsh | Avenue | Ostrand | Iowa |",
+        "| 27 | Marsh | Ostrand | Works | 50999 |",
+        // A row's own number, a year before a street.
+        "| 7 | Quarry Road | Ostrand | 50999 |",
+        "| 12 January 2031 | Quarry Road | Ostrand | 50999 |",
+        // A phone, a person or other text ends the run.
+        "| 27 Marsh | Avenue | Phone | Ostrand | 50999 |",
+        "| 27 Marsh | Avenue | the tenant | Ostrand | 50999 |",
+        "| 27 Marsh | Avenue | Jane Quill | Ostrand | 50999 |",
+        // Never across rows, nor outside a table.
+        "|27 Marsh|Avenue|\n|Ostrand|50999|",
+        "Rates: 27 Marsh | Avenue | Ostrand | 50999",
+        // The type's cell is too far from the number's.
+        "|27|Old|Marsh|Upper|Road|Ostrand|50999|",
+    ] {
+        assert_eq!(proposed_addresses(source), [""; 0], "{source}");
+    }
+    let directory = "| Name | Phone | Address |\n| --- | --- | --- |\n| Jane Quill | (202) 555-0164 | 27 Marsh Avenue, Ostrand, Iowa 50999 |";
+    assert_eq!(
+        shown(
+            directory,
+            &[("Jane Quill", "person"), ("(202) 555-0164", "phone_number")]
+        ),
+        pairs(&[
+            ("Jane Quill", "PERSON"),
+            ("(202) 555-0164", "PHONE"),
+            ("27 Marsh Avenue, Ostrand, Iowa 50999", "ADDRESS"),
+        ])
+    );
+}
+
+/// #498: an ordinary word of a run repeats only as a cell's text; one the
+/// model finds elsewhere too counts wherever it stands.
+#[test]
+fn a_cells_part_repeats_in_cells_only() {
+    let row = "|27 Marsh|Avenue,|Ostrand,|Iowa|50999|";
+    let source = format!(
+        "The State of Iowa has an Avenue.\n\n{row}\n\n| Iowa | North of Iowa |\n\n|27 Marsh|Avenue|"
+    );
+    assert_eq!(
+        proposed_addresses(&source),
+        [
+            "27 Marsh", "Avenue", "Ostrand", "Iowa", "50999", "Iowa", "27 Marsh", "Avenue"
+        ]
+    );
+    let source = format!("Write to 27 Marsh, the house.\n\n{row}\n\nBack at 27 Marsh now.");
+    assert_eq!(
+        shown(&source, &[("27 Marsh", "address")])
+            .iter()
+            .filter(|(text, _)| text == "27 Marsh")
+            .count(),
+        3
+    );
+}
+
+/// #1450 review 2: a cell part's wording in prose hides no name in it, and
+/// a person or a full name's form that is a cell part's word too counts in
+/// prose.
+#[test]
+fn a_cells_part_hides_no_person_in_prose() {
+    let row = "|27 Corvane|Avenue|Ostrand|Iowa|50999|";
+    let prose = "On page 27 Corvane signed the form.";
+    for source in [format!("{row}\n\n{prose}"), format!("{prose}\n\n{row}")] {
+        let start = source.find("Corvane signed").unwrap();
+        let raw = crate::RawEntity {
+            start,
+            end: start + "Corvane".len(),
+            label: "person".into(),
+            score: 0.9,
+            text: "Corvane".into(),
+        };
+        let spans = crate::recognition::proposals(&source, &[raw]).unwrap();
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.range == (start..start + "Corvane".len()) && s.category == "PERSON"),
+            "{source}"
+        );
+        assert_eq!(
+            spans.iter().filter(|s| s.category == "ADDRESS").count(),
+            5,
+            "{source}"
+        );
+    }
+    // The review groups by wording: both occurrences of "Ostrand" get the
+    // category of the first one in the text.
+    let categories = |source: &str, name: &str| {
+        let start = source.rfind(name).unwrap();
+        let raw = crate::RawEntity {
+            start,
+            end: start + name.len(),
+            label: "person".into(),
+            score: 0.9,
+            text: name.into(),
+        };
+        crate::recognition::proposals(source, &[raw])
+            .unwrap()
+            .into_iter()
+            .filter(|s| source[s.range.clone()].contains("Ostrand"))
+            .map(|s| (source[s.range].to_owned(), s.category))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        categories(&format!("{row}\n\nThen Ostrand signed."), "Ostrand"),
+        pairs(&[("Ostrand", "ADDRESS"), ("Ostrand", "ADDRESS")])
+    );
+    let source = format!("{row}\n\nThen Ostrand signed for Jane Ostrand.");
+    assert_eq!(
+        categories(&source, "Jane Ostrand"),
+        pairs(&[
+            ("Ostrand", "ADDRESS"),
+            ("Ostrand", "ADDRESS"),
+            ("Jane Ostrand", "PERSON"),
+        ])
+    );
+}
+
+/// #1450 review 3, 5: a part found with words beside it in its cell keeps
+/// its span; its repeats need a whole cell, so an amount is none.
+#[test]
+fn a_cells_part_keeps_its_span_beside_words_and_repeats_whole() {
+    let row = "|the owner of Forty|Marsh|Avenue|Ostrand|Iowa|50999 on Monday|";
+    let parts = ["Forty", "Marsh", "Avenue", "Ostrand", "Iowa", "50999"];
+    assert_eq!(proposed_addresses(row), parts);
+    let source = format!(
+        "{row}\n\n|Paid|50999.00|\n\n|Iowa|50999.00|\n\n|Boxes|50999 on hand|\n\n|a group of Forty|men|\n\n|Total of 50999|here|"
+    );
+    let mut expected = parts.to_vec();
+    expected.push("Iowa");
+    assert_eq!(proposed_addresses(&source), expected);
+    // An amounts' column holds no ZIP, a leading pipe or not.
+    for table in [
+        "| Item | Amount due |\n| --- | --- |\n| Boxes | 50999 |",
+        "Item | Total\n--- | ---\nBoxes | 50999",
+    ] {
+        let source = format!("{row}\n\n{table}");
+        assert_eq!(proposed_addresses(&source), parts, "{source}");
+        let source = format!("{table}\n\n{row}");
+        assert_eq!(proposed_addresses(&source), parts, "{source}");
+    }
+    let source = format!("{row}\n\n| Place | Code |\n| --- | --- |\n| Depot | 50999 |");
+    assert_eq!(proposed_addresses(&source).len(), 7);
+    let source = format!("{row}\n\n| 50999 |");
+    assert_eq!(proposed_addresses(&source).len(), 7);
+}
+
+/// #1450 review 4: a GFM row needs no leading pipe; prose with pipes is
+/// no row.
+#[test]
+fn a_table_row_without_a_leading_pipe_is_a_row() {
+    let parts = ["27 Corvane", "Avenue", "Ostrand", "Iowa", "50999"];
+    let header = "a | b | c | d | e\n--- | --- | --- | --- | ---\n";
+    let source = format!("{header}27 Corvane | Avenue | Ostrand | Iowa | 50999");
+    assert_eq!(proposed_addresses(&source), parts);
+    let source = format!("{header}the owner of 27 Corvane | Avenue, | Ostrand | Iowa | 50999 |\n");
+    assert_eq!(proposed_addresses(&source), parts);
+    assert_eq!(
+        proposed_addresses("27 Corvane | Avenue | Ostrand | Iowa | 50999"),
+        [""; 0]
+    );
+}
+
+/// #498: a margin line number glued to the city of a one-line address
+/// stays inside it; without the ZIP it opens no city.
+#[test]
+fn a_line_number_glued_to_the_city_stays_in_the_address() {
+    for address in [
+        "88 Pellin Lane, Unit 7 9Ostrand, Iowa 50999",
+        "88 Pellin Lane, Unit 7, 12Ostrand, Iowa 50999",
+        "88 Pellin Lane 9Ostrand, IA 50999",
+        "88 Pellin Lane, Unit 7 9OSTRAND, IA 50999",
+        "88 Pellin Lane, Unit 7 12PORT OSTRAND, IA 50999",
+    ] {
+        let source = format!("He lives at {address}.");
+        assert_eq!(proposed_addresses(&source), [address], "{source}");
+        assert_eq!(
+            shown(&source, &[("88 Pellin Lane", "address")]),
+            pairs(&[(address, "ADDRESS")]),
+            "{source}"
+        );
+    }
+    for source in [
+        "He lives at 88 Pellin Lane, Unit 7 9Ostrand agreed.",
+        "He lives at 88 Pellin Lane, Unit 7 9th Ostrand agreed.",
+        "He lives at 88 Pellin Lane, Unit 7 9OSTRAND agreed.",
+    ] {
+        assert_eq!(
+            proposed_addresses(source),
+            ["88 Pellin Lane, Unit 7"],
+            "{source}"
+        );
+    }
+}
+
+/// #498: a foreign building with its own number, its street and the
+/// district, direction word and city after a space; the numbered building
+/// or a direction alone is none.
+#[test]
+fn a_foreign_numbered_building_runs_to_its_city() {
+    let address =
+        "Room 3, 15/F, Marsh House No. 8, Alder Street Northpoint West Victoria, Hong Kong";
+    let source = format!("Deliver to {address} by Monday.");
+    assert_eq!(proposed_addresses(&source), [address]);
+    for model in [
+        ("Victoria", "person"),
+        ("Marsh House", "organization"),
+        ("Northpoint West", "organization"),
+        ("Alder Street", "address"),
+    ] {
+        assert_eq!(
+            shown(&source, &[model]),
+            pairs(&[(address, "ADDRESS")]),
+            "{model:?}"
+        );
+    }
+    // #1450 review 6: the locality with no direction word.
+    for address in [
+        "Room 3, 15/F, Marsh House No. 8, Alder Street Victoria, Hong Kong",
+        "Room 3, 15/F, Marsh House No. 8, Alder Street, Victoria, Hong Kong",
+        "Room 3, 15/F, Marsh House No. 8, 12 Alder Street Victoria, Kowloon",
+    ] {
+        let source = format!("Deliver to {address} by Monday.");
+        assert_eq!(
+            shown(&source, &[("Victoria", "person")]),
+            pairs(&[(address, "ADDRESS")]),
+            "{source}"
+        );
+    }
+    // Without the building's number or the territory a name stays.
+    for source in [
+        "Deliver to Room 3, 15/F, Marsh House, Alder Street Victoria, Hong Kong.",
+        "Deliver to Room 3, Marsh House No. 8, Alder Street, Victoria signed.",
+    ] {
+        assert!(
+            shown(source, &[("Victoria", "person")])
+                .contains(&("Victoria".to_owned(), "PERSON".to_owned())),
+            "{source}"
+        );
+    }
+    for source in [
+        "Marsh House No. 8 was let.",
+        "Northpoint West Victoria, Hong Kong was quiet.",
+        "Room 3 and Marsh House No. 8, Schedule 2 apply.",
+    ] {
+        assert_eq!(proposed_addresses(source), [""; 0], "{source}");
+    }
+}

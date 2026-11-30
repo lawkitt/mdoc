@@ -807,9 +807,12 @@ impl Review {
     /// mention of it is kept, replaced or proposed. A name an undone
     /// Project join withdrew is no mark.
     pub fn cancelled_mark(&self, group: u64) -> bool {
+        self.taken_back(group) && !self.candidates().iter().any(|c| c.variant == group)
+    }
+    /// [`Self::cancelled_mark`] before discovery drops its mentions.
+    pub(super) fn taken_back(&self, group: u64) -> bool {
         self.withdrawn(group)
             && self.marked(group)
-            && !self.candidates().iter().any(|c| c.variant == group)
             && self.variant(group).is_some_and(|variant| {
                 let wording = variant.original.as_ref();
                 !self

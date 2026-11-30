@@ -219,6 +219,8 @@ impl Pack {
         names: &[Detection],
         model: &[std::ops::Range<usize>],
     ) -> Vec<SpanMatch> {
+        let rows = std::cell::OnceCell::new();
+        let rows = &rows;
         self.spans
             .iter()
             .enumerate()
@@ -234,6 +236,7 @@ impl Pack {
                     unless_sentence,
                     unless_match,
                     gaps_only,
+                    cells,
                     ..
                 } => Some((
                     *category,
@@ -245,6 +248,7 @@ impl Pack {
                         skip,
                         (unless_sentence, unless_match),
                         *gaps_only,
+                        *cells,
                         entry,
                     ),
                     line_length,
@@ -257,13 +261,15 @@ impl Pack {
                     pattern,
                     continuation_after,
                     continuation_stop,
-                    (split, skip, (unless_sentence, unless_match), gaps_only, entry),
+                    (split, skip, (unless_sentence, unless_match), gaps_only, cells, entry),
                     line_length,
                 )| {
                     // A split match's pieces are skipped one by one below
                     // ("KRENC<<XXXXX" keeps "KRENC"); only a whole match is
-                    // searched again after what its skip found.
-                    let skip_whole = skip.as_ref().filter(|_| split.is_none());
+                    // searched again after what its skip found, and so is
+                    // a row's run of cells.
+                    let skip_whole = skip.as_ref().filter(|_| split.is_none() || cells);
+                    let skip = skip.as_ref().filter(|_| !cells);
                     let length = line_length.as_ref();
                     let found = match unless_sentence {
                         None => span_ranges_sized(pattern, source, length, skip_whole),
@@ -371,6 +377,17 @@ impl Pack {
                         // split's matches ("KRENC<<LIDIIA" is two names); the
                         // whole match goes with each.
                         .flat_map(move |(range, whole, city)| match split {
+                            Some(split)
+                                if cells
+                                    && !(split.is_match(&source[range.clone()])
+                                        && rows
+                                            .get_or_init(|| {
+                                                mdoc_pii::columns::TableRows::new(source)
+                                            })
+                                            .holds(source, range.start)) =>
+                            {
+                                Vec::new()
+                            }
                             Some(split) => pieces(split, source, range)
                                 .into_iter()
                                 .map(|piece| (piece, Some(whole.clone()), false))
@@ -378,7 +395,7 @@ impl Pack {
                             None => vec![(range, None, city)],
                         })
                         .filter_map(move |(range, whole, city)| {
-                            if category != Category::Address || range.is_empty() {
+                            if category != Category::Address || cells || range.is_empty() {
                                 return Some((range, whole, city));
                             }
                             self.address_beside(source, names, (entry, pattern), range, city)
@@ -391,7 +408,6 @@ impl Pack {
                         .filter(move |(range, _, _)| {
                             !range.is_empty()
                                 && skip
-                                    .as_ref()
                                     .is_none_or(|skip| !skip.is_match(&source[range.clone()]))
                                 // A gap filler gives way to any name span of
                                 // its category over its text ("Смитом" of
@@ -412,7 +428,13 @@ impl Pack {
                                 range,
                                 category,
                                 score: CONTEXT_SCORE,
-                                recognizer: Recognizer::Span,
+                                // A cell's part, whose repeats the review
+                                // counts in cells only.
+                                recognizer: if cells {
+                                    Recognizer::Context
+                                } else {
+                                    Recognizer::Span
+                                },
                             },
                             whole,
                             entry,
