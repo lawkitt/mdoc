@@ -207,7 +207,8 @@ warm_gib = 15
 
 [renders]
 produce = "just headless-renders <new-directory>"
-fetch = "dispatch `ci-desktop.yml` on the branch with `-f os=macos -f screens=<globs>` and `gh run download <run> --name renders-macos-screens`"
+# The change sheet, also on every queue run; sheet.md says when nothing changed. screens= adds pictures it left out.
+fetch = "dispatch `ci-desktop.yml` on the branch with `-f os=macos`, then `gh run download <run> --name renders-macos-sheet --dir <new-directory>`: read `sheet.md`, then each changed screen's `before/` and `after/` pictures. Other screens: `-f screens=<globs>` and `--name renders-macos-screens`"
 done_when = "headless renders of {what}, light and dark (the hosted desktop job uploads them)"
 
 [bookkeeping]
