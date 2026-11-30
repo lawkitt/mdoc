@@ -192,7 +192,7 @@ impl Driver {
 #[cfg(test)]
 mod tests {
     use super::{compare, resting};
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     /// The resting state and the usual size hold for a screen that names
     /// nothing; a scene's own keys replace them; every difference is listed.
@@ -202,7 +202,7 @@ mod tests {
         let mut palette = resting();
         palette["palette"] = json!(true);
         palette["rows"] = json!([{"state": "ready", "title": "A"}]);
-        let check = |viewport, expected| compare(&palette, viewport, resting(), expected);
+        let check = |viewport: &Value, expected| compare(&palette, viewport, resting(), expected);
         assert_eq!(
             check(
                 &usual,
@@ -214,7 +214,7 @@ mod tests {
         for difference in [
             "state.palette is true, expected false",
             r#"state.rows is [{"state":"ready","title":"A"}], expected [{},{}]"#,
-            "state.viewport is [640.0,480.0], expected [1100.0,760.0]",
+            "state.viewport[0] is 640.0, expected 1100.0",
         ] {
             assert!(error.contains(difference), "{error}");
         }
