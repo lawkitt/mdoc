@@ -783,6 +783,98 @@ impl Review {
                 .variant_lineage(group)
                 .any(|g| self.identities.policy.kept.contains_key(&g.id))
     }
+    /// Whether the user's mark of variant `group` was taken back (Cancel,
+    /// Undo) and nothing else knows its wording: no scan found it, and no
+    /// mention of it is kept, replaced or proposed. A name an undone
+    /// Project join withdrew is no mark.
+    pub fn cancelled_mark(&self, group: u64) -> bool {
+        self.withdrawn(group)
+            && self.marked(group)
+            && !self.candidates().iter().any(|c| c.variant == group)
+            && self.variant(group).is_some_and(|variant| {
+                let wording = variant.original.as_ref();
+                !self
+                    .tracking
+                    .exclusions
+                    .iter()
+                    .any(|e| !e.silent && e.original.as_ref() == wording)
+                    && !self
+                        .applied()
+                        .iter()
+                        .any(|a| a.step.original_shared().as_ref() == wording)
+            })
+    }
+    /// Marked by hand, a spelling of such a wording, or a form a mark found.
+    fn marked(&self, group: u64) -> bool {
+        self.variant_lineage(group)
+            .any(|g| g.priority > 0 || g.recognizer == Some(super::Recognizer::Propagation))
+    }
+    /// The variants whose wordings this review knows: pending, replaced and
+    /// kept ones, not those of a mark taken back.
+    pub fn known_variants(&self) -> impl Iterator<Item = &super::Variant> {
+        self.variants()
+            .iter()
+            .filter(|variant| !self.cancelled_mark(variant.id))
+    }
+    /// [`Self::cancelled_mark`]s as (alias, wording) pairs: what a save of
+    /// an Unfiled document notes in its mapping as left off.
+    pub fn cancelled_pairs(&self) -> Vec<(String, String)> {
+        self.alias_pairs(
+            self.variants()
+                .iter()
+                .filter(|variant| self.cancelled_mark(variant.id))
+                .map(|variant| (self.variant_identity(variant.id), variant.original.clone())),
+        )
+    }
+    /// Forget the cancelled mark of `original`, so what seeds it now starts
+    /// as if it was never marked. Its identity stays: Redo may need it.
+    pub(super) fn forget_cancelled(&mut self, original: &str) {
+        let Some(id) = self
+            .candidates
+            .by_original(original)
+            .filter(|id| self.cancelled_mark(*id))
+        else {
+            return;
+        };
+        let groups = self
+            .variants()
+            .iter()
+            .map(|variant| variant.id)
+            .filter(|group| {
+                self.variant_lineage(*group).any(|g| g.id == id) && self.cancelled_mark(*group)
+            })
+            .collect();
+        self.candidates.forget(&groups);
+        self.discovery_version += 1;
+    }
+    /// A scan found `original`, which a mark still in place seeded: it and
+    /// its forms stay proposed when the mark is taken back.
+    pub(super) fn found_by_scan(&mut self, original: &str) {
+        let Some(id) = self
+            .candidates
+            .by_original(original)
+            .filter(|id| self.marked(*id) && self.variant(*id).is_some_and(|v| v.keep_default))
+        else {
+            return;
+        };
+        let identity = self.variant_identity(id);
+        let groups: HashSet<_> = self
+            .variants()
+            .iter()
+            .filter(|variant| {
+                self.variant_lineage(variant.id).any(|g| {
+                    g.id == id
+                        || (g.recognizer == Some(super::Recognizer::Propagation)
+                            && self.variant_identity(g.id) == identity)
+                })
+            })
+            .map(|variant| variant.id)
+            .collect();
+        for variant in &mut self.candidates.variants {
+            variant.keep_default &= !groups.contains(&variant.id);
+        }
+        self.sync_identity_variants();
+    }
     pub(super) fn set_kept(&mut self, group: u64, kept: bool) {
         Arc::make_mut(&mut self.identities.policy)
             .kept

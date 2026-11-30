@@ -1571,3 +1571,36 @@ fn below_the_floor_keep_on_a_later_proposed_name_keeps_its_mentions() {
         .collect();
     assert!(!proposed.contains(&"Ellison"), "{proposed:?}");
 }
+
+/// #1451: a name marked by hand, saved and then undone leaves no known name
+/// in its Unfiled document; its alias stays for a reply, and Redo knows the
+/// name again.
+#[test]
+fn an_undone_mark_that_was_saved_is_no_known_name() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (session, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    session.replace_all().unwrap();
+    let text = session.snapshot().unwrap().text;
+    session
+        .add_selection(at(&text, "signed", 0), Some(Category::Organization))
+        .unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    let known = || {
+        let names = vault.store().known_identities(&saved.id).unwrap();
+        names
+            .iter()
+            .any(|n| n.originals.iter().any(|o| &**o == "signed"))
+    };
+    assert!(known());
+    session.undo().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(!known());
+    let stored = vault.store().document(&saved.id).unwrap();
+    assert!(
+        (stored.mapping.exported().iter()).any(|n| n.originals.iter().any(|o| &**o == "signed"))
+    );
+    session.redo().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert!(known());
+}

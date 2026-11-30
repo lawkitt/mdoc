@@ -627,3 +627,225 @@ fn the_shelf_keys_reach_a_refused_rows_step(cx: &mut TestAppContext) {
         "{copied}"
     );
 }
+
+/// Mark `word` by hand in `view`, as Ctrl+Alt+P on its selection does.
+fn mark_by_hand(view: &Entity<DocumentView>, cx: &mut VisualTestContext, word: &str) {
+    view.update_in(cx, |view, window, cx| {
+        let start = view.editor.read(cx).text().find(word).unwrap();
+        view.editor.update(cx, |editor, cx| {
+            editor.set_selection(start..start + word.len(), cx)
+        });
+        view.add_pii_candidate(&crate::review::PiiAddCandidate, window, cx);
+    });
+    draw(cx);
+}
+
+fn cancel_mark(cx: &mut VisualTestContext) {
+    click_toolbar(cx, "direct-cancel-addition");
+}
+
+/// What the editor's count and Copy for AI say of `view`: names left as
+/// written, the refusal and the text copied.
+fn leaves(
+    view: &Entity<DocumentView>,
+    cx: &mut VisualTestContext,
+) -> (usize, Option<String>, String) {
+    written(cx);
+    before(cx);
+    let refused = copy_for_ai(view, cx).map(|refusal| refusal.reason);
+    let left = view.read_with(cx, |view, cx| view.names_not_replaced(cx));
+    (left, refused, clipboard(cx))
+}
+
+/// The document tab `id` shows, closed and opened again.
+fn reopened(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: u64) -> Entity<DocumentView> {
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(id, window, cx));
+    written(cx);
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(document, window, cx)
+    });
+    cx.run_until_parked();
+    written(cx);
+    active(tabs, cx)
+}
+
+/// #1451: Cancel on a name marked by hand leaves its word as it was, whether
+/// or not the mark was applied or saved meanwhile: not known, not counted,
+/// not refused, also once the document is reopened. Redo knows it again.
+#[gpui::test]
+fn a_cancelled_mark_leaves_no_known_name(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let cases = [(false, false), (true, false), (true, true)];
+    for (n, (saved, applied)) in cases.into_iter().enumerate() {
+        let id = open_applied(
+            &tabs,
+            cx,
+            dir.path(),
+            &format!("letter-{n}.md"),
+            TEXT,
+            &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
+        );
+        let view = active(&tabs, cx);
+        written(cx);
+        mark_by_hand(&view, cx, "lease");
+        assert_eq!(view.read_with(cx, |v, _| v.pii.review().remaining()), 1);
+        if applied {
+            cx.dispatch_action(crate::review::PiiConfirm);
+            view.read_with(cx, |v, cx| {
+                assert!(!v.editor.read(cx).text().contains("lease"))
+            });
+        }
+        if saved {
+            written(cx);
+        }
+        cancel_mark(cx);
+        let expected = "PERSON_1 wrote to PERSON_2 about the lease.";
+        let (left, refused, copied) = leaves(&view, cx);
+        assert_eq!((left, refused), (0, None), "{n}");
+        assert!(copied.ends_with(expected), "{n}: {copied}");
+        // The category is picked anew, not the cancelled mark's.
+        view.read_with(cx, |v, _| {
+            assert_eq!(v.pii.review().proposed_wording_category("lease"), None)
+        });
+
+        view.update_in(cx, |view, window, cx| {
+            window.focus(&view.editor.read(cx).focus_handle(cx), cx);
+        });
+        cx.dispatch_action(mdoc_editor::Redo);
+        let (_, refused, copied) = leaves(&view, cx);
+        assert_eq!(refused.as_deref(), Some("1 proposal is left to review."));
+        assert_eq!(copied, "before");
+        cx.dispatch_action(mdoc_editor::Undo);
+        written(cx);
+
+        let view = reopened(&tabs, cx, id);
+        let (left, refused, copied) = leaves(&view, cx);
+        assert_eq!((left, refused), (0, None), "{n}, reopened");
+        assert!(copied.ends_with(expected), "{n}, reopened: {copied}");
+    }
+}
+
+/// #1451: an Unfiled document an earlier build saved in the bad state, its
+/// mapping still holding the word, comes right at its next save.
+#[gpui::test]
+fn a_cancelled_mark_saved_by_an_earlier_build_clears(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        TEXT,
+        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
+    );
+    let view = active(&tabs, cx);
+    written(cx);
+    mark_by_hand(&view, cx, "lease");
+    written(cx);
+    cancel_mark(cx);
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(id, window, cx));
+    written(cx);
+    let vault = vault(&tabs, cx);
+    // As that build left it: nothing left off, not Ready.
+    vault
+        .update_document(document.as_str(), |d| {
+            assert!(!d.mapping.not_names.is_empty());
+            d.mapping.not_names.clear();
+            d.set_ready(false);
+        })
+        .unwrap();
+    assert!(vault.text_for_ai(document.as_str()).is_err());
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(document.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    let view = active(&tabs, cx);
+    let (left, refused, copied) = leaves(&view, cx);
+    assert_eq!((left, refused), (0, None));
+    assert!(copied.ends_with("about the lease."), "{copied}");
+}
+
+/// Guard of #1451: Cancel on a mark of a name the user kept changes
+/// nothing: it stays kept, known and refused.
+#[gpui::test]
+fn a_cancelled_mark_of_a_kept_name_still_refuses(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "kept.md",
+        TEXT,
+        &[("Anna Petrova", Person)],
+    );
+    let view = active(&tabs, cx);
+    mark_by_hand(&view, cx, "Boris Ivanov");
+    key(cx, "escape");
+    view.update(cx, |view, cx| {
+        let variant = (view.pii.review().variants().iter())
+            .find(|v| &*v.original == "Boris Ivanov")
+            .unwrap()
+            .id;
+        view.pii.review_mut().keep(variant, None);
+        view.review_changed(cx);
+    });
+    cx.run_until_parked();
+    mark_by_hand(&view, cx, "Boris Ivanov");
+    written(cx);
+    cancel_mark(cx);
+    let (left, refused, copied) = leaves(&view, cx);
+    assert_eq!((left, copied.as_str()), (1, "before"));
+    assert!(refused.is_some());
+}
+
+/// Guard of #1451: a mark saved into a Project, which another document
+/// there knows by now, stays the Project's name when it is cancelled.
+#[gpui::test]
+fn a_cancelled_mark_another_document_knows_stays_the_projects(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let other = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "other.md",
+        "Clara Moss read the lease.",
+        &[("Clara Moss", Person)],
+    );
+    let project = new_project(&tabs, cx, other);
+    let other = active(&tabs, cx);
+    let letter = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        TEXT,
+        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
+    );
+    move_tab(&tabs, cx, letter, Some(&project));
+    written(cx);
+    let view = active(&tabs, cx);
+    mark_by_hand(&view, cx, "lease");
+    written(cx);
+    assert_eq!(other.read_with(cx, |v, _| v.pii.review().remaining()), 1);
+    cancel_mark(cx);
+    let (left, refused, copied) = leaves(&view, cx);
+    assert_eq!((left, copied.as_str()), (1, "before"));
+    assert!(refused.is_some());
+    assert_eq!(other.read_with(cx, |v, _| v.pii.review().remaining()), 1);
+    let stored = vault(&tabs, cx).project(&project).unwrap();
+    assert!(
+        (stored.mapping.exported().iter())
+            .any(|name| name.originals.iter().any(|o| &**o == "lease"))
+    );
+}

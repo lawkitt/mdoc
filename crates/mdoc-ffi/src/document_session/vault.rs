@@ -377,6 +377,8 @@ struct Pending {
     /// Not a name (alias, wording) pairs the mapping drops on this save,
     /// and the kept ones it may take back from an undone one.
     not_names: Vec<(String, String)>,
+    /// Marks taken back (`Review::cancelled_pairs`).
+    cancelled: Vec<(String, String)>,
     kept: Vec<(String, String)>,
     dismissed: Vec<(String, String)>,
     counts: super::Counts,
@@ -418,6 +420,7 @@ impl Document {
             text: self.review.text.clone(),
             identities: self.review.review.export_identities(),
             not_names: self.review.review.not_a_name_pairs(),
+            cancelled: self.review.review.cancelled_pairs(),
             kept: self.review.review.kept_pairs(),
             dismissed: self.review.dismissed_pairs(),
             counts: self.review.counts(),
@@ -778,7 +781,12 @@ impl Pending {
                 // Unfiled: no other document shares its names.
                 record.mapping.merge_from(&self.identities, Some(&id));
                 record.mapping.refill(&self.kept, &id);
-                (record.mapping).drop_wordings(&self.not_names, &id, |_| false);
+                // A mark saved and then undone is left off as a Not a name
+                // is, but stays in the mapping: a reply may use its alias.
+                let left_off = [&self.not_names[..], &self.cancelled[..]].concat();
+                (record.mapping).drop_wordings(&left_off, &id, |identity| {
+                    (self.cancelled.iter()).any(|(alias, _)| identity.names(alias))
+                });
             }
             record.set_ready(ready);
         })?;

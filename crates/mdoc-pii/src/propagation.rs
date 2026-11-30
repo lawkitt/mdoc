@@ -2007,6 +2007,7 @@ impl Review {
         }
         let mut added = Vec::new();
         for (wording, common, surname) in found {
+            self.forget_cancelled(wording);
             if self.candidates.by_original(wording).is_some() {
                 continue;
             }
@@ -2044,6 +2045,7 @@ impl Review {
             .map(|(wording, index)| (wording.to_owned(), names[index].0))
             .collect();
         for (wording, owner) in repeats {
+            self.forget_cancelled(&wording);
             if self.candidates.by_original(&wording).is_some() {
                 continue;
             }

@@ -278,6 +278,7 @@ impl Review {
             .collect();
         let lifted: HashSet<_> = kept.iter().map(|r| (r.start, r.end)).collect();
         self.tracking.unkeep(&lifted);
+        self.forget_cancelled(&new);
         let existed = self.candidates.by_original(&new).is_some();
         let id = self.add_seed_linked(&new, category, identity);
         self.manual_priority += 1;

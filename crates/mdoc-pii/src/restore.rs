@@ -900,6 +900,9 @@ impl Review {
                 }
             }
             for original in &exported.originals {
+                if !on_step {
+                    self.forget_cancelled(original);
+                }
                 if let Some(group) = self.candidates.by_original(original) {
                     // A proposal an undone join withdrew returns on this
                     // step, for the identity seeded now; a Keep stays.

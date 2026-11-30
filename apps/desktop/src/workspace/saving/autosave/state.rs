@@ -80,6 +80,8 @@ pub(in crate::workspace) struct Names {
     pub(super) identities: Vec<ExportedIdentity>,
     pub(super) kept: Vec<(String, String)>,
     pub(super) not_names: Vec<(String, String)>,
+    /// Marks taken back (`Review::cancelled_pairs`).
+    pub(super) cancelled: Vec<(String, String)>,
 }
 
 /// What a job writes of one tab's document, read at the head of the

@@ -45,13 +45,13 @@ impl DocumentView {
         !self.pii.review.applied().is_empty()
     }
     /// Every name the tab knows: its mapping, its Project's names and every
-    /// variant, pending and kept ones included. Any of them left in the
-    /// text keeps the tab from being ready.
+    /// variant, pending and kept ones included, but not a mark taken back
+    /// (#1451). Any of them left in the text keeps the tab from being ready.
     pub(crate) fn known_identities(&self) -> Vec<ExportedIdentity> {
         let review = &self.pii.review;
         let mut names = review.export_identities();
         names.extend(self.project.names().iter().cloned());
-        names.extend(review.variants().iter().map(|variant| ExportedIdentity {
+        names.extend(review.known_variants().map(|variant| ExportedIdentity {
             alias: variant.replacement.clone(),
             previous: Vec::new(),
             category: variant.category,
@@ -123,7 +123,8 @@ impl DocumentView {
             // find (Vault & Projects item 39).
             // Scanned with nothing found, it may leave as it is.
             let scanned = !self.pii.scans().is_empty() || self.session.document.scanned;
-            return (review.variants().is_empty() && !scanned).then_some(Step::FindNames);
+            return (review.known_variants().next().is_none() && !scanned)
+                .then_some(Step::FindNames);
         }
         (self.names_not_replaced(cx) > 0).then_some(Step::Review)
     }
@@ -133,7 +134,7 @@ impl DocumentView {
             return Refusal::of(Readiness::Checking, true, false);
         }
         let review = &self.pii.review;
-        Refusal::nothing_applied(review.remaining(), !review.variants().is_empty())
+        Refusal::nothing_applied(review.remaining(), review.known_variants().next().is_some())
     }
     /// Run a refusal's step. "Replace N and copy" replaces the pending names
     /// as Apply does, then asks Copy for AI, whose check decides what

@@ -56,6 +56,7 @@ pub(super) fn vault_save(
             identities: names.export_identities(),
             kept: names.kept_pairs(),
             not_names: names.not_a_name_pairs(),
+            cancelled: names.cancelled_pairs(),
         },
         ready: crate::workspace::shelf_source::ready(view, cx),
         edits_unscanned: names.edits_unscanned(),
@@ -110,13 +111,18 @@ pub(super) fn save_vault(
             }
             // In a Project its names are the Project's.
             if document.project.is_none() {
+                // A mark saved and then taken back is left off as a Not a
+                // name is, but stays in the mapping: a reply may use its
+                // alias.
+                let names = &save.names;
+                let left_off = [&names.not_names[..], &names.cancelled[..]].concat();
                 crate::workspace::projects::fold(
                     &mut document.mapping,
-                    &save.names.identities,
-                    &save.names.kept,
-                    &save.names.not_names,
+                    &names.identities,
+                    &names.kept,
+                    &left_off,
                     id.as_str(),
-                    |_| false,
+                    |identity| (names.cancelled.iter()).any(|(alias, _)| identity.names(alias)),
                 );
             }
             // `scanned`: all of its text was scanned.

@@ -889,6 +889,11 @@ impl Review {
             selected.push(detection);
         }
         self.refresh(source);
+        for detection in &selected {
+            let text = &source[detection.range.clone()];
+            self.forget_cancelled(text);
+            self.found_by_scan(text);
+        }
         let first = self.next_id;
         selected.sort_by_key(|detection| detection.range.start);
         // A new wording found only inside longer ones ("Harrow & Finch" of
@@ -1147,6 +1152,7 @@ impl Review {
         self.revision.advance();
         let original = Self::validate_manual(source, range.clone())?;
         self.refresh(source);
+        self.forget_cancelled(original);
         let existed = self.candidates.by_original(original).is_some();
         let id = self.add_seed(original, category);
         self.manual_priority += 1;
@@ -1175,10 +1181,13 @@ impl Review {
         Ok(id)
     }
     /// The category of `original`'s variant when the wording is proposed
-    /// already. `add_manual` then keeps that variant and its category, so
+    /// already (a mark taken back is not). `add_manual` then keeps that variant and its category, so
     /// a category is picked only for new wording.
     pub fn proposed_wording_category(&self, original: &str) -> Option<Category> {
         let id = self.candidates.by_original(original)?;
+        if self.cancelled_mark(id) {
+            return None;
+        }
         self.variant(id).map(|variant| variant.category)
     }
     /// The alias adding new wording `original` in `category` gives: the
