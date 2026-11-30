@@ -163,7 +163,11 @@ fn mistakes_in_a_rule_file_are_named() {
         ),
         (
             "[[context]]\ncategory = \"DATE\"\nlabels = [\"dob\"]\nafter = true\nunless_before = 'x'\nbetween = ' '\nvalue = '\\d{4}'",
-            "only a label before its value takes unless_before",
+            "only a label before its value takes unless_before or unless_follow",
+        ),
+        (
+            "[[context]]\ncategory = \"DATE\"\nlabels = [\"dob\"]\nafter = true\nbroken = true\nbetween = ' '\nvalue = '\\d{4}'",
+            "only a label before its value takes broken",
         ),
         (
             "[[context]]\ncategory = \"DATE\"\nlabels = [\"Birth date\"]\nafter = true\nbetween = ' '\nvalue = '\\d{4}'",
@@ -773,12 +777,14 @@ fn pack_regexes<'p>(pack: &'p Pack) -> Vec<(String, &'p Regex)> {
             after: _,
             only_after: _,
             unless_before,
+            unless_follow,
             follow,
             unless_slashed,
         } = context;
         for regex in [pattern, value]
             .into_iter()
             .chain(unless_before)
+            .chain(unless_follow)
             .chain(follow)
             .chain(unless_slashed)
         {

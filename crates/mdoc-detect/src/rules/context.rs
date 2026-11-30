@@ -134,6 +134,11 @@ impl Pack {
                         }
                         before.is_match(&source[from..start])
                     });
+                    // What after the value rules it out, an amount's decimals.
+                    let spoilt = context
+                        .unless_follow
+                        .as_ref()
+                        .is_some_and(|follow| follow.is_match(&source[value.end()..]));
                     // Only whitespace and Markdown marks before a line's
                     // label, and no line just above it that ends in a comma:
                     // there a wrapped sentence or citation goes on ("Grant
@@ -177,6 +182,7 @@ impl Pack {
                         || inside
                         || slashed
                         || ruled_out
+                        || spoilt
                         || context.unless_after.contains(&before)
                         || (context.line_start && !opens())
                         || !self.takes(context, value.as_str())

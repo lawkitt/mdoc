@@ -55,6 +55,14 @@
 #   unless_before  = regex       no label whose text before it (200 bytes
 #                                at most) matches; it ends in \z; not with
 #                                `after`
+#   unless_follow  = regex       no value that it matches right after (an
+#                                amount's decimals); not with `after`
+#   broken         = true        a label's first word may also have one
+#                                space inside it, as a scan breaks it, two
+#                                letters at least on each side; not with
+#                                `after`
+#   header_prefixes = [phrase…]  before a label, they make a table column's
+#                                header of it too ("по" before "0кпо")
 #   unless_guessed = [category…] no value these categories' guesses take
 #   only_guessed   = [category…] only a value one of them takes
 #   line_start     = true        the label opens its line: only whitespace

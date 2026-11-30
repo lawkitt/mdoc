@@ -280,6 +280,17 @@ struct ContextEntry {
     /// код"); it ends in `\z`.
     #[serde(default)]
     unless_before: Option<String>,
+    /// Not with `after`: a regex that no text right after the value matches
+    /// (an amount's decimals).
+    #[serde(default)]
+    unless_follow: Option<String>,
+    /// Not with `after`: a label's first word may also have one space inside
+    /// it, as a scan breaks it, two letters at least on each side.
+    #[serde(default)]
+    broken: bool,
+    /// Phrases that before a label make a table column's header of it too.
+    #[serde(default)]
+    header_prefixes: Vec<String>,
     /// What must follow the value, or with `after` the label ("." after
     /// "г.р"; the end of a phrase, not a noun of a longer one: "birth date
     /// records").
@@ -1047,7 +1058,25 @@ impl Pack {
                 // Spaces in a label match any run of whitespace; after its
                 // value, only spaces on its line ("г. р", not "г.\nР").
                 let space = if entry.after { r"[\p{Zs}\t]+" } else { r"\s+" };
-                let labels: Vec<String> = entry
+                if entry.after && entry.broken {
+                    return Err(at("only a label before its value takes broken".into()));
+                }
+                // Each label with a space inside its first word.
+                let broken: Vec<String> = entry
+                    .labels
+                    .iter()
+                    .filter(|_| entry.broken)
+                    .flat_map(|label| {
+                        let first = label.split_whitespace().next().unwrap_or_default();
+                        let letters = first.chars().count();
+                        first
+                            .char_indices()
+                            .enumerate()
+                            .filter(move |(n, _)| (2..=letters.saturating_sub(2)).contains(n))
+                            .map(|(_, (at, _))| format!("{} {}", &label[..at], &label[at..]))
+                    })
+                    .collect();
+                let mut labels: Vec<String> = entry
                     .labels
                     .iter()
                     .map(|label| {
@@ -1058,6 +1087,12 @@ impl Pack {
                             .join(space)
                     })
                     .collect();
+                // The broken word's one space is its own, on its line.
+                labels.extend(broken.iter().map(|label| {
+                    let (head, rest) = label.split_once(' ').unwrap_or((label, ""));
+                    let rest: Vec<String> = rest.split_whitespace().map(regex::escape).collect();
+                    format!(r"{}[\p{{Zs}}\t]{}", regex::escape(head), rest.join(space))
+                }));
                 if entry.after && (entry.line_start || !entry.unless_after.is_empty()) {
                     return Err(at(
                         "a label after its value takes no line_start or unless_after".into(),
@@ -1130,15 +1165,21 @@ impl Pack {
                 }) {
                     return Err(at(format!("{word:?} is not one lowercase word or 's")));
                 }
-                if entry.after && entry.unless_before.is_some() {
+                if entry.after && (entry.unless_before.is_some() || entry.unless_follow.is_some()) {
                     return Err(at(
-                        "only a label before its value takes unless_before".into()
+                        "only a label before its value takes unless_before or unless_follow".into(),
                     ));
                 }
                 let unless_before = entry
                     .unless_before
                     .as_ref()
                     .map(|before| Regex::new(&rust_classes(before)))
+                    .transpose()
+                    .map_err(|e| at(e.to_string()))?;
+                let unless_follow = entry
+                    .unless_follow
+                    .as_ref()
+                    .map(|follow| Regex::new(&format!("^(?:{})", rust_classes(follow))))
                     .transpose()
                     .map_err(|e| at(e.to_string()))?;
                 let follow = entry
@@ -1174,6 +1215,14 @@ impl Pack {
                     labels: entry
                         .labels
                         .iter()
+                        .cloned()
+                        .chain(broken.iter().cloned())
+                        .chain(entry.header_prefixes.iter().flat_map(|prefix| {
+                            entry
+                                .labels
+                                .iter()
+                                .map(move |label| format!("{prefix} {label}"))
+                        }))
                         .map(|label| {
                             label
                                 .split_whitespace()
@@ -1191,6 +1240,7 @@ impl Pack {
                     after: entry.after,
                     only_after: entry.only_after.clone(),
                     unless_before,
+                    unless_follow,
                     follow,
                     unless_slashed,
                 });
