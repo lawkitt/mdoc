@@ -1912,15 +1912,29 @@ unless_guessed = ["DATE"]
 
 # The same label glued to a running header's time before it ("05:03
 # PMINDEX NO. 799912/2031", part of #364). Only New York's own shape, five
-# or six digits and the year after a slash, follows such a label. A number glued to a
-# label's letter ("Index Number799912/2031", OCR) is found here, but the
-# review takes whole words only, so it is not proposed yet.
+# or six digits and the year after a slash, follows such a label. A number
+# glued to a label's letter ("Index Number799912/2031", OCR) is found here,
+# but the review takes whole words only, so it is not proposed yet.
 [[context]]
 category = "CASE"
 labels = ["index no", "index number"]
 glued = true
 between = '[\p{Zs}\t:*_№#.]{0,8}'
 value = '\d{5,6}/(?:19|20)\d{2}'
+min_digits = 4
+
+# The same number with the year's last two digits too, after the label as
+# a whole word or glued to a running header's "AM" or "PM" ("05:03 PMINDEX
+# NO. 60123/41"), never to another word ("PRICEINDEX NO. 60123/41"), and
+# with a tag between it and the number ("<u>INDEX NO.</u>60123/41").
+[[context]]
+category = "CASE"
+labels = [
+    "index no", "index number", "amindex no", "amindex number", "pmindex no",
+    "pmindex number",
+]
+between = '[\p{Zs}\t:*_№#.]{0,8}(?:</?(?i:u|b|i|em|strong|span)>[\p{Zs}\t:*_№#.]{0,8})?'
+value = '\d{5,6}/(?:(?:19|20)\d{2}|\d{2})'
 min_digits = 4
 
 # A Texas appeal's own caption (issue #364): "No. 02-31-00999-CV" on a line
@@ -1974,42 +1988,84 @@ value = '\d{2}-\d{5}(?:-[a-z]{2,4})?'
 min_digits = 4
 
 # A Crown Court indictment's number is the case's own (guide rule 5, part
-# of #364): a "T", the year and four to six digits, after "indictment"
-# with "No." or not, or in brackets: "on indictment No. T20319981",
-# "counts 2 to 4 on indictment T20319982", "a second indictment
-# (T20319983)". The model's TAX guess on it gives way. A T-number with no
-# such label ("part T20319999" of a parts list) stays unmarked.
+# of #364): a "T", then seven to nine digits (six after a year), after
+# "indictment" with "No." or "numbered" or not, a comma, a dash or a
+# bracket between or not: "on indictment No. T20319981", "the second
+# indictment, T20319982, charged fraud", "a second indictment
+# (T20319983)". It may stand on the next line. The model's TAX guess on it
+# gives way. A T-number with no such label ("part T20319999" of a parts
+# list, the sentence after "the indictment.") stays unmarked. The longer
+# labels head a table's column ("| Indictment No |").
 [[context]]
 category = "CASE"
-labels = ["indictment", "indictment no", "indictment number"]
-between = '(?:[\p{Zs}\t]*(?:[Nn]o\.?|NO\.?|[Nn]umber|NUMBER))?[\p{Zs}\t:*_#.(]{1,6}'
-value = 'T(?:19|20)\d{4,6}'
+labels = ["indictment", "indictments", "indictment no", "indictment number"]
+between = '[\p{Zs}\t*_]{0,4}[,:(\[–—-]?[\p{Zs}\t*_]{0,4}(?:(?:[Nn]umbers?|[Nn]umbered|NUMBERS?|[Nn]os?|NOS?|[Rr]ef(?:erence)?)\b\.?)?[\p{Zs}\t:*_#(\[]{0,4}(?:\r?\n[\p{Zs}\t>*_]{0,4})?'
+value = 'T(?:\d{7,9}|(?:19|20)\d{4})'
 min_digits = 4
 
-# The indictments' numbers listed in square brackets under the Crown
-# Court's name at a judgment's head (part of #364): "IN THE CROWN COURT AT
-# BRANWICK", then "[T20319981 T20319984 & T20319985]", each number a CASE
-# span of its own, the brackets and the "&", "and" or comma between them
-# outside. Only the document's own court heading counts: a line that is
-# the court's name alone, "In the", "On appeal from the" or "The" before
-# it and "at" or "sitting at" and a place after it (Markdown marks around
-# it), then the bracket alone on the next line (a blank line between or
-# not) or ending the heading's own line. "Crown Court" in prose ("R v
-# Quill (Crown Court [T20319907])", a precedent's, #506 item 3) and a
-# bracket of T-numbers with no such heading stay unmarked. The heading
-# opens the text or follows a blank line or another heading's line: one
-# with no lowercase letter ("IN THE COURT OF APPEAL (CRIMINAL DIVISION)")
-# or one opening with "In the Court", "Neutral Citation", "Case No" or
-# "Royal Courts". Under any other line it is a wrapped citation ("See R v
-# Quill", "R v Quill and Another", "Quill v Harrow,", then "Crown Court at
-# Branwick [T20319907]") and stays unmarked; a match inside a precedent's
+# The same in a list: "indictments T20319981, T20319982 and T20319983 were
+# joined", each number a CASE span of its own.
+[[span]]
+category = "CASE"
+pattern = '(?P<lead>\b(?i:indictments?)\b[\p{Zs}\t*_]{0,4}[,:(\[–—-]?[\p{Zs}\t*_]{0,4}(?:(?i:numbers?|numbered|nos?|ref(?:erence)?s?)\b\.?)?{ws}?[:#(\[]?{ws}?)\b{number}(?:{sep}{number})+\b'
+parts.number = 'T(?:\d{7,9}|(?:19|20)\d{4})'
+parts.sep = '{ws}?(?:[,;]{ws}?(?:(?:and\b|&){ws}?)?|(?:and\b|&){ws}?)'
+parts.ws = '[\p{Zs}\t]{1,8}(?:\r?\n[\p{Zs}\t>]{0,8})?|\r?\n[\p{Zs}\t>]{0,8}'
+split = '{sep}'
+
+# The indictments' numbers listed in brackets under the Crown Court's name
+# at a judgment's head (part of #364): "IN THE CROWN COURT AT BRANWICK",
+# then "[T20319981 T20319984 & T20319985]", each number a CASE span of its
+# own, the brackets and the "&", "and" or comma between them outside. Only
+# the document's own court heading counts: a line that is the court's name
+# alone, "In the", "On appeal from the" or "The" before it and "at" or
+# "sitting at" and a place after it (Markdown marks around it), a judge's
+# title and name on the line after it or not, or a judge's line alone,
+# then the bracket alone on the next line (a blank line between or not) or
+# ending the heading's own line. "Crown Court" in prose ("R v Quill (Crown
+# Court [T20319907])", a precedent's, #506 item 3) and a bracket of
+# T-numbers with no such heading stay unmarked. The heading opens the text
+# or follows a blank line or another heading's line: one with no lowercase
+# letter ("IN THE COURT OF APPEAL (CRIMINAL DIVISION)") or one opening with
+# "In the Court", "Neutral Citation", "Case No" or "Royal Courts". Under
+# any other line it is a wrapped citation ("See R v Quill", "R v Quill and
+# Another", "Quill v Harrow,", then "Crown Court at Branwick
+# [T20319907]") and stays unmarked; so does one whose own lines, from the
+# court or the judge on, have a "v", "vs" or "versus" ("On appeal from the
+# Crown Court at Branwick in R v Quill (T20319907)"), while the case's own
+# title above ("REX V QUILL") is no such line. A match inside a precedent's
 # citation goes too (code).
 [[span]]
 category = "CASE"
-pattern = '(?m)(?P<lead>(?:\A|^(?:[^\n\p{Ll}]*|[\p{Zs}\t>*_#]*(?i:in[\p{Zs}\t]+the[\p{Zs}\t]+court|neutral[\p{Zs}\t]+citation|case[\p{Zs}\t]+no|royal[\p{Zs}\t]+courts)[^\n]*)\r?\n)[\p{Zs}\t>*_#]*(?i:(?:in|on[\p{Zs}\t]+appeal[\p{Zs}\t]+from)[\p{Zs}\t]+)?(?i:the[\p{Zs}\t]+)?(?i:crown[\p{Zs}\t]+court)(?:[\p{Zs}\t]+(?i:at|sitting[\p{Zs}\t]+at)[\p{Zs}\t]+[^\n\[\]()]{1,60}?)?[\p{Zs}\t*_]*(?:\r?\n(?:[\p{Zs}\t]*\r?\n)?[\p{Zs}\t>*_]*)?\[[\p{Zs}\t]*)(?:{number}(?:{between}{number})*)(?P<tail>[\p{Zs}\t]*\][\p{Zs}\t*_]*\r?$)'
-parts.number = 'T(?:19|20)\d{4,6}'
-parts.between = '[\p{Zs}\t]*(?:[,;&]|\band\b)[\p{Zs}\t]*|[\p{Zs}\t]+'
-split = '[\p{Zs}\t]*(?:[,;&]|\band\b)[\p{Zs}\t]*|[\p{Zs}\t]+'
+pattern = '(?m)(?P<lead>(?:\A|^(?:[^\n\p{Ll}]*|[\p{Zs}\t>*_#]*(?i:in[\p{Zs}\t]+the[\p{Zs}\t]+court|neutral[\p{Zs}\t]+citation|case[\p{Zs}\t]+no|royal[\p{Zs}\t]+courts)[^\n]*)\r?\n)(?:{court}(?:{next}{judge}){0,2}|{judge}){next}[\[(][\p{Zs}\t]*)(?:{number}(?:{between}{number})*)(?P<tail>[\p{Zs}\t]*[\])][\p{Zs}\t*_]*\r?$)'
+parts.between = '{ws}?(?:[,;]{ws}?(?:(?:and\b|&){ws}?)?|(?:and\b|&){ws}?)|{ws}'
+parts.court = '[\p{Zs}\t>*_#]*(?i:(?:in|on[\p{Zs}\t]+appeal[\p{Zs}\t]+from)[\p{Zs}\t]+)?(?i:the[\p{Zs}\t]+)?(?i:crown[\p{Zs}\t]+court)(?:[\p{Zs}\t]+(?i:at|sitting[\p{Zs}\t]+(?:at|in))[\p{Zs}\t]+[^\n\[\]()]{1,60}?)?'
+parts.judge = '[\p{Zs}\t>*_#]*\(?(?i:before:?[\p{Zs}\t]+)?(?i:(?:his|her)[\p{Zs}\t]+honou?r(?:[\p{Zs}\t]+judge)?|hhj|m(?:r|rs|s)\.?[\p{Zs}\t]+justice|(?:the[\p{Zs}\t]+)?recorder|(?:the[\p{Zs}\t]+)?judge)(?:[\p{Zs}\t]+\p{Lu}[\p{L}\x27’-]*\.?){1,5}\)?'
+parts.next = '[\p{Zs}\t*_]*(?:\r?\n(?:[\p{Zs}\t]*\r?\n)?[\p{Zs}\t>*_]*)?'
+parts.number = 'T(?:\d{7,9}|(?:19|20)\d{4})'
+parts.ws = '[\p{Zs}\t]{1,8}(?:\r?\n[\p{Zs}\t>]{0,8})?|\r?\n[\p{Zs}\t>]{0,8}'
+split = '{between}'
+unless_match = '(?is)\b(?:crown[\p{Zs}\t]+court|judge|honou?r|hhj|justice|recorder)\b.*[^\p{L}\p{N}](?:v|vs|versus)(?:[^\p{L}\p{N}]|$)'
+
+# The same list in a sentence of the case at hand: "The appellant was
+# convicted in the Crown Court sitting at Branwick [T20319981, T20319982
+# and T20319983]", "sentenced by Her Honour Judge Pellam KC [T20319981]".
+# The sentence names an appeal, the appellant or a defendant, or what the
+# court did with them, before the court or judge, and the bracket is right
+# after it. A sentence with a "v", "vs" or "versus" anywhere in it, before
+# or after the bracket, cites a precedent ("In R v Quill the defendant was
+# convicted in the Crown Court at Branwick [T20319907]") and gives nothing.
+[[span]]
+category = "CASE"
+pattern = '(?P<lead>\b{own}[,:;)]?{ws}(?:[^\s\[\]]+{ws}){0,24}(?:(?i:crown{ws}court)(?:{ws}(?i:sitting{ws})?(?i:at|in){ws}{place})?(?:,?{ws}(?i:before{ws})?{judge})?|{judge})(?:{ws}\([^\n()\[\]]{1,60}\))?[,:]?{ws}?[\[(][\p{Zs}\t]*)(?:{number}(?:{between}{number})*)(?P<tail>[\p{Zs}\t]*[\])])'
+unless_sentence = '(?i)(?:^|[^\p{L}\p{N}])(?:v|vs|versus)(?:[^\p{L}\p{N}]|$)'
+parts.between = '{ws}?(?:[,;]{ws}?(?:(?:and\b|&){ws}?)?|(?:and\b|&){ws}?)|{ws}'
+parts.judge = '(?i:(?:his|her){ws}honou?r(?:{ws}judge)?|hhj|m(?:r|rs|s)\.?{ws}justice|(?:the{ws})?recorder|(?:the{ws})?judge)(?:{ws}\p{Lu}[\p{L}\x27’-]*){1,5}'
+parts.number = 'T(?:\d{7,9}|(?:19|20)\d{4})'
+parts.own = '(?i:appeal(?:s|ed|ing)?|appellants?|applicants?|applications?|offenders?|defendants?|indicted|arraigned|convicted|convictions?|sentenced?|sentences|pleaded|tried)(?:[\x27’]s?)?'
+parts.place = '\p{Lu}[\p{L}\x27’-]*(?:{ws}(?:upon|on|under|in|and|of|the|\p{Lu}[\p{L}\x27’-]*)){0,4}'
+parts.ws = '[\p{Zs}\t]{1,8}(?:\r?\n[\p{Zs}\t>]{0,8})?|\r?\n[\p{Zs}\t>]{0,8}'
+split = '{between}'
 
 # A bank account after its label, whatever the model guessed: "**Bank
 # account:** 47-29-16/00318572" (sort code and account number, a slash or a
