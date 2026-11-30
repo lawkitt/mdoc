@@ -232,8 +232,7 @@ pub(crate) fn dev_profile_in(folder: impl Display) -> String {
     feature = "headless-renders",
     any(target_os = "macos", target_os = "windows")
 ))]
-pub(crate) const RENDERS_USAGE: &str =
-    "usage: mdoc --headless-renders <new-output-directory> [--tab-steps <screen>[,<screen>...]]";
+pub(crate) const RENDERS_USAGE: &str = "usage: mdoc --headless-renders <new-output-directory> [<glob>[,<glob>...]] [--tab-steps <screen>[,<screen>...]]";
 #[cfg(all(
     debug_assertions,
     feature = "headless-renders",

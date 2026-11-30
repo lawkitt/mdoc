@@ -206,7 +206,8 @@ first_build_gib = 40
 warm_gib = 15
 
 [renders]
-produce = "just headless-renders <new-directory>"
+# A new scene gets a picture only when it shows a layout no other scene shows; a text-only variant is an assert.
+produce = "`just headless-renders <new-directory> '<globs>'`, only the screens the change touches; without globs, every screen"
 fetch = "dispatch `ci-desktop.yml` on the branch with `-f os=macos -f screens=<globs>` and `gh run download <run> --name renders-macos-screens`"
 done_when = "headless renders of {what}, light and dark (the hosted desktop job uploads them)"
 
