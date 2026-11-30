@@ -28,8 +28,8 @@ GitHub's light and dark backgrounds.
 - [Settlement agreement.md](Settlement%20agreement.md) and its
   [.docx](Settlement%20agreement.docx) (`python3 make-demo-docx.py`, needs
   `python-docx`) — a fictional UK settlement with hard cases ("Ms Bennett",
-  "Maya", "Mia", a second Bennett). It reproduces [known issue 4](../../ROADMAP.md#must-fix)
-  and returns to the README once that is fixed.
+  "Maya", "Mia", a second Bennett). It shows 0.1.0-beta.11's known
+  issue 4 and returns to the README once that is fixed.
 - [Соглашение об урегулировании.md](Соглашение%20об%20урегулировании.md) and
   its [.docx](Соглашение%20об%20урегулировании.docx)
   (`python3 make-demo-docx.py "Соглашение об урегулировании.md"`) — its Russian

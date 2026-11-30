@@ -1,4 +1,4 @@
-//! The protocol seam (#1164 Testing Decisions; Milestone 2 item 7): a test
+//! The protocol seam (#1164 Testing Decisions): a test
 //! client drives the built `mdoc-mcp` over stdio, in both protocol eras,
 //! against a fake app. The fake app is this test's own listener at the dev
 //! profile's endpoint, serving `mdoc_connector::serve` over a real connector

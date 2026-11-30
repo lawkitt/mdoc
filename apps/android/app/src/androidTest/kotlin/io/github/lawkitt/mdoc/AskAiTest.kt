@@ -39,7 +39,7 @@ import org.junit.runner.RunWith
 import uniffi.mdoc_ffi.JobStage
 
 /**
- * Ask AI and "Paste reply?" (Milestone 2 item 20) through the screens:
+ * Ask AI and "Paste reply?" (#1164) through the screens:
  * hidden until Settings › AI connector (preview) is on; Ask AI starts the
  * chooser with the Vault's checked text and the masked name only; back
  * from the app it picked, the banner restores a pasted reply. The twin of

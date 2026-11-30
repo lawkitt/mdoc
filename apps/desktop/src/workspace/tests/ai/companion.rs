@@ -505,7 +505,7 @@ fn its_shelf_rows_copy_and_drag_only_what_is_ready(cx: &mut TestAppContext) {
     );
 }
 
-// ---- Review in the companion (Milestone 2 item 16) -------------------------
+// ---- Review in the companion -----------------------------------------------
 
 /// Lease's memo now reads `text` and needs review: its saved review
 /// proposes each of `proposed` and keeps each of `kept`, as a scan and the

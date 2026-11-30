@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 @testable import mdoc
 
-/// The app shell (ADR 0104, ROADMAP iOS 17): one navigator, one
+/// The app shell (ADR 0104): one navigator, one
 /// presentation, the window's layout, the open documents' models, Delete
 /// with Undo, the launch configuration and the preferences.
 @MainActor

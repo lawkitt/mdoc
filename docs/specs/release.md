@@ -109,7 +109,8 @@ these.
   A Fail gets its own issue and the run goes on; nothing is fixed during a
   run.
 - A Fail is must-fix when it loses data, blocks a listed flow, or leaves a
-  control unreachable by keyboard; anything else becomes a roadmap item.
+  control unreachable by keyboard; anything else becomes an issue
+  outside the release milestone.
 
 ## iOS betas
 

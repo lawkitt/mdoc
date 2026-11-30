@@ -122,8 +122,8 @@ enum Fixture {
         try MdocFFI.DocumentSession().openFromVault(vault: library.vault, id: vaultID).text
     }
 
-    /// A Project made in the Vault, as the Project page will make one
-    /// (Vault & Projects item 11): no import makes one.
+    /// A Project made in the Vault, as the Project page will make one:
+    /// no import makes one.
     static func createProject(_ name: String, in core: Core) throws -> ProjectID {
         let library = try XCTUnwrap(core.library as? RealLibrary)
         return ProjectID(rawValue: try library.vault.createProject(name: name).id)

@@ -1,8 +1,8 @@
 import XCTest
 @testable import mdoc
 
-/// Pseudonymize text and Restore text as Shortcuts actions (#1164,
-/// Milestone 2 item 19) on the real core over the seeded Vault: what each
+/// Pseudonymize text and Restore text as Shortcuts actions (#1164)
+/// on the real core over the seeded Vault: what each
 /// action returns, and that nothing comes back while the preview is off or
 /// a document is not Ready.
 @MainActor

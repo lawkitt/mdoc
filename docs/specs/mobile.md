@@ -154,9 +154,9 @@ iOS only.
 - Every screen works at every Dynamic Type size, up to the largest
   accessibility size, with nothing clipped.
 - Every icon-only control has a label, and no hit target is under 44 pt.
-- Screen-reader support beyond labels waits for the roadmap's
-  Accessibility pass; existing VoiceOver and TalkBack code stays but is not
-  required in new work.
+- Screen-reader support beyond labels waits for the
+  [backlog](../backlog.md#deferred)'s accessibility pass;
+  existing VoiceOver and TalkBack code stays but is not required in new work.
 
 ## Sample document
 

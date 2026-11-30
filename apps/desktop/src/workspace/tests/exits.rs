@@ -273,7 +273,7 @@ enum Scenario {
     /// so only the review's fingerprint catches it.
     ChangedElsewhere,
     /// A new name, Dana Rowe, typed into its tab, found by the scan of the
-    /// edited paragraph (Vault & Projects item 44); a stored document gets
+    /// edited paragraph; a stored document gets
     /// it from another writer.
     NewNameTyped,
 }
@@ -946,7 +946,7 @@ fn no_exit_hands_out_a_document_changed_since_review(cx: &mut TestAppContext) {
 }
 
 /// Done when: no exit hands out a new name typed into a Ready document as
-/// typed (Vault & Projects item 44).
+/// typed.
 #[gpui::test]
 fn no_exit_hands_out_a_typed_new_name(cx: &mut TestAppContext) {
     let faults = suite(cx, &[Scenario::NewNameTyped]);

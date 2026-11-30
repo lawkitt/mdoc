@@ -3,7 +3,7 @@ import enum MdocFFI.CoreFailure
 import XCTest
 @testable import mdoc
 
-/// ROADMAP iOS item 15 (ADR 0104): the core owns the rules and the state,
+/// The core owns (ADR 0104) the rules and the state,
 /// and the app reads them. Each test fails with the Swift copy it replaced.
 final class CoreWiringTests: XCTestCase {
     private var storage: MdocStorage!

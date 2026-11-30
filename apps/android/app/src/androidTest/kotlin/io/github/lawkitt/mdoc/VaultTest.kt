@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 import uniffi.mdoc_ffi.JobStage
 
 /**
- * The app on the Vault (ROADMAP Vault & Projects item 12, #1091): intake
+ * The app on the Vault (#1091): intake
  * lands in Unfiled or the Project it was started in and makes no Project,
  * documents are known by id across a restart, an original is viewed from
  * the Vault and wiped on close and at launch, and the old library's files
@@ -94,7 +94,7 @@ class VaultTest {
     /**
      * Below the name finder's floor, names marked by hand with none left
      * are Ready once the user said "I checked the names myself" (#1091 Q4
-     * (b), Vault & Projects item 48); until then Copy for AI asks.
+     * (b)); until then Copy for AI asks.
      */
     @Test
     fun belowTheFloorADocumentReviewedByHandIsReadyToShare() {

@@ -92,7 +92,7 @@ drill=${CI_STATS_DRILL:-}
 repeat_s=$((14 * 86400))
 
 # Each target's start (UTC), the only place to set them: the merge of the
-# last change the target depends on (ROADMAP's CI speed items). A target
+# last change the target depends on (CI speed items, #840 and #1041). A target
 # reads only queue commits from its start on, so the nightly's 3 red nights
 # judge only data from after that change. `pending` (the change has not
 # merged): the line reports every sample and its verdict but never fails

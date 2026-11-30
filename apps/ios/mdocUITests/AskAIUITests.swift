@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-/// Ask AI and "Paste reply?" (#1164 decision 11, Milestone 2 item 18):
+/// Ask AI and "Paste reply?" (#1164 decision 11):
 /// hidden until Settings › AI connector (preview) is on; then Ask AI opens
 /// the share sheet, and back from another app the banner restores the
 /// pasted answer.

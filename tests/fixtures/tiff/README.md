@@ -1,7 +1,7 @@
 # TIFF fixtures
 
-Synthetic multi-page TIFFs for ROADMAP "Unlocked files and images" item 8
-(multi-page and fax TIFF, #1024): every page must import, and CCITT G3 and
+Synthetic multi-page TIFFs for #1024
+(multi-page and fax TIFF): every page must import, and CCITT G3 and
 G4 strips pass through to PDFium as `CCITTFaxDecode`. Every name, company,
 amount and date on the pages is fictional. Each file mixes English and
 Russian pages, so OCR's language choice is exercised too.

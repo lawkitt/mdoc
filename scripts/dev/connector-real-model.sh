@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Usage: scripts/dev/connector-real-model.sh [--keep] [--claude-config <dir>]
 #
-# The AI connector with a real model, end to end (ADR 0126; Milestone 2
-# item 12). macOS only, run by hand, never in CI: it spends the runner's
+# The AI connector with a real model, end to end (ADR 0126).
+# macOS only, run by hand, never in CI: it spends the runner's
 # Claude usage. It builds a debug mdoc, `mdoc-mcp` and the Vault helper
 # (crates/mdoc-connector/examples/real_model.rs), seeds a new scratch dev
 # profile with one Project holding a Ready lease whose people are aliases,

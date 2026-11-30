@@ -1,5 +1,5 @@
 //! Deliveries and AI activity on a temp Vault with an injected key, with
-//! no socket and no MCP (#1164 Decisions 8, 25-27; Milestone 2 item 6):
+//! no socket and no MCP (#1164 Decisions 8, 25-27):
 //! a delivery names documents read under the current share or is
 //! refused, a reply restores by identity, a delivered Document links back
 //! to its reply, and every read and delivery is recorded with its app.

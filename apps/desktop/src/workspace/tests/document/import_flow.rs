@@ -243,7 +243,7 @@ fn ocr_card_asks_once_offers_retry_and_settings_downloads_do_not_convert(cx: &mu
     cx.update(|_, cx| assert!(panel.read(cx).open));
 }
 
-/// ROADMAP 0.2.0 should-fix 1: the Russian OCR fixture gets English &
+/// The Russian OCR fixture gets English &
 /// Russian by default and the English one stays English, with the reason
 /// on the card, even on a computer with a Russian keyboard.
 #[gpui::test]

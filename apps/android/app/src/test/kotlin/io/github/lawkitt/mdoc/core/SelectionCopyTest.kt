@@ -16,7 +16,7 @@ import uniffi.mdoc_ffi.TextRange
 import uniffi.mdoc_ffi.Vault
 
 /**
- * A selection copied by hand (#1209, Vault & Projects item 42) through the
+ * A selection copied by hand (#1209) through the
  * app's `Documents`, over the desktop build of the core
  * (`target/android/host`), below the detector floor as `models = null`
  * is: the menu says what the selection holds, Replace N and copy replaces
