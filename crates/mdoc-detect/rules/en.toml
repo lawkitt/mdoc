@@ -1982,10 +1982,11 @@ min_digits = 4
 # indictment, T20319982, charged fraud", "a second indictment
 # (T20319983)". It may stand on the next line. The model's TAX guess on it
 # gives way. A T-number with no such label ("part T20319999" of a parts
-# list, the sentence after "the indictment.") stays unmarked.
+# list, the sentence after "the indictment.") stays unmarked. The longer
+# labels head a table's column ("| Indictment No |").
 [[context]]
 category = "CASE"
-labels = ["indictment", "indictments"]
+labels = ["indictment", "indictments", "indictment no", "indictment number"]
 between = '[\p{Zs}\t*_]{0,4}[,:(\[–—-]?[\p{Zs}\t*_]{0,4}(?:(?:[Nn]umbers?|[Nn]umbered|NUMBERS?|[Nn]os?|NOS?|[Rr]ef(?:erence)?)\b\.?)?[\p{Zs}\t:*_#(\[]{0,4}(?:\r?\n[\p{Zs}\t>*_]{0,4})?'
 value = 'T(?:\d{7,9}|(?:19|20)\d{4})'
 min_digits = 4
@@ -1998,7 +1999,7 @@ pattern = '(?P<lead>\b(?i:indictments?)\b[\p{Zs}\t*_]{0,4}[,:(\[–—-]?[\p{Zs}
 parts.number = 'T(?:\d{7,9}|(?:19|20)\d{4})'
 parts.sep = '{ws}?(?:[,;]{ws}?(?:(?:and\b|&){ws}?)?|(?:and\b|&){ws}?)'
 parts.ws = '[\p{Zs}\t]{1,8}(?:\r?\n[\p{Zs}\t>]{0,8})?|\r?\n[\p{Zs}\t>]{0,8}'
-split = '\s*(?:[,;]\s*(?:(?:and\b|&)\s*)?|(?:and\b|&)\s*)'
+split = '{sep}'
 
 # The indictments' numbers listed in brackets under the Crown Court's name
 # at a judgment's head (part of #364): "IN THE CROWN COURT AT BRANWICK",
@@ -2022,33 +2023,33 @@ split = '\s*(?:[,;]\s*(?:(?:and\b|&)\s*)?|(?:and\b|&)\s*)'
 [[span]]
 category = "CASE"
 pattern = '(?m)(?P<lead>(?:\A|^(?:[^\n\p{Ll}]*|[\p{Zs}\t>*_#]*(?i:in[\p{Zs}\t]+the[\p{Zs}\t]+court|neutral[\p{Zs}\t]+citation|case[\p{Zs}\t]+no|royal[\p{Zs}\t]+courts)[^\n]*)\r?\n)(?:{court}(?:{next}{judge}){0,2}|{judge}){next}[\[(][\p{Zs}\t]*)(?:{number}(?:{between}{number})*)(?P<tail>[\p{Zs}\t]*[\])][\p{Zs}\t*_]*\r?$)'
-parts.between = '\s{0,8}(?:[,;]\s{0,8}(?:(?:and\b|&)\s{0,8})?|(?:and\b|&)\s{0,8})|\s{1,8}'
+parts.between = '{ws}?(?:[,;]{ws}?(?:(?:and\b|&){ws}?)?|(?:and\b|&){ws}?)|{ws}'
 parts.court = '[\p{Zs}\t>*_#]*(?i:(?:in|on[\p{Zs}\t]+appeal[\p{Zs}\t]+from)[\p{Zs}\t]+)?(?i:the[\p{Zs}\t]+)?(?i:crown[\p{Zs}\t]+court)(?:[\p{Zs}\t]+(?i:at|sitting[\p{Zs}\t]+(?:at|in))[\p{Zs}\t]+[^\n\[\]()]{1,60}?)?'
 parts.judge = '[\p{Zs}\t>*_#]*\(?(?i:before:?[\p{Zs}\t]+)?(?i:(?:his|her)[\p{Zs}\t]+honou?r(?:[\p{Zs}\t]+judge)?|hhj|m(?:r|rs|s)\.?[\p{Zs}\t]+justice|(?:the[\p{Zs}\t]+)?recorder|(?:the[\p{Zs}\t]+)?judge)(?:[\p{Zs}\t]+\p{Lu}[\p{L}\x27’-]*\.?){1,5}\)?'
 parts.next = '[\p{Zs}\t*_]*(?:\r?\n(?:[\p{Zs}\t]*\r?\n)?[\p{Zs}\t>*_]*)?'
 parts.number = 'T(?:\d{7,9}|(?:19|20)\d{4})'
-split = '\s*(?:[,;]\s*(?:(?:and\b|&)\s*)?|(?:and\b|&)\s*)|\s+'
+parts.ws = '[\p{Zs}\t]{1,8}(?:\r?\n[\p{Zs}\t>]{0,8})?|\r?\n[\p{Zs}\t>]{0,8}'
+split = '{between}'
 
 # The same list in a sentence of the case at hand: "The appellant was
 # convicted in the Crown Court sitting at Branwick [T20319981, T20319982
 # and T20319983]", "sentenced by Her Honour Judge Pellam KC [T20319981]".
 # The sentence names an appeal, the appellant or a defendant, or what the
 # court did with them, before the court or judge, and the bracket is right
-# after it. It is read from its start, a paragraph's or after a period,
-# with no period and no "v" or "vs" in it: one that cites a precedent ("In
-# R v Quill the defendant was convicted in the Crown Court at Branwick
-# [T20319907]") gives nothing.
+# after it. A sentence with a "v", "vs" or "versus" anywhere in it, before
+# or after the bracket, cites a precedent ("In R v Quill the defendant was
+# convicted in the Crown Court at Branwick [T20319907]") and gives nothing.
 [[span]]
 category = "CASE"
-pattern = '(?P<lead>(?:\A|\n[\p{Zs}\t]*\r?\n|[\p{L}\d)\]’”"]{3}[.!?][’”"]?\s|\|)[\p{Zs}\t>*_#]*(?:\(?\d{1,3}[.)]?{ws})?(?:{word}{ws}){0,24}{own}[,:;)]?{ws}(?:{word}{ws}){0,24}(?:(?i:crown{ws}court)(?:{ws}(?i:sitting{ws})?(?i:at|in){ws}{place})?(?:,?{ws}(?i:before{ws})?{judge})?|{judge})(?:{ws}\([^\n()\[\]]{1,60}\))?[,:]?{ws}?[\[(][\p{Zs}\t]*)(?:{number}(?:{between}{number})*)(?P<tail>[\p{Zs}\t]*[\])])'
-parts.between = '\s{0,8}(?:[,;]\s{0,8}(?:(?:and\b|&)\s{0,8})?|(?:and\b|&)\s{0,8})|\s{1,8}'
+pattern = '(?P<lead>\b{own}[,:;)]?{ws}(?:[^\s\[\]]+{ws}){0,24}(?:(?i:crown{ws}court)(?:{ws}(?i:sitting{ws})?(?i:at|in){ws}{place})?(?:,?{ws}(?i:before{ws})?{judge})?|{judge})(?:{ws}\([^\n()\[\]]{1,60}\))?[,:]?{ws}?[\[(][\p{Zs}\t]*)(?:{number}(?:{between}{number})*)(?P<tail>[\p{Zs}\t]*[\])])'
+unless_sentence = '(?i)(?:^|[^\p{L}\p{N}])(?:v|vs|versus)(?:[^\p{L}\p{N}]|$)'
+parts.between = '{ws}?(?:[,;]{ws}?(?:(?:and\b|&){ws}?)?|(?:and\b|&){ws}?)|{ws}'
 parts.judge = '(?i:(?:his|her){ws}honou?r(?:{ws}judge)?|hhj|m(?:r|rs|s){ws}justice|(?:the{ws})?recorder|(?:the{ws})?judge)(?:{ws}\p{Lu}[\p{L}\x27’-]*){1,5}'
 parts.number = 'T(?:\d{7,9}|(?:19|20)\d{4})'
 parts.own = '(?i:appeal(?:s|ed|ing)?|appellants?|applicants?|applications?|offenders?|defendants?|indicted|arraigned|convicted|convictions?|sentenced?|sentences|pleaded|tried)(?:[\x27’]s?)?'
 parts.place = '\p{Lu}[\p{L}\x27’-]*(?:{ws}(?:upon|on|under|in|and|of|the|\p{Lu}[\p{L}\x27’-]*)){0,4}'
 parts.ws = '[\p{Zs}\t]{1,8}(?:\r?\n[\p{Zs}\t>]{0,8})?|\r?\n[\p{Zs}\t>]{0,8}'
-parts.word = '[*_–—-]{0,3}(?:[^\s.\[\]vV*_–—-][^\s.\[\]]*|[vV](?:[^\s.\[\]sS*_–—-][^\s.\[\]]*|[sS][^\s.\[\]*_–—-][^\s.\[\]]*))|[–—-]'
-split = '\s*(?:[,;]\s*(?:(?:and\b|&)\s*)?|(?:and\b|&)\s*)|\s+'
+split = '{between}'
 
 # A bank account after its label, whatever the model guessed: "**Bank
 # account:** 47-29-16/00318572" (sort code and account number, a slash or a

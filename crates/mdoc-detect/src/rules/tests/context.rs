@@ -1947,6 +1947,18 @@ fn indictment_numbers_in_their_usual_sentences_are_case_numbers() {
             "indictments T20418893, T20420057, and T20418901 were joined",
             &["T20418893", "T20420057", "T20418901"],
         ),
+        (
+            "> The indictments T20418893,\n> T20420057 and\n> T20418901 were joined.",
+            &["T20418893", "T20420057", "T20418901"],
+        ),
+        (
+            "| Indictment No | Count |\n|---|---|\n| T20418893 | 2 |\n| T20420057 | 3 |",
+            &["T20418893", "T20420057"],
+        ),
+        (
+            "| Count | Indictment Number |\n|---|---|\n| 2 | T20418893 |",
+            &["T20418893"],
+        ),
     ] {
         assert_eq!(cases(source), expected, "{source}");
         let model: Vec<(&str, &str)> = expected.iter().map(|text| (*text, "tax_id")).collect();
@@ -2000,6 +2012,24 @@ fn a_bracketed_indictment_list_after_a_court_or_a_judge_is_case_numbers() {
             "{source}"
         );
     }
+    // Each sentence is read alone: two in a row, and one beside a
+    // precedent's.
+    for (source, expected) in [
+        (
+            "The defendant was convicted in the Crown Court at Ostrand [T20418893]. The appellant was sentenced by HHJ Pellam [T20420057].",
+            &three[..2],
+        ),
+        (
+            "The court followed R v Quill. The appellant was sentenced by HHJ Pellam [T20418893]. In R v Harrow the defendant was convicted by HHJ Pell [T20319907].",
+            &three[..1],
+        ),
+        (
+            "> On appeal from the Crown Court at Ostrand [T20418893,\n> T20420057\n> and T20418901] before the jury.",
+            three,
+        ),
+    ] {
+        assert_eq!(cases(source), expected, "{source}");
+    }
     let source = "On appeal from the Crown Court sitting at Ostrand [T20418893 and T20420057]";
     assert_eq!(
         shown(source, &[("T20418893 and T20420057", "tax_id")]),
@@ -2024,6 +2054,9 @@ fn t_numbers_without_the_case_at_hands_court_stay_unmarked() {
         "In R v Quill the defendant was convicted in the Crown Court at Branwick [T20319907].",
         "In R v. Quill, where the defendant was convicted in the Crown Court at Branwick [T20319907].",
         "In R *v* Quill the defendant was sentenced by HHJ Pellam KC [T20319907].",
+        "The defendant was convicted by HHJ Pellam [T20418893] in R v Quill.",
+        "The defendant was convicted by HHJ Pellam [T20418893], see s. 18 and R v. Quill.",
+        "The defendant was convicted by HHJ Pellam [T20418893] as Mrs. Pell\nvs. Quill holds.",
         "The appellant relies on Pell vs Quill, Crown Court at Branwick [T20319907].",
         "See R v Quill\nHHJ Pellam KC [T20319907]",
         "| Part | Code |\n|---|---|\n| Valve | T20418893 |",
@@ -2068,10 +2101,21 @@ fn a_labelled_case_number_wins_over_the_models_guess_on_its_repeats() {
             "{source}"
         );
     }
-    let source = "UTR T20418893 was registered. Indictment T20418893 was preferred.";
+    // One wording is one variant with one alias in the review, so the same
+    // number under both labels takes the first one's category everywhere.
     assert_eq!(
-        shown(source, &[("T20418893", "tax_id")])[0],
-        ("T20418893".to_owned(), "TAX".to_owned())
+        shown_at(
+            "UTR T20418893 was registered. Indictment T20418893 was preferred.",
+            &[("T20418893", 0, "tax_id")]
+        ),
+        pairs(&[("T20418893", "TAX"), ("T20418893", "TAX")])
+    );
+    assert_eq!(
+        shown_at(
+            "Indictment T20418893 was preferred. UTR T20418893 was registered.",
+            &[("T20418893", 1, "tax_id")]
+        ),
+        twice
     );
     let source = "Account T20418893-0098 was opened. Indictment T20418893 was preferred.";
     assert_eq!(
