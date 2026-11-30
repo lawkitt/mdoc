@@ -553,9 +553,6 @@ impl Workspace {
             return;
         }
         // A member's latest mapping reaches its Project before the tab goes.
-        if let Some(view) = self.tab_view(id) {
-            view.update(cx, |view, cx| view.accept_undecided_mark(cx));
-        }
         self.project_changed(id, cx);
         let Some(tab) = self.tabs.get(id) else {
             return;

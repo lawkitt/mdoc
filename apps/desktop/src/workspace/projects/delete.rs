@@ -144,9 +144,6 @@ impl Workspace {
                 else {
                     continue;
                 };
-                if let Some(view) = self.tab_view(tab) {
-                    view.update(cx, |view, cx| view.accept_undecided_mark(cx));
-                }
                 // A name applied while the delete waited joins the
                 // Project's names, which each member takes to Unfiled; an
                 // alias reconciled on the way is in the text written next.

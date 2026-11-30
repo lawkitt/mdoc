@@ -720,16 +720,6 @@ impl Review {
         self.identities.policy = snapshot;
         self.sync_identity_variants();
     }
-    /// A copy of this review as it was at history state `history`, one
-    /// metadata step back (the text is the same), with no undo history.
-    /// `None` when that step's policy is not held any more.
-    pub fn as_before(&self, history: u64) -> Option<Review> {
-        let policy = self.identities.history.get(&history)?.clone();
-        let mut copy = Review::restore(self.save(), &self.source, 0).ok()?;
-        copy.restore_identity_snapshot(policy);
-        copy.refresh(&self.source);
-        Some(copy)
-    }
     pub fn commit_identity_snapshot(&mut self, before: u64, after: u64, old: IdentitySnapshot) {
         self.revision.advance();
         self.identities.history.insert(before, old);

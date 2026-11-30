@@ -216,8 +216,6 @@ pub(crate) struct DocumentView {
     pub(crate) project: project_link::ProjectState,
     /// The waiting fold of the mapping into the Project.
     project_save: Option<gpui::Task<()>>,
-    /// Folds again once an undecided mark's popup closes.
-    held_project_save: Option<gpui::Task<()>>,
     /// The waiting autosave of the document.
     autosave: Option<gpui::Task<()>>,
     pub(crate) project_names_open: bool,
@@ -440,7 +438,6 @@ impl DocumentView {
             saved_replies: Vec::new(),
             project: Default::default(),
             project_save: None,
-            held_project_save: None,
             autosave: None,
             project_names_open: false,
             project_term: None,

@@ -467,7 +467,7 @@ impl DocumentView {
         let history = self.editor.read(cx).history_id();
         self.pii
             .mapping
-            .record_added(source[range.clone()].into(), before, history);
+            .record_added(source[range.clone()].into(), history);
         self.flash_notice(cx);
         self.pii.error = None;
         self.review_changed(cx);
