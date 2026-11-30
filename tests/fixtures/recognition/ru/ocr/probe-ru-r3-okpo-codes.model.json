@@ -1,0 +1,17 @@
+{
+  "model": "gliner2-pii-fp16-e5948986",
+  "threshold": 0.5,
+  "entities": [
+    {"start":232,"end":272,"label":"organization","score":0.8976953,"text":"ООО «Складчатый свет»"},
+    {"start":325,"end":363,"label":"organization","score":0.8708171,"text":"ООО «Тихая мельница»"},
+    {"start":570,"end":578,"label":"tax_id","score":0.8754679,"text":"63719284"},
+    {"start":650,"end":658,"label":"tax_id","score":0.8274102,"text":"74820395"},
+    {"start":295,"end":303,"label":"tax_id","score":0.80547917,"text":"41827365"},
+    {"start":386,"end":395,"label":"tax_id","score":0.7237978,"text":"52938Б76"},
+    {"start":492,"end":501,"label":"tax_id","score":0.69709367,"text":"418Д7265"},
+    {"start":130,"end":137,"label":"routing_number","score":0.56277734,"text":"0504833"},
+    {"start":685,"end":693,"label":"organization","score":0.96246195,"text":"ОКПО"},
+    {"start":805,"end":813,"label":"organization","score":0.95915437,"text":"ОКПО"},
+    {"start":730,"end":738,"label":"organization","score":0.94100696,"text":"ОКПО"}
+  ]
+}

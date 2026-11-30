@@ -52,6 +52,17 @@
 #   min_digits     = n           a value with fewer digits is not proposed
 #   unless_after   = [word…]     no label just after one of these words
 #                                ("in case")
+#   unless_before  = regex       no label whose text before it (200 bytes
+#                                at most) matches; it ends in \z; not with
+#                                `after`
+#   unless_follow  = regex       no value that it matches right after (an
+#                                amount's decimals); not with `after`
+#   broken         = true        a label's first word may also have one
+#                                space inside it, as a scan breaks it, two
+#                                letters at least on each side; not with
+#                                `after`
+#   header_prefixes = [phrase…]  before a label, they make a table column's
+#                                header of it too ("по" before "0кпо")
 #   unless_guessed = [category…] no value these categories' guesses take
 #   only_guessed   = [category…] only a value one of them takes
 #   line_start     = true        the label opens its line: only whitespace
@@ -78,8 +89,9 @@
 #                                label (mdoc-pii `Cue::After`). With it:
 #   only_after     = [word…]     one of these words just before the value
 #                                ("a", "his"); "'s" is any possessive
-#   follow         = regex       what must follow the label ("." after
-#                                "г.р"; punctuation, not a noun)
+#   follow         = regex       (or without it) what must follow the label
+#                                ("." after "г.р"; punctuation, not a noun),
+#                                and without `after` the value
 # A context match wins over a model span on the same text.
 #
 # A `never` entry lists lowercase `words`, matched `whole`, `plural` (with an

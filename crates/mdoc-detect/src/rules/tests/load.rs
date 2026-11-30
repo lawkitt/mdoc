@@ -158,8 +158,16 @@ fn mistakes_in_a_rule_file_are_named() {
             "no line_start or unless_after",
         ),
         (
-            "[[context]]\ncategory = \"DATE\"\nlabels = [\"dob\"]\nfollow = '\\.'\nbetween = ' '\nvalue = '\\d{4}'",
-            "only a label after its value takes only_after or follow",
+            "[[context]]\ncategory = \"DATE\"\nlabels = [\"dob\"]\nonly_after = [\"his\"]\nbetween = ' '\nvalue = '\\d{4}'",
+            "only a label after its value takes only_after",
+        ),
+        (
+            "[[context]]\ncategory = \"DATE\"\nlabels = [\"dob\"]\nafter = true\nunless_before = 'x'\nbetween = ' '\nvalue = '\\d{4}'",
+            "only a label before its value takes unless_before or unless_follow",
+        ),
+        (
+            "[[context]]\ncategory = \"DATE\"\nlabels = [\"dob\"]\nafter = true\nbroken = true\nbetween = ' '\nvalue = '\\d{4}'",
+            "only a label before its value takes broken",
         ),
         (
             "[[context]]\ncategory = \"DATE\"\nlabels = [\"Birth date\"]\nafter = true\nbetween = ' '\nvalue = '\\d{4}'",
@@ -776,11 +784,15 @@ fn pack_regexes<'p>(pack: &'p Pack) -> Vec<(String, &'p Regex)> {
             line_start: _,
             after: _,
             only_after: _,
+            unless_before,
+            unless_follow,
             follow,
             unless_slashed,
         } = context;
         for regex in [pattern, value]
             .into_iter()
+            .chain(unless_before)
+            .chain(unless_follow)
             .chain(follow)
             .chain(unless_slashed)
         {
