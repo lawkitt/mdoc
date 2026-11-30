@@ -2,13 +2,12 @@ import MdocFFI
 import XCTest
 @testable import mdoc
 
-/// Two behaviours #1209 decision 15 asked to confirm (Vault & Projects
-/// item 39, iOS): a document scanned with nothing to replace is Ready and
-/// Copy for AI takes it; an edit that adds no new name leaves it Ready with
-/// no click, once Done has scanned it (item 44). Each runs on a phone that
-/// finds names, where Ready rests on the scan, and below the floor, where
-/// names are decided by hand. An edit that writes out a name under review
-/// again is not Ready, so the checks mean something.
+/// Two behaviours #1209 decision 15 asked to confirm: a document scanned
+/// with nothing to replace is Ready and Copy for AI takes it; an edit that
+/// adds no new name leaves it Ready with no click, once Done has scanned it.
+/// Each runs on a phone that finds names, where Ready rests on the scan, and
+/// below the floor, where names are decided by hand. An edit that writes out
+/// a name under review again is not Ready, so the checks mean something.
 final class ReadyChecksTests: XCTestCase {
     private static let email = "ann.baker@example.com"
     private static let report = "# Site visit\n\nTwo tiles on the north side are cracked."

@@ -37,7 +37,7 @@ import uniffi.mdoc_ffi.TextRange
 
 /**
  * Copy for AI and Share refusals in plain words (#1209 decisions 13 and
- * 14; Vault & Projects item 38) through the screens: each refusal names
+ * 14) through the screens: each refusal names
  * its reason in its own sentence and carries the one step that resolves
  * it; Copy for AI and Share stay listed in the menu, disabled with why;
  * no core text and no "Something went wrong" reaches the screen. The twin
@@ -234,7 +234,7 @@ class RefusalsTest {
     /**
      * Done when: below the floor a document with nothing to replace lists
      * its hand-offs, the bar and the menu alike, and the menu's Copy for
-     * AI asks "I checked the names myself" first (Vault & Projects item 48).
+     * AI asks "I checked the names myself" first.
      */
     @Test
     fun belowTheFloorTheBarAndTheMenuAgree() {
@@ -254,7 +254,7 @@ class RefusalsTest {
     }
 
     /**
-     * Done when (Vault & Projects item 48): below the floor a fresh paste
+     * Below the floor a fresh paste
      * has its email proposed; with it replaced, Copy asks "I checked the
      * names myself". Cancel copies nothing; the answer copies the Vault's
      * checked text; a second Copy, the text unchanged, asks nothing.

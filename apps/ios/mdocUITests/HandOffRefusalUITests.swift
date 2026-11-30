@@ -1,13 +1,13 @@
 import UIKit
 import XCTest
 
-/// Copy for AI and Share refusals in plain words (#1209, Vault & Projects
-/// item 37): not yet reviewed offers Replace N and copy; a known name written
-/// out offers Review; changed since its review and excluded from AI each say
-/// so; below the floor the title menu agrees with the bar. No refusal shows
-/// the core's words or "Something went wrong". The UI tests run below the
-/// floor. Changed since review and excluded from AI come only from a
-/// computer today, so `MDOC_UI_READINESS` stands in for the Vault's answer.
+/// Copy for AI and Share refusals in plain words (#1209): not yet reviewed
+/// offers Replace N and copy; a known name written out offers Review;
+/// changed since its review and excluded from AI each say so; below the
+/// floor the title menu agrees with the bar. No refusal shows the core's
+/// words or "Something went wrong". The UI tests run below the floor.
+/// Changed since review and excluded from AI come only from a computer
+/// today, so `MDOC_UI_READINESS` stands in for the Vault's answer.
 final class HandOffRefusalUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false

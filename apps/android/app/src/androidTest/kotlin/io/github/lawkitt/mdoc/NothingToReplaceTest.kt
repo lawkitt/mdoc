@@ -22,11 +22,11 @@ import uniffi.mdoc_ffi.Readiness
 
 /**
  * A scanned document with nothing to replace is Ready and goes with Copy
- * for AI (#1209 decision 15; Vault & Projects item 39, Android's part), at
+ * for AI (#1209 decision 15), at
  * the detector tier, where a scan is what makes a document Ready. The scan
  * that found nothing is the core's own, fed no candidates: the CI emulator
  * has no name finder. An edit that adds no new name has no Android test:
- * the app edits no text yet (Android item 10).
+ * the app edits no text yet.
  */
 @RunWith(AndroidJUnit4::class)
 class NothingToReplaceTest {

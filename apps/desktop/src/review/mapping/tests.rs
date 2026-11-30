@@ -3454,7 +3454,7 @@ fn panel_text(app: &mut DocumentView, cx: &mut Context<DocumentView>) -> Vec<Str
         .collect()
 }
 
-/// Vault & Projects item 2: desktop's review holding every kind of decision
+/// Desktop's review holding every kind of decision
 /// (replaced, proposed, kept, Not a name, a mention split off to an identity
 /// of its own) saves through JSON and comes back over its text in a new tab
 /// as it was, with no rescan, and carries on as it would have.

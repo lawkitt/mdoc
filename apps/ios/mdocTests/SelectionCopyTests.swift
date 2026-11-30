@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import mdoc
 
-/// A selection copied by hand (#1209, Vault & Projects item 41): the menu
+/// A selection copied by hand (#1209): the menu
 /// each check of the core gives, the marking, the conversion from the
 /// text view's UTF-16 ranges to the core's UTF-8 ones, and the model's
 /// copies on the real core.

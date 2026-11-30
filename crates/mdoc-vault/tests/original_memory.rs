@@ -1,5 +1,5 @@
-//! A 256 MiB Source Original round-trips in bounded memory (#1091,
-//! ROADMAP Vault & Projects item 3), checked by its shape on every
+//! A 256 MiB Source Original round-trips in bounded memory (#1091),
+//! checked by its shape on every
 //! platform: the import seals chunks to disk while it still reads the
 //! source, the read hands back plaintext before it reaches the file's end,
 //! and neither moves more than a chunk at a time. On Linux the process's

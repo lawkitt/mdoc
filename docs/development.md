@@ -2,12 +2,12 @@
 
 ## Build from source
 
-All dependencies, including the pinned AnyDoc converter, are public:
+All dependencies are public:
 `git clone https://github.com/lawkitt/mdoc.git`, `cd mdoc`, then `cargo run`
 (or `cargo run -- path/to/document.pdf`). Development commands are
-[just](https://just.systems) recipes, and CI runs the same ones; `just
---list` describes each. `just setup` installs the pinned tools and `just
-doctor` checks them.
+[just](https://just.systems) recipes that CI runs too; `just --list`
+describes each. `just setup` installs the pinned tools and `just doctor`
+checks them.
 
 **The repository gate.** Before a PR is ready, run `just lint` and the tests
 of what it changes: `cargo nextest run -p <crate>`, the app's with
@@ -23,8 +23,8 @@ The code is the record of what mdoc does. Read this file and your area's
 spec: [desktop](specs/desktop.md), [mobile](specs/mobile.md),
 [originals](specs/originals.md), [recognition](specs/recognition.md),
 [projects and privacy](specs/projects-and-privacy.md), [CI](specs/ci.md) or
-[release](specs/release.md). [ROADMAP.md](../ROADMAP.md) holds open work,
-[Issues](https://github.com/lawkitt/mdoc/issues) bugs,
+[release](specs/release.md). [ROADMAP.md](../ROADMAP.md) is the plan,
+[Issues](https://github.com/lawkitt/mdoc/issues) the work,
 [CONTEXT.md](../CONTEXT.md) terms, and [adr/](adr/) the few choices that are
 hard to reverse. [privacy.md](privacy.md) is for users.
 
@@ -55,33 +55,38 @@ hard to reverse. [privacy.md](privacy.md) is for users.
   rerun script reads it; acceptance results go in the release's issue.
 - A PR that trims rules lists each one it dropped, with a reason, for the
   cross-provider reviewer and the maintainer.
-- `just lint` runs `scripts/dev/docs-lint.sh`: word ceilings (its header
-  lists them), no design or dated evidence folders, ADR numbers and
-  changelog fragments. The maintainer runs the `codebase-doctor` skill to
-  clear sediment the lint can't see.
+- `just lint` runs `scripts/dev/docs-lint.sh` (its header lists the rules).
+  The maintainer runs the `codebase-doctor` skill to clear sediment the lint
+  can't see.
 
 ### Roadmap upkeep
 
-- Bugs are GitHub issues, grouped by milestone and closed by `fixes #n`.
-  `ROADMAP.md` holds the plan: milestone scope, priority order, Done-when
-  lines, Later, Deferred and Not planned. Features need no issue.
+[ROADMAP.md](../ROADMAP.md) is one page, [backlog.md](backlog.md) holds
+ideas, and each ticket is an issue
+([ADR 0132](adr/0132-tickets-are-issues.md)).
+
+- An issue has one kind label: `item`, `bug`, `flaw` (a detection miss),
+  `test` (flaky or quarantined), `ci`, `record` (a grill record or spec) or
+  `maintainer` (the maintainer's rows). `hub:` labels are extra.
+- It does one job and is open only while someone must act. A record holds
+  decisions, its comments only corrections; it closes once its work is
+  ticketed or merged, a `test` issue once its test is fixed or deleted. A
+  run has one channel issue, closed with a digest.
+- Only a grill's ticket step or the maintainer creates an `item`: what and
+  why, `**Blocked by:**`, `**Done when:**` on one line, its record. Its
+  number is its name; answers about it go on it. A hub files `bug`, `test`
+  and `ci` freely; its ideas go to the backlog's end.
+- Every `item` has a milestone, a release or a track; its description holds
+  scope, gates and order. A release's holds only what blocks it, about five
+  must-fix items.
 - A bug enters the patch milestone when it gives wrong output, loses data or
   makes an action fail silently, and needs no design decision.
-- Between groomings, a new bug becomes an issue and a new idea goes to the
-  end of Later; don't reorder.
-- Item shape: title, `[Theme]` tag, a one-line source, 1–4 lines of what and
-  why, `*Done when:*`; about 6 lines. Diagnosis goes in the issue, linked.
-- Only the patch lane and the next minor carry full items; Later is one line
-  each, written out when promoted.
-- Should-fix items never hold a release; a minor is scope-boxed at about
-  five must-fix items.
-- Finishing an item: the same commit deletes it from `ROADMAP.md` and adds
-  its CHANGELOG entry as `changes/<slug>.md` (`changes/ios/` or
-  `changes/android/` for one app, `changes/mobile/` for both; format in
-  [changes/README.md](../changes/README.md)).
-- Groom after each release and acceptance run: close the finished milestone
-  into Current status, triage issues, pick the next minor's must-fix items,
-  promote from Later.
+- Finishing an item: its PR says `fixes #n` and adds a `changes/<slug>.md`
+  ([format](../changes/README.md)).
+- Groom after each release and acceptance run: close the milestone, triage
+  issues, pick the next minor's items, merge green patch and minor bumps of
+  crates in use, close superseded ones. Major bumps and new crates go to the
+  maintainer.
 
 ## Code layout
 
@@ -106,7 +111,7 @@ module's header says what it owns.
   (Tab in a control group, moving in a menu, caret basics) stay with the
   feature.
 - mdoc is an application: code the binary cannot reach is dead unless a
-  named consumer exists. Crates are internal (`publish = false`).
+  named consumer exists.
 - A refactor preserves behaviour; anything a user can observe needs its own
   decision. Judge it by clearer ownership, explicit effects and measured
   cost; file size alone never justifies a split.
@@ -126,8 +131,7 @@ and the preview corpus. If Cargo's Git fetch cannot authenticate, use
 configuration. Never distribute local user-provided fixtures.
 
 **Native checks.** Native appearance, shortcuts, IME, accessibility, GPU
-presentation and installers need a native run; headless tests do not
-establish them.
+presentation and installers need a native run.
 
 **Tests and OS services.** A test never asks the OS's security or identity
 services (the code signature, the Vault key, the build identity built on
@@ -156,18 +160,15 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
 ## Fleet
 
 - Other machines: the maintainer's `fleet` skill.
-- `wsl` builds only the platform-neutral crates. A lane stops and reports
-  before adding a dependency, vendoring code, patching `vendor/` or a GPUI
-  platform crate, or editing outside its item.
+- A lane stops and reports before adding a dependency, vendoring code,
+  patching `vendor/` or a GPUI platform crate, or editing outside its item.
 - A GUI check runs a debug build with `MDOC_DEV_PROFILE=<new folder>`
   (macOS and Windows): the profile and a plain Vault key file live there,
   the Keychain and DPAPI are never asked, and the title says "dev profile".
   Release builds ignore it. Without it, a debug build uses the real profile
   and the one a test run leaves in `target/debug` panics.
-- **Real model check:** `scripts/dev/connector-real-model.sh` runs `claude
-  -p` through the built `mdoc-mcp` against a seeded dev profile, then checks
-  the Vault and the transcript. It spends Claude usage, so it runs by hand
-  on macOS, never in CI; its header says how it logs in.
+- **Real model check:** `scripts/dev/connector-real-model.sh`, by hand on
+  macOS and never in CI (it spends Claude usage); its header says how.
 - An integration branch keeps `main`'s required checks. After every two or
   three items merged into it, one cross-provider review of the whole branch
   runs, limited to the privacy and data-loss rules. It never blocks a merge
@@ -211,8 +212,7 @@ fetch = "dispatch `ci-desktop.yml` on the branch with `-f os=macos -f screens=<g
 done_when = "headless renders of {what}, light and dark (the hosted desktop job uploads them)"
 
 [bookkeeping]
-roadmap_item = "remove item {number} from `{roadmap}` {milestone} (delete only its own lines; do not renumber)"
-issue = "the commit that finishes it says `fixes #{number}`"
+issue = "the PR body says `fixes #{number}`; no roadmap edit"
 fragment = "add `changes/{slug}.md`, or `changes/ios/{slug}.md` / `changes/android/{slug}.md` for one app, `changes/mobile/{slug}.md` for both (format in `changes/README.md`)"
 
 [ci]

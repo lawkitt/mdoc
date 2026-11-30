@@ -90,7 +90,7 @@ class VaultFlowTest {
         waitFor("Copy")
         awaitWindowFocus()
         compose.onNodeWithText("Copy").performClick()
-        // Below the floor the first Copy asks (Vault & Projects item 48).
+        // Below the floor the first Copy asks.
         waitFor("I checked the names myself")
         compose.onNodeWithTag("refusal-step").performClick()
         waitFor("Copied for AI")

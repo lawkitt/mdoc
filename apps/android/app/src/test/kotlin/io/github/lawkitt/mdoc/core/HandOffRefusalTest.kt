@@ -15,7 +15,7 @@ import uniffi.mdoc_ffi.Vault
 
 /**
  * Copy for AI and Share refusals in plain words (#1209 decisions 13 and
- * 14; Vault & Projects item 38) against the sessions on the JVM, over the
+ * 14) against the sessions on the JVM, over the
  * desktop build of the core (`target/android/host`): each refusal is the
  * app's own, with its step, before the tap and at it, and none carries the
  * core's words. Every way out still reads `Vault.textForAi`. The twin of
@@ -236,7 +236,7 @@ class HandOffRefusalTest {
     }
 
     /**
-     * Done when (Vault & Projects item 48): below the floor a fresh paste
+     * Below the floor a fresh paste
      * has its email proposed by the rule pack; with it decided, the tap
      * asks "I checked the names myself", with no refusal before it, and
      * copies once answered. Unchanged text never asks again; a change to

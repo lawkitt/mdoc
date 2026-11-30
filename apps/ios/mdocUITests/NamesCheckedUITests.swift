@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-/// "I checked the names myself" (Vault & Projects item 48): below the
+/// "I checked the names myself": below the
 /// floor, where the UI tests run, a pasted document's Copy for AI, Share,
 /// Ask AI and the title menu's Share each ask first. Cancel hands out nothing;
 /// confirming goes on with the same exit. It asks again after an edit, and

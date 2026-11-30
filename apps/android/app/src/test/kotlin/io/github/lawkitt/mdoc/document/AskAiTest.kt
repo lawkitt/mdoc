@@ -23,7 +23,7 @@ import uniffi.mdoc_ffi.JobStage
 import uniffi.mdoc_ffi.Vault
 
 /**
- * Ask AI (Milestone 2 item 20, as iOS's item 18) over the desktop build of
+ * Ask AI (#1164, as on iOS) over the desktop build of
  * the core (`target/android/host`): its send intent carries the Vault's
  * text for AI and the masked file name, nothing else, never notes or an
  * original; and "Paste reply?" waits for an app to take the text and for

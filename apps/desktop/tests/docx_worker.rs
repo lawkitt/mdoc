@@ -585,7 +585,7 @@ fn in_font(name: &str, xml: String, font: &str) -> String {
 
 /// Every comment shape the render copy marks has its place on the page,
 /// marks stay out of the clickable links, and a link under a comment stays
-/// clickable (ROADMAP Comments item 1; the rail of item 3 builds on these).
+/// clickable; the comments rail builds on these (#927).
 #[test]
 fn comment_anchors_cover_every_range_shape() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))

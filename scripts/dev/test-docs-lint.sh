@@ -67,11 +67,26 @@ check_ceiling() { # path text what
   run
   expect 1 "$1:" "$3"
 }
+check_ceiling ROADMAP.md "$(words 601)" "ROADMAP.md over 600 passes"
+check_ceiling docs/backlog.md "- $(words 31)" "a backlog line over 30 passes"
+check_ceiling docs/backlog.md "## Ideas
+$(i=0; while [ "$i" -lt 51 ]; do echo "- idea"; i=$((i + 1)); done)" "51 backlog ideas pass"
 check_ceiling docs/development.md "$(words 1501)" "development.md over 1,500 passes"
 check_ceiling docs/specs/ci.md "$(words 501)" "ci.md over 500 passes"
 check_ceiling docs/specs/originals.md "$(words 1501)" "a spec over 1,500 passes"
 check_ceiling docs/adr/0003-new.md "# New choice $(words 250)" "an ADR over 250 passes"
 check_ceiling scripts/README.md "$(words 801)" "a README over 800 passes"
+
+# At the ceilings; deferred lines are not ideas.
+base
+printf '%s\n' "$(words 600)" >"$tmp/repo/ROADMAP.md"
+{
+  echo "## Ideas"
+  i=0; while [ "$i" -lt 50 ]; do echo "- idea"; i=$((i + 1)); done
+  printf '## Deferred\n\n- %s\n' "$(words 30)"
+} >"$tmp/repo/docs/backlog.md"
+run
+expect 0 "docs-lint: ok" "a roadmap and a backlog at their ceilings fail"
 
 # An ADR's Status paragraph and development.md's fleet-profile block do not count.
 base

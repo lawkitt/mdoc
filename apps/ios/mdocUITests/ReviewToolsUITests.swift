@@ -1,8 +1,8 @@
 import UIKit
 import XCTest
 
-/// The review bar's tools on the Rust core (ADR 0098, ROADMAP iOS 0.2 items
-/// 4, 5 and 7): Find and Hide name, the mentions chip, swiping the card,
+/// The review bar's tools on the Rust core (ADR 0098):
+/// Find and Hide name, the mentions chip, swiping the card,
 /// the expanded view, a hardware key, New alias, and Identities' search and
 /// Show filter. The demo agreement repeats "Bennett", which Find marks.
 final class ReviewToolsUITests: XCTestCase {
@@ -239,8 +239,8 @@ final class ReviewToolsUITests: XCTestCase {
         fix.tap()
     }
 
-    /// A hardware keyboard drives the bar as desktop's keys do (ADR 0098,
-    /// ROADMAP iOS 0.2 item 7): → and ← step, Return replaces, ⌘. ends.
+    /// A hardware keyboard drives the bar as desktop's keys do (ADR 0098):
+    /// → and ← step, Return replaces, ⌘. ends.
     @MainActor
     func testHardwareKeysDriveTheBar() throws {
         let app = MdocUITest.launch()

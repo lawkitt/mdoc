@@ -3,7 +3,7 @@ import XCTest
 @testable import mdoc
 
 /// Copy for AI and Share refusals in plain words (#1209 decisions 13 and
-/// 14, Vault & Projects item 37): each refusal has its own sentence and its
+/// 14): each refusal has its own sentence and its
 /// step, nothing of the core's wording reaches the screen, and below the
 /// floor the bar and the title menu agree.
 @MainActor

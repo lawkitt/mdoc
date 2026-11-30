@@ -139,7 +139,7 @@ final class RealCoreTests: XCTestCase {
     /// The reply and the Project's name are read once, not on every review
     /// tap; a removed reply and a renamed Project still show at once. The
     /// Reply pane lists the replies saved in the Vault, also when the
-    /// document opens again (Vault & Projects item 10).
+    /// document opens again.
     @MainActor
     func testTheReplyAndProjectNameFollowEveryChange() throws {
         let core = try core()

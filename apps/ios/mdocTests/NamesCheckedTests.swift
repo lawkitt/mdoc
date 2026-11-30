@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import mdoc
 
-/// "I checked the names myself" (Vault & Projects item 48): below the
+/// "I checked the names myself": below the
 /// floor, every AI exit of a document never scanned asks first, goes on
 /// once the user says so, hands out nothing on Cancel, and asks again only
 /// after its text changes. Above the floor nothing asks.

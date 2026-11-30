@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import mdoc
 
-/// An edit's new text is scanned (Vault & Projects item 44, iOS): at Done
+/// An edit's new text is scanned: at Done
 /// the paragraphs edited are scanned for names as a fresh document is, so
 /// a name typed into a Ready document becomes a proposal and never leaves
 /// as typed. A Copy for AI tapped before Done's work has run runs it

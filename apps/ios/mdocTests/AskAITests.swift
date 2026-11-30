@@ -2,8 +2,8 @@ import UIKit
 import XCTest
 @testable import mdoc
 
-/// Ask AI and the "Paste reply?" banner (#1164 decision 11, Milestone 2
-/// item 18): what Ask AI hands the share sheet, when it refuses, and when
+/// Ask AI and the "Paste reply?" banner (#1164 decision 11):
+/// what Ask AI hands the share sheet, when it refuses, and when
 /// the banner shows and what it restores.
 @MainActor
 final class AskAITests: XCTestCase {

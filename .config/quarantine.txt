@@ -28,7 +28,7 @@ ios:mdocUITests/ReviewToolsUITests/testFindMarkAndTheBarsTools  #700  2026-12-08
 # crashes the process in the next test (#689).
 
 # Failed the PC's Android job on unrelated queue commits at least 5 times,
-# 2026-11-11/12 (ADR 0112's sweep, ROADMAP CI speed item 18).
+# 2026-11-11/12 (ADR 0112's sweep).
 
 # Failed the PC's Android job on two unrelated queue commits, 2026-11-11/12
 # (ADR 0112: the same failure on another PR's queue commit within 14 days).

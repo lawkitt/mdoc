@@ -2,7 +2,8 @@
 
 Public document sets from outside mdoc, used to benchmark and test it
 ([decisions: lawkitt/mdoc#916](https://github.com/lawkitt/mdoc/issues/916)).
-The manifests and the fetch script are a roadmap item; this checklist
+The manifests and the fetch script are in the
+[backlog](../../docs/backlog.md); this checklist
 already applies.
 
 ## The record

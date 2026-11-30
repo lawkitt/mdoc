@@ -1,8 +1,8 @@
 import UIKit
 import XCTest
 
-/// Two behaviours #1209 decision 15 asked to confirm in a running build
-/// (Vault & Projects item 39, iOS): a document scanned with nothing to
+/// Two behaviours #1209 decision 15 asked to confirm in a running
+/// build: a document scanned with nothing to
 /// replace is Ready and Copy for AI takes it; an edit that adds no new name
 /// returns to Ready without a click. The UI tests' seed is scanned with the
 /// structured rules, below the floor.

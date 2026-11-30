@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-/// A selection copied by hand (#1209, Vault & Projects item 41): its menu
+/// A selection copied by hand (#1209): its menu
 /// says what it holds, as the core's check finds it. Copy for a clean
 /// selection; Replace N and copy, then Copy with names, with names in it
 /// not replaced; Copy with names alone in a document never scanned. The

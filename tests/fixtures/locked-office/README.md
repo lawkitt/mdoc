@@ -1,7 +1,7 @@
 # Locked Office fixtures
 
 Password-protected Office files, mostly saved by the real applications, for the
-Done-when checks of ROADMAP "Import gaps" items 4 and 5 (#1007). The text is
+checks of #1007. The text is
 fictional. Each application fixture has an `-open` twin with the same text,
 so a test can check that the right password gives the same Markdown.
 

@@ -91,7 +91,7 @@ with ZipFile(Path(__file__).with_name('comments.docx'),'w') as archive:
         info.compress_type = ZIP_DEFLATED
         archive.writestr(info, data.encode() if isinstance(data,str) else data)
 
-# Comment anchors (ROADMAP Comments item 1): every range shape the render
+# Comment anchors (#927): every range shape the render
 # copy turns into `mdoc-comment:` links. Ids name the case in the tests.
 def cs(id): return f'<w:commentRangeStart w:id="{id}"/>'
 def ce(id): return f'<w:commentRangeEnd w:id="{id}"/><w:r><w:commentReference w:id="{id}"/></w:r>'

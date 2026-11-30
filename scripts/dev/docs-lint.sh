@@ -2,9 +2,10 @@
 # Usage: scripts/dev/docs-lint.sh
 # The docs' shape (docs/development.md, Writing docs), run by `just lint`. It
 # fails on:
-#   - a file over its word ceiling (`wc -w` words): docs/development.md 1,500,
-#     not counting its ```toml fleet-profile block; docs/specs/ci.md 500 and
-#     every other spec 1,500; each ADR 250, not counting its Status paragraph;
+#   - a file over its word ceiling (`wc -w` words): ROADMAP.md 600;
+#     docs/backlog.md 30 a line, and 50 ideas; docs/development.md 1,500, not
+#     counting its ```toml fleet-profile block; docs/specs/ci.md 500 and every
+#     other spec 1,500; each ADR 250, not counting its Status paragraph;
 #     CONTEXT.md 2,000, and 60 per entry (a `**Term**` line up to the next
 #     entry or heading); every tracked README.md 800, except the
 #     repository's own and vendor/;
@@ -40,6 +41,14 @@ check() { # file ceiling count
 }
 
 # Ceilings.
+[ -f ROADMAP.md ] && check ROADMAP.md 600 "$(words ROADMAP.md)"
+if [ -f docs/backlog.md ]; then
+  awk '/^- / { if (NF - 1 > 30) printf "line %d is %d words, over 30\n", NR, NF - 1 }
+    /^## / { ideas = ($0 == "## Ideas") }
+    /^- / && ideas { n++ }
+    END { if (n > 50) printf "%d ideas, over 50\n", n }' docs/backlog.md >"$tmp/backlog"
+  while IFS= read -r line; do err "docs/backlog.md: $line"; done <"$tmp/backlog"
+fi
 if [ -f docs/development.md ]; then
   n=$(awk '/^```toml fleet-profile/ { fenced = 1 } !fenced { w += NF } fenced && /^```$/ { fenced = 0 } END { print w + 0 }' docs/development.md)
   check docs/development.md 1500 "$n"
