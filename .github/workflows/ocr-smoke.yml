@@ -40,5 +40,9 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup
+        # Main's test cache, never saved: a run by hand has main's ref.
+        with:
+          cache-key: test
+          cache-save: "false"
 
       - run: just smoke-ocr
