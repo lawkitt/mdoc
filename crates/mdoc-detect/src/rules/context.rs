@@ -169,7 +169,8 @@ impl Pack {
                     let slashed = context.unless_slashed.as_ref().is_some_and(|label| {
                         let blank = [' ', '\t', '\u{a0}'];
                         let end = label.find(&source[start..]).map_or(0, |found| found.end());
-                        source[..start].trim_end_matches(blank).ends_with('/')
+                        let first = self.phrase_start(source, start, end, context.category);
+                        source[..first].trim_end_matches(blank).ends_with('/')
                             || source[start + end..]
                                 .trim_start_matches(blank)
                                 .starts_with('/')
@@ -206,6 +207,39 @@ impl Pack {
             .collect();
         found.extend(self.table_columns(source));
         found
+    }
+
+    /// Where the longest label phrase of `category` that ends with the label
+    /// at `start`, `len` bytes long, starts: "код" of "код по ОКПО", for a
+    /// match on "ОКПО" alone. A label glued to what follows it has no length
+    /// of its own: its letters and digits are it.
+    fn phrase_start(&self, source: &str, start: usize, len: usize, category: Category) -> usize {
+        let text = &source[start..];
+        let len = if len > 0 {
+            len
+        } else {
+            text.find(|c: char| !c.is_alphanumeric())
+                .unwrap_or(text.len())
+        };
+        let mut phrase = text[..len].to_lowercase();
+        let (mut first, mut at) = (start, start);
+        for _ in 0..3 {
+            let before = source[..at].trim_end();
+            let word = before.trim_end_matches(char::is_alphanumeric).len();
+            if word == before.len() {
+                break;
+            }
+            at = word;
+            phrase = format!("{} {phrase}", before[word..].to_lowercase());
+            if self
+                .contexts
+                .iter()
+                .any(|c| !c.after && c.category == category && c.labels.contains(&phrase))
+            {
+                first = at;
+            }
+        }
+        first
     }
 
     /// Whether `context` proposes `value`: enough digits, no guess that rules
