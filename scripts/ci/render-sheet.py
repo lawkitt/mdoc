@@ -69,14 +69,19 @@ def main_sets():
     return [s for s in sets if s[2] == "main" or s[2].startswith(QUEUE)]
 
 
+def ages(ref):
+    """Each commit of a ref's history with its place in it, newest 0."""
+    return {commit: i for i, commit in enumerate(out_of("git", "rev-list", ref).split())}
+
+
 def candidates():
     """Main's sets in the order to try them, each with whether HEAD has its commit."""
-    age = {commit: i for i, commit in enumerate(out_of("git", "rev-list", "HEAD").split())}
-    main = set(out_of("git", "rev-list", "origin/main").split())
+    head, main = ages("HEAD"), ages("origin/main")
     sets = main_sets()
     # HEAD itself (0) is what is compared.
-    own = sorted((s for s in sets if age.get(s[0], 0) > 0), key=lambda s: age[s[0]])
-    return [(s, True) for s in own] + [(s, False) for s in sets if s[0] in main and s[0] not in age]
+    own = sorted((s for s in sets if head.get(s[0], 0) > 0), key=lambda s: head[s[0]])
+    rest = sorted((s for s in sets if s[0] in main and s[0] not in head), key=lambda s: main[s[0]])
+    return [(s, True) for s in own] + [(s, False) for s in rest]
 
 
 def fetch_base(scratch):

@@ -74,6 +74,7 @@ git checkout -q -b topic
 head=$(commit topic)
 git checkout -q main
 later=$(commit later)
+latest=$(commit latest)
 git update-ref refs/remotes/origin/main main
 git checkout -q topic
 
@@ -141,6 +142,11 @@ grep "$later" "$tmp/artifacts" >"$tmp/a" && mv "$tmp/a" "$tmp/artifacts"
 sheet new
 says "1 of 2 screens changed against main's set of ${later:0:8}"
 says "main's own changes since then show too"
+
+# Newest by commit, not by when its run last drew it.
+artifact 2026-01-01 "$latest" 4 gh-readonly-queue/main/pr-4-y
+sheet new
+says "No screen changed: all 2 match main's set of ${latest:0:8}"
 
 # On main itself only the nightly's runs count.
 : >"$tmp/artifacts"

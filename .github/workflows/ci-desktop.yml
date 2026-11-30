@@ -198,11 +198,13 @@ jobs:
   # is none of merge-gate's parts (ci/macos…), and an error leaves it green
   # with an annotation. On Linux, off the scarce macOS runners. It runs the
   # tested commit's script with the workflow's read-only token, as the jobs
-  # that draw do. Not on main, which is what it compares with.
+  # that draw do. Not for main itself, which is what it compares with.
   sheet:
     name: render sheet
     needs: test
-    if: ${{ !cancelled() && needs.test.outputs.renders == 'success' && github.ref != 'refs/heads/main' }}
+    if: >-
+      ${{ !cancelled() && needs.test.outputs.renders == 'success' &&
+      (github.ref != 'refs/heads/main' || inputs.ref != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     continue-on-error: true
