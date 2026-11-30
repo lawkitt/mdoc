@@ -9,5 +9,5 @@
   body's last words ("… Inspectorate", "…, International") stay outside
   the city after them. A city and its state with no ZIP, and a plant's
   fire areas, elevations, switchboards and parking lots, are no address
-  ([ADR 0108](docs/adr/0108-recognition-targets.md); part of #498, #792,
+  ([ADR 0108](https://github.com/lawkitt/mdoc/blob/0aaf8f706e754d8b4c9ad905305b7bac194218a1/docs/adr/0108-recognition-targets.md); part of #498, #792,
   #386).
