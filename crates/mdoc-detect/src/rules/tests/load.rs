@@ -788,6 +788,7 @@ fn pack_regexes<'p>(pack: &'p Pack) -> Vec<(String, &'p Regex)> {
                 continuation_after,
                 continuation_stop,
                 split,
+                cells: _,
                 line_length: _,
                 skip,
                 gaps_only: _,

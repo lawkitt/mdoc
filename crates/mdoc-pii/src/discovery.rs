@@ -25,6 +25,9 @@ pub struct DiscoveryInput {
     /// Case numbers: a repeat counts only standing alone, never inside a
     /// longer identifier or number, nor as an amount ([`whole_value`]).
     pub(super) whole: Vec<bool>,
+    /// An address's parts in table cells ("Iowa", "North"): a repeat counts
+    /// only as a cell's text ([`whole_cell`]), or a manual mark's.
+    pub(super) cell: Vec<bool>,
     /// Web addresses: a mention is a whole address
     /// ([`crate::web::whole`]), and one shields the names, emails and IDs inside it
     /// even when kept.
@@ -202,6 +205,7 @@ impl DiscoveryInput {
                         glued(source, range)
                     })
                 && !(self.whole[*index] && !whole_value(source, range))
+                && !(self.cell[*index] && !manual(*index) && !whole_cell(source, range))
                 && self.cues[*index]
                     .as_ref()
                     .is_none_or(|cues| cues.iter().any(|cue| cue.labels(source, range)))
@@ -411,6 +415,30 @@ fn column_header(source: &str, start: usize) -> Option<String> {
     }
 }
 
+/// Whether `range` is a table cell's whole text, a comma after it aside; one
+/// with a digit or a space may have more words on one side ("27 Marsh" of
+/// "|the owner of 27 Marsh|", "50999" of "|50999 on Monday|").
+pub(crate) fn whole_cell(source: &str, range: &Range<usize>) -> bool {
+    let space = [' ', '\t', '\u{a0}', '*', '_'];
+    let line = source[..range.start].rfind('\n').map_or(0, |at| at + 1);
+    if !source[line..]
+        .trim_start_matches([' ', '\t', '>'])
+        .starts_with('|')
+    {
+        return false;
+    }
+    let after = source[range.end..]
+        .trim_start_matches([',', ';', '.'])
+        .trim_start_matches(space);
+    let opens = source[..range.start].trim_end_matches(space).ends_with('|');
+    let closes = after.is_empty() || after.starts_with(['|', '\n', '\r']);
+    if source[range.clone()].contains(|c: char| c.is_ascii_digit() || c == ' ') {
+        opens || closes
+    } else {
+        opens && closes
+    }
+}
+
 /// Whether `range` stands alone as a value: not joined to a longer
 /// identifier ("2-7316/2026") or a digit group ("14 632"), and not an amount
 /// ("7316 рублей", "£7316"; the fixture guide never marks amounts). A case
@@ -483,7 +511,7 @@ pub(crate) fn whole_value(source: &str, range: &Range<usize>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{cue_after, cue_before, whole_value};
+    use super::{cue_after, cue_before, whole_cell, whole_value};
 
     /// #363: the label after a date, its case kept, so "Date of birth:"
     /// opening the next field is no "date of birth".
@@ -543,6 +571,36 @@ mod tests {
                 cue,
                 "{source}"
             );
+        }
+    }
+
+    /// #498: an address's part counts as a cell's text, whatever its
+    /// neighbours, an alias too.
+    #[test]
+    fn an_address_part_counts_only_as_a_cells_text() {
+        let at = |source: &str, part: &str| {
+            let start = source.rfind(part).unwrap();
+            whole_cell(source, &(start..start + part.len()))
+        };
+        for (source, part) in [
+            ("|ADDRESS_1|ADDRESS_2,|Iowa|50999|", "Iowa"),
+            ("> | Ostrand, | Iowa", "Ostrand"),
+            ("| the owner of 27 Marsh | Road |", "27 Marsh"),
+            ("| the owner of Forty Pellin, | Road |", "Forty Pellin"),
+            ("| 50999 on Monday |", "50999"),
+            ("text\n| **Iowa** |\r\n", "Iowa"),
+        ] {
+            assert!(at(source, part), "{source}");
+        }
+        for (source, part) in [
+            ("the State of Iowa", "Iowa"),
+            ("Iowa", "Iowa"),
+            ("| State of Iowa |", "Iowa"),
+            ("| Iowa law |", "Iowa"),
+            ("| by 27 Marsh now |", "27 Marsh"),
+            ("| a |\nIowa | b |", "Iowa"),
+        ] {
+            assert!(!at(source, part), "{source}");
         }
     }
 

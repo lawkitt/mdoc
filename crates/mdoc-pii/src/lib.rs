@@ -365,7 +365,8 @@ pub enum Recognizer {
     Snils,
     Ogrn,
     /// A value beside its label: a `context` rule of the rule pack
-    /// ("Claim No 6001842/2026").
+    /// ("Claim No 6001842/2026"). An address's part in one cell of a table
+    /// row (#498) too: its repeats count only as a cell's text.
     Context,
     /// A value before its label: a `context` rule's `after` form ("a March
     /// 9, 1984 birth date", «01.01.1980 года рождения»; #363). A date of
@@ -701,6 +702,13 @@ impl Review {
                 .iter()
                 .map(|g| g.category == Category::CaseNumber)
                 .collect(),
+            cell: self
+                .variants()
+                .iter()
+                .map(|g| {
+                    g.category == Category::Address && g.recognizer == Some(Recognizer::Context)
+                })
+                .collect(),
             url: self
                 .variants()
                 .iter()
@@ -913,6 +921,7 @@ impl Review {
                     && source[detection.range.clone()] == **text
             })
         }));
+        input.cell.extend(fresh.iter().map(|_| false));
         input.url.extend(fresh.iter().map(|text| {
             selected.iter().any(|detection| {
                 detection.category == Category::Url && source[detection.range.clone()] == **text
@@ -1012,6 +1021,15 @@ impl Review {
             } else {
                 let id = self.add_seed(text, detection.category);
                 self.recognized(id, first, detection.recognizer);
+                // An address's part in a table cell that another recognizer
+                // finds too counts every mention (#498).
+                if detection.category == Category::Address
+                    && detection.recognizer != Recognizer::Context
+                    && let Some(variant) = self.candidates.variant_mut(id)
+                    && variant.recognizer == Some(Recognizer::Context)
+                {
+                    variant.recognizer = Some(detection.recognizer);
+                }
                 if unlimited.contains(text) {
                     if let Some(variant) = self.candidates.variant_mut(id) {
                         variant.cues = None;

@@ -231,13 +231,14 @@ impl Pack {
                     line_length,
                     skip,
                     gaps_only,
+                    cells,
                     ..
                 } => Some((
                     *category,
                     pattern,
                     continuation_after,
                     continuation_stop,
-                    (split, skip, *gaps_only, entry),
+                    (split, skip, *gaps_only, *cells, entry),
                     line_length,
                 )),
                 Span::Fix(_) => None,
@@ -248,13 +249,15 @@ impl Pack {
                     pattern,
                     continuation_after,
                     continuation_stop,
-                    (split, skip, gaps_only, entry),
+                    (split, skip, gaps_only, cells, entry),
                     line_length,
                 )| {
                     // A split match's pieces are skipped one by one below
                     // ("KRENC<<XXXXX" keeps "KRENC"); only a whole match is
-                    // searched again after what its skip found.
-                    let skip_whole = skip.as_ref().filter(|_| split.is_none());
+                    // searched again after what its skip found, and so is
+                    // a row's run of cells.
+                    let skip_whole = skip.as_ref().filter(|_| split.is_none() || cells);
+                    let skip = skip.as_ref().filter(|_| !cells);
                     span_ranges_sized(pattern, source, line_length.as_ref(), skip_whole)
                         .into_iter()
                         .map(move |(mut range, whole)| {
@@ -335,6 +338,13 @@ impl Pack {
                         // split's matches ("KRENC<<LIDIIA" is two names); the
                         // whole match goes with each.
                         .flat_map(move |(range, whole, city)| match split {
+                            Some(split)
+                                if cells
+                                    && !(split.is_match(&source[range.clone()])
+                                        && in_row(source, range.start)) =>
+                            {
+                                Vec::new()
+                            }
                             Some(split) => pieces(split, source, range)
                                 .into_iter()
                                 .map(|piece| (piece, Some(whole.clone()), false))
@@ -342,7 +352,7 @@ impl Pack {
                             None => vec![(range, None, city)],
                         })
                         .filter_map(move |(range, whole, city)| {
-                            if category != Category::Address || range.is_empty() {
+                            if category != Category::Address || cells || range.is_empty() {
                                 return Some((range, whole, city));
                             }
                             self.address_beside(source, names, (entry, pattern), range, city)
@@ -355,7 +365,6 @@ impl Pack {
                         .filter(move |(range, _, _)| {
                             !range.is_empty()
                                 && skip
-                                    .as_ref()
                                     .is_none_or(|skip| !skip.is_match(&source[range.clone()]))
                                 // A gap filler gives way to any name span of
                                 // its category over its text ("Смитом" of
@@ -376,7 +385,13 @@ impl Pack {
                                 range,
                                 category,
                                 score: CONTEXT_SCORE,
-                                recognizer: Recognizer::Span,
+                                // A cell's part, whose repeats the review
+                                // counts in cells only.
+                                recognizer: if cells {
+                                    Recognizer::Context
+                                } else {
+                                    Recognizer::Span
+                                },
                             },
                             whole,
                             entry,
@@ -572,6 +587,14 @@ pub(super) fn numbered(group: &str, base: &str) -> bool {
     group
         .strip_prefix(base)
         .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Whether the line at `at` of `source` is a Markdown table's row.
+fn in_row(source: &str, at: usize) -> bool {
+    let line = source[..at].rfind('\n').map_or(0, |line| line + 1);
+    source[line..]
+        .trim_start_matches([' ', '\t', '>'])
+        .starts_with('|')
 }
 
 /// The pieces of `range` in `source` between the matches of `split`, none
