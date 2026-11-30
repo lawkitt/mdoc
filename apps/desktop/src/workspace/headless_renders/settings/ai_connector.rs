@@ -4,7 +4,7 @@
 //! render's own profile, never the real ones.
 use crate::ai::connector::setup::{Host, Places, SHIM};
 use crate::settings::Category;
-use crate::workspace::headless_renders::{Driver, Result};
+use crate::workspace::headless_renders::{Driver, Result, settings::open_at};
 
 pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<()> {
     let root = mdoc_store::app_paths::data_local_dir()
@@ -41,14 +41,14 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
             p.use_ai_places(places.clone(), cx);
         });
     })?;
-    d.capture("settings-ai-connector-off")?;
+    d.capture_with("settings-ai-connector-off", open_at("AI connector"))?;
     d.change(|w, _, cx| {
         w.settings.update(cx, |p, cx| {
             p.render_draft(|p| p.ai_connector.preview = true, cx);
             p.use_ai_places(places.clone(), cx);
         });
     })?;
-    d.capture("settings-ai-connector")?;
+    d.capture_with("settings-ai-connector", open_at("AI connector"))?;
     // The companion's shortcut (item 15): recording, a key that isn't
     // one, a shortcut another app holds, and off. Windows has no row yet,
     // and its renders show the page without it.
@@ -60,7 +60,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
             p.ai_connector_failed(Some(crate::ai::connector::failed_start(&held)), cx)
         });
     })?;
-    d.capture("settings-ai-connector-failed")?;
+    d.capture_with("settings-ai-connector-failed", open_at("AI connector"))?;
     d.change(|w, _, cx| {
         w.settings
             .update(cx, |p, cx| p.ai_connector_failed(None, cx))
@@ -77,7 +77,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         if d.change(|w, _, cx| w.settings.read(cx).ai_consent().is_none())? {
             return Err(format!("Add to {} showed no consent card", host.name()));
         }
-        d.capture(name)?;
+        d.capture_with(name, open_at("AI connector"))?;
         d.change(|w, window, cx| {
             w.settings
                 .update(cx, |p, cx| p.cancel_ai_change(window, cx));
@@ -96,21 +96,21 @@ fn hotkey_scenes(d: &mut Driver) -> Result<()> {
     use crate::ai::companion::hotkey::Refused;
     use mdoc_store::settings::Hotkey;
     d.change(|w, _, cx| w.settings.update(cx, |p, cx| p.record_hotkey(cx)))?;
-    d.capture("settings-ai-hotkey-recording")?;
+    d.capture_with("settings-ai-hotkey-recording", open_at("AI connector"))?;
     d.change(|w, _, cx| {
         let typed = gpui::Keystroke::parse("shift-a").map_err(|e| e.to_string());
         w.settings.update(cx, |p, cx| {
             typed.map(|typed| p.hotkey_keystroke(&typed, cx))
         })
     })??;
-    d.capture("settings-ai-hotkey-rejected")?;
+    d.capture_with("settings-ai-hotkey-rejected", open_at("AI connector"))?;
     d.change(|w, _, cx| {
         w.settings.update(cx, |p, cx| {
             p.record_hotkey(cx);
             p.hotkey_failed(Some(Refused::Taken.message(Hotkey::COMPANION)), cx)
         })
     })?;
-    d.capture("settings-ai-hotkey-failed")?;
+    d.capture_with("settings-ai-hotkey-failed", open_at("AI connector"))?;
     d.change(|w, _, cx| {
         w.settings.update(cx, |p, cx| {
             p.hotkey_failed(None, cx);
@@ -123,7 +123,7 @@ fn hotkey_scenes(d: &mut Driver) -> Result<()> {
             )
         })
     })?;
-    d.capture("settings-ai-hotkey-off")?;
+    d.capture_with("settings-ai-hotkey-off", open_at("AI connector"))?;
     d.change(|w, _, cx| {
         w.settings.update(cx, |p, cx| {
             p.render_draft(|p| p.ai_connector.preview = true, cx)

@@ -1,6 +1,7 @@
 //! The folder sheet.
 use crate::workspace::headless_renders::{Driver, Result};
 use crate::workspace::projects::folder_sheet::{DroppedFolder, Pending};
+use serde_json::json;
 use std::path::Path;
 
 /// Synthetic folders in the temporary profile: a small one, one over the
@@ -38,13 +39,22 @@ pub(in crate::workspace::headless_renders) fn scenes(
             .map(|n| format!("Exhibit {n:02}.md"))
             .collect::<Vec<_>>(),
     )?;
-    for (name, folder, project) in [
-        ("folder-sheet", &matter, None),
-        ("folder-sheet-over-cap", &exhibits, None),
+    // ADR 0075: the primary button and the 20-file cap.
+    for (name, folder, project, primary, ticked) in [
+        ("folder-sheet", &matter, None, "Open as New Project", 4),
+        (
+            "folder-sheet-over-cap",
+            &exhibits,
+            None,
+            "Open as New Project",
+            20,
+        ),
         (
             "folder-sheet-add-to-project",
             &matter,
             Some(project.to_string()),
+            "Add to “Public fixture”",
+            4,
         ),
     ] {
         let folder = DroppedFolder::read(folder, mdoc_store::document::is_markdown)
@@ -53,7 +63,10 @@ pub(in crate::workspace::headless_renders) fn scenes(
             let pending = Pending { folder, project };
             w.queue_folder(pending, window, cx)
         })?;
-        d.capture(name)?;
+        d.capture_with(
+            name,
+            json!({"folder_sheet": primary, "folder_sheet_ticked": ticked}),
+        )?;
         d.key("escape")?;
     }
     Ok(())

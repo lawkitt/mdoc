@@ -2,6 +2,7 @@
 //! list's hint with no Projects, the name sheet, the empty Project's page
 //! it opens, and Move to New Project's name field in the header.
 use crate::workspace::headless_renders::{Driver, Result};
+use serde_json::json;
 
 /// Runs with the sidebar open; leaves the Vault's Projects as it found them.
 pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<()> {
@@ -47,7 +48,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         }
         cx.notify();
     })?;
-    d.capture("new-project-page")?;
+    d.capture_with("new-project-page", json!({"project_page": true}))?;
     // Gone again, so later scenes see the fixture's Projects only.
     d.change(|w, window, cx| -> Result<()> {
         let id = (w.project_ui.page.as_ref())
@@ -92,7 +93,15 @@ fn move_to_new_project(d: &mut Driver, shown: u64) -> Result<()> {
         w.move_to_new_project(tab, window, cx);
     })?;
     d.settle()?;
-    d.capture("move-to-new-project-name")?;
+    // The toast names the Project it made (#1313), whose name is ready to
+    // edit in the header.
+    d.capture_with(
+        "move-to-new-project-name",
+        json!({
+            "move_toast": "“Lease letter” moved to “Lease letter”.",
+            "project_rename": true,
+        }),
+    )?;
     d.change(|w, window, cx| {
         w.finish_rename(false, window, cx);
         w.undo_move(window, cx);

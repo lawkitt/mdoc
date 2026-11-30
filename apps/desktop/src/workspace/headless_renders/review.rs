@@ -10,6 +10,7 @@ use crate::{
 use gpui::{Entity, Focusable};
 use mdoc_import::model_download::Pending;
 use mdoc_store::settings;
+use serde_json::json;
 
 /// More menu, review, its focus rings, the word popup and model setup.
 pub(super) fn scenes(
@@ -310,7 +311,7 @@ pub(super) fn applied_alias(d: &mut Driver, view: &Entity<DocumentView>) -> Resu
             v.activate_annotation(APPLIED_ID | shrunk.id, window, cx);
         })
     })?;
-    d.capture("applied-alias-selected")?;
+    d.capture_with("applied-alias-selected", json!({"viewport": [720., 480.]}))?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| v.close_pii_popup(&PiiClosePopup, window, cx))
     })?;
@@ -356,7 +357,7 @@ pub(super) fn merge_hint(d: &mut Driver) -> Result<()> {
             window.focus(&v.replacements_focus(), cx);
         });
     })?;
-    d.capture("merge-hint")
+    d.capture_with("merge-hint", json!({"merge_hints": 1}))
 }
 
 /// Three- and four-digit mention counts beside a two-digit one (#308): every
@@ -433,7 +434,7 @@ Maya Bennett and Northbridge Legal Ltd agree.",
             cx.notify();
         });
     })?;
-    d.capture("review-scanning")?;
+    d.capture_with("review-scanning", json!({"scanning": true}))?;
     d.change(|w, window, cx| {
         w.active_view().unwrap().update(cx, |v, cx| {
             v.pii.show_scan(None);

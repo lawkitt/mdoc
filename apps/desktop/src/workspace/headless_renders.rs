@@ -5,7 +5,10 @@
 //!
 //! Scenes live in one module per feature; `scenarios` runs them in order, in
 //! each theme. Every screen a scene captures is listed in
-//! `tests/headless_screens.txt`.
+//! `tests/headless_screens.txt`. Every run, drawn or not, checks every
+//! screen's state where it is captured: the resting state, but for what the
+//! scene says differs (`expect`). The first difference ends the run and
+//! names the theme and the screen.
 //!
 //! `just headless-renders <dir>` (macOS and Windows) builds the dev binary
 //! with the `headless-renders` feature and writes light and dark PNGs, Tab
@@ -14,8 +17,9 @@
 //! match (`*`, `?`): the whole story still runs, and every other screen's Tab
 //! presses with it, so a picture is the one a full run draws; the focus-ring
 //! pairs are a full run's only. `--tab-steps <screen>[,<screen>...]`, last, adds a
-//! picture of each Tab step on drawn screens. Release builds have no runner, even with the feature on. It
-//! uses `HeadlessAppContext` with native text shaping (Core Text,
+//! picture of each Tab step on drawn screens. `--asserts` in place of the
+//! folder runs the same story and draws and writes nothing. Release builds
+//! have no runner, even with the feature on. It uses `HeadlessAppContext` with native text shaping (Core Text,
 //! DirectWrite): the headless Metal renderer on macOS; on Windows a test-only
 //! DirectX 11 WARP device with offscreen textures and staging readback, and
 //! no `WindowsPlatform`, HWND, swap chain or DirectComposition target. It can
@@ -28,9 +32,9 @@
 //! tie's order are the same in every run. It reads only public
 //! fixtures, never the real profile, clipboard or installed models, and
 //! downloads nothing: every app HTTP entry point rejects requests. The
-//! integration test (`tests/headless_renders.rs`) checks the files and the
-//! profile cleanup; on macOS it runs the child under `sandbox-exec`, denying
-//! the real profile, the update cache and the network, and on Windows it
+//! integration test (`tests/headless_renders.rs`) checks the files, the
+//! screen list, the Tab order and the profile cleanup; on macOS it runs the
+//! child under `sandbox-exec`, denying the real profile, the update cache and the network, and on Windows it
 //! fails if the child owns any top-level HWND. On Windows this is application
 //! isolation, not an OS boundary: no ACL, AppContainer or firewall policy, so
 //! a new unguarded native filesystem or network call would not be denied.
@@ -57,6 +61,7 @@
 mod ai;
 mod document;
 mod encoder;
+mod expect;
 mod home;
 mod palette;
 mod projects;
@@ -69,7 +74,7 @@ mod ui;
 mod vault;
 
 use super::{Workspace, app_actions::bind as bind_app_actions};
-use crate::{bind_all_keys, review::CompareMode};
+use crate::bind_all_keys;
 use gpui::{Context, HeadlessAppContext, Keystroke, Window, prelude::*, px, size};
 use image::ImageEncoder;
 use mdoc_store::session_store::{Session, ThemeChoice};
@@ -90,8 +95,10 @@ const MAX_TABS: usize = 128;
 struct Driver {
     cx: HeadlessAppContext,
     window: gpui::AnyWindowHandle,
-    /// This theme's output directory.
-    out: PathBuf,
+    /// This theme's tag: "light" or "dark".
+    theme: &'static str,
+    /// This theme's output directory; `None` draws nothing.
+    out: Option<PathBuf>,
     /// One record per captured screen, in capture order.
     records: Vec<Value>,
     frames: Vec<Value>,
@@ -109,17 +116,17 @@ impl Driver {
     /// contract test checks pixels, including that the control keeps its fill.
     /// A subset run draws no pair: globs name screens.
     fn focus_pair(&mut self, name: &str, target: gpui::FocusHandle) -> Result<()> {
-        let out = self.out.clone();
+        let out = self.out.clone().filter(|_| self.globs.is_none());
         let rest = format!("focus-{name}-rest.png");
         let focused = format!("focus-{name}.png");
         self.change(|w, window, cx| window.focus(&w.window.focus, cx))?;
         self.settle()?;
-        if self.globs.is_none() {
+        if let Some(out) = &out {
             self.png(&out.join(&rest))?;
         }
         self.change(|_, window, cx| window.focus(&target, cx))?;
         self.settle()?;
-        if self.globs.is_none() {
+        if let Some(out) = &out {
             self.png(&out.join(&focused))?;
             self.focus_rings
                 .push(json!({"control": name, "rest": rest, "focused": focused}));
@@ -200,12 +207,11 @@ impl Driver {
         Ok(ms)
     }
 
-    /// What `capture` leaves for the scenes after it, with nothing recorded:
-    /// the same Tab presses and the same time on the clock, since they move
-    /// the focus, indent the text and let timed work (saves, toasts) run.
-    /// Between presses only the frame the next Tab needs is drawn.
+    /// What a drawn screen's Tab walk leaves for the scenes after it, with
+    /// nothing recorded: the same Tab presses and the same time on the clock,
+    /// since they move the focus, indent the text and let timed work (saves,
+    /// toasts) run. Between presses only the frame the next Tab needs is drawn.
     fn replay(&mut self) -> Result<()> {
-        self.settle()?;
         let mut seen = HashSet::new();
         for _ in 0..MAX_TABS {
             self.key("tab")?;
@@ -226,129 +232,44 @@ impl Driver {
         Ok(())
     }
 
-    /// Settles, records the screen's state, its PNG and its Tab walk. A
-    /// screen outside a subset run is replayed instead.
+    /// `capture_checked` for a screen in the resting state.
     fn capture(&mut self, name: &str) -> Result<()> {
-        if self
-            .globs
-            .as_ref()
-            .is_some_and(|globs| !globs.matches(name))
-        {
-            return self.replay();
+        self.capture_with(name, json!({}))
+    }
+
+    /// `capture_checked` with nothing more to check.
+    fn capture_with(&mut self, name: &str, expected: Value) -> Result<()> {
+        self.capture_checked(name, expected, |_| Ok(()))
+    }
+
+    /// Settles and checks the screen's state: the resting one but for
+    /// `expected`, and `check`. Then records it, its PNG and its Tab walk. A
+    /// screen this run doesn't draw is replayed after the checks.
+    fn capture_checked(
+        &mut self,
+        name: &str,
+        expected: Value,
+        check: impl FnOnce(&Value) -> Result<()>,
+    ) -> Result<()> {
+        let drawn = self.globs.as_ref().is_none_or(|globs| globs.matches(name));
+        let out = self.out.clone().filter(|_| drawn);
+        if out.is_some() {
+            eprintln!("Rendering {}/{name}", self.theme);
         }
-        let out = self.out.clone();
-        eprintln!(
-            "Rendering {}/{name}",
-            out.file_name().unwrap().to_string_lossy()
-        );
         self.frames.clear();
         self.settle()?;
-        let state = if self.window.downcast::<Workspace>().is_some() {
-            self.change(|w, _, cx| {
-                let project = w.project_ui.page.as_ref().and_then(|page| w.projects.project(page.id()));
-                let members = project.map(|project| w.members(&project.id).into_iter().map(|(document, _)| {
-                        let tab = w.find_document(&mdoc_store::document_id::DocumentId::Vault(document), None, cx);
-                        let mentions = tab.and_then(|tab| w.tabs.get(tab)?.view()).map(|view| {
-                            let review = view.read(cx).pii.review();
-                            project.mapping.exported().iter().map(|identity| {
-                                review.identity_by_alias(&identity.alias)
-                                    .map_or(0, |id| review.identity_count(id))
-                            }).collect::<Vec<_>>()
-                        });
-                        json!({"open": tab.is_some(), "mentions": mentions})
-                    }).collect::<Vec<_>>());
-                let mut state = json!({
-                    "home": w.showing_home(cx),
-                    "sidebar_expanded": w.sidebar.visible(),
-                    "sidebar_width": w.sidebar.width(),
-                    "back_enabled": w.navigation_target(true, cx).is_some(),
-                    "forward_enabled": w.navigation_target(false, cx).is_some(),
-                    "back_label": w.navigation_label(true, cx),
-                    "forward_label": w.navigation_label(false, cx),
-                    "palette": w.palette.palette.is_some(),
-                    "shortcuts": w.palette.shortcuts.is_some(),
-                    "settings": w.settings.read(cx).open,
-                    "settings_category": w.settings.read(cx).category().label(),
-                    "settings_theme_choice": w.settings.read(cx).selected_theme(),
-                    "appearance_in_view": w.settings.read(cx).appearance_in_view(),
-                    "settings_scroll_cues": w.settings.read(cx).open.then(|| w.settings.read(cx).scroll_cues()),
-                    "theme_choice": match w.window.theme_choice {
-                        ThemeChoice::System => "system",
-                        ThemeChoice::Light => "light",
-                        ThemeChoice::Dark => "dark",
-                    },
-                    "dictionary": w.settings.read(cx).dictionary.is_some(),
-                    "project_list": w.project_ui.list_open,
-                    "project_page": w.project_ui.page.is_some(),
-                    "project_page_documents": members.as_ref().map(Vec::len),
-                    "project_page_names": project.map(|project| project.mapping.exported().len()),
-                    "move_toast": w.project_ui.toast.as_ref().map(|toast| toast.text.clone()),
-                    "project_page_members": members,
-                    "project_rename": w.project_ui.renaming.is_some(),
-                    "project_categories": w.project_ui.page.as_ref().is_some_and(|page| page.categories()),
-                    "keychain_explainer": w.keychain.explainer,
-                    "folder_sheet": w.project_ui.folder_sheets.sheet().map(|s| s.primary_label()),
-                    "folder_sheet_ticked": w.project_ui.folder_sheets.sheet().map(|s| s.ticked_count()),
-                    "find_replace": w.active_view().is_some_and(|v| v.read(cx).search.open()),
-                    "reply_view": w.active_view().is_some_and(|v| v.read(cx).compare.as_ref().is_some_and(|c| c.mode == CompareMode::Reply)),
-                    "reply_unresolved": w.active_view().map(|v| v.read(cx)).filter(|v| v.reply.exists()).map(|v| v.reply.restored().unresolved.len()),
-                    "decision_history": w.active_view().is_some_and(|v| v.read(cx).history.open),
-                    // Counts only: labels name originals, which What you
-                    // did never writes to disk.
-                    "decisions": w.active_view().map(|v| {
-                        use mdoc_pii::decisions::EntryState;
-                        let v = v.read(cx);
-                        let path = v.editor.read(cx).history_path();
-                        let count = |wanted: EntryState| {
-                            v.pii.decisions().rows(&path).filter(|(_, state)| *state == wanted).count()
-                        };
-                        json!({
-                            "done": count(EntryState::Done),
-                            "undone": count(EntryState::Undone),
-                            "past_limit": count(EntryState::PastLimit),
-                        })
-                    }),
-                    "merge_hints": w.active_view().map_or(0, |v| v.read(cx).pii.review().merge_hints().len()),
-                    "scanning": w.active_view().is_some_and(|v| v.read(cx).pii.scanning()),
-                    "import_note": w.active_view().and_then(|v| v.read(cx).session.warning.clone()),
-                    "left_out": w.active_view().and_then(|v| v.read(cx).left_out()),
-                    // The Source header's toggles, and the rail or markers.
-                    "source_toggles": w.active_view().and_then(|v| v.read(cx).preview.pdf().cloned()).map(|pdf| {
-                        pdf.read(cx).header_toggles().iter().map(|t| json!({"label": t.label.to_string(), "on": t.on})).collect::<Vec<_>>()
-                    }),
-                    "comment_rail": w.active_view().and_then(|v| {
-                        let v = v.read(cx);
-                        let shown = v.preview.comment_rail()?.read(cx).shown();
-                        let rail = v.preview.pdf()?.read(cx).layout().rail_width > 0.;
-                        Some(json!({"shown": shown, "rail": rail}))
-                    }),
-                    "ocr_consent": w.active_view().is_some_and(|v| {
-                        let v = v.read(cx);
-                        v.lifecycle.source_only() && v.import.ocr_required().is_some()
-                    }),
-                });
-                // The "Not copied" notice and its step (#1209).
-                state["copy_refusal"] = json!(w.active_view().and_then(|v| v.read(cx).copy_refusal.clone()).map(|refusal| json!({
-                    "reason": refusal.reason,
-                    "step": refusal.step.map(crate::review::refusal::Step::label),
-                })));
-                state
-            })?
-        } else if let Some(stage) = self.window.downcast::<shelf::Stage>() {
-            self.cx
-                .update(|cx| stage.read(cx).map(|stage| stage.state(cx)))
-                .map_err(|e| e.to_string())?
-        } else if let Some(stage) = self.window.downcast::<ai::companion::Stage>() {
-            self.cx
-                .update(|cx| stage.read(cx).map(|stage| stage.state(cx)))
-                .map_err(|e| e.to_string())?
-        } else {
-            json!({"model_comparison": true})
-        };
         let viewport = self
             .cx
             .update_window(self.window, |_, window, _| window.viewport_size())
             .map_err(|e| e.to_string())?;
+        let viewport = json!([f32::from(viewport.width), f32::from(viewport.height)]);
+        let (state, resting) = self.state()?;
+        expect::compare(&state, &viewport, resting, expected)
+            .and_then(|()| check(&state))
+            .map_err(|e| format!("{}/{name}: {e}", self.theme))?;
+        let Some(out) = out else {
+            return self.replay();
+        };
         let raster_ms = self.png(&out.join(format!("{name}.png")))?;
         let pictured = self.tab_steps.iter().any(|screen| screen == name);
         if pictured {
@@ -391,7 +312,7 @@ impl Driver {
         }
         self.records.push(
             json!({"screen": name, "state": state, "png": format!("{name}.png"), "raster_readback_ms": raster_ms,
-            "viewport": [f32::from(viewport.width), f32::from(viewport.height)],
+            "viewport": viewport,
             "tab_order": sequence, "cycle_to": cycle, "truncated": cycle.is_none(), "frames": self.frames}),
         );
         Ok(())
@@ -626,8 +547,8 @@ impl Drop for Profile {
 /// What follows `--headless-renders`.
 #[derive(Debug)]
 struct Arguments {
-    /// The new output folder.
-    out: PathBuf,
+    /// The new output folder; `None` draws nothing.
+    out: Option<PathBuf>,
     /// The screens to draw; `None` draws every screen.
     globs: Option<Globs>,
     /// The screens whose Tab steps are drawn too.
@@ -674,6 +595,13 @@ impl Arguments {
     /// screen that isn't drawn has no steps to draw.
     fn parse(args: &[OsString]) -> Result<Self> {
         let (out, globs, names) = match args {
+            [flag] if flag == "--asserts" => {
+                return Ok(Self {
+                    out: None,
+                    globs: None,
+                    tab_steps: Vec::new(),
+                });
+            }
             [out] => (out, None, None),
             [out, flag, names] if flag == "--tab-steps" => (out, None, Some(names)),
             [out, globs] => (out, Some(globs), None),
@@ -703,7 +631,7 @@ impl Arguments {
             }
         }
         Ok(Self {
-            out: out.into(),
+            out: Some(out.into()),
             globs,
             tab_steps,
         })
@@ -716,17 +644,19 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
         globs,
         tab_steps,
     } = Arguments::parse(args)?;
-    let out = out.as_path();
     // One profile name in every run, as scenes show paths inside it (the AI
     // connector's files): a random one changed those screens (#1339). Not
     // #1368's name, which older builds still use without the lock.
     let fixed = std::env::temp_dir().join("mdoc-render-profile");
     // Refuse existing output, so stale pictures cannot masquerade as a successful run.
-    std::fs::create_dir(out).map_err(|e| format!("create {}: {e}", out.display()))?;
+    if let Some(out) = &out {
+        std::fs::create_dir(out).map_err(|e| format!("create {}: {e}", out.display()))?;
+    }
     // Output inside the profile would be swept with it: compared through
     // the file system, so another case or a link can't slip past.
     let real = |path: &Path| std::fs::canonicalize(path).ok();
-    if let (Some(out_real), Some(fixed_real)) = (real(out), real(&fixed))
+    if let Some(out) = &out
+        && let (Some(out_real), Some(fixed_real)) = (real(out), real(&fixed))
         && out_real.starts_with(&fixed_real)
     {
         return Err(format!("{} is inside the render profile", out.display()));
@@ -826,11 +756,14 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
                 })
             })
             .map_err(|e| e.to_string())?;
-        let dir = out.join(tag);
-        std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+        let dir = out.as_ref().map(|out| out.join(tag));
+        if let Some(dir) = &dir {
+            std::fs::create_dir(dir).map_err(|e| e.to_string())?;
+        }
         let mut d = Driver {
             cx,
             window: window.into(),
+            theme: tag,
             out: dir,
             records: Vec::new(),
             frames: Vec::new(),
@@ -867,6 +800,10 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
     // Both TestWindow contexts have dropped before this cleanup barrier.
     mdoc_import::docx_preview::shutdown_workers();
     old.check(&mdoc)?;
+    let Some(out) = out else {
+        println!("Headless renders: every screen's asserts passed; nothing was drawn");
+        return Ok(());
+    };
     let renderer = if cfg!(target_os = "windows") {
         "headless-directx-warp"
     } else {
@@ -933,7 +870,7 @@ mod tests {
     #[test]
     fn tab_steps_are_only_for_the_drawn_screens_the_flag_names() {
         let steps = |args: &[&str]| parse(args).map(|args| args.tab_steps);
-        assert_eq!(parse(&["out"]).unwrap().out, Path::new("out"));
+        assert_eq!(parse(&["out"]).unwrap().out.unwrap(), Path::new("out"));
         assert_eq!(steps(&["out"]), Ok(vec![]));
         assert_eq!(
             steps(&["out", "--tab-steps", "home, settings-general"]),
@@ -958,10 +895,20 @@ mod tests {
             &["--tab-steps"],
             &["--tab-steps", "--tab-steps", "home"],
             &["out", "--tabs"],
+            &["out", "--asserts"],
+            &["--asserts", "out"],
+            &["--asserts", "--tab-steps", "home"],
         ] {
             let error = steps(misuse).unwrap_err();
             assert!(error.contains("usage:"), "{misuse:?}: {error}");
         }
+    }
+
+    /// The flag stands alone: it draws nothing, so there is no folder, glob
+    /// or Tab step to name.
+    #[test]
+    fn asserts_alone_draws_nothing() {
+        assert!(parse(&["--asserts"]).unwrap().out.is_none());
     }
 
     fn marked(dir: &Path) {

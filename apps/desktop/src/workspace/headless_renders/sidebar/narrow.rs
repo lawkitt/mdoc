@@ -1,9 +1,10 @@
 //! Narrow windows: long names sharing their start, truncated in
 //! the middle; a sidebar dragged wide; and the minimum window, where the
-//! sidebar collapses by itself until the user expands it.
+//! sidebar collapses by itself until the user expands it (ADR 0027).
 use crate::document::DocumentView;
 use crate::workspace::headless_renders::{Driver, HEIGHT, Result, WIDTH};
 use gpui::Entity;
+use serde_json::json;
 use std::path::Path;
 
 const NAMES: [&str; 3] = [
@@ -37,13 +38,19 @@ pub(in crate::workspace::headless_renders) fn scenes(
         window.focus(&w.window.focus, cx);
         cx.notify();
     })?;
-    d.capture("narrow-sidebar-names")?;
+    d.capture_with(
+        "narrow-sidebar-names",
+        json!({"viewport": [1000., 700.], "sidebar_expanded": true, "sidebar_width": 240.}),
+    )?;
     // As if the edge were dragged to its widest; dragging is a GUI check.
     d.change(|w, _, cx| {
         w.sidebar.restore_width(Some(320));
         cx.notify();
     })?;
-    d.capture("sidebar-wide")?;
+    d.capture_with(
+        "sidebar-wide",
+        json!({"viewport": [1000., 700.], "sidebar_width": 320.}),
+    )?;
     d.change(|w, _, cx| {
         w.sidebar.restore_width(None);
         cx.notify();
@@ -67,12 +74,18 @@ pub(in crate::workspace::headless_renders) fn scenes(
         window.focus(&w.window.focus, cx);
     })?;
     d.resize(720., 480.)?;
-    d.capture("narrow-minimum")?;
+    d.capture_with(
+        "narrow-minimum",
+        json!({"viewport": [720., 480.], "sidebar_expanded": false}),
+    )?;
     // Expanded by the user at that size, it stays open.
     d.change(|_, window, cx| {
         window.dispatch_action(Box::new(crate::workspace::ToggleSidebar), cx)
     })?;
-    d.capture("narrow-minimum-sidebar")?;
+    d.capture_with(
+        "narrow-minimum-sidebar",
+        json!({"viewport": [720., 480.], "sidebar_expanded": true, "sidebar_width": 240.}),
+    )?;
     d.resize(WIDTH, HEIGHT)?;
     d.change(|w, _, cx| {
         w.sidebar.restore(true, Some(true));

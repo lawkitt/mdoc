@@ -3,6 +3,7 @@
 //! two are set directly; the notes come from converting public fixtures
 //! in-process, so no worker, model download or native runtime runs.
 use crate::workspace::headless_renders::{Driver, Result};
+use serde_json::json;
 use std::{path::PathBuf, sync::Arc, sync::atomic::AtomicBool};
 
 pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<()> {
@@ -52,7 +53,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
             cx.notify();
         });
     })?;
-    d.capture("ocr-consent")?;
+    d.capture_with("ocr-consent", json!({"ocr_consent": true}))?;
     // A locked document's card asks for its password, then again after a
     // wrong one (#1007). The field holds a typed password: only bullets
     // show.
@@ -192,7 +193,12 @@ fn comments_note(d: &mut Driver) -> Result<()> {
             cx.notify();
         });
     })?;
-    d.capture("import-comments-note")?;
+    // No rendering shows them: the left-out line counts the comments, and no
+    // notice does.
+    d.capture_with(
+        "import-comments-note",
+        json!({"import_note": null, "left_out": "2 comments not shown."}),
+    )?;
     hidden_text_note(d)
 }
 
@@ -221,7 +227,11 @@ fn hidden_text_note(d: &mut Driver) -> Result<()> {
             cx.notify();
         });
     })?;
-    d.capture("import-hidden-note")?;
+    // Left out, not a partial import: the left-out line.
+    d.capture_with(
+        "import-hidden-note",
+        json!({"import_note": null, "left_out": "6 hidden passages not imported."}),
+    )?;
     photo(d)
 }
 

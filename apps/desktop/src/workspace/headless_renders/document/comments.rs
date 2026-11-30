@@ -5,6 +5,7 @@
 use crate::workspace::headless_renders::{Driver, HEIGHT, Result, WIDTH};
 use gpui::Entity;
 use mdoc_import::docx_preview::{self, RenderOptions};
+use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
 
 /// The public comments fixture, with a reply, a resolved thread, a comment
@@ -36,6 +37,19 @@ fn rail(
     })?
 }
 
+/// Comments shown, in a window of `viewport`: on the rail of a wide pane or
+/// as markers, with every comment of the five threads counted (#964).
+fn comments(viewport: [f32; 2], rail: bool, hidden_text: bool) -> Value {
+    json!({
+        "viewport": viewport,
+        "comment_rail": {"shown": true, "rail": rail},
+        "source_toggles": [
+            {"label": "💬 6"},
+            {"label": "Hidden text (1)", "on": hidden_text},
+        ],
+    })
+}
+
 pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<()> {
     // Wide enough for the rail beside the page.
     d.resize(1500., 900.)?;
@@ -55,7 +69,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     d.change(|_, _, cx| {
         rail.update(cx, |rail, cx| rail.show_open(Some("0"), false, cx));
     })?;
-    d.capture("comments-rail")?;
+    d.capture_with("comments-rail", comments([1500., 900.], true, false))?;
     // The focused card: only the accent ring changes.
     let card = d.change(|_, _, cx| rail.read(cx).card_focus(0))?;
     d.focus_pair("comment-card", card)?;
@@ -63,7 +77,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
     d.change(|_, _, cx| {
         rail.update(cx, |rail, cx| rail.show_open(Some("4"), true, cx));
     })?;
-    d.capture("comments-resolved")?;
+    d.capture_with("comments-resolved", comments([1500., 900.], true, false))?;
     // A 640×480 window: markers, one card open under its line.
     d.resize(640., 480.)?;
     d.change(|_, _, cx| {
@@ -74,7 +88,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
         });
         rail.update(cx, |rail, cx| rail.show_open(Some("0"), false, cx));
     })?;
-    d.capture("comments-markers")?;
+    d.capture_with("comments-markers", comments([640., 480.], false, false))?;
     d.change(|_, _, cx| {
         view.update(cx, |v, cx| {
             v.original_selected = false;
@@ -93,7 +107,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver) -> Result<(
             v.load_docx(source, preview, window, cx);
         });
     })?;
-    d.capture("comments-hidden-text")?;
+    d.capture_with("comments-hidden-text", comments([1500., 900.], true, true))?;
     d.change(|w, _, cx| {
         let _ = w.update_general(|general| general.show_hidden_text = false, cx);
     })?;

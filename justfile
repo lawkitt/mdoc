@@ -99,7 +99,7 @@ detection-gate:
 snapshots-fetch pr-or-run:
     scripts/ci/snapshots-fetch.sh "$1"
 
-# Offscreen macOS/Windows screen/Tab evidence in a new output directory; '<glob>[,<glob>...]' draws only the matching screens (quote it); --tab-steps <screen>[,<screen>...] adds pictures of those screens' Tab steps (dev only)
+# Offscreen macOS/Windows screen/Tab evidence in a new output directory; '<glob>[,<glob>...]' draws only the matching screens (quote it); --tab-steps <screen>[,<screen>...] adds pictures of those screens' Tab steps; --asserts in place of the directory draws nothing and runs every screen's asserts (dev only)
 [positional-arguments]
 headless-renders out *args:
     cargo run --locked --features headless-renders --bin mdoc -- --headless-renders "$@"

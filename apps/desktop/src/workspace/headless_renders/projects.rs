@@ -6,9 +6,10 @@
 //! explainer, and the delete question.
 pub(super) mod folder_sheet;
 pub(super) mod new_project;
-use super::{Driver, Result};
+use super::{Driver, Result, expect::ensure};
 use crate::workspace::projects::project_page::{Place, Segment};
 use mdoc_store::settings::AskWith;
+use serde_json::{Value, json};
 
 /// Moves the fixture document into the fixture Project; returns the
 /// Project's id.
@@ -28,7 +29,11 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         w.move_tab(tab, Some(id.clone()), window, cx);
     })?;
     d.settle()?;
-    d.capture("project-move-toast")?;
+    // It says where the fixture went, with Undo.
+    d.capture_with(
+        "project-move-toast",
+        json!({"move_toast": "“Services Agreement” moved to “Public fixture”."}),
+    )?;
     d.change(|w, window, cx| {
         w.dismiss_toast(cx);
         // A closed member beside the open one, and a fixed creation date.
@@ -48,7 +53,17 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         });
         w.open_project(&id, window, cx);
     })?;
-    d.capture("project-page")?;
+    // By title: "Services Agreement", the moved fixture, is open; "Witness
+    // statement" is not.
+    d.capture_checked(
+        "project-page",
+        json!({
+            "project_page": true,
+            "project_page_documents": 2,
+            "project_page_members": [{"open": true}, {"open": false, "mentions": null}],
+        }),
+        live_mentions,
+    )?;
     // Its saved replies: one of the Project's, from ChatGPT.
     d.change(|w, _, cx| -> Result<()> {
         let vault = w.vault.vault().cloned().ok_or("fixture Vault")?;
@@ -66,9 +81,9 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         w.show_project_segment(Segment::Replies, cx);
         Ok(())
     })??;
-    d.capture("project-page-replies")?;
+    d.capture_with("project-page-replies", json!({"project_page": true}))?;
     d.change(|w, _, cx| w.show_project_segment(Segment::Names, cx))?;
-    d.capture("project-page-names")?;
+    d.capture_with("project-page-names", json!({"project_page": true}))?;
     // The header's ⋯ menu, opened under its button.
     d.change(|w, window, cx| {
         w.show_project_segment(Segment::Documents, cx);
@@ -76,15 +91,15 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         let at = gpui::point(width / 2. + gpui::px(260.), gpui::px(118.));
         w.open_project_menu(&id, at, window, cx);
     })?;
-    d.capture("project-page-menu")?;
+    d.capture_with("project-page-menu", json!({"project_page": true}))?;
     d.key("escape")?;
     d.change(|w, window, cx| w.start_rename_project(id.clone(), window, cx))?;
-    d.capture("rename-project")?;
+    d.capture_with("rename-project", json!({"project_page": true}))?;
     d.key("escape")?;
     d.change(|w, window, cx| {
         w.show_project_page(&id, Place::Categories, window, cx);
     })?;
-    d.capture("project-categories")?;
+    d.capture_with("project-categories", json!({"project_page": true}))?;
     // The Project's Always and Never lists, each entry with Remove.
     d.change(|w, window, cx| {
         w.projects.edit(&id, |project| {
@@ -99,7 +114,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
         });
         w.show_project_page(&id, Place::Categories, window, cx);
     })?;
-    d.capture("project-page-lists")?;
+    d.capture_with("project-page-lists", json!({"project_page": true}))?;
     d.change(|w, _, _| {
         w.projects.edit(&id, |project| {
             project.lists = Default::default();
@@ -116,6 +131,19 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
     d.capture("keychain-explainer")?;
     d.change(|w, window, cx| w.cancel_unlock(window, cx))?;
     Ok(id)
+}
+
+/// The Project has names, and every one has live mentions in its open member.
+fn live_mentions(state: &Value) -> Result<()> {
+    let names = state["project_page_names"].as_u64().unwrap_or(0);
+    let mentions = &state["project_page_members"][0]["mentions"];
+    let live = mentions.as_array().is_some_and(|counts| {
+        counts.len() as u64 == names && counts.iter().all(|count| count.as_u64() > Some(0))
+    });
+    ensure(
+        names > 0 && live,
+        format!("not every one of the {names} names has live mentions: {mentions}"),
+    )
 }
 
 /// The Unfiled fixture document's Share tab, ⋯ menu, the move menu they

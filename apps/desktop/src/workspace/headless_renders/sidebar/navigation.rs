@@ -2,14 +2,25 @@
 use crate::document::DocumentView;
 use crate::workspace::headless_renders::{Driver, Result};
 use gpui::{Entity, px};
+use serde_json::{Value, json};
 use std::path::Path;
+
+/// Nowhere to go Back or Forward.
+fn nowhere() -> Value {
+    json!({"back_enabled": false, "forward_enabled": false, "back_label": "Back"})
+}
+
+/// Home is behind and nothing ahead.
+fn home_behind() -> Value {
+    json!({"back_enabled": true, "forward_enabled": false, "back_label": "Back to Home"})
+}
 
 /// Opens the fixture document and returns its view for later scenes.
 pub(in crate::workspace::headless_renders) fn scenes(
     d: &mut Driver,
     path: &Path,
 ) -> Result<Entity<DocumentView>> {
-    d.capture("home")?;
+    d.capture_with("home", nowhere())?;
     // Home with no Projects and the header's bell: "Open a Project…" ends
     // under the local note, and the Tab walk starts at Open files… (U25).
     let projects = d.change(|w, _, cx| {
@@ -47,19 +58,19 @@ pub(in crate::workspace::headless_renders) fn scenes(
         w.sidebar.restore(false, Some(false));
         cx.notify();
     })?;
-    d.capture("navigation-disabled")?;
+    d.capture_with("navigation-disabled", nowhere())?;
     d.change(|w, _, cx| {
         w.sidebar.restore(true, Some(true));
         cx.notify();
     })?;
     let view = document(d, path)?;
-    d.capture("document")?;
+    d.capture_with("document", home_behind())?;
     d.change(|w, window, cx| {
         w.sidebar.restore(false, Some(false));
         window.focus(&w.window.focus, cx);
         cx.notify();
     })?;
-    d.capture("navigation-enabled")?;
+    d.capture_with("navigation-enabled", home_behind())?;
     // The document is in the middle: Home behind it and a second document
     // ahead.
     d.change(|w, window, cx| {
@@ -83,7 +94,15 @@ pub(in crate::workspace::headless_renders) fn scenes(
         w.navigate(true, window, cx);
         window.focus(&w.window.focus, cx);
     })?;
-    d.capture("navigation-middle")?;
+    d.capture_with(
+        "navigation-middle",
+        json!({
+            "back_enabled": true,
+            "forward_enabled": true,
+            "back_label": "Back to Home",
+            "forward_label": "Forward to Meeting notes",
+        }),
+    )?;
     let (back, forward) = d.change(|w, _, _| {
         (
             w.sidebar_controls.back_focus.clone(),

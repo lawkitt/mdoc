@@ -5,6 +5,7 @@ use crate::{
     review::{APPLIED_ID, KeepThis, PiiClosePopup},
 };
 use gpui::Entity;
+use serde_json::json;
 
 /// Undo one replacement, then keep the proposal, as two explicit decisions.
 pub(in crate::workspace::headless_renders) fn scenes(
@@ -37,7 +38,15 @@ pub(in crate::workspace::headless_renders) fn scenes(
             v.open_decision_history(window, cx);
         })
     })?;
-    d.capture("decision-history")?;
+    // Apply, Undo replacement, then Keep, travelled back one: counts only,
+    // never labels.
+    d.capture_with(
+        "decision-history",
+        json!({
+            "decision_history": true,
+            "decisions": {"done": 2, "undone": 1, "past_limit": 0},
+        }),
+    )?;
     d.change(|_, window, cx| {
         let menu = view.read(cx).history.menu.clone();
         window.focus(&menu, cx);
