@@ -1,0 +1,42 @@
+name: throwaway key move
+on:
+  push:
+    branches: [mac/manual-checks-key-move]
+permissions: {}
+jobs:
+  key-move:
+    if: contains(github.event.head_commit.message, '[run]')
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.4.0 --repo "$GITHUB_REPOSITORY" --pattern mdoc_0.4.0_arm64.dmg --dir earlier
+          # shellcheck disable=SC1091
+          . ./.throwaway-build
+          if [ -n "${RUN:-}" ]; then
+            gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name package-macOS --dir dist
+          else
+            mkdir dist; cp earlier/*.dmg dist/
+          fi
+          echo "MDOC_VERSION=$VERSION" >>"$GITHUB_ENV"
+          ls -l dist
+      - name: twin
+        run: |
+          if scripts/desktop/ci-key-move-macos.sh earlier/mdoc_0.4.0_arm64.dmg --unreadable-key; then exit 1; fi
+          grep -x 'the documents are locked after the update' installed-macos-evidence/key-move-unreadable/failure.txt
+      - name: check
+        if: always()
+        run: scripts/desktop/ci-key-move-macos.sh earlier/mdoc_0.4.0_arm64.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: key-move-macos
+          path: installed-macos-evidence/
