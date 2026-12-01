@@ -100,6 +100,11 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# AppKit needs the main thread, which libtest keeps.
+[[test]]
+name = "clipboard_marks"
+harness = false
+
 [build-dependencies]
 embed-resource = "3"
 
@@ -215,6 +220,8 @@ gpui = { workspace = true, features = ["test-support"] }
 # Tests never ask the OS for the build's signature or the Vault key: those
 # calls panic (development.md, Tests and OS services; ADR 0095).
 mdoc-store = { path = "../../crates/mdoc-store", features = ["deny-os-services"] }
+# Decodes the recovery key's QR as painted (approved, #1492 decision 10).
+rqrr = { version = "0.11", default-features = false }
 # tests/docx_worker.rs inspects the worker's DOCX package.
 roxmltree = "0.21"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
@@ -226,12 +233,17 @@ mdoc-connector = { path = "../../crates/mdoc-connector", features = ["exits-suit
 # examples/floating_window_spike.rs (Milestone 2 item 4): the spike reaches
 # the GPUI window's HWND and calls the hotkey, tray and capture APIs itself.
 # Example-only, so the shipping build gains no features.
+# tests/clipboard_marks.rs reads a clipboard of its own.
 [target.'cfg(windows)'.dev-dependencies]
 raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_StationsAndDesktops",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

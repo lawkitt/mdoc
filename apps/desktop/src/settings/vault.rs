@@ -63,12 +63,6 @@ impl Panel {
         (self.recovery.shown.as_ref()).map(|shown| shown.text.as_str().to_owned())
     }
 
-    /// Tests: the shown QR's width in modules.
-    #[cfg(test)]
-    pub(crate) fn recovery_qr_width(&self) -> Option<usize> {
-        self.recovery.shown.as_ref().map(|shown| shown.width)
-    }
-
     pub(super) fn vault_section(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let p = theme.pdf_style();
         let muted = p.header_muted;
@@ -163,6 +157,9 @@ fn qr(shown: &Shown) -> AnyElement {
     let dark = Hsla::black();
     div()
         .id("recovery-key-qr")
+        .when(cfg!(test), |v| {
+            v.debug_selector(|| "recovery-key-qr".into())
+        })
         .role(gpui::Role::Image)
         .aria_label(text::RECOVERY_QR)
         .flex_shrink_0()

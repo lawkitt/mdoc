@@ -269,6 +269,52 @@ fn ask_on_unfiled_moves_to_a_new_project_and_shares_it(cx: &mut TestAppContext) 
     assert_eq!(last(&tabs, cx), AskWith::ChatGpt);
 }
 
+/// #1313: "Move to a new Project and share" leaves the new Project's name
+/// ready to edit, and the AI app it opens, coming forward, leaves it open.
+#[gpui::test]
+fn the_ai_app_in_front_leaves_the_new_projects_name_open(cx: &mut TestAppContext) {
+    cx.update(crate::bind_all_keys);
+    let fixture = fixture();
+    let more = more_documents(&fixture);
+    let (tabs, cx) = boot_fixture(cx, &fixture);
+    // Focus-out events reach listeners only in an active window.
+    cx.update(|window, _| window.activate_window());
+    set_preview(&tabs, cx, true);
+    open_member(&tabs, cx, &more.unfiled);
+    click_toolbar(cx, "header-ask");
+    click_toolbar(cx, "ask-move-and-share");
+    wait(cx, 300);
+    asked_about(cx, AskWith::Claude, &more.unfiled);
+    let made = cx
+        .update(|_, cx| tabs.read(cx).project_of(&more.unfiled))
+        .expect("moved to a new Project");
+    let field = |cx: &mut VisualTestContext| {
+        draw(cx);
+        assert!(cx.debug_bounds("header-project-name").is_some());
+        let (project, input) = cx
+            .update(|_, cx| tabs.read(cx).project_ui.renaming.clone())
+            .expect("the name is ready to edit");
+        assert_eq!(project, made);
+        cx.update(|window, cx| {
+            assert!(input.read(cx).focus_handle(cx).is_focused(window));
+            input.read(cx).value().to_owned()
+        })
+    };
+    // Claude comes forward, then the user is back in mdoc.
+    cx.deactivate_window();
+    cx.update(|window, _| assert!(!window.is_window_active()));
+    assert_eq!(field(cx), "Loose note");
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    assert_eq!(field(cx), "Loose note");
+    // Typing replaces the document's name, and Enter keeps it.
+    cx.simulate_input("Lease 2026");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let name = cx.update(|_, cx| tabs.read(cx).projects.project(&made).unwrap().name.clone());
+    assert_eq!(name, "Lease 2026");
+}
+
 /// Done when: a document excluded from AI is never shared by Ask.
 #[gpui::test]
 fn ask_on_an_excluded_document_shares_nothing(cx: &mut TestAppContext) {
