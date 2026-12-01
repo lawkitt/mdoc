@@ -286,6 +286,13 @@ mod moving {
             keep(keys, account, key)?;
             keys.forget_login(account, key);
         }
+        // Another mdoc may have moved it since the first look: its copy was
+        // there before the old item went, so never create a key over it.
+        if found == Slot::Missing
+            && let Some(key) = keys.protected(account)?
+        {
+            return Ok(Slot::Key(key));
+        }
         Ok(found)
     }
 
@@ -459,7 +466,9 @@ mod key {
             let Ok(_quiet) = SecKeychain::disable_user_interaction() else {
                 return;
             };
-            if let Ok((held, item)) = find_generic_password(None, SERVICE, account)
+            // The keychain mdoc's keys are written to, not the whole search list.
+            if let Ok(keychain) = SecKeychain::default()
+                && let Ok((held, item)) = find_generic_password(Some(&[keychain]), SERVICE, account)
                 && held.as_ref() == key
             {
                 item.delete();
@@ -906,6 +915,9 @@ mod tests {
         damages: Option<[u8; 32]>,
         /// A stop before the delete, or macOS refusing it.
         keeps_login: bool,
+        /// Another mdoc finishes its move between this one's first look at
+        /// the data protection keychain and its look at the login keychain.
+        other_moves: bool,
     }
 
     impl moving::Keys for FakeMac {
@@ -922,6 +934,11 @@ mod tests {
         }
         fn login(&self, account: &str) -> Result<Slot, KeyError> {
             self.login_reads.set(self.login_reads.get() + 1);
+            if self.other_moves
+                && let Some(key) = self.login.borrow_mut().remove(account)
+            {
+                self.protected.borrow_mut().insert(account.into(), key);
+            }
             Ok(match self.login.borrow().get(account) {
                 Some(_) if self.login_asks => Slot::MayAsk,
                 Some(key) => Slot::Key(*key),
@@ -990,6 +1007,16 @@ mod tests {
                 assert_eq!(mac.vault_key().unwrap(), Some([1; 32]));
                 mac.holds(&[(account, 1)], &[(account, 1)]);
             }
+        }
+    }
+
+    #[test]
+    fn a_move_by_another_mdoc_is_used_and_never_written_over() {
+        for account in ["case-key", "vault-key"] {
+            let mut mac = FakeMac::with_login(&[(account, 1)]);
+            mac.other_moves = true;
+            assert_eq!(mac.vault_key().unwrap(), Some([1; 32]));
+            mac.holds(&[(account, 1)], &[]);
         }
     }
 
