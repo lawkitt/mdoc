@@ -354,6 +354,28 @@ fn new_while_locked_asks_to_unlock_first(cx: &mut TestAppContext) {
     cx.update(|_, cx| assert!(tabs.read(cx).vault.vault().is_some()));
 }
 
+/// Launch hands the window its files before the tabs restore, none of them
+/// most times: only a file asks for the key (#1514).
+#[gpui::test]
+fn a_locked_launch_asks_for_the_key_only_with_a_file(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let note = dir.path().join("note.md");
+    std::fs::write(&note, "# Note").unwrap();
+    for (files, asks) in [(Vec::new(), false), (vec![note], true)] {
+        let root = dir.path().to_path_buf();
+        let (tabs, cx) = boot_home_with(cx, Session::default(), move |tabs, window, cx| {
+            tabs.stage_vault_key(Ok(open_vault(&root)));
+            tabs.open_paths(files, window, cx);
+        });
+        draw(cx);
+        assert_eq!(cx.debug_bounds("keychain-explainer").is_some(), asks);
+        cx.update(|_, cx| {
+            let (_, action) = tabs.read(cx).vault_banner().unwrap();
+            assert_eq!(action, Some("Unlock…"));
+        });
+    }
+}
+
 /// Open `paths` as the user would and let the imports finish.
 fn open(tabs: &Entity<Workspace>, paths: Vec<std::path::PathBuf>, cx: &mut VisualTestContext) {
     tabs.update_in(cx, |tabs, window, cx| tabs.open_paths(paths, window, cx));

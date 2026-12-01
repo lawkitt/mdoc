@@ -483,6 +483,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A launch with no file: nothing to open never asks for the key.
+        if paths.is_empty() {
+            return;
+        }
         if !self.window.ready {
             self.tabs.pending_open.push((paths, project));
             return;
