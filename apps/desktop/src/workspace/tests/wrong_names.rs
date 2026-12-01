@@ -1,0 +1,935 @@
+//! A property test for wrong names (#1493): random sequences of mark,
+//! cancel, undo, redo, scan, apply, save, move, undo of a move, delete of a
+//! Project, paste of a reply, reopen, restart and Copy for AI on the real
+//! tab shell. After every step, no alias may restore to another person (in
+//! a document, in the reply box, in a saved reply), and no copy may hold a
+//! name the document or its Project knows.
+//!
+//! What is right is known from outside the app: each document's text is a
+//! row of [`CUTS`] with one name between each two, so a text, a copy and a
+//! reply are read slot by slot against the names the document was written
+//! with, never against the app's own mapping.
+//!
+//! - **On a pull request** a fixed list of seeds runs, at most 20 seconds of
+//!   them. **The nightly** runs the ignored test (`just wrong-names`) for
+//!   `MDOC_WRONG_NAMES_SECONDS` from `MDOC_WRONG_NAMES_SEED`.
+//! - **A failure** prints its seed and its shortest failing sequence, ready
+//!   to paste into [`FOUND`], where every sequence found stays as a fixed
+//!   test.
+//! - A reply is always written from the aliases its document shows when it
+//!   is pasted. One answering a copy older than a renumbering names what its
+//!   aliases name by then, which the app cannot know.
+use super::*;
+use crate::review::{CopyForAi, TEST_SCAN, refusal::Step};
+use mdoc_pii::{
+    Category::{self, Organization, Person},
+    Detection, Recognizer,
+    restore::RestoreMap,
+};
+use mdoc_store::document_id::VaultId;
+use std::{
+    collections::{BTreeSet, HashMap},
+    panic::{AssertUnwindSafe, catch_unwind},
+    time::{Duration, Instant},
+};
+
+/// Everyone named. No two share a word, so no wording is part of another.
+const NAMES: [(&str, Category); 6] = [
+    ("Anna Petrova", Person),
+    ("Boris Ivanov", Person),
+    ("Clara Moss", Person),
+    ("Northwind Ltd", Organization),
+    ("Elm Row LLP", Organization),
+    ("Dmitry Orlov", Person),
+];
+
+/// The documents, as the names between their cuts. The order differs, so
+/// the same people get other aliases in each.
+const DOCUMENTS: [[usize; 6]; 3] = [[0, 1, 3, 4, 2, 0], [1, 0, 4, 3, 5, 1], [2, 5, 0, 1, 3, 4]];
+
+/// What stands around a text's names. No cut is in a name or an alias.
+const CUTS: [&str; 7] = [
+    " opens with ",
+    ", goes on to ",
+    ", turns to ",
+    ", returns to ",
+    ", speaks of ",
+    " and closes with ",
+    " at last.",
+];
+
+/// A document's text, or a reply's, with `slots` between its cuts.
+fn written_with(title: &str, slots: &[String]) -> String {
+    let mut text = title.to_string();
+    for (cut, slot) in CUTS.iter().zip(slots) {
+        text += cut;
+        text += slot;
+    }
+    text + CUTS[CUTS.len() - 1]
+}
+
+/// The slots of a text [`written_with`] made, each with its range.
+fn slots_of(text: &str) -> Result<Vec<(std::ops::Range<usize>, &str)>, String> {
+    let find = |cut: &str, from: usize| {
+        (text[from..].find(cut))
+            .map(|at| from + at)
+            .ok_or_else(|| format!("{cut:?} is gone from {text:?}"))
+    };
+    let mut slots = Vec::new();
+    let mut start = find(CUTS[0], 0)? + CUTS[0].len();
+    for cut in &CUTS[1..] {
+        let end = find(cut, start)?;
+        slots.push((start..end, &text[start..end]));
+        start = end + cut.len();
+    }
+    Ok(slots)
+}
+
+/// Which of [`NAMES`] `slot` is, or `None` for an alias.
+fn name_in(slot: &str) -> Result<Option<usize>, String> {
+    if let Some(name) = NAMES.iter().position(|(name, _)| *name == slot) {
+        return Ok(Some(name));
+    }
+    let alias = slot.split_once('_').is_some_and(|(token, number)| {
+        Category::ALL.iter().any(|c| c.token() == token) && number.parse::<u32>().is_ok()
+    });
+    if alias {
+        Ok(None)
+    } else {
+        Err(format!("{slot:?} is no name and no alias"))
+    }
+}
+
+/// What the name finder finds here: every name.
+fn every_name(text: &str) -> Vec<Detection> {
+    let mut found: Vec<_> = (NAMES.iter())
+        .flat_map(|(name, category)| {
+            (text.match_indices(name)).map(|(start, name)| Detection {
+                range: start..start + name.len(),
+                category: *category,
+                score: 0.9,
+                recognizer: Recognizer::Model,
+            })
+        })
+        .collect();
+    found.sort_by_key(|detection| detection.range.start);
+    found
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Mark,
+    Cancel,
+    Undo,
+    Redo,
+    Scan,
+    Apply,
+    Save,
+    Move,
+    MoveNew,
+    UndoMove,
+    DeleteProject,
+    FillBox,
+    PasteReply,
+    Close,
+    Reopen,
+    Restart,
+    CopyOut,
+    ReplaceAndCopy,
+}
+use Kind::{
+    Apply, Cancel, Close, CopyOut, DeleteProject, FillBox, Mark, Move, MoveNew, PasteReply, Redo,
+    Reopen, ReplaceAndCopy, Restart, Save, Scan, Undo, UndoMove,
+};
+
+/// How often each step comes.
+const WEIGHTS: [(Kind, u64); 18] = [
+    (Mark, 18),
+    (Cancel, 6),
+    (Undo, 10),
+    (Redo, 8),
+    (Scan, 8),
+    (Apply, 12),
+    (Save, 6),
+    (Move, 10),
+    (MoveNew, 6),
+    (UndoMove, 6),
+    (DeleteProject, 5),
+    (FillBox, 10),
+    (PasteReply, 6),
+    (Close, 3),
+    (Reopen, 4),
+    (Restart, 1),
+    (CopyOut, 10),
+    (ReplaceAndCopy, 3),
+];
+
+/// One step: `a` and `b` pick among what there is when it runs (a document,
+/// a name, a Project), so a sequence with steps left out still runs. Without
+/// `park`, the next step comes before this one's work is done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Op {
+    kind: Kind,
+    a: u8,
+    b: u8,
+    park: bool,
+}
+
+/// A step as a failure prints it.
+const fn op(kind: Kind, a: u8, b: u8, park: bool) -> Op {
+    Op { kind, a, b, park }
+}
+
+fn print(ops: &[Op]) -> String {
+    (ops.iter())
+        .map(|op| format!("op({:?}, {}, {}, {}), ", op.kind, op.a, op.b, op.park))
+        .collect()
+}
+
+/// SplitMix64: the same numbers for a seed everywhere.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+/// The sequence of `seed`. Steps at random seldom meet, so it keeps to a
+/// document for a while, starts most documents with aliases, and follows a
+/// mark with its Cancel and a move with its Undo.
+fn sequence(seed: u64) -> Vec<Op> {
+    let mut rng = Rng(seed);
+    let total: u64 = WEIGHTS.iter().map(|(_, weight)| weight).sum();
+    let steps = 10 + rng.below(30);
+    let mut ops = Vec::new();
+    for document in 0..DOCUMENTS.len() as u8 {
+        match rng.below(4) {
+            0 => {}
+            1 => ops.extend([op(Scan, document, 0, true), op(Apply, document, 0, true)]),
+            _ => {
+                for _ in 0..1 + rng.below(4) {
+                    ops.push(op(Mark, document, rng.below(6) as u8, true));
+                }
+                ops.push(op(Apply, document, 0, true));
+            }
+        }
+    }
+    let mut document = rng.below(DOCUMENTS.len() as u64) as u8;
+    for _ in 0..steps {
+        if rng.below(4) == 0 {
+            document = rng.below(DOCUMENTS.len() as u64) as u8;
+        }
+        let mut pick = rng.below(total);
+        let mut kind = Mark;
+        for (next, weight) in WEIGHTS {
+            kind = next;
+            match pick.checked_sub(weight) {
+                Some(rest) => pick = rest,
+                None => break,
+            }
+        }
+        ops.push(op(kind, document, rng.below(12) as u8, rng.below(4) > 0));
+        let then = match kind {
+            Mark if rng.below(4) == 0 => Cancel,
+            Move | MoveNew if rng.below(4) == 0 => UndoMove,
+            Undo if rng.below(4) == 0 => Redo,
+            _ => continue,
+        };
+        ops.push(op(then, document, 0, rng.below(4) > 0));
+    }
+    ops
+}
+
+/// What one sequence knows from outside the app.
+#[derive(Default)]
+struct World {
+    documents: Vec<Written>,
+    /// Each pasted reply's slots, by the tag its text starts with.
+    replies: Vec<Vec<usize>>,
+    /// How much the sequence reached, for [`Reached`].
+    reached: Reached,
+}
+
+struct Written {
+    id: VaultId,
+    names: [usize; 6],
+    /// The names marked by hand and not taken back.
+    marked: BTreeSet<usize>,
+    /// `marked` at each state of the editor's history.
+    marked_at: HashMap<(gpui::EntityId, u64, u64), BTreeSet<usize>>,
+    /// It was scanned: every name in it is known, for good.
+    scanned: bool,
+}
+
+/// What sequences did, so a generator that stops reaching something fails.
+#[derive(Clone, Copy, Debug, Default)]
+struct Reached {
+    copies: usize,
+    refusals: usize,
+    aliases: usize,
+    boxed: usize,
+    saved: usize,
+    cancels: usize,
+    moves_undone: usize,
+    projects_deleted: usize,
+}
+
+impl Reached {
+    fn add(&mut self, other: Self) {
+        self.copies += other.copies;
+        self.refusals += other.refusals;
+        self.aliases += other.aliases;
+        self.boxed += other.boxed;
+        self.saved += other.saved;
+        self.cancels += other.cancels;
+        self.moves_undone += other.moves_undone;
+        self.projects_deleted += other.projects_deleted;
+    }
+}
+
+/// The clipboard before a copy.
+const BEFORE: &str = "before";
+
+/// A sequence's window, until its next restart.
+struct Run<'a> {
+    tabs: Entity<Workspace>,
+    cx: &'a mut VisualTestContext,
+    world: &'a mut World,
+}
+
+impl Run<'_> {
+    fn park(&mut self) {
+        self.cx.run_until_parked();
+    }
+
+    /// Pauses end: edits are scanned and what waits is written.
+    fn settle(&mut self) {
+        for millis in [1600, 800, 800] {
+            self.cx
+                .executor()
+                .advance_clock(Duration::from_millis(millis));
+            self.park();
+        }
+    }
+
+    fn open(&mut self, document: usize) -> Option<u64> {
+        let id =
+            mdoc_store::document_id::DocumentId::Vault(self.world.documents[document].id.clone());
+        self.cx
+            .update(|_, cx| self.tabs.read(cx).find_document(&id, None, cx))
+    }
+
+    /// The tab and view of `document`, opened and shown.
+    fn show(&mut self, document: usize) -> Option<(u64, Entity<DocumentView>)> {
+        let id = self.world.documents[document].id.clone();
+        self.tabs.update_in(self.cx, |tabs, window, cx| {
+            tabs.open_vault_document(id, window, cx)
+        });
+        self.park();
+        let tab = self.open(document)?;
+        self.tabs
+            .update_in(self.cx, |tabs, window, cx| tabs.activate(tab, window, cx));
+        self.park();
+        let view = (self.cx).update(|_, cx| self.tabs.read(cx).tabs.get(tab)?.view().cloned())?;
+        Some((tab, view))
+    }
+
+    fn view(&mut self, document: usize) -> Option<Entity<DocumentView>> {
+        let tab = self.open(document)?;
+        (self.cx).update(|_, cx| self.tabs.read(cx).tabs.get(tab)?.view().cloned())
+    }
+
+    fn text(&mut self, view: &Entity<DocumentView>) -> String {
+        (self.cx).update(|_, cx| view.read(cx).editor.read(cx).text().to_owned())
+    }
+
+    /// Where `view`'s editor is in its history.
+    fn at(&mut self, view: &Entity<DocumentView>) -> (gpui::EntityId, u64, u64) {
+        self.cx.update(|_, cx| {
+            let this = view.read(cx);
+            let history = this.editor.read(cx).history_id();
+            (view.entity_id(), this.session.generation, history)
+        })
+    }
+
+    /// The Projects in the order they were made.
+    fn projects(&mut self) -> Vec<String> {
+        vault(&self.tabs, self.cx)
+            .documents()
+            .into_iter()
+            .filter_map(|summary| summary.project)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    fn step(&mut self, op: Op) -> Result<(), String> {
+        let document = op.a as usize % DOCUMENTS.len();
+        match op.kind {
+            Mark => self.mark(document, op.b as usize % 6)?,
+            Cancel => self.cancel(),
+            Undo | Redo => self.travel(document, op.kind == Undo),
+            Scan => {
+                if let Some((_, view)) = self.show(document) {
+                    let text = self.text(&view);
+                    let ready = view.read_with(self.cx, |view, _| {
+                        view.can_copy_markdown() && !view.pii.scanning()
+                    });
+                    if ready {
+                        view.update(self.cx, |view, cx| view.scan_finding(every_name(&text), cx));
+                        self.world.documents[document].scanned = true;
+                    }
+                }
+            }
+            Apply => {
+                if let Some((_, view)) = self.show(document) {
+                    view.update_in(self.cx, |view, window, cx| {
+                        view.apply_all_pii(&PiiApplyAll, window, cx)
+                    });
+                }
+            }
+            Save => self.settle(),
+            Move => {
+                let mut places = vec![None];
+                places.extend(self.projects().into_iter().map(Some));
+                let to = places[op.b as usize % places.len()].clone();
+                let id = self.world.documents[document].id.clone();
+                self.tabs.update_in(self.cx, |tabs, window, cx| {
+                    tabs.move_document(id, to, window, cx)
+                });
+            }
+            MoveNew => {
+                let id = self.world.documents[document].id.clone();
+                self.tabs.update_in(self.cx, |tabs, window, cx| {
+                    tabs.move_document_to_new_project(id, window, cx)
+                });
+            }
+            UndoMove => {
+                let offered =
+                    (self.cx).update(|_, cx| self.tabs.read(cx).project_ui.toast.is_some());
+                self.world.reached.moves_undone += usize::from(offered);
+                self.tabs
+                    .update_in(self.cx, |tabs, window, cx| tabs.undo_move(window, cx));
+            }
+            DeleteProject => {
+                let projects = self.projects();
+                if !projects.is_empty() {
+                    let project = projects[op.b as usize % projects.len()].clone();
+                    self.tabs.update_in(self.cx, |tabs, window, cx| {
+                        tabs.delete_project(project, window, cx)
+                    });
+                    self.park();
+                    if self.cx.has_pending_prompt() {
+                        self.cx.simulate_prompt_answer("Move to Unfiled");
+                        self.world.reached.projects_deleted += 1;
+                    }
+                }
+            }
+            FillBox => {
+                if let Some((_, view)) = self.show(document)
+                    && let Some(reply) = self.reply_to(document, &view)
+                {
+                    view.update_in(self.cx, |view, window, cx| {
+                        view.fill_reply(&reply, window, cx)
+                    });
+                }
+            }
+            PasteReply => {
+                if let Some((_, view)) = self.show(document)
+                    && let Some(reply) = self.reply_to(document, &view)
+                {
+                    self.clipboard(&reply);
+                    view.update_in(self.cx, |view, window, cx| {
+                        view.paste_ai_response(&PasteAiResponse, window, cx)
+                    });
+                }
+            }
+            Close | Reopen => {
+                if let Some(tab) = self.open(document) {
+                    self.tabs
+                        .update_in(self.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+                }
+                if op.kind == Reopen {
+                    self.park();
+                    self.show(document);
+                }
+            }
+            Restart => unreachable!("run by the sequence"),
+            CopyOut | ReplaceAndCopy => self.copy(document, op.kind == ReplaceAndCopy)?,
+        }
+        if op.park || self.cx.has_pending_prompt() {
+            self.park();
+            // A delete asking again, a move's question: not here.
+            while self.cx.has_pending_prompt() {
+                self.cx.simulate_prompt_answer("Cancel");
+                self.park();
+            }
+            self.follow_history();
+            self.check()?;
+        } else {
+            self.follow_history();
+        }
+        Ok(())
+    }
+
+    /// Mark slot `slot`'s name by hand, as its selection's Replace does.
+    fn mark(&mut self, document: usize, slot: usize) -> Result<(), String> {
+        let Some((_, view)) = self.show(document) else {
+            return Ok(());
+        };
+        let text = self.text(&view);
+        let slots = slots_of(&text)?;
+        let (range, held) = slots[slot].clone();
+        let Some(name) = name_in(held)? else {
+            return Ok(());
+        };
+        let before = self.at(&view);
+        view.update_in(self.cx, |view, window, cx| {
+            view.pii.set_reviewing(true);
+            view.editor
+                .update(cx, |editor, cx| editor.set_selection(range, cx));
+            view.add_manual_candidate(Some(NAMES[name].1), window, cx);
+        });
+        let after = self.at(&view);
+        if before != after {
+            let written = &mut self.world.documents[document];
+            written
+                .marked_at
+                .entry(before)
+                .or_insert(written.marked.clone());
+            written.marked.insert(name);
+            written.marked_at.insert(after, written.marked.clone());
+        }
+        Ok(())
+    }
+
+    /// Cancel on the mark just made, while its popup offers it.
+    fn cancel(&mut self) {
+        self.park();
+        draw(self.cx);
+        if let Some(button) = self.cx.debug_bounds("direct-cancel-addition") {
+            self.cx
+                .simulate_click(button.center(), gpui::Modifiers::none());
+            self.park();
+            self.world.reached.cancels += 1;
+        }
+    }
+
+    /// Undo or Redo once in `document`'s editor.
+    fn travel(&mut self, document: usize, undo: bool) {
+        let Some((_, view)) = self.show(document) else {
+            return;
+        };
+        view.update_in(self.cx, |view, window, cx| {
+            view.editor.update(cx, |editor, cx| {
+                if undo {
+                    editor.undo(&mdoc_editor::Undo, window, cx)
+                } else {
+                    editor.redo(&mdoc_editor::Redo, window, cx)
+                }
+            })
+        });
+        let at = self.at(&view);
+        let written = &mut self.world.documents[document];
+        // A state not seen before: what was marked there is not known.
+        written.marked = written.marked_at.get(&at).cloned().unwrap_or_default();
+    }
+
+    /// Each open document's marks follow its editor's history.
+    fn follow_history(&mut self) {
+        for document in 0..DOCUMENTS.len() {
+            if let Some(view) = self.view(document) {
+                let at = self.at(&view);
+                let written = &mut self.world.documents[document];
+                match written.marked_at.get(&at) {
+                    Some(marked) => written.marked = marked.clone(),
+                    None => {
+                        written.marked_at.insert(at, written.marked.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    /// The names that may not leave with `document`: its own, and those of
+    /// its Project's other documents.
+    fn known(&mut self, document: usize) -> BTreeSet<usize> {
+        let summaries = vault(&self.tabs, self.cx).documents();
+        let project = |written: &Written| {
+            (summaries.iter())
+                .find(|summary| summary.id == written.id.as_str())
+                .and_then(|summary| summary.project.clone())
+        };
+        let here = project(&self.world.documents[document]);
+        let mut known = BTreeSet::new();
+        for (other, written) in self.world.documents.iter().enumerate() {
+            if other == document || (here.is_some() && project(written) == here) {
+                known.extend(&written.marked);
+            }
+        }
+        if self.world.documents[document].scanned {
+            known.extend(DOCUMENTS[document]);
+        }
+        known
+    }
+
+    /// An AI's reply to `document` as it reads now, its slots the
+    /// document's; `None` while it shows no alias.
+    fn reply_to(&mut self, document: usize, view: &Entity<DocumentView>) -> Option<String> {
+        let text = self.text(view);
+        let slots: Vec<String> = (slots_of(&text).ok()?.into_iter())
+            .map(|(_, slot)| slot.to_string())
+            .collect();
+        if slots.iter().all(|slot| name_in(slot) != Ok(None)) {
+            return None;
+        }
+        let tag = self.world.replies.len();
+        self.world
+            .replies
+            .push(self.world.documents[document].names.to_vec());
+        Some(written_with(&format!("Reply {tag}"), &slots))
+    }
+
+    fn clipboard(&mut self, text: &str) {
+        self.cx
+            .write_to_clipboard(gpui::ClipboardItem::new_string(text.into()));
+    }
+
+    /// Copy for AI, or the Share tab's "Replace N and copy"; what it copied
+    /// is checked.
+    fn copy(&mut self, document: usize, replace: bool) -> Result<(), String> {
+        let Some((tab, view)) = self.show(document) else {
+            return Ok(());
+        };
+        let step = view.read_with(self.cx, |view, cx| view.copy_step(cx));
+        self.clipboard(BEFORE);
+        match step {
+            Some(step @ Step::ReplaceAndCopy(_)) if replace => {
+                self.tabs.update_in(self.cx, |tabs, window, cx| {
+                    tabs.run_tab_step(tab, step, window, cx);
+                })
+            }
+            _ => view.update_in(self.cx, |view, window, cx| {
+                view.copy_for_ai(&CopyForAi, window, cx)
+            }),
+        }
+        self.settle();
+        self.follow_history();
+        let copied = (self.cx).update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+        if copied == BEFORE {
+            self.world.reached.refusals += 1;
+            return Ok(());
+        }
+        self.world.reached.copies += 1;
+        let map = RestoreMap::new(
+            view.read_with(self.cx, |view, _| view.pii.review().export_identities()),
+        );
+        self.check_copy(document, "Copy for AI", &copied, &map)
+    }
+
+    /// Nothing that left holds a known name, and its aliases name the
+    /// people the document names.
+    fn check_copy(
+        &mut self,
+        document: usize,
+        what: &str,
+        copied: &str,
+        map: &RestoreMap,
+    ) -> Result<(), String> {
+        for name in self.known(document) {
+            let name = NAMES[name].0;
+            if copied.contains(name) {
+                return Err(format!(
+                    "{what} of document {document} leaked {name}: {copied}"
+                ));
+            }
+        }
+        let names = self.world.documents[document].names;
+        let mut aliases: HashMap<&str, usize> = HashMap::new();
+        for ((_, slot), truth) in slots_of(copied)?.into_iter().zip(names) {
+            if name_in(slot)?.is_none() && *aliases.entry(slot).or_insert(truth) != truth {
+                return Err(format!(
+                    "{what} of document {document} calls two people {slot}: {copied}"
+                ));
+            }
+        }
+        check_restored(what, copied, &map.restore_in_place(copied).text, &names)
+    }
+
+    /// What must hold after every step.
+    fn check(&mut self) -> Result<(), String> {
+        for document in 0..DOCUMENTS.len() {
+            let Some(view) = self.view(document) else {
+                continue;
+            };
+            let names = self.world.documents[document].names;
+            let (text, identities, reply, restored, ready) = view.update(self.cx, |view, cx| {
+                view.refresh_reply();
+                (
+                    view.editor.read(cx).text().to_owned(),
+                    view.pii.review().export_identities(),
+                    view.reply.text().to_owned(),
+                    view.reply.restored().text.clone(),
+                    view.lifecycle.ready(),
+                )
+            });
+            // Not loaded yet: it shows nothing.
+            if !ready || text.is_empty() {
+                continue;
+            }
+            let map = RestoreMap::new(identities);
+            let what = format!("document {document}");
+            check_restored(&what, &text, &map.restore_in_place(&text).text, &names)?;
+            self.world.reached.aliases += usize::from(!map.is_empty());
+            if !reply.is_empty() {
+                self.world.reached.boxed += 1;
+                let what = format!("document {document}'s reply box");
+                let names = self.reply_names(&reply)?;
+                check_restored(&what, &reply, &restored, &names)?;
+            }
+        }
+        let vault = vault(&self.tabs, self.cx);
+        for summary in vault.replies() {
+            let reply = vault.reply(&summary.id).map_err(|e| e.to_string())?;
+            self.world.reached.saved += 1;
+            let names = self.reply_names(&reply.markdown)?;
+            let stored = vault
+                .restore_reply(&summary.id)
+                .map_err(|e| e.to_string())?;
+            check_restored("a saved reply", &reply.markdown, &stored.text, &names)?;
+            let shown = self.cx.update(|_, cx| {
+                let map = self.tabs.read(cx).reply_restore_map(&reply);
+                map.map(|map| map.restore_in_place(&reply.markdown).text)
+            });
+            let shown = shown.map_err(|e| e.to_string())?;
+            check_restored("a reply's page", &reply.markdown, &shown, &names)?;
+        }
+        // The shelf and the AI connector read stored documents.
+        for document in 0..DOCUMENTS.len() {
+            if self.open(document).is_some() {
+                continue;
+            }
+            let id = self.world.documents[document].id.clone();
+            if let Ok(text) = vault.text_for_ai(id.as_str()) {
+                let names = vault
+                    .known_identities(id.as_str())
+                    .map_err(|e| e.to_string())?;
+                self.check_copy(document, "the Vault's text", &text, &RestoreMap::new(names))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The people of the reply `text`'s slots, by its tag.
+    fn reply_names(&self, text: &str) -> Result<Vec<usize>, String> {
+        (text.strip_prefix("Reply "))
+            .and_then(|rest| rest.split(' ').next())
+            .and_then(|tag| self.world.replies.get(tag.parse::<usize>().ok()?))
+            .cloned()
+            .ok_or_else(|| format!("a reply lost its tag: {text}"))
+    }
+}
+
+/// `restored`, made from `text`, names each slot's own person or no one.
+fn check_restored(what: &str, text: &str, restored: &str, names: &[usize]) -> Result<(), String> {
+    for ((_, slot), truth) in slots_of(restored)?.into_iter().zip(names) {
+        if name_in(slot)?.is_some_and(|name| name != *truth) {
+            return Err(format!(
+                "{what} names {slot} where {} stood: {text:?} restored to {restored:?}",
+                NAMES[*truth].0
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Run `ops` from three documents just opened.
+fn run(seed: u64, ops: &[Op]) -> Result<Reached, String> {
+    let ops = ops.to_vec();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        gpui::run_test_once(
+            seed,
+            Box::new(move |dispatcher: gpui::TestDispatcher| {
+                let mut cx = TestAppContext::build(dispatcher.clone(), None);
+                let result = run_in(&mut cx, &ops);
+                cx.run_until_parked();
+                cx.update(|cx| {
+                    cx.background_executor().forbid_parking();
+                    cx.quit();
+                });
+                cx.run_until_parked();
+                drop(cx);
+                dispatcher.drain_tasks();
+                result
+            }),
+        )
+    }));
+    result.unwrap_or_else(|panic| {
+        let message = (panic.downcast_ref::<String>().cloned())
+            .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
+        Err(format!("panicked: {}", message.unwrap_or_default()))
+    })
+}
+
+fn run_in(app: &mut TestAppContext, ops: &[Op]) -> Result<Reached, String> {
+    *TEST_SCAN.lock().unwrap() = Some(every_name);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let mut world = World::default();
+    let mut session = Session::default();
+    let mut launches = ops.split(|op| op.kind == Restart).peekable();
+    while let Some(ops) = launches.next() {
+        let (tabs, cx) = boot_on_vault(app, session.clone(), &root);
+        cx.simulate_resize(size(px(1400.), px(850.)));
+        if world.documents.is_empty() {
+            for (at, names) in DOCUMENTS.into_iter().enumerate() {
+                let slots: Vec<_> = names.iter().map(|n| NAMES[*n].0.to_string()).collect();
+                let path = dir.path().join(format!("letter{at}.md"));
+                std::fs::write(&path, written_with(&format!("Letter {at}"), &slots)).unwrap();
+                tabs.update_in(cx, |tabs, window, cx| tabs.open_path(path, window, cx));
+                cx.run_until_parked();
+                let id = cx.update(|_, cx| {
+                    let tabs = tabs.read(cx);
+                    tabs.tab_document(tabs.tabs.active(), cx).unwrap()
+                });
+                world.documents.push(Written {
+                    id,
+                    names,
+                    marked: BTreeSet::new(),
+                    marked_at: HashMap::new(),
+                    scanned: false,
+                });
+            }
+        }
+        let mut this = Run {
+            tabs: tabs.clone(),
+            cx,
+            world: &mut world,
+        };
+        this.park();
+        this.follow_history();
+        this.check()?;
+        for op in ops {
+            this.step(*op)
+                .map_err(|why| format!("after {}: {why}", print(&[*op])))?;
+        }
+        this.settle();
+        this.follow_history();
+        this.check()?;
+        if launches.peek().is_some() {
+            session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
+            tabs.update_in(cx, |tabs, window, cx| tabs.quit(window, cx));
+            cx.run_until_parked();
+        }
+    }
+    Ok(world.reached)
+}
+
+/// `ops` with every step left out that the failure does not need, and the
+/// rest made plain where they can be.
+fn shrink(seed: u64, ops: Vec<Op>, until: Instant) -> Vec<Op> {
+    let fails = |ops: &[Op]| Instant::now() < until && run(seed, ops).is_err();
+    let mut ops = ops;
+    let mut chunk = ops.len().div_ceil(2);
+    loop {
+        let mut at = 0;
+        let mut shorter = false;
+        while at < ops.len() {
+            let mut fewer = ops.clone();
+            fewer.drain(at..(at + chunk).min(ops.len()));
+            if fails(&fewer) {
+                ops = fewer;
+                shorter = true;
+            } else {
+                at += chunk;
+            }
+        }
+        if chunk > 1 {
+            chunk = chunk.div_ceil(2);
+        } else if !shorter || Instant::now() >= until {
+            break;
+        }
+    }
+    for at in 0..ops.len() {
+        let op = ops[at];
+        let plainer = [
+            Op { park: true, ..op },
+            Op { a: op.a % 3, ..op },
+            Op { b: op.b % 6, ..op },
+            Op { b: 0, ..op },
+        ];
+        for op in plainer {
+            let mut plain = ops.clone();
+            plain[at] = op;
+            if plain != ops && fails(&plain) {
+                ops = plain;
+            }
+        }
+    }
+    ops
+}
+
+/// Run sequences from `seed` on until `until` or, at most, `most` of them;
+/// fail on the first that breaks a rule, with its shortest form.
+fn search(seed: u64, most: usize, until: Instant, shrinking: Duration) -> (usize, Reached) {
+    let mut reached = Reached::default();
+    let mut ran = 0;
+    for seed in seed..seed + most as u64 {
+        if Instant::now() >= until {
+            break;
+        }
+        let ops = sequence(seed);
+        match run(seed, &ops) {
+            Ok(more) => reached.add(more),
+            Err(_) => {
+                let ops = shrink(seed, ops, Instant::now() + shrinking);
+                let why = run(seed, &ops).expect_err("the shrunk sequence fails");
+                panic!("seed {seed}: {why}\n\n({seed}, &[{}])\n", print(&ops));
+            }
+        }
+        ran += 1;
+    }
+    (ran, reached)
+}
+
+/// On every pull request that touches the app: the same seeds each time.
+#[test]
+fn no_sequence_leaks_or_swaps_a_name() {
+    let until = Instant::now() + Duration::from_secs(20);
+    let (ran, reached) = search(1, 60, until, Duration::from_secs(60));
+    eprintln!("{ran} sequences: {reached:?}");
+}
+
+/// The nightly's long run (`just wrong-names`).
+#[test]
+#[ignore = "the long run: just wrong-names"]
+fn no_sequence_leaks_or_swaps_a_name_long() {
+    let number = |name: &str, or: u64| {
+        (std::env::var(name).ok()).map_or(or, |value| value.parse().expect("a number"))
+    };
+    let seconds = number("MDOC_WRONG_NAMES_SECONDS", 600);
+    let seed = number("MDOC_WRONG_NAMES_SEED", 1_000_000);
+    let until = Instant::now() + Duration::from_secs(seconds);
+    let (ran, reached) = search(seed, usize::MAX >> 32, until, Duration::from_secs(300));
+    eprintln!("{ran} sequences from seed {seed}: {reached:?}");
+}
+
+/// The sequences found to break a rule, fixed since.
+const FOUND: &[(u64, &[Op])] = &[];
+
+#[test]
+fn every_sequence_found_stays_fixed() {
+    for (seed, ops) in FOUND {
+        if let Err(why) = run(*seed, ops) {
+            panic!("seed {seed}: {why}\n{}", print(ops));
+        }
+    }
+}
