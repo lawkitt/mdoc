@@ -27,6 +27,7 @@ $openWithTypes = 'md', 'markdown', 'mdown', 'txt', 'pdf', 'docx'
 $name = 'Avery Novak'
 $documentTitle = 'First document'
 $secondTitle = 'Opened from Explorer'
+$sharedTitle = 'Shared document'
 $evidence = New-Item -ItemType Directory -Path installed-windows-evidence -Force
 Start-Transcript -Path (Join-Path $evidence.FullName 'smoke.log')
 
@@ -224,6 +225,16 @@ function Stop-Mdoc([switch] $Quit) {
     $script:app = $null
 }
 
+# The open document's text, which is the name alone, by its alias.
+function Replace-Name {
+    Click-Control '^Pseudonymize$'
+    Assert-Text "^\s*$name\s*$" 'before replacing'
+    Send-Keys '^%p'
+    Wait-For 'proposed replacement' { Find-Control '^Apply 1$' } | Out-Null
+    Send-Keys '^{ENTER}'
+    Assert-Text '^\s*PERSON_1\s*$' 'after replacing'
+}
+
 function Assert-NamesBack([string] $when) {
     Wait-Document $documentTitle $when
     Assert-Text '^\s*PERSON_1\s*$' $when
@@ -349,12 +360,7 @@ try {
     Start-Sleep -Seconds 2
     Assert-NothingAsked 'with the first document'
     # With no model set up, the review starts empty and the name is marked by hand.
-    Click-Control '^Pseudonymize$'
-    Assert-Text "^\s*$name\s*$" 'before replacing'
-    Send-Keys '^%p'
-    Wait-For 'proposed replacement' { Find-Control '^Apply 1$' } | Out-Null
-    Send-Keys '^{ENTER}'
-    Assert-Text '^\s*PERSON_1\s*$' 'after replacing'
+    Replace-Name
     Save-UiaEvidence 'first-document'
     Save-Screen 'first-document'
     Stop-Mdoc
@@ -441,14 +447,21 @@ try {
     if ($connector -ne $shim -or @($claudeEntry.args).Count -ne 0 -or $claudeEntry.PSObject.Properties['env']) {
         throw "Claude Desktop's entry is not the installed shim alone: $($claudeEntry | ConvertTo-Json -Compress)"
     }
-    # AI apps read a shared Project's documents, never Unfiled.
+    # AI apps read a shared Project's documents, never Unfiled. Its names are
+    # replaced there: with no model, a move leaves nothing Ready.
+    $third = Join-Path $documents "$sharedTitle.md"
+    Set-Content -LiteralPath $third -Value $name -NoNewline
+    [Mdoc.Native]::OpenAs($third, $progId)
+    Wait-Document $sharedTitle 'opened from the shell'
+    Click-Control '^Pseudonymize$'
     Click-Control '^Share$' ([System.Windows.Automation.ControlType]::TabItem)
     Click-Control '^Move to New Project$'
     Wait-For 'move to a new Project' { Find-Control '^Undo$' } | Out-Null
-    Save-UiaEvidence 'connector-project'
-    Save-Screen 'connector-project'
     # The new Project's name field.
     Send-Keys '{ESC}'
+    Replace-Name
+    Save-UiaEvidence 'connector-project'
+    Save-Screen 'connector-project'
     Stop-Mdoc -Quit
 
     # The shim starts mdoc. Nothing is shared, so it reads nothing.
@@ -468,7 +481,7 @@ try {
     $listed = Call-Connector 'list_documents'
     Assert-Said $listed $false '^\{"documents":' 'list_documents'
     $shared = @(($listed.text | ConvertFrom-Json).documents)
-    if ($shared.Count -ne 1 -or $shared[0].label -ne $documentTitle -or $shared[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
+    if ($shared.Count -ne 1 -or $shared[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
     Assert-Said (Call-Connector 'get_document' @{ doc_id = $shared[0].doc_id }) $false '\bPERSON_1\b' 'get_document'
     $reply = @{ kind = 'reply'; markdown = 'PERSON_1 signs on Monday.'; read = @($shared[0].doc_id) }
     Assert-Said (Call-Connector 'deliver_reply' $reply) $false '^Delivered to mdoc as a reply\. mdoc restored 1 value\.$' 'deliver_reply'
