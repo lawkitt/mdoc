@@ -843,17 +843,15 @@ impl Run<'_> {
         self.empty_orphaned_boxes()?;
         let vault = vault(&self.tabs, self.cx);
         for summary in vault.replies() {
-            let reply = vault.reply(&summary.id).map_err(|e| e.to_string())?;
+            let reply = vault.reply(&summary.id).expect("the Vault reads");
             self.world.reached.saved += 1;
-            let stored = vault
-                .restore_reply(&summary.id)
-                .map_err(|e| e.to_string())?;
+            let stored = vault.restore_reply(&summary.id).expect("the Vault reads");
             self.check_reply("a saved reply", &reply.markdown, &stored.text)?;
             let shown = self.cx.update(|_, cx| {
                 let map = self.tabs.read(cx).reply_restore_map(&reply);
                 map.map(|map| map.restore_in_place(&reply.markdown).text)
             });
-            let shown = shown.map_err(|e| e.to_string())?;
+            let shown = shown.expect("the Vault reads");
             self.check_reply("a reply's page", &reply.markdown, &shown)?;
         }
         Ok(())
@@ -871,7 +869,7 @@ impl Run<'_> {
             if let Ok(text) = vault.text_for_ai(id.as_str()) {
                 let names = vault
                     .known_identities(id.as_str())
-                    .map_err(|e| e.to_string())?;
+                    .expect("the Vault reads");
                 self.check_copy(document, "the Vault's text", &text, &RestoreMap::new(names))?;
             }
         }
@@ -1137,7 +1135,13 @@ fn shrink(seed: u64, ops: Vec<Op>, until: Instant) -> Vec<Op> {
 
 /// Run `most` sequences from `seed` on, or those that start before `until`;
 /// fail on the first that breaks a rule, with its shortest form.
-fn search(seed: u64, most: usize, until: Option<Instant>, shrinking: Duration) -> (usize, Reached) {
+fn search(
+    seed: u64,
+    most: usize,
+    until: Option<Instant>,
+    shrinking: Duration,
+    report: Option<std::ffi::OsString>,
+) -> (usize, Reached) {
     let mut reached = Reached::default();
     let mut ran = 0;
     for seed in seed..seed + most as u64 {
@@ -1162,7 +1166,7 @@ fn search(seed: u64, most: usize, until: Option<Instant>, shrinking: Duration) -
                 let found = format!("seed {seed}: {why}\n\n({seed}, &[{}])\n", print(&ops));
                 // The nightly goes on and opens an issue with it; a panic
                 // ended the run above.
-                match std::env::var_os("MDOC_WRONG_NAMES_FOUND") {
+                match report {
                     Some(file) => {
                         eprintln!("{found}");
                         std::fs::write(file, found).unwrap();
@@ -1181,7 +1185,7 @@ fn search(seed: u64, most: usize, until: Option<Instant>, shrinking: Duration) -
 #[test]
 fn no_sequence_leaks_or_swaps_a_name() {
     // A count, not a time: a slow machine must not decide what is tested.
-    let (_, reached) = search(1, 20, None, Duration::from_secs(60));
+    let (_, reached) = search(1, 20, None, Duration::from_secs(60), None);
     eprintln!("{reached:?}");
     reached.check();
 }
@@ -1197,7 +1201,9 @@ fn no_sequence_leaks_or_swaps_a_name_long() {
     let seed = number("MDOC_WRONG_NAMES_SEED", 1_000_000);
     let until = Instant::now() + Duration::from_secs(seconds);
     let shrinking = Duration::from_secs(300);
-    let (ran, reached) = search(seed, usize::MAX >> 32, Some(until), shrinking);
+    // The nightly's: a wrong name goes into this file, not into a failure.
+    let report = std::env::var_os("MDOC_WRONG_NAMES_FOUND");
+    let (ran, reached) = search(seed, usize::MAX >> 32, Some(until), shrinking, report);
     eprintln!("{ran} sequences from seed {seed}: {reached:?}");
     if ran >= 100 {
         reached.check();
@@ -1284,7 +1290,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     // member's name takes PERSON_1.
     (
         8100340,
-        "names Boris Ivanov where Clara Moss stood",
+        "a saved reply names Boris Ivanov where Clara Moss stood",
         &[
             op(MoveNew, 0, 0, true),
             op(Move, 1, 1, false),
@@ -1357,10 +1363,12 @@ fn every_open_sequence_still_fails() {
 fn a_search_without_the_outbound_check_finds_a_leak() {
     let _out = crate::exits::take_out(crate::exits::Gate::EditorCopyForAi);
     let leaked = (1..60).any(|seed| {
-        run(seed, &sequence(seed)).is_err_and(|why| {
-            let why = why.to_string();
-            why.contains("Copy for AI") && why.contains("leaked")
-        })
+        let ops = sequence(seed);
+        match run(seed, &ops) {
+            Ok(_) => false,
+            Err(Failure::Rule(why)) => why.contains("Copy for AI") && why.contains("leaked"),
+            Err(why) => panic!("seed {seed}: {why}\n{}", print(&ops)),
+        }
     });
     assert!(leaked);
 }
