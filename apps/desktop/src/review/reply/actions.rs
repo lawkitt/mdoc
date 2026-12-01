@@ -68,13 +68,16 @@ impl DocumentView {
     }
 
     /// A move renumbered this document's names (`aliases`, beside `names`
-    /// as they were): its reply's tokens follow.
+    /// as they were): its reply's tokens follow. First those of a
+    /// renumbering the move's own write made, whose follow still waits:
+    /// `names` hold the aliases after it.
     pub(crate) fn realias_reply(
         &mut self,
         names: Vec<ExportedIdentity>,
         aliases: &[Option<String>],
         cx: &mut Context<Self>,
     ) {
+        self.follow_reply_aliases(cx);
         self.reply.realias(names, aliases);
         self.show_reply_text(cx);
     }
@@ -93,6 +96,16 @@ impl DocumentView {
         let review = &self.pii.review;
         self.reply
             .bind(review.revision(), review.export_identities_with_ids());
+    }
+
+    /// Another review took this one's place and numbers its identities
+    /// anew: the reply's tokens are read against it as they stand, never
+    /// followed from the old review's ids. A move has already renamed them
+    /// ([`Self::realias_reply`]).
+    pub(crate) fn rebind_reply(&mut self) {
+        if self.reply.exists() {
+            self.bind_reply();
+        }
     }
 
     /// The mapping may have changed: once this update settles (a join or an
