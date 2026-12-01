@@ -11,6 +11,7 @@ found ends the run with an error. Both hosted platforms run it.
 
 import argparse
 import json
+import queue
 import re
 import subprocess
 import sys
@@ -47,14 +48,34 @@ def main():
     if not words:
         sys.exit("--never names no word")
 
-    # Files, not pipes, for what is never read here: an mdoc the shim starts
-    # may hold its handles open.
     with tempfile.TemporaryFile() as errors, open(args.transcript, "a", encoding="utf-8") as log:
         shim = subprocess.Popen(
             [args.shim], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors
         )
         timer = threading.Timer(TIMEOUT, shim.kill)
         timer.start()
+        # Read apart: an mdoc the shim starts may hold its stdout open, so the
+        # end of it may never come.
+        lines = queue.Queue()
+
+        def read():
+            for raw in shim.stdout:
+                lines.put(raw)
+            lines.put(b"")
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+
+        def check(line, when):
+            log.write(f"< {line.rstrip()}\n")
+            # As sent too, beside its decoded strings: nothing may hide a name.
+            try:
+                decoded = list(strings(json.loads(line)))
+            except ValueError:
+                sys.exit(f"not JSON {when}: {line}")
+            said = "\n".join([line, *decoded]).lower()
+            if any(word in said for word in words):
+                sys.exit(f"a name reached the AI app {when}")
 
         def send(message):
             line = json.dumps({"jsonrpc": "2.0", **message})
@@ -64,17 +85,15 @@ def main():
 
         def request(number, method, params):
             send({"id": number, "method": method, "params": params})
-            raw = shim.stdout.readline().decode()
+            try:
+                raw = lines.get(timeout=TIMEOUT).decode()
+            except queue.Empty:
+                raw = ""
             if not raw:
                 errors.seek(0)
                 sys.exit(f"no answer to {method}: {errors.read().decode(errors='replace')}")
+            check(raw, f"in the answer to {method}")
             answer = json.loads(raw)
-            # As sent too, beside its decoded strings: nothing may hide a name.
-            said = "\n".join([raw, *strings(answer)]).lower()
-            found = [word for word in words if word in said]
-            if found:
-                sys.exit(f"a name reached the AI app in the answer to {method}")
-            log.write(f"< {raw}")
             if answer.get("id") != number or "result" not in answer:
                 sys.exit(f"{method} answered {raw}")
             return answer["result"]
@@ -92,6 +111,11 @@ def main():
             shim.stdin.close()
             if shim.wait(10) != 0:
                 sys.exit(f"the shim ended with {shim.returncode}")
+            # What it wrote unasked, if anything.
+            reader.join(2)
+            while not lines.empty():
+                if late := lines.get().decode():
+                    check(late, "after the answer")
         finally:
             timer.cancel()
             if shim.poll() is None:

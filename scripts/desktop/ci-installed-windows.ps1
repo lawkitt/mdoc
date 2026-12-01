@@ -28,6 +28,7 @@ $name = 'Avery Novak'
 $documentTitle = 'First document'
 $secondTitle = 'Opened from Explorer'
 $sharedTitle = 'Shared document'
+$sharedHeading = '# Garden lease'
 $evidence = New-Item -ItemType Directory -Path installed-windows-evidence -Force
 Start-Transcript -Path (Join-Path $evidence.FullName 'smoke.log')
 
@@ -225,14 +226,18 @@ function Stop-Mdoc([switch] $Quit) {
     $script:app = $null
 }
 
-# The open document's text, which is the name alone, by its alias.
-function Replace-Name {
+# The name, the whole text or ($heading) its last line, by its alias.
+function Replace-Name([string] $heading = '') {
     Click-Control '^Pseudonymize$'
-    Assert-Text "^\s*$name\s*$" 'before replacing'
+    Assert-Text "^\s*$heading\s*$name\s*$" 'before replacing'
+    if ($heading) {
+        Send-Keys '^{END}'
+        Send-Keys '+{HOME}'
+    }
     Send-Keys '^%p'
     Wait-For 'proposed replacement' { Find-Control '^Apply 1$' } | Out-Null
     Send-Keys '^{ENTER}'
-    Assert-Text '^\s*PERSON_1\s*$' 'after replacing'
+    Assert-Text "^\s*$heading\s*PERSON_1\s*$" 'after replacing'
 }
 
 function Assert-NamesBack([string] $when) {
@@ -252,7 +257,7 @@ function Call-Connector([string] $tool, [hashtable] $arguments = @{}) {
 }
 
 function Assert-Said($answer, [bool] $isError, [string] $pattern, [string] $call) {
-    if ($answer.isError -ne $isError -or $answer.text -notmatch $pattern) { throw "$call answered: $($answer.text)" }
+    if ($answer.isError -ne $isError -or $answer.text -cnotmatch $pattern) { throw "$call answered: $($answer.text)" }
 }
 
 # What an earlier build kept: contents, sizes and times must never change.
@@ -450,8 +455,7 @@ try {
     # AI apps read a shared Project's documents, never Unfiled. Its names are
     # replaced there: with no model, a move leaves nothing Ready.
     $third = Join-Path $documents "$sharedTitle.md"
-    # A line break more than the first document, or mdoc asks to open that one.
-    Set-Content -LiteralPath $third -Value $name
+    Set-Content -LiteralPath $third -Value "$sharedHeading`n`n$name" -NoNewline
     [Mdoc.Native]::OpenAs($third, $progId)
     Wait-Document $sharedTitle 'opened from the shell'
     Click-Control '^More actions$'
@@ -460,7 +464,7 @@ try {
     Wait-For 'move to a new Project' { Find-Control '^Undo$' } | Out-Null
     # The new Project's name field.
     Send-Keys '{ESC}'
-    Replace-Name
+    Replace-Name $sharedHeading
     Save-UiaEvidence 'connector-project'
     Save-Screen 'connector-project'
     Stop-Mdoc -Quit
@@ -483,8 +487,10 @@ try {
     Assert-Said $listed $false '^\{"documents":' 'list_documents'
     $shared = @(($listed.text | ConvertFrom-Json).documents)
     if ($shared.Count -ne 1 -or $shared[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
-    Assert-Said (Call-Connector 'get_document' @{ doc_id = $shared[0].doc_id }) $false '\n---\s+PERSON_1\s*$' 'get_document'
-    $reply = @{ kind = 'reply'; markdown = 'PERSON_1 signs on Monday.'; read = @($shared[0].doc_id) }
+    $read = Call-Connector 'get_document' @{ doc_id = $shared[0].doc_id }
+    Assert-Said $read $false "\n---\s+$sharedHeading\s+PERSON_1\s*$" 'get_document'
+    $alias = [regex]::Match($read.text, '\w+\s*$').Value.Trim()
+    $reply = @{ kind = 'reply'; markdown = "$alias signs on Monday."; read = @($shared[0].doc_id) }
     Assert-Said (Call-Connector 'deliver_reply' $reply) $false '^Delivered to mdoc as a reply\. mdoc restored 1 value\.$' 'deliver_reply'
 
     # mdoc shows the reply with the name back.
@@ -495,6 +501,10 @@ try {
     [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
     Click-Control '^Copy reply$'
     Wait-For 'restored reply' { [System.Windows.Forms.Clipboard]::GetText() -match "^\s*$name signs on Monday\.\s*$" } | Out-Null
+    # Not shared any more, the same read is refused.
+    Click-Control '^Stop sharing$'
+    Wait-For 'no shared Project' { -not (Find-Control '^Stop sharing$') } | Out-Null
+    Assert-Said (Call-Connector 'get_document' @{ doc_id = $shared[0].doc_id }) $true '^No Project is shared' 'get_document, sharing stopped'
     Stop-Mdoc -Quit
     Assert-OldProfile 'after the connector'
     $passed = $true
