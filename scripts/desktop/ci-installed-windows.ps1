@@ -134,12 +134,6 @@ function Send-Keys([string] $keys) {
     Start-Sleep -Milliseconds 700
 }
 
-function Run-Command([string] $command) {
-    Send-Keys '^k'
-    Send-Keys $command
-    Send-Keys '{ENTER}'
-}
-
 function Click-At([int] $x, [int] $y) {
     Show-Window
     [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new($x, $y)
@@ -287,6 +281,13 @@ try {
         if ($class.GetValue('') -eq $progId) { throw "Installing made mdoc the default app for .$type." }
     }
 
+    # About's version is text UI Automation can't read; the shim, built with
+    # mdoc.exe, says it.
+    $request = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mdoc-smoke","version":"0"}}}'
+    $reply = $request | & (Join-Path $installDir 'mdoc-mcp.exe') | ConvertFrom-Json
+    if ($reply.result.serverInfo.version -ne $version) { throw "mdoc-mcp.exe says version $($reply.result.serverInfo.version), not $version." }
+    if (Get-Process mdoc -ErrorAction SilentlyContinue) { throw 'The version handshake started mdoc.' }
+
     # 1. A clean first launch, and a first document that asks nothing.
     Start-Mdoc
     Save-UiaEvidence 'first-launch'
@@ -345,7 +346,7 @@ try {
     Set-Content -LiteralPath (Join-Path $cases 'user.lists') -Value 'An earlier build''s sealed lists (stand-in).'
     Set-Content -LiteralPath (Join-Path $cases 'archive/2025/notes.txt') -Value 'Kept by an earlier build.'
     Set-Content -LiteralPath (Join-Path $profilePath 'recents.json') -Value '{"files":[{"path":"/old/Lease.md","opened":1735776000,"pseudonymized":true}]}'
-    @(Get-Item (Join-Path $profilePath 'recents.json')) + @(Get-ChildItem $cases -Recurse -File) | ForEach-Object { $_.LastWriteTimeUtc = [DateTime]::new(2025, 1, 2, 0, 0, 0, 'Utc') }
+    @(Get-Item (Join-Path $profilePath 'recents.json')) + @(Get-ChildItem $cases -Recurse -File) | ForEach-Object { $_.LastWriteTimeUtc = [DateTime]::new(2025, 1, 2, 0, 0, 0, [DateTimeKind]::Utc) }
     $before = Get-OldProfile
     Start-Mdoc
     Save-UiaEvidence 'recovery'
