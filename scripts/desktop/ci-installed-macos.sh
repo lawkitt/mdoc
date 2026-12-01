@@ -243,7 +243,7 @@ ax press "$(pid)" '^Vault$' AXRadioButton || die "no Vault in Settings"
 ax press "$(pid)" '^Show Recovery Key$' AXButton || die "no Show Recovery Key"
 ax wait "$(pid)" '^QR code of the recovery key$' 15 >/dev/null || die "no recovery key shown"
 within 20 screencapture -x -o -l "$(ax windows "$(pid)" | awk -F'\t' '$3 == 0 { print $1; exit }')" "$RUNNER_TEMP/mdoc-qr.png"
-# Vision may print driver notes of its own on the runner.
+# The key is the one line of its form.
 codes=$(ax qr "$RUNNER_TEMP/mdoc-qr.png" 2>/dev/null || true)
 rm "$RUNNER_TEMP/mdoc-qr.png"
 ax press "$(pid)" '^Close Settings$' AXButton

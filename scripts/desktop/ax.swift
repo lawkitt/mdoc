@@ -202,6 +202,7 @@ case "qr":
     request.symbologies = [.qr]
     try? VNImageRequestHandler(cgImage: image).perform([request])
     guard let text = request.results?.compactMap(\.payloadStringValue).first else { fail("no QR code") }
-    print(text)
+    // Vision prints driver notes to stdout on a hosted runner, unended.
+    print("\n" + text)
 default: fail(usage, 2)
 }
