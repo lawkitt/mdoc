@@ -79,9 +79,9 @@ launch() { # open-arguments...
   within 120 open "$@" >/dev/null 2>&1 &
 }
 
+gone() { [ -z "$(pid)" ]; }
 quit_mdoc() {
   within 30 osascript -e "tell application id \"$service\" to quit" || die "the quit event was refused"
-  gone() { [ -z "$(pid)" ]; }
   poll 15 gone || die "mdoc did not quit within 15 seconds"
 }
 
