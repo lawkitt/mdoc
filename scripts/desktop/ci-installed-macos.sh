@@ -261,6 +261,8 @@ ax front "$(pid)" || die "mdoc is not in front"
 ax page "$(pid)"
 ax key 125 cmd
 ax type "${edited#PERSON_1}"
+save_evidence typed # WIP
+assert_text "$edited" "typed" # WIP
 quit_mdoc
 
 step "quit and relaunch: the document and its names are back"
