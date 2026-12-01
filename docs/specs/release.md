@@ -1,7 +1,6 @@
 # Releases
 
-How desktop and mobile builds are cut, signed, accepted and published; the
-recipes and workflows say how each step runs.
+How desktop and mobile builds are cut, signed, accepted and published.
 
 ## Targets and channels
 
@@ -19,9 +18,8 @@ recipes and workflows say how each step runs.
 - Every action is pinned to a full commit SHA; only the release-publishing
   job has `contents: write`. The default `GITHUB_TOKEN` is read-only,
   Actions cannot approve PRs, and fork PRs need approval to run.
-- Each platform's secrets live in its own environment (`release`,
-  `release-ios`, `release-android`), which admits only `main` and its own
-  tags (`v*`, `ios-v*`, `android-v*`), with no required reviewers.
+- Each platform's secrets live in its own environment, which admits only
+  `main` and its own tags, with no required reviewers.
 - No signing secret or upload key is on the maintainer's machines,
   readable from a feature branch, or in chat, files or remote URLs. Only the
   maintainer enters or revokes one.
@@ -32,10 +30,9 @@ recipes and workflows say how each step runs.
 
 ## macOS signing
 
-To set up Developer ID signing or replace the certificate, the account
+To set up signing or replace the certificate, the account
 holder `cd`s alone into the directory whose direnv `.envrc` loads the
-`CERTIFICATE_OSX_*` variables from the Keychain and runs this, which pipes
-every value:
+`CERTIFICATE_OSX_*` variables from the Keychain and runs this:
 
 ```sh
 gh api -X PUT repos/lawkitt/mdoc/environments/release
@@ -82,6 +79,9 @@ gh variable set APPLE_SIGNING_IDENTITY --env release -R lawkitt/mdoc --body "Dev
   Fail. A check that didn't run, or the installed Mac check after 2 hours
   without a runner, is recorded as not run, never as a pass; publishing is
   the maintainer's call.
+- Once published, a hosted Mac updates the previous `.dmg` to it
+  (`update-check.yml`). A failure opens a bug; on an RC it blocks the
+  stable tag.
 - iOS acceptance keeps at most 8 rows.
 - During acceptance only test-only and CI-only PRs merge; product PRs and
   fork rev bumps wait for both runs.
@@ -113,8 +113,7 @@ Each runs these rows with full display control, then walks the app freely.
 - Never delete a Vault key: the Vault becomes unreadable.
 - Show only public fixtures (`docs/product-media/`, `tests/fixtures/`).
 - Results go in one issue per release, each row Pass, Fail or Not run.
-  A Fail gets its own issue and the run goes on; nothing is fixed during a
-  run.
+  A Fail gets its own issue; nothing is fixed during a run.
 - A Fail is must-fix when it loses data, blocks a listed flow, or leaves a
   control unreachable by keyboard; anything else becomes an issue
   outside the release milestone.
