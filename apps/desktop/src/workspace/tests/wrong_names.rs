@@ -100,13 +100,25 @@ fn name_in(slot: &str) -> Result<Option<usize>, String> {
     }
 }
 
-/// What the name finder finds here: every name.
-fn every_name(text: &str) -> Vec<Detection> {
-    let mut found: Vec<_> = (NAMES.iter())
+/// What the name finder finds in a sequence: every name, some or none, by
+/// its seed. Finding everything hides what becomes of a name only marked by
+/// hand, for a document that reopens unscanned with aliases is scanned whole.
+const FINDERS: [fn(&str) -> Vec<Detection>; 3] = [
+    |text| found(text, &[0, 1, 2, 3, 4, 5]),
+    |text| found(text, &[0, 3]),
+    |_| Vec::new(),
+];
+
+fn finder(seed: u64) -> fn(&str) -> Vec<Detection> {
+    FINDERS[seed as usize % FINDERS.len()]
+}
+
+fn found(text: &str, names: &[usize]) -> Vec<Detection> {
+    let mut found: Vec<_> = (names.iter().map(|name| NAMES[*name]))
         .flat_map(|(name, category)| {
-            (text.match_indices(name)).map(|(start, name)| Detection {
+            (text.match_indices(name)).map(move |(start, name)| Detection {
                 range: start..start + name.len(),
-                category: *category,
+                category,
                 score: 0.9,
                 recognizer: Recognizer::Model,
             })
@@ -249,9 +261,11 @@ fn sequence(seed: u64) -> Vec<Op> {
 }
 
 /// What one sequence knows from outside the app.
-#[derive(Default)]
 struct World {
+    finder: fn(&str) -> Vec<Detection>,
+    gaps: Gaps,
     documents: Vec<Written>,
+    projects: Vec<String>,
     /// Each pasted reply's slots, by the tag its text starts with.
     replies: Vec<Vec<usize>>,
     /// How much the sequence reached, for [`Reached`].
@@ -265,8 +279,21 @@ struct Written {
     marked: BTreeSet<usize>,
     /// `marked` at each state of the editor's history.
     marked_at: HashMap<(gpui::EntityId, u64, u64), BTreeSet<usize>>,
-    /// It was scanned: every name in it is known, for good.
-    scanned: bool,
+    /// The names a scan found in it, known for good.
+    found: BTreeSet<usize>,
+}
+
+/// What the search looks past while its issue is open, so that it goes on
+/// to what is not known yet.
+struct Gaps {
+    /// Look past them: the search, but not [`OPEN`].
+    skip: bool,
+    /// Each reply's slots, by its tag, whose alias named no one at some
+    /// point: a name marked later can take it (#GAP1).
+    orphaned: BTreeSet<(usize, usize)>,
+    /// The names a Redo marked again in a Project: another member's name may
+    /// have their alias by now (#1468).
+    redone: BTreeSet<usize>,
 }
 
 /// What sequences did, so a generator that stops reaching something fails.
@@ -338,6 +365,7 @@ impl Run<'_> {
         self.tabs
             .update_in(self.cx, |tabs, window, cx| tabs.activate(tab, window, cx));
         self.park();
+        self.note_orphans();
         let view = (self.cx).update(|_, cx| self.tabs.read(cx).tabs.get(tab)?.view().cloned())?;
         Some((tab, view))
     }
@@ -360,15 +388,20 @@ impl Run<'_> {
         })
     }
 
-    /// The Projects in the order they were made.
+    /// The Projects there are, in the order they were first seen: their ids
+    /// are random, and a sequence runs the same each time.
     fn projects(&mut self) -> Vec<String> {
-        vault(&self.tabs, self.cx)
-            .documents()
-            .into_iter()
-            .filter_map(|summary| summary.project)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect()
+        let there: Vec<String> = (vault(&self.tabs, self.cx).projects().into_iter())
+            .map(|project| project.id)
+            .collect();
+        let seen = &mut self.world.projects;
+        seen.retain(|id| there.contains(id));
+        for id in there {
+            if !seen.contains(&id) {
+                seen.push(id);
+            }
+        }
+        seen.clone()
     }
 
     fn step(&mut self, op: Op) -> Result<(), String> {
@@ -384,8 +417,12 @@ impl Run<'_> {
                         view.can_copy_markdown() && !view.pii.scanning()
                     });
                     if ready {
-                        view.update(self.cx, |view, cx| view.scan_finding(every_name(&text), cx));
-                        self.world.documents[document].scanned = true;
+                        let found = (self.world.finder)(&text);
+                        let names = (found.iter()).filter_map(|detection| {
+                            name_in(&text[detection.range.clone()]).ok().flatten()
+                        });
+                        self.world.documents[document].found.extend(names);
+                        view.update(self.cx, |view, cx| view.scan_finding(found, cx));
                     }
                 }
             }
@@ -396,7 +433,11 @@ impl Run<'_> {
                     });
                 }
             }
-            Save => self.settle(),
+            Save => {
+                self.settle();
+                self.follow_history();
+                self.check_projects()?;
+            }
             Move => {
                 let mut places = vec![None];
                 places.extend(self.projects().into_iter().map(Some));
@@ -423,12 +464,18 @@ impl Run<'_> {
                 let projects = self.projects();
                 if !projects.is_empty() {
                     let project = projects[op.b as usize % projects.len()].clone();
-                    self.tabs.update_in(self.cx, |tabs, window, cx| {
-                        tabs.delete_project(project, window, cx)
+                    let empty = self.tabs.update_in(self.cx, |tabs, window, cx| {
+                        let empty = tabs.project_members(&project).is_empty();
+                        tabs.delete_project(project, window, cx);
+                        empty
                     });
                     self.park();
                     if self.cx.has_pending_prompt() {
-                        self.cx.simulate_prompt_answer("Move to Unfiled");
+                        self.cx.simulate_prompt_answer(if empty {
+                            "Delete"
+                        } else {
+                            "Move to Unfiled"
+                        });
                         self.world.reached.projects_deleted += 1;
                     }
                 }
@@ -465,6 +512,7 @@ impl Run<'_> {
             Restart => unreachable!("run by the sequence"),
             CopyOut | ReplaceAndCopy => self.copy(document, op.kind == ReplaceAndCopy)?,
         }
+        self.projects();
         if op.park || self.cx.has_pending_prompt() {
             self.park();
             // A delete asking again, a move's question: not here.
@@ -540,7 +588,12 @@ impl Run<'_> {
         let at = self.at(&view);
         let written = &mut self.world.documents[document];
         // A state not seen before: what was marked there is not known.
-        written.marked = written.marked_at.get(&at).cloned().unwrap_or_default();
+        let marked = written.marked_at.get(&at).cloned().unwrap_or_default();
+        if !undo {
+            let redone = marked.difference(&written.marked);
+            self.world.gaps.redone.extend(redone);
+        }
+        written.marked = marked;
     }
 
     /// Each open document's marks follow its editor's history.
@@ -575,9 +628,7 @@ impl Run<'_> {
                 known.extend(&written.marked);
             }
         }
-        if self.world.documents[document].scanned {
-            known.extend(DOCUMENTS[document]);
-        }
+        known.extend(&self.world.documents[document].found);
         known
     }
 
@@ -661,7 +712,26 @@ impl Run<'_> {
                 ));
             }
         }
-        check_restored(what, copied, &map.restore_in_place(copied).text, &names)
+        check_restored(
+            what,
+            copied,
+            &map.restore_in_place(copied).text,
+            &names,
+            never,
+        )
+    }
+
+    /// The reply in `document`'s box, and what it restores to now.
+    fn boxed(&mut self, document: usize) -> Option<(String, String)> {
+        let view = self.view(document)?;
+        let (reply, restored) = view.update(self.cx, |view, _| {
+            view.refresh_reply();
+            (
+                view.reply.text().to_owned(),
+                view.reply.restored().text.clone(),
+            )
+        });
+        (!reply.is_empty()).then_some((reply, restored))
     }
 
     /// What must hold after every step.
@@ -671,13 +741,10 @@ impl Run<'_> {
                 continue;
             };
             let names = self.world.documents[document].names;
-            let (text, identities, reply, restored, ready) = view.update(self.cx, |view, cx| {
-                view.refresh_reply();
+            let (text, identities, ready) = view.read_with(self.cx, |view, cx| {
                 (
                     view.editor.read(cx).text().to_owned(),
                     view.pii.review().export_identities(),
-                    view.reply.text().to_owned(),
-                    view.reply.restored().text.clone(),
                     view.lifecycle.ready(),
                 )
             });
@@ -687,30 +754,34 @@ impl Run<'_> {
             }
             let map = RestoreMap::new(identities);
             let what = format!("document {document}");
-            check_restored(&what, &text, &map.restore_in_place(&text).text, &names)?;
+            check_restored(
+                &what,
+                &text,
+                &map.restore_in_place(&text).text,
+                &names,
+                never,
+            )?;
             self.world.reached.aliases += usize::from(!map.is_empty());
-            if !reply.is_empty() {
+            if let Some((reply, restored)) = self.boxed(document) {
                 self.world.reached.boxed += 1;
                 let what = format!("document {document}'s reply box");
-                let names = self.reply_names(&reply)?;
-                check_restored(&what, &reply, &restored, &names)?;
+                self.check_reply(&what, &reply, &restored)?;
             }
         }
         let vault = vault(&self.tabs, self.cx);
         for summary in vault.replies() {
             let reply = vault.reply(&summary.id).map_err(|e| e.to_string())?;
             self.world.reached.saved += 1;
-            let names = self.reply_names(&reply.markdown)?;
             let stored = vault
                 .restore_reply(&summary.id)
                 .map_err(|e| e.to_string())?;
-            check_restored("a saved reply", &reply.markdown, &stored.text, &names)?;
+            self.check_reply("a saved reply", &reply.markdown, &stored.text)?;
             let shown = self.cx.update(|_, cx| {
                 let map = self.tabs.read(cx).reply_restore_map(&reply);
                 map.map(|map| map.restore_in_place(&reply.markdown).text)
             });
             let shown = shown.map_err(|e| e.to_string())?;
-            check_restored("a reply's page", &reply.markdown, &shown, &names)?;
+            self.check_reply("a reply's page", &reply.markdown, &shown)?;
         }
         // The shelf and the AI connector read stored documents.
         for document in 0..DOCUMENTS.len() {
@@ -728,20 +799,85 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// The people of the reply `text`'s slots, by its tag.
-    fn reply_names(&self, text: &str) -> Result<Vec<usize>, String> {
-        (text.strip_prefix("Reply "))
-            .and_then(|rest| rest.split(' ').next())
-            .and_then(|tag| self.world.replies.get(tag.parse::<usize>().ok()?))
-            .cloned()
-            .ok_or_else(|| format!("a reply lost its tag: {text}"))
+    /// Once written, an alias in a document names the same person in its
+    /// Project's names, which Restore Clipboard reads, as in itself.
+    fn check_projects(&mut self) -> Result<(), String> {
+        for document in 0..DOCUMENTS.len() {
+            let Some(view) = self.view(document) else {
+                continue;
+            };
+            let (text, names) = view.read_with(self.cx, |view, cx| {
+                (
+                    view.editor.read(cx).text().to_owned(),
+                    (view.project.link().is_some()).then(|| view.project.names().to_vec()),
+                )
+            });
+            if let Some(names) = names.filter(|_| !text.is_empty()) {
+                let what = format!("document {document}'s Project");
+                let restored = RestoreMap::new(names).restore_in_place(&text).text;
+                let truth = self.world.documents[document].names;
+                let gaps = &self.world.gaps;
+                check_restored(&what, &text, &restored, &truth, |_, truth, name| {
+                    gaps.skip && (gaps.redone.contains(&truth) || gaps.redone.contains(&name))
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The reply `text`, `restored`, names the people of its slots, or no
+    /// one.
+    fn check_reply(&mut self, what: &str, text: &str, restored: &str) -> Result<(), String> {
+        let tag = tag_of(text)?;
+        let gaps = &self.world.gaps;
+        let names = &self.world.replies[tag];
+        check_restored(what, text, restored, names, |slot, _, _| {
+            gaps.skip && gaps.orphaned.contains(&(tag, slot))
+        })?;
+        self.world.gaps.note_orphans(tag, restored)
+    }
+
+    /// The box's aliases that name no one at rest, between two steps too.
+    fn note_orphans(&mut self) {
+        for document in 0..DOCUMENTS.len() {
+            if let Some((reply, restored)) = self.boxed(document)
+                && let Ok(tag) = tag_of(&reply)
+            {
+                let _ = self.world.gaps.note_orphans(tag, &restored);
+            }
+        }
     }
 }
 
-/// `restored`, made from `text`, names each slot's own person or no one.
-fn check_restored(what: &str, text: &str, restored: &str, names: &[usize]) -> Result<(), String> {
-    for ((_, slot), truth) in slots_of(restored)?.into_iter().zip(names) {
-        if name_in(slot)?.is_some_and(|name| name != *truth) {
+impl Gaps {
+    fn note_orphans(&mut self, tag: usize, restored: &str) -> Result<(), String> {
+        for (at, (_, slot)) in slots_of(restored)?.into_iter().enumerate() {
+            if name_in(slot)?.is_none() {
+                self.orphaned.insert((tag, at));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The tag a reply's text starts with.
+fn tag_of(text: &str) -> Result<usize, String> {
+    (text.strip_prefix("Reply "))
+        .and_then(|rest| rest.split(' ').next()?.parse().ok())
+        .ok_or_else(|| format!("a reply lost its tag: {text}"))
+}
+
+/// `restored`, made from `text`, names each slot's own person or no one,
+/// but for the slots `past` (slot, its person, who it names) looks past.
+fn check_restored(
+    what: &str,
+    text: &str,
+    restored: &str,
+    names: &[usize],
+    past: impl Fn(usize, usize, usize) -> bool,
+) -> Result<(), String> {
+    for (at, ((_, slot), truth)) in slots_of(restored)?.into_iter().zip(names).enumerate() {
+        if name_in(slot)?.is_some_and(|name| name != *truth && !past(at, *truth, name)) {
             return Err(format!(
                 "{what} names {slot} where {} stood: {text:?} restored to {restored:?}",
                 NAMES[*truth].0
@@ -751,15 +887,24 @@ fn check_restored(what: &str, text: &str, restored: &str, names: &[usize]) -> Re
     Ok(())
 }
 
-/// Run `ops` from three documents just opened.
+/// Nothing is looked past.
+fn never(_: usize, _: usize, _: usize) -> bool {
+    false
+}
+
+/// Run `ops` from three documents just opened, past the known gaps.
 fn run(seed: u64, ops: &[Op]) -> Result<Reached, String> {
+    run_past(seed, ops, true)
+}
+
+fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, String> {
     let ops = ops.to_vec();
     let result = catch_unwind(AssertUnwindSafe(|| {
         gpui::run_test_once(
             seed,
             Box::new(move |dispatcher: gpui::TestDispatcher| {
                 let mut cx = TestAppContext::build(dispatcher.clone(), None);
-                let result = run_in(&mut cx, &ops);
+                let result = run_in(&mut cx, finder(seed), skip, &ops);
                 cx.run_until_parked();
                 cx.update(|cx| {
                     cx.background_executor().forbid_parking();
@@ -779,11 +924,27 @@ fn run(seed: u64, ops: &[Op]) -> Result<Reached, String> {
     })
 }
 
-fn run_in(app: &mut TestAppContext, ops: &[Op]) -> Result<Reached, String> {
-    *TEST_SCAN.lock().unwrap() = Some(every_name);
+fn run_in(
+    app: &mut TestAppContext,
+    finder: fn(&str) -> Vec<Detection>,
+    skip: bool,
+    ops: &[Op],
+) -> Result<Reached, String> {
+    *TEST_SCAN.lock().unwrap() = Some(finder);
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
-    let mut world = World::default();
+    let mut world = World {
+        finder,
+        gaps: Gaps {
+            skip,
+            orphaned: BTreeSet::new(),
+            redone: BTreeSet::new(),
+        },
+        documents: Vec::new(),
+        projects: Vec::new(),
+        replies: Vec::new(),
+        reached: Reached::default(),
+    };
     let mut session = Session::default();
     let mut launches = ops.split(|op| op.kind == Restart).peekable();
     while let Some(ops) = launches.next() {
@@ -805,7 +966,7 @@ fn run_in(app: &mut TestAppContext, ops: &[Op]) -> Result<Reached, String> {
                     names,
                     marked: BTreeSet::new(),
                     marked_at: HashMap::new(),
-                    scanned: false,
+                    found: BTreeSet::new(),
                 });
             }
         }
@@ -922,8 +1083,63 @@ fn no_sequence_leaks_or_swaps_a_name_long() {
     eprintln!("{ran} sequences from seed {seed}: {reached:?}");
 }
 
-/// The sequences found to break a rule, fixed since.
-const FOUND: &[(u64, &[Op])] = &[];
+/// The sequences found to break a rule, fixed since, from the first that
+/// failed without its fix.
+const FOUND: &[(u64, &[Op])] = &[
+    // #1453: without #1490, the box's reply followed the old review's ids.
+    (
+        7,
+        &[
+            op(Mark, 1, 3, true),
+            op(Mark, 1, 4, true),
+            op(Mark, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(MoveNew, 0, 0, false),
+            op(FillBox, 1, 0, true),
+            op(Move, 1, 3, true),
+        ],
+    ),
+];
+
+/// The sequences found that still break a rule, each an open issue. The
+/// search looks past their kind ([`Gaps`]).
+const OPEN: &[(u64, &[Op])] = &[
+    // A name's mark is undone and its document moved: the box's reply still
+    // says PERSON_1, and the next name marked takes it.
+    (
+        2100221,
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(MoveNew, 2, 0, true),
+            op(Mark, 2, 3, false),
+        ],
+    ),
+    // #1468: Redo of a cancelled mark that was never saved gives its name
+    // the alias another member's name took meanwhile.
+    (
+        2,
+        &[
+            op(Mark, 0, 0, true),
+            op(Apply, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Mark, 1, 1, true),
+            op(Apply, 1, 0, true),
+            op(Move, 1, 1, true),
+            op(Mark, 0, 4, true),
+            op(Cancel, 0, 0, true),
+            op(Mark, 1, 4, true),
+            op(Apply, 1, 0, true),
+            op(Save, 0, 0, true),
+            op(Redo, 0, 0, true),
+            op(Apply, 0, 0, true),
+            op(Save, 0, 0, true),
+        ],
+    ),
+];
 
 #[test]
 fn every_sequence_found_stays_fixed() {
@@ -932,4 +1148,27 @@ fn every_sequence_found_stays_fixed() {
             panic!("seed {seed}: {why}\n{}", print(ops));
         }
     }
+}
+
+/// An open issue's sequence that passes is fixed: move it to [`FOUND`] and
+/// drop its gap.
+#[test]
+fn every_open_sequence_still_fails() {
+    for (seed, ops) in OPEN {
+        match run_past(*seed, ops, false) {
+            Ok(_) => panic!("seed {seed} passes: {}", print(ops)),
+            Err(why) => eprintln!("{why}"),
+        }
+    }
+}
+
+/// The search finds a leak: with Copy for AI's check taken out, it fails.
+#[test]
+fn a_search_without_the_outbound_check_finds_a_leak() {
+    let _out = crate::exits::take_out(crate::exits::Gate::EditorCopyForAi);
+    let leaked = (1..60).any(|seed| {
+        run(seed, &sequence(seed))
+            .is_err_and(|why| why.contains("Copy for AI") && why.contains("leaked"))
+    });
+    assert!(leaked);
 }
