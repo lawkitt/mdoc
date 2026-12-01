@@ -278,9 +278,6 @@ try {
     }
     Write-Host "Installed executable: $exe"
     Get-FileHash -Algorithm SHA256 -LiteralPath $exe | Format-List
-    (Get-Item $exe).VersionInfo | Format-List
-    Get-UninstallEntry | Format-List
-    Get-StartEntries | Format-List
     $entry = @(Get-UninstallEntry)
     if ($entry.Count -ne 1 -or $entry[0].DisplayVersion -ne $version) { throw "Installed apps lists version $($entry.DisplayVersion), not $version." }
     $startEntries = @(Get-StartEntries)
@@ -288,9 +285,8 @@ try {
     $startEntry = $startEntries[0].FullName
     # Listed under Open with, never the default app.
     foreach ($type in $openWithTypes) {
-        $class = Get-Item "Registry::HKEY_CLASSES_ROOT\.$type"
         if ((Get-Item "Registry::HKEY_CLASSES_ROOT\.$type\OpenWithProgids").GetValueNames() -notcontains $progId) { throw "Open with does not list mdoc for .$type." }
-        if ($class.GetValue('') -eq $progId) { throw "Installing made mdoc the default app for .$type." }
+        if ((Get-Item "Registry::HKEY_CLASSES_ROOT\.$type").GetValue('') -eq $progId) { throw "Installing made mdoc the default app for .$type." }
     }
 
     # UI Automation can't read About's version and the binary has no version
