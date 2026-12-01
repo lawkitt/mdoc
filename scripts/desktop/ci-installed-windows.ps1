@@ -454,8 +454,8 @@ try {
     Set-Content -LiteralPath $third -Value $name
     [Mdoc.Native]::OpenAs($third, $progId)
     Wait-Document $sharedTitle 'opened from the shell'
-    Click-Control '^Pseudonymize$'
-    Click-Control '^Share$' ([System.Windows.Automation.ControlType]::TabItem)
+    Click-Control '^More actions$'
+    Click-Control '^Move to Project…'
     Click-Control '^Move to New Project$'
     Wait-For 'move to a new Project' { Find-Control '^Undo$' } | Out-Null
     # The new Project's name field.
