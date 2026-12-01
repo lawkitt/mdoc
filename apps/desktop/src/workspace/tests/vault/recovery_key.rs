@@ -42,6 +42,42 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     draw(cx);
 }
 
+/// What a scanner reads from the recovery key's QR: the last frame's quads
+/// in its bounds, its white border among them, as the pixels they paint.
+fn scan_qr(cx: &mut VisualTestContext) -> String {
+    draw(cx);
+    let code = cx.debug_bounds("recovery-key-qr").expect("the QR is drawn");
+    let (bounds, quads) =
+        cx.update(|window, _| (code.scale(window.scale_factor()), window.painted_quads()));
+    let edges = |b: gpui::Bounds<gpui::ScaledPixels>| {
+        let [x, y, right, bottom] =
+            [b.left(), b.top(), b.right(), b.bottom()].map(|edge| edge.as_f32().round() as i32);
+        (x..right, y..bottom)
+    };
+    let (columns, rows) = edges(bounds);
+    let width = columns.len();
+    // Grey where nothing solid is painted.
+    let mut pixels = vec![128; width * rows.len()];
+    for quad in quads {
+        let Some(color) = (quad.background.as_solid()).filter(|color| color.a > 0.) else {
+            continue;
+        };
+        let (xs, ys) = edges(quad.bounds.intersect(&quad.content_mask.bounds));
+        for y in ys.start.max(rows.start)..ys.end.min(rows.end) {
+            for x in xs.start.max(columns.start)..xs.end.min(columns.end) {
+                let at = (y - rows.start) as usize * width + (x - columns.start) as usize;
+                pixels[at] = (color.l * 255.) as u8;
+            }
+        }
+    }
+    let mut image = rqrr::PreparedImage::prepare_from_greyscale(width, rows.len(), |x, y| {
+        pixels[y * width + x]
+    });
+    let codes = image.detect_grids();
+    assert_eq!(codes.len(), 1, "one QR in {code:?}");
+    codes[0].decode().expect("the QR decodes").1
+}
+
 #[gpui::test]
 fn settings_vault_shows_the_recovery_key_and_its_qr_and_forgets_them(cx: &mut TestAppContext) {
     let store = key_store(Some(KEY));
@@ -62,11 +98,8 @@ fn settings_vault_shows_the_recovery_key_and_its_qr_and_forgets_them(cx: &mut Te
         .unwrap();
     assert_eq!(shown, recovery::format(&KEY));
     assert_eq!(shown.split(' ').count(), 13);
-    // The 64 characters shown, at level M, fit version 4: 33 modules a side.
-    let width = cx
-        .update(|_, cx| panel.read(cx).recovery_qr_width())
-        .unwrap();
-    assert_eq!(width, 33);
+    // A scanner reads the same key from the code as painted.
+    assert_eq!(recovery::parse(&scan_qr(cx)), Ok(KEY));
     // Hide, another category and closing Settings all drop it.
     click(cx, "recovery-key-hide");
     cx.update(|_, cx| assert_eq!(panel.read(cx).recovery_key_shown(), None));

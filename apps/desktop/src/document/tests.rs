@@ -369,6 +369,39 @@ fn search_wraps_and_preserves_document_and_selection(cx: &mut TestAppContext) {
     );
 }
 
+/// Russian typed on the keyboard, letter by letter through the input
+/// handler (D7): the editor takes it as typed, underlines its misspelled
+/// word, and the find field takes it too and finds both cases.
+#[gpui::test]
+fn russian_typed_reaches_the_editor_and_find(cx: &mut TestAppContext) {
+    let (app, cx) = boot(cx);
+    let typed = "Договор, Ёж: стороны обязуютса. Этот договор.";
+    cx.simulate_input(typed);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| app.read(cx).editor.read(cx).text().to_owned()),
+        typed
+    );
+    assert_eq!(misspelled(&app, cx), ["обязуютса"]);
+    cx.dispatch_action(FindMarkdown);
+    cx.run_until_parked();
+    cx.simulate_input("договоры");
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let app = app.read(cx);
+        let text = app.editor.read(cx).text();
+        assert_eq!(text, typed);
+        assert_eq!(app.markdown_search.read(cx).value(), "договор");
+        let found: Vec<_> = (app.search.matches().iter())
+            .map(|found| &text[found.source[0].clone()])
+            .collect();
+        assert_eq!(found, ["Договор", "договор"]);
+    });
+}
+
 #[gpui::test]
 fn search_reveals_last_wrapped_occurrence(cx: &mut TestAppContext) {
     let (app, cx) = boot(cx);
