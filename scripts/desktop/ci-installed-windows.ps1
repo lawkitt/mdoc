@@ -43,6 +43,8 @@ static extern bool ShellExecuteExW(ref ShellInfo info);
 public static extern bool SetForegroundWindow(IntPtr window);
 [DllImport("user32.dll")]
 public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")]
+public static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
 // What Explorer runs for an app the user picks under Open with.
 public static void OpenAs(string file, string progId) {
     var info = new ShellInfo { fMask = 0x1 | 0x400, lpFile = file, lpClass = progId, lpVerb = "open", nShow = 1 };
@@ -139,6 +141,24 @@ function Invoke-Control($control) {
     Start-Sleep -Milliseconds 700
 }
 
+# The page's lower left: no text, card or panel is there.
+function Click-Document {
+    $bounds = $script:window.Current.BoundingRectangle
+    [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new($bounds.X + 300, $bounds.Bottom - 120)
+    [Mdoc.Native]::mouse_event(0x2, 0, 0, 0, [IntPtr]::Zero)
+    [Mdoc.Native]::mouse_event(0x4, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 700
+}
+
+# The document holds the alias, never the name.
+function Assert-Text([string] $when) {
+    Click-Document
+    Send-Keys '^a'
+    Send-Keys '^c'
+    $text = [System.Windows.Forms.Clipboard]::GetText().Trim()
+    if ($text -ne 'PERSON_1') { throw "The document reads `"$text`" $when." }
+}
+
 # Nothing may ask: one mdoc window, and no dialog in it.
 function Assert-NothingAsked([string] $when) {
     $windows = @(Get-AppWindows | Where-Object { -not $_.Current.IsOffscreen })
@@ -176,6 +196,9 @@ function Stop-Mdoc {
 
 function Assert-NamesBack([string] $when) {
     Wait-For "document `"$documentTitle`" $when" { Find-Control "^$documentTitle" } | Out-Null
+    Wait-For "names panel button $when" { Find-Control '^(Show|Hide) replacements$' } | Out-Null
+    $show = Find-Control '^Show replacements$'
+    if ($show) { Invoke-Control $show }
     Wait-For "$name in `"$documentTitle`" $when" { Find-Control "^$name to PERSON_1, 1 mentions, 1 applied" } | Out-Null
 }
 
@@ -260,6 +283,7 @@ try {
     Save-Screen 'first-launch'
     Assert-NothingAsked 'at the first launch'
     Send-Keys '^,'
+    Invoke-Control (Find-Control '^About$')
     Save-UiaEvidence 'settings'
     Save-Screen 'settings'
     Send-Keys '{ESC}'
@@ -274,6 +298,11 @@ try {
     Save-UiaEvidence 'first-document'
     Save-Screen 'first-document'
     Assert-NothingAsked 'with the first document'
+    # No model is set up, so the review starts by hand.
+    Invoke-Control (Find-Control '^Pseudonymize$')
+    Save-UiaEvidence 'review'
+    Save-Screen 'review'
+    Click-Document
     Send-Keys '^a'
     Save-Screen 'selected'
     Send-Keys '^%p'
@@ -282,10 +311,7 @@ try {
     Send-Keys '^{ENTER}'
     Save-UiaEvidence 'applied'
     Save-Screen 'applied'
-    Run-Command 'Show Replacements'
-    Save-UiaEvidence 'panel'
-    Save-Screen 'panel'
-    Assert-NamesBack 'after replacing'
+    Assert-Text 'after replacing'
     Stop-Mdoc
 
     # 2. Quit and relaunch: the document and its names are back.
