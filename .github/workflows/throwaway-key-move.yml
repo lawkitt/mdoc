@@ -26,7 +26,7 @@ jobs:
           else
             mkdir dist; cp earlier/*.dmg dist/
           fi
-          echo "MDOC_VERSION=$VERSION" >>"$GITHUB_ENV"
+          v=$(basename dist/*.dmg _arm64.dmg); echo "MDOC_VERSION=${v#mdoc_}" >>"$GITHUB_ENV"
           ls -l dist
       - name: twin
         run: |
