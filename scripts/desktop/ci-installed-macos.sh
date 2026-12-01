@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/desktop/ci-installed-macos.sh [--lose-vault]
+# Usage: MDOC_VERSION=<version> scripts/desktop/ci-installed-macos.sh [--lose-vault]
 # Installs the one signed .dmg in dist/ and drives the app from outside
 # (Accessibility, keys, Apple Events, `open`), so a release build needs no
 # test hooks (#1492, decision 4). Hosted runners only. The evidence is in
@@ -23,12 +23,11 @@ esac
 mkdir -p "$evidence"
 exec > >(tee "$evidence/check.log") 2>&1
 
-dmgs=(dist/mdoc_*_arm64.dmg)
-[ ${#dmgs[@]} = 1 ] && [ -f "${dmgs[0]}" ] || die "expected exactly one .dmg in dist"
-dmg=${dmgs[0]}
-version=$(basename "$dmg")
-version=${version#mdoc_}
-version=${version%_arm64.dmg}
+version=${MDOC_VERSION:?the version being released, with or without "v"}
+version=${version#v}
+dmgs=(dist/*.dmg)
+dmg=dist/mdoc_${version}_arm64.dmg
+[ ${#dmgs[@]} = 1 ] && [ -f "$dmg" ] || die "expected $dmg alone in dist, not ${dmgs[*]}"
 app=/Applications/mdoc.app
 documents=$RUNNER_TEMP/mdoc-documents
 earlier=$RUNNER_TEMP/mdoc-earlier-profile
@@ -37,6 +36,7 @@ old_case=tests/fixtures/old-cases/0123456789abcdef0123456789abcdef.case
 # Fictional: the whole first document, so Select All selects the name alone.
 name='Avery Novak'
 title='First document'
+edited='PERSON_1 kept'
 second='Opened from Finder'
 vault=$profile/vault
 
@@ -54,7 +54,7 @@ finish() {
   # Forced termination is cleanup only; it can never make the check pass.
   pkill -x mdoc
   hdiutil detach -quiet -force "$mount" 2>/dev/null
-  rm -rf "$app" "$profile" "$earlier" "$documents" "$RUNNER_TEMP/mdoc-unmarked"
+  rm -rf "$app" "$profile" "$earlier" "$documents" "$RUNNER_TEMP/mdoc-unmarked" "$RUNNER_TEMP"/mdoc-{qr,frame}.png
   security delete-generic-password -s "$service" -a case-key >/dev/null 2>&1
   security delete-generic-password -s "$service" -a vault-key >/dev/null 2>&1
   echo "Ran for $SECONDS seconds, exit $rc."
@@ -78,6 +78,24 @@ protected_key() {
 key_dates() {
   if [ -n "$with_profile" ]; then protected_key; else login_item case-key; fi
 }
+# The key kept from a recovery key, beside the first one.
+kept_key() {
+  if [ -z "$with_profile" ]; then
+    login_item vault-key
+  elif [ "$(protected_key | wc -l)" -gt 1 ]; then
+    protected_key
+  fi
+}
+# A computer that lost its key. Only mdoc may remove its item from the data
+# protection keychain, so there the throwaway runner's database loses the row.
+lose_key() {
+  if [ -n "$with_profile" ]; then
+    sqlite3 "$(echo "$HOME"/Library/Keychains/*/keychain-2.db)" "delete from genp where agrp = 'F33DLM8K53.$service'"
+  else
+    within 30 security delete-generic-password -s "$service" -a case-key >/dev/null
+  fi
+  [ -z "$(key_dates)" ]
+}
 
 assert_installed() {
   local runs
@@ -97,22 +115,24 @@ wait_document() { # title when
 }
 
 # The open document's Markdown: the editor's text is not in the tree.
-text_is() { # regex
+copied() {
   # A copy that does nothing must not pass on earlier text.
   printf 'mdoc check: nothing copied' | pbcopy
   ax menu "$(pid)" File "Copy Markdown" || return 1
   sleep 1
-  LANG=en_US.UTF-8 pbpaste | grep -qE "$1"
+  LANG=en_US.UTF-8 pbpaste
 }
-assert_text() { # regex when
-  poll 30 text_is "$1" || die "no text matching $1 $2"
+text_is() { [ "$(copied)" = "$1" ]; }
+first_line_is() { [ "$(copied | head -1)" = "$1" ]; }
+assert_text() { # text when
+  poll 30 text_is "$1" || die "the text is not \"$1\" $2"
 }
 
 assert_names_back() { # when
   wait_document "$title" "$1"
   ax press "$(pid)" "^$title\$" AXRow || die "can't open \"$title\" $1"
   see "^$title — mdoc\$" 15 AXWindow || die "\"$title\" did not open $1"
-  assert_text '^PERSON_1$' "$1"
+  assert_text "$edited" "$1"
   see '^(Show|Hide) replacements$' 15 AXButton || die "no names panel button $1"
   if see '^Show replacements$' 0 AXButton; then
     ax press "$(pid)" '^Show replacements$' AXButton
@@ -166,7 +186,8 @@ grep -qa "mdoc/$version (" "$app/Contents/MacOS/mdoc" || die "the binary was not
 with_profile=
 [ ! -f "$app/Contents/embedded.provisionprofile" ] || with_profile=1
 where=login
-[ -z "$with_profile" ] || where="data protection"
+label=Release # as About names the build
+[ -z "$with_profile" ] || where="data protection" label=Protected
 echo "mdoc $version; the Vault key goes to the $where keychain"
 
 if [ -z "$lose_vault" ]; then
@@ -176,7 +197,7 @@ if [ -z "$lose_vault" ]; then
 
   step "Gatekeeper and a clean first launch"
   launch "$app"
-  gatekeeper() { ax prompts | grep -q CoreServicesUIAgent; }
+  gatekeeper() { prompt_up CoreServicesUIAgent; }
   poll 60 gatekeeper || die "Gatekeeper asked nothing about a marked download"
   save_evidence gatekeeper
   agent=$(pgrep -x CoreServicesUIAgent | head -1)
@@ -198,7 +219,16 @@ assert_nothing_asked "at the first launch"
 ax menu "$(pid)" mdoc "About mdoc"
 see '^Close Settings$' 15 AXButton || die "About did not open"
 save_evidence about
-if ax asked "$(pid)" >/dev/null; then die "an open dialog went unseen"; fi
+# Vision may read punctuation its own way.
+plain() { tr -cd '[:alnum:]\n'; }
+about_version() {
+  draw
+  ax ocr "$RUNNER_TEMP/mdoc-frame.png" 2>/dev/null | plain | grep -qx "$(plain <<<"Version $version $label")"
+}
+poll 30 about_version || die "About does not show version $version · $label"
+rc=0
+ax asked "$(pid)" >/dev/null || rc=$?
+[ $rc = 1 ] || die "an open dialog went unseen ($rc)"
 ax press "$(pid)" '^Close Settings$' AXButton
 
 step "a first document asks nothing"
@@ -217,15 +247,20 @@ echo "$first_key" | tee "$evidence/key.txt"
 
 # With no model set up, the review starts empty and the name is marked by hand.
 ax press "$(pid)" '^Pseudonymize$' AXButton
-assert_text "^$name\$" "before replacing"
+assert_text "$name" "before replacing"
 mark_name() {
   ax front "$(pid)" && ax page "$(pid)" && ax key 0 cmd && ax key 35 cmd,alt &&
     see '^Apply 1$' 5 AXButton
 }
 poll 45 mark_name || die "no proposed replacement"
 ax press "$(pid)" '^Apply 1$' AXButton
-assert_text '^PERSON_1$' "after replacing"
+assert_text PERSON_1 "after replacing"
 save_evidence first-document
+# The last edit before the quit event must survive it.
+ax front "$(pid)" || die "mdoc is not in front"
+ax page "$(pid)"
+ax key 125 cmd
+ax type "${edited#PERSON_1}"
 quit_mdoc
 
 step "quit and relaunch: the document and its names are back"
@@ -240,6 +275,7 @@ assert_nothing_asked "after a relaunch"
 # Neither its capture nor the key goes to the evidence.
 ax menu "$(pid)" mdoc "Settings…"
 ax press "$(pid)" '^Vault$' AXRadioButton || die "no Vault in Settings"
+private=1
 ax press "$(pid)" '^Show Recovery Key$' AXButton || die "no Show Recovery Key"
 see '^QR code of the recovery key$' 15 || die "no recovery key shown"
 within 20 screencapture -x -o -l "$(ax windows "$(pid)" | awk -F'\t' '$3 == 0 { print $1; exit }')" "$RUNNER_TEMP/mdoc-qr.png"
@@ -247,6 +283,9 @@ within 20 screencapture -x -o -l "$(ax windows "$(pid)" | awk -F'\t' '$3 == 0 { 
 codes=$(ax qr "$RUNNER_TEMP/mdoc-qr.png" 2>/dev/null || true)
 rm "$RUNNER_TEMP/mdoc-qr.png"
 ax press "$(pid)" '^Close Settings$' AXButton
+settings_closed() { ! see '^Close Settings$' 0 AXButton; }
+poll 15 settings_closed || die "Settings did not close"
+private=
 recovery_key=$(grep -xE '([A-Z2-7]{4} ){12}[A-Z2-7]{4}' <<<"$codes") ||
   die "the QR code is not a recovery key (read $(wc -c <<<"$codes" | tr -d ' ') characters)"
 quit_mdoc
@@ -264,48 +303,44 @@ cp 'docs/product-media/Settlement agreement.docx' "$documents/$second.docx"
 # A file opened through the OS starts mdoc.
 start -a "$app" "$documents/$second.docx"
 wait_document "$second" "opened through the OS"
-assert_text '^# Settlement agreement' "opened through the OS"
+poll 30 first_line_is '# Settlement agreement' || die "no text opened through the OS"
 [ "$(pgrep -x mdoc | wc -l | tr -d ' ')" = 1 ] || die "opening a file left a second mdoc running"
 assert_nothing_asked "in an old profile"
 save_evidence old-profile
 quit_mdoc
 [ -d "$vault" ] || die "the old profile got no Vault"
 [ "$(key_dates)" = "$first_key" ] || die "the key changed in an old profile"
-[ -z "$(login_item vault-key)" ] || die "vault-key was written with no recovery key"
+[ -z "$(kept_key)" ] || die "vault-key was written with no recovery key"
 assert_old_profile "after its first Vault"
 
 step "the recovery key, then a silent relaunch"
-if [ -n "$with_profile" ]; then
-  # Nothing outside the app can remove its key from the data protection keychain.
-  echo "NOT RUN: the recovery key with a provisioning profile" | tee "$evidence/not-run.txt"
-  echo "::warning::Installed macOS check: the recovery key was not run on a build with a provisioning profile"
-else
-  # A computer whose key is lost, with the first profile's Vault copied to it.
-  within 30 security delete-generic-password -s "$service" -a case-key >/dev/null || die "the key could not be removed"
-  rm -rf "$vault" "$profile/session.json"
-  cp -R "$earlier/vault" "$vault"
-  start
-  see '^Recovery key$' 30 AXTextField || die "no recovery key field"
-  save_evidence recovery
-  ax front "$(pid)"
-  ax click "$(pid)" '^Recovery key$' AXTextField
-  printf %s "$recovery_key" | pbcopy
-  ax key 9 cmd
-  ax key 36
-  printf '' | pbcopy
-  kept() { [ -n "$(login_item vault-key)" ]; }
-  poll 30 kept || die "the recovery key was not kept"
-  assert_names_back "opened by the recovery key"
-  if see '^Recovery key$' 0 AXTextField; then die "the recovery key opened the Vault and is still asked for"; fi
-  kept_key=$(login_item vault-key)
-  quit_mdoc
-  start
-  assert_names_back "after the recovery key and a relaunch"
-  assert_nothing_asked "after the recovery key and a relaunch"
-  [ "$(login_item vault-key)" = "$kept_key" ] || die "the kept key changed over a relaunch"
-  save_evidence recovered
-  quit_mdoc
-  assert_old_profile "after the recovery key"
-fi
+# A computer whose key is lost, with the first profile's Vault copied to it.
+lose_key || die "the key could not be removed"
+rm -rf "$vault" "$profile/session.json"
+cp -R "$earlier/vault" "$vault"
+start
+see '^Recovery key$' 30 AXTextField || die "no recovery key field"
+save_evidence recovery
+private=1
+ax front "$(pid)"
+ax click "$(pid)" '^Recovery key$' AXTextField
+printf %s "$recovery_key" | pbcopy
+ax key 9 cmd
+ax key 36
+printf '' | pbcopy
+kept() { [ -n "$(kept_key)" ]; }
+poll 30 kept || die "the recovery key was not kept"
+assert_names_back "opened by the recovery key"
+if see '^Recovery key$' 0 AXTextField; then die "the recovery key opened the Vault and is still asked for"; fi
+private=
+recovered_key=$(kept_key)
+quit_mdoc
+start
+assert_names_back "after the recovery key and a relaunch"
+assert_nothing_asked "after the recovery key and a relaunch"
+[ "$(kept_key)" = "$recovered_key" ] || die "the kept key changed over a relaunch"
+save_evidence recovered
+quit_mdoc
+assert_old_profile "after the recovery key"
 ! ls "$HOME"/Library/Logs/DiagnosticReports/mdoc* >/dev/null 2>&1 || die "mdoc left a crash report"
 echo "PASS: the installed app, mdoc $version"

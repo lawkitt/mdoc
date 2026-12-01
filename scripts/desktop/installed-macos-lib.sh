@@ -25,8 +25,11 @@ ax trusted || die "this process may not use Accessibility or post events"
 
 pid() { pgrep -x mdoc | head -1 || true; }
 
-# mdoc's and macOS's prompt windows only, never the desktop.
+# mdoc's and macOS's prompt windows only, never the desktop, and nothing while
+# a recovery key may be on show.
+private=
 save_evidence() { # name
+  [ -z "$private" ] || return 0
   local list="$evidence/$1-windows.txt" wid owner _
   { ax windows mdoc && ax prompts; } >"$list" 2>/dev/null || true
   while IFS=$'\t' read -r wid owner _; do
@@ -73,6 +76,15 @@ quit_mdoc() {
   within 30 osascript -e "tell application id \"$service\" to quit" || die "the quit event was refused"
   gone() { [ -z "$(pid)" ]; }
   poll 15 gone || die "mdoc did not quit within 15 seconds"
+}
+
+# Whether one of macOS's prompts is up; "can't tell" is a failure. Call it in
+# the main shell, so its die ends the check.
+prompt_up() { # [owner]
+  local shown rc=0
+  shown=$(ax prompts) || rc=$?
+  [ $rc -le 1 ] || die "macOS's prompt windows are unreadable ($rc)"
+  [ $rc = 0 ] && [[ $shown == *"${1:-}"* ]]
 }
 
 # What ax asked saw; an unreadable window is a failure too.

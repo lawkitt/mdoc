@@ -231,10 +231,14 @@ jobs:
           name: package-macOS
           path: dist
       - name: Install, drive the app and relaunch
+        env:
+          MDOC_VERSION: ${{ env.EFFECTIVE_VERSION }}
         run: scripts/desktop/ci-installed-macos.sh
       # The broken twin: the Vault disappears between the launches, so the
       # check must fail there, with its window still readable.
       - name: A lost Vault fails the check
+        env:
+          MDOC_VERSION: ${{ env.EFFECTIVE_VERSION }}
         run: |
           if scripts/desktop/ci-installed-macos.sh --lose-vault; then
             echo "::error::The run with a lost Vault unexpectedly passed."

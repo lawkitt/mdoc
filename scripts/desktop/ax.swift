@@ -16,12 +16,14 @@ ax page PID                   a real click on the document's lower left
 ax menu PID MENU ITEM         press a menu bar item, named exactly
 ax front PID                  make the app frontmost
 ax key CODE [cmd,alt]         a real key press
+ax type TEXT                  real key events
 ax windows PID|OWNER          on-screen windows: id, owner, layer, bounds
 ax prompts                    the system's prompt windows; exit 1 with none
 ax asked PID [locked]         what asks the user something; exit 0 when nothing,
                               1 with each one printed, 2 when unreadable;
                               locked: the bar saying so is a notice
 ax qr FILE.png                the QR code in a capture
+ax ocr FILE.png               the text in a capture
 """
 
 func fail(_ s: String, _ code: Int32 = 1) -> Never {
@@ -64,6 +66,25 @@ func elements(_ a: AXUIElement) -> [(e: AXUIElement, depth: Int)] {
         if depth < 40 { children(e).forEach { walk($0, depth + 1) } }
     }
     (copy(a, kAXWindowsAttribute) as? [AXUIElement] ?? []).forEach { walk($0, 0) }
+    return out
+}
+/// As `elements`, but nil when any part could not be read.
+func readableElements(_ a: AXUIElement) -> [(e: AXUIElement, depth: Int)]? {
+    var out: [(e: AXUIElement, depth: Int)] = []
+    func read(_ e: AXUIElement, _ attribute: String) -> [AXUIElement]? {
+        var v: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(e, attribute as CFString, &v) {
+        case .success: return (v as? [AXUIElement]) ?? []
+        case .noValue, .attributeUnsupported: return []
+        default: return nil
+        }
+    }
+    func walk(_ e: AXUIElement, _ depth: Int) -> Bool {
+        out.append((e, depth))
+        guard let below = read(e, kAXChildrenAttribute) else { return false }
+        return depth >= 40 || below.allSatisfy { walk($0, depth + 1) }
+    }
+    guard let windows = read(a, kAXWindowsAttribute), windows.allSatisfy({ walk($0, 0) }) else { return nil }
     return out
 }
 func matches(_ s: String, _ regex: String) -> Bool { s.range(of: regex, options: .regularExpression) != nil }
@@ -170,6 +191,16 @@ case "key":
         Thread.sleep(forTimeInterval: 0.05)
     }
     Thread.sleep(forTimeInterval: 0.5)
+case "type":
+    for ch in arg(1) {
+        let u = Array(String(ch).utf16)
+        for down in [true, false] {
+            let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
+            e?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u)
+            e?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+    }
 case "windows":
     shownWindows().filter { $0.owner == arg(1) || String($0.pid) == arg(1) }.forEach { print(describe($0)) }
 case "prompts":
@@ -185,7 +216,14 @@ case "asked":
     // Layer 25 is the menu bar item.
     let windows = shown.filter { String($0.pid) == pid && $0.layer != 25 }
     if windows.count != 1 { asked.append("mdoc shows \(windows.count) windows: \(windows.map(describe))") }
-    for (e, depth) in elements(a) {
+    // An element may vanish mid-read; a tree that stays unreadable is no proof.
+    var all: [(e: AXUIElement, depth: Int)]?
+    for _ in 1...5 where all == nil {
+        all = readableElements(a)
+        if all == nil { Thread.sleep(forTimeInterval: 0.5) }
+    }
+    guard let all else { fail("part of the window's content is unreadable", 2) }
+    for (e, depth) in all {
         let r = role(e), t = texts(e)
         if depth > 0 && (r == kAXWindowRole || r == kAXSheetRole) { asked.append("mdoc asks: \(line(e))") }
         // The crash report and errors are notices, not dialogs.
@@ -204,5 +242,11 @@ case "qr":
     guard let text = request.results?.compactMap(\.payloadStringValue).first else { fail("no QR code") }
     // Vision prints driver notes to stdout on a hosted runner, unended.
     print("\n" + text)
+case "ocr":
+    guard let image = NSImage(contentsOfFile: arg(1))?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { fail("no image", 2) }
+    let request = VNRecognizeTextRequest()
+    request.usesLanguageCorrection = false
+    try? VNImageRequestHandler(cgImage: image).perform([request])
+    print("\n" + (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n"))
 default: fail(usage, 2)
 }

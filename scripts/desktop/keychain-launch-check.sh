@@ -35,7 +35,7 @@ trap 'rc=$?; [ $rc = 0 ] || save_evidence keychain-failure; cleanup' EXIT
 security add-generic-password -s "$control" -a control -w control -T ""
 within 60 security find-generic-password -s "$control" -w >/dev/null 2>&1 &
 reader=$!
-keychain_dialog() { ax prompts | grep -q SecurityAgent; }
+keychain_dialog() { prompt_up SecurityAgent; }
 poll 20 keychain_dialog || die "a Keychain dialog was up and this check did not see it"
 save_evidence keychain-control
 no_dialog() { ! keychain_dialog; }
@@ -54,7 +54,7 @@ poll 60 has_window || die "mdoc showed no window"
 # The dialog may come late: watch the whole time.
 for _ in $(seq 15); do
   sleep 1
-  if ax prompts; then die "the launch showed a system dialog"; fi
+  if prompt_up; then die "the launch showed a system dialog"; fi
 done
 see '^Unlock…$' 30 AXButton || die "no Unlock… button"
 save_evidence keychain-locked
