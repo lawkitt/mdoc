@@ -60,52 +60,59 @@ gh variable set APPLE_SIGNING_IDENTITY --env release -R lawkitt/mdoc --body "Dev
   **Keychain Sharing**, in `APPLE_PROVISIONING_PROFILE_BASE64`) keeps the
   Vault key in the data protection keychain, so macOS never asks for the
   login password.
-- Before publishing a release that changes Vault key handling, run
-  `scripts/desktop/keychain-launch-check.sh` on a clean macOS account.
+- `keychain-launch-check.sh` never runs on a Mac that holds a Vault key.
 
 ## Release candidates
 
 - A minor gets one RC and full desktop acceptance; must-fix fixes are
-  re-checked on a local unsigned `just package` build, only the rows each
+  re-checked on a debug build with a scratch profile, only the rows each
   touches.
 - Cut another RC only for a feature after rc.1, or a fix to what only a
   signed, installed build exercises (installer, signing, update, the
   keychain Vault key); full acceptance then runs on it.
-- A patch gets no RC: a smoke run on both platforms (install, launch, open a
-  document, Copy for AI) plus the rows its fixes touch.
-- A release publishes once both platforms' runs end with no must-fix Fail.
-- Desktop acceptance keeps at most 10 rows and iOS at most 8.
-- The maintainer's part is one sitting of about 30 minutes: at most 8
-  day-of-use items, the phone rows, one real Claude click path and the
-  verdict. Agents walk that list first.
+- A patch gets no RC: a green release run, a test for each fix, and a
+  desktop session only for rows a fix touches.
+- The maintainer's part of a minor is the verdict, a yes to publish and
+  starting the two desktop sessions; of a patch, the yes. A row returns to
+  them only when its code changed and no test reaches it, at most 3
+  ([#1492](https://github.com/lawkitt/mdoc/issues/1492)).
+- Agents never run a signed build on the maintainer's machines, because it
+  uses the real profile and Keychain; hosted runners check it.
+- A minor publishes once CI's checks and both sessions end with no must-fix
+  Fail. A check that didn't run, or the installed Mac check after 2 hours
+  without a runner, is recorded as not run, never as a pass; publishing is
+  the maintainer's call.
+- iOS acceptance keeps at most 8 rows.
 - During acceptance only test-only and CI-only PRs merge; product PRs and
   fork rev bumps wait for both runs.
 
 ## Desktop acceptance
 
-Once per minor, on the RC's draft artifacts, on the Mac and the PC. Headless
-tests, release gates and the hosted Windows install check cannot establish
-these.
+Hosted runners check the installed app from outside, with no test hooks in a
+release build. A group not
+[built yet](https://github.com/lawkitt/mdoc/milestone/16) counts as not run.
+
+Once per minor, the maintainer starts a Claude Desktop session on the Mac and
+one on the PC, in their own account, when they can leave it an hour.
+Each runs these rows with full display control, then walks the app freely.
 
 | ID | Check |
 |---|---|
-| D1 | *macOS:* the `.dmg` installs; `spctl -a -vv /Applications/mdoc.app` reports Notarized Developer ID, and launch shows no Gatekeeper warning beyond "downloaded from the Internet" |
-| D2 | *Windows:* SmartScreen's "Run anyway" proceeds, the installer completes with the VC++ runtime present, mdoc launches from Start, and the uninstaller removes it |
-| D3 | A clean first launch shows Home with no error and no Keychain, network or crash-report prompt, and About shows the expected version |
-| D4 | *macOS:* adding the first document shows the Keychain explainer, then the system dialog; after quit and relaunch, a Project's document restores its replacements with no prompt |
-| D5 | *Windows:* adding a document asks nothing (DPAPI); after quit and relaunch, a Project's document restores its replacements |
-| D6 | Model setup: offline, the consent card's download fails cleanly with Retry; online, it downloads with progress, verifies and resumes the scan |
-| D7 | Russian typed into the editor and the find field appears correctly, and a misspelled Russian word gets the spelling underline |
-| D8 | Dropping files from Finder or Explorer onto Home and the sidebar opens them, and "Open with" from the OS opens a file in mdoc |
-| D9 | *macOS:* the menu bar shelf shows its documents; Copy for AI and dragging a ready document into a browser composer both deliver the aliased text |
-| D10 | *macOS:* quitting from ⌘Q, the Dock or logout asks nothing and keeps the last edit |
+| S1 | Files dropped from Finder or Explorer onto Home and the sidebar open; an image dropped on a Project page lands in it |
+| S2 | *macOS:* "Open with" from the OS opens a file in mdoc |
+| S3 | *macOS:* the menu bar shelf's Copy for AI and a drag of a ready document into TextEdit both deliver the aliased text |
+| S4 | ⌃Tab or Ctrl+Tab held, stepped and released opens the chosen document |
+| S5 | Russian typed on a Russian layout appears correctly in the editor and find, and misspellings are underlined |
+| S6 | *Windows:* Win+V doesn't hold a marked hand copy |
+| S7 | Moving a document with a reply between Projects keeps the reply's names right |
+| S8 | *macOS:* quitting from ⌘Q or the Dock asks nothing and keeps the last edit |
 
-- Start from a clean profile: quit mdoc and rename its app-data folder,
-  then restore it. Never delete the Vault key (`io.github.lawkitt.mdoc` /
-  `case-key`, or `cases/key.dpapi`): the Vault becomes unreadable. D4 needs a
-  macOS user that never ran mdoc.
+- A session runs a debug build of the RC's commit on a scratch profile,
+  other apps hidden and Do Not Disturb on. Input it didn't make stops it. It
+  opens no browser or AI app and answers no system dialog.
+- Never delete a Vault key: the Vault becomes unreadable.
 - Show only public fixtures (`docs/product-media/`, `tests/fixtures/`).
-- Results go in one issue per release, each row Pass, Fail or Unavailable.
+- Results go in one issue per release, each row Pass, Fail or Not run.
   A Fail gets its own issue and the run goes on; nothing is fixed during a
   run.
 - A Fail is must-fix when it loses data, blocks a listed flow, or leaves a
