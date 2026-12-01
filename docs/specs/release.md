@@ -79,9 +79,9 @@ gh variable set APPLE_SIGNING_IDENTITY --env release -R lawkitt/mdoc --body "Dev
 - Agents never run a signed build on the maintainer's machines, because it
   uses the real profile and Keychain; hosted runners check it.
 - A minor publishes once CI's checks and both sessions end with no must-fix
-  Fail. A check that didn't run is recorded as not run, never as a pass;
-  publishing then, or waiting over 24 hours for a macOS runner, is the
-  maintainer's call.
+  Fail. A check that didn't run, or the installed Mac check after 2 hours
+  without a runner, is recorded as not run, never as a pass; publishing is
+  the maintainer's call.
 - iOS acceptance keeps at most 8 rows.
 - During acceptance only test-only and CI-only PRs merge; product PRs and
   fork rev bumps wait for both runs.
@@ -93,7 +93,7 @@ release build. A group not
 [built yet](https://github.com/lawkitt/mdoc/milestone/16) counts as not run.
 
 Once per minor, the maintainer starts a Claude Desktop session on the Mac and
-one on the PC, in their own account, when they can leave it for two hours.
+one on the PC, in their own account, when they can leave it an hour.
 Each runs these rows with full display control, then walks the app freely.
 
 | ID | Check |
