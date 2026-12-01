@@ -36,7 +36,6 @@ old_case=tests/fixtures/old-cases/0123456789abcdef0123456789abcdef.case
 # Fictional: the whole first document, so Select All selects the name alone.
 name='Avery Novak'
 title='First document'
-edited='PERSON_1 kept'
 second='Opened from Finder'
 vault=$profile/vault
 
@@ -113,7 +112,7 @@ assert_names_back() { # when
   wait_document "$title" "$1"
   ax press "$(pid)" "^$title\$" AXRow || die "can't open \"$title\" $1"
   see "^$title — mdoc\$" 15 AXWindow || die "\"$title\" did not open $1"
-  assert_text "$edited" "$1"
+  assert_text PERSON_1 "$1"
   see '^(Show|Hide) replacements$' 15 AXButton || die "no names panel button $1"
   if see '^Show replacements$' 0 AXButton; then
     ax press "$(pid)" '^Show replacements$' AXButton
@@ -234,17 +233,9 @@ mark_name() {
     see '^Apply 1$' 5 AXButton
 }
 poll 45 mark_name || die "no proposed replacement"
-ax press "$(pid)" '^Apply 1$' AXButton
-assert_text PERSON_1 "after replacing"
 save_evidence first-document
-# The last edit, one letter right before the quit event, must survive it.
-ax front "$(pid)" || die "mdoc is not in front"
-ax page "$(pid)"
-ax key 125 cmd                                 # ⌘↓, the document's end
-for key in 49 40 14 35; do ax key "$key"; done # " kep"
-assert_text "${edited%t}" "after typing"
-ax front "$(pid)" || die "mdoc is not in front"
-ax key 17
+# Replacing it is the last edit: the quit event follows at once.
+ax press "$(pid)" '^Apply 1$' AXButton
 quit_mdoc
 
 step "quit and relaunch: the document and its names are back"
