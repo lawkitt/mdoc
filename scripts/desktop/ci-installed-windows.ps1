@@ -281,12 +281,11 @@ try {
         if ($class.GetValue('') -eq $progId) { throw "Installing made mdoc the default app for .$type." }
     }
 
-    # About's version is text UI Automation can't read; the shim, built with
-    # mdoc.exe, says it.
-    $request = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mdoc-smoke","version":"0"}}}'
-    $reply = $request | & (Join-Path $installDir 'mdoc-mcp.exe') | ConvertFrom-Json
-    if ($reply.result.serverInfo.version -ne $version) { throw "mdoc-mcp.exe says version $($reply.result.serverInfo.version), not $version." }
-    if (Get-Process mdoc -ErrorAction SilentlyContinue) { throw 'The version handshake started mdoc.' }
+    # UI Automation can't read About's version and the binary has no version
+    # resource: the update check's User-Agent holds the same constant.
+    if (-not [System.Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($exe)).Contains("mdoc/$version (")) {
+        throw "mdoc.exe was not built as version $version."
+    }
 
     # 1. A clean first launch, and a first document that asks nothing.
     Start-Mdoc
