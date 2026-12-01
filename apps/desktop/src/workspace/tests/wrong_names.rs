@@ -11,8 +11,10 @@
 //! with, never against the app's own mapping.
 //!
 //! - **On a pull request** the same 20 seeds run each time, so the whole file
-//!   stays under 30 seconds. **The nightly** runs the ignored test (`just wrong-names`) for
-//!   `MDOC_WRONG_NAMES_SECONDS` from `MDOC_WRONG_NAMES_SEED`.
+//!   stays under 30 seconds. **The nightly** runs the ignored test (`just
+//!   wrong-names`) for `MDOC_WRONG_NAMES_SECONDS` from
+//!   `MDOC_WRONG_NAMES_SEED`, and opens an issue with the first that fails
+//!   (`MDOC_WRONG_NAMES_FOUND` names its file).
 //! - **A failure** prints its seed and its shortest failing sequence, ready
 //!   to paste into [`FOUND`], where every sequence found stays as a fixed
 //!   test.
@@ -357,6 +359,9 @@ impl Reached {
         self.projects_deleted += other.projects_deleted;
     }
 }
+
+/// What a sequence's failure says when the app panicked.
+const PANICKED: &str = "panicked";
 
 /// The clipboard before a copy.
 const BEFORE: &str = "before";
@@ -950,7 +955,7 @@ fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, String> {
     result.unwrap_or_else(|panic| {
         let message = (panic.downcast_ref::<String>().cloned())
             .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
-        Err(format!("panicked: {}", message.unwrap_or_default()))
+        Err(format!("{PANICKED}: {}", message.unwrap_or_default()))
     })
 }
 
@@ -1075,7 +1080,17 @@ fn search(seed: u64, most: usize, until: Option<Instant>, shrinking: Duration) -
             Err(_) => {
                 let ops = shrink(seed, ops, Instant::now() + shrinking);
                 let why = run(seed, &ops).expect_err("the shrunk sequence fails");
-                panic!("seed {seed}: {why}\n\n({seed}, &[{}])\n", print(&ops));
+                let found = format!("seed {seed}: {why}\n\n({seed}, &[{}])\n", print(&ops));
+                // The nightly goes on and opens an issue with it, unless the
+                // app crashed.
+                match std::env::var_os("MDOC_WRONG_NAMES_FOUND") {
+                    Some(file) if !why.contains(PANICKED) => {
+                        eprintln!("{found}");
+                        std::fs::write(file, found).unwrap();
+                        return (ran, reached);
+                    }
+                    _ => panic!("{found}"),
+                }
             }
         }
         ran += 1;

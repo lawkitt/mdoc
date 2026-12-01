@@ -86,14 +86,18 @@ jobs:
       - run: just test-tier quarantined
 
   # The property test for wrong names (#1493): new seeds each night, on
-  # Windows, whose runners are not scarce. A failure prints the seed and the
-  # shortest sequence; it becomes a fixed test.
+  # Windows, whose runners are not scarce. A sequence that breaks a rule does
+  # not fail the night, as new seeds find old bugs; the report job opens an
+  # issue with it (scripts/ci/wrong-names-issue.sh). A crash or a failed build
+  # does.
   wrong-names:
     name: wrong names
     if: ${{ !inputs.drill }}
     runs-on: windows-latest
     # A cold build and 20 minutes of sequences.
     timeout-minutes: 75
+    outputs:
+      found: ${{ steps.found.outputs.found }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,6 +112,13 @@ jobs:
         env:
           MDOC_WRONG_NAMES_SECONDS: "1200"
           MDOC_WRONG_NAMES_SEED: ${{ github.run_number }}000000
+          MDOC_WRONG_NAMES_FOUND: ${{ runner.temp }}/wrong-names.txt
+      - id: found
+        shell: bash
+        run: |
+          file="$RUNNER_TEMP/wrong-names.txt"
+          [ -f "$file" ] || exit 0
+          { echo 'found<<END_OF_FOUND'; cat "$file"; echo END_OF_FOUND; } >>"$GITHUB_OUTPUT"
 
   advisories:
     name: cargo-deny advisories
@@ -201,6 +212,13 @@ jobs:
           targets=${{ needs.targets.result }}
           ui-class-times=${{ needs.ui-class-times.result }}
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      - if: ${{ !cancelled() && needs.wrong-names.outputs.found != '' }}
+        run: bash scripts/ci/wrong-names-issue.sh
+        env:
+          FOUND: ${{ needs.wrong-names.outputs.found }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

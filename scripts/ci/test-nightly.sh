@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: scripts/ci/test-nightly.sh
-# scripts/ci/nightly-issue.sh and scripts/ci/deny-ci.sh against a fake gh and just
+# scripts/ci/nightly-issue.sh, wrong-names-issue.sh and deny-ci.sh against a fake gh and just
 # and a scratch repository: no network. Bash 3.2 compatible.
 # Checks given to eval expand when they run.
 # shellcheck disable=SC2016
@@ -56,6 +56,17 @@ report macos=failure
 check "the next red night comments on it instead" eval '[ "$(calls comment)" = 1 ] && [ "$(calls create)" = 0 ] && grep -q "^issue comment 42 " "$tmp/gh.log"'
 report macos=success ios=success
 check "a green night closes it" grep -q '^issue close 42 --comment Green again: https://run (macos ios)\.' "$tmp/gh.log"
+
+: >"$tmp/gh.log"
+: >"$tmp/open"
+FOUND='seed 7: PERSON_1' bash scripts/ci/wrong-names-issue.sh >/dev/null
+check "a wrong name opens a bug issue" grep -q '^issue create .*--label bug' "$tmp/gh.log"
+check "with the sequence" grep -q 'seed 7: PERSON_1' "$tmp/gh.log"
+FOUND='seed 8: PERSON_1' bash scripts/ci/wrong-names-issue.sh >/dev/null
+check "the next one comments on it" eval '[ "$(calls comment)" = 1 ] && [ "$(calls create)" = 1 ]'
+check "no sequence is an error" eval '! FOUND= bash scripts/ci/wrong-names-issue.sh >/dev/null 2>&1'
+: >"$tmp/open"
+
 check "no arguments is an error" eval '! bash scripts/ci/nightly-issue.sh >/dev/null 2>&1'
 
 # deny-ci.sh in a repository whose last commit changes either the lock or not.
