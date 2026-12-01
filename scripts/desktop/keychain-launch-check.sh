@@ -25,7 +25,7 @@ app=${1:?usage: scripts/desktop/keychain-launch-check.sh <path/to/mdoc.app>}
 control=mdoc-dialog-control
 cleanup() {
   pkill -x mdoc || true
-  pkill -x SecurityAgent || true
+  sudo pkill -x SecurityAgent || true
   security delete-generic-password -s "$control" >/dev/null 2>&1 || true
   security delete-generic-password -s "$service" -a case-key >/dev/null 2>&1 || true
   rm -rf "$profile"
@@ -38,10 +38,14 @@ reader=$!
 keychain_dialog() { ax prompts | grep -q SecurityAgent; }
 poll 20 keychain_dialog || die "a Keychain dialog was up and this check did not see it"
 save_evidence keychain-control
-kill "$reader" 2>/dev/null || true
-pkill -x SecurityAgent || true
 no_dialog() { ! keychain_dialog; }
-poll 20 no_dialog || die "the control dialog stayed up"
+# Escape denies it; its process is another user's.
+ax key 53
+if ! poll 5 no_dialog; then
+  sudo pkill -x SecurityAgent || true
+  poll 20 no_dialog || die "the control dialog stayed up"
+fi
+wait "$reader" || true
 
 security add-generic-password -s "$service" -a case-key -X "$(openssl rand -hex 32)"
 mkdir -p "$profile/cases"
