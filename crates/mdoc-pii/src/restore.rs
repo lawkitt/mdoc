@@ -1000,9 +1000,9 @@ pub struct JoinPlan {
 }
 
 /// Align a document's identities with a Project's: an identity sharing an
-/// original with one of the Project's takes its alias, the one it has already
-/// when several share it (homonyms); any other whose alias the Project already
-/// uses takes the next free number. Aliases are never reused.
+/// original with one of the Project's takes its alias; any other whose alias
+/// the Project already uses takes the next free number. Aliases are never
+/// reused.
 pub fn plan_join(
     project: &[ExportedIdentity],
     document: &[(u64, ExportedIdentity)],
@@ -1037,15 +1037,9 @@ pub fn plan_join(
     let mut plan = JoinPlan::default();
     let mut assigned: Vec<(u64, String, Category, bool)> = Vec::new();
     for (id, doc) in document {
-        let own = |c: &ExportedIdentity, d: &ExportedIdentity| {
-            c.alias == d.alias && c.originals.iter().any(|o| d.originals.contains(o))
-        };
-        let found = project.iter().position(|c| own(c, doc)).or_else(|| {
-            project.iter().position(|c| {
-                !matched.contains(&std::ptr::from_ref(c))
-                    && c.originals.iter().any(|o| doc.originals.contains(o))
-                    && !document.iter().any(|(other, d)| other != id && own(c, d))
-            })
+        let found = project.iter().position(|c| {
+            !matched.contains(&std::ptr::from_ref(c))
+                && c.originals.iter().any(|o| doc.originals.contains(o))
         });
         let target = match found {
             Some(index) => {
@@ -1093,6 +1087,69 @@ pub fn plan_join(
         .cloned()
         .collect();
     plan
+}
+
+/// Whether `alias` names another person in `project`: one of its identities
+/// has it, or had it, and shares no original with `name`.
+fn anothers(project: &[ExportedIdentity], alias: &str, name: &ExportedIdentity) -> bool {
+    project.iter().any(|c| {
+        (c.alias == alias || c.previous.iter().any(|p| p == alias))
+            && !c.originals.iter().any(|o| name.originals.contains(o))
+    })
+}
+
+/// A member's identities whose alias its Project has, or had, for another
+/// person (names two members found at once, #1505), as changes: each takes
+/// the alias the Project has for its own name, when the member gives that to
+/// no one else, or the next one that is not `taken`. The member's other
+/// identities stay as they are, its renames among them.
+pub fn plan_apart(
+    project: &[ExportedIdentity],
+    document: &[(u64, ExportedIdentity)],
+    taken: impl Fn(&str) -> bool,
+) -> Vec<(u64, String, Category, bool)> {
+    let collides = |name: &ExportedIdentity| anothers(project, &name.alias, name);
+    let mut used: HashSet<String> = (document.iter())
+        .filter(|(_, name)| !collides(name))
+        .map(|(_, name)| name.alias.clone())
+        .collect();
+    let ever = |alias: &str| {
+        (project.iter().chain(document.iter().map(|(_, name)| name)))
+            .any(|name| name.alias == alias || name.previous.iter().any(|p| p == alias))
+    };
+    (document.iter())
+        .filter(|(_, name)| collides(name))
+        .map(|(id, name)| {
+            let own = (project.iter()).find(|c| {
+                !used.contains(&c.alias) && c.originals.iter().any(|o| name.originals.contains(o))
+            });
+            let (alias, category, custom) = match own {
+                Some(c) => (c.alias.clone(), c.category, c.custom),
+                None => {
+                    let alias = (1..)
+                        .map(|number: u64| format!("{}_{number}", name.category.token()))
+                        .find(|alias| !ever(alias) && !used.contains(alias) && !taken(alias))
+                        .expect("a free number");
+                    (alias, name.category, false)
+                }
+            };
+            used.insert(alias.clone());
+            (*id, alias, category, custom)
+        })
+        .collect()
+}
+
+/// `name` without the earlier aliases that name another person in `project`:
+/// merged away here, such an alias was never this name's there.
+pub fn without_anothers_aliases(
+    project: &[ExportedIdentity],
+    mut name: ExportedIdentity,
+) -> ExportedIdentity {
+    let previous = std::mem::take(&mut name.previous);
+    name.previous = (previous.into_iter())
+        .filter(|alias| !anothers(project, alias, &name))
+        .collect();
+    name
 }
 
 #[cfg(test)]

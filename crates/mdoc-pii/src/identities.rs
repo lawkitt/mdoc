@@ -1276,6 +1276,10 @@ impl Review {
             }
         }
     }
+    /// Whether `alias` is in use: an identity has it, or the text holds it.
+    pub fn alias_taken(&self, alias: &str) -> bool {
+        self.occupied_tokens.contains(alias)
+    }
     pub(super) fn allocate_alias(&mut self, category: Category) -> String {
         let count = self.counters.entry(category).or_default();
         loop {

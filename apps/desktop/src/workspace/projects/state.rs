@@ -2,7 +2,7 @@
 //! and kept here while the window edits them, and the pure work on their
 //! names. GPUI-free.
 
-use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
+use mdoc_pii::restore::{ExportedIdentity, RestoreMap, without_anothers_aliases};
 use mdoc_vault::{Colour, Mapping, Project, ProjectSummary};
 use std::collections::HashSet;
 
@@ -170,7 +170,11 @@ pub(super) fn fold(
     document: &str,
     in_use: impl Fn(&str) -> bool,
 ) {
-    mapping.merge_from(identities, Some(document));
+    let names = mapping.exported();
+    let identities: Vec<_> = (identities.iter().cloned())
+        .map(|identity| without_anothers_aliases(&names, identity))
+        .collect();
+    mapping.merge_from(&identities, Some(document));
     mapping.refill(kept, document);
     mapping.drop_wordings(not_names, document, |identity| in_use(&identity.alias));
 }

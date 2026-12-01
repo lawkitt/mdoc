@@ -848,11 +848,12 @@ impl Run<'_> {
             let Some(view) = self.view(document) else {
                 continue;
             };
-            let (text, project) = view.read_with(self.cx, |view, cx| {
+            let (text, project, identities) = view.read_with(self.cx, |view, cx| {
                 let project = view.project.link().map(|link| link.id.clone());
                 (
                     view.editor.read(cx).text().to_owned(),
                     project.map(|id| (id, view.project.names().to_vec())),
+                    view.pii.review().export_identities(),
                 )
             });
             if let Some((project, names)) = project.filter(|_| !text.is_empty()) {
@@ -860,13 +861,25 @@ impl Run<'_> {
                 let restored = RestoreMap::new(names).restore_in_place(&text).text;
                 let truth = self.world.documents[document].names;
                 check_restored(&what, &text, &restored, &truth)?;
+                // What its text says, and its proposals too.
+                let mut given = Vec::new();
                 for ((_, slot), truth) in slots_of(&text)?.into_iter().zip(truth) {
-                    let key = (project.clone(), slot.to_string());
-                    let holder = *holders.entry(key).or_insert(truth);
-                    if name_in(slot)?.is_none() && holder != truth {
+                    if name_in(slot)?.is_none() {
+                        given.push((slot.to_string(), truth));
+                    }
+                }
+                for identity in &identities {
+                    for original in &identity.originals {
+                        given.extend(name_in(original)?.map(|name| (identity.alias.clone(), name)));
+                    }
+                }
+                for (alias, name) in given {
+                    let key = (project.clone(), alias.clone());
+                    let holder = *holders.entry(key).or_insert(name);
+                    if holder != name {
                         return Err(format!(
-                            "{what} gives {slot} to {} and {}",
-                            NAMES[holder].0, NAMES[truth].0
+                            "{what} gives {alias} to {} and {}",
+                            NAMES[holder].0, NAMES[name].0
                         ));
                     }
                 }
@@ -1025,7 +1038,10 @@ fn run_in(
 /// `ops` with every step left out that the failure does not need, and the
 /// rest made plain where they can be.
 fn shrink(seed: u64, ops: Vec<Op>, until: Instant) -> Vec<Op> {
-    let fails = |ops: &[Op]| Instant::now() < until && run(seed, ops).is_err();
+    // A crash stays a crash, and a wrong name a wrong name.
+    let panicked = |ops: &[Op]| run(seed, ops).map_err(|why| why.contains(PANICKED));
+    let kind = panicked(&ops).expect_err("the sequence fails");
+    let fails = |ops: &[Op]| Instant::now() < until && panicked(ops).is_err_and(|it| it == kind);
     let mut ops = ops;
     let mut chunk = ops.len().div_ceil(2);
     loop {
@@ -1230,7 +1246,7 @@ fn every_open_sequence_still_fails() {
     for (seed, ops) in OPEN {
         match run_past(*seed, ops, false) {
             Ok(_) => panic!("seed {seed} passes: {}", print(ops)),
-            Err(why) => eprintln!("{why}"),
+            Err(why) => assert!(!why.contains(PANICKED), "{why}"),
         }
     }
 }

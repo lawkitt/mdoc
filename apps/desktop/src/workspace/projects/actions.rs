@@ -299,22 +299,24 @@ impl Workspace {
             // Undo can restore an alias the Project has irreversibly
             // retired. Reconcile it before saving, rather than silently
             // dropping the member's mapping at the tombstone boundary.
-            // A name found here before another member's reached this tab can
-            // have the alias that one has in the Project by now: it takes
-            // its own, so two people never share one (#1505).
             let reserved = project.mapping.reserved_aliases_for(&member);
             let exported = view.read(cx).pii.review().export_identities();
             let retired = exported.iter().any(|identity| {
                 reserved.contains(&identity.alias)
                     || (identity.previous.iter()).any(|alias| reserved.contains(alias))
             });
-            if retired || project.mapping.collides(&exported) {
+            if retired {
                 let identities = project.mapping.exported();
                 view.update(cx, |view, cx| {
                     view.join_project_identities(&identities, &reserved, cx)
                 })
                 .map_err(|error| error.to_string())?;
             }
+            // A name found here before another member's reached this tab can
+            // have the alias that one has in the Project by now: it takes
+            // its own, so two people never share one (#1505).
+            let names = project.mapping.exported();
+            view.update(cx, |view, cx| view.part_from_project(&names, &reserved, cx))?;
         }
         let (link, identities, not_names, kept) = {
             let v = view.read(cx);

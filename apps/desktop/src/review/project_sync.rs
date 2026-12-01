@@ -7,7 +7,7 @@ use super::text;
 use crate::{document::DocumentView, document::markdown_search};
 use gpui::{AppContext, Context, Focusable, Window};
 use mdoc_pii::Category;
-use mdoc_pii::restore::{ExportedIdentity, plan_join};
+use mdoc_pii::restore::{ExportedIdentity, plan_apart, plan_join};
 
 /// What lining a tab up with its Project changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -114,6 +114,26 @@ impl DocumentView {
         self.review_changed(cx);
         cx.notify();
         Ok(summary)
+    }
+    /// Give this tab's names whose alias the Project has for another person
+    /// their own ([`plan_apart`]), and propose the Project's name there.
+    pub(crate) fn part_from_project(
+        &mut self,
+        identities: &[ExportedIdentity],
+        reserved: &[String],
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let review = &self.pii.review;
+        let changes = plan_apart(identities, &review.export_identities_with_ids(), |alias| {
+            review.alias_taken(alias) || reserved.iter().any(|reserved| reserved == alias)
+        });
+        if changes.is_empty() {
+            return Ok(());
+        }
+        self.retag_identities(&changes, cx)?;
+        self.sync_project_identities(&[], identities, cx);
+        self.review_changed(cx);
+        Ok(())
     }
     /// Follow changes another member made: `renames` maps an alias this tab
     /// may use to the identity it became; Project names this tab lacks are added.

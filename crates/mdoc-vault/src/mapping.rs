@@ -252,19 +252,6 @@ impl Mapping {
             .collect()
     }
 
-    /// Whether a document's identities `exported` give an alias an identity
-    /// here has, or had, to someone else: no wording in common. Folded by
-    /// that alias, two people would become one (#1505).
-    pub fn collides(&self, exported: &[ExportedIdentity]) -> bool {
-        exported.iter().any(|e| {
-            self.identities.iter().any(|identity| {
-                identity.names(&e.alias)
-                    && !identity.originals.is_empty()
-                    && !(e.originals.iter()).any(|o| identity.originals.iter().any(|i| **i == **o))
-            })
-        })
-    }
-
     /// Match an identity by its current alias, then earlier aliases, then a
     /// shared original. Alias matches keep homonyms distinct.
     fn position(&self, incoming: &Identity) -> Option<usize> {

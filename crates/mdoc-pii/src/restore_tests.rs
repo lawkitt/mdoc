@@ -413,19 +413,50 @@ fn joining_takes_project_aliases_and_renumbers_collisions() {
 }
 
 #[test]
-fn a_member_joining_again_keeps_its_homonyms_apart() {
+fn names_two_members_found_at_once_are_told_apart() {
+    let person = |alias: &str, original: &str| identity(alias, Category::Person, &[original]);
+    let mut renamed = person("PERSON_4", "Elena Orlova");
+    renamed.previous = vec!["PERSON_3".into()];
     let project = [
-        identity("PERSON_1", Category::Person, &["Anna Petrova"]),
-        identity("PERSON_2", Category::Person, &["Anna Petrova"]),
+        person("PERSON_1", "Anna Petrova"),
+        person("PERSON_2", "Clara Moss"),
+        renamed,
     ];
     let document = vec![
-        (3, project[1].clone()),
-        (4, project[0].clone()),
-        (5, identity("PERSON_3", Category::Person, &["Anna Petrova"])),
+        // Clara and Anna have each other's alias, Dmitry an earlier one.
+        (10, person("PERSON_1", "Clara Moss")),
+        (11, person("PERSON_2", "Anna Petrova")),
+        (12, person("PERSON_3", "Dmitry Orlov")),
+        // Its own rename stays.
+        (13, person("CLIENT", "Elena Orlova")),
     ];
-    let plan = plan_join(&project, &document, &[]);
-    assert_eq!(plan.changes, [], "each keeps its own alias");
-    assert!(plan.unmatched.is_empty());
+    assert_eq!(
+        plan_apart(&project, &document, |alias| alias == "PERSON_5"),
+        [
+            (10, "PERSON_2".into(), Category::Person, false),
+            (11, "PERSON_1".into(), Category::Person, false),
+            (12, "PERSON_6".into(), Category::Person, false),
+        ],
+        "PERSON_5 is in the text already"
+    );
+    // The member gives the Project's alias for Anna to a homonym of hers.
+    let homonyms = vec![
+        (20, person("PERSON_1", "Anna Petrova")),
+        (21, person("PERSON_2", "Anna Petrova")),
+    ];
+    assert_eq!(
+        plan_apart(&project, &homonyms, |_| false),
+        [(21, "PERSON_5".into(), Category::Person, false)]
+    );
+}
+
+#[test]
+fn an_alias_merged_away_stays_another_persons() {
+    let project = [identity("PERSON_1", Category::Person, &["Alice Ray"])];
+    let mut boris = identity("PERSON_2", Category::Person, &["Boris Ivanov"]);
+    boris.previous = vec!["PERSON_1".into(), "PERSON_3".into()];
+    let boris = without_anothers_aliases(&project, boris);
+    assert_eq!(boris.previous, ["PERSON_3"]);
 }
 
 #[test]
