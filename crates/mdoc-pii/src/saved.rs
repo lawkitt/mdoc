@@ -49,6 +49,14 @@ pub struct SavedReview {
     awaiting_discovery: bool,
 }
 
+impl SavedReview {
+    /// Saved after an edit, an undo or a redo, before its names were found
+    /// again in the text: it may know names it does not propose yet.
+    pub fn awaits_discovery(&self) -> bool {
+        self.awaiting_discovery
+    }
+}
+
 /// The identity policy as it stands, without its history.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SavedPolicy {

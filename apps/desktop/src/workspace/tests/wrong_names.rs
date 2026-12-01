@@ -1226,6 +1226,42 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 1, 3, true),
         ],
     ),
+    // #1513: a move while the proposals wait to be found again, after a Redo,
+    // loses them.
+    (
+        18100590,
+        &[
+            op(Mark, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Scan, 1, 0, true),
+            op(Undo, 1, 0, true),
+            op(Redo, 1, 0, false),
+            op(MoveNew, 1, 0, true),
+            op(ReplaceAndCopy, 1, 0, true),
+        ],
+    ),
+    (
+        19000223,
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(Undo, 2, 0, false),
+            op(MoveNew, 2, 0, true),
+            op(Scan, 2, 0, true),
+            op(ReplaceAndCopy, 2, 0, true),
+        ],
+    ),
+    (
+        21300119,
+        &[
+            op(Mark, 0, 0, true),
+            op(Apply, 0, 0, true),
+            op(Undo, 0, 0, false),
+            op(MoveNew, 0, 0, true),
+            op(Mark, 0, 1, true),
+            op(ReplaceAndCopy, 0, 0, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -1317,21 +1353,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 0, true),
             op(Apply, 2, 0, true),
             op(Mark, 2, 0, true),
-        ],
-    ),
-    // #1513: a move while the proposals wait to be found again, after a Redo,
-    // loses them.
-    (
-        18100590,
-        "Copy for AI of document 1 leaked Anna Petrova",
-        &[
-            op(Mark, 1, 0, true),
-            op(Apply, 1, 0, true),
-            op(Scan, 1, 0, true),
-            op(Undo, 1, 0, true),
-            op(Redo, 1, 0, false),
-            op(MoveNew, 1, 0, true),
-            op(ReplaceAndCopy, 1, 0, true),
         ],
     ),
 ];

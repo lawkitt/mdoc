@@ -12,6 +12,19 @@ pub(super) struct DiscoveryJob {
     pub ticket: u64,
 }
 impl DocumentView {
+    /// The text changed and its names are still being found again: find them
+    /// at once, for a job that reads the review's names and may clear it (a
+    /// move). Its proposals would be lost otherwise (#1513).
+    pub(crate) fn find_names_now(&mut self, cx: &mut Context<Self>) {
+        if !self.pii.review.awaiting_discovery() {
+            return;
+        }
+        let text = self.editor.read(cx).text().to_owned();
+        self.pii.review.refresh(&text);
+        self.refresh_review_exclusions(cx);
+        cx.notify();
+    }
+
     pub(super) fn schedule_pii_discovery(&mut self, cx: &mut Context<Self>) {
         if self.pii.review.variants().is_empty() {
             // Nothing to find: an edit's discovery is done at once, or the

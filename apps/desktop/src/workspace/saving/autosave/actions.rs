@@ -683,7 +683,12 @@ impl Workspace {
             }
             document
         };
-        let waiting = view.update(cx, |view, _| view.take_project_save());
+        let waiting = view.update(cx, |view, cx| {
+            if fold {
+                view.find_names_now(cx);
+            }
+            view.take_project_save()
+        });
         if fold || waiting {
             self.fold_into_project(id, cx)?;
         }
