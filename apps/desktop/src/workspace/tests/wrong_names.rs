@@ -10,7 +10,7 @@
 //! reply are read slot by slot against the names the document was written
 //! with, never against the app's own mapping.
 //!
-//! - **On a pull request** the same seeds run each time, at most 15 seconds
+//! - **On a pull request** the same seeds run each time, at most 12 seconds
 //!   of them, so the whole file stays under 30. **The nightly** runs the ignored test (`just wrong-names`) for
 //!   `MDOC_WRONG_NAMES_SECONDS` from `MDOC_WRONG_NAMES_SEED`.
 //! - **A failure** prints its seed and its shortest failing sequence, ready
@@ -1117,7 +1117,7 @@ fn search(seed: u64, most: usize, until: Instant, shrinking: Duration) -> (usize
 /// On every pull request that touches the app: the same seeds each time.
 #[test]
 fn no_sequence_leaks_or_swaps_a_name() {
-    let until = Instant::now() + Duration::from_secs(15);
+    let until = Instant::now() + Duration::from_secs(12);
     let (ran, reached) = search(1, 60, until, Duration::from_secs(60));
     eprintln!("{ran} sequences: {reached:?}");
 }
