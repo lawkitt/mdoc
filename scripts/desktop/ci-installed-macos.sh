@@ -243,10 +243,12 @@ ax press "$(pid)" '^Vault$' AXRadioButton || die "no Vault in Settings"
 ax press "$(pid)" '^Show Recovery Key$' AXButton || die "no Show Recovery Key"
 ax wait "$(pid)" '^QR code of the recovery key$' 15 >/dev/null || die "no recovery key shown"
 within 20 screencapture -x -o -l "$(ax windows "$(pid)" | awk -F'\t' '$3 == 0 { print $1; exit }')" "$RUNNER_TEMP/mdoc-qr.png"
-recovery_key=$(ax qr "$RUNNER_TEMP/mdoc-qr.png") || die "the recovery key's QR code is unreadable"
+# Vision may print driver notes of its own on the runner.
+codes=$(ax qr "$RUNNER_TEMP/mdoc-qr.png" 2>/dev/null || true)
 rm "$RUNNER_TEMP/mdoc-qr.png"
-[[ $recovery_key =~ ^[A-Z2-7\ ]{52,64}$ ]] || die "the QR code is not a recovery key"
 ax press "$(pid)" '^Close Settings$' AXButton
+recovery_key=$(grep -xE '([A-Z2-7]{4} ){12}[A-Z2-7]{4}' <<<"$codes") ||
+  die "the QR code is not a recovery key (read $(wc -c <<<"$codes" | tr -d ' ') characters)"
 quit_mdoc
 
 step "an old profile: its saved cases and key stay as they were"
