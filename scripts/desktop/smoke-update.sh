@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Usage: scripts/desktop/smoke-update.sh [path/to/mdoc_<version>_arm64.dmg]
-# In-app update check on real artifacts, run by hand before a
-# release that changes the updater. Copies the app out of a Developer ID
+# Usage: scripts/desktop/smoke-update.sh [path/to/mdoc_<version>_arm64.dmg [<expected version>]]
+# In-app update check on real artifacts: update-check.yml runs it on every
+# published desktop release. Copies the app out of a Developer ID
 # signed .dmg OLDER than the latest published release into a throwaway
 # Applications folder, runs `mdoc --mdoc-self-update` there (the app's own
 # check, download, SHA256SUMS, staging, Developer ID gates and swap), then
@@ -34,6 +34,7 @@ echo "installed copy: mdoc $before"
 
 after=$(plist_version "$app")
 [ "$after" != "$before" ] || die "mdoc $before did not update; is it older than the latest release?"
+[ -z "${2:-}" ] || [ "$after" = "$2" ] || die "mdoc $before updated to $after, not $2"
 codesign --verify --deep --strict \
   -R '=anchor apple generic and identifier "io.github.lawkitt.mdoc" and certificate leaf[subject.OU] = "F33DLM8K53"' \
   "$app"

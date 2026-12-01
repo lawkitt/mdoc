@@ -1,7 +1,6 @@
 # Releases
 
-How desktop and mobile builds are cut, signed, accepted and published; the
-recipes and workflows say how each step runs.
+How desktop and mobile builds are cut, signed, accepted and published.
 
 ## Targets and channels
 
@@ -19,9 +18,8 @@ recipes and workflows say how each step runs.
 - Actions are pinned to full commit SHAs; only the release-publishing job
   has `contents: write`. The default `GITHUB_TOKEN` is read-only; Actions
   cannot approve PRs; fork PRs need approval to run.
-- Each platform's secrets live in its own environment (`release`,
-  `release-ios`, `release-android`), which admits only `main` and its
-  tags (`v*`, `ios-v*`, `android-v*`), without required reviewers.
+- Each platform's secrets live in its own environment, which admits only
+  `main` and its own tags, without required reviewers.
 - No signing secret or upload key is on the maintainer's machines,
   readable from a feature branch, or in chat, files or remote URLs. Only the
   maintainer enters or revokes one.
@@ -33,10 +31,9 @@ recipes and workflows say how each step runs.
 
 ## macOS signing
 
-To set up Developer ID signing or replace the certificate, the account
+To set up signing or replace the certificate, the account
 holder `cd`s alone into the directory whose direnv `.envrc` loads the
-`CERTIFICATE_OSX_*` variables from the Keychain and runs this, which pipes
-every value:
+`CERTIFICATE_OSX_*` variables from the Keychain and runs this:
 
 ```sh
 gh api -X PUT repos/lawkitt/mdoc/environments/release
@@ -83,6 +80,8 @@ gh variable set APPLE_SIGNING_IDENTITY --env release -R lawkitt/mdoc --body "Dev
   Fail. A check that didn't run, or the installed Mac check after 2 hours
   without a runner, is recorded as not run, never as a pass; publishing is
   the maintainer's call.
+- Once published, a hosted Mac updates the previous `.dmg` in-app
+  (`update-check.yml`). A failed RC update blocks the stable tag.
 - iOS acceptance keeps at most 8 rows.
 - During acceptance only test-only and CI-only PRs merge; product PRs and
   fork rev bumps wait for both runs.
