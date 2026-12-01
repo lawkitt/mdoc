@@ -79,11 +79,17 @@ key_dates() {
   if [ -n "$with_profile" ]; then protected_key; else login_item case-key; fi
 }
 
+assert_installed() {
+  local runs
+  runs=$(ps -o comm= -p "$(pid)")
+  [ "$runs" = "$app/Contents/MacOS/mdoc" ] || die "another mdoc runs: $runs"
+}
+
 start() { # open-arguments...
   launch "${@:-$app}"
   poll 60 has_window || die "mdoc showed no window"
   ax wait "$(pid)" '^Settings$' 30 AXButton >/dev/null || die "mdoc's window is unreadable"
-  [ "$(ps -o comm= -p "$(pid)")" = "$app/Contents/MacOS/mdoc" ] || die "another mdoc runs: $(ps -o comm= -p "$(pid)")"
+  assert_installed
 }
 
 wait_document() { # title when
@@ -141,6 +147,10 @@ else
   within 120 osascript -e "tell application \"Finder\" to duplicate (POSIX file \"$mount/mdoc.app\" as alias) to (POSIX file \"/Applications\" as alias)" >/dev/null ||
     die "Finder did not copy the app"
   [[ $(xattr -p com.apple.quarantine "$app") == 0083\;* ]] || die "the installed app carries no quarantine mark"
+  # A drag by hand adds 0x0100, "moved by the user"; an Apple Event doesn't,
+  # and macOS would then run the app from a translocated copy.
+  moved=$(xattr -p com.apple.quarantine "$app")
+  xattr -w com.apple.quarantine "0183;${moved#*;}" "$app"
 fi
 hdiutil detach -quiet "$mount"
 codesign --verify --deep --strict "$app" || die "the signature does not verify"
@@ -175,6 +185,7 @@ if [ -z "$lose_vault" ]; then
   done
   ax press "$agent" '^Open$' AXButton || die "can't answer Gatekeeper"
   poll 60 has_window || die "mdoc showed no window after Gatekeeper"
+  assert_installed
 else
   start
 fi
