@@ -26,9 +26,12 @@ Desktop, iOS and Android release separately, each when ready.
 
 In this order:
 
-1. **[Headless renders](https://github.com/lawkitt/mdoc/milestone/18)**,
-   once 0.4.0 is tagged: cheaper runs and a sheet of what changed, before
-   the redesign's tokens start.
+1. **[Fewer manual checks](https://github.com/lawkitt/mdoc/milestone/16)**,
+   once 0.4.0 is tagged: CI, tests and agents run what the maintainer ran by
+   hand. Beside it,
+   **[Headless renders](https://github.com/lawkitt/mdoc/milestone/18)**:
+   cheaper runs and a sheet of what changed, before the redesign's tokens
+   start.
 2. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
    0.5.0.
 3. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**, on by

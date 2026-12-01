@@ -130,7 +130,7 @@ presentation and installers need a native run by agents in the PR, on both
 platforms. A manual row covers only what no test, render or CI can. It
 waits for the maintainer only for a named phone, secret, app's consent or
 judgment, and is run, tested or dropped each release
-([#1455](https://github.com/lawkitt/mdoc/issues/1455)).
+([#1492](https://github.com/lawkitt/mdoc/issues/1492)).
 
 **Tests and OS services.** A test never asks the OS's security or identity
 services (the code signature, the Vault key, the build identity built on
