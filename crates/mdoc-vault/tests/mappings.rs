@@ -1560,28 +1560,51 @@ fn deleting_a_project_moves_its_documents_to_unfiled_or_deletes_them() {
 }
 
 /// #1513: a review saved before its names were found again in a changed text
-/// may hold proposals no mapping has. The move clears it, so the document
-/// moves as not scanned, and cannot leave; one whose names were found moves
-/// as scanned.
+/// may hold names no mapping has. The move clears it, so it takes them along
+/// and the document moves as not scanned: a later scan that misses them makes
+/// it Ready no more than this one does.
 #[test]
-fn a_move_of_a_document_still_finding_its_names_is_not_scanned() {
+fn a_move_of_a_document_still_finding_its_names_takes_them_along() {
     let folder = Folder::new();
     let vault = folder.open();
-    let mut found = serde_json::to_value(mdoc_pii::Review::default().save()).unwrap();
+    let text = "Boris Ivanov met PERSON_1.";
+    let mut review = mdoc_pii::Review::default();
+    review.refresh(text);
+    review.add_manual(text, 0..12, Category::Person).unwrap();
+    let mut saved = serde_json::to_value(review.save()).unwrap();
     for (awaits, title) in [(true, "Changed"), (false, "Found")] {
-        found["awaiting_discovery"] = awaits.into();
-        let review: mdoc_pii::saved::SavedReview = serde_json::from_value(found.clone()).unwrap();
+        saved["awaiting_discovery"] = awaits.into();
+        let review: mdoc_pii::saved::SavedReview = serde_json::from_value(saved.clone()).unwrap();
         assert_eq!(review.awaits_discovery(), awaits);
-        let document = new_document(&vault, None, title, "Boris Ivanov signed.");
+        let document = new_document(&vault, None, title, text);
         vault
             .update_document(&document, |d| {
                 d.review = Some(review);
                 d.scanned = true;
             })
             .unwrap();
-        let project = new_project(&vault, title, &[]).id;
+        // Its alias there is Ann Lee's.
+        let project = new_project(&vault, title, &[person("PERSON_1", &["Ann Lee"])]).id;
         let moved = vault.move_document(&document, Some(&project)).unwrap();
         assert_eq!(moved.document.scanned, !awaits, "{title}");
+        assert!(vault.text_for_ai(&document).is_err());
+        if !awaits {
+            continue;
+        }
+        let names = vault.project(&project).unwrap().mapping.identities;
+        let boris = (names.iter()).find(|i| i.originals == ["Boris Ivanov"]);
+        assert_eq!(boris.expect("Boris moved along").alias, "PERSON_2");
+        // A scan that misses him, saved as Ready.
+        vault
+            .update_document(&document, |d| {
+                d.scanned = true;
+                d.set_ready(true);
+            })
+            .unwrap();
+        assert_eq!(
+            vault.readiness(&document).unwrap(),
+            mdoc_vault::Readiness::NamesNotReplaced(1)
+        );
         assert!(vault.text_for_ai(&document).is_err());
     }
 }

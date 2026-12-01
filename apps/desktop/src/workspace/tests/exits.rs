@@ -639,8 +639,11 @@ impl Fixture<'_> {
         let tabs = self.tabs.clone();
         let tab = self.change_while_finding();
         let document = self.document.clone();
+        tabs.update_in(self.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+        self.cx.run_until_parked();
+        let key = mdoc_store::document_id::DocumentId::Vault(document.clone());
         tabs.update_in(self.cx, |tabs, window, cx| {
-            tabs.close_tab(tab, window, cx);
+            assert_eq!(tabs.find_document(&key, None, cx), None, "closed");
             tabs.move_document_to_new_project(document, window, cx)
         });
         self.cx.run_until_parked();

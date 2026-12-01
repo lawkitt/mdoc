@@ -12,6 +12,7 @@ use mdoc_pii::{
     Review,
     restore::{ExportedIdentity, RestoreMap, plan_join},
 };
+use std::sync::Arc;
 
 /// What a move did.
 #[derive(Clone, Debug, PartialEq)]
@@ -262,6 +263,8 @@ impl Vault {
         take_back: &[String],
     ) -> Result<Moved, VaultError> {
         let from_mapping = from.as_ref().map_or(&stored.mapping, |p| &p.mapping);
+        let found = still_finding(stored, from_mapping);
+        let from_mapping = found.as_ref().unwrap_or(from_mapping);
         let (text, exported, ids) =
             realias(stored, from_mapping, to.mapping()).map_err(VaultError::Names)?;
         // Its replies follow it, so the names they are bound to come along
@@ -456,6 +459,34 @@ impl Vault {
             (project.mapping.identities).retain(|i| !unused.contains(&i.id.as_str()));
         })
     }
+}
+
+/// `mapping`, `document`'s, with the names only its saved review holds: saved
+/// while they were being found again in a changed text, they are in no
+/// mapping, and the move clears the review (#1513). `None` when there are
+/// none.
+fn still_finding(document: &Document, mapping: &Mapping) -> Option<Mapping> {
+    let saved = (document.review.clone()).filter(|review| review.awaits_discovery())?;
+    let review = Review::restore(saved, &document.markdown, 0).ok()?;
+    let mut mapping = mapping.clone();
+    let mut found = false;
+    for mut name in review.export_identities() {
+        let known = |original: &Arc<str>| {
+            (mapping.identities.iter()).any(|i| i.originals.iter().any(|o| **o == **original))
+        };
+        name.originals.retain(|original| !known(original));
+        if name.originals.is_empty() {
+            continue;
+        }
+        name.previous.clear();
+        if mapping.identities.iter().any(|i| i.names(&name.alias)) {
+            name.alias = mapping.next_alias(name.category);
+            name.custom = false;
+        }
+        mapping.merge(&[name]);
+        found = true;
+    }
+    found.then_some(mapping)
 }
 
 /// A Document's text and the identities it brings, moving from mapping
