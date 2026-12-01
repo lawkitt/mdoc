@@ -100,7 +100,9 @@ rate_limited() {
   [ "${limit% *}" = 0 ]
 }
 
-# Waits for the limit's reset, up to 30 minutes in all: a Mac is held meanwhile.
+# Waits for the limit's reset, up to about an hour in all, the longest one reset
+# takes: a publish is rare, so holding a Mac is cheaper than a check that
+# mostly cannot run (2 of the first 3 hosted runs found the limit used up).
 waited=0
 await_rate_limit() {
   local limit wait
@@ -108,7 +110,7 @@ await_rate_limit() {
   [ "${limit% *}" = 0 ] || return 0
   wait=$((${limit#* } + 5))
   waited=$((waited + wait))
-  [ "$waited" -le 1800 ] || not_run "GitHub rate-limits this runner for $wait s; rerun the job for another"
+  [ "$waited" -le 3700 ] || not_run "GitHub rate-limits this runner for $wait s; rerun the job for another"
   echo "GitHub rate-limits this runner; waiting $wait s for the reset"
   sleep "$wait"
 }

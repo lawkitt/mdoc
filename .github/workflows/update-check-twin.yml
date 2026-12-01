@@ -65,7 +65,7 @@ jobs:
     needs: [pick]
     if: needs.pick.outputs.skip == 'false'
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 100
     permissions:
       contents: read
     outputs:
@@ -78,7 +78,7 @@ jobs:
           sparse-checkout: scripts
       # Timed as a step, so a hang fails (and is reported) rather than cancels.
       - id: update
-        timeout-minutes: 50
+        timeout-minutes: 90
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
