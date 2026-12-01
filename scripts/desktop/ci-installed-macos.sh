@@ -113,7 +113,16 @@ names_shown() {
   if ax wait "$(pid)" '^Show replacements$' 0 AXButton >/dev/null 2>&1; then
     ax press "$(pid)" '^Show replacements$' AXButton
   fi
-  ax wait "$(pid)" "^$name to PERSON_1, 1 mentions, 1 applied" 3 >/dev/null 2>&1
+  ax wait "$(pid)" "^$name to PERSON_1, 1 mentions, 1 applied" 3 >/dev/null 2>&1 && return
+  # DIAG
+  local m
+  d() { echo "DIAG $1: $(ax tree "$(pid)" | grep -E 'replacements"|Avery' | tr '\n' ';') windows: $(ax windows "$(pid)" | tr '\n\t' ';,') front: $(lsappinfo front | head -1) $(lsappinfo info -only name "$(lsappinfo front)" 2>/dev/null)"; }
+  d after-wait
+  m=$(ax windows "$(pid)" | awk -F'\t' '$3 == 0 { print $1; exit }')
+  screencapture -x -o -l "$m" "$evidence/diag-$SECONDS.png"; sleep 2; d after-capture
+  ax front "$(pid)"; sleep 2; d after-front
+  ax page "$(pid)"; sleep 2; d after-click
+  return 1
 }
 
 assert_names_back() { # when
