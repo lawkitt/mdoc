@@ -148,6 +148,7 @@ trap cleanup EXIT
 suites+=(ci/test-snapshots-fetch.sh)
 suites+=(ci/test-nightly.sh)
 suites+=(ci/test-ci-stats.sh)
+suites+=(release/test-update-check.sh)
 suites+=(dev/test-fixed-delays.sh)
 suites+=(dev/test-docs-lint.sh)
 suites+=(dev/test-module-map.sh)
