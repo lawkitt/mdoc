@@ -155,23 +155,34 @@ function Click-Document {
     Click-At ($bounds.X + 300) ($bounds.Bottom - 120)
 }
 
-# The document holds the alias, never the name.
-function Assert-Text([string] $when) {
-    Click-Document
-    Send-Keys '^a'
-    Send-Keys '^c'
-    $text = [System.Windows.Forms.Clipboard]::GetText().Trim()
-    if ($text -ne 'PERSON_1') { throw "The document reads `"$text`" $when." }
+# The open document's Markdown, copied by hand.
+function Assert-Text([string] $pattern, [string] $when) {
+    Wait-For "text matching $pattern $when" {
+        Click-Document
+        Send-Keys '^a'
+        Send-Keys '^c'
+        [System.Windows.Forms.Clipboard]::GetText() -match $pattern
+    } | Out-Null
+}
+
+function Find-Dialog {
+    $dialog = [System.Windows.Automation.OrCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::IsDialogProperty, $true),
+        [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window))
+    $script:window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $dialog)
 }
 
 # Nothing may ask: one mdoc window, and no dialog in it.
 function Assert-NothingAsked([string] $when) {
     $windows = @(Get-AppWindows | Where-Object { -not $_.Current.IsOffscreen })
     if ($windows.Count -ne 1) { throw "mdoc shows $($windows.Count) windows $when." }
-    $dialog = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::IsDialogProperty, $true)
-    $asked = $script:window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $dialog)
+    $asked = Find-Dialog
     if ($asked) { throw "mdoc asks $when`: $($asked.Current.Name)" }
+}
+
+function Wait-Document([string] $title, [string] $when) {
+    Wait-For "document `"$title`" $when" { Find-Control "^$title$" ([System.Windows.Automation.ControlType]::TreeItem) } | Out-Null
 }
 
 function Start-Mdoc {
@@ -200,7 +211,8 @@ function Stop-Mdoc {
 }
 
 function Assert-NamesBack([string] $when) {
-    Wait-For "document `"$documentTitle`" $when" { Find-Control "^$documentTitle" } | Out-Null
+    Wait-Document $documentTitle $when
+    Assert-Text '^\s*PERSON_1\s*$' $when
     Wait-For "names panel button $when" { Find-Control '^(Show|Hide) replacements$' } | Out-Null
     if (Find-Control '^Show replacements$') { Click-Control '^Show replacements$' }
     Wait-For "$name in `"$documentTitle`" $when" { Find-Control "^$name to PERSON_1, 1 mentions, 1 applied" } | Out-Null
@@ -292,36 +304,31 @@ try {
     Save-UiaEvidence 'first-launch'
     Save-Screen 'first-launch'
     Assert-NothingAsked 'at the first launch'
+    Wait-For 'Home' { Find-Control '^Open files…$' } | Out-Null
+    # Settings is a dialog, so it proves that Find-Dialog sees one.
     Send-Keys '^,'
+    Wait-For 'Settings dialog' { Find-Dialog } | Out-Null
     Click-Control '^About$'
-    Save-UiaEvidence 'settings'
-    Save-Screen 'settings'
+    Save-Screen 'about'
     Send-Keys '{ESC}'
     $documents = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'mdoc-smoke-documents')
     $first = Join-Path $documents "$documentTitle.md"
     Set-Content -LiteralPath $first -Value $name -NoNewline
     [Mdoc.Native]::OpenAs($first, $progId)
-    Wait-For "document `"$documentTitle`"" { Find-Control "^$documentTitle" } | Out-Null
-    Wait-For "Vault key in cases/key.dpapi" { Test-Path -LiteralPath $oldKey -PathType Leaf } | Out-Null
+    Wait-Document $documentTitle 'opened from the shell'
+    Wait-For 'Vault key in cases/key.dpapi' { Test-Path -LiteralPath $oldKey -PathType Leaf } | Out-Null
     if (-not (Test-Path -LiteralPath $vaultPath -PathType Container)) { throw 'The first document made no Vault.' }
     Start-Sleep -Seconds 2
+    Assert-NothingAsked 'with the first document'
+    # With no model set up, the review starts empty and the name is marked by hand.
+    Click-Control '^Pseudonymize$'
+    Assert-Text "^\s*$name\s*$" 'before replacing'
+    Send-Keys '^%p'
+    Wait-For 'proposed replacement' { Find-Control '^Apply 1$' } | Out-Null
+    Send-Keys '^{ENTER}'
+    Assert-Text '^\s*PERSON_1\s*$' 'after replacing'
     Save-UiaEvidence 'first-document'
     Save-Screen 'first-document'
-    Assert-NothingAsked 'with the first document'
-    # No model is set up, so the review starts by hand.
-    Click-Control '^Pseudonymize$'
-    Save-UiaEvidence 'review'
-    Save-Screen 'review'
-    Click-Document
-    Send-Keys '^a'
-    Save-Screen 'selected'
-    Send-Keys '^%p'
-    Save-UiaEvidence 'proposed'
-    Save-Screen 'proposed'
-    Send-Keys '^{ENTER}'
-    Save-UiaEvidence 'applied'
-    Save-Screen 'applied'
-    Assert-Text 'after replacing'
     Stop-Mdoc
 
     # 2. Quit and relaunch: the document and its names are back.
@@ -348,9 +355,8 @@ try {
     @(Get-Item (Join-Path $profilePath 'recents.json')) + @(Get-ChildItem $cases -Recurse -File) | ForEach-Object { $_.LastWriteTimeUtc = [DateTime]::new(2025, 1, 2, 0, 0, 0, [DateTimeKind]::Utc) }
     $before = Get-OldProfile
     Start-Mdoc
-    Save-UiaEvidence 'recovery'
-    Save-Screen 'recovery'
     $field = Wait-For 'recovery key field' { Find-Control '^Recovery key$' ([System.Windows.Automation.ControlType]::Edit) }
+    Save-Screen 'recovery'
     $field.SetFocus()
     Send-Keys $recoveryKey
     Send-Keys '{ENTER}'
@@ -359,16 +365,14 @@ try {
 
     # 4. The next launch is silent, and the shell opens a file in mdoc.
     Start-Mdoc
-    Save-UiaEvidence 'recovered'
-    Save-Screen 'recovered'
     Assert-NamesBack 'after the recovery key'
     Assert-NothingAsked 'after the recovery key'
     $second = Join-Path $documents "$secondTitle.docx"
     Copy-Item tests/fixtures/import/text.docx $second
     [Mdoc.Native]::OpenAs($second, $progId)
-    Wait-For "document `"$secondTitle`"" { Find-Control "^$secondTitle" } | Out-Null
+    Wait-Document $secondTitle 'opened from the shell'
+    Assert-Text '^# Fixture Document' 'opened from the shell'
     if (@(Get-Process mdoc | Where-Object { $_.MainWindowHandle -ne 0 }).Count -ne 1) { throw 'Opening a file left a second mdoc running.' }
-    Start-Sleep -Seconds 2
     Save-UiaEvidence 'opened'
     Save-Screen 'opened'
     Stop-Mdoc
