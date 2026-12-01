@@ -108,6 +108,10 @@ headless-renders out *args:
 perf:
     scripts/desktop/perf.sh
 
+# The long run of the property test for wrong names (#1493): MDOC_WRONG_NAMES_SECONDS (600) of sequences from MDOC_WRONG_NAMES_SEED
+wrong-names:
+    cargo test --locked -p mdoc --features headless-renders --bin mdoc -- --exact --ignored --nocapture workspace::tests::wrong_names::no_sequence_leaks_or_swaps_a_name_long
+
 # Release gate: download the pinned OCR runtime and recognize EN/RU fixtures
 smoke-ocr:
     scripts/desktop/smoke-ocr.sh

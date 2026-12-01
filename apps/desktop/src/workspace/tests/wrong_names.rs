@@ -10,12 +10,14 @@
 //! reply are read slot by slot against the names the document was written
 //! with, never against the app's own mapping.
 //!
-//! - **On a pull request** a fixed list of seeds runs, at most 20 seconds of
-//!   them. **The nightly** runs the ignored test (`just wrong-names`) for
+//! - **On a pull request** the same seeds run each time, at most 15 seconds
+//!   of them, so the whole file stays under 30. **The nightly** runs the ignored test (`just wrong-names`) for
 //!   `MDOC_WRONG_NAMES_SECONDS` from `MDOC_WRONG_NAMES_SEED`.
 //! - **A failure** prints its seed and its shortest failing sequence, ready
 //!   to paste into [`FOUND`], where every sequence found stays as a fixed
 //!   test.
+//! - **A rule an open issue breaks** has its sequence in [`OPEN`], and the
+//!   search looks past that kind ([`Gaps`]) to find the next.
 //! - A reply is always written from the aliases its document shows when it
 //!   is pasted. One answering a copy older than a renumbering names what its
 //!   aliases name by then, which the app cannot know.
@@ -301,10 +303,10 @@ struct Gaps {
     /// Look past them: the search, but not [`OPEN`].
     skip: bool,
     /// Each reply's slots, by its tag, whose alias named no one at some
-    /// point: a name marked later can take it (#GAP1).
+    /// point: a name marked later can take it (#1506).
     orphaned: BTreeSet<(usize, usize)>,
     /// Two open members of a Project gave two people one alias: names one
-    /// found before the other's were folded into the Project (#GAP2), or a
+    /// found before the other's were folded into the Project (#1505), or a
     /// Redo of a cancelled mark (#1468). The fold then makes them one
     /// identity, so the sequence ends here.
     collided: bool,
@@ -1115,7 +1117,7 @@ fn search(seed: u64, most: usize, until: Instant, shrinking: Duration) -> (usize
 /// On every pull request that touches the app: the same seeds each time.
 #[test]
 fn no_sequence_leaks_or_swaps_a_name() {
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + Duration::from_secs(15);
     let (ran, reached) = search(1, 60, until, Duration::from_secs(60));
     eprintln!("{ran} sequences: {reached:?}");
 }
@@ -1155,7 +1157,7 @@ const FOUND: &[(u64, &[Op])] = &[
 /// The sequences found that still break a rule, each an open issue. The
 /// search looks past their kind ([`Gaps`]).
 const OPEN: &[(u64, &[Op])] = &[
-    // Two members' scans end together: each gives its next person PERSON_2,
+    // #1505: two members' scans end together: each gives its next person PERSON_2,
     // and the Project makes them one.
     (
         4200108,
@@ -1171,7 +1173,7 @@ const OPEN: &[(u64, &[Op])] = &[
             op(MoveNew, 0, 0, true),
         ],
     ),
-    // A name's mark is undone and its document moved: the box's reply still
+    // #1506: a name's mark is undone and its document moved: the box's reply still
     // says PERSON_1, and the next name marked takes it.
     (
         2100221,
