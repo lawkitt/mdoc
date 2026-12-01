@@ -50,12 +50,16 @@ public static extern IntPtr GetForegroundWindow();
 public static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
 [DllImport("user32.dll")]
 static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
-// As the keyboard's own Home key: SendKeys sends the keypad's, which Shift undoes.
-public static void ShiftHome() {
+// Ctrl+Shift+Left as the keyboard's own arrow: SendKeys sends the keypad's, which Shift undoes.
+public static void SelectWordsBack(int words) {
+    keybd_event(0x11, 0, 0, IntPtr.Zero);
     keybd_event(0x10, 0, 0, IntPtr.Zero);
-    keybd_event(0x24, 0, 0x1, IntPtr.Zero);
-    keybd_event(0x24, 0, 0x1 | 0x2, IntPtr.Zero);
+    for (int i = 0; i < words; i++) {
+        keybd_event(0x25, 0, 0x1, IntPtr.Zero);
+        keybd_event(0x25, 0, 0x1 | 0x2, IntPtr.Zero);
+    }
     keybd_event(0x10, 0, 0x2, IntPtr.Zero);
+    keybd_event(0x11, 0, 0x2, IntPtr.Zero);
 }
 // What Explorer runs for an app the user picks under Open with.
 public static void OpenAs(string file, string progId) {
@@ -241,7 +245,7 @@ function Replace-Name([string] $heading = '') {
     Assert-Text "^\s*$heading\s*$name\s*$" 'before replacing'
     if ($heading) {
         Send-Keys '^{END}'
-        [Mdoc.Native]::ShiftHome()
+        [Mdoc.Native]::SelectWordsBack(($name -split ' ').Count)
         Start-Sleep -Milliseconds 700
     }
     Send-Keys '^%p'
