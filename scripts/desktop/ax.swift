@@ -10,12 +10,13 @@ let usage = """
 ax trusted                    exit 0 when Accessibility and posted events work
 ax tree PID                   every element of the app's windows
 ax wait PID TEXT SECONDS [ROLE]  until an element's text matches the regex
-ax press PID TEXT [ROLE]      AXPress the first match
+ax press PID TEXT [ROLE] [WITHIN]  AXPress the first match, inside the first
+                              element matching WITHIN
 ax click PID TEXT [ROLE]      a real click on the first match
 ax page PID                   a real click on the document's lower left
 ax menu PID MENU ITEM         press a menu bar item, named exactly
 ax front PID                  make the app frontmost
-ax key CODE [cmd,alt]         a real key press
+ax key CODE [cmd,alt,shift]   a real key press
 ax windows PID|OWNER          on-screen windows: id, owner, layer, bounds
 ax prompts                    the system's prompt windows; exit 1 with none
 ax asked PID [locked]         what asks the user something; exit 0 when nothing,
@@ -58,13 +59,13 @@ func app(_ pid: String) -> AXUIElement {
     return a
 }
 /// The app's windows and everything in them, each with its depth.
-func elements(_ a: AXUIElement) -> [(e: AXUIElement, depth: Int)] {
+func elements(_ a: AXUIElement, under top: [AXUIElement]? = nil) -> [(e: AXUIElement, depth: Int)] {
     var out: [(e: AXUIElement, depth: Int)] = []
     func walk(_ e: AXUIElement, _ depth: Int) {
         out.append((e, depth))
         if depth < 40 { children(e).forEach { walk($0, depth + 1) } }
     }
-    (copy(a, kAXWindowsAttribute) as? [AXUIElement] ?? []).forEach { walk($0, 0) }
+    (top ?? copy(a, kAXWindowsAttribute) as? [AXUIElement] ?? []).forEach { walk($0, 0) }
     return out
 }
 /// As `elements`, but nil when any part could not be read.
@@ -87,15 +88,20 @@ func readableElements(_ a: AXUIElement) -> [(e: AXUIElement, depth: Int)]? {
     return out
 }
 func matches(_ s: String, _ regex: String) -> Bool { s.range(of: regex, options: .regularExpression) != nil }
-func find(_ a: AXUIElement, _ regex: String, _ wanted: String?) -> AXUIElement? {
-    elements(a).map(\.e).first { e in
+func find(_ a: AXUIElement, _ regex: String, _ wanted: String?, _ within: String? = nil) -> AXUIElement? {
+    var top: [AXUIElement]?
+    if let within {
+        guard let outer = find(a, within, nil) else { return nil }
+        top = [outer]
+    }
+    return elements(a, under: top).map(\.e).first { e in
         (wanted == nil || role(e) == wanted) && texts(e).contains { matches($0, regex) }
     }
 }
-func waitFor(_ a: AXUIElement, _ regex: String, _ seconds: Double, _ wanted: String?) -> AXUIElement? {
+func waitFor(_ a: AXUIElement, _ regex: String, _ seconds: Double, _ wanted: String?, _ within: String? = nil) -> AXUIElement? {
     let end = Date().addingTimeInterval(seconds)
     repeat {
-        if let e = find(a, regex, wanted) { return e }
+        if let e = find(a, regex, wanted, within) { return e }
         Thread.sleep(forTimeInterval: 0.3)
     } while Date() < end
     return nil
@@ -147,7 +153,7 @@ case "wait":
     guard let e = waitFor(app(arg(1)), arg(2), Double(arg(3)) ?? 10, optional(4)) else { fail("no \(arg(2))") }
     print(line(e))
 case "press":
-    guard let e = waitFor(app(arg(1)), arg(2), 15, optional(3)) else { fail("no \(arg(2)) to press") }
+    guard let e = waitFor(app(arg(1)), arg(2), 15, optional(3), optional(4)) else { fail("no \(arg(2)) to press") }
     guard AXUIElementPerformAction(e, kAXPressAction as CFString) == .success else { fail("can't press \(line(e))") }
 case "click":
     guard let e = waitFor(app(arg(1)), arg(2), 15, optional(3)), let f = frame(e) else { fail("no \(arg(2)) to click") }
@@ -180,6 +186,7 @@ case "key":
         switch f {
         case "cmd": flags.insert(.maskCommand)
         case "alt": flags.insert(.maskAlternate)
+        case "shift": flags.insert(.maskShift)
         default: fail("not a modifier: \(f)", 2)
         }
     }

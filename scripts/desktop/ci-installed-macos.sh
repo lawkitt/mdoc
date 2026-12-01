@@ -37,6 +37,8 @@ old_case=tests/fixtures/old-cases/0123456789abcdef0123456789abcdef.case
 name='Avery Novak'
 title='First document'
 second='Opened from Finder'
+shared='Shared document'
+shared_heading='# Garden lease'
 vault=$profile/vault
 
 step() { printf '\n== %s [%s]\n' "$*" "$(date -u +%T)"; }
@@ -53,7 +55,7 @@ finish() {
   # Forced termination is cleanup only; it can never make the check pass.
   pkill -x mdoc
   hdiutil detach -quiet -force "$mount" 2>/dev/null
-  rm -rf "$app" "$profile" "$earlier" "$documents" "$RUNNER_TEMP/mdoc-unmarked" "$RUNNER_TEMP"/mdoc-{qr,frame}.png
+  rm -rf "$app" "$profile" "$HOME/Library/Application Support/Claude" "$earlier" "$documents" "$RUNNER_TEMP/mdoc-unmarked" "$RUNNER_TEMP"/mdoc-{qr,frame}.png
   security delete-generic-password -s "$service" -a case-key >/dev/null 2>&1
   security delete-generic-password -s "$service" -a vault-key >/dev/null 2>&1
   echo "Ran for $SECONDS seconds, exit $rc."
@@ -106,6 +108,30 @@ text_is() { [ "$(copied)" = "$1" ]; }
 first_line_is() { [ "$(copied | head -1)" = "$1" ]; }
 assert_text() { # text when
   poll 30 text_is "$1" || die "the text is not \"$1\" $2"
+}
+
+# Proposes the name's replacement: with no model set up, the review starts
+# empty and the name is marked by hand. The keys select it.
+propose_name() { # whole-text [select-key modifiers]
+  local select=${2:-0} modifiers=${3:-cmd}
+  ax press "$(pid)" '^Pseudonymize$' AXButton || die "no Pseudonymize"
+  assert_text "$1" "before replacing"
+  mark_name() {
+    ax front "$(pid)" && ax page "$(pid)" && ax key 125 cmd && ax key "$select" "$modifiers" &&
+      ax key 35 cmd,alt && see '^Apply 1$' 5 AXButton
+  }
+  poll 45 mark_name || die "no proposed replacement"
+}
+
+# One call by a test MCP client, through the shim Settings gave the AI app;
+# the client fails on any word of the name in any answer.
+call_connector() { # tool [arguments]
+  within 150 python3 scripts/desktop/connector-client.py --shim "$connector" --never "$name" \
+    --transcript "$evidence/connector.txt" "$@" || die "the test MCP client failed in $1"
+}
+assert_said() { # answer is-error regex call
+  jq -e --argjson error "$2" --arg text "$3" '.isError == $error and (.text | test($text))' <<<"$1" >/dev/null ||
+    die "$4 answered: $1"
 }
 
 assert_names_back() { # when
@@ -225,14 +251,7 @@ assert_nothing_asked "with the first document"
 first_key=$(key_dates)
 echo "$first_key" | tee "$evidence/key.txt"
 
-# With no model set up, the review starts empty and the name is marked by hand.
-ax press "$(pid)" '^Pseudonymize$' AXButton
-assert_text "$name" "before replacing"
-mark_name() {
-  ax front "$(pid)" && ax page "$(pid)" && ax key 0 cmd && ax key 35 cmd,alt &&
-    see '^Apply 1$' 5 AXButton
-}
-poll 45 mark_name || die "no proposed replacement"
+propose_name "$name"
 save_evidence first-document
 # Replacing it is the last edit: the quit event follows at once.
 ax press "$(pid)" '^Apply 1$' AXButton
@@ -323,5 +342,92 @@ else
   quit_mdoc
   assert_old_profile "after the recovery key"
 fi
+
+step "the AI connector"
+# Off until Settings turns it on, which adds the installed shim to Claude
+# Desktop; its folder stands for the app.
+claude="$HOME/Library/Application Support/Claude"
+[ ! -e "$claude" ] || die "$claude already exists"
+mkdir "$claude"
+start
+ax menu "$(pid)" mdoc "Settings…"
+ax press "$(pid)" '^AI connector$' AXRadioButton || die "no AI connector in Settings"
+ax press "$(pid)" '^AI connector \(preview\)$' || die "no switch for the AI connector"
+see '^Add to Claude Desktop$' 15 AXButton || die "no Add to Claude Desktop"
+ax press "$(pid)" '^Add to Claude Desktop$' AXButton
+see '^Cancel$' 15 AXButton || die "no consent card"
+save_evidence connector-consent
+[ -z "$(ls -A "$claude")" ] || die "Claude Desktop was changed before the consent card was answered"
+ax press "$(pid)" '^Add to Claude Desktop$' AXButton
+see '^Remove from Claude Desktop$' 15 AXButton || die "Claude Desktop was not added"
+ax press "$(pid)" '^Close Settings$' AXButton
+entry=$(jq -c .mcpServers.mdoc "$claude/claude_desktop_config.json")
+connector=$(jq -r .command <<<"$entry")
+jq -e --arg shim "$app/Contents/MacOS/mdoc-mcp" '.command == $shim and ((.args // []) == []) and (has("env") | not)' <<<"$entry" >/dev/null ||
+  die "Claude Desktop's entry is not the installed shim alone: $entry"
+
+# AI apps read a shared Project's documents, never Unfiled. Its name is
+# replaced there: with no model, a move leaves nothing Ready.
+printf '%s\n\n%s' "$shared_heading" "$name" >"$documents/$shared.md"
+launch -a "$app" "$documents/$shared.md"
+wait_document "$shared" "opened through the OS"
+see "^$shared — mdoc\$" 15 AXWindow || die "\"$shared\" did not open"
+ax menu "$(pid)" Project "Move to New Project" || die "no Move to New Project"
+see '^Undo$' 15 AXButton || die "\"$shared\" did not move to a new Project"
+# The new Project's name field.
+ax front "$(pid)" || die "mdoc is not in front"
+ax key 53
+# The last line, back from the text's end.
+propose_name "$shared_heading"$'\n\n'"$name" 123 cmd,shift
+ax press "$(pid)" '^Apply 1$' AXButton
+assert_text "$shared_heading"$'\n\nPERSON_1' "after replacing in a Project"
+save_evidence connector-project
+quit_mdoc
+
+# The shim starts mdoc. Nothing is shared, so it reads nothing.
+answer=$(call_connector list_documents)
+assert_said "$answer" true '^No Project is shared' "list_documents, nothing shared"
+poll 60 has_window || die "the connector started no mdoc"
+assert_installed
+[[ $(ps -o args= -p "$(pid)") == *--mdoc-connector-launch* ]] || die "the connector started mdoc as: $(ps -o args= -p "$(pid)")"
+answer=$(call_connector get_document '{"doc_id": "any"}')
+assert_said "$answer" true '^No Project is shared' "get_document, nothing shared"
+see '^mdoc test client asked for documents$' 15 || die "no share prompt"
+save_evidence connector-share
+ax press "$(pid)" '^Share$' AXButton '^mdoc test client asked for documents$' || die "no Share in the prompt"
+see '^Stop sharing$' 15 AXButton || die "the Project was not shared"
+
+# Aliases only.
+listed=$(call_connector list_documents)
+assert_said "$listed" false '^\{"documents":' list_documents
+doc_id=$(jq -er --arg label "${shared_heading#\# }" \
+  '.text | fromjson | .documents | select(length == 1 and .[0].label == $label and .[0].state == "ready") | .[0].doc_id' <<<"$listed") ||
+  die "list_documents listed: $listed"
+read_call=$(jq -cn --arg id "$doc_id" '{doc_id: $id}')
+answer=$(call_connector get_document "$read_call")
+assert_said "$answer" false "\n---\\s+$shared_heading\\s+PERSON_1\\s*\$" get_document
+reply=$(jq -cn --arg id "$doc_id" '{kind: "reply", markdown: "PERSON_1 signs on Monday.", read: [$id]}')
+answer=$(call_connector deliver_reply "$reply")
+assert_said "$answer" false '^Delivered to mdoc as a reply\. mdoc restored 1 value\.$' deliver_reply
+
+# mdoc shows the reply with the name back.
+see '^1 new from AI apps, open the newest$' 15 || die "no badge for the reply"
+ax press "$(pid)" '^1 new from AI apps, open the newest$'
+see '^Copy reply$' 15 AXButton || die "no Reply page"
+save_evidence connector-reply
+reply_copied() {
+  printf 'mdoc check: nothing copied' | pbcopy
+  ax press "$(pid)" '^Copy reply$' AXButton && sleep 1 &&
+    [ "$(LANG=en_US.UTF-8 pbpaste)" = "$name signs on Monday." ]
+}
+poll 20 reply_copied || die "the reply's name was not restored: $(pbpaste | head -c 200)"
+# Not shared any more, the same read is refused.
+ax press "$(pid)" '^Stop sharing$' AXButton
+sharing_stopped() { ! see '^Stop sharing$' 0 AXButton; }
+poll 15 sharing_stopped || die "Stop sharing is still there"
+answer=$(call_connector get_document "$read_call")
+assert_said "$answer" true '^No Project is shared' "get_document, sharing stopped"
+quit_mdoc
+assert_old_profile "after the connector"
 ! ls "$HOME"/Library/Logs/DiagnosticReports/mdoc* >/dev/null 2>&1 || die "mdoc left a crash report"
 echo "PASS: the installed app, mdoc $version"
