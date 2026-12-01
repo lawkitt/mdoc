@@ -17,7 +17,7 @@ ax page PID                   a real click on the document's lower left
 ax menu PID MENU ITEM         press a menu bar item, named exactly
 ax front PID                  make the app frontmost
 ax key CODE [cmd,alt,shift]   a real key press
-ax windows PID|OWNER          on-screen windows: id, owner, layer, bounds
+ax windows [PID|OWNER]        on-screen windows: id, owner, layer, bounds
 ax prompts                    the system's prompt windows; exit 1 with none
 ax asked PID [locked]         what asks the user something; exit 0 when nothing,
                               1 with each one printed, 2 when unreadable;
@@ -198,7 +198,7 @@ case "key":
     }
     Thread.sleep(forTimeInterval: 0.5)
 case "windows":
-    shownWindows().filter { $0.owner == arg(1) || String($0.pid) == arg(1) }.forEach { print(describe($0)) }
+    shownWindows().filter { w in optional(1).map { w.owner == $0 || String(w.pid) == $0 } ?? true }.forEach { print(describe($0)) }
 case "prompts":
     let shown = shownWindows().filter { promptOwners.contains($0.owner) }
     shown.forEach { print(describe($0)) }

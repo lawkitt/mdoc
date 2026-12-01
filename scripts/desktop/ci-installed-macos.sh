@@ -51,7 +51,11 @@ finish() {
   local rc=$?
   trap - EXIT
   set +e
-  if [ $rc != 0 ]; then save_evidence failure; fi
+  if [ $rc != 0 ]; then
+    save_evidence failure
+    # Owners and places only: what may cover mdoc or take its keys.
+    { lsappinfo info -only name "$(lsappinfo front)" && ax windows; } >"$evidence/failure-screen.txt" 2>&1
+  fi
   # Forced termination is cleanup only; it can never make the check pass.
   pkill -x mdoc
   hdiutil detach -quiet -force "$mount" 2>/dev/null
