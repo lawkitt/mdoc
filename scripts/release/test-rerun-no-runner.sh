@@ -165,6 +165,26 @@ job 1 11 cancelled 0 0 "package (macos-26)"
 run "a job without the annotation stops it" 1 0 'not for want of a runner'
 
 start
+attempt 1 in_progress "completed failure"
+job 1 13 failure 5 2 "tests / ci/ios"
+starve 1 11 "tests / ci/ios (ui 1)"
+attempt 2 "completed success"
+run "the ci/ios summary is rerun with its part no runner took" 0 1 'no runner for tests / ci/ios (ui 1); rerun'
+
+start
+attempt 1 "completed failure"
+starve 1 11 "tests / ci/ios (ui 1)"
+job 1 12 failure 5 2 "tests / ci/ios (unit)"
+job 1 13 failure 5 2 "tests / ci/ios"
+run "a part that ran and failed stops it" 1 0 'tests / ci/ios (unit) ran and ended in failure'
+
+start
+attempt 1 "completed failure"
+starve 1 11 "package (macos-26)"
+job 1 13 failure 5 2 "tests / ci/ios"
+run "a summary with no part no runner took stops it" 1 0 'tests / ci/ios ran and ended in failure'
+
+start
 attempt 1 "completed startup_failure"
 run "a run that failed with no job stops it" 1 0 'startup_failure with no unsuccessful job'
 

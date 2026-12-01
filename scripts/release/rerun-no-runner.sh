@@ -8,8 +8,9 @@
 # It reruns only when every unsuccessful job ended without a runner or a step
 # and carries GitHub's annotation that no runner acquired it. Anything else (a
 # job that ran and failed, timed out or was cancelled, or a cancelled wait) is
-# a real failure: it stops, naming the job. So it also stops at a job that
-# sums up others, such as a Queue run's `ci/ios`.
+# a real failure: it stops, naming the job. The one exception is the `ci/ios`
+# summary, which runs and fails whenever one of its parts, `ci/ios (...)`,
+# got no runner; it is rerun with that part.
 #
 # Exit: 0 the run passed, 1 a real failure or GitHub unreachable, 75 still no
 # runner after the last rerun. It can take hours: run it in the background.
@@ -41,12 +42,13 @@ read_run() {
   read -r attempt status conclusion <<<"$reply"
 }
 
-# Splits the attempt's unsuccessful jobs into $starved, the ones no runner
-# took, and stops at any other. While the run goes on, a job without a runner
+# Puts the attempt's jobs that no runner took in $starved and stops at any
+# other unsuccessful one. While the run goes on, a job without a runner
 # is left for later: its annotation may not be there yet.
 judge_jobs() {
-  local jobs id ended runner steps name
+  local jobs summaries id ended runner steps name
   starved=
+  summaries=
   # shellcheck disable=SC2016 # jq's
   get --paginate "$run/attempts/$attempt/jobs?per_page=100" --jq '.jobs[]
     | select(.status == "completed")
@@ -56,6 +58,10 @@ judge_jobs() {
   while IFS='|' read -r id ended runner steps name; do
     [ -n "$id" ] || continue
     if [ "$runner" != 0 ] || [ "$steps" != 0 ]; then
+      if [ "$ended" = failure ] && [[ " $name" == *" ci/ios" ]]; then
+        summaries+="$name"$'\n'
+        continue
+      fi
       die "attempt $attempt: $name ran and ended in $ended; not rerun"
     fi
     [ "$status" = completed ] || continue
@@ -64,6 +70,11 @@ judge_jobs() {
       die "attempt $attempt: $name ended in $ended, not for want of a runner; not rerun"
     starved+="${starved:+, }$name"
   done <<<"$jobs"
+  [ "$status" = completed ] || return 0
+  while IFS= read -r name; do
+    [ -z "$name" ] || [[ ", $starved" == *", $name ("* ]] ||
+      die "attempt $attempt: $name ran and ended in failure; not rerun"
+  done <<<"$summaries"
 }
 
 # Asks for the rerun until the run's attempt moves on: a lost answer may hide

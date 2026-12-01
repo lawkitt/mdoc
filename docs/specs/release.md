@@ -29,8 +29,8 @@ workflows say how each step runs.
   stop at drafts and internal tracks.
 - Never pipe answers to `just release`'s prompts; an unattended run passes
   `--yes`.
-- When release jobs get no macOS runner, run
-  `scripts/release/rerun-no-runner.sh <run-id>` without asking.
+- When release jobs get no runner, run
+  `scripts/release/rerun-no-runner.sh <run-id>` unasked.
 
 ## macOS signing
 
@@ -127,8 +127,8 @@ these.
   and the known gaps.
 - An agent on the Mac with the gate's phone tags with `just release-ios`
   and reports version, build and run link once the build is in
-  "Maintainer". Rerun a network failure once; any other gets
-  a fix PR and a new `rc.N`.
+  "Maintainer". Rerun a runner or network failure once; any other
+  gets a fix PR and a new `rc.N`.
 - Builds for the "Lawyers" group (5 to 10 invited testers, no public link)
   go at most weekly, for a fix that affects testers; internal builds have
   no cap. The maintainer adds testers, answers Beta App Review and releases
