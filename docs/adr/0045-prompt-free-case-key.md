@@ -11,9 +11,12 @@ provisioning profile granting `keychain-access-groups` keep the key in the
 data protection keychain, where access is by group, so it never asks and
 survives updates. Each build decides its identity once at runtime; a dev
 build keeps its own key and Vault, so it can never create a key that later
-prompts the release. Launch reads the key with dialogs off, and a protected
-build migrates the login-keychain key on the next Unlock without changing
-it. Each release run checks on a hosted Mac that no dialog shows.
+prompts the release. Launch reads the key with dialogs off. A protected
+build moves the login-keychain keys over, unchanged, on the first read, and
+deletes an old item only once the copy reads back, through calls that can
+reach no other keychain
+([#1524](https://github.com/lawkitt/mdoc/issues/1524)). Each release run
+checks on a hosted Mac that no dialog shows.
 
 ## Rejected
 
