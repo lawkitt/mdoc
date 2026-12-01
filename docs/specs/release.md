@@ -74,8 +74,8 @@ gh variable set APPLE_SIGNING_IDENTITY --env release -R lawkitt/mdoc --body "Dev
   desktop session only for rows a fix touches.
 - The maintainer's part of a minor is the verdict, a yes to publish and
   starting the two desktop sessions; of a patch, the yes. A row returns to
-  them only when its code changed and no test reaches it, at most 3 per
-  minor ([#1492](https://github.com/lawkitt/mdoc/issues/1492)).
+  them only when its code changed and no test reaches it, at most 3
+  ([#1492](https://github.com/lawkitt/mdoc/issues/1492)).
 - Agents never run a signed build on the maintainer's machines, because it
   uses the real profile and Keychain; hosted runners check it.
 - A minor publishes once CI's checks and both sessions end with no must-fix
@@ -102,15 +102,14 @@ Each runs these rows with full display control, then walks the app freely.
 | S2 | *macOS:* "Open with" from the OS opens a file in mdoc |
 | S3 | *macOS:* the menu bar shelf's Copy for AI and a drag of a ready document into TextEdit both deliver the aliased text |
 | S4 | ⌃Tab or Ctrl+Tab held, stepped and released opens the chosen document |
-| S5 | Russian typed on a Russian layout appears correctly in the editor and find, and a misspelled word gets the spelling underline |
+| S5 | Russian typed on a Russian layout appears correctly in the editor and find, and misspellings are underlined |
 | S6 | *Windows:* Win+V doesn't hold a marked hand copy |
 | S7 | Moving a document with a reply between Projects keeps the reply's names right |
 | S8 | *macOS:* quitting from ⌘Q or the Dock asks nothing and keeps the last edit |
 
 - A session runs a debug build of the RC's commit on a scratch profile,
   other apps hidden and Do Not Disturb on. Input it didn't make stops it. It
-  opens no browser or AI app and answers no password, Keychain or
-  permission dialog.
+  opens no browser or AI app and answers no system dialog.
 - Never delete a Vault key: the Vault becomes unreadable.
 - Show only public fixtures (`docs/product-media/`, `tests/fixtures/`).
 - Results go in one issue per release, each row Pass, Fail or Not run.
