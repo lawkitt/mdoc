@@ -483,7 +483,7 @@ try {
     Assert-Said $listed $false '^\{"documents":' 'list_documents'
     $shared = @(($listed.text | ConvertFrom-Json).documents)
     if ($shared.Count -ne 1 -or $shared[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
-    Assert-Said (Call-Connector 'get_document' @{ doc_id = $shared[0].doc_id }) $false '\bPERSON_1\b' 'get_document'
+    Assert-Said (Call-Connector 'get_document' @{ doc_id = $shared[0].doc_id }) $false '\n---\s+PERSON_1\s*$' 'get_document'
     $reply = @{ kind = 'reply'; markdown = 'PERSON_1 signs on Monday.'; read = @($shared[0].doc_id) }
     Assert-Said (Call-Connector 'deliver_reply' $reply) $false '^Delivered to mdoc as a reply\. mdoc restored 1 value\.$' 'deliver_reply'
 
@@ -495,6 +495,7 @@ try {
     [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
     Click-Control '^Copy reply$'
     Wait-For 'restored reply' { [System.Windows.Forms.Clipboard]::GetText() -match "^\s*$name signs on Monday\.\s*$" } | Out-Null
+    if (Find-Control '^1 notice$') { Click-Control '^1 notice$'; Save-Screen 'tmp-notice'; Save-UiaEvidence 'tmp-notice' }
     Stop-Mdoc -Quit
     Assert-OldProfile 'after the connector'
     $passed = $true
