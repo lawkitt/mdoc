@@ -10,8 +10,8 @@
 //! reply are read slot by slot against the names the document was written
 //! with, never against the app's own mapping.
 //!
-//! - **On a pull request** the same seeds run each time, at most 12 seconds
-//!   of them, so the whole file stays under 30. **The nightly** runs the ignored test (`just wrong-names`) for
+//! - **On a pull request** the same 20 seeds run each time, so the whole file
+//!   stays under 30 seconds. **The nightly** runs the ignored test (`just wrong-names`) for
 //!   `MDOC_WRONG_NAMES_SECONDS` from `MDOC_WRONG_NAMES_SEED`.
 //! - **A failure** prints its seed and its shortest failing sequence, ready
 //!   to paste into [`FOUND`], where every sequence found stays as a fixed
@@ -298,13 +298,11 @@ struct Written {
 }
 
 /// What the search looks past while its issue is open, so that it goes on
-/// to what is not known yet.
+/// to what is not known yet: a collision ends the sequence, and an orphaned
+/// alias empties its box.
 struct Gaps {
     /// Look past them: the search, but not [`OPEN`].
     skip: bool,
-    /// Each reply's slots, by its tag, whose alias named no one at some
-    /// point: a name marked later can take it (#1506).
-    orphaned: BTreeSet<(usize, usize)>,
     /// Two open members of a Project gave two people one alias: names one
     /// found before the other's were folded into the Project (#1505), or a
     /// Redo of a cancelled mark (#1468). The fold then makes them one
@@ -327,6 +325,31 @@ struct Reached {
 }
 
 impl Reached {
+    /// Every kind of thing was done.
+    fn check(&self) {
+        let Self {
+            copies,
+            refusals,
+            aliases,
+            boxed,
+            saved,
+            cancels,
+            moves_undone,
+            projects_deleted,
+            collided: _,
+        } = *self;
+        let reached = [
+            copies,
+            refusals,
+            aliases,
+            boxed,
+            saved,
+            cancels,
+            moves_undone,
+            projects_deleted,
+        ];
+        assert!(reached.iter().all(|times| *times > 0), "{self:?}");
+    }
     fn add(&mut self, other: Self) {
         self.copies += other.copies;
         self.refusals += other.refusals;
@@ -358,7 +381,7 @@ impl Run<'_> {
 
     /// Whether two open members of one Project give two people one alias.
     fn note_collision(&mut self) {
-        let mut holders: HashMap<(String, String), String> = HashMap::new();
+        let mut holders: HashMap<(String, String), (usize, String)> = HashMap::new();
         for document in 0..self.world.documents.len() {
             let Some(view) = self.view(document) else {
                 continue;
@@ -371,11 +394,14 @@ impl Run<'_> {
                 continue;
             };
             for identity in identities {
-                for original in identity.originals {
-                    let key = (project.clone(), identity.alias.clone());
-                    let holder = holders.entry(key).or_insert(original.to_string());
-                    self.world.gaps.collided |= *holder != *original;
-                }
+                // Two people in one identity is a merge, not this gap.
+                let [original] = &identity.originals[..] else {
+                    continue;
+                };
+                let key = (project.clone(), identity.alias.clone());
+                let (other, name) =
+                    (holders.entry(key)).or_insert((document, original.to_string()));
+                self.world.gaps.collided |= *other != document && **name != **original;
             }
         }
     }
@@ -408,7 +434,8 @@ impl Run<'_> {
         self.tabs
             .update_in(self.cx, |tabs, window, cx| tabs.activate(tab, window, cx));
         self.park();
-        self.note_orphans();
+        // A box in a state no rule allows fails the check after this step.
+        let _ = self.empty_orphaned_boxes();
         let view = (self.cx).update(|_, cx| self.tabs.read(cx).tabs.get(tab)?.view().cloned())?;
         Some((tab, view))
     }
@@ -615,6 +642,9 @@ impl Run<'_> {
         let Some((_, view)) = self.show(document) else {
             return;
         };
+        // Showing it ended a move that waited, whose reload starts a new
+        // history.
+        self.follow_history();
         view.update_in(self.cx, |view, window, cx| {
             view.editor.update(cx, |editor, cx| {
                 if undo {
@@ -746,13 +776,7 @@ impl Run<'_> {
                 ));
             }
         }
-        check_restored(
-            what,
-            copied,
-            &map.restore_in_place(copied).text,
-            &names,
-            never,
-        )
+        check_restored(what, copied, &map.restore_in_place(copied).text, &names)
     }
 
     /// The reply in `document`'s box, and what it restores to now.
@@ -788,13 +812,7 @@ impl Run<'_> {
             }
             let map = RestoreMap::new(identities);
             let what = format!("document {document}");
-            check_restored(
-                &what,
-                &text,
-                &map.restore_in_place(&text).text,
-                &names,
-                never,
-            )?;
+            check_restored(&what, &text, &map.restore_in_place(&text).text, &names)?;
             self.world.reached.aliases += usize::from(!map.is_empty());
             if let Some((reply, restored)) = self.boxed(document) {
                 self.world.reached.boxed += 1;
@@ -802,6 +820,7 @@ impl Run<'_> {
                 self.check_reply(&what, &reply, &restored)?;
             }
         }
+        self.empty_orphaned_boxes()?;
         let vault = vault(&self.tabs, self.cx);
         for summary in vault.replies() {
             let reply = vault.reply(&summary.id).map_err(|e| e.to_string())?;
@@ -839,6 +858,15 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// A collision ends the sequence ([`Gaps::collided`]), but never hides a
+    /// leak.
+    fn ended(&mut self, result: &Result<(), String>) -> bool {
+        let leaked = (result.as_ref()).is_err_and(|why| why.contains("leaked"));
+        let ended = self.world.gaps.skip && self.world.gaps.collided && !leaked;
+        self.world.reached.collided += usize::from(ended);
+        ended
+    }
+
     /// Everything is written, and holds.
     fn end(&mut self) -> Result<(), String> {
         self.settle();
@@ -865,7 +893,7 @@ impl Run<'_> {
                 let what = format!("document {document}'s Project");
                 let restored = RestoreMap::new(names).restore_in_place(&text).text;
                 let truth = self.world.documents[document].names;
-                check_restored(&what, &text, &restored, &truth, never)?;
+                check_restored(&what, &text, &restored, &truth)?;
             }
         }
         Ok(())
@@ -874,32 +902,23 @@ impl Run<'_> {
     /// The reply `text`, `restored`, names the people of its slots, or no
     /// one.
     fn check_reply(&mut self, what: &str, text: &str, restored: &str) -> Result<(), String> {
-        let tag = tag_of(text)?;
-        let gaps = &self.world.gaps;
-        let names = &self.world.replies[tag];
-        check_restored(what, text, restored, names, |slot, _, _| {
-            gaps.skip && gaps.orphaned.contains(&(tag, slot))
-        })?;
-        self.world.gaps.note_orphans(tag, restored)
+        check_restored(what, text, restored, &self.world.replies[tag_of(text)?])
     }
 
-    /// The box's aliases that name no one at rest, between two steps too.
-    fn note_orphans(&mut self) {
+    /// A box whose alias names no one at rest is emptied: a name marked
+    /// later can take that alias (#1506).
+    fn empty_orphaned_boxes(&mut self) -> Result<(), String> {
         for document in 0..DOCUMENTS.len() {
-            if let Some((reply, restored)) = self.boxed(document)
-                && let Ok(tag) = tag_of(&reply)
-            {
-                let _ = self.world.gaps.note_orphans(tag, &restored);
+            let Some((_, restored)) = self.boxed(document).filter(|_| self.world.gaps.skip) else {
+                continue;
+            };
+            let mut orphaned = false;
+            for (_, slot) in slots_of(&restored)? {
+                orphaned |= name_in(slot)?.is_none();
             }
-        }
-    }
-}
-
-impl Gaps {
-    fn note_orphans(&mut self, tag: usize, restored: &str) -> Result<(), String> {
-        for (at, (_, slot)) in slots_of(restored)?.into_iter().enumerate() {
-            if name_in(slot)?.is_none() {
-                self.orphaned.insert((tag, at));
+            if let Some(view) = self.view(document).filter(|_| orphaned) {
+                view.update_in(self.cx, |view, window, cx| view.fill_reply("", window, cx));
+                self.cx.run_until_parked();
             }
         }
         Ok(())
@@ -913,17 +932,10 @@ fn tag_of(text: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("a reply lost its tag: {text}"))
 }
 
-/// `restored`, made from `text`, names each slot's own person or no one,
-/// but for the slots `past` (slot, its person, who it names) looks past.
-fn check_restored(
-    what: &str,
-    text: &str,
-    restored: &str,
-    names: &[usize],
-    past: impl Fn(usize, usize, usize) -> bool,
-) -> Result<(), String> {
-    for (at, ((_, slot), truth)) in slots_of(restored)?.into_iter().zip(names).enumerate() {
-        if name_in(slot)?.is_some_and(|name| name != *truth && !past(at, *truth, name)) {
+/// `restored`, made from `text`, names each slot's own person or no one.
+fn check_restored(what: &str, text: &str, restored: &str, names: &[usize]) -> Result<(), String> {
+    for ((_, slot), truth) in slots_of(restored)?.into_iter().zip(names) {
+        if name_in(slot)?.is_some_and(|name| name != *truth) {
             return Err(format!(
                 "{what} names {slot} where {} stood: {text:?} restored to {restored:?}",
                 NAMES[*truth].0
@@ -933,17 +945,17 @@ fn check_restored(
     Ok(())
 }
 
-/// Nothing is looked past.
-fn never(_: usize, _: usize, _: usize) -> bool {
-    false
-}
-
 /// Run `ops` from three documents just opened, past the known gaps.
 fn run(seed: u64, ops: &[Op]) -> Result<Reached, String> {
     run_past(seed, ops, true)
 }
 
 fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, String> {
+    /// The finder is the process's: one sequence at a time where tests
+    /// share one.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap();
+    let before = TEST_SCAN.lock().unwrap().replace(finder(seed));
     let ops = ops.to_vec();
     let result = catch_unwind(AssertUnwindSafe(|| {
         gpui::run_test_once(
@@ -963,6 +975,7 @@ fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, String> {
             }),
         )
     }));
+    *TEST_SCAN.lock().unwrap() = before;
     result.unwrap_or_else(|panic| {
         let message = (panic.downcast_ref::<String>().cloned())
             .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
@@ -976,14 +989,12 @@ fn run_in(
     skip: bool,
     ops: &[Op],
 ) -> Result<Reached, String> {
-    *TEST_SCAN.lock().unwrap() = Some(finder);
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
     let mut world = World {
         finder,
         gaps: Gaps {
             skip,
-            orphaned: BTreeSet::new(),
             collided: false,
         },
         documents: Vec::new(),
@@ -1026,15 +1037,14 @@ fn run_in(
         this.check()?;
         for op in ops {
             let result = this.step(*op);
-            if skip && this.world.gaps.collided {
-                world.reached.collided += 1;
+            let result = result.map_err(|why| format!("after {}: {why}", print(&[*op])));
+            if this.ended(&result) {
                 return Ok(world.reached);
             }
-            result.map_err(|why| format!("after {}: {why}", print(&[*op])))?;
+            result?;
         }
         let result = this.end();
-        if skip && this.world.gaps.collided {
-            world.reached.collided += 1;
+        if this.ended(&result) {
             return Ok(world.reached);
         }
         result?;
@@ -1073,16 +1083,15 @@ fn shrink(seed: u64, ops: Vec<Op>, until: Instant) -> Vec<Op> {
         }
     }
     for at in 0..ops.len() {
-        let op = ops[at];
-        let plainer = [
-            Op { park: true, ..op },
-            Op { a: op.a % 3, ..op },
-            Op { b: op.b % 6, ..op },
-            Op { b: 0, ..op },
+        let plainer: [fn(Op) -> Op; 4] = [
+            |op| Op { park: true, ..op },
+            |op| Op { a: op.a % 3, ..op },
+            |op| Op { b: op.b % 6, ..op },
+            |op| Op { b: 0, ..op },
         ];
-        for op in plainer {
+        for plainer in plainer {
             let mut plain = ops.clone();
-            plain[at] = op;
+            plain[at] = plainer(ops[at]);
             if plain != ops && fails(&plain) {
                 ops = plain;
             }
@@ -1091,13 +1100,13 @@ fn shrink(seed: u64, ops: Vec<Op>, until: Instant) -> Vec<Op> {
     ops
 }
 
-/// Run sequences from `seed` on until `until` or, at most, `most` of them;
+/// Run `most` sequences from `seed` on, or those that start before `until`;
 /// fail on the first that breaks a rule, with its shortest form.
-fn search(seed: u64, most: usize, until: Instant, shrinking: Duration) -> (usize, Reached) {
+fn search(seed: u64, most: usize, until: Option<Instant>, shrinking: Duration) -> (usize, Reached) {
     let mut reached = Reached::default();
     let mut ran = 0;
     for seed in seed..seed + most as u64 {
-        if Instant::now() >= until {
+        if until.is_some_and(|until| Instant::now() >= until) {
             break;
         }
         let ops = sequence(seed);
@@ -1117,9 +1126,10 @@ fn search(seed: u64, most: usize, until: Instant, shrinking: Duration) -> (usize
 /// On every pull request that touches the app: the same seeds each time.
 #[test]
 fn no_sequence_leaks_or_swaps_a_name() {
-    let until = Instant::now() + Duration::from_secs(12);
-    let (ran, reached) = search(1, 60, until, Duration::from_secs(60));
-    eprintln!("{ran} sequences: {reached:?}");
+    // A count, not a time: a slow machine must not decide what is tested.
+    let (_, reached) = search(1, 20, None, Duration::from_secs(60));
+    eprintln!("{reached:?}");
+    reached.check();
 }
 
 /// The nightly's long run (`just wrong-names`).
@@ -1132,8 +1142,12 @@ fn no_sequence_leaks_or_swaps_a_name_long() {
     let seconds = number("MDOC_WRONG_NAMES_SECONDS", 600);
     let seed = number("MDOC_WRONG_NAMES_SEED", 1_000_000);
     let until = Instant::now() + Duration::from_secs(seconds);
-    let (ran, reached) = search(seed, usize::MAX >> 32, until, Duration::from_secs(300));
+    let shrinking = Duration::from_secs(300);
+    let (ran, reached) = search(seed, usize::MAX >> 32, Some(until), shrinking);
     eprintln!("{ran} sequences from seed {seed}: {reached:?}");
+    if ran >= 100 {
+        reached.check();
+    }
 }
 
 /// The sequences found to break a rule, fixed since, from the first that
@@ -1213,7 +1227,7 @@ const OPEN: &[(u64, &[Op])] = &[
 #[test]
 fn every_sequence_found_stays_fixed() {
     for (seed, ops) in FOUND {
-        if let Err(why) = run(*seed, ops) {
+        if let Err(why) = run_past(*seed, ops, false) {
             panic!("seed {seed}: {why}\n{}", print(ops));
         }
     }
