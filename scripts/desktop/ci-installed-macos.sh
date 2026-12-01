@@ -260,11 +260,11 @@ echo "Kept by an earlier build." >"$profile/cases/archive/2025/notes.txt"
 echo '{"files":[{"path":"/old/Lease.md","opened":1735776000,"pseudonymized":true}]}' >"$profile/recents.json"
 find "$profile/recents.json" "$profile/cases" -exec touch -t 202501020000 {} +
 before=$(old_profile)
-cp tests/fixtures/import/text.docx "$documents/$second.docx"
+cp 'docs/product-media/Settlement agreement.docx' "$documents/$second.docx"
 # A file opened through the OS starts mdoc.
 start -a "$app" "$documents/$second.docx"
 wait_document "$second" "opened through the OS"
-assert_text '^# Fixture Document' "opened through the OS"
+assert_text '^# Settlement agreement' "opened through the OS"
 [ "$(pgrep -x mdoc | wc -l | tr -d ' ')" = 1 ] || die "opening a file left a second mdoc running"
 assert_nothing_asked "in an old profile"
 save_evidence old-profile
