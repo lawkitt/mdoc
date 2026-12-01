@@ -147,6 +147,7 @@ trap cleanup EXIT
 # Suites added on their own line (snapshots fetch) merge without touching the list above.
 suites+=(ci/test-snapshots-fetch.sh)
 suites+=(ci/test-nightly.sh)
+suites+=(release/test-rerun-no-runner.sh)
 suites+=(ci/test-ci-stats.sh)
 suites+=(release/test-update-check.sh)
 suites+=(dev/test-fixed-delays.sh)
@@ -154,6 +155,7 @@ suites+=(dev/test-docs-lint.sh)
 suites+=(dev/test-module-map.sh)
 suites+=(ios/test-ios-ui-shards.sh)
 suites+=(ios/test-ios-test-part.sh)
+suites+=(ci/test-render-sheet.sh)
 for suite in "${suites[@]}"; do
   bash "scripts/$suite" </dev/null >"$tmp/${suite//\//-}.log" 2>&1 &
   pids+=($!)

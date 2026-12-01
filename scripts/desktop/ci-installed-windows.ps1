@@ -1,9 +1,13 @@
 # CI only: never run an installer or capture the maintainer's desktop.
+# Drives the installed app from outside (UI Automation, keys, the shell), so a
+# release build needs no test hooks (#1492 decision 4).
 [CmdletBinding()]
 param(
-    [string] $ExpectedWindowTitle = 'mdoc',
+    # The broken twin: the Vault disappears between the two launches, so the
+    # document can't come back and the run must fail.
+    [switch] $LoseVault,
     [ValidateRange(1, 120)]
-    [int] $StartupTimeoutSeconds = 60
+    [int] $TimeoutSeconds = 60
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -11,9 +15,43 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
     throw 'Installed desktop smoke requires a GitHub-hosted Windows runner.'
 }
 $profilePath = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'mdoc'
+$vaultPath = Join-Path $profilePath 'vault'
+$oldKey = Join-Path $profilePath 'cases/key.dpapi'
+$recoveredKey = Join-Path $profilePath 'vault-key.dpapi'
 $installDir = Join-Path $env:RUNNER_TEMP 'mdoc-installed-smoke'
+$exe = Join-Path $installDir 'mdoc.exe'
+$progId = 'io.github.lawkitt.mdoc.document'
+$openWithTypes = 'md', 'markdown', 'mdown', 'txt', 'pdf', 'docx'
+# Fictional: the whole first document, so Select All selects the name alone.
+$name = 'Avery Novak'
+$documentTitle = 'First document'
+$secondTitle = 'Opened from Explorer'
 $evidence = New-Item -ItemType Directory -Path installed-windows-evidence -Force
 Start-Transcript -Path (Join-Path $evidence.FullName 'smoke.log')
+
+Add-Type -Namespace Mdoc -Name Native -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+public struct ShellInfo {
+    public int cbSize; public uint fMask; public IntPtr hwnd;
+    public string lpVerb; public string lpFile; public string lpParameters; public string lpDirectory;
+    public int nShow; public IntPtr hInstApp; public IntPtr lpIDList;
+    public string lpClass; public IntPtr hkeyClass; public uint dwHotKey; public IntPtr hIcon; public IntPtr hProcess;
+}
+[DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+static extern bool ShellExecuteExW(ref ShellInfo info);
+[DllImport("user32.dll")]
+public static extern bool SetForegroundWindow(IntPtr window);
+[DllImport("user32.dll")]
+public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")]
+public static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
+// What Explorer runs for an app the user picks under Open with.
+public static void OpenAs(string file, string progId) {
+    var info = new ShellInfo { fMask = 0x1 | 0x400, lpFile = file, lpClass = progId, lpVerb = "open", nShow = 1 };
+    info.cbSize = Marshal.SizeOf(info);
+    if (!ShellExecuteExW(ref info)) throw new System.ComponentModel.Win32Exception();
+}
+'@
 
 function Save-Screen([string] $name) {
     $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -28,45 +66,205 @@ function Save-Screen([string] $name) {
     }
 }
 
-function Run-Installer([string] $exe, [string] $arguments) {
-    $process = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru
+function Run-Installer([string] $installer, [string] $arguments) {
+    $process = Start-Process -FilePath $installer -ArgumentList $arguments -PassThru
     if (-not $process.WaitForExit(120000)) {
         $process.Kill($true)
-        throw "Installer timed out: $exe"
+        throw "Installer timed out: $installer"
     }
-    if ($process.ExitCode -ne 0) { throw "Installer failed ($($process.ExitCode)): $exe" }
+    if ($process.ExitCode -ne 0) { throw "Installer failed ($($process.ExitCode)): $installer" }
 }
 
-function Save-UiaEvidence {
+function Get-AppWindows {
+    $condition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $script:app.Id)
+    [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+        [System.Windows.Automation.TreeScope]::Children, $condition)
+}
+
+function Save-UiaEvidence([string] $name = 'uia') {
+    $path = Join-Path $evidence.FullName "$name.txt"
     try {
         $lines = [System.Collections.Generic.List[string]]::new()
         if ($app) {
-            $condition = [System.Windows.Automation.PropertyCondition]::new(
-                [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $app.Id)
-            $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
-                [System.Windows.Automation.TreeScope]::Children, $condition)
-            foreach ($item in $windows) {
+            foreach ($item in Get-AppWindows) {
                 $state = $item.Current
                 $lines.Add("Window: Name=$($state.Name) PID=$($state.ProcessId) Role=$($state.ControlType.ProgrammaticName) Offscreen=$($state.IsOffscreen) Bounds=$($state.BoundingRectangle)")
                 foreach ($control in $item.FindAll([System.Windows.Automation.TreeScope]::Descendants,
                     [System.Windows.Automation.Condition]::TrueCondition)) {
-                    $lines.Add("  Role=$($control.Current.ControlType.ProgrammaticName) Name=$($control.Current.Name)")
+                    $lines.Add("  Role=$($control.Current.ControlType.ProgrammaticName) Name=$($control.Current.Name) Bounds=$($control.Current.BoundingRectangle)")
                 }
             }
         }
         if ($lines.Count -eq 0) { $lines.Add('No UI Automation windows found for the launched process (or no process was launched).') }
-        $lines | Out-File (Join-Path $evidence.FullName 'uia.txt')
+        $lines | Out-File $path
     } catch {
-        "UI Automation evidence unavailable: $_" | Out-File (Join-Path $evidence.FullName 'uia.txt')
+        "UI Automation evidence unavailable: $_" | Out-File $path
     }
 }
 
+# Poll until $check gives something; a UI Automation element may vanish mid-read.
+function Wait-For([string] $what, [scriptblock] $check, [int] $seconds = $TimeoutSeconds) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+    do {
+        if ($app -and $app.HasExited) { throw "Installed mdoc exited ($($app.ExitCode)) before $what." }
+        $found = try { & $check } catch [System.Windows.Automation.ElementNotAvailableException] { $null }
+        if ($found) { return $found }
+        Start-Sleep -Milliseconds 300
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Installed mdoc: no $what within $seconds seconds."
+}
+
+# The first control whose name matches, in the main window.
+function Find-Control([string] $pattern, $type = $null) {
+    foreach ($control in $script:window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ($control.Current.Name -match $pattern -and (-not $type -or $control.Current.ControlType -eq $type)) { return $control }
+    }
+}
+
+function Show-Window {
+    $handle = [IntPtr] $script:window.Current.NativeWindowHandle
+    Wait-For 'mdoc in front' { [Mdoc.Native]::SetForegroundWindow($handle) | Out-Null; [Mdoc.Native]::GetForegroundWindow() -eq $handle } | Out-Null
+}
+
+function Send-Keys([string] $keys) {
+    Show-Window
+    [System.Windows.Forms.SendKeys]::SendWait($keys)
+    Start-Sleep -Milliseconds 700
+}
+
+function Click-At([int] $x, [int] $y) {
+    Show-Window
+    [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new($x, $y)
+    Start-Sleep -Milliseconds 200
+    [Mdoc.Native]::mouse_event(0x2, 0, 0, 0, [IntPtr]::Zero)
+    [Mdoc.Native]::mouse_event(0x4, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 700
+}
+
+function Click-Control([string] $pattern) {
+    $control = Wait-For "control $pattern" { Find-Control $pattern }
+    $bounds = $control.Current.BoundingRectangle
+    Click-At ($bounds.X + $bounds.Width / 2) ($bounds.Y + $bounds.Height / 2)
+}
+
+# The page's lower left: no text, card or panel is there.
+function Click-Document {
+    $bounds = $script:window.Current.BoundingRectangle
+    Click-At ($bounds.X + 300) ($bounds.Bottom - 120)
+}
+
+# The open document's Markdown, copied by hand.
+function Assert-Text([string] $pattern, [string] $when) {
+    Wait-For "text matching $pattern $when" {
+        # A copy that does nothing must not pass on earlier text.
+        [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
+        Click-Document
+        Send-Keys '^a'
+        Send-Keys '^c'
+        [System.Windows.Forms.Clipboard]::GetText() -match $pattern
+    } | Out-Null
+}
+
+function Find-Dialog {
+    $dialog = [System.Windows.Automation.OrCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::IsDialogProperty, $true),
+        [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window))
+    $script:window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $dialog)
+}
+
+# Nothing may ask: one mdoc window, and no dialog in it.
+function Assert-NothingAsked([string] $when) {
+    $windows = @(Get-AppWindows | Where-Object { -not $_.Current.IsOffscreen })
+    if ($windows.Count -ne 1) { throw "mdoc shows $($windows.Count) windows $when." }
+    $asked = Find-Dialog
+    if ($asked) { throw "mdoc asks $when`: $($asked.Current.Name)" }
+    # The crash report and errors are notices, not dialogs.
+    $notice = Find-Control '^(\d+ notices?|Close notices|Dismiss notice|Send…)$'
+    if ($notice) { throw "mdoc shows a notice $when`: $($notice.Current.Name)" }
+}
+
+function Wait-Document([string] $title, [string] $when) {
+    Wait-For "document `"$title`" $when" { Find-Control "^$title$" ([System.Windows.Automation.ControlType]::TreeItem) } | Out-Null
+}
+
+function Start-Mdoc {
+    # The Start menu entry, as a user launches it.
+    Start-Process -FilePath $startEntry
+    $script:app = Wait-For 'process from the Start entry' { Get-Process mdoc -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    $null = $script:app.Handle # keep ExitCode readable
+    if ($script:app.Path -ne $exe) { throw "The Start entry started $($script:app.Path), not $exe." }
+    $script:window = Wait-For 'visible UI Automation main window titled mdoc' {
+        foreach ($candidate in Get-AppWindows) {
+            # A restored document's title comes first.
+            $state = $candidate.Current
+            if ($state.ControlType -eq [System.Windows.Automation.ControlType]::Window -and
+                $state.Name -match '(^| — )mdoc$' -and -not $state.IsOffscreen -and
+                $state.BoundingRectangle.Width -gt 100 -and $state.BoundingRectangle.Height -gt 100) { return $candidate }
+        }
+    }
+    # Give the first frame time to present.
+    Start-Sleep -Seconds 2
+}
+
+function Stop-Mdoc {
+    if (-not $app.CloseMainWindow()) { throw 'Could not request a clean main-window close.' }
+    if (-not $app.WaitForExit(15000)) { throw 'Installed mdoc did not quit cleanly within 15 seconds.' }
+    if ($app.ExitCode -ne 0) { throw "Installed mdoc quit with exit code $($app.ExitCode)." }
+    $script:app = $null
+}
+
+function Assert-NamesBack([string] $when) {
+    Wait-Document $documentTitle $when
+    Assert-Text '^\s*PERSON_1\s*$' $when
+    Wait-For "names panel button $when" { Find-Control '^(Show|Hide) replacements$' } | Out-Null
+    if (Find-Control '^Show replacements$') { Click-Control '^Show replacements$' }
+    Wait-For "$name in `"$documentTitle`" $when" { Find-Control "^$name to PERSON_1, 1 mentions, 1 applied" } | Out-Null
+}
+
+# What an earlier build kept: contents, sizes and times must never change.
+function Get-OldProfile {
+    $items = @(Get-Item (Join-Path $profilePath 'recents.json')) + @(Get-ChildItem (Join-Path $profilePath 'cases') -Recurse)
+    ($items | Sort-Object FullName | ForEach-Object {
+        if ($_.PSIsContainer) { "$($_.FullName)\" }
+        else { "$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks) $((Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash)" }
+    }) -join "`n"
+}
+
+function Assert-OldProfile([string] $when) {
+    $now = Get-OldProfile
+    if ($now -ne $before) { throw "The saved-cases folder changed $when.`nBefore:`n$before`nNow:`n$now" }
+}
+
+# A Vault key as its recovery key (mdoc-vault, recovery.rs): base32, no padding.
+function Format-RecoveryKey([byte[]] $key) {
+    $bits = -join ($key | ForEach-Object { [Convert]::ToString($_, 2).PadLeft(8, '0') })
+    $bits = $bits.PadRight([Math]::Ceiling($bits.Length / 5) * 5, '0')
+    -join ([regex]::Matches($bits, '.{5}') | ForEach-Object { 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[[Convert]::ToInt32($_.Value, 2)] })
+}
+
+function Get-UninstallEntry {
+    Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
+        Get-ItemProperty | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'mdoc' }
+}
+
+function Get-StartEntries {
+    @('Programs', 'CommonPrograms' | ForEach-Object {
+        Get-ChildItem ([Environment]::GetFolderPath($_)) -Recurse -Filter 'mdoc.lnk' -ErrorAction SilentlyContinue
+    })
+}
+
+$before = $null
 $app = $null
+$window = $null
 $passed = $false
 $screenReady = $false
 $installAttempted = $false
+$started = [DateTime]::UtcNow
 try {
-    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms, System.Security.Cryptography.ProtectedData
     if (-not [Environment]::UserInteractive) { throw 'No interactive desktop session.' }
     $screenReady = $true
     if (Test-Path -LiteralPath $profilePath) { throw "Fresh runner profile required: $profilePath already exists." }
@@ -74,10 +272,10 @@ try {
     if (Test-Path -LiteralPath $installDir) { throw "Install directory already exists: $installDir" }
     $installers = @(Get-ChildItem dist/mdoc_*-setup.exe)
     if ($installers.Count -ne 1) { throw 'Expected exactly one NSIS installer in dist.' }
+    $version = $installers[0].Name -replace '^mdoc_(.+)_x64-setup\.exe$', '$1'
     # /D must be last and unquoted (NSIS); use a separate installation directory.
     $installAttempted = $true
     Run-Installer $installers[0].FullName "/S /D=$installDir"
-    $exe = Join-Path $installDir 'mdoc.exe'
     $uninstaller = Join-Path $installDir 'uninstall.exe'
     if (-not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath $uninstaller)) {
         throw 'NSIS did not install mdoc.exe and uninstall.exe.'
@@ -92,40 +290,124 @@ try {
     }
     Write-Host "Installed executable: $exe"
     Get-FileHash -Algorithm SHA256 -LiteralPath $exe | Format-List
-    $app = Start-Process -FilePath $exe -PassThru
-    $deadline = [DateTime]::UtcNow.AddSeconds($StartupTimeoutSeconds)
-    $window = $null
-    do {
-        if ($app.HasExited) { throw "Installed mdoc exited before showing its main window ($($app.ExitCode))." }
-        $condition = [System.Windows.Automation.PropertyCondition]::new(
-            [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $app.Id)
-        $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
-            [System.Windows.Automation.TreeScope]::Children, $condition)
-        foreach ($candidate in $windows) {
-            $state = $candidate.Current
-            if ($state.ControlType -eq [System.Windows.Automation.ControlType]::Window -and
-                $state.Name -eq $ExpectedWindowTitle -and -not $state.IsOffscreen -and
-                $state.BoundingRectangle.Width -gt 100 -and $state.BoundingRectangle.Height -gt 100) {
-                $window = $candidate
-                break
-            }
-        }
-        if (-not $window) { Start-Sleep -Milliseconds 500 }
-    } while (-not $window -and [DateTime]::UtcNow -lt $deadline)
-    if (-not $window) { throw "Installed mdoc did not expose a visible UI Automation main window titled $ExpectedWindowTitle within $StartupTimeoutSeconds seconds." }
-    # Give the first frame time to present, then record both UIA and pixels.
+    $entry = @(Get-UninstallEntry)
+    if ($entry.Count -ne 1 -or $entry[0].DisplayVersion -ne $version) { throw "Installed apps lists version $($entry.DisplayVersion), not $version." }
+    $startEntries = @(Get-StartEntries)
+    if ($startEntries.Count -ne 1) { throw "Expected one Start menu entry, found $($startEntries.Count)." }
+    $startEntry = $startEntries[0].FullName
+    # Listed under Open with, never the default app.
+    foreach ($type in $openWithTypes) {
+        if ((Get-Item "Registry::HKEY_CLASSES_ROOT\.$type\OpenWithProgids").GetValueNames() -notcontains $progId) { throw "Open with does not list mdoc for .$type." }
+        if ((Get-Item "Registry::HKEY_CLASSES_ROOT\.$type").GetValue('') -eq $progId) { throw "Installing made mdoc the default app for .$type." }
+    }
+
+    # UI Automation can't read About's version and the binary has no version
+    # resource: the update check's User-Agent holds the same constant.
+    if (-not [System.Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($exe)).Contains("mdoc/$version (")) {
+        throw "mdoc.exe was not built as version $version."
+    }
+
+    # 1. A clean first launch, and a first document that asks nothing.
+    Start-Mdoc
+    Save-UiaEvidence 'first-launch'
+    Save-Screen 'first-launch'
+    Assert-NothingAsked 'at the first launch'
+    Wait-For 'Home' { Find-Control '^Open files…$' } | Out-Null
+    # Settings is a dialog, so it proves that Find-Dialog sees one.
+    Send-Keys '^,'
+    Wait-For 'Settings dialog' { Find-Dialog } | Out-Null
+    Click-Control '^About$'
+    Save-Screen 'about'
+    Send-Keys '{ESC}'
+    $documents = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'mdoc-smoke-documents')
+    $first = Join-Path $documents "$documentTitle.md"
+    Set-Content -LiteralPath $first -Value $name -NoNewline
+    [Mdoc.Native]::OpenAs($first, $progId)
+    Wait-Document $documentTitle 'opened from the shell'
+    Wait-For 'Vault key in cases/key.dpapi' { Test-Path -LiteralPath $oldKey -PathType Leaf } | Out-Null
+    if (-not (Test-Path -LiteralPath $vaultPath -PathType Container)) { throw 'The first document made no Vault.' }
     Start-Sleep -Seconds 2
-    Save-UiaEvidence
-    Save-Screen 'main-window'
-    if (-not $app.CloseMainWindow()) { throw 'Could not request a clean main-window close.' }
-    if (-not $app.WaitForExit(15000)) { throw 'Installed mdoc did not quit cleanly within 15 seconds.' }
-    if ($app.ExitCode -ne 0) { throw "Installed mdoc quit with exit code $($app.ExitCode)." }
+    Assert-NothingAsked 'with the first document'
+    # With no model set up, the review starts empty and the name is marked by hand.
+    Click-Control '^Pseudonymize$'
+    Assert-Text "^\s*$name\s*$" 'before replacing'
+    Send-Keys '^%p'
+    Wait-For 'proposed replacement' { Find-Control '^Apply 1$' } | Out-Null
+    Send-Keys '^{ENTER}'
+    Assert-Text '^\s*PERSON_1\s*$' 'after replacing'
+    Save-UiaEvidence 'first-document'
+    Save-Screen 'first-document'
+    Stop-Mdoc
+
+    # 2. Quit and relaunch: the document and its names are back.
+    if ($LoseVault) { Move-Item -LiteralPath $vaultPath -Destination (Join-Path $env:RUNNER_TEMP 'mdoc-lost-vault') }
+    Start-Mdoc
+    Save-UiaEvidence 'relaunch'
+    Save-Screen 'relaunch'
+    Assert-NamesBack 'after a relaunch'
+    Assert-NothingAsked 'after a relaunch'
+    Stop-Mdoc
+
+    # 3. A profile from before the Vault, with saved cases and a key: its
+    # first Vault uses that key, and the shell opens a file in mdoc.
+    $scope = [System.Security.Cryptography.DataProtectionScope]::CurrentUser
+    $recoveryKey = Format-RecoveryKey ([System.Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($oldKey), $null, $scope))
+    $earlier = Join-Path $env:RUNNER_TEMP 'mdoc-earlier-profile'
+    Move-Item -LiteralPath $profilePath -Destination $earlier
+    $cases = Join-Path $profilePath 'cases'
+    New-Item -ItemType Directory -Path (Join-Path $cases 'archive/2025') -Force | Out-Null
+    [IO.File]::WriteAllBytes($oldKey, [System.Security.Cryptography.ProtectedData]::Protect([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32), $null, $scope))
+    Copy-Item tests/fixtures/old-cases/*.case $cases
+    Set-Content -LiteralPath (Join-Path $cases 'user.lists') -Value 'An earlier build''s sealed lists (stand-in).'
+    Set-Content -LiteralPath (Join-Path $cases 'archive/2025/notes.txt') -Value 'Kept by an earlier build.'
+    Set-Content -LiteralPath (Join-Path $profilePath 'recents.json') -Value '{"files":[{"path":"/old/Lease.md","opened":1735776000,"pseudonymized":true}]}'
+    @(Get-Item (Join-Path $profilePath 'recents.json')) + @(Get-ChildItem $cases -Recurse -File) | ForEach-Object { $_.LastWriteTimeUtc = [DateTime]::new(2025, 1, 2, 0, 0, 0, [DateTimeKind]::Utc) }
+    $before = Get-OldProfile
+    Start-Mdoc
+    $second = Join-Path $documents "$secondTitle.docx"
+    Copy-Item tests/fixtures/import/text.docx $second
+    [Mdoc.Native]::OpenAs($second, $progId)
+    Wait-Document $secondTitle 'opened from the shell'
+    Assert-Text '^# Fixture Document' 'opened from the shell'
+    if (@(Get-Process mdoc | Where-Object { $_.MainWindowHandle -ne 0 }).Count -ne 1) { throw 'Opening a file left a second mdoc running.' }
+    Save-UiaEvidence 'opened'
+    Save-Screen 'opened'
+    Stop-Mdoc
+    if (-not (Test-Path -LiteralPath $vaultPath -PathType Container)) { throw 'The old profile got no Vault.' }
+    if (Test-Path -LiteralPath $recoveredKey) { throw 'vault-key.dpapi was written with no recovery key.' }
+    Assert-OldProfile 'after its first Vault'
+
+    # 4. The first profile's Vault, as copied from another computer: its
+    # recovery key opens it and goes to vault-key.dpapi beside it.
+    Remove-Item -LiteralPath $vaultPath -Recurse
+    Remove-Item -LiteralPath (Join-Path $profilePath 'session.json') -ErrorAction SilentlyContinue
+    Copy-Item -LiteralPath (Join-Path $earlier 'vault') -Destination $vaultPath -Recurse
+    Start-Mdoc
+    $field = Wait-For 'recovery key field' { Find-Control '^Recovery key$' ([System.Windows.Automation.ControlType]::Edit) }
+    Save-Screen 'recovery'
+    $field.SetFocus()
+    Send-Keys $recoveryKey
+    Send-Keys '{ENTER}'
+    Wait-For 'vault-key.dpapi beside the Vault' { Test-Path -LiteralPath $recoveredKey -PathType Leaf } | Out-Null
+    Wait-Document $documentTitle 'opened by the recovery key'
+    if (Find-Control '^Recovery key$' ([System.Windows.Automation.ControlType]::Edit)) { throw 'The recovery key opened the Vault and is still asked for.' }
+    Click-Control "^$documentTitle$"
+    Assert-NamesBack 'after the recovery key'
+    Stop-Mdoc
+
+    # 5. The next launch asks nothing.
+    Start-Mdoc
+    Assert-NamesBack 'after the recovery key and a relaunch'
+    Assert-NothingAsked 'after the recovery key and a relaunch'
+    Stop-Mdoc
+    Assert-OldProfile 'after the recovery key'
     $passed = $true
 } catch {
     $_ | Format-List * -Force | Out-File (Join-Path $evidence.FullName 'failure.txt')
     Write-Host "Smoke failed: $_"
     throw
 } finally {
+    Write-Host "Ran for $([int]([DateTime]::UtcNow - $started).TotalSeconds) seconds."
     try {
         if (-not $passed) { Save-UiaEvidence }
         if (-not $passed -and $screenReady) { Save-Screen 'failure' }
@@ -134,38 +416,46 @@ try {
     } finally {
         try {
             # Forced termination is cleanup only; it can never make the smoke pass.
-            if ($app -and -not $app.HasExited) { $app.Kill($true); $app.WaitForExit() }
+            # Any other mdoc, such as a second launch, would lock its file.
+            Get-Process mdoc, mdoc-mcp -ErrorAction SilentlyContinue | ForEach-Object { $_.Kill($true); $_.WaitForExit() }
             $uninstaller = Join-Path $installDir 'uninstall.exe'
             if ($installAttempted -and (Test-Path -LiteralPath $uninstaller)) {
-                # NSIS must preserve the DPAPI Vault key across uninstall/reinstall; it
-                # keeps the path an earlier build gave it for saved cases.
+                # NSIS must preserve both DPAPI Vault keys across uninstall/reinstall.
                 # Seed only after the app exits: dummy bytes are not a real key.
-                $vaultKey = Join-Path $profilePath 'cases/key.dpapi'
-                $dummyVaultKeyCreated = $false
+                $dummies = [System.Collections.Generic.List[string]]::new()
                 try {
-                    if (-not (Test-Path -LiteralPath $vaultKey)) {
-                        New-Item -ItemType Directory -Path (Split-Path $vaultKey) -Force | Out-Null
-                        New-Item -ItemType File -Path $vaultKey -Value 'mdoc CI uninstall sentinel (not a DPAPI key)' | Out-Null
-                        $dummyVaultKeyCreated = $true
+                    foreach ($key in $oldKey, $recoveredKey) {
+                        if (-not (Test-Path -LiteralPath $key)) {
+                            New-Item -ItemType Directory -Path (Split-Path $key) -Force | Out-Null
+                            New-Item -ItemType File -Path $key -Value 'mdoc CI uninstall sentinel (not a DPAPI key)' | Out-Null
+                            $dummies.Add($key)
+                        }
                     }
+                    $keys = (Get-FileHash -Algorithm SHA256 -LiteralPath $oldKey, $recoveredKey).Hash -join ' '
                     # _?= runs in place, so WaitForExit observes the real uninstaller.
                     Run-Installer $uninstaller "/S _?=$installDir"
-                    if (Test-Path -LiteralPath (Join-Path $installDir 'mdoc.exe')) {
-                        throw 'Uninstall left mdoc.exe installed.'
+                    foreach ($binary in 'mdoc.exe', 'mdoc-mcp.exe') {
+                        if (Test-Path -LiteralPath (Join-Path $installDir $binary)) { throw "Uninstall left $binary installed." }
                     }
-                    if (Test-Path -LiteralPath (Join-Path $installDir 'mdoc-mcp.exe')) {
-                        throw 'Uninstall left mdoc-mcp.exe installed.'
+                    if (@(Get-StartEntries).Count -ne 0) { throw 'Uninstall left the Start menu entry.' }
+                    if (Get-UninstallEntry) { throw 'Uninstall left mdoc under Installed apps.' }
+                    foreach ($type in $openWithTypes) {
+                        $openWith = Get-Item "Registry::HKEY_CLASSES_ROOT\.$type\OpenWithProgids" -ErrorAction SilentlyContinue
+                        if ($openWith -and $openWith.GetValueNames() -contains $progId) { throw "Uninstall left mdoc under Open with for .$type." }
                     }
-                    if (-not (Test-Path -LiteralPath $vaultKey -PathType Leaf)) {
-                        throw 'Uninstall deleted the Vault key (cases/key.dpapi).'
+                    foreach ($class in $progId, 'Applications\mdoc.exe') {
+                        if (Test-Path "Registry::HKEY_CLASSES_ROOT\$class") { throw "Uninstall left the $class registration." }
                     }
-                    'Uninstall preserved cases/key.dpapi.' | Tee-Object -FilePath (Join-Path $evidence.FullName 'vault-key.txt')
+                    foreach ($key in $oldKey, $recoveredKey) {
+                        if (-not (Test-Path -LiteralPath $key -PathType Leaf)) { throw "Uninstall deleted a Vault key ($key)." }
+                    }
+                    if ($keys -ne ((Get-FileHash -Algorithm SHA256 -LiteralPath $oldKey, $recoveredKey).Hash -join ' ')) { throw 'Uninstall changed a Vault key.' }
+                    if ($passed) { Assert-OldProfile 'in the uninstall' }
+                    'Uninstall preserved cases/key.dpapi and vault-key.dpapi.' | Tee-Object -FilePath (Join-Path $evidence.FullName 'vault-key.txt')
                     Write-Host 'Uninstall completed.'
                 } finally {
                     # Never remove a key that was already present before seeding.
-                    if ($dummyVaultKeyCreated -and (Test-Path -LiteralPath $vaultKey)) {
-                        Remove-Item -LiteralPath $vaultKey
-                    }
+                    foreach ($key in $dummies) { if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key } }
                 }
             }
         } catch {

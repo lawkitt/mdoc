@@ -15,18 +15,19 @@ How desktop and mobile builds are cut, signed, accepted and published.
 
 ## Pipeline rules
 
-- Every action is pinned to a full commit SHA; only the release-publishing
-  job has `contents: write`. The default `GITHUB_TOKEN` is read-only,
-  Actions cannot approve PRs, and fork PRs need approval to run.
+- Actions are pinned to full commit SHAs; only the release-publishing job
+  has `contents: write`. The default `GITHUB_TOKEN` is read-only; Actions
+  cannot approve PRs; fork PRs need approval to run.
 - Each platform's secrets live in its own environment, which admits only
-  `main` and its own tags, with no required reviewers.
+  `main` and its own tags, without required reviewers.
 - No signing secret or upload key is on the maintainer's machines,
   readable from a feature branch, or in chat, files or remote URLs. Only the
   maintainer enters or revokes one.
-- Nothing a user can install is published without the maintainer: agents
-  stop at drafts and internal tracks.
+- Nothing installable is published without the maintainer: agents stop at
+  drafts and internal tracks.
 - Never pipe answers to `just release`'s prompts; an unattended run passes
   `--yes`.
+- No runner: agents run `scripts/release/rerun-no-runner.sh <run-id>` unasked.
 
 ## macOS signing
 

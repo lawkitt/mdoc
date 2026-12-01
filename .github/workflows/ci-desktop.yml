@@ -8,8 +8,9 @@ name: CI desktop
 # render test alone can take 20 minutes (#1243). The summary,
 # `ci/macos` or `ci/windows (hosted)`, is the check merge-gate reads. The
 # merge queue calls it on the queue commit, once per OS: macOS always runs
-# here, Windows when the PC falls back. Every step is a `just` recipe or a
-# script, so a failure reproduces locally (ADR 0037).
+# here, Windows when the PC falls back. Beside them on macOS, the sheet job
+# compares the renders with main's; it decides nothing. Every step is a `just`
+# recipe or a script, so a failure reproduces locally (ADR 0037).
 on:
   workflow_call:
     inputs:
@@ -78,6 +79,8 @@ jobs:
     runs-on: ${{ fromJSON('{"macos":"macos-26","windows":"windows-latest"}')[inputs.os] }}
     # Job limits (ADR 0095); hosted Windows builds take 32 minutes cold.
     timeout-minutes: ${{ inputs.os == 'windows' && 45 || 30 }}
+    outputs:
+      renders: ${{ steps.renders.outcome }}
     env:
       SCREENS: ${{ inputs.screens }}
     steps:
@@ -188,6 +191,52 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: true
+
+  # The change sheet: the screens whose pixels changed against main's render
+  # set, before and after, or a line that none did (scripts/ci/render-sheet.py).
+  # It never fails or delays the job: the summary does not need it, its name
+  # is none of merge-gate's parts (ci/macos…), and an error leaves it green
+  # with an annotation. On Linux, off the scarce macOS runners. It runs the
+  # tested commit's script with the workflow's read-only token, as the jobs
+  # that draw do. Not for main itself, which is what it compares with.
+  sheet:
+    name: render sheet
+    needs: test
+    if: >-
+      ${{ !cancelled() && needs.test.outputs.renders == 'success' &&
+      (github.ref != 'refs/heads/main' || inputs.ref != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          # The history, for the nearest ancestor main has a set of; trees
+          # only, no file contents.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Compare with main's set
+        id: sheet
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name renders-macos --dir "$RUNNER_TEMP/renders"
+          python3 -I scripts/ci/render-sheet.py "$RUNNER_TEMP/renders" "$RUNNER_TEMP/sheet"
+      - name: Change sheet
+        if: steps.sheet.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: renders-macos-sheet
+          path: ${{ runner.temp }}/sheet
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+          compression-level: 0
 
   # The check merge-gate reads. Green only when every job ran and passed, so
   # a missing, cancelled or skipped part never looks green (as ci/detection);

@@ -7,7 +7,7 @@ Run them from the repository root; most have a `just` recipe.
 |---|---|
 | top | `lib.sh` (shared helpers, sourced), `tools.env` (pinned tool versions), `setup.sh` (every CI job's first step) and `queue-runner.sh` (the PC's merge-queue runner, whose installed copies update themselves from these paths) |
 | `ci/` | The merge gate, the area table (`ci-areas.txt`), the queue runner's setup, the detection gate, the quarantine list, CI stats and nightly issues, and their suites |
-| `release/` | `just release`, version stamping and checks, the published release's update check, Apple signing credentials for CI |
+| `release/` | `just release`, version stamping and checks, reruns of release jobs that got no runner, the published release's update check, Apple signing credentials for CI |
 | `desktop/` | Packaging, signing, the installer's runtime, smoke tests, the icon, performance runs |
 | `ios/` | The iOS core build, the iOS CI job and its shards, archives and TestFlight, device tests and surveys |
 | `android/` | The Android core build, SDK and NDK installs, the Android CI job, the emulator, device tests and surveys |
