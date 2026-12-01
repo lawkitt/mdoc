@@ -147,6 +147,7 @@ trap cleanup EXIT
 # Suites added on their own line (snapshots fetch) merge without touching the list above.
 suites+=(ci/test-snapshots-fetch.sh)
 suites+=(ci/test-nightly.sh)
+suites+=(release/test-rerun-no-runner.sh)
 suites+=(ci/test-ci-stats.sh)
 suites+=(dev/test-fixed-delays.sh)
 suites+=(dev/test-docs-lint.sh)

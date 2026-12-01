@@ -1,7 +1,7 @@
 # Releases
 
-How desktop and mobile builds are cut, signed, accepted and published; the
-recipes and workflows say how each step runs.
+How builds are cut, signed, accepted and published; the recipes and
+workflows say how each step runs.
 
 ## Targets and channels
 
@@ -11,7 +11,7 @@ recipes and workflows say how each step runs.
   and Scoop return with signed `1.0` builds. No Nix.
 - A future `.msi` reuses UpgradeCode `3D50EAE8-D339-41B6-82BC-126389601487`.
 - The installer lists mdoc under Open with, never as the default app.
-- iOS ships through TestFlight and then the App Store. Android ships to
+- iOS ships through TestFlight, then the App Store. Android ships to
   Play's internal track and as a Play-signed APK on a draft GitHub Release.
 
 ## Pipeline rules
@@ -29,6 +29,8 @@ recipes and workflows say how each step runs.
   stop at drafts and internal tracks.
 - Never pipe answers to `just release`'s prompts; an unattended run passes
   `--yes`.
+- When release jobs get no macOS runner, run
+  `scripts/release/rerun-no-runner.sh <run-id>` without asking.
 
 ## macOS signing
 
@@ -116,18 +118,17 @@ these.
 
 - Agents never sign in to App Store Connect, and only the maintainer
   changes `MARKETING_VERSION`.
-- **Gate:** `just ios-device-test` on the commit to be tagged. If the gate
-  phone is unreachable, tell the maintainer and tag nothing; the gate is
-  never skipped. A build for Lawyers also passes on the iPhone 17 Pro,
-  which gets mdoc from TestFlight only.
+- **Gate:** `just ios-device-test` on the commit to be tagged. If its phone
+  is unreachable, tell the maintainer and tag nothing. A build for Lawyers
+  also passes on the iPhone 17 Pro, which gets mdoc from TestFlight only.
 - **What to Test**, kept outside the repository, says what is new for
   testers since the last uploaded build (from the `changes/ios/` and
   `changes/mobile/` fragments; recognition in a line or none), what to try
   and the known gaps.
 - An agent on the Mac with the gate's phone tags with `just release-ios`
   and reports version, build and run link once the build is in
-  "Maintainer". Rerun a runner or network failure once; any other failure
-  gets a fix PR and a new `rc.N`.
+  "Maintainer". Rerun a network failure once; any other gets
+  a fix PR and a new `rc.N`.
 - Builds for the "Lawyers" group (5 to 10 invited testers, no public link)
   go at most weekly, for a fix that affects testers; internal builds have
   no cap. The maintainer adds testers, answers Beta App Review and releases
