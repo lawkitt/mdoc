@@ -1182,6 +1182,21 @@ const OPEN: &[(u64, &[Op])] = &[
             op(Mark, 2, 3, false),
         ],
     ),
+    // #1506 without the move: the box loses the undone name for a moment,
+    // and another member's name takes PERSON_1.
+    (
+        8100340,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, false),
+            op(Move, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Mark, 1, 0, true),
+        ],
+    ),
 ];
 
 #[test]
