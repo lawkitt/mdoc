@@ -5,6 +5,7 @@
 // `tree` and `wait`, which then look again (about 4 s).
 import AppKit
 import ApplicationServices
+import Vision
 
 let usage = """
 ax trusted                         can this process use Accessibility, post events
@@ -20,6 +21,7 @@ ax drag X1 Y1 X2 Y2                a real mouse drag
 ax type TEXT                       real key events
 ax key CODE [cmd,shift,ctrl]       a real key press
 ax windows [OWNER]                 on-screen windows: id, owner, layer, bounds
+ax ocr FILE.png                    the text drawn in a window capture
 ax dialogs                         windows of the system's prompt processes
 """
 
@@ -204,6 +206,14 @@ case "key":
 case "windows":
     let o = args.count > 1 ? args[1] : ""
     windowList { o.isEmpty || $0 == o }
+case "ocr":
+    guard let image = NSImage(contentsOfFile: arg(1))?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { fail("no image") }
+    let request = VNRecognizeTextRequest()
+    request.usesLanguageCorrection = false
+    try? VNImageRequestHandler(cgImage: image).perform([request])
+    let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    print(lines.joined(separator: "\n"))
+    exit(lines.isEmpty ? 1 : 0)
 case "dialogs":
     let prompts = ["CoreServicesUIAgent", "SecurityAgent", "coreautha", "UserNotificationCenter", "tccd", "universalAccessAuthWarn"]
     windowList { prompts.contains($0) }

@@ -128,7 +128,8 @@ shot home; ax dialogs
 
 say "press through Accessibility: About"
 ax menu "$(pid)" mdoc "About mdoc"; sleep 3
-tree about 5; shot about; cat "$out/tree-about.txt"; grep -n "0\.4\.0" "$out/tree-about.txt" && result version "0.4.0 read in the tree" || result version "not in the tree"
+tree about 5; shot about; ax ocr "$(ls "$out"/*-about-mdoc-0-*.png)" >"$out/about-ocr.txt"; cat "$out/about-ocr.txt"
+grep -n "Version 0\.4\.0" "$out/about-ocr.txt" && result version "read from the window's capture" || result version "not read"
 ax key 53; sleep 1
 
 say "open a file through the OS"
@@ -170,7 +171,7 @@ ax press "$(pid)" "Apply all replacements" || ax press "$(pid)" Apply AXButton; 
 printf 'nothing yet' | pbcopy; ax menu "$(pid)" File "Copy for AI"; sleep 4
 LANG=en_US.UTF-8 pbpaste >"$out/clipboard-ai.txt"; head -c 600 "$out/clipboard-ai.txt"; echo
 grep -q 'PERSON_' "$out/clipboard-ai.txt" && result names "aliases on the clipboard" || result names "no aliases on the clipboard"
-tree copied 5; shot copied
+doc_text applied; tree copied 5; shot copied
 
 say "shelf"
 ax extras "$(pid)"; ax windows mdoc
@@ -215,7 +216,8 @@ launch "$app"
 for _ in $(seq 30); do [ -n "$(pid)" ] && ax windows mdoc | grep -q . && break; sleep 1; done
 sleep 4; tree relaunch 20; cat "$out/tree-relaunch.txt"; shot relaunch
 ax dialogs | grep . && result prompt-relaunch shown || result prompt-relaunch none
-doc_text relaunch && result relaunch-text yes || result relaunch-text no
+ax press "$(pid)" first AXRow; sleep 4; tree relaunch-first 5; shot relaunch-first
+doc_text relaunch && cmp "$out/text-applied.md" "$out/text-relaunch.md" && result relaunch-text yes || result relaunch-text no
 printf 'nothing yet' | pbcopy; ax menu "$(pid)" File "Copy for AI"; sleep 4
 LANG=en_US.UTF-8 pbpaste >"$out/clipboard-ai-relaunch.txt"
 cmp "$out/clipboard-ai.txt" "$out/clipboard-ai-relaunch.txt" && grep -q PERSON_ "$out/clipboard-ai.txt" && result relaunch-names "same aliases" || result relaunch-names "not the same"
