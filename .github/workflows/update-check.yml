@@ -66,25 +66,32 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+    outputs:
+      outcome: ${{ steps.update.outcome }}
+      notrun: ${{ steps.update.outputs.notrun }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: scripts
       # Timed as a step, so a hang fails (and is reported) rather than cancels.
-      - timeout-minutes: 30
+      - id: update
+        timeout-minutes: 30
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           FROM: ${{ needs.pick.outputs.from }}
           TO: ${{ needs.pick.outputs.to }}
-        run: scripts/release/update-check.sh run "$FROM" "$TO"
+        # One or two tags, checked by pick.
+        run: |
+          # shellcheck disable=SC2086
+          scripts/release/update-check.sh run "$TO" $FROM
 
-  # A job cancelled for want of a runner is not a failed update: it is
-  # rerun, or recorded as not run.
+  # Only a failed update is a bug. No runner, a failed pick or GitHub itself
+  # failing (notrun) leaves a red run to rerun or record as not run.
   report:
     needs: [pick, update]
-    if: ${{ always() && contains(needs.*.result, 'failure') }}
+    if: ${{ always() && needs.update.outputs.outcome == 'failure' && needs.update.outputs.notrun != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -101,5 +108,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DRY_RUN: ${{ inputs.dry-run || false }}
           FROM: ${{ needs.pick.outputs.from }}
-          TO: ${{ inputs.to || github.event.release.tag_name }}
-        run: scripts/release/update-check.sh report "$FROM" "$TO"
+          TO: ${{ needs.pick.outputs.to }}
+        run: |
+          # shellcheck disable=SC2086
+          scripts/release/update-check.sh report "$TO" $FROM
