@@ -1262,6 +1262,21 @@ const FOUND: &[(u64, &[Op])] = &[
             op(ReplaceAndCopy, 0, 0, true),
         ],
     ),
+    // #1505 and #1506: another member's name took the alias of an undone one,
+    // whose box lost it for a moment. Names found again fold at once (#1513).
+    (
+        8100340,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, false),
+            op(Move, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Mark, 1, 0, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -1320,22 +1335,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Redo, 0, 0, true),
             op(Apply, 0, 0, true),
             op(Save, 0, 0, true),
-        ],
-    ),
-    // #1505 and #1506: the box loses the undone name for a moment, and another
-    // member's name takes PERSON_1.
-    (
-        8100340,
-        "a saved reply names Boris Ivanov where Clara Moss stood",
-        &[
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, false),
-            op(Move, 2, 1, true),
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(FillBox, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(Mark, 1, 0, true),
         ],
     ),
     // #1505: a name marked again after its Cancel takes back its alias, which
