@@ -116,7 +116,8 @@ int main(void) {
 }
 EOF
   sign_and_register
-  open -g -W "$app" || true
+  # With a document, as Open With launches it.
+  open -g -W -a "$app" "$dir/fixtures/reference.pdf" || true
   if [ "$(cat "$dir/probe" 2>/dev/null)" != "$dir/profile" ]; then
     remove_app
     die "macOS did not pass on the wrapper's LSEnvironment: removed it, mdoc was not started"
