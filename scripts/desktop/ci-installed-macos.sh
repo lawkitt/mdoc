@@ -40,6 +40,8 @@ second='Opened from Finder'
 shared='Shared document'
 shared_heading='# Garden lease'
 vault=$profile/vault
+claude="$HOME/Library/Application Support/Claude"
+claude_made=
 
 step() { printf '\n== %s [%s]\n' "$*" "$(date -u +%T)"; }
 [ ! -e "$app" ] || die "$app already exists"
@@ -59,7 +61,8 @@ finish() {
   # Forced termination is cleanup only; it can never make the check pass.
   pkill -x mdoc
   hdiutil detach -quiet -force "$mount" 2>/dev/null
-  rm -rf "$app" "$profile" "$HOME/Library/Application Support/Claude" "$earlier" "$documents" "$RUNNER_TEMP/mdoc-unmarked" "$RUNNER_TEMP"/mdoc-{qr,frame}.png
+  rm -rf "$app" "$profile" "$earlier" "$documents" "$RUNNER_TEMP/mdoc-unmarked" "$RUNNER_TEMP"/mdoc-{qr,frame}.png
+  [ -z "$claude_made" ] || rm -rf "$claude"
   security delete-generic-password -s "$service" -a case-key >/dev/null 2>&1
   security delete-generic-password -s "$service" -a vault-key >/dev/null 2>&1
   echo "Ran for $SECONDS seconds, exit $rc."
@@ -133,8 +136,9 @@ call_connector() { # tool [arguments]
   within 150 python3 scripts/desktop/connector-client.py --shim "$connector" --never "$name" \
     --transcript "$evidence/connector.txt" "$@" || die "the test MCP client failed in $1"
 }
-assert_said() { # answer is-error regex call
-  jq -e --argjson error "$2" --arg text "$3" '.isError == $error and (.text | test($text))' <<<"$1" >/dev/null ||
+# The whole answer: a document's text beside a refusal must not pass.
+assert_said() { # answer is-error text call
+  jq -e --argjson error "$2" --arg text "$3" '. == {text: $text, isError: $error}' <<<"$1" >/dev/null ||
     die "$4 answered: $1"
 }
 
@@ -350,9 +354,9 @@ fi
 step "the AI connector"
 # Off until Settings turns it on, which adds the installed shim to Claude
 # Desktop; its folder stands for the app.
-claude="$HOME/Library/Application Support/Claude"
 [ ! -e "$claude" ] || die "$claude already exists"
 mkdir "$claude"
+claude_made=1
 start
 ax menu "$(pid)" mdoc "Settings…"
 ax press "$(pid)" '^AI connector$' AXRadioButton || die "no AI connector in Settings"
@@ -367,7 +371,9 @@ see '^Remove from Claude Desktop$' 15 AXButton || die "Claude Desktop was not ad
 ax press "$(pid)" '^Close Settings$' AXButton
 entry=$(jq -c .mcpServers.mdoc "$claude/claude_desktop_config.json")
 connector=$(jq -r .command <<<"$entry")
-jq -e --arg shim "$app/Contents/MacOS/mdoc-mcp" '.command == $shim and ((.args // []) == []) and (has("env") | not)' <<<"$entry" >/dev/null ||
+refused='No Project is shared with AI apps. Ask the user to share one in mdoc.'
+note='Note: names and other identifying details in this document were replaced with aliases such as PERSON_1. Keep every alias exactly as written, with the same capitals, underscore and number. Do not invent new aliases or guess the real values; they are restored locally after your reply.'
+jq -e --arg shim "$app/Contents/MacOS/mdoc-mcp" '. == {command: $shim, args: []}' <<<"$entry" >/dev/null ||
   die "Claude Desktop's entry is not the installed shim alone: $entry"
 
 # AI apps read a shared Project's documents, never Unfiled. Its name is
@@ -390,12 +396,12 @@ quit_mdoc
 
 # The shim starts mdoc. Nothing is shared, so it reads nothing.
 answer=$(call_connector list_documents)
-assert_said "$answer" true '^No Project is shared' "list_documents, nothing shared"
+assert_said "$answer" true "$refused" "list_documents, nothing shared"
 poll 60 has_window || die "the connector started no mdoc"
 assert_installed
 [[ $(ps -o args= -p "$(pid)") == *--mdoc-connector-launch* ]] || die "the connector started mdoc as: $(ps -o args= -p "$(pid)")"
 answer=$(call_connector get_document '{"doc_id": "any"}')
-assert_said "$answer" true '^No Project is shared' "get_document, nothing shared"
+assert_said "$answer" true "$refused" "get_document, nothing shared"
 see '^mdoc test client asked for documents$' 15 || die "no share prompt"
 save_evidence connector-share
 ax press "$(pid)" '^Share$' AXButton '^mdoc test client asked for documents$' || die "no Share in the prompt"
@@ -403,16 +409,16 @@ see '^Stop sharing$' 15 AXButton || die "the Project was not shared"
 
 # Aliases only.
 listed=$(call_connector list_documents)
-assert_said "$listed" false '^\{"documents":' list_documents
-doc_id=$(jq -er --arg label "${shared_heading#\# }" \
-  '.text | fromjson | .documents | select(length == 1 and .[0].label == $label and .[0].state == "ready") | .[0].doc_id' <<<"$listed") ||
+doc_id=$(jq -er --arg label "${shared_heading#\# }" '
+  select(.isError == false) | .text | fromjson | .documents[0].doc_id as $id
+  | select(. == {documents: [{doc_id: $id, label: $label, chars: 24, words: 4, state: "ready"}]}) | $id' <<<"$listed") ||
   die "list_documents listed: $listed"
 read_call=$(jq -cn --arg id "$doc_id" '{doc_id: $id}')
 answer=$(call_connector get_document "$read_call")
-assert_said "$answer" false "\n---\\s+$shared_heading\\s+PERSON_1\\s*\$" get_document
+assert_said "$answer" false "$note"$'\n\n---\n\n'"$shared_heading"$'\n\nPERSON_1' get_document
 reply=$(jq -cn --arg id "$doc_id" '{kind: "reply", markdown: "PERSON_1 signs on Monday.", read: [$id]}')
 answer=$(call_connector deliver_reply "$reply")
-assert_said "$answer" false '^Delivered to mdoc as a reply\. mdoc restored 1 value\.$' deliver_reply
+assert_said "$answer" false 'Delivered to mdoc as a reply. mdoc restored 1 value.' deliver_reply
 
 # mdoc shows the reply with the name back.
 see '^1 new from AI apps, open the newest$' 15 || die "no badge for the reply"
@@ -430,7 +436,7 @@ ax press "$(pid)" '^Stop sharing$' AXButton
 sharing_stopped() { ! see '^Stop sharing$' 0 AXButton; }
 poll 15 sharing_stopped || die "Stop sharing is still there"
 answer=$(call_connector get_document "$read_call")
-assert_said "$answer" true '^No Project is shared' "get_document, sharing stopped"
+assert_said "$answer" true "$refused" "get_document, sharing stopped"
 quit_mdoc
 assert_old_profile "after the connector"
 ! ls "$HOME"/Library/Logs/DiagnosticReports/mdoc* >/dev/null 2>&1 || die "mdoc left a crash report"
