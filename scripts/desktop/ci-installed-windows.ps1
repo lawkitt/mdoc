@@ -500,7 +500,7 @@ try {
     $listed = Call-Connector 'list_documents'
     Assert-Said $listed $false '^\{"documents":' 'list_documents'
     $shared = @(($listed.text | ConvertFrom-Json).documents)
-    if ($shared.Count -ne 1 -or $shared[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
+    if ($shared.Count -ne 1 -or $shared[0].label -cne ($sharedHeading -replace '^# ') -or $shared[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
     $read = Call-Connector 'get_document' @{ doc_id = $shared[0].doc_id }
     Assert-Said $read $false "\n---\s+$sharedHeading\s+PERSON_1\s*$" 'get_document'
     $alias = [regex]::Match($read.text, '\w+\s*$').Value.Trim()
