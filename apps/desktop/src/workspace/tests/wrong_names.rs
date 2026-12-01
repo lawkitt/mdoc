@@ -1279,6 +1279,21 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Mark, 2, 3, false),
         ],
     ),
+    // #1513: a move while the proposals wait to be found again, after a Redo,
+    // loses them.
+    (
+        18100590,
+        "Copy for AI of document 1 leaked Anna Petrova",
+        &[
+            op(Mark, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Scan, 1, 0, true),
+            op(Undo, 1, 0, true),
+            op(Redo, 1, 0, false),
+            op(MoveNew, 1, 0, true),
+            op(ReplaceAndCopy, 1, 0, true),
+        ],
+    ),
 ];
 
 #[test]
