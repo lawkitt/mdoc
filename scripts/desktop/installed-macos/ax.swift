@@ -149,8 +149,9 @@ case "menu":
     guard let bar = copy(app(arg(1)), kAXMenuBarAttribute) else { fail("no menu bar") }
     var at = bar as! AXUIElement
     for name in args.dropFirst(2) {
-        var next: AXUIElement?
-        walk(at, 0) { e, _ in if next == nil && !CFEqual(e, at) && str(e, kAXTitleAttribute) == name { next = e }; return next == nil }
+        // Direct items only: the Apple menu's Recent Items names apps too.
+        let below = children(at).flatMap { str($0, kAXRoleAttribute) == kAXMenuRole ? children($0) : [$0] }
+        let next = below.first { str($0, kAXTitleAttribute) == name }
         guard let n = next else { fail("no menu item \(name)") }
         at = n
     }
