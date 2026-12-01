@@ -450,7 +450,8 @@ try {
     # AI apps read a shared Project's documents, never Unfiled. Its names are
     # replaced there: with no model, a move leaves nothing Ready.
     $third = Join-Path $documents "$sharedTitle.md"
-    Set-Content -LiteralPath $third -Value $name -NoNewline
+    # A line break more than the first document, or mdoc asks to open that one.
+    Set-Content -LiteralPath $third -Value $name
     [Mdoc.Native]::OpenAs($third, $progId)
     Wait-Document $sharedTitle 'opened from the shell'
     Click-Control '^Pseudonymize$'
