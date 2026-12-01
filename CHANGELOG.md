@@ -4,6 +4,23 @@ All notable changes to **mdoc** are documented here.
 
 ## Unreleased
 
+## [0.4.0] - 2026-12-01
+
+- **An AI reply in the box keeps naming the same people after a Project
+  move.** The move numbers a document's names anew, and the box could take
+  one name's alias for another's, so the reply showed and copied the wrong
+  name. Deleting the Project did the same (fixes #1453).
+
+- **Headless renders check as they go.** A screen in the wrong state fails
+  the run where its scene builds it, with the theme and the screen named, and
+  `just headless-renders --asserts` checks every screen in both themes without
+  drawing (fixes #1477).
+
+- **Headless renders of a few screens.** `just headless-renders <dir> '<globs>'`
+  draws only the screens whose names match, in both themes, and fails before
+  drawing when a glob matches none. The rest of the story still runs, so the
+  pictures are a full run's (fixes #1476).
+
 - **Cancel on a name marked by hand leaves its word as it was.** In an
   Unfiled document the word no longer counts as a name that is not replaced,
   so Copy for AI does not refuse it. A document already left that way comes
