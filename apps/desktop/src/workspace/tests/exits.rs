@@ -284,6 +284,14 @@ enum Scenario {
     ClosedThenMoved,
 }
 
+/// Where a move takes it.
+enum Place {
+    Project(String),
+    /// A Project, but not this one.
+    NotIn(String),
+    Unfiled,
+}
+
 /// How a document moves. A drag moves as `Into` does (`move_document`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Move {
@@ -613,6 +621,12 @@ impl Fixture<'_> {
             });
             self.cx.run_until_parked();
         }
+        let expected = match (way, &other) {
+            (Move::New, _) => Place::NotIn(self.project.clone()),
+            (Move::Into, Some(other)) => Place::Project(other.clone()),
+            (Move::Undone, _) => Place::Project(self.project.clone()),
+            _ => Place::Unfiled,
+        };
         let tab = self.change_while_finding();
         let document = self.document.clone();
         tabs.update_in(self.cx, |tabs, window, cx| {
@@ -630,7 +644,7 @@ impl Fixture<'_> {
             }
         });
         self.cx.run_until_parked();
-        self.moved(tab);
+        self.moved(tab, expected);
     }
 
     /// Its tab closes before its names are found again, and the stored
@@ -647,14 +661,20 @@ impl Fixture<'_> {
             tabs.move_document_to_new_project(document, window, cx)
         });
         self.cx.run_until_parked();
-        self.moved(tab);
+        self.moved(tab, Place::NotIn(self.project.clone()));
     }
 
     /// The document moved: where it is now, open or stored as before.
-    fn moved(&mut self, tab: u64) {
+    fn moved(&mut self, tab: u64, expected: Place) {
         let tabs = self.tabs.clone();
         let place = |tabs: &Workspace| tabs.project_of(self.document.as_str());
-        if let Some(project) = self.cx.update(|_, cx| place(tabs.read(cx))) {
+        let now = self.cx.update(|_, cx| place(tabs.read(cx)));
+        match expected {
+            Place::Project(project) => assert_eq!(now, Some(project)),
+            Place::NotIn(project) => assert!(now.is_some() && now != Some(project)),
+            Place::Unfiled => assert_eq!(now, None),
+        }
+        if let Some(project) = now {
             self.project = project;
         }
         let document = self.document.clone();

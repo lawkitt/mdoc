@@ -1609,6 +1609,73 @@ fn a_move_of_a_document_still_finding_its_names_takes_them_along() {
     }
 }
 
+/// Review of #1517: what a move takes along of a review still finding its
+/// names rewrites no literal in the text, brings back no forgotten name,
+/// splits no one, and stops the move while it can't be read.
+#[test]
+fn a_move_takes_along_found_names_as_they_are() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "Boris Ivanov saw PERSON_1. Ivanov left.";
+    // Saved over `text`, as if Boris took PERSON_1 before the text held it.
+    let awaits = |text: &str| {
+        let mut review = mdoc_pii::Review::default();
+        review.refresh(text);
+        review.add_manual(text, 0..12, Category::Person).unwrap();
+        let mut saved = serde_json::to_value(review.save()).unwrap();
+        saved["awaiting_discovery"] = true.into();
+        let alias = review.export_identities()[0].alias.clone();
+        let json = saved
+            .to_string()
+            .replace(&format!("\"{alias}\""), "\"PERSON_1\"");
+        serde_json::from_str::<serde_json::Value>(&json).unwrap()
+    };
+    let saved = awaits(text);
+    let awaiting = |id: &str, saved: &serde_json::Value| {
+        let review = serde_json::from_value(saved.clone()).unwrap();
+        (vault.update_document(id, |d| d.review = Some(review))).unwrap();
+    };
+    // The literal PERSON_1 stays: only the mapping learns the name.
+    let known = new_project(&vault, "Known", &[person("PERSON_2", &["Boris Ivanov"])]).id;
+    let literal = new_document(&vault, None, "Literal", text);
+    awaiting(&literal, &saved);
+    let moved = vault.move_document(&literal, Some(&known)).unwrap();
+    assert_eq!(moved.document.markdown, text);
+    // New to its Project, the name gets an alias the text does not hold.
+    let empty = new_project(&vault, "Empty", &[]).id;
+    let second = new_document(&vault, None, "Second", text);
+    awaiting(&second, &saved);
+    vault.move_document(&second, Some(&empty)).unwrap();
+    let names = vault.project(&empty).unwrap().mapping.identities;
+    let boris: Vec<_> = (names.iter())
+        .filter(|i| i.originals.iter().any(|o| o.contains("Ivanov")))
+        .collect();
+    assert_eq!(boris.len(), 1, "one person: {names:?}");
+    assert_ne!(boris[0].alias, "PERSON_1");
+    // Forgotten where it was, it stays forgotten.
+    let source = new_project(&vault, "Source", &[person("PERSON_1", &["Boris Ivanov"])]).id;
+    let plain = "Boris Ivanov signed.";
+    let third = new_document(&vault, Some(&source), "Third", plain);
+    awaiting(&third, &awaits(plain));
+    vault
+        .update_project(&source, |project| {
+            project.mapping.identities[0].originals.clear()
+        })
+        .unwrap();
+    let clean = new_project(&vault, "Clean", &[]).id;
+    vault.move_document(&third, Some(&clean)).unwrap();
+    let names = vault.project(&clean).unwrap().mapping.exported();
+    assert!(names.is_empty(), "{names:?}");
+    // A review from a newer mdoc: the move stops, and nothing is lost.
+    let mut newer = awaits(plain);
+    newer["format"] = 9999.into();
+    let fourth = new_document(&vault, None, "Fourth", plain);
+    awaiting(&fourth, &newer);
+    assert!(vault.move_document(&fourth, Some(&clean)).is_err());
+    let stored = vault.document(&fourth).unwrap();
+    assert!(stored.review.is_some() && stored.project.is_none());
+}
+
 #[test]
 fn a_move_clears_the_documents_saved_review() {
     let folder = Folder::new();
