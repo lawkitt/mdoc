@@ -13,6 +13,7 @@ jobs:
       matrix:
         scenario: [installed, lost-vault]
         tag: [v0.4.0, v0.4.0-rc.6]
+        n: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,5 +53,5 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: evidence-${{ matrix.scenario }}-${{ matrix.tag }}
+          name: evidence-${{ matrix.scenario }}-${{ matrix.tag }}-${{ matrix.n }}
           path: installed-windows-evidence/*

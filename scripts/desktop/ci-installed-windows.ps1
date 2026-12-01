@@ -193,9 +193,10 @@ function Start-Mdoc {
     if ($script:app.Path -ne $exe) { throw "The Start entry started $($script:app.Path), not $exe." }
     $script:window = Wait-For 'visible UI Automation main window titled mdoc' {
         foreach ($candidate in Get-AppWindows) {
+            # A restored document's title comes first.
             $state = $candidate.Current
             if ($state.ControlType -eq [System.Windows.Automation.ControlType]::Window -and
-                $state.Name -eq 'mdoc' -and -not $state.IsOffscreen -and
+                $state.Name -match '(^| — )mdoc$' -and -not $state.IsOffscreen -and
                 $state.BoundingRectangle.Width -gt 100 -and $state.BoundingRectangle.Height -gt 100) { return $candidate }
         }
     }
