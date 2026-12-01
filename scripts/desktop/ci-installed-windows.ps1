@@ -48,6 +48,15 @@ public static extern bool SetForegroundWindow(IntPtr window);
 public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")]
 public static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
+[DllImport("user32.dll")]
+static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
+// As the keyboard's own Home key: SendKeys sends the keypad's, which Shift undoes.
+public static void ShiftHome() {
+    keybd_event(0x10, 0, 0, IntPtr.Zero);
+    keybd_event(0x24, 0, 0x1, IntPtr.Zero);
+    keybd_event(0x24, 0, 0x1 | 0x2, IntPtr.Zero);
+    keybd_event(0x10, 0, 0x2, IntPtr.Zero);
+}
 // What Explorer runs for an app the user picks under Open with.
 public static void OpenAs(string file, string progId) {
     var info = new ShellInfo { fMask = 0x1 | 0x400, lpFile = file, lpClass = progId, lpVerb = "open", nShow = 1 };
@@ -232,7 +241,8 @@ function Replace-Name([string] $heading = '') {
     Assert-Text "^\s*$heading\s*$name\s*$" 'before replacing'
     if ($heading) {
         Send-Keys '^{END}'
-        Send-Keys '+{HOME}'
+        [Mdoc.Native]::ShiftHome()
+        Start-Sleep -Milliseconds 700
     }
     Send-Keys '^%p'
     Wait-For 'proposed replacement' { Find-Control '^Apply 1$' } | Out-Null
