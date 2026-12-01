@@ -13,8 +13,7 @@ survives updates. Each build decides its identity once at runtime; a dev
 build keeps its own key and Vault, so it can never create a key that later
 prompts the release. Launch reads the key with dialogs off, and a protected
 build migrates the login-keychain key on the next Unlock without changing
-it. CI can't see system dialogs, so a release that touches the key is
-checked by hand on a clean user account.
+it. Each release run checks on a hosted Mac that no dialog shows.
 
 ## Rejected
 
