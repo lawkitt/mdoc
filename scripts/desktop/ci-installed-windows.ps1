@@ -495,7 +495,6 @@ try {
     [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
     Click-Control '^Copy reply$'
     Wait-For 'restored reply' { [System.Windows.Forms.Clipboard]::GetText() -match "^\s*$name signs on Monday\.\s*$" } | Out-Null
-    if (Find-Control '^1 notice$') { Click-Control '^1 notice$'; Save-Screen 'tmp-notice'; Save-UiaEvidence 'tmp-notice' }
     Stop-Mdoc -Quit
     Assert-OldProfile 'after the connector'
     $passed = $true
