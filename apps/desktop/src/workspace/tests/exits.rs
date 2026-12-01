@@ -276,6 +276,21 @@ enum Scenario {
     /// edited paragraph; a stored document gets
     /// it from another writer.
     NewNameTyped,
+    /// A scan proposed Boris Ivanov; his replacement is undone and the
+    /// document moved at once, before its names are found again in the
+    /// changed text (#1513).
+    MovedWhileFinding(Move),
+    /// The same with the tab closed in between: the stored document moves.
+    ClosedThenMoved,
+}
+
+/// How a document moves. A drag moves as `Into` does (`move_document`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Move {
+    New,
+    Into,
+    UndoOfMove,
+    DeleteOfProject,
 }
 
 const READY: [Scenario; 2] = [Scenario::Ready, Scenario::UnknownNameInTheTitle];
@@ -301,9 +316,10 @@ impl Scenario {
             | Scenario::UnknownNameInTheTitle
             | Scenario::MappedNameAsWritten
             | Scenario::ChangedElsewhere => &["Anna Petrova"],
-            Scenario::NameFromAnotherDocument | Scenario::NameOnlyTheVaultKnows => {
-                &["Anna Petrova", "Boris Ivanov"]
-            }
+            Scenario::NameFromAnotherDocument
+            | Scenario::NameOnlyTheVaultKnows
+            | Scenario::MovedWhileFinding(_)
+            | Scenario::ClosedThenMoved => &["Anna Petrova", "Boris Ivanov"],
             Scenario::NewNameTyped => &["Anna Petrova", "Dana Rowe"],
         }
     }
@@ -473,7 +489,10 @@ impl Fixture<'_> {
         let tabs = self.tabs.clone();
         let cx = &mut *self.cx;
         match scenario {
-            Scenario::Ready | Scenario::UnknownNameInTheTitle => {}
+            Scenario::Ready
+            | Scenario::UnknownNameInTheTitle
+            | Scenario::MovedWhileFinding(_)
+            | Scenario::ClosedThenMoved => {}
             Scenario::NameFromAnotherDocument => {
                 let memo = open_applied(
                     &tabs,
@@ -525,11 +544,127 @@ impl Fixture<'_> {
                     .unwrap();
             }
         }
+        match scenario {
+            Scenario::MovedWhileFinding(way) => self.move_while_finding(way),
+            Scenario::ClosedThenMoved => self.close_then_move(),
+            _ => {}
+        }
         // An open tab's change may still be on its way to the Vault.
         if !READY.contains(&scenario) && self.letter.is_none() {
-            let readiness = vault(&tabs, cx).readiness(self.document.as_str());
+            let readiness = vault(&tabs, self.cx).readiness(self.document.as_str());
             assert!(!readiness.unwrap().is_ready(), "{scenario:?}");
         }
+    }
+
+    /// Scan the document, finding Boris Ivanov, replace him and undo that:
+    /// his proposal waits to be found again. Its tab.
+    fn change_while_finding(&mut self) -> u64 {
+        let tabs = self.tabs.clone();
+        tabs.update_in(self.cx, |tabs, window, cx| {
+            tabs.open_vault_document(self.document.clone(), window, cx)
+        });
+        self.cx.run_until_parked();
+        let tab = self.cx.update(|_, cx| tabs.read(cx).tabs.active());
+        let view = active(&tabs, self.cx);
+        view.update(self.cx, |view, cx| {
+            let text = view.editor.read(cx).text().to_owned();
+            let boris = |(start, name): (usize, &str)| mdoc_pii::Detection {
+                range: start..start + name.len(),
+                category: Person,
+                score: 0.9,
+                recognizer: mdoc_pii::Recognizer::Model,
+            };
+            let found = text.match_indices("Boris Ivanov").map(boris).collect();
+            view.scan_finding(found, cx);
+        });
+        self.cx.run_until_parked();
+        view.update_in(self.cx, |view, window, cx| {
+            view.apply_all_pii(&PiiApplyAll, window, cx)
+        });
+        // Nothing of it is written yet: neither Vault nor Project knows him.
+        self.cx.run_until_parked();
+        view.update_in(self.cx, |view, window, cx| {
+            view.editor
+                .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
+        });
+        tab
+    }
+
+    fn move_while_finding(&mut self, way: Move) {
+        let tabs = self.tabs.clone();
+        // Another Project, to move into.
+        let other = (way == Move::Into).then(|| {
+            let memo = open_applied(
+                &tabs,
+                self.cx,
+                self.dir.path(),
+                "memo.md",
+                "Clara Moss paid.",
+                &[("Clara Moss", Person)],
+            );
+            let other = new_project(&tabs, self.cx, memo);
+            written(self.cx);
+            other
+        });
+        if way == Move::UndoOfMove {
+            let document = self.document.clone();
+            tabs.update_in(self.cx, |tabs, window, cx| {
+                tabs.move_document_to_new_project(document, window, cx)
+            });
+            self.cx.run_until_parked();
+        }
+        let tab = self.change_while_finding();
+        let document = self.document.clone();
+        tabs.update_in(self.cx, |tabs, window, cx| {
+            let waits = tabs.tab_view(tab).unwrap();
+            assert!(waits.read(cx).pii.review().awaiting_discovery());
+            match way {
+                Move::New => tabs.move_to_new_project(tab, window, cx),
+                Move::Into => tabs.move_document(document, other, window, cx),
+                Move::UndoOfMove => tabs.undo_move(window, cx),
+                Move::DeleteOfProject => {
+                    let members = tabs.project_members(&self.project);
+                    let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
+                    tabs.forget_project(&self.project, unfiled, members, window, cx)
+                }
+            }
+        });
+        self.cx.run_until_parked();
+        self.moved(tab);
+    }
+
+    /// Its tab closes before its names are found again, and the stored
+    /// document moves.
+    fn close_then_move(&mut self) {
+        let tabs = self.tabs.clone();
+        let tab = self.change_while_finding();
+        let document = self.document.clone();
+        tabs.update_in(self.cx, |tabs, window, cx| {
+            tabs.close_tab(tab, window, cx);
+            tabs.move_document_to_new_project(document, window, cx)
+        });
+        self.cx.run_until_parked();
+        self.moved(tab);
+    }
+
+    /// The document moved: where it is now, open or stored as before.
+    fn moved(&mut self, tab: u64) {
+        let tabs = self.tabs.clone();
+        let place = |tabs: &Workspace| tabs.project_of(self.document.as_str());
+        if let Some(project) = self.cx.update(|_, cx| place(tabs.read(cx))) {
+            self.project = project;
+        }
+        let document = self.document.clone();
+        let open = self.letter.is_some();
+        tabs.update_in(self.cx, |tabs, window, cx| match open {
+            true => tabs.open_vault_document(document, window, cx),
+            false => tabs.close_tab(tab, window, cx),
+        });
+        self.cx.run_until_parked();
+        if open {
+            self.letter = Some(self.cx.update(|_, cx| tabs.read(cx).tabs.active()));
+        }
+        written(self.cx);
     }
 
     /// Bring the document's tab forward with its editor focused.
@@ -883,6 +1018,12 @@ fn faults(
 
 /// Run `exit` in `scenario` in a window of its own: its faults.
 fn run(cx: &mut TestAppContext, exit: &Exit, scenario: Scenario) -> Vec<String> {
+    // Unfiled, it is in no Project the connector shares.
+    if scenario == Scenario::MovedWhileFinding(Move::DeleteOfProject)
+        && exit.gate == Gate::Connector
+    {
+        return Vec::new();
+    }
     let mut fixture = ready(cx, exit.via, scenario);
     fixture.change(scenario);
     let titles = fixture.titles();
@@ -951,6 +1092,45 @@ fn no_exit_hands_out_a_document_changed_since_review(cx: &mut TestAppContext) {
 fn no_exit_hands_out_a_typed_new_name(cx: &mut TestAppContext) {
     let faults = suite(cx, &[Scenario::NewNameTyped]);
     assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// Done when (#1513), in the five tests below: no exit hands out a name a
+/// scan proposed once the document moved while its names were being found
+/// again, however it moves.
+fn no_exit_hands_out_a_name_this_move_could_lose(cx: &mut TestAppContext, scenario: Scenario) {
+    let faults = suite(cx, &[scenario]);
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+#[gpui::test]
+fn a_move_to_a_new_project_loses_no_proposal(cx: &mut TestAppContext) {
+    no_exit_hands_out_a_name_this_move_could_lose(cx, Scenario::MovedWhileFinding(Move::New));
+}
+
+#[gpui::test]
+fn a_move_into_a_project_loses_no_proposal(cx: &mut TestAppContext) {
+    no_exit_hands_out_a_name_this_move_could_lose(cx, Scenario::MovedWhileFinding(Move::Into));
+}
+
+#[gpui::test]
+fn an_undone_move_loses_no_proposal(cx: &mut TestAppContext) {
+    no_exit_hands_out_a_name_this_move_could_lose(
+        cx,
+        Scenario::MovedWhileFinding(Move::UndoOfMove),
+    );
+}
+
+#[gpui::test]
+fn a_projects_delete_loses_no_proposal(cx: &mut TestAppContext) {
+    no_exit_hands_out_a_name_this_move_could_lose(
+        cx,
+        Scenario::MovedWhileFinding(Move::DeleteOfProject),
+    );
+}
+
+#[gpui::test]
+fn a_move_of_a_document_closed_meanwhile_loses_no_proposal(cx: &mut TestAppContext) {
+    no_exit_hands_out_a_name_this_move_could_lose(cx, Scenario::ClosedThenMoved);
 }
 
 /// Done when: no exit hands out a document with a name only the Vault's

@@ -1559,6 +1559,33 @@ fn deleting_a_project_moves_its_documents_to_unfiled_or_deletes_them() {
     assert_eq!(ids_in(&vault, None), both);
 }
 
+/// #1513: a review saved before its names were found again in a changed text
+/// may hold proposals no mapping has. The move clears it, so the document
+/// moves as not scanned, and cannot leave; one whose names were found moves
+/// as scanned.
+#[test]
+fn a_move_of_a_document_still_finding_its_names_is_not_scanned() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let mut found = serde_json::to_value(mdoc_pii::Review::default().save()).unwrap();
+    for (awaits, title) in [(true, "Changed"), (false, "Found")] {
+        found["awaiting_discovery"] = awaits.into();
+        let review: mdoc_pii::saved::SavedReview = serde_json::from_value(found.clone()).unwrap();
+        assert_eq!(review.awaits_discovery(), awaits);
+        let document = new_document(&vault, None, title, "Boris Ivanov signed.");
+        vault
+            .update_document(&document, |d| {
+                d.review = Some(review);
+                d.scanned = true;
+            })
+            .unwrap();
+        let project = new_project(&vault, title, &[]).id;
+        let moved = vault.move_document(&document, Some(&project)).unwrap();
+        assert_eq!(moved.document.scanned, !awaits, "{title}");
+        assert!(vault.text_for_ai(&document).is_err());
+    }
+}
+
 #[test]
 fn a_move_clears_the_documents_saved_review() {
     let folder = Folder::new();
