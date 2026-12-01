@@ -113,7 +113,10 @@ func line(_ e: AXUIElement, _ depth: Int = 0) -> String {
 }
 func click(_ p: CGPoint) {
     for (type, pause) in [(CGEventType.mouseMoved, 0.2), (.leftMouseDown, 0.1), (.leftMouseUp, 0.3)] {
-        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+        let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)
+        // Else the session's modifiers, as an earlier run of `key` left them.
+        e?.flags = []
+        e?.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: pause)
     }
 }
@@ -196,6 +199,11 @@ case "key":
         e?.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: 0.05)
     }
+    // Let the modifiers go, for what comes next.
+    let released = CGEvent(source: nil)
+    released?.type = .flagsChanged
+    released?.flags = []
+    released?.post(tap: .cghidEventTap)
     Thread.sleep(forTimeInterval: 0.5)
 case "windows":
     shownWindows().filter { w in optional(1).map { w.owner == $0 || String(w.pid) == $0 } ?? true }.forEach { print(describe($0)) }
