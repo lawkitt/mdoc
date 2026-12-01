@@ -51,6 +51,7 @@ mod settings;
 mod shelf;
 mod sidebar;
 mod vault;
+mod wrong_names;
 
 /// Boot with `session`; an empty session starts from an Untitled tab rather
 /// than Home, as most tests type into it. See [`boot_home`].

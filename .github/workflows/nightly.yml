@@ -2,10 +2,11 @@ name: Nightly
 
 # Every hosted job on main once a day (ADR 0095, ROADMAP CI redesign item 7):
 # the desktop jobs on both OSes, iOS, Android (ci-android.yml, merge-gate's
-# fallback for the PC's job), the detection gate, the quarantined tests and
-# cargo-deny's advisories, which PRs check only when their dependencies
-# change. A red night opens one issue, "Nightly CI is red", or comments on
-# the open one; a green night closes it (scripts/ci/nightly-issue.sh).
+# fallback for the PC's job), the detection gate, the quarantined tests, the
+# long run for wrong names and cargo-deny's advisories, which PRs check only
+# when their dependencies change. A red night opens one issue, "Nightly CI is
+# red", or comments on the open one; a green night closes it
+# (scripts/ci/nightly-issue.sh).
 #
 # It also measures ADR 0113's CI targets (scripts/ci/ci-stats.sh) and keeps a
 # second issue, "CI targets missed", opened after 3 nights that missed one
@@ -84,6 +85,30 @@ jobs:
           tools: just cargo-nextest
       - run: just test-tier quarantined
 
+  # The property test for wrong names (#1493): new seeds each night, on
+  # Windows, whose runners are not scarce. A failure prints the seed and the
+  # shortest sequence; it becomes a fixed test.
+  wrong-names:
+    name: wrong names
+    if: ${{ !inputs.drill }}
+    runs-on: windows-latest
+    # A cold build and 20 minutes of sequences.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tools: just
+          # The test job's cache, restored but never saved twice.
+          cache-key: test
+          cache-save: "false"
+      - run: just wrong-names
+        env:
+          MDOC_WRONG_NAMES_SECONDS: "1200"
+          MDOC_WRONG_NAMES_SEED: ${{ github.run_number }}000000
+
   advisories:
     name: cargo-deny advisories
     if: ${{ !inputs.drill }}
@@ -150,7 +175,7 @@ jobs:
 
   report:
     name: report
-    needs: [macos, windows, ios, android, detection, quarantined, advisories, targets, ui-class-times]
+    needs: [macos, windows, ios, android, detection, quarantined, wrong-names, advisories, targets, ui-class-times]
     if: ${{ always() && !inputs.drill }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -171,6 +196,7 @@ jobs:
           android=${{ needs.android.result }}
           detection=${{ needs.detection.result }}
           quarantined=${{ needs.quarantined.result }}
+          wrong-names=${{ needs.wrong-names.result }}
           advisories=${{ needs.advisories.result }}
           targets=${{ needs.targets.result }}
           ui-class-times=${{ needs.ui-class-times.result }}
