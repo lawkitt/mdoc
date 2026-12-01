@@ -11,6 +11,7 @@ use crate::{
 use mdoc_pii::{
     Review,
     restore::{ExportedIdentity, RestoreMap, plan_join},
+    saved::RestoreError,
 };
 
 /// What a move did.
@@ -262,6 +263,7 @@ impl Vault {
         take_back: &[String],
     ) -> Result<Moved, VaultError> {
         let from_mapping = from.as_ref().map_or(&stored.mapping, |p| &p.mapping);
+        let still_finding = still_finding(stored).map_err(VaultError::Names)?;
         let (text, exported, ids) =
             realias(stored, from_mapping, to.mapping()).map_err(VaultError::Names)?;
         // Its replies follow it, so the names they are bound to come along
@@ -305,6 +307,8 @@ impl Vault {
         moved.ready_fingerprint = None;
         // And the user's check below the floor was of that text.
         moved.names_checked_by_hand = false;
+        // Without that review its names are not looked for yet.
+        moved.scanned &= !still_finding;
         // The review's ranges and identities were of that text and mapping
         // too: the next open scans again.
         moved.review = None;
@@ -451,6 +455,19 @@ impl Vault {
         self.update_locked::<Project>(lock, &project.id, |project| {
             (project.mapping.identities).retain(|i| !unused.contains(&i.id.as_str()));
         })
+    }
+}
+
+/// Whether `document`'s saved review was still finding its names again in a
+/// changed text when it was saved: it may know names no mapping has, and the
+/// move clears it (#1513). An error while it can't be read.
+fn still_finding(document: &Document) -> Result<bool, String> {
+    let Some(saved) = (document.review.as_ref()).filter(|review| review.awaits_discovery()) else {
+        return Ok(false);
+    };
+    match Review::restore(saved.clone(), &document.markdown, 0) {
+        Err(error @ RestoreError::Newer(_)) => Err(error.to_string()),
+        _ => Ok(true),
     }
 }
 

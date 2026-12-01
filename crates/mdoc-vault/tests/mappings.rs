@@ -1559,6 +1559,72 @@ fn deleting_a_project_moves_its_documents_to_unfiled_or_deletes_them() {
     assert_eq!(ids_in(&vault, None), both);
 }
 
+/// #1513: a review saved before its names were found again in a changed text
+/// may hold names no mapping has, and the move clears it: the document moves
+/// as not scanned, and cannot leave. One a newer mdoc saved stops the move,
+/// and nothing changes.
+#[test]
+fn a_move_of_a_document_still_finding_its_names_is_not_scanned() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let mut saved = serde_json::to_value(mdoc_pii::Review::default().save()).unwrap();
+    let text = "Boris Ivanov signed.";
+    for (awaits, title) in [(true, "Changed"), (false, "Found")] {
+        saved["awaiting_discovery"] = awaits.into();
+        let review: mdoc_pii::saved::SavedReview = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(review.awaits_discovery(), awaits);
+        let document = new_document(&vault, None, title, text);
+        vault
+            .update_document(&document, |d| {
+                d.review = Some(review);
+                d.scanned = true;
+                d.set_ready(true);
+            })
+            .unwrap();
+        let project = new_project(&vault, title, &[]).id;
+        let moved = vault.move_document(&document, Some(&project)).unwrap();
+        assert_eq!(moved.document.scanned, !awaits, "{title}");
+        assert!(vault.text_for_ai(&document).is_err());
+    }
+    saved["awaiting_discovery"] = true.into();
+    saved["format"] = 9999.into();
+    let project = new_project(&vault, "Newer", &[]).id;
+    let newer = new_document(&vault, None, "Newer", text);
+    let review = serde_json::from_value(saved).unwrap();
+    (vault.update_document(&newer, |d| d.review = Some(review))).unwrap();
+    assert!(vault.move_document(&newer, Some(&project)).is_err());
+    let stored = vault.document(&newer).unwrap();
+    assert!(stored.review.is_some() && stored.project.is_none());
+}
+
+/// #1518, not fixed: a name only such a review has is lost, and a later scan
+/// that misses it makes the document Ready.
+#[test]
+#[ignore = "#1518"]
+fn a_move_loses_no_name_only_a_review_still_finding_has() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "Boris Ivanov signed.";
+    let mut review = mdoc_pii::Review::default();
+    review.refresh(text);
+    review.add_manual(text, 0..12, Category::Person).unwrap();
+    let mut saved = serde_json::to_value(review.save()).unwrap();
+    saved["awaiting_discovery"] = true.into();
+    let document = new_document(&vault, None, "Letter", text);
+    let review = serde_json::from_value(saved).unwrap();
+    (vault.update_document(&document, |d| d.review = Some(review))).unwrap();
+    let project = new_project(&vault, "Matter", &[]).id;
+    if vault.move_document(&document, Some(&project)).is_ok() {
+        vault
+            .update_document(&document, |d| {
+                d.scanned = true;
+                d.set_ready(true);
+            })
+            .unwrap();
+        assert!(vault.text_for_ai(&document).is_err());
+    }
+}
+
 #[test]
 fn a_move_clears_the_documents_saved_review() {
     let folder = Folder::new();

@@ -1226,6 +1226,57 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 1, 3, true),
         ],
     ),
+    // #1513: a move while the proposals wait to be found again, after a Redo,
+    // loses them.
+    (
+        18100590,
+        &[
+            op(Mark, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Scan, 1, 0, true),
+            op(Undo, 1, 0, true),
+            op(Redo, 1, 0, false),
+            op(MoveNew, 1, 0, true),
+            op(ReplaceAndCopy, 1, 0, true),
+        ],
+    ),
+    (
+        19000223,
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(Undo, 2, 0, false),
+            op(MoveNew, 2, 0, true),
+            op(Scan, 2, 0, true),
+            op(ReplaceAndCopy, 2, 0, true),
+        ],
+    ),
+    (
+        21300119,
+        &[
+            op(Mark, 0, 0, true),
+            op(Apply, 0, 0, true),
+            op(Undo, 0, 0, false),
+            op(MoveNew, 0, 0, true),
+            op(Mark, 0, 1, true),
+            op(ReplaceAndCopy, 0, 0, true),
+        ],
+    ),
+    // #1505 and #1506: another member's name took the alias of an undone one,
+    // whose box lost it for a moment. Names found again fold at once (#1513).
+    (
+        8100340,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, false),
+            op(Move, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Mark, 1, 0, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -1286,22 +1337,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Save, 0, 0, true),
         ],
     ),
-    // #1505 and #1506: the box loses the undone name for a moment, and another
-    // member's name takes PERSON_1.
-    (
-        8100340,
-        "a saved reply names Boris Ivanov where Clara Moss stood",
-        &[
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, false),
-            op(Move, 2, 1, true),
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(FillBox, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(Mark, 1, 0, true),
-        ],
-    ),
     // #1505: a name marked again after its Cancel takes back its alias, which
     // another member's name took meanwhile.
     (
@@ -1317,21 +1352,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 0, true),
             op(Apply, 2, 0, true),
             op(Mark, 2, 0, true),
-        ],
-    ),
-    // #1513: a move while the proposals wait to be found again, after a Redo,
-    // loses them.
-    (
-        18100590,
-        "Copy for AI of document 1 leaked Anna Petrova",
-        &[
-            op(Mark, 1, 0, true),
-            op(Apply, 1, 0, true),
-            op(Scan, 1, 0, true),
-            op(Undo, 1, 0, true),
-            op(Redo, 1, 0, false),
-            op(MoveNew, 1, 0, true),
-            op(ReplaceAndCopy, 1, 0, true),
         ],
     ),
 ];
