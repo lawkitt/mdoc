@@ -11,8 +11,10 @@
 //! with, never against the app's own mapping.
 //!
 //! - **On a pull request** the same 20 seeds run each time, so the whole file
-//!   stays under 30 seconds. **The nightly** runs the ignored test (`just wrong-names`) for
-//!   `MDOC_WRONG_NAMES_SECONDS` from `MDOC_WRONG_NAMES_SEED`.
+//!   stays under 30 seconds. **The nightly** runs the ignored test (`just
+//!   wrong-names`) for `MDOC_WRONG_NAMES_SECONDS` from
+//!   `MDOC_WRONG_NAMES_SEED`, and opens an issue with the first that fails
+//!   (`MDOC_WRONG_NAMES_FOUND` names its file).
 //! - **A failure** prints its seed and its shortest failing sequence, ready
 //!   to paste into [`FOUND`], where every sequence found stays as a fixed
 //!   test.
@@ -360,6 +362,24 @@ impl Reached {
         self.moves_undone += other.moves_undone;
         self.projects_deleted += other.projects_deleted;
         self.collided += other.collided;
+    }
+}
+
+/// Why a sequence failed.
+#[derive(Debug)]
+enum Failure {
+    /// It broke a rule: a leak or a wrong name.
+    Rule(String),
+    /// The app panicked: always fatal.
+    Panic(String),
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rule(why) => f.write_str(why),
+            Self::Panic(why) => write!(f, "panicked: {why}"),
+        }
     }
 }
 
@@ -823,17 +843,15 @@ impl Run<'_> {
         self.empty_orphaned_boxes()?;
         let vault = vault(&self.tabs, self.cx);
         for summary in vault.replies() {
-            let reply = vault.reply(&summary.id).map_err(|e| e.to_string())?;
+            let reply = vault.reply(&summary.id).expect("the Vault reads");
             self.world.reached.saved += 1;
-            let stored = vault
-                .restore_reply(&summary.id)
-                .map_err(|e| e.to_string())?;
+            let stored = vault.restore_reply(&summary.id).expect("the Vault reads");
             self.check_reply("a saved reply", &reply.markdown, &stored.text)?;
             let shown = self.cx.update(|_, cx| {
                 let map = self.tabs.read(cx).reply_restore_map(&reply);
                 map.map(|map| map.restore_in_place(&reply.markdown).text)
             });
-            let shown = shown.map_err(|e| e.to_string())?;
+            let shown = shown.expect("the Vault reads");
             self.check_reply("a reply's page", &reply.markdown, &shown)?;
         }
         Ok(())
@@ -851,7 +869,7 @@ impl Run<'_> {
             if let Ok(text) = vault.text_for_ai(id.as_str()) {
                 let names = vault
                     .known_identities(id.as_str())
-                    .map_err(|e| e.to_string())?;
+                    .expect("the Vault reads");
                 self.check_copy(document, "the Vault's text", &text, &RestoreMap::new(names))?;
             }
         }
@@ -946,11 +964,11 @@ fn check_restored(what: &str, text: &str, restored: &str, names: &[usize]) -> Re
 }
 
 /// Run `ops` from three documents just opened, past the known gaps.
-fn run(seed: u64, ops: &[Op]) -> Result<Reached, String> {
+fn run(seed: u64, ops: &[Op]) -> Result<Reached, Failure> {
     run_past(seed, ops, true)
 }
 
-fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, String> {
+fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, Failure> {
     /// The finder is the process's: one sequence at a time where tests
     /// share one.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -976,11 +994,14 @@ fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, String> {
         )
     }));
     *TEST_SCAN.lock().unwrap() = before;
-    result.unwrap_or_else(|panic| {
-        let message = (panic.downcast_ref::<String>().cloned())
-            .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
-        Err(format!("panicked: {}", message.unwrap_or_default()))
-    })
+    match result {
+        Ok(result) => result.map_err(Failure::Rule),
+        Err(panic) => {
+            let message = (panic.downcast_ref::<String>().cloned())
+                .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
+            Err(Failure::Panic(message.unwrap_or_default()))
+        }
+    }
 }
 
 fn run_in(
@@ -1060,7 +1081,19 @@ fn run_in(
 /// `ops` with every step left out that the failure does not need, and the
 /// rest made plain where they can be.
 fn shrink(seed: u64, ops: Vec<Op>, until: Instant) -> Vec<Op> {
-    let fails = |ops: &[Op]| Instant::now() < until && run(seed, ops).is_err();
+    let fails = |ops: &[Op]| {
+        if Instant::now() >= until {
+            return false;
+        }
+        match run(seed, ops) {
+            Ok(_) => false,
+            Err(Failure::Rule(_)) => true,
+            Err(why) => panic!(
+                "seed {seed}, shrinking: {why}\n\n({seed}, &[{}])",
+                print(ops)
+            ),
+        }
+    };
     let mut ops = ops;
     let mut chunk = ops.len().div_ceil(2);
     loop {
@@ -1102,7 +1135,13 @@ fn shrink(seed: u64, ops: Vec<Op>, until: Instant) -> Vec<Op> {
 
 /// Run `most` sequences from `seed` on, or those that start before `until`;
 /// fail on the first that breaks a rule, with its shortest form.
-fn search(seed: u64, most: usize, until: Option<Instant>, shrinking: Duration) -> (usize, Reached) {
+fn search(
+    seed: u64,
+    most: usize,
+    until: Option<Instant>,
+    shrinking: Duration,
+    report: Option<std::ffi::OsString>,
+) -> (usize, Reached) {
     let mut reached = Reached::default();
     let mut ran = 0;
     for seed in seed..seed + most as u64 {
@@ -1112,10 +1151,29 @@ fn search(seed: u64, most: usize, until: Option<Instant>, shrinking: Duration) -
         let ops = sequence(seed);
         match run(seed, &ops) {
             Ok(more) => reached.add(more),
-            Err(_) => {
+            Err(Failure::Panic(why)) => {
+                panic!(
+                    "seed {seed} panicked: {why}\n\n({seed}, &[{}])",
+                    print(&ops)
+                )
+            }
+            Err(Failure::Rule(_)) => {
                 let ops = shrink(seed, ops, Instant::now() + shrinking);
-                let why = run(seed, &ops).expect_err("the shrunk sequence fails");
-                panic!("seed {seed}: {why}\n\n({seed}, &[{}])\n", print(&ops));
+                let why = match run(seed, &ops) {
+                    Err(why @ Failure::Rule(_)) => why,
+                    other => panic!("seed {seed}, shrunk, ends as {other:?}"),
+                };
+                let found = format!("seed {seed}: {why}\n\n({seed}, &[{}])\n", print(&ops));
+                // The nightly goes on and opens an issue with it; a panic
+                // ended the run above.
+                match report {
+                    Some(file) => {
+                        eprintln!("{found}");
+                        std::fs::write(file, found).unwrap();
+                        return (ran, reached);
+                    }
+                    None => panic!("{found}"),
+                }
             }
         }
         ran += 1;
@@ -1127,7 +1185,7 @@ fn search(seed: u64, most: usize, until: Option<Instant>, shrinking: Duration) -
 #[test]
 fn no_sequence_leaks_or_swaps_a_name() {
     // A count, not a time: a slow machine must not decide what is tested.
-    let (_, reached) = search(1, 20, None, Duration::from_secs(60));
+    let (_, reached) = search(1, 20, None, Duration::from_secs(60), None);
     eprintln!("{reached:?}");
     reached.check();
 }
@@ -1143,7 +1201,9 @@ fn no_sequence_leaks_or_swaps_a_name_long() {
     let seed = number("MDOC_WRONG_NAMES_SEED", 1_000_000);
     let until = Instant::now() + Duration::from_secs(seconds);
     let shrinking = Duration::from_secs(300);
-    let (ran, reached) = search(seed, usize::MAX >> 32, Some(until), shrinking);
+    // The nightly's: a wrong name goes into this file, not into a failure.
+    let report = std::env::var_os("MDOC_WRONG_NAMES_FOUND");
+    let (ran, reached) = search(seed, usize::MAX >> 32, Some(until), shrinking, report);
     eprintln!("{ran} sequences from seed {seed}: {reached:?}");
     if ran >= 100 {
         reached.check();
@@ -1168,13 +1228,15 @@ const FOUND: &[(u64, &[Op])] = &[
     ),
 ];
 
-/// The sequences found that still break a rule, each an open issue. The
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The
 /// search looks past their kind ([`Gaps`]).
-const OPEN: &[(u64, &[Op])] = &[
+const OPEN: &[(u64, &str, &[Op])] = &[
     // #1505: two members' scans end together: each gives its next person PERSON_2,
     // and the Project makes them one.
     (
         4200108,
+        "document 0 names Anna Petrova where Clara Moss stood",
         &[
             op(Mark, 0, 2, true),
             op(Apply, 0, 0, true),
@@ -1191,6 +1253,7 @@ const OPEN: &[(u64, &[Op])] = &[
     // says PERSON_1, and the next name marked takes it.
     (
         2100221,
+        "document 2's reply box names Boris Ivanov where Clara Moss stood",
         &[
             op(Mark, 2, 0, true),
             op(Apply, 2, 0, true),
@@ -1205,6 +1268,7 @@ const OPEN: &[(u64, &[Op])] = &[
     // the alias another member's name took meanwhile.
     (
         2,
+        "document 1's Project names Clara Moss where Dmitry Orlov stood",
         &[
             op(Mark, 0, 0, true),
             op(Apply, 0, 0, true),
@@ -1222,6 +1286,54 @@ const OPEN: &[(u64, &[Op])] = &[
             op(Save, 0, 0, true),
         ],
     ),
+    // #1505 and #1506: the box loses the undone name for a moment, and another
+    // member's name takes PERSON_1.
+    (
+        8100340,
+        "a saved reply names Boris Ivanov where Clara Moss stood",
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, false),
+            op(Move, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Mark, 1, 0, true),
+        ],
+    ),
+    // #1505: a name marked again after its Cancel takes back its alias, which
+    // another member's name took meanwhile.
+    (
+        13000199,
+        "document 2 names Clara Moss where Boris Ivanov stood",
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(Cancel, 2, 0, true),
+            op(Mark, 1, 0, true),
+            op(Move, 1, 0, true),
+            op(Apply, 2, 0, true),
+            op(Mark, 2, 0, true),
+        ],
+    ),
+    // #1513: a move while the proposals wait to be found again, after a Redo,
+    // loses them.
+    (
+        18100590,
+        "Copy for AI of document 1 leaked Anna Petrova",
+        &[
+            op(Mark, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Scan, 1, 0, true),
+            op(Undo, 1, 0, true),
+            op(Redo, 1, 0, false),
+            op(MoveNew, 1, 0, true),
+            op(ReplaceAndCopy, 1, 0, true),
+        ],
+    ),
 ];
 
 #[test]
@@ -1237,10 +1349,11 @@ fn every_sequence_found_stays_fixed() {
 /// drop its gap.
 #[test]
 fn every_open_sequence_still_fails() {
-    for (seed, ops) in OPEN {
+    for (seed, reason, ops) in OPEN {
         match run_past(*seed, ops, false) {
             Ok(_) => panic!("seed {seed} passes: {}", print(ops)),
-            Err(why) => eprintln!("{why}"),
+            Err(Failure::Rule(why)) if why.contains(reason) => {}
+            Err(why) => panic!("seed {seed} fails for another reason: {why}"),
         }
     }
 }
@@ -1250,8 +1363,12 @@ fn every_open_sequence_still_fails() {
 fn a_search_without_the_outbound_check_finds_a_leak() {
     let _out = crate::exits::take_out(crate::exits::Gate::EditorCopyForAi);
     let leaked = (1..60).any(|seed| {
-        run(seed, &sequence(seed))
-            .is_err_and(|why| why.contains("Copy for AI") && why.contains("leaked"))
+        let ops = sequence(seed);
+        match run(seed, &ops) {
+            Ok(_) => false,
+            Err(Failure::Rule(why)) => why.contains("Copy for AI") && why.contains("leaked"),
+            Err(why) => panic!("seed {seed}: {why}\n{}", print(&ops)),
+        }
     });
     assert!(leaked);
 }
