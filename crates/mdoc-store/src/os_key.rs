@@ -128,11 +128,11 @@ pub fn store_vault_key(key: &[u8; 32]) -> Result<(), KeyError> {
     key::store_vault_slot(&mdoc, key)
 }
 
-/// What the Vault key slot holds.
+/// What a key store holds under one account. In the Vault key slot,
+/// `Missing` means no recovery key was ever kept: the OS key is the Vault key.
 #[derive(Debug, PartialEq)]
 enum Slot {
     Key([u8; 32]),
-    /// No recovery key was ever kept: the OS key is the Vault key.
     Missing,
     /// Reading it would show the macOS password dialog.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -231,10 +231,90 @@ mod dev_key {
     }
 }
 
+/// How a protected macOS build moves its keys from the login keychain to the
+/// data protection keychain, the first time it finds each (ADR 0045).
+#[cfg(any(target_os = "macos", test))]
+mod moving {
+    use super::{KeyError, Slot};
+
+    pub trait Keys {
+        fn protected(&self, account: &str) -> Result<Option<[u8; 32]>, KeyError>;
+        fn protect(&self, account: &str, key: &[u8; 32]) -> Result<(), KeyError>;
+        fn login(&self, account: &str) -> Result<Slot, KeyError>;
+        /// Deletes the login keychain's item when it holds `key`, and can
+        /// reach no other keychain.
+        fn forget_login(&self, account: &str, key: &[u8; 32]);
+    }
+
+    /// The OS key: protected, else moved over (a loud read may ask once,
+    /// behind the explainer), else created when there is certainly no old key
+    /// to lose. `None` when reading it would ask.
+    pub fn os_key(
+        keys: &impl Keys,
+        account: &str,
+        fresh: impl FnOnce() -> [u8; 32],
+    ) -> Result<Option<[u8; 32]>, KeyError> {
+        match find(keys, account)? {
+            Slot::Key(key) => Ok(Some(key)),
+            Slot::MayAsk => Ok(None),
+            Slot::Missing => {
+                let key = fresh();
+                keep(keys, account, &key)?;
+                Ok(Some(key))
+            }
+        }
+    }
+
+    /// The Vault key slot, moved as the OS key is. It is read first, so once
+    /// the OS key is protected there is no slot left to move: the login
+    /// keychain is not read again, and can't ask.
+    pub fn vault_slot(keys: &impl Keys, os_account: &str, account: &str) -> Result<Slot, KeyError> {
+        if keys.protected(account)?.is_none() && keys.protected(os_account)?.is_some() {
+            return Ok(Slot::Missing);
+        }
+        find(keys, account)
+    }
+
+    /// A stop between the write and the delete leaves the same key in both,
+    /// and the next launch reads the protected one.
+    fn find(keys: &impl Keys, account: &str) -> Result<Slot, KeyError> {
+        if let Some(key) = keys.protected(account)? {
+            return Ok(Slot::Key(key));
+        }
+        let found = keys.login(account)?;
+        if let Slot::Key(key) = &found {
+            keep(keys, account, key)?;
+            keys.forget_login(account, key);
+        }
+        // Another mdoc may have moved it since the first look: its copy was
+        // there before the old item went, so never create a key over it.
+        if found == Slot::Missing
+            && let Some(key) = keys.protected(account)?
+        {
+            return Ok(Slot::Key(key));
+        }
+        Ok(found)
+    }
+
+    /// Kept only when it reads back the same.
+    fn keep(keys: &impl Keys, account: &str, key: &[u8; 32]) -> Result<(), KeyError> {
+        keys.protect(account, key)?;
+        if keys.protected(account)?.as_ref() == Some(key) {
+            Ok(())
+        } else {
+            Err(KeyError::KeychainStore(
+                "the key did not read back".to_string(),
+            ))
+        }
+    }
+}
+
 /// The 256-bit OS key, created once and held by the operating system.
 mod key {
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     use super::Generate;
+    #[cfg(target_os = "macos")]
+    use super::Slot;
     use super::{KeyError, Path};
     #[cfg(windows)]
     use std::io::{self, Write};
@@ -339,42 +419,61 @@ mod key {
         Ok(load(false)?.expect("only a quiet read is refused"))
     }
 
+    /// [`keychain`], but as a build without a profile when the profile
+    /// grants no Keychain access (errSecMissingEntitlement).
     #[cfg(target_os = "macos")]
-    fn load(quiet: bool) -> Result<Option<[u8; 32]>, KeyError> {
+    fn usable_keychain() -> Keychain {
         match keychain() {
-            Keychain::Release => login_or_create(SERVICE, quiet),
-            Keychain::Dev => login_or_create(DEV_SERVICE, quiet),
-            Keychain::Protected => match protected::read() {
-                // Missing entitlement (errSecMissingEntitlement): a profile
-                // without keychain access; behave like a build without one.
-                Err(-34018) => login_or_create(SERVICE, quiet),
-                Err(e) => Err(KeyError::KeychainRead(e.to_string())),
-                Ok(Some(key)) => Ok(Some(key)),
-                // Not there yet: move the login-keychain key over (the one
-                // dialog, behind the explainer), or create a new one only
-                // when there is certainly no old key to lose.
-                Ok(None) => {
-                    let (key, moved) = match login(SERVICE, quiet)? {
-                        Login::Key(key) => (key, true),
-                        Login::MayAsk => return Ok(None),
-                        Login::Missing => (fresh(), false),
-                    };
-                    protected::write(&key).map_err(|e| KeyError::KeychainStore(e.to_string()))?;
-                    if moved {
-                        forget_legacy();
-                    }
-                    Ok(Some(key))
-                }
-            },
+            Keychain::Protected if protected::read(ACCOUNT) == Err(-34018) => Keychain::Release,
+            keychain => keychain,
         }
     }
 
     #[cfg(target_os = "macos")]
-    enum Login {
-        Key([u8; 32]),
-        /// Reading it would show the macOS password dialog.
-        MayAsk,
-        Missing,
+    fn load(quiet: bool) -> Result<Option<[u8; 32]>, KeyError> {
+        match usable_keychain() {
+            Keychain::Release => login_or_create(SERVICE, quiet),
+            Keychain::Dev => login_or_create(DEV_SERVICE, quiet),
+            Keychain::Protected => super::moving::os_key(&MacKeys { quiet }, ACCOUNT, fresh),
+        }
+    }
+
+    /// The two Keychains a protected build moves its keys between.
+    #[cfg(target_os = "macos")]
+    struct MacKeys {
+        quiet: bool,
+    }
+
+    #[cfg(target_os = "macos")]
+    impl super::moving::Keys for MacKeys {
+        fn protected(&self, account: &str) -> Result<Option<[u8; 32]>, KeyError> {
+            protected::read(account).map_err(|e| {
+                KeyError::KeychainRead(security_framework::base::Error::from_code(e).to_string())
+            })
+        }
+        fn protect(&self, account: &str, key: &[u8; 32]) -> Result<(), KeyError> {
+            protected::write(account, key).map_err(|e| KeyError::KeychainStore(e.to_string()))
+        }
+        fn login(&self, account: &str) -> Result<Slot, KeyError> {
+            login(SERVICE, account, self.quiet)
+        }
+        /// Dialogs are off: if macOS would ask, the item stays (the same key,
+        /// still protected) and is never read again.
+        fn forget_login(&self, account: &str, key: &[u8; 32]) {
+            use security_framework::os::macos::{
+                keychain::SecKeychain, passwords::find_generic_password,
+            };
+            let Ok(_quiet) = SecKeychain::disable_user_interaction() else {
+                return;
+            };
+            // The keychain mdoc's keys are written to, not the whole search list.
+            if let Ok(keychain) = SecKeychain::default()
+                && let Ok((held, item)) = find_generic_password(Some(&[keychain]), SERVICE, account)
+                && held.as_ref() == key
+            {
+                item.delete();
+            }
+        }
     }
 
     /// The key in the login keychain. A quiet read runs with Keychain dialogs
@@ -383,48 +482,50 @@ mod key {
     /// trust this app, errSecAuthFailed. Both mean "may ask", never a denial:
     /// treating errSecAuthFailed as denied is how beta.7 fell through to a
     /// loud read at launch.
+    ///
+    /// The old SecKeychain calls, because they reach file-based keychains
+    /// only (TN3137). A SecItem query that names no keychain searches, and
+    /// deletes from, the data protection keychain too once the build has an
+    /// access group (#1524).
     #[cfg(target_os = "macos")]
-    fn login(service: &str, quiet: bool) -> Result<Login, KeyError> {
-        login_account(service, ACCOUNT, quiet)
-    }
-
-    /// [`login`] for any account: the OS key's or the Vault key slot's.
-    #[cfg(target_os = "macos")]
-    fn login_account(service: &str, account: &str, quiet: bool) -> Result<Login, KeyError> {
-        use security_framework::{
-            os::macos::keychain::SecKeychain, passwords::get_generic_password,
+    fn login(service: &str, account: &str, quiet: bool) -> Result<Slot, KeyError> {
+        use security_framework::os::macos::{
+            keychain::SecKeychain, passwords::find_generic_password,
         };
         let _quiet = quiet
             .then(SecKeychain::disable_user_interaction)
             .transpose()
             .map_err(|e| KeyError::KeychainRead(e.to_string()))?;
-        match get_generic_password(service, account) {
-            Ok(bytes) => bytes
+        match find_generic_password(None, service, account) {
+            Ok((held, _)) => held
+                .as_ref()
                 .try_into()
-                .map(Login::Key)
+                .map(Slot::Key)
                 .map_err(|_| KeyError::KeychainDamaged),
             // errSecInteractionNotAllowed, errSecAuthFailed, errSecUserCanceled
             // with dialogs off: reading would show the dialog.
-            Err(e) if quiet && matches!(e.code(), -25308 | -25293 | -128) => Ok(Login::MayAsk),
+            Err(e) if quiet && matches!(e.code(), -25308 | -25293 | -128) => Ok(Slot::MayAsk),
             // errSecUserCanceled, errSecAuthFailed: the dialog was declined.
             Err(e) if matches!(e.code(), -128 | -25293) => Err(KeyError::KeyDenied),
             // errSecItemNotFound
-            Err(e) if e.code() == -25300 => Ok(Login::Missing),
+            Err(e) if e.code() == -25300 => Ok(Slot::Missing),
             Err(e) => Err(KeyError::KeychainRead(e.to_string())),
         }
     }
 
     /// The login-keychain key, created on first use; `None` when reading or
-    /// creating it would show the dialog.
+    /// creating it would show the dialog. Only a build without an access
+    /// group comes here, so the unscoped write can't reach the data
+    /// protection keychain.
     #[cfg(target_os = "macos")]
     fn login_or_create(service: &str, quiet: bool) -> Result<Option<[u8; 32]>, KeyError> {
         use security_framework::{
             os::macos::keychain::SecKeychain, passwords::set_generic_password,
         };
-        match login(service, quiet)? {
-            Login::Key(key) => Ok(Some(key)),
-            Login::MayAsk => Ok(None),
-            Login::Missing => {
+        match login(service, ACCOUNT, quiet)? {
+            Slot::Key(key) => Ok(Some(key)),
+            Slot::MayAsk => Ok(None),
+            Slot::Missing => {
                 let _quiet = quiet
                     .then(SecKeychain::disable_user_interaction)
                     .transpose()
@@ -440,24 +541,11 @@ mod key {
         }
     }
 
-    /// Delete the moved login-keychain key, with dialogs off: if macOS would
-    /// ask, it stays (the same key, still protected) and is never read again.
-    #[cfg(target_os = "macos")]
-    fn forget_legacy() {
-        use security_framework::{
-            os::macos::keychain::SecKeychain, passwords::delete_generic_password,
-        };
-        let Ok(_quiet) = SecKeychain::disable_user_interaction() else {
-            return;
-        };
-        let _ = delete_generic_password(SERVICE, ACCOUNT);
-    }
-
     /// The data protection keychain: access is by the app's Keychain access
     /// group, not a per-item access list, so it never asks.
     #[cfg(target_os = "macos")]
     mod protected {
-        use super::{ACCOUNT, SERVICE};
+        use super::SERVICE;
         use security_framework::passwords::{
             PasswordOptions, generic_password, set_generic_password_options,
         };
@@ -467,23 +555,14 @@ mod key {
             options
         }
         /// `Ok(None)` when there is no key yet; `Err` is the OSStatus.
-        pub fn read() -> Result<Option<[u8; 32]>, i32> {
-            read_account(ACCOUNT)
-        }
-        pub fn read_account(account: &str) -> Result<Option<[u8; 32]>, i32> {
+        pub fn read(account: &str) -> Result<Option<[u8; 32]>, i32> {
             match generic_password(options(account)) {
                 Ok(bytes) => bytes.try_into().map(Some).map_err(|_| -26275), // errSecDecode
                 Err(e) if e.code() == -25300 => Ok(None),
                 Err(e) => Err(e.code()),
             }
         }
-        pub fn write(key: &[u8; 32]) -> Result<(), security_framework::base::Error> {
-            write_account(ACCOUNT, key)
-        }
-        pub fn write_account(
-            account: &str,
-            key: &[u8; 32],
-        ) -> Result<(), security_framework::base::Error> {
+        pub fn write(account: &str, key: &[u8; 32]) -> Result<(), security_framework::base::Error> {
             set_generic_password_options(key, options(account))
         }
     }
@@ -597,42 +676,26 @@ mod key {
 
     /// macOS: the same Keychain as the OS key, under the slot's account.
     #[cfg(target_os = "macos")]
-    pub fn load_vault_slot(_: &Path, quiet: bool) -> Result<super::Slot, KeyError> {
-        let login = |service: &str| -> Result<super::Slot, KeyError> {
-            Ok(match login_account(service, VAULT_ACCOUNT, quiet)? {
-                Login::Key(key) => super::Slot::Key(key),
-                Login::MayAsk => super::Slot::MayAsk,
-                Login::Missing => super::Slot::Missing,
-            })
-        };
-        match keychain() {
-            Keychain::Release => login(SERVICE),
-            Keychain::Dev => login(DEV_SERVICE),
-            Keychain::Protected => match protected::read_account(VAULT_ACCOUNT) {
-                // Missing entitlement: as a build without a profile.
-                Err(-34018) => login(SERVICE),
-                Err(e) => Err(KeyError::KeychainRead(e.to_string())),
-                Ok(Some(key)) => Ok(super::Slot::Key(key)),
-                Ok(None) => Ok(super::Slot::Missing),
-            },
+    pub fn load_vault_slot(_: &Path, quiet: bool) -> Result<Slot, KeyError> {
+        match usable_keychain() {
+            Keychain::Release => login(SERVICE, VAULT_ACCOUNT, quiet),
+            Keychain::Dev => login(DEV_SERVICE, VAULT_ACCOUNT, quiet),
+            Keychain::Protected => {
+                super::moving::vault_slot(&MacKeys { quiet }, ACCOUNT, VAULT_ACCOUNT)
+            }
         }
     }
 
     #[cfg(target_os = "macos")]
     pub fn store_vault_slot(_: &Path, key: &[u8; 32]) -> Result<(), KeyError> {
         use security_framework::passwords::set_generic_password;
-        let store = |e: security_framework::base::Error| KeyError::KeychainStore(e.to_string());
-        match keychain() {
-            Keychain::Release => set_generic_password(SERVICE, VAULT_ACCOUNT, key).map_err(store),
-            Keychain::Dev => set_generic_password(DEV_SERVICE, VAULT_ACCOUNT, key).map_err(store),
-            Keychain::Protected => match protected::write_account(VAULT_ACCOUNT, key) {
-                // Missing entitlement: as a build without a profile.
-                Err(e) if e.code() == -34018 => {
-                    set_generic_password(SERVICE, VAULT_ACCOUNT, key).map_err(store)
-                }
-                result => result.map_err(store),
-            },
+        match usable_keychain() {
+            // As in login_or_create, no access group.
+            Keychain::Release => set_generic_password(SERVICE, VAULT_ACCOUNT, key),
+            Keychain::Dev => set_generic_password(DEV_SERVICE, VAULT_ACCOUNT, key),
+            Keychain::Protected => protected::write(VAULT_ACCOUNT, key),
         }
+        .map_err(|e| KeyError::KeychainStore(e.to_string()))
     }
 
     /// Linux: a second Secret Service item, `kind=vault-key`.
@@ -766,6 +829,10 @@ mod key {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        cell::{Cell, RefCell},
+        collections::HashMap,
+    };
 
     /// An OS key store in memory: the OS key, the Vault key slot, and
     /// every read and write of each.
@@ -834,6 +901,156 @@ mod tests {
         );
         assert!(matches!(result, Err(KeyError::KeyDamaged)));
         assert!(!read);
+    }
+
+    /// A Mac's two keychains in memory, as a protected build uses them.
+    #[derive(Default)]
+    struct FakeMac {
+        protected: RefCell<HashMap<String, [u8; 32]>>,
+        login: RefCell<HashMap<String, [u8; 32]>>,
+        login_asks: bool,
+        login_reads: Cell<usize>,
+        write_fails: bool,
+        /// What a write leaves instead of the key.
+        damages: Option<[u8; 32]>,
+        /// A stop before the delete, or macOS refusing it.
+        keeps_login: bool,
+        /// Another mdoc finishes its move between this one's first look at
+        /// the data protection keychain and its look at the login keychain.
+        other_moves: bool,
+    }
+
+    impl moving::Keys for FakeMac {
+        fn protected(&self, account: &str) -> Result<Option<[u8; 32]>, KeyError> {
+            Ok(self.protected.borrow().get(account).copied())
+        }
+        fn protect(&self, account: &str, key: &[u8; 32]) -> Result<(), KeyError> {
+            if self.write_fails {
+                return Err(KeyError::KeychainStore("full".into()));
+            }
+            let kept = self.damages.unwrap_or(*key);
+            self.protected.borrow_mut().insert(account.into(), kept);
+            Ok(())
+        }
+        fn login(&self, account: &str) -> Result<Slot, KeyError> {
+            self.login_reads.set(self.login_reads.get() + 1);
+            if self.other_moves
+                && let Some(key) = self.login.borrow_mut().remove(account)
+            {
+                self.protected.borrow_mut().insert(account.into(), key);
+            }
+            Ok(match self.login.borrow().get(account) {
+                Some(_) if self.login_asks => Slot::MayAsk,
+                Some(key) => Slot::Key(*key),
+                None => Slot::Missing,
+            })
+        }
+        fn forget_login(&self, account: &str, key: &[u8; 32]) {
+            let mut login = self.login.borrow_mut();
+            if !self.keeps_login && login.get(account) == Some(key) {
+                login.remove(account);
+            }
+        }
+    }
+
+    impl FakeMac {
+        fn with_login(keys: &[(&str, u8)]) -> Self {
+            let login = keys.iter().map(|(a, k)| (a.to_string(), [*k; 32]));
+            FakeMac {
+                login: RefCell::new(login.collect()),
+                ..FakeMac::default()
+            }
+        }
+        fn vault_key(&self) -> Result<Option<[u8; 32]>, KeyError> {
+            slot_first(
+                || moving::vault_slot(self, "case-key", "vault-key"),
+                || moving::os_key(self, "case-key", || [9; 32]),
+            )
+        }
+        fn holds(&self, protected: &[(&str, u8)], login: &[(&str, u8)]) {
+            let map = |keys: &[(&str, u8)]| -> HashMap<String, [u8; 32]> {
+                let keys = keys.iter().map(|(a, k)| (a.to_string(), [*k; 32]));
+                keys.collect()
+            };
+            assert_eq!(*self.protected.borrow(), map(protected));
+            assert_eq!(*self.login.borrow(), map(login));
+        }
+    }
+
+    #[test]
+    fn a_protected_build_moves_the_os_key_once_and_keeps_it() {
+        let mac = FakeMac::with_login(&[("case-key", 1)]);
+        assert_eq!(mac.vault_key().unwrap(), Some([1; 32]));
+        mac.holds(&[("case-key", 1)], &[]);
+        // The next launch reads only the moved key, never the login keychain.
+        let reads = mac.login_reads.get();
+        assert_eq!(mac.vault_key().unwrap(), Some([1; 32]));
+        assert_eq!(mac.login_reads.get(), reads);
+        mac.holds(&[("case-key", 1)], &[]);
+    }
+
+    #[test]
+    fn a_kept_recovery_key_moves_too_and_still_wins() {
+        let mac = FakeMac::with_login(&[("case-key", 1), ("vault-key", 2)]);
+        for _ in 0..2 {
+            assert_eq!(mac.vault_key().unwrap(), Some([2; 32]));
+            mac.holds(&[("vault-key", 2)], &[("case-key", 1)]);
+        }
+    }
+
+    #[test]
+    fn a_move_stopped_before_its_delete_opens_the_same_vault() {
+        for account in ["case-key", "vault-key"] {
+            let mut mac = FakeMac::with_login(&[(account, 1)]);
+            mac.keeps_login = true;
+            for _ in 0..2 {
+                assert_eq!(mac.vault_key().unwrap(), Some([1; 32]));
+                mac.holds(&[(account, 1)], &[(account, 1)]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_move_by_another_mdoc_is_used_and_never_written_over() {
+        for account in ["case-key", "vault-key"] {
+            let mut mac = FakeMac::with_login(&[(account, 1)]);
+            mac.other_moves = true;
+            assert_eq!(mac.vault_key().unwrap(), Some([1; 32]));
+            mac.holds(&[(account, 1)], &[]);
+        }
+    }
+
+    #[test]
+    fn a_key_that_is_not_kept_is_never_deleted_from_the_login_keychain() {
+        for account in ["case-key", "vault-key"] {
+            let mut mac = FakeMac::with_login(&[(account, 1)]);
+            mac.write_fails = true;
+            assert!(matches!(mac.vault_key(), Err(KeyError::KeychainStore(_))));
+            mac.holds(&[], &[(account, 1)]);
+
+            let mut mac = FakeMac::with_login(&[(account, 1)]);
+            mac.damages = Some([7; 32]);
+            assert!(matches!(mac.vault_key(), Err(KeyError::KeychainStore(_))));
+            mac.holds(&[(account, 7)], &[(account, 1)]);
+        }
+    }
+
+    #[test]
+    fn a_login_key_that_would_ask_moves_and_creates_nothing() {
+        for account in ["case-key", "vault-key"] {
+            let mut mac = FakeMac::with_login(&[(account, 1)]);
+            mac.login_asks = true;
+            assert_eq!(mac.vault_key().unwrap(), None);
+            mac.holds(&[], &[(account, 1)]);
+        }
+    }
+
+    #[test]
+    fn a_first_key_is_created_in_the_data_protection_keychain() {
+        let mac = FakeMac::default();
+        assert_eq!(mac.vault_key().unwrap(), Some([9; 32]));
+        assert_eq!(mac.vault_key().unwrap(), Some([9; 32]));
+        mac.holds(&[("case-key", 9)], &[]);
     }
 
     #[test]
