@@ -23,11 +23,12 @@ How a PR reaches `main`. The machinery and the PC's runners:
   `pull_request_target` gate run.
 - A queue failure is unrelated when it is infrastructure, the same test
   failed the same way on another queue commit, on `main` or in the nightly
-  within 14 days, or the failing test is outside the PR's areas. Anything
-  else goes back to the PR's author.
-- After an unrelated failure the hub re-queues the PR once, naming the
-  rule in a comment. A second drop goes to the maintainer.
-- A red `main` stops enqueueing until fixed.
+  within 14 days, or the test is outside the PR's areas. Anything
+  else goes to its author.
+- After an unrelated failure the hub re-queues the PR, naming the rule in
+  a comment: each time for want of a runner, else once, then the maintainer
+  decides.
+- A red `main` stops enqueueing.
 
 ## Quarantine
 
