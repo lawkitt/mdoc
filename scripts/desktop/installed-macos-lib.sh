@@ -11,12 +11,12 @@ fi
 
 service=io.github.lawkitt.mdoc
 app=/Applications/mdoc.app
-vault=$profile/vault
 documents=$RUNNER_TEMP/mdoc-documents
 # Fictional: the whole first document, so Select All selects the name alone.
 name='Avery Novak'
 title='First document'
 profile="$HOME/Library/Application Support/mdoc"
+vault=$profile/vault
 evidence=$PWD/installed-macos-evidence
 mkdir -p "$evidence"
 
