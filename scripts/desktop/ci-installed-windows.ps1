@@ -434,10 +434,10 @@ try {
     Click-Control '^Add to Claude Desktop$'
     Wait-For 'Claude Desktop entry' { Find-Control '^Remove from Claude Desktop$' } | Out-Null
     Send-Keys '{ESC}'
-    $entry = (Get-Content (Join-Path $claude 'claude_desktop_config.json') -Raw | ConvertFrom-Json).mcpServers.mdoc
-    $connector = $entry.command
-    if ($connector -ne $shim -or @($entry.args).Count -ne 0 -or $entry.PSObject.Properties['env']) {
-        throw "Claude Desktop's entry is not the installed shim alone: $($entry | ConvertTo-Json -Compress)"
+    $claudeEntry = (Get-Content (Join-Path $claude 'claude_desktop_config.json') -Raw | ConvertFrom-Json).mcpServers.mdoc
+    $connector = $claudeEntry.command
+    if ($connector -ne $shim -or @($claudeEntry.args).Count -ne 0 -or $claudeEntry.PSObject.Properties['env']) {
+        throw "Claude Desktop's entry is not the installed shim alone: $($claudeEntry | ConvertTo-Json -Compress)"
     }
     # AI apps read a shared Project's documents, never Unfiled.
     Send-Keys '^k'
@@ -464,10 +464,10 @@ try {
     # Aliases only: the client fails on any word of the name.
     $listed = Call-Connector 'list_documents'
     Assert-Said $listed $false '^\{"documents":' 'list_documents'
-    $documents = @(($listed.text | ConvertFrom-Json).documents)
-    if ($documents.Count -ne 1 -or $documents[0].label -ne $documentTitle -or $documents[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
-    Assert-Said (Call-Connector 'get_document' @{ doc_id = $documents[0].doc_id }) $false '\bPERSON_1\b' 'get_document'
-    $reply = @{ kind = 'reply'; markdown = 'PERSON_1 signs on Monday.'; read = @($documents[0].doc_id) }
+    $shared = @(($listed.text | ConvertFrom-Json).documents)
+    if ($shared.Count -ne 1 -or $shared[0].label -ne $documentTitle -or $shared[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
+    Assert-Said (Call-Connector 'get_document' @{ doc_id = $shared[0].doc_id }) $false '\bPERSON_1\b' 'get_document'
+    $reply = @{ kind = 'reply'; markdown = 'PERSON_1 signs on Monday.'; read = @($shared[0].doc_id) }
     Assert-Said (Call-Connector 'deliver_reply' $reply) $false '^Delivered to mdoc as a reply\. mdoc restored 1 value\.$' 'deliver_reply'
 
     # mdoc shows the reply with the name back.
