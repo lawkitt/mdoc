@@ -102,7 +102,7 @@ rate_limited() {
 
 # Waits for the limit's reset, up to about an hour in all, the longest one reset
 # takes: a publish is rare, so holding a Mac is cheaper than a check that
-# mostly cannot run (2 of the first 3 hosted runs found the limit used up).
+# mostly cannot run (2 of the first 4 hosted runs found the limit used up).
 waited=0
 await_rate_limit() {
   local limit wait
