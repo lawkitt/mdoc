@@ -116,9 +116,9 @@ function Wait-For([string] $what, [scriptblock] $check, [int] $seconds = $Timeou
     throw "Installed mdoc: no $what within $seconds seconds."
 }
 
-# The first control whose name matches, in the main window.
-function Find-Control([string] $pattern, $type = $null) {
-    foreach ($control in $script:window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+# The first control whose name matches, in the main window or inside $within.
+function Find-Control([string] $pattern, $type = $null, $within = $script:window) {
+    foreach ($control in $within.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition)) {
         if ($control.Current.Name -match $pattern -and (-not $type -or $control.Current.ControlType -eq $type)) { return $control }
     }
@@ -144,8 +144,8 @@ function Click-At([int] $x, [int] $y) {
     Start-Sleep -Milliseconds 700
 }
 
-function Click-Control([string] $pattern) {
-    $control = Wait-For "control $pattern" { Find-Control $pattern }
+function Click-Control([string] $pattern, $type = $null, $within = $script:window) {
+    $control = Wait-For "control $pattern" { Find-Control $pattern $type $within }
     $bounds = $control.Current.BoundingRectangle
     Click-At ($bounds.X + $bounds.Width / 2) ($bounds.Y + $bounds.Height / 2)
 }
@@ -440,9 +440,8 @@ try {
         throw "Claude Desktop's entry is not the installed shim alone: $($claudeEntry | ConvertTo-Json -Compress)"
     }
     # AI apps read a shared Project's documents, never Unfiled.
-    Send-Keys '^k'
-    Send-Keys 'Move to New Project'
-    Send-Keys '{ENTER}'
+    Click-Control '^Share$' ([System.Windows.Automation.ControlType]::TabItem)
+    Click-Control '^Move to New Project$'
     Wait-For 'move to a new Project' { Find-Control '^Undo$' } | Out-Null
     Save-UiaEvidence 'connector-project'
     Save-Screen 'connector-project'
@@ -455,10 +454,10 @@ try {
     $launched = (Get-CimInstance Win32_Process -Filter "ProcessId=$($app.Id)").CommandLine
     if ($launched -notmatch '--mdoc-connector-launch') { throw "The connector started mdoc as: $launched" }
     Assert-Said (Call-Connector 'get_document' @{ doc_id = 'any' }) $true '^No Project is shared' 'get_document, nothing shared'
-    Wait-For 'share prompt' { Find-Control '^mdoc test client asked for documents$' } | Out-Null
+    $prompt = Wait-For 'share prompt' { Find-Control '^mdoc test client asked for documents$' }
     Save-UiaEvidence 'connector-share'
     Save-Screen 'connector-share'
-    Click-Control '^Share$'
+    Click-Control '^Share$' $null $prompt
     Wait-For 'shared Project' { Find-Control '^Stop sharing$' } | Out-Null
 
     # Aliases only: the client fails on any word of the name.
