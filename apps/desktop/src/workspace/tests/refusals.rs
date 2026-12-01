@@ -1021,8 +1021,8 @@ fn a_cancelled_mark_leaves_not_a_name_of_another_wording_alone(cx: &mut TestAppC
 }
 
 /// Codex on #1465: a word whose mark was taken back before any save is
-/// proposed when another member gives it to the Project, under the alias
-/// the mark had here.
+/// proposed when another member gives it to the Project. The member's alias
+/// is not the one the mark had here (#1505).
 #[gpui::test]
 fn a_members_name_is_proposed_where_its_mark_was_cancelled(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -1069,8 +1069,8 @@ fn a_members_name_is_proposed_where_its_mark_was_cancelled(cx: &mut TestAppConte
             .pii
             .review()
             .identity_by_alias(&alias)
-            .is_some()),
-        "{alias}: the same next alias"
+            .is_none()),
+        "{alias}: an alias of its own"
     );
     key(cx, "escape");
     written(cx);
