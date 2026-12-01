@@ -13,7 +13,6 @@ use mdoc_pii::{
     restore::{ExportedIdentity, RestoreMap, plan_join},
     saved::RestoreError,
 };
-use std::sync::Arc;
 
 /// What a move did.
 #[derive(Clone, Debug, PartialEq)]
@@ -264,7 +263,7 @@ impl Vault {
         take_back: &[String],
     ) -> Result<Moved, VaultError> {
         let from_mapping = from.as_ref().map_or(&stored.mapping, |p| &p.mapping);
-        let found = still_finding(stored, from_mapping).map_err(VaultError::Names)?;
+        let still_finding = still_finding(stored).map_err(VaultError::Names)?;
         let (text, exported, ids) =
             realias(stored, from_mapping, to.mapping()).map_err(VaultError::Names)?;
         // Its replies follow it, so the names they are bound to come along
@@ -283,7 +282,6 @@ impl Vault {
                     let before = joined.mapping.clone();
                     joined.mapping.merge_with_ids(&exported, &ids, None);
                     joined.mapping.adopt(&bound);
-                    add_found(&mut joined.mapping, &found, &text);
                     gather(&before, &joined.mapping);
                 })?;
                 (Some(joined), Mapping::default())
@@ -292,7 +290,6 @@ impl Vault {
                 let mut local = mapping.clone();
                 local.merge_with_ids(&exported, &ids, None);
                 local.adopt(&bound);
-                add_found(&mut local, &found, &text);
                 gather(mapping, &local);
                 (None, local)
             }
@@ -310,10 +307,8 @@ impl Vault {
         moved.ready_fingerprint = None;
         // And the user's check below the floor was of that text.
         moved.names_checked_by_hand = false;
-        // Saved before its names were found again in a changed text, the
-        // review may hold proposals its mapping lacks: without it, its names
-        // are not looked for yet (#1513).
-        moved.scanned &= !(stored.review.as_ref()).is_some_and(|review| review.awaits_discovery());
+        // Without that review its names are not looked for yet.
+        moved.scanned &= !still_finding;
         // The review's ranges and identities were of that text and mapping
         // too: the next open scans again.
         moved.review = None;
@@ -463,61 +458,16 @@ impl Vault {
     }
 }
 
-/// The names `document`'s saved review was still finding again in a changed
-/// text when it was saved, which may be in no mapping: the move clears that
-/// review (#1513). None of an identity `from` forgot. An error while it can't
-/// be read: nothing may lose them.
-fn still_finding(document: &Document, from: &Mapping) -> Result<Vec<ExportedIdentity>, String> {
-    let Some(saved) = (document.review.clone()).filter(|review| review.awaits_discovery()) else {
-        return Ok(Vec::new());
+/// Whether `document`'s saved review was still finding its names again in a
+/// changed text when it was saved: it may know names no mapping has, and the
+/// move clears it (#1513). An error while it can't be read.
+fn still_finding(document: &Document) -> Result<bool, String> {
+    let Some(saved) = (document.review.as_ref()).filter(|review| review.awaits_discovery()) else {
+        return Ok(false);
     };
-    let review = match Review::restore(saved, &document.markdown, 0) {
-        Ok(review) => review,
-        Err(error @ RestoreError::Newer(_)) => return Err(error.to_string()),
-        // It is not of this text, and opens as if never scanned.
-        Err(_) => return Ok(Vec::new()),
-    };
-    let reserved = from.reserved_aliases();
-    Ok((review.export_identities().into_iter())
-        .filter(|name| !reserved.contains(&name.alias))
-        .collect())
-}
-
-/// Add `found` names ([`still_finding`]) to the mapping their document moves
-/// to, to block Ready there. Their text is as it is: a wording joins the
-/// identity here that has another of its name's, or is a new one, under an
-/// alias neither the mapping nor the text has.
-fn add_found(mapping: &mut Mapping, found: &[ExportedIdentity], text: &str) {
-    for name in found {
-        let has = |identity: &Identity, original: &Arc<str>| {
-            identity.originals.iter().any(|o| **o == **original)
-        };
-        let missing: Vec<_> = (name.originals.iter())
-            .filter(|original| !mapping.identities.iter().any(|i| has(i, original)))
-            .cloned()
-            .collect();
-        if missing.is_empty() {
-            continue;
-        }
-        let same = (mapping.identities.iter_mut())
-            .find(|identity| name.originals.iter().any(|o| has(identity, o)));
-        if let Some(identity) = same {
-            (identity.originals).extend(missing.iter().map(|o| o.to_string()));
-            continue;
-        }
-        let used =
-            |alias: &str| text.contains(alias) || mapping.identities.iter().any(|i| i.names(alias));
-        let alias = (1..)
-            .map(|n: u64| format!("{}_{n}", name.category.token()))
-            .find(|alias| !used(alias))
-            .unwrap_or_default();
-        mapping.merge(&[ExportedIdentity {
-            alias,
-            previous: Vec::new(),
-            custom: false,
-            originals: missing,
-            ..name.clone()
-        }]);
+    match Review::restore(saved.clone(), &document.markdown, 0) {
+        Err(error @ RestoreError::Newer(_)) => Err(error.to_string()),
+        _ => Ok(true),
     }
 }
 

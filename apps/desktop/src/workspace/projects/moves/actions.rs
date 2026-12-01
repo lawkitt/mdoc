@@ -415,7 +415,7 @@ impl Workspace {
     }
 
     /// Fold the names of every open member of `projects` whose change waits
-    /// for its fold, for a job about to write those Projects.
+    /// for its fold, or whose names are still being found, for a job about to write those Projects.
     pub(in crate::workspace) fn fold_members(
         &mut self,
         projects: &[Option<String>],
@@ -425,7 +425,7 @@ impl Workspace {
             .filter(|tab| {
                 tab.view().is_some_and(|view| {
                     let view = view.read(cx);
-                    view.project_save_pending()
+                    (view.project_save_pending() || view.pii.review().awaiting_discovery())
                         && (view.project.link())
                             .is_some_and(|link| projects.iter().flatten().any(|p| *p == link.id))
                 })
@@ -434,7 +434,10 @@ impl Workspace {
             .collect();
         for tab in tabs {
             if let Some(view) = self.tab_view(tab) {
-                view.update(cx, |view, _| view.take_project_save());
+                view.update(cx, |view, cx| {
+                    view.find_names_now(cx);
+                    view.take_project_save()
+                });
             }
             self.fold_into_project(tab, cx)?;
         }

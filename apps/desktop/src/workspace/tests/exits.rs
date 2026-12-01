@@ -282,6 +282,11 @@ enum Scenario {
     MovedWhileFinding(Move),
     /// The same with the tab closed in between: the stored document moves.
     ClosedThenMoved,
+    /// Another open document of its Project has Boris Ivanov's proposal
+    /// still to be found again, and this one moves out.
+    MovedFromSibling,
+    /// Such a document is in the Project this one moves into.
+    MovedToSibling,
 }
 
 /// Where a move takes it.
@@ -327,7 +332,9 @@ impl Scenario {
             Scenario::NameFromAnotherDocument
             | Scenario::NameOnlyTheVaultKnows
             | Scenario::MovedWhileFinding(_)
-            | Scenario::ClosedThenMoved => &["Anna Petrova", "Boris Ivanov"],
+            | Scenario::ClosedThenMoved
+            | Scenario::MovedFromSibling
+            | Scenario::MovedToSibling => &["Anna Petrova", "Boris Ivanov"],
             Scenario::NewNameTyped => &["Anna Petrova", "Dana Rowe"],
         }
     }
@@ -500,7 +507,9 @@ impl Fixture<'_> {
             Scenario::Ready
             | Scenario::UnknownNameInTheTitle
             | Scenario::MovedWhileFinding(_)
-            | Scenario::ClosedThenMoved => {}
+            | Scenario::ClosedThenMoved
+            | Scenario::MovedFromSibling
+            | Scenario::MovedToSibling => {}
             Scenario::NameFromAnotherDocument => {
                 let memo = open_applied(
                     &tabs,
@@ -555,6 +564,8 @@ impl Fixture<'_> {
         match scenario {
             Scenario::MovedWhileFinding(way) => self.move_while_finding(way),
             Scenario::ClosedThenMoved => self.close_then_move(),
+            Scenario::MovedFromSibling => self.move_by_sibling(true),
+            Scenario::MovedToSibling => self.move_by_sibling(false),
             _ => {}
         }
         // An open tab's change may still be on its way to the Vault.
@@ -653,7 +664,13 @@ impl Fixture<'_> {
         let tabs = self.tabs.clone();
         let tab = self.change_while_finding();
         let document = self.document.clone();
-        tabs.update_in(self.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+        // Its write is done before its names are found again.
+        tabs.update_in(self.cx, |tabs, window, cx| {
+            let view = tabs.tab_view(tab).unwrap();
+            view.update(cx, |view, _| view.lose_discovery());
+            assert!(view.read(cx).pii.review().awaiting_discovery());
+            tabs.close_tab(tab, window, cx)
+        });
         self.cx.run_until_parked();
         let key = mdoc_store::document_id::DocumentId::Vault(document.clone());
         tabs.update_in(self.cx, |tabs, window, cx| {
@@ -662,6 +679,50 @@ impl Fixture<'_> {
         });
         self.cx.run_until_parked();
         self.moved(tab, Place::NotIn(self.project.clone()));
+    }
+
+    /// A sibling has Boris Ivanov's proposal still to be found again while
+    /// this document moves `out` of its Project, or into the sibling's.
+    fn move_by_sibling(&mut self, out: bool) {
+        let tabs = self.tabs.clone();
+        let text = "Boris Ivanov paid.";
+        let memo = open_applied(&tabs, self.cx, self.dir.path(), "memo.md", text, &[]);
+        let expected = match out {
+            true => {
+                move_tab(&tabs, self.cx, memo, Some(&self.project));
+                Place::NotIn(self.project.clone())
+            }
+            false => Place::Project(new_project(&tabs, self.cx, memo)),
+        };
+        written(self.cx);
+        tabs.update_in(self.cx, |tabs, window, cx| tabs.activate(memo, window, cx));
+        let view = active(&tabs, self.cx);
+        view.update_in(self.cx, |view, window, cx| {
+            view.pii.set_reviewing(true);
+            let start = text.find("Boris Ivanov").unwrap();
+            (view.pii.review_mut())
+                .add_manual(text, start..start + "Boris Ivanov".len(), Person)
+                .unwrap();
+            view.apply_all_pii(&PiiApplyAll, window, cx);
+        });
+        self.cx.run_until_parked();
+        view.update_in(self.cx, |view, window, cx| {
+            (view.editor).update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
+            // Its waiting fold was taken by an earlier write, without him.
+            view.take_project_save();
+        });
+        let document = self.document.clone();
+        tabs.update_in(self.cx, |tabs, window, cx| {
+            view.update(cx, |view, _| view.lose_discovery());
+            assert!(view.read(cx).pii.review().awaiting_discovery());
+            match &expected {
+                Place::Project(to) => tabs.move_document(document, Some(to.clone()), window, cx),
+                _ => tabs.move_document_to_new_project(document, window, cx),
+            }
+        });
+        self.cx.run_until_parked();
+        let tab = self.letter.unwrap_or_default();
+        self.moved(tab, expected);
     }
 
     /// The document moved: where it is now, open or stored as before.
@@ -1117,7 +1178,7 @@ fn no_exit_hands_out_a_typed_new_name(cx: &mut TestAppContext) {
     assert!(faults.is_empty(), "{faults:#?}");
 }
 
-/// Done when (#1513), in the five tests below: no exit hands out a name a
+/// Done when (#1513), in the seven tests below: no exit hands out a name a
 /// scan proposed once the document moved while its names were being found
 /// again, however it moves.
 fn no_exit_hands_out_a_name_this_move_could_lose(cx: &mut TestAppContext, scenario: Scenario) {
@@ -1146,6 +1207,51 @@ fn a_projects_delete_loses_no_proposal(cx: &mut TestAppContext) {
         cx,
         Scenario::MovedWhileFinding(Move::DeleteOfProject),
     );
+}
+
+/// #1513: names found again after an earlier fold took the waiting one are
+/// folded too, with no other change.
+#[gpui::test]
+fn names_found_again_are_folded(cx: &mut TestAppContext) {
+    let fixture = ready(cx, Via::FileMenu, Scenario::Ready);
+    let (tabs, project) = (fixture.tabs.clone(), fixture.project.clone());
+    let view = active(&tabs, fixture.cx);
+    view.update_in(fixture.cx, |view, window, cx| {
+        let text = view.editor.read(cx).text().to_owned();
+        let start = text.find("Boris Ivanov").unwrap();
+        (view.pii.review_mut())
+            .add_manual(&text, start..start + "Boris Ivanov".len(), Person)
+            .unwrap();
+        view.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    fixture.cx.run_until_parked();
+    view.update_in(fixture.cx, |view, window, cx| {
+        (view.editor).update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
+    });
+    // Its waiting fold was taken by an earlier write, without him.
+    view.update(fixture.cx, |view, _| {
+        assert!(view.pii.review().awaiting_discovery());
+        view.take_project_save();
+    });
+    fixture.cx.run_until_parked();
+    view.read_with(fixture.cx, |view, _| {
+        assert!(!view.pii.review().awaiting_discovery());
+        assert!(view.project_save_pending(), "its names wait for the fold");
+    });
+    written(fixture.cx);
+    let names = vault(&tabs, fixture.cx).project(&project).unwrap().mapping;
+    let boris = |i: &mdoc_vault::Identity| i.originals.iter().any(|o| o == "Boris Ivanov");
+    assert!(names.identities.iter().any(boris), "{names:?}");
+}
+
+#[gpui::test]
+fn a_move_out_beside_a_member_still_finding_loses_no_proposal(cx: &mut TestAppContext) {
+    no_exit_hands_out_a_name_this_move_could_lose(cx, Scenario::MovedFromSibling);
+}
+
+#[gpui::test]
+fn a_move_in_beside_a_member_still_finding_loses_no_proposal(cx: &mut TestAppContext) {
+    no_exit_hands_out_a_name_this_move_could_lose(cx, Scenario::MovedToSibling);
 }
 
 #[gpui::test]

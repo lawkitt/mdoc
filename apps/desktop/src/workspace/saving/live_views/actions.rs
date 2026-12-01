@@ -552,7 +552,11 @@ impl Workspace {
         if !self.tabs.contains(id) {
             return;
         }
-        // A member's latest mapping reaches its Project before the tab goes.
+        // A member's latest mapping reaches its Project before the tab goes,
+        // with the names a change left to be found again.
+        if let Some(view) = self.tab_view(id) {
+            view.update(cx, |view, cx| view.find_names_now(cx));
+        }
         self.project_changed(id, cx);
         let Some(tab) = self.tabs.get(id) else {
             return;
