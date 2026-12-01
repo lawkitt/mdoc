@@ -1252,6 +1252,9 @@ impl Review {
         self.set_kept(id, false);
         self.tracking.remove_keeps_for(original);
         self.refresh(source);
+        if let Some(identity) = self.variant_identity(id) {
+            self.part_alias(identity);
+        }
         // A marked full name proposes its forms elsewhere, and
         // so does a surname with initials (#749).
         if category == Category::Person

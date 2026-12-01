@@ -1276,6 +1276,29 @@ impl Review {
             }
         }
     }
+    /// Marked again after its mark was taken back, identity `id` may find
+    /// its alias another's (a name its Project found meanwhile): it takes
+    /// the next free one, in the mark's own undo step (#1505).
+    pub(super) fn part_alias(&mut self, id: u64) {
+        let Some(mut identity) = self.identity(id).cloned() else {
+            return;
+        };
+        let shared = (self.active_identities().into_iter())
+            .filter(|other| *other != id)
+            .any(|other| {
+                self.identity(other)
+                    .is_some_and(|o| o.alias == identity.alias)
+            });
+        if !shared {
+            return;
+        }
+        identity.alias = self.allocate_alias(identity.category);
+        identity.custom_alias = false;
+        Arc::make_mut(&mut self.identities.policy)
+            .edited
+            .insert(id, Arc::new(identity));
+        self.sync_identity_variants();
+    }
     /// Whether `alias` is in use: an identity has it, or the text holds it.
     pub fn alias_taken(&self, alias: &str) -> bool {
         self.occupied_tokens.contains(alias)

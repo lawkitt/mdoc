@@ -1194,6 +1194,22 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Save, 0, 0, true),
         ],
     ),
+    // #1505: a name marked again after its Cancel took back its alias, which
+    // another member's name had taken meanwhile.
+    (
+        13000199,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(Cancel, 2, 0, true),
+            op(Mark, 1, 0, true),
+            op(Move, 1, 0, true),
+            op(Apply, 2, 0, true),
+            op(Mark, 2, 0, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue. The
