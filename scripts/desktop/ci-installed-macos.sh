@@ -78,25 +78,6 @@ protected_key() {
 key_dates() {
   if [ -n "$with_profile" ]; then protected_key; else login_item case-key; fi
 }
-# The key kept from a recovery key, beside the first one.
-kept_key() {
-  if [ -z "$with_profile" ]; then
-    login_item vault-key
-  elif [ "$(protected_key | wc -l)" -gt 1 ]; then
-    protected_key
-  fi
-}
-# A computer that lost its key. Only mdoc may remove its item from the data
-# protection keychain, so there the throwaway runner's database loses the row.
-lose_key() {
-  if [ -n "$with_profile" ]; then
-    sqlite3 "$(echo "$HOME"/Library/Keychains/*/keychain-2.db)" "delete from genp where agrp = 'F33DLM8K53.$service'"
-  else
-    within 30 security delete-generic-password -s "$service" -a case-key >/dev/null
-  fi
-  [ -z "$(key_dates)" ]
-}
-
 assert_installed() {
   local runs
   runs=$(ps -o comm= -p "$(pid)")
@@ -256,13 +237,14 @@ poll 45 mark_name || die "no proposed replacement"
 ax press "$(pid)" '^Apply 1$' AXButton
 assert_text PERSON_1 "after replacing"
 save_evidence first-document
-# The last edit before the quit event must survive it.
+# The last edit, one letter right before the quit event, must survive it.
 ax front "$(pid)" || die "mdoc is not in front"
 ax page "$(pid)"
-ax key 125 cmd
-ax type "${edited#PERSON_1}"
-save_evidence typed # WIP
-assert_text "$edited" "typed" # WIP
+ax key 125 cmd                                 # ⌘↓, the document's end
+for key in 49 40 14 35; do ax key "$key"; done # " kep"
+assert_text "${edited%t}" "after typing"
+ax front "$(pid)" || die "mdoc is not in front"
+ax key 17
 quit_mdoc
 
 step "quit and relaunch: the document and its names are back"
@@ -312,37 +294,43 @@ save_evidence old-profile
 quit_mdoc
 [ -d "$vault" ] || die "the old profile got no Vault"
 [ "$(key_dates)" = "$first_key" ] || die "the key changed in an old profile"
-[ -z "$(kept_key)" ] || die "vault-key was written with no recovery key"
+[ -z "$(login_item vault-key)" ] || die "vault-key was written with no recovery key"
 assert_old_profile "after its first Vault"
 
 step "the recovery key, then a silent relaunch"
-# A computer whose key is lost, with the first profile's Vault copied to it.
-lose_key || die "the key could not be removed"
-rm -rf "$vault" "$profile/session.json"
-cp -R "$earlier/vault" "$vault"
-start
-see '^Recovery key$' 30 AXTextField || die "no recovery key field"
-save_evidence recovery
-private=1
-ax front "$(pid)"
-ax click "$(pid)" '^Recovery key$' AXTextField
-printf %s "$recovery_key" | pbcopy
-ax key 9 cmd
-ax key 36
-printf '' | pbcopy
-kept() { [ -n "$(kept_key)" ]; }
-poll 30 kept || die "the recovery key was not kept"
-assert_names_back "opened by the recovery key"
-if see '^Recovery key$' 0 AXTextField; then die "the recovery key opened the Vault and is still asked for"; fi
-private=
-recovered_key=$(kept_key)
-quit_mdoc
-start
-assert_names_back "after the recovery key and a relaunch"
-assert_nothing_asked "after the recovery key and a relaunch"
-[ "$(kept_key)" = "$recovered_key" ] || die "the kept key changed over a relaunch"
-save_evidence recovered
-quit_mdoc
-assert_old_profile "after the recovery key"
+if [ -n "$with_profile" ]; then
+  # Only mdoc can remove its key from the data protection keychain (#1511).
+  echo "NOT RUN: the recovery key with a provisioning profile" | tee "$evidence/not-run.txt"
+  echo "::warning::Installed macOS check: the recovery key was not run on a build with a provisioning profile"
+else
+  # A computer whose key is lost, with the first profile's Vault copied to it.
+  within 30 security delete-generic-password -s "$service" -a case-key >/dev/null || die "the key could not be removed"
+  rm -rf "$vault" "$profile/session.json"
+  cp -R "$earlier/vault" "$vault"
+  start
+  see '^Recovery key$' 30 AXTextField || die "no recovery key field"
+  save_evidence recovery
+  private=1
+  ax front "$(pid)"
+  ax click "$(pid)" '^Recovery key$' AXTextField
+  printf %s "$recovery_key" | pbcopy
+  ax key 9 cmd
+  ax key 36
+  printf '' | pbcopy
+  kept() { [ -n "$(login_item vault-key)" ]; }
+  poll 30 kept || die "the recovery key was not kept"
+  assert_names_back "opened by the recovery key"
+  if see '^Recovery key$' 0 AXTextField; then die "the recovery key opened the Vault and is still asked for"; fi
+  private=
+  recovered_key=$(login_item vault-key)
+  quit_mdoc
+  start
+  assert_names_back "after the recovery key and a relaunch"
+  assert_nothing_asked "after the recovery key and a relaunch"
+  [ "$(login_item vault-key)" = "$recovered_key" ] || die "the kept key changed over a relaunch"
+  save_evidence recovered
+  quit_mdoc
+  assert_old_profile "after the recovery key"
+fi
 ! ls "$HOME"/Library/Logs/DiagnosticReports/mdoc* >/dev/null 2>&1 || die "mdoc left a crash report"
 echo "PASS: the installed app, mdoc $version"

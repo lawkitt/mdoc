@@ -16,7 +16,6 @@ ax page PID                   a real click on the document's lower left
 ax menu PID MENU ITEM         press a menu bar item, named exactly
 ax front PID                  make the app frontmost
 ax key CODE [cmd,alt]         a real key press
-ax type TEXT                  real key events
 ax windows PID|OWNER          on-screen windows: id, owner, layer, bounds
 ax prompts                    the system's prompt windows; exit 1 with none
 ax asked PID [locked]         what asks the user something; exit 0 when nothing,
@@ -191,16 +190,6 @@ case "key":
         Thread.sleep(forTimeInterval: 0.05)
     }
     Thread.sleep(forTimeInterval: 0.5)
-case "type":
-    for ch in arg(1) {
-        let u = Array(String(ch).utf16)
-        for down in [true, false] {
-            let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
-            e?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u)
-            e?.post(tap: .cghidEventTap)
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-    }
 case "windows":
     shownWindows().filter { $0.owner == arg(1) || String($0.pid) == arg(1) }.forEach { print(describe($0)) }
 case "prompts":
