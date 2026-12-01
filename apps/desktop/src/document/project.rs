@@ -90,7 +90,7 @@ impl DocumentView {
         match self.saved_review() {
             Some(saved) => self.restore_review(saved, cx),
             None => {
-                self.rebind_reply();
+                self.rebind_reply(cx);
                 self.review_changed(cx);
             }
         }

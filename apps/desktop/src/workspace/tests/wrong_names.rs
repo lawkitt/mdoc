@@ -300,8 +300,7 @@ struct Written {
 }
 
 /// What the search looks past while its issue is open, so that it goes on
-/// to what is not known yet: a collision ends the sequence, and an orphaned
-/// alias empties its box.
+/// to what is not known yet: a collision ends the sequence.
 struct Gaps {
     /// Look past them: the search, but not [`OPEN`].
     skip: bool,
@@ -454,8 +453,6 @@ impl Run<'_> {
         self.tabs
             .update_in(self.cx, |tabs, window, cx| tabs.activate(tab, window, cx));
         self.park();
-        // A box in a state no rule allows fails the check after this step.
-        let _ = self.empty_orphaned_boxes();
         let view = (self.cx).update(|_, cx| self.tabs.read(cx).tabs.get(tab)?.view().cloned())?;
         Some((tab, view))
     }
@@ -840,7 +837,6 @@ impl Run<'_> {
                 self.check_reply(&what, &reply, &restored)?;
             }
         }
-        self.empty_orphaned_boxes()?;
         let vault = vault(&self.tabs, self.cx);
         for summary in vault.replies() {
             let reply = vault.reply(&summary.id).expect("the Vault reads");
@@ -921,25 +917,6 @@ impl Run<'_> {
     /// one.
     fn check_reply(&mut self, what: &str, text: &str, restored: &str) -> Result<(), String> {
         check_restored(what, text, restored, &self.world.replies[tag_of(text)?])
-    }
-
-    /// A box whose alias names no one at rest is emptied: a name marked
-    /// later can take that alias (#1506).
-    fn empty_orphaned_boxes(&mut self) -> Result<(), String> {
-        for document in 0..DOCUMENTS.len() {
-            let Some((_, restored)) = self.boxed(document).filter(|_| self.world.gaps.skip) else {
-                continue;
-            };
-            let mut orphaned = false;
-            for (_, slot) in slots_of(&restored)? {
-                orphaned |= name_in(slot)?.is_none();
-            }
-            if let Some(view) = self.view(document).filter(|_| orphaned) {
-                view.update_in(self.cx, |view, window, cx| view.fill_reply("", window, cx));
-                self.cx.run_until_parked();
-            }
-        }
-        Ok(())
     }
 }
 
@@ -1226,6 +1203,20 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 1, 3, true),
         ],
     ),
+    // #1506: a name's mark is undone and its document moved: the box's reply still
+    // says PERSON_1, and the next name marked takes it.
+    (
+        2100221,
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(MoveNew, 2, 0, true),
+            op(Mark, 2, 3, false),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -1247,21 +1238,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Save, 0, 0, true),
             op(Apply, 0, 0, true),
             op(MoveNew, 0, 0, true),
-        ],
-    ),
-    // #1506: a name's mark is undone and its document moved: the box's reply still
-    // says PERSON_1, and the next name marked takes it.
-    (
-        2100221,
-        "document 2's reply box names Boris Ivanov where Clara Moss stood",
-        &[
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(FillBox, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(MoveNew, 2, 0, true),
-            op(Mark, 2, 3, false),
         ],
     ),
     // #1468: Redo of a cancelled mark that was never saved gives its name

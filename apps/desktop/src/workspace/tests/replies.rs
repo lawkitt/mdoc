@@ -112,6 +112,46 @@ fn a_reply_reopened_after_its_document_moved_restores_the_same_people(cx: &mut T
     assert_eq!(page_text(&tabs, cx), restored);
 }
 
+/// Review of #1512: a pasted reply's save writes its document first, which
+/// renumbers a name whose alias the Project retired meanwhile. The reply
+/// follows it: it is bound to the person it named when it was pasted.
+#[gpui::test]
+fn a_pasted_reply_follows_a_renumbering_its_own_save_made(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let anna = &[("Anna Petrova", Person)];
+    let other = open_applied(&tabs, cx, dir.path(), "a.md", "Anna Petrova left.", anna);
+    let project = new_project(&tabs, cx, other);
+    let tab = open_applied(&tabs, cx, dir.path(), "b.md", "Anna Petrova signed.", anna);
+    move_tab(&tabs, cx, tab, Some(&project));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    let retirer = cx.update(|_, cx| tabs.read(cx).tab_document(other, cx).unwrap());
+    let reply = "PERSON_1 agrees.";
+    tabs.update_in(cx, |tabs, window, cx| {
+        // Another member's Not a name retires PERSON_1, as its save would.
+        tabs.projects.edit(&project, |project| {
+            let anna = (project.mapping.identities.iter_mut())
+                .find(|identity| identity.alias == "PERSON_1")?;
+            anna.originals.clear();
+            anna.not_a_name_by = Some(retirer.as_str().to_string());
+            Some(())
+        });
+        let view = tabs.tab_view(tab).unwrap();
+        view.update(cx, |view, cx| view.schedule_project_save(cx));
+        tabs.queue_pasted_reply(tab, reply.into(), window, cx);
+    });
+    cx.run_until_parked();
+    let saved = vault(&tabs, cx).replies();
+    assert_eq!(saved.len(), 1);
+    let stored = vault(&tabs, cx).reply(&saved[0].id).unwrap();
+    assert_ne!(stored.markdown, reply, "renumbered by its save");
+    let restored = vault(&tabs, cx).restore_reply(&saved[0].id).unwrap();
+    assert_eq!(restored.text, "Anna Petrova agrees.");
+}
+
 /// A forget in the Project shows at once in a reply open on its page; the
 /// saved text never changes.
 #[gpui::test]

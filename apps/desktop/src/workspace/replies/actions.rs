@@ -60,15 +60,23 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let title = self.tab_view(tab).map_or_else(String::new, |view| {
-            let name = view.read(cx).display_name();
-            name.strip_suffix(".md").unwrap_or(&name).to_string()
-        });
+        let Some(view) = self.tab_view(tab) else {
+            return;
+        };
+        let view = view.read(cx);
+        let name = view.display_name();
+        let title = name.strip_suffix(".md").unwrap_or(&name).to_string();
+        let review = view.pii.review();
+        let reply = crate::review::ReplyBox::reading(
+            &markdown,
+            review.revision(),
+            review.export_identities_with_ids(),
+        );
         let save = ReplySave::Pasted {
             tab,
             document,
             title: text::reply_to(title),
-            markdown,
+            reply: Box::new(reply),
         };
         self.document_writer.next_op += 1;
         let target = Target::Op(self.document_writer.next_op);
@@ -151,12 +159,15 @@ impl Workspace {
                 if self.projects.moving.contains(&document) {
                     return;
                 }
-                let (saved, unsaved, title) = view.read_with(cx, |view, _| {
+                // Its document's write may have renumbered its names.
+                let (saved, unsaved, lost, title) = view.update(cx, |view, cx| {
+                    view.follow_reply_aliases(cx);
                     let name = view.display_name();
                     let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
                     (
                         view.reply.saved_id(),
                         view.reply.unsaved(),
+                        view.reply.lost_aliases(),
                         text::reply_to(stem),
                     )
                 });
@@ -186,6 +197,7 @@ impl Workspace {
                                 &from,
                                 title.clone(),
                                 markdown.clone(),
+                                &lost,
                             ) {
                                 Err(VaultError::NotFound { .. }) => None,
                                 result => Some(result),
@@ -193,7 +205,7 @@ impl Workspace {
                             None => None,
                         };
                         let result = updated.unwrap_or_else(|| {
-                            vault.save_shared_reply(&from, title, None, markdown)
+                            vault.save_shared_reply_but(&from, title, None, markdown, &lost)
                         });
                         match result {
                             Ok(reply) => {
@@ -224,21 +236,28 @@ impl Workspace {
                 tab,
                 document,
                 title,
-                markdown,
+                mut reply,
             } => {
+                if let Some(view) = self.tab_view(tab) {
+                    let review = view.read(cx).pii.review();
+                    reply.follow(review.revision(), || review.export_identities_with_ids());
+                }
+                let (markdown, lost) = (reply.text().to_owned(), reply.lost_aliases());
                 let from = SharedFrom::Document(document.as_str().to_string());
                 let id = match self.names_unsaved(tab, cx) {
                     Some(why) => {
                         self.reply_failed(None, text::paste_it_again(why), window, cx);
                         None
                     }
-                    None => match vault.save_shared_reply(&from, title, None, markdown) {
-                        Ok(reply) => Some(reply.id),
-                        Err(error) => {
-                            self.reply_failed(None, error.to_string(), window, cx);
-                            None
+                    None => {
+                        match vault.save_shared_reply_but(&from, title, None, markdown, &lost) {
+                            Ok(reply) => Some(reply.id),
+                            Err(error) => {
+                                self.reply_failed(None, error.to_string(), window, cx);
+                                None
+                            }
                         }
-                    },
+                    }
                 };
                 (id, true)
             }

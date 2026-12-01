@@ -3,7 +3,7 @@
 //! ids, never paths.
 use mdoc_pii::{
     Category,
-    restore::{ExportedIdentity, RestoreMap},
+    restore::{ExportedIdentity, RestoreMap, reads_lost},
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc};
@@ -174,6 +174,12 @@ impl Mapping {
     /// forgotten identities left out. One binding per alias, in the order
     /// the reply first uses it.
     pub fn bindings(&self, reply: &str) -> Vec<Binding> {
+        self.bindings_but(reply, &[])
+    }
+
+    /// [`Self::bindings`] without the aliases `unnamed`, which name no one
+    /// in `reply` whoever has them here.
+    pub fn bindings_but(&self, reply: &str, unnamed: &[String]) -> Vec<Binding> {
         let live: Vec<(&Identity, ExportedIdentity)> = (self.identities.iter())
             .filter_map(|identity| Some((identity, identity.exported()?)))
             .collect();
@@ -195,6 +201,9 @@ impl Mapping {
             let Some((identity, _, alias, custom)) = token.identity.map(|at| entries[at]) else {
                 continue;
             };
+            if unnamed.iter().any(|lost| reads_lost(lost, alias)) {
+                continue;
+            }
             if !bindings.iter().any(|b| b.alias == *alias) {
                 bindings.push(Binding {
                     alias: alias.clone(),

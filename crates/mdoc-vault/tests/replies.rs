@@ -863,6 +863,36 @@ fn a_reply_unreadable_for_now_refuses_deleting_its_owner() {
     assert_eq!(restored(&vault, &reply.id), "Ann Lee.");
 }
 
+/// #1506: an alias the box knows names no one binds to no one, whoever has
+/// it, in a new reply and in one edited in place.
+#[test]
+fn an_unnamed_alias_binds_to_no_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let names = [
+        person("PERSON_1", &["Ann Lee"]),
+        person("PERSON_2", &["Bo Li"]),
+    ];
+    let from = SharedFrom::Document(unfiled(&vault, "PERSON_1 met PERSON_2.", &names));
+    let (title, text) = (
+        "Reply".to_string(),
+        "PERSON_1 wrote to PERSON_2.".to_string(),
+    );
+    let lost = ["PERSON_1".to_string()];
+    let reply = vault
+        .save_shared_reply_but(&from, title.clone(), None, text.clone(), &lost)
+        .unwrap();
+    let restored = "PERSON_1 wrote to Bo Li.";
+    assert_eq!(vault.restore_reply(&reply.id).unwrap().text, restored);
+    (vault.update_shared_reply(&reply.id, &from, title.clone(), text.clone(), &[])).unwrap();
+    assert_eq!(
+        vault.restore_reply(&reply.id).unwrap().text,
+        "Ann Lee wrote to Bo Li."
+    );
+    (vault.update_shared_reply(&reply.id, &from, title, text, &lost)).unwrap();
+    assert_eq!(vault.restore_reply(&reply.id).unwrap().text, restored);
+}
+
 /// Review of #1145, round 2 (P2): a shared reply edited in place keeps its
 /// id, app and time, binds its new text, and is refused once deleted.
 #[test]
@@ -884,7 +914,13 @@ fn a_shared_reply_updated_in_place_keeps_its_id() {
         )
         .unwrap();
     let updated = vault
-        .update_shared_reply(&first.id, &from, "Reply".into(), "PERSON_2 wrote.".into())
+        .update_shared_reply(
+            &first.id,
+            &from,
+            "Reply".into(),
+            "PERSON_2 wrote.".into(),
+            &[],
+        )
         .unwrap();
     assert_eq!(updated.id, first.id);
     assert_eq!(updated.created, first.created);
@@ -897,7 +933,7 @@ fn a_shared_reply_updated_in_place_keeps_its_id() {
     assert_eq!(vault.restore_reply(&first.id).unwrap().text, "Bo Li wrote.");
     vault.delete_reply(&first.id).unwrap();
     assert!(matches!(
-        vault.update_shared_reply(&first.id, &from, "Reply".into(), "Again.".into()),
+        vault.update_shared_reply(&first.id, &from, "Reply".into(), "Again.".into(), &[]),
         Err(VaultError::NotFound { .. })
     ));
     assert!(vault.replies().is_empty());

@@ -36,6 +36,24 @@ pub(crate) fn parse_alias(value: &str) -> Option<(Category, u64)> {
     Some((category, digits.parse().ok()?))
 }
 
+/// Whether a reply's token for one of these aliases reads as the other too.
+pub fn same_alias(a: &str, b: &str) -> bool {
+    // A custom alias can be a generated one's other spelling (`PERSON-1`).
+    let reads = |alias: &str| {
+        (generated_tokens(alias, &|_| None).into_iter())
+            .find(|(range, ..)| range.len() == alias.len())
+            .map(|(_, key, _)| key)
+    };
+    a == b || reads(a).is_some_and(|key| Some(key) == reads(b))
+}
+
+/// Whether a token in a reply that showed `lost`, an alias that names no one
+/// there, could be read as `alias` now: the same one, or a custom one around
+/// it (`PERSON_1-review`).
+pub fn reads_lost(lost: &str, alias: &str) -> bool {
+    same_alias(lost, alias) || alias.contains(lost)
+}
+
 /// Alias lookup for one source document's identities.
 #[derive(Clone, Debug, Default)]
 pub struct RestoreMap {

@@ -30,7 +30,9 @@ pub(super) enum ReplySave {
         tab: u64,
         document: VaultId,
         title: String,
-        markdown: String,
+        /// As pasted, read against the tab's names then: a renumbering its
+        /// own save makes is followed, as the box follows one.
+        reply: Box<crate::review::ReplyBox>,
     },
 }
 

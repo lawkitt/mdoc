@@ -6,7 +6,6 @@ use crate::document::DocumentView;
 use crate::review::{compare::CompareMode, restore::UNRESOLVED_ID, text};
 use gpui::{Context, Entity, Focusable, Window, prelude::*};
 use mdoc_pii::restore::ExportedIdentity;
-use mdoc_pii::restore::RestoreMap;
 
 impl DocumentView {
     /// The box is an editor so a reply keeps its lines; it is made when the
@@ -99,12 +98,17 @@ impl DocumentView {
     }
 
     /// Another review took this one's place and numbers its identities
-    /// anew: the reply's tokens are read against it as they stand, never
-    /// followed from the old review's ids. A move has already renamed them
+    /// anew: the reply's names are found in it by their wordings, never by
+    /// the old review's ids. A move has already renamed its tokens
     /// ([`Self::realias_reply`]).
-    pub(crate) fn rebind_reply(&mut self) {
-        if self.reply.exists() {
-            self.bind_reply();
+    pub(crate) fn rebind_reply(&mut self, cx: &mut Context<Self>) {
+        if !self.reply.exists() {
+            return;
+        }
+        let review = &self.pii.review;
+        if (self.reply).rebind(review.revision(), review.export_identities_with_ids()) {
+            self.show_reply_text(cx);
+            cx.notify();
         }
     }
 
@@ -121,7 +125,7 @@ impl DocumentView {
         });
     }
 
-    fn follow_reply_aliases(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn follow_reply_aliases(&mut self, cx: &mut Context<Self>) {
         let review = &self.pii.review;
         if !self
             .reply
@@ -171,9 +175,8 @@ impl DocumentView {
     /// Bring the reply's restoration up to date with the reply and mapping.
     pub(crate) fn refresh_reply(&mut self) -> bool {
         let review = &self.pii.review;
-        self.reply.refresh(review.revision(), || {
-            RestoreMap::new(review.export_identities())
-        })
+        self.reply
+            .refresh(review.revision(), || review.export_identities())
     }
 
     /// Copy reply: the restored text.

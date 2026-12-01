@@ -7,7 +7,7 @@ use crate::{
     clock::now,
     is_id,
     manifest::{Entry, Record, reply_path},
-    mapping::{Identity, Mapping},
+    mapping::{Binding, Identity, Mapping},
     new_id,
     records::{
         Document, DocumentOrigin, DocumentSummary, NewDocument, NewReply, Project, ProjectSummary,
@@ -138,7 +138,8 @@ impl Vault {
     pub fn save_reply(&self, new: NewReply) -> Result<Reply, VaultError> {
         let lock = self.write_lock()?;
         let mapping = self.owner_mapping(&new.owner)?;
-        self.save_reply_locked(&lock, new, &mapping)
+        let bindings = mapping.bindings(&new.markdown);
+        self.save_reply_locked(&lock, new, bindings)
     }
 
     /// Save an AI Reply to text shared from `from`, owned as #1091
@@ -154,6 +155,19 @@ impl Vault {
         source_app: Option<String>,
         markdown: String,
     ) -> Result<Reply, VaultError> {
+        self.save_shared_reply_but(from, title, source_app, markdown, &[])
+    }
+
+    /// [`Self::save_shared_reply`] binding the aliases `unnamed` to no one:
+    /// those of names its document took back, whoever has them now.
+    pub fn save_shared_reply_but(
+        &self,
+        from: &SharedFrom,
+        title: String,
+        source_app: Option<String>,
+        markdown: String,
+        unnamed: &[String],
+    ) -> Result<Reply, VaultError> {
         let lock = self.write_lock()?;
         let (owner, mapping) = self.shared_owner(from)?;
         let new = NewReply {
@@ -162,10 +176,11 @@ impl Vault {
             source_app,
             markdown,
         };
-        self.save_reply_locked(&lock, new, &mapping)
+        let bindings = mapping.bindings_but(&new.markdown, unnamed);
+        self.save_reply_locked(&lock, new, bindings)
     }
 
-    /// [`Self::save_shared_reply`] in place of AI Reply `id`: the same id,
+    /// [`Self::save_shared_reply_but`] in place of AI Reply `id`: the same id,
     /// so a Document promoted from it still points at it, with `markdown`
     /// bound again as a new save would bind it. Its app and creation time
     /// stay. `NotFound` once it is deleted: save a new one instead.
@@ -175,6 +190,7 @@ impl Vault {
         from: &SharedFrom,
         title: String,
         markdown: String,
+        unnamed: &[String],
     ) -> Result<Reply, VaultError> {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
@@ -184,7 +200,7 @@ impl Vault {
         let (owner, mapping) = self.shared_owner(from)?;
         let reply = Reply {
             id: stored.id,
-            bindings: mapping.bindings(&markdown),
+            bindings: mapping.bindings_but(&markdown, unnamed),
             owner,
             title,
             source_app: stored.source_app,
@@ -199,11 +215,11 @@ impl Vault {
         &self,
         lock: &WriteLock<'_>,
         new: NewReply,
-        mapping: &Mapping,
+        bindings: Vec<Binding>,
     ) -> Result<Reply, VaultError> {
         let reply = Reply {
             id: new_id()?,
-            bindings: mapping.bindings(&new.markdown),
+            bindings,
             owner: new.owner,
             title: new.title,
             source_app: new.source_app,
