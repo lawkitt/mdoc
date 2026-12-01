@@ -21,6 +21,7 @@ $recoveredKey = Join-Path $profilePath 'vault-key.dpapi'
 $installDir = Join-Path $env:RUNNER_TEMP 'mdoc-installed-smoke'
 $exe = Join-Path $installDir 'mdoc.exe'
 $progId = 'io.github.lawkitt.mdoc.document'
+$shim = Join-Path $installDir 'mdoc-mcp.exe'
 $openWithTypes = 'md', 'markdown', 'mdown', 'txt', 'pdf', 'docx'
 # Fictional: the whole first document, so Select All selects the name alone.
 $name = 'Avery Novak'
@@ -193,9 +194,14 @@ function Wait-Document([string] $title, [string] $when) {
 function Start-Mdoc {
     # The Start menu entry, as a user launches it.
     Start-Process -FilePath $startEntry
-    $script:app = Wait-For 'process from the Start entry' { Get-Process mdoc -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    Attach-Mdoc 'the Start entry'
+}
+
+# The mdoc that $from started, and its window.
+function Attach-Mdoc([string] $from) {
+    $script:app = Wait-For "process from $from" { Get-Process mdoc -ErrorAction SilentlyContinue | Select-Object -First 1 }
     $null = $script:app.Handle # keep ExitCode readable
-    if ($script:app.Path -ne $exe) { throw "The Start entry started $($script:app.Path), not $exe." }
+    if ($script:app.Path -ne $exe) { throw "$from started $($script:app.Path), not $exe." }
     $script:window = Wait-For 'visible UI Automation main window titled mdoc' {
         foreach ($candidate in Get-AppWindows) {
             # A restored document's title comes first.
@@ -222,6 +228,18 @@ function Assert-NamesBack([string] $when) {
     Wait-For "names panel button $when" { Find-Control '^(Show|Hide) replacements$' } | Out-Null
     if (Find-Control '^Show replacements$') { Click-Control '^Show replacements$' }
     Wait-For "$name in `"$documentTitle`" $when" { Find-Control "^$name to PERSON_1, 1 mentions, 1 applied" } | Out-Null
+}
+
+# One call by a test MCP client, through the shim Settings gave the AI app.
+function Call-Connector([string] $tool, [hashtable] $arguments = @{}) {
+    $said = & python scripts/desktop/connector-client.py --shim $connector --never $name `
+        --transcript (Join-Path $evidence.FullName 'connector.txt') $tool ($arguments | ConvertTo-Json -Compress)
+    if ($LASTEXITCODE -ne 0) { throw "The test MCP client failed in $tool." }
+    $said | ConvertFrom-Json
+}
+
+function Assert-Said($answer, [bool] $isError, [string] $pattern, [string] $call) {
+    if ($answer.isError -ne $isError -or $answer.text -notmatch $pattern) { throw "$call answered: $($answer.text)" }
 }
 
 # What an earlier build kept: contents, sizes and times must never change.
@@ -281,7 +299,7 @@ try {
         throw 'NSIS did not install mdoc.exe and uninstall.exe.'
     }
     # The AI connector's shim, beside mdoc.exe, where Settings points AI apps.
-    if (-not (Test-Path -LiteralPath (Join-Path $installDir 'mdoc-mcp.exe'))) {
+    if (-not (Test-Path -LiteralPath $shim)) {
         throw 'NSIS did not install mdoc-mcp.exe beside mdoc.exe.'
     }
     # The DOCX preview's fallback fonts ship beside mdoc.exe with their licences.
@@ -399,8 +417,69 @@ try {
     Start-Mdoc
     Assert-NamesBack 'after the recovery key and a relaunch'
     Assert-NothingAsked 'after the recovery key and a relaunch'
-    Stop-Mdoc
     Assert-OldProfile 'after the recovery key'
+
+    # 6. The AI connector: off until Settings turns it on, which adds the
+    # installed shim to Claude Desktop (its folder stands for the app).
+    $claude = New-Item -ItemType Directory -Path (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Claude')
+    Send-Keys '^,'
+    Wait-For 'Settings dialog' { Find-Dialog } | Out-Null
+    Click-Control '^AI connector$'
+    Click-Control '^AI connector \(preview\)$'
+    Click-Control '^Add to Claude Desktop$'
+    Wait-For 'consent card' { Find-Control '^Cancel$' } | Out-Null
+    Save-UiaEvidence 'connector-consent'
+    Save-Screen 'connector-consent'
+    if (Get-ChildItem $claude) { throw 'Claude Desktop was changed before the consent card was answered.' }
+    Click-Control '^Add to Claude Desktop$'
+    Wait-For 'Claude Desktop entry' { Find-Control '^Remove from Claude Desktop$' } | Out-Null
+    Send-Keys '{ESC}'
+    $entry = (Get-Content (Join-Path $claude 'claude_desktop_config.json') -Raw | ConvertFrom-Json).mcpServers.mdoc
+    $connector = $entry.command
+    if ($connector -ne $shim -or @($entry.args).Count -ne 0 -or $entry.PSObject.Properties['env']) {
+        throw "Claude Desktop's entry is not the installed shim alone: $($entry | ConvertTo-Json -Compress)"
+    }
+    # AI apps read a shared Project's documents, never Unfiled.
+    Send-Keys '^k'
+    Send-Keys 'Move to New Project'
+    Send-Keys '{ENTER}'
+    Wait-For 'move to a new Project' { Find-Control '^Undo$' } | Out-Null
+    Save-UiaEvidence 'connector-project'
+    Save-Screen 'connector-project'
+    Stop-Mdoc
+
+    # The shim starts mdoc. Nothing is shared, so it reads nothing.
+    if (Get-Process mdoc -ErrorAction SilentlyContinue) { throw 'mdoc still runs before the connector starts it.' }
+    Assert-Said (Call-Connector 'list_documents') $true '^No Project is shared' 'list_documents, nothing shared'
+    Attach-Mdoc 'the connector'
+    $launched = (Get-CimInstance Win32_Process -Filter "ProcessId=$($app.Id)").CommandLine
+    if ($launched -notmatch '--mdoc-connector-launch') { throw "The connector started mdoc as: $launched" }
+    Assert-Said (Call-Connector 'get_document' @{ doc_id = 'any' }) $true '^No Project is shared' 'get_document, nothing shared'
+    Wait-For 'share prompt' { Find-Control '^mdoc test client asked for documents$' } | Out-Null
+    Save-UiaEvidence 'connector-share'
+    Save-Screen 'connector-share'
+    Click-Control '^Share$'
+    Wait-For 'shared Project' { Find-Control '^Stop sharing$' } | Out-Null
+
+    # Aliases only: the client fails on any word of the name.
+    $listed = Call-Connector 'list_documents'
+    Assert-Said $listed $false '^\{"documents":' 'list_documents'
+    $documents = @(($listed.text | ConvertFrom-Json).documents)
+    if ($documents.Count -ne 1 -or $documents[0].label -ne $documentTitle -or $documents[0].state -ne 'ready') { throw "list_documents listed: $($listed.text)" }
+    Assert-Said (Call-Connector 'get_document' @{ doc_id = $documents[0].doc_id }) $false '\bPERSON_1\b' 'get_document'
+    $reply = @{ kind = 'reply'; markdown = 'PERSON_1 signs on Monday.'; read = @($documents[0].doc_id) }
+    Assert-Said (Call-Connector 'deliver_reply' $reply) $false '^Delivered to mdoc as a reply\. mdoc restored 1 value\.$' 'deliver_reply'
+
+    # mdoc shows the reply with the name back.
+    Click-Control '^1 new from AI apps, open the newest$'
+    Wait-For 'Reply page' { Find-Control '^Copy reply$' } | Out-Null
+    Save-UiaEvidence 'connector-reply'
+    Save-Screen 'connector-reply'
+    [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
+    Click-Control '^Copy reply$'
+    Wait-For 'restored reply' { [System.Windows.Forms.Clipboard]::GetText() -match "^\s*$name signs on Monday\.\s*$" } | Out-Null
+    Stop-Mdoc
+    Assert-OldProfile 'after the connector'
     $passed = $true
 } catch {
     $_ | Format-List * -Force | Out-File (Join-Path $evidence.FullName 'failure.txt')
