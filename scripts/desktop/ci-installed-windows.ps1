@@ -215,8 +215,10 @@ function Attach-Mdoc([string] $from) {
     Start-Sleep -Seconds 2
 }
 
-function Stop-Mdoc {
-    if (-not $app.CloseMainWindow()) { throw 'Could not request a clean main-window close.' }
+# -Quit: by Ctrl+Q, as closing the window may keep mdoc in the tray.
+function Stop-Mdoc([switch] $Quit) {
+    if ($Quit) { Send-Keys '^q' }
+    elseif (-not $app.CloseMainWindow()) { throw 'Could not request a clean main-window close.' }
     if (-not $app.WaitForExit(15000)) { throw 'Installed mdoc did not quit cleanly within 15 seconds.' }
     if ($app.ExitCode -ne 0) { throw "Installed mdoc quit with exit code $($app.ExitCode)." }
     $script:app = $null
@@ -445,7 +447,9 @@ try {
     Wait-For 'move to a new Project' { Find-Control '^Undo$' } | Out-Null
     Save-UiaEvidence 'connector-project'
     Save-Screen 'connector-project'
-    Stop-Mdoc
+    # The new Project's name field.
+    Send-Keys '{ESC}'
+    Stop-Mdoc -Quit
 
     # The shim starts mdoc. Nothing is shared, so it reads nothing.
     if (Get-Process mdoc -ErrorAction SilentlyContinue) { throw 'mdoc still runs before the connector starts it.' }
@@ -477,7 +481,7 @@ try {
     [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
     Click-Control '^Copy reply$'
     Wait-For 'restored reply' { [System.Windows.Forms.Clipboard]::GetText() -match "^\s*$name signs on Monday\.\s*$" } | Out-Null
-    Stop-Mdoc
+    Stop-Mdoc -Quit
     Assert-OldProfile 'after the connector'
     $passed = $true
 } catch {
