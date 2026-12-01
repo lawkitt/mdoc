@@ -158,6 +158,8 @@ function Click-Document {
 # The open document's Markdown, copied by hand.
 function Assert-Text([string] $pattern, [string] $when) {
     Wait-For "text matching $pattern $when" {
+        # A copy that does nothing must not pass on earlier text.
+        [System.Windows.Forms.Clipboard]::SetText('mdoc smoke: nothing copied')
         Click-Document
         Send-Keys '^a'
         Send-Keys '^c'
@@ -179,6 +181,9 @@ function Assert-NothingAsked([string] $when) {
     if ($windows.Count -ne 1) { throw "mdoc shows $($windows.Count) windows $when." }
     $asked = Find-Dialog
     if ($asked) { throw "mdoc asks $when`: $($asked.Current.Name)" }
+    # The crash report and errors are notices, not dialogs.
+    $notice = Find-Control '^(\d+ notices?|Close notices|Dismiss notice|Send…)$'
+    if ($notice) { throw "mdoc shows a notice $when`: $($notice.Current.Name)" }
 }
 
 function Wait-Document([string] $title, [string] $when) {
@@ -228,6 +233,11 @@ function Get-OldProfile {
     }) -join "`n"
 }
 
+function Assert-OldProfile([string] $when) {
+    $now = Get-OldProfile
+    if ($now -ne $before) { throw "The saved-cases folder changed $when.`nBefore:`n$before`nNow:`n$now" }
+}
+
 # A Vault key as its recovery key (mdoc-vault, recovery.rs): base32, no padding.
 function Format-RecoveryKey([byte[]] $key) {
     $bits = -join ($key | ForEach-Object { [Convert]::ToString($_, 2).PadLeft(8, '0') })
@@ -246,6 +256,7 @@ function Get-StartEntries {
     })
 }
 
+$before = $null
 $app = $null
 $window = $null
 $passed = $false
@@ -337,14 +348,15 @@ try {
     Assert-NothingAsked 'after a relaunch'
     Stop-Mdoc
 
-    # 3. An old profile: saved cases and a key of their own, so the recovery
-    # key opens the Vault and goes to vault-key.dpapi beside it.
+    # 3. A profile from before the Vault, with saved cases and a key: its
+    # first Vault uses that key, and the shell opens a file in mdoc.
     $scope = [System.Security.Cryptography.DataProtectionScope]::CurrentUser
     $recoveryKey = Format-RecoveryKey ([System.Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($oldKey), $null, $scope))
-    $otherKey = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
-    [IO.File]::WriteAllBytes($oldKey, [System.Security.Cryptography.ProtectedData]::Protect($otherKey, $null, $scope))
+    $earlier = Join-Path $env:RUNNER_TEMP 'mdoc-earlier-profile'
+    Move-Item -LiteralPath $profilePath -Destination $earlier
     $cases = Join-Path $profilePath 'cases'
     New-Item -ItemType Directory -Path (Join-Path $cases 'archive/2025') -Force | Out-Null
+    [IO.File]::WriteAllBytes($oldKey, [System.Security.Cryptography.ProtectedData]::Protect([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32), $null, $scope))
     Copy-Item tests/fixtures/old-cases/*.case $cases
     Set-Content -LiteralPath (Join-Path $cases 'user.lists') -Value 'An earlier build''s sealed lists (stand-in).'
     Set-Content -LiteralPath (Join-Path $cases 'archive/2025/notes.txt') -Value 'Kept by an earlier build.'
@@ -352,18 +364,6 @@ try {
     @(Get-Item (Join-Path $profilePath 'recents.json')) + @(Get-ChildItem $cases -Recurse -File) | ForEach-Object { $_.LastWriteTimeUtc = [DateTime]::new(2025, 1, 2, 0, 0, 0, [DateTimeKind]::Utc) }
     $before = Get-OldProfile
     Start-Mdoc
-    $field = Wait-For 'recovery key field' { Find-Control '^Recovery key$' ([System.Windows.Automation.ControlType]::Edit) }
-    Save-Screen 'recovery'
-    $field.SetFocus()
-    Send-Keys $recoveryKey
-    Send-Keys '{ENTER}'
-    Wait-For 'vault-key.dpapi beside the Vault' { Test-Path -LiteralPath $recoveredKey -PathType Leaf } | Out-Null
-    Stop-Mdoc
-
-    # 4. The next launch is silent, and the shell opens a file in mdoc.
-    Start-Mdoc
-    Assert-NamesBack 'after the recovery key'
-    Assert-NothingAsked 'after the recovery key'
     $second = Join-Path $documents "$secondTitle.docx"
     Copy-Item tests/fixtures/import/text.docx $second
     [Mdoc.Native]::OpenAs($second, $progId)
@@ -373,8 +373,34 @@ try {
     Save-UiaEvidence 'opened'
     Save-Screen 'opened'
     Stop-Mdoc
-    $after = Get-OldProfile
-    if ($after -ne $before) { throw "The saved-cases folder changed.`nBefore:`n$before`nAfter:`n$after" }
+    if (-not (Test-Path -LiteralPath $vaultPath -PathType Container)) { throw 'The old profile got no Vault.' }
+    if (Test-Path -LiteralPath $recoveredKey) { throw 'vault-key.dpapi was written with no recovery key.' }
+    Assert-OldProfile 'after its first Vault'
+
+    # 4. The first profile's Vault, as copied from another computer: its
+    # recovery key opens it and goes to vault-key.dpapi beside it.
+    Remove-Item -LiteralPath $vaultPath -Recurse
+    Remove-Item -LiteralPath (Join-Path $profilePath 'session.json') -ErrorAction SilentlyContinue
+    Copy-Item -LiteralPath (Join-Path $earlier 'vault') -Destination $vaultPath -Recurse
+    Start-Mdoc
+    $field = Wait-For 'recovery key field' { Find-Control '^Recovery key$' ([System.Windows.Automation.ControlType]::Edit) }
+    Save-Screen 'recovery'
+    $field.SetFocus()
+    Send-Keys $recoveryKey
+    Send-Keys '{ENTER}'
+    Wait-For 'vault-key.dpapi beside the Vault' { Test-Path -LiteralPath $recoveredKey -PathType Leaf } | Out-Null
+    Wait-Document $documentTitle 'opened by the recovery key'
+    if (Find-Control '^Recovery key$' ([System.Windows.Automation.ControlType]::Edit)) { throw 'The recovery key opened the Vault and is still asked for.' }
+    Click-Control "^$documentTitle$"
+    Assert-NamesBack 'after the recovery key'
+    Stop-Mdoc
+
+    # 5. The next launch asks nothing.
+    Start-Mdoc
+    Assert-NamesBack 'after the recovery key and a relaunch'
+    Assert-NothingAsked 'after the recovery key and a relaunch'
+    Stop-Mdoc
+    Assert-OldProfile 'after the recovery key'
     $passed = $true
 } catch {
     $_ | Format-List * -Force | Out-File (Join-Path $evidence.FullName 'failure.txt')
@@ -390,7 +416,8 @@ try {
     } finally {
         try {
             # Forced termination is cleanup only; it can never make the smoke pass.
-            if ($app -and -not $app.HasExited) { $app.Kill($true); $app.WaitForExit() }
+            # Any other mdoc, such as a second launch, would lock its file.
+            Get-Process mdoc, mdoc-mcp -ErrorAction SilentlyContinue | ForEach-Object { $_.Kill($true); $_.WaitForExit() }
             $uninstaller = Join-Path $installDir 'uninstall.exe'
             if ($installAttempted -and (Test-Path -LiteralPath $uninstaller)) {
                 # NSIS must preserve both DPAPI Vault keys across uninstall/reinstall.
@@ -404,6 +431,7 @@ try {
                             $dummies.Add($key)
                         }
                     }
+                    $keys = (Get-FileHash -Algorithm SHA256 -LiteralPath $oldKey, $recoveredKey).Hash -join ' '
                     # _?= runs in place, so WaitForExit observes the real uninstaller.
                     Run-Installer $uninstaller "/S _?=$installDir"
                     foreach ($binary in 'mdoc.exe', 'mdoc-mcp.exe') {
@@ -415,9 +443,14 @@ try {
                         $openWith = Get-Item "Registry::HKEY_CLASSES_ROOT\.$type\OpenWithProgids" -ErrorAction SilentlyContinue
                         if ($openWith -and $openWith.GetValueNames() -contains $progId) { throw "Uninstall left mdoc under Open with for .$type." }
                     }
+                    foreach ($class in $progId, 'Applications\mdoc.exe') {
+                        if (Test-Path "Registry::HKEY_CLASSES_ROOT\$class") { throw "Uninstall left the $class registration." }
+                    }
                     foreach ($key in $oldKey, $recoveredKey) {
                         if (-not (Test-Path -LiteralPath $key -PathType Leaf)) { throw "Uninstall deleted a Vault key ($key)." }
                     }
+                    if ($keys -ne ((Get-FileHash -Algorithm SHA256 -LiteralPath $oldKey, $recoveredKey).Hash -join ' ')) { throw 'Uninstall changed a Vault key.' }
+                    if ($passed) { Assert-OldProfile 'in the uninstall' }
                     'Uninstall preserved cases/key.dpapi and vault-key.dpapi.' | Tee-Object -FilePath (Join-Path $evidence.FullName 'vault-key.txt')
                     Write-Host 'Uninstall completed.'
                 } finally {
