@@ -8,9 +8,10 @@ use super::{
 };
 use crate::{
     ObjectKind, VaultError,
+    clock::now,
     manifest::reply_path,
     new_id,
-    records::{Document, Project, Reply, ReplyOwner, now},
+    records::{Document, Project, Reply, ReplyOwner},
 };
 use mdoc_pii::restore::RestoreMap;
 

@@ -9,7 +9,9 @@ use std::{collections::HashSet, ops::Range, sync::Arc};
 
 /// The entry's time, as the clock on this computer shows it.
 pub(super) fn local_time() -> String {
-    chrono::Local::now().format("%H:%M").to_string()
+    chrono::DateTime::<chrono::Local>::from(crate::app::clock::now())
+        .format("%H:%M")
+        .to_string()
 }
 
 impl ReviewUi {

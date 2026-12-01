@@ -3,13 +3,15 @@
 //! identities' originals as they are now.
 use super::{FaultHook, ManifestCheck, Vault, WriteLock};
 use crate::{
-    ObjectKind, VaultError, is_id,
+    ObjectKind, VaultError,
+    clock::now,
+    is_id,
     manifest::{Entry, Record, reply_path},
     mapping::{Identity, Mapping},
     new_id,
     records::{
         Document, DocumentOrigin, DocumentSummary, NewDocument, NewReply, Project, ProjectSummary,
-        Reply, ReplyOwner, ReplySummary, SharedFrom, SourceKind, now,
+        Reply, ReplyOwner, ReplySummary, SharedFrom, SourceKind,
     },
 };
 use mdoc_pii::restore::{RestoreMap, RestoredText};

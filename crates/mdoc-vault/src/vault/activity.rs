@@ -15,8 +15,9 @@
 use super::{ReadAt, Vault, WriteLock};
 use crate::{
     ObjectKind, VaultError,
+    clock::now,
     manifest::activity_path,
-    records::{Document, Project, now},
+    records::{Document, Project},
     seal::{Unseal, read_limited},
 };
 use serde::{Deserialize, Serialize};

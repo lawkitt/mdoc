@@ -8,8 +8,9 @@ publish = false
 repository = "https://github.com/lawkitt/mdoc"
 
 [features]
-# The dev renderer: new ids follow a seed (`seed_ids_for_renders`), so two
-# runs draw the same colours and order; see the app's feature.
+# The dev renderer: new ids follow a seed (`seed_ids_for_renders`) and stamps
+# a fixed clock (`pin_clock_for_renders`), so two runs draw the same colours,
+# order and times; see the app's feature.
 headless-renders = []
 
 [dependencies]

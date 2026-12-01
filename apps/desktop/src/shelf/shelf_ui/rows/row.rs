@@ -21,7 +21,7 @@ use gpui::{
 };
 #[cfg(test)]
 use mdoc_pii::Category;
-use std::{ops::Range, time::SystemTime};
+use std::ops::Range;
 
 /// The preview's width: the shelf's, less its padding and the row's.
 pub(crate) const PREVIEW_WIDTH: f32 = crate::shelf::menu_bar::SHELF_WIDTH - 2. * 8. - 2. * 8. - 2.;
@@ -405,7 +405,7 @@ impl ShelfRows {
         });
         let mut meta = format!(
             "{} · {}",
-            ago(document.edited, SystemTime::now()),
+            ago(document.edited, crate::app::clock::now()),
             words(document.words)
         );
         let replaced = document.replaced_count();
@@ -499,7 +499,7 @@ impl ShelfRows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     #[test]
     fn the_popup_takes_its_content_height_up_to_the_room_under_the_item() {
