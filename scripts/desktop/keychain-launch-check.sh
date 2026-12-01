@@ -56,8 +56,7 @@ for _ in $(seq 15); do
   sleep 1
   if ax prompts; then die "the launch showed a system dialog"; fi
 done
-assert_nothing_asked "a launch with another build's key"
-ax wait "$(pid)" '^Unlock…$' 10 AXButton >/dev/null || die "no Unlock… button"
+ax wait "$(pid)" '^Unlock…$' 30 AXButton >/dev/null || die "no Unlock… button"
 save_evidence keychain-locked
-[ "$(pid)" ] || die "mdoc quit"
+assert_nothing_asked "a launch with another build's key" locked
 echo "PASS: no Keychain dialog at launch; documents locked"

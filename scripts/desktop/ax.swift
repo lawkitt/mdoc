@@ -18,8 +18,9 @@ ax front PID                  make the app frontmost
 ax key CODE [cmd,alt]         a real key press
 ax windows PID|OWNER          on-screen windows: id, owner, layer, bounds
 ax prompts                    the system's prompt windows; exit 1 with none
-ax asked PID                  what asks the user something; exit 0 when nothing,
-                              1 with each one printed, 2 when unreadable
+ax asked PID [locked]         what asks the user something; exit 0 when nothing,
+                              1 with each one printed, 2 when unreadable;
+                              locked: the bar saying so is a notice
 ax qr FILE.png                the QR code in a capture
 """
 
@@ -188,7 +189,7 @@ case "asked":
         let r = role(e), t = texts(e)
         if depth > 0 && (r == kAXWindowRole || r == kAXSheetRole) { asked.append("mdoc asks: \(line(e))") }
         // The crash report and errors are notices, not dialogs.
-        if t.contains(where: { matches($0, "^(\\d+ notices?|Close notices|Dismiss notice|Send…)$") }) { asked.append("notice: \(line(e))") }
+        if optional(2) != "locked" && t.contains(where: { matches($0, "^(\\d+ notices?|Close notices|Dismiss notice|Send…)$") }) { asked.append("notice: \(line(e))") }
         if t.contains(where: { matches($0, "mdoc will ask for Keychain access|Preview of the macOS Keychain dialog") }) {
             asked.append("the Keychain explainer: \(line(e))")
         }

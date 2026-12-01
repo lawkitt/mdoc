@@ -59,9 +59,9 @@ quit_mdoc() {
 }
 
 # What ax asked saw; an unreadable window is a failure too.
-assert_nothing_asked() { # when
+assert_nothing_asked() { # when [locked]
   local asked rc=0
-  asked=$(ax asked "$(pid)" 2>&1) || rc=$?
+  asked=$(ax asked "$(pid)" ${2:+"$2"} 2>&1) || rc=$?
   [ $rc = 0 ] || die "$1: $asked"
 }
 
