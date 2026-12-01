@@ -525,8 +525,10 @@ impl Workspace {
     }
 
     /// The names `before` had where it was, each beside the alias the move
-    /// gave it, where that differs: a moved document's names keep their
-    /// ids. Read before the window takes the move's Projects.
+    /// gave it, where a token for it can read otherwise now: the alias
+    /// differs, or the name had earlier ones, which the move leaves behind.
+    /// A moved document's names keep their ids. Read before the window takes
+    /// the move's Projects.
     pub(in crate::workspace::projects) fn alias_changes(
         &self,
         before: &mdoc_vault::Document,
@@ -546,7 +548,7 @@ impl Workspace {
                 .map(|(identity, exported)| {
                     let now = (to.bound(&identity.id))
                         .map(|now| now.alias.clone())
-                        .filter(|alias| *alias != exported.alias);
+                        .filter(|alias| *alias != exported.alias || !exported.previous.is_empty());
                     (exported, now)
                 })
                 .unzip(),

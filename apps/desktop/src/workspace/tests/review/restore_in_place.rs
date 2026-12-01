@@ -717,29 +717,30 @@ fn a_move_that_renumbers_identity_ids_keeps_the_reply(cx: &mut TestAppContext) {
     open_share(&view, cx);
     fill(&view, reply, cx);
     let before = ids(&view, cx);
-    let check = |step: &str, cx: &mut VisualTestContext| {
+    let check = |step: &str, project: Option<&str>, cx: &mut VisualTestContext| {
+        assert_eq!(project_of_tab(&tabs, cx, tab).as_deref(), project, "{step}");
         cx.update(|_, cx| assert_eq!(view.read(cx).reply.text(), reply, "{step}"));
         assert_eq!(restored_reply(&view, cx), restored, "{step}");
     };
-    new_project(&tabs, cx, tab);
+    let project = new_project(&tabs, cx, tab);
     let after = ids(&view, cx);
     assert!(
         (before.iter()).any(|(id, alias)| (after.iter()).any(|(now, a)| now == id && a != alias)),
         "an old id is another name's now: {before:?}, {after:?}"
     );
-    check("the move", cx);
+    check("the move", Some(&project), cx);
     tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
     cx.run_until_parked();
-    check("its Undo", cx);
+    check("its Undo", None, cx);
     let project = new_project(&tabs, cx, tab);
-    check("a second move", cx);
+    check("a second move", Some(&project), cx);
     tabs.update_in(cx, |tabs, window, cx| {
         let members = tabs.project_members(&project);
         let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
         tabs.forget_project(&project, unfiled, members, window, cx);
     });
     cx.run_until_parked();
-    check("its Project's delete", cx);
+    check("its Project's delete", None, cx);
 }
 
 /// Review of #1490: a name applied while the move waits is renumbered as
@@ -822,7 +823,73 @@ fn a_reply_follows_a_renumbering_the_move_itself_made(cx: &mut TestAppContext) {
     // A change of the tab's own names folds into the Project with the move.
     view.update(cx, |view, cx| view.schedule_project_save(cx));
     cx.run_until_parked();
+    assert_eq!(project_of_tab(&tabs, cx, tab).as_deref(), Some(to.as_str()));
     assert_eq!(restored_reply(&view, cx), restored);
+}
+
+/// Review of #1490: a reply written before a rename uses the name's earlier
+/// alias, which the Project it moves to gives someone else.
+#[gpui::test]
+fn a_reply_with_an_earlier_alias_keeps_its_name_through_a_move(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Person;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let rename = |view: &Entity<DocumentView>, alias: &str, cx: &mut VisualTestContext| {
+        view.update(cx, |view, cx| {
+            let anna = view.pii.review().identity_by_alias(alias).unwrap();
+            view.retag_identities(&[(anna, "WITNESS".into(), Person, true)], cx)
+                .unwrap();
+        });
+        cx.run_until_parked();
+    };
+    let people = &[("Boris Ivanov", Person), ("Anna Petrova", Person)];
+    let other = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "c.md",
+        "Boris Ivanov met Anna Petrova.",
+        people,
+    );
+    rename(&active(&tabs, cx), "PERSON_2", cx);
+    let to = new_project(&tabs, cx, other);
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "b.md",
+        "Anna Petrova wrote to Boris Ivanov.",
+        &people[1..],
+    );
+    new_project(&tabs, cx, tab);
+    let view = active(&tabs, cx);
+    view.update(cx, |view, cx| {
+        let review = view.pii.review_mut();
+        let anna = review.identity_by_alias("PERSON_1").unwrap();
+        review.rename_identity(anna, "WITNESS").unwrap();
+        view.review_changed(cx);
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    open_share(&view, cx);
+    fill(&view, "PERSON_1 agrees.", cx);
+    assert_eq!(restored_reply(&view, cx), "Anna Petrova agrees.");
+    move_tab(&tabs, cx, tab, Some(&to));
+    assert_eq!(project_of_tab(&tabs, cx, tab).as_deref(), Some(to.as_str()));
+    cx.update(|_, cx| {
+        assert_eq!(
+            view.read(cx).editor.read(cx).text(),
+            "WITNESS wrote to Boris Ivanov."
+        )
+    });
+    assert_eq!(restored_reply(&view, cx), "Anna Petrova agrees.");
+    // Its one alias is the same: nothing was renumbered.
+    cx.update(|_, cx| {
+        let toast = tabs.read(cx).project_ui.toast.as_ref().unwrap();
+        assert_eq!(toast.text, "“b” moved to “c”.");
+    });
 }
 
 /// A rename in one member reaches another as its own edit; that member's

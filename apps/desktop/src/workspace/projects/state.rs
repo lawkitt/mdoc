@@ -198,7 +198,9 @@ pub(super) fn count_renumbered(
     (map.tokens(text).into_iter())
         .filter_map(|token| token.identity)
         .filter(|index| seen.insert(*index))
-        .filter(|index| aliases[*index].is_some())
+        .filter(|index| {
+            (aliases[*index].as_ref()).is_some_and(|alias| *alias != names[*index].alias)
+        })
         .count()
 }
 
