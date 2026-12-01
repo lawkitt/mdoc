@@ -732,6 +732,20 @@ impl Review {
             }
         }
     }
+    /// Every alias an identity here has, idle ones included.
+    pub fn aliases(&self) -> impl Iterator<Item = &str> {
+        (self.identities.ids()).filter_map(|id| Some(self.identity(id)?.alias.as_str()))
+    }
+    /// Number new identities past `aliases`, those of its Project's other
+    /// open members (#1505).
+    pub fn number_past<'a>(&mut self, aliases: impl IntoIterator<Item = &'a str>) {
+        for alias in aliases {
+            if let Some((category, number)) = parse_alias(alias) {
+                let counter = self.counters.entry(category).or_default();
+                *counter = (*counter).max(number as usize);
+            }
+        }
+    }
     /// This document's identities with the aliases its text contains, for
     /// restoring AI output and seeding another document's review.
     pub fn export_identities(&self) -> Vec<ExportedIdentity> {
@@ -999,8 +1013,8 @@ pub struct JoinPlan {
     pub unmatched: Vec<ExportedIdentity>,
 }
 
-/// Align a document's identities with a Project's: an identity sharing an
-/// original with one of the Project's takes its alias; any other whose alias
+/// Align a document's identities with a Project's: an identity that is one
+/// of the Project's by its full wording takes its alias; any other whose alias
 /// the Project already uses takes the next free number. Aliases are never
 /// reused.
 pub fn plan_join(
@@ -1038,8 +1052,7 @@ pub fn plan_join(
     let mut assigned: Vec<(u64, String, Category, bool)> = Vec::new();
     for (id, doc) in document {
         let found = project.iter().position(|c| {
-            !matched.contains(&std::ptr::from_ref(c))
-                && c.originals.iter().any(|o| doc.originals.contains(o))
+            !matched.contains(&std::ptr::from_ref(c)) && same_name(&c.originals, &doc.originals)
         });
         let target = match found {
             Some(index) => {
@@ -1089,12 +1102,20 @@ pub fn plan_join(
     plan
 }
 
+/// Whether two identities are one name: one's full wording, its first, is a
+/// wording of the other. A part they share ("Penrow") says nothing.
+pub fn same_name<A: PartialEq<B>, B>(a: &[A], b: &[B]) -> bool {
+    let has = |a: &A, b: &[B]| b.iter().any(|b| a == b);
+    a.first().is_some_and(|full| has(full, b))
+        || b.first().is_some_and(|full| a.iter().any(|a| a == full))
+}
+
 /// Whether `alias` names another person in `project`: one of its identities
-/// has it, or had it, and shares no original with `name`.
+/// has it, or had it, and is not `name`.
 fn anothers(project: &[ExportedIdentity], alias: &str, name: &ExportedIdentity) -> bool {
     project.iter().any(|c| {
         (c.alias == alias || c.previous.iter().any(|p| p == alias))
-            && !c.originals.iter().any(|o| name.originals.contains(o))
+            && !same_name(&c.originals, &name.originals)
     })
 }
 
@@ -1120,9 +1141,8 @@ pub fn plan_apart(
     (document.iter())
         .filter(|(_, name)| collides(name))
         .map(|(id, name)| {
-            let own = (project.iter()).find(|c| {
-                !used.contains(&c.alias) && c.originals.iter().any(|o| name.originals.contains(o))
-            });
+            let own = (project.iter())
+                .find(|c| !used.contains(&c.alias) && same_name(&c.originals, &name.originals));
             let (alias, category, custom) = match own {
                 Some(c) => (c.alias.clone(), c.category, c.custom),
                 None => {

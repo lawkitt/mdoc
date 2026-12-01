@@ -360,8 +360,23 @@ impl Reached {
     }
 }
 
-/// What a sequence's failure says when the app panicked.
-const PANICKED: &str = "panicked";
+/// Why a sequence failed.
+#[derive(Debug)]
+enum Failure {
+    /// It broke a rule: a leak or a wrong name.
+    Rule(String),
+    /// The app panicked: always fatal.
+    Panic(String),
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rule(why) => f.write_str(why),
+            Self::Panic(why) => write!(f, "panicked: {why}"),
+        }
+    }
+}
 
 /// The clipboard before a copy.
 const BEFORE: &str = "before";
@@ -935,11 +950,11 @@ fn check_restored(what: &str, text: &str, restored: &str, names: &[usize]) -> Re
 }
 
 /// Run `ops` from three documents just opened, past the known gaps.
-fn run(seed: u64, ops: &[Op]) -> Result<Reached, String> {
+fn run(seed: u64, ops: &[Op]) -> Result<Reached, Failure> {
     run_past(seed, ops, true)
 }
 
-fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, String> {
+fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, Failure> {
     /// The finder is the process's: one sequence at a time where tests
     /// share one.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -965,11 +980,14 @@ fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, String> {
         )
     }));
     *TEST_SCAN.lock().unwrap() = before;
-    result.unwrap_or_else(|panic| {
-        let message = (panic.downcast_ref::<String>().cloned())
-            .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
-        Err(format!("{PANICKED}: {}", message.unwrap_or_default()))
-    })
+    match result {
+        Ok(result) => result.map_err(Failure::Rule),
+        Err(panic) => {
+            let message = (panic.downcast_ref::<String>().cloned())
+                .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
+            Err(Failure::Panic(message.unwrap_or_default()))
+        }
+    }
 }
 
 fn run_in(
@@ -1038,10 +1056,19 @@ fn run_in(
 /// `ops` with every step left out that the failure does not need, and the
 /// rest made plain where they can be.
 fn shrink(seed: u64, ops: Vec<Op>, until: Instant) -> Vec<Op> {
-    // A crash stays a crash, and a wrong name a wrong name.
-    let panicked = |ops: &[Op]| run(seed, ops).map_err(|why| why.contains(PANICKED));
-    let kind = panicked(&ops).expect_err("the sequence fails");
-    let fails = |ops: &[Op]| Instant::now() < until && panicked(ops).is_err_and(|it| it == kind);
+    let fails = |ops: &[Op]| {
+        if Instant::now() >= until {
+            return false;
+        }
+        match run(seed, ops) {
+            Ok(_) => false,
+            Err(Failure::Rule(_)) => true,
+            Err(why) => panic!(
+                "seed {seed}, shrinking: {why}\n\n({seed}, &[{}])",
+                print(ops)
+            ),
+        }
+    };
     let mut ops = ops;
     let mut chunk = ops.len().div_ceil(2);
     loop {
@@ -1093,19 +1120,25 @@ fn search(seed: u64, most: usize, until: Option<Instant>, shrinking: Duration) -
         let ops = sequence(seed);
         match run(seed, &ops) {
             Ok(more) => reached.add(more),
-            Err(_) => {
+            Err(Failure::Panic(why)) => {
+                panic!(
+                    "seed {seed} panicked: {why}\n\n({seed}, &[{}])",
+                    print(&ops)
+                )
+            }
+            Err(Failure::Rule(_)) => {
                 let ops = shrink(seed, ops, Instant::now() + shrinking);
                 let why = run(seed, &ops).expect_err("the shrunk sequence fails");
                 let found = format!("seed {seed}: {why}\n\n({seed}, &[{}])\n", print(&ops));
-                // The nightly goes on and opens an issue with it, unless the
-                // app crashed.
+                // The nightly goes on and opens an issue with it; a panic
+                // ended the run above.
                 match std::env::var_os("MDOC_WRONG_NAMES_FOUND") {
-                    Some(file) if !why.contains(PANICKED) => {
+                    Some(file) => {
                         eprintln!("{found}");
                         std::fs::write(file, found).unwrap();
                         return (ran, reached);
                     }
-                    _ => panic!("{found}"),
+                    None => panic!("{found}"),
                 }
             }
         }
@@ -1210,25 +1243,6 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Mark, 2, 0, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue. The
-/// search looks past their kind ([`Gaps`]).
-const OPEN: &[(u64, &[Op])] = &[
-    // #1506: a name's mark is undone and its document moved: the box's reply still
-    // says PERSON_1, and the next name marked takes it.
-    (
-        2100221,
-        &[
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(FillBox, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(MoveNew, 2, 0, true),
-            op(Mark, 2, 3, false),
-        ],
-    ),
     // #1506 without the move: the box loses the undone name for a moment,
     // and another member's name takes PERSON_1.
     (
@@ -1246,6 +1260,27 @@ const OPEN: &[(u64, &[Op])] = &[
     ),
 ];
 
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The
+/// search looks past their kind ([`Gaps`]).
+const OPEN: &[(u64, &str, &[Op])] = &[
+    // #1506: a name's mark is undone and its document moved: the box's reply still
+    // says PERSON_1, and the next name marked takes it.
+    (
+        2100221,
+        "document 2's reply box names Boris Ivanov where Clara Moss stood",
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(MoveNew, 2, 0, true),
+            op(Mark, 2, 3, false),
+        ],
+    ),
+];
+
 #[test]
 fn every_sequence_found_stays_fixed() {
     for (seed, ops) in FOUND {
@@ -1259,10 +1294,11 @@ fn every_sequence_found_stays_fixed() {
 /// drop its gap.
 #[test]
 fn every_open_sequence_still_fails() {
-    for (seed, ops) in OPEN {
+    for (seed, reason, ops) in OPEN {
         match run_past(*seed, ops, false) {
             Ok(_) => panic!("seed {seed} passes: {}", print(ops)),
-            Err(why) => assert!(!why.contains(PANICKED), "{why}"),
+            Err(Failure::Rule(why)) if why.contains(reason) => {}
+            Err(why) => panic!("seed {seed} fails for another reason: {why}"),
         }
     }
 }
@@ -1272,8 +1308,10 @@ fn every_open_sequence_still_fails() {
 fn a_search_without_the_outbound_check_finds_a_leak() {
     let _out = crate::exits::take_out(crate::exits::Gate::EditorCopyForAi);
     let leaked = (1..60).any(|seed| {
-        run(seed, &sequence(seed))
-            .is_err_and(|why| why.contains("Copy for AI") && why.contains("leaked"))
+        run(seed, &sequence(seed)).is_err_and(|why| {
+            let why = why.to_string();
+            why.contains("Copy for AI") && why.contains("leaked")
+        })
     });
     assert!(leaked);
 }

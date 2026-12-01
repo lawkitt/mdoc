@@ -185,6 +185,9 @@ pub(super) enum ProjectEvent {
     OpenPage,
     /// The tab's mapping changed; fold it into the tab's Project.
     Changed,
+    /// It may hold new names: the Project's other open members number theirs
+    /// past them at once, before the fold.
+    Numbered,
     /// Add a name to the tab's Project before it appears.
     AddTerm(String),
     /// Keep a dismissed merge hint, as its (shorter, fuller) primary

@@ -245,9 +245,39 @@ impl Workspace {
                 view.owe_if_left_mid_edit(cx);
             }
         });
+        self.number_members(id, cx);
         // Loaded in the AI project: it entered it (#1164 Decision 5).
         self.scan_on_entry(cx);
         cx.notify();
+    }
+
+    /// Every open member of tab `id`'s Project numbers its next names past
+    /// those any other has, folded or not: two members that find names
+    /// before either is folded never give two people one alias (#1505).
+    pub(in crate::workspace) fn number_members(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(link) = (self.tab_view(id)).and_then(|v| v.read(cx).project.link().cloned())
+        else {
+            return;
+        };
+        let members: Vec<_> = (self.tabs.iter())
+            .filter_map(|tab| tab.view().cloned())
+            .filter(|view| view.read(cx).project.is(&link.id))
+            .collect();
+        if members.len() < 2 {
+            return;
+        }
+        let aliases: HashSet<String> = (members.iter())
+            .flat_map(|view| {
+                let review = view.read(cx).pii.review();
+                review.aliases().map(str::to_owned).collect::<Vec<_>>()
+            })
+            .collect();
+        for view in members {
+            view.update(cx, |view, _| {
+                let aliases = aliases.iter().map(String::as_str);
+                view.pii.review_mut().number_past(aliases);
+            });
+        }
     }
 
     pub(in crate::workspace) fn tab_view(&self, id: u64) -> Option<Entity<DocumentView>> {

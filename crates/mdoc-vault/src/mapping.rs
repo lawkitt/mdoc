@@ -3,7 +3,7 @@
 //! ids, never paths.
 use mdoc_pii::{
     Category,
-    restore::{ExportedIdentity, RestoreMap},
+    restore::{ExportedIdentity, RestoreMap, same_name},
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc};
@@ -252,8 +252,9 @@ impl Mapping {
             .collect()
     }
 
-    /// Match an identity by its current alias, then earlier aliases, then a
-    /// shared original. Alias matches keep homonyms distinct.
+    /// Match an identity by its current alias, then earlier aliases, then its
+    /// full wording. Alias matches keep homonyms distinct; an alias a member
+    /// gave a name of its own is taken apart before the fold (#1505).
     fn position(&self, incoming: &Identity) -> Option<usize> {
         let position =
             |matches: &dyn Fn(&Identity) -> bool| self.identities.iter().position(matches);
@@ -263,7 +264,17 @@ impl Mapping {
                     s.names(&incoming.alias) || incoming.previous.iter().any(|p| s.names(p))
                 })
             })
-            .or_else(|| position(&|s| incoming.originals.iter().any(|o| s.originals.contains(o))))
+            .or_else(|| {
+                // By its full wording, when that is one identity's.
+                let mut same = (0..self.identities.len())
+                    .filter(|at| same_name(&self.identities[*at].originals, &incoming.originals));
+                let first = same.next()?;
+                same.next().is_none().then_some(first).or_else(|| {
+                    position(&|s| {
+                        !s.originals.is_empty() && s.originals.first() == incoming.originals.first()
+                    })
+                })
+            })
     }
 
     /// The entry of `exported` that is identity `index` when a document,
@@ -481,7 +492,7 @@ impl Mapping {
             let same = match answering {
                 Some(id) => self.identities.iter().position(|i| i.id == id),
                 None => (self.identities.iter())
-                    .position(|i| identity.originals.iter().any(|o| i.originals.contains(o))),
+                    .position(|i| same_name(&identity.originals, &i.originals)),
             };
             if let Some(index) = same {
                 self.identities[index].fold(&free);

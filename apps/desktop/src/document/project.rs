@@ -15,6 +15,11 @@ impl DocumentView {
         // review.
         self.follow_reply_aliases_soon(cx);
         self.schedule_autosave(cx);
+        if self.project.link().is_some() {
+            cx.emit(workspace::TabEvent::Project(
+                workspace::ProjectEvent::Numbered,
+            ));
+        }
         let effect = self.project.mapping_changed();
         self.carry_out_project_link(effect, cx);
     }

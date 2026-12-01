@@ -249,6 +249,7 @@ impl Workspace {
             }
             TabEvent::Import(ImportEvent::Ocr(state)) => self.set_ocr(state.clone(), cx),
             TabEvent::Project(ProjectEvent::Changed) => self.project_changed(id, cx),
+            TabEvent::Project(ProjectEvent::Numbered) => self.number_members(id, cx),
             TabEvent::Project(ProjectEvent::OpenPage) => {
                 let project = (self.tab_view(id))
                     .and_then(|view| view.read(cx).project.link().map(|link| link.id.clone()));
