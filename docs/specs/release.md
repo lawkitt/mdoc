@@ -81,7 +81,7 @@ gh variable set APPLE_SIGNING_IDENTITY --env release -R lawkitt/mdoc --body "Dev
   without a runner, is recorded as not run, never as a pass; publishing is
   the maintainer's call.
 - Once published, a hosted Mac updates the previous `.dmg` to it
-  (`update-check.yml`). A failure opens a bug; on an RC it blocks the
+  (`update-check.yml`). A failed RC update blocks the
   stable tag.
 - iOS acceptance keeps at most 8 rows.
 - During acceptance only test-only and CI-only PRs merge; product PRs and
