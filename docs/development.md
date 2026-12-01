@@ -129,7 +129,7 @@ configuration. Never distribute local user-provided fixtures.
 presentation and installers need a native run by agents in the PR, on both
 platforms. A manual row covers only what no test, render or CI can, and is
 run, tested or dropped each release. A slow check is dropped or cheapened,
-never the tests for leaked or wrongly restored names
+never tests for leaked or wrongly restored names
 ([#1492](https://github.com/lawkitt/mdoc/issues/1492)).
 
 **Tests and OS services.** A test never asks the OS's security or identity
