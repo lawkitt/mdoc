@@ -123,9 +123,13 @@ function Find-Control([string] $pattern, $type = $null) {
     }
 }
 
-function Send-Keys([string] $keys) {
+function Show-Window {
     $handle = [IntPtr] $script:window.Current.NativeWindowHandle
     Wait-For 'mdoc in front' { [Mdoc.Native]::SetForegroundWindow($handle) | Out-Null; [Mdoc.Native]::GetForegroundWindow() -eq $handle } | Out-Null
+}
+
+function Send-Keys([string] $keys) {
+    Show-Window
     [System.Windows.Forms.SendKeys]::SendWait($keys)
     Start-Sleep -Milliseconds 700
 }
@@ -136,18 +140,25 @@ function Run-Command([string] $command) {
     Send-Keys '{ENTER}'
 }
 
-function Invoke-Control($control) {
-    $control.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+function Click-At([int] $x, [int] $y) {
+    Show-Window
+    [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new($x, $y)
+    Start-Sleep -Milliseconds 200
+    [Mdoc.Native]::mouse_event(0x2, 0, 0, 0, [IntPtr]::Zero)
+    [Mdoc.Native]::mouse_event(0x4, 0, 0, 0, [IntPtr]::Zero)
     Start-Sleep -Milliseconds 700
+}
+
+function Click-Control([string] $pattern) {
+    $control = Wait-For "control $pattern" { Find-Control $pattern }
+    $bounds = $control.Current.BoundingRectangle
+    Click-At ($bounds.X + $bounds.Width / 2) ($bounds.Y + $bounds.Height / 2)
 }
 
 # The page's lower left: no text, card or panel is there.
 function Click-Document {
     $bounds = $script:window.Current.BoundingRectangle
-    [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new($bounds.X + 300, $bounds.Bottom - 120)
-    [Mdoc.Native]::mouse_event(0x2, 0, 0, 0, [IntPtr]::Zero)
-    [Mdoc.Native]::mouse_event(0x4, 0, 0, 0, [IntPtr]::Zero)
-    Start-Sleep -Milliseconds 700
+    Click-At ($bounds.X + 300) ($bounds.Bottom - 120)
 }
 
 # The document holds the alias, never the name.
@@ -197,8 +208,7 @@ function Stop-Mdoc {
 function Assert-NamesBack([string] $when) {
     Wait-For "document `"$documentTitle`" $when" { Find-Control "^$documentTitle" } | Out-Null
     Wait-For "names panel button $when" { Find-Control '^(Show|Hide) replacements$' } | Out-Null
-    $show = Find-Control '^Show replacements$'
-    if ($show) { Invoke-Control $show }
+    if (Find-Control '^Show replacements$') { Click-Control '^Show replacements$' }
     Wait-For "$name in `"$documentTitle`" $when" { Find-Control "^$name to PERSON_1, 1 mentions, 1 applied" } | Out-Null
 }
 
@@ -283,7 +293,7 @@ try {
     Save-Screen 'first-launch'
     Assert-NothingAsked 'at the first launch'
     Send-Keys '^,'
-    Invoke-Control (Find-Control '^About$')
+    Click-Control '^About$'
     Save-UiaEvidence 'settings'
     Save-Screen 'settings'
     Send-Keys '{ESC}'
@@ -299,7 +309,7 @@ try {
     Save-Screen 'first-document'
     Assert-NothingAsked 'with the first document'
     # No model is set up, so the review starts by hand.
-    Invoke-Control (Find-Control '^Pseudonymize$')
+    Click-Control '^Pseudonymize$'
     Save-UiaEvidence 'review'
     Save-Screen 'review'
     Click-Document
