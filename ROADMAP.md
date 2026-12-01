@@ -13,8 +13,11 @@ of the [desktop](CHANGELOG.md), [iOS](apps/ios/CHANGELOG.md) and
 
 Desktop, iOS and Android release separately, each when ready.
 
-- **[0.4.0](https://github.com/lawkitt/mdoc/milestone/7):** desktop, in
-  release candidates and frozen. The tag waits for recall on the real set.
+- **[Fewer manual checks](https://github.com/lawkitt/mdoc/milestone/16):**
+  CI, tests and agents run what the maintainer ran by hand.
+- **[Headless renders](https://github.com/lawkitt/mdoc/milestone/18):**
+  cheaper runs and a sheet of what changed, before the redesign's tokens
+  start.
 - **[iOS 0.2.0](https://github.com/lawkitt/mdoc/milestone/10):** on
   TestFlight, waiting for the maintainer's acceptance.
 - **[Android 0.1.0](https://github.com/lawkitt/mdoc/milestone/11):** the
@@ -26,19 +29,13 @@ Desktop, iOS and Android release separately, each when ready.
 
 In this order:
 
-1. **[Fewer manual checks](https://github.com/lawkitt/mdoc/milestone/16)**,
-   once 0.4.0 is tagged: CI, tests and agents run what the maintainer ran by
-   hand. Beside it,
-   **[Headless renders](https://github.com/lawkitt/mdoc/milestone/18)**:
-   cheaper runs and a sheet of what changed, before the redesign's tokens
-   start.
-2. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
+1. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
    0.5.0.
-3. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**, on by
+2. **[AI connector](https://github.com/lawkitt/mdoc/milestone/13)**, on by
    default from 0.5.0.
-4. **[Personal documents](https://github.com/lawkitt/mdoc/milestone/14)**,
+3. **[Personal documents](https://github.com/lawkitt/mdoc/milestone/14)**,
    once its form set passes.
-5. **[Vault transfer](https://github.com/lawkitt/mdoc/milestone/15)** between
+4. **[Vault transfer](https://github.com/lawkitt/mdoc/milestone/15)** between
    devices.
 
 Beside the redesign,
