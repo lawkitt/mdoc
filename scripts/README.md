@@ -9,6 +9,7 @@ Run them from the repository root; most have a `just` recipe.
 | `ci/` | The merge gate, the area table (`ci-areas.txt`), the queue runner's setup, the detection gate, the quarantine list, CI stats and nightly issues, and their suites |
 | `release/` | `just release`, version stamping and checks, reruns of release jobs that got no runner, Apple signing credentials for CI |
 | `desktop/` | Packaging, signing, the installer's runtime, smoke tests, the icon, performance runs |
+| `desktop-session/` | The build and brief of the desktop computer-use sessions ([README](desktop-session/README.md)) |
 | `ios/` | The iOS core build, the iOS CI job and its shards, archives and TestFlight, device tests and surveys |
 | `android/` | The Android core build, SDK and NDK installs, the Android CI job, the emulator, device tests and surveys |
 | `dev/` | `scripts/dev/test.sh` (`just test`), lint helpers, tool installs, `doctor`, disk and worktree upkeep |

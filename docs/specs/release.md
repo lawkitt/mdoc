@@ -94,8 +94,9 @@ release build. A group not
 [built yet](https://github.com/lawkitt/mdoc/milestone/16) counts as not run.
 
 Once per minor, the maintainer starts a Claude Desktop session on the Mac and
-one on the PC, in their own account, when they can leave it an hour.
-Each runs these rows with full display control, then walks the app freely.
+one on the PC ([brief](../../scripts/desktop-session/README.md)), in their own
+account, when free for an hour. Each runs these rows with full display
+control, then walks the app freely.
 
 | ID | Check |
 |---|---|
