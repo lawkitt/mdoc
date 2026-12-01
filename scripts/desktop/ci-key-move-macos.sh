@@ -45,7 +45,10 @@ finish() {
   set +e
   [ $rc = 0 ] || save_evidence failure
   # Forced termination is cleanup only; it can never make the check pass.
+  # The real run follows the twin, so mdoc must be gone before its profile is.
   pkill -x mdoc
+  gone() { [ -z "$(pid)" ]; }
+  poll 10 gone || { pkill -9 -x mdoc && poll 10 gone; }
   hdiutil detach -quiet -force "$mount" 2>/dev/null
   rm -rf "$app" "$profile" "$documents" "$RUNNER_TEMP/mdoc-frame.png"
   security delete-generic-password -s "$service" -a case-key >/dev/null 2>&1
