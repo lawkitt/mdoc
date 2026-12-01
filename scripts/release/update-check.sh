@@ -15,7 +15,8 @@
 #           Android, deps-) prints skip=true.
 #   run     downloads each <from-tag>'s .dmg and updates it with
 #           smoke-update.sh, which must end on <to-tag>: up to 3 attempts, 2
-#           minutes apart. Hosted runners only, never a maintainer's Mac.
+#           minutes apart, after waiting for GitHub's rate limit to reset.
+#           Hosted runners only, never a maintainer's Mac.
 #           When GitHub failed, not the update (no download, no rate limit
 #           left, a newer release published meanwhile), it fails with
 #           notrun=true in $GITHUB_OUTPUT: not run, and no bug.
@@ -85,11 +86,31 @@ superseded() { # to from
     any(.[]; key > ($to | key) and (($from | pre) or (pre | not)))' <<<"$tags" >/dev/null
 }
 
-# The app reads the API without a token, on the runner's shared address.
+# The app reads the API without a token, on the runner's shared address, so
+# other people's jobs use up its hourly limit. Prints the requests left and
+# the seconds to the reset.
+rate_limit() {
+  curl -fsS --max-time 20 https://api.github.com/rate_limit |
+    jq -r '.resources.core | "\(.remaining) \(.reset - (now | floor) | if . < 0 then 0 else . end)"' | tr -d '\r'
+}
+
 rate_limited() {
-  local left
-  left=$(curl -fsS --max-time 20 https://api.github.com/rate_limit | jq -r .resources.core.remaining | tr -d '\r') || return 0
-  [ "$left" = 0 ]
+  local limit
+  limit=$(rate_limit) || return 0
+  [ "${limit% *}" = 0 ]
+}
+
+# Waits for the limit's reset, up to 30 minutes in all: a Mac is held meanwhile.
+waited=0
+await_rate_limit() {
+  local limit wait
+  limit=$(rate_limit) || return 0
+  [ "${limit% *}" = 0 ] || return 0
+  wait=$((${limit#* } + 5))
+  waited=$((waited + wait))
+  [ "$waited" -le 1800 ] || not_run "GitHub rate-limits this runner for $wait s; rerun the job for another"
+  echo "GitHub rate-limits this runner; waiting $wait s for the reset"
+  sleep "$wait"
 }
 
 not_run() {
@@ -105,6 +126,7 @@ update() { # to from dir
     if [ ! -f "$dmg" ]; then
       gh release download "$from" --pattern "$(basename "$dmg")" --dir "$3" || continue
     fi
+    await_rate_limit
     if bash scripts/desktop/smoke-update.sh "$dmg" "${to#v}"; then
       return 0
     fi

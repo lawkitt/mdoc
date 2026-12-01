@@ -57,7 +57,7 @@ esac
 EOF
 cat >"$tmp/bin/curl" <<EOF
 #!/usr/bin/env bash
-printf '{"resources":{"core":{"remaining":%s}}}' "\$(cat "$tmp/left")"
+printf '{"resources":{"core":{"remaining":%s,"reset":%s}}}' \$(cat "$tmp/left")
 EOF
 chmod +x "$tmp/bin/gh" "$tmp/bin/curl"
 export PATH="$tmp/bin:$PATH" RUN_URL=https://run GH_REPO=o/r
@@ -88,13 +88,15 @@ ran() { # to: run's error, or "ran"
     sut run "$1" v0.4.0-rc.9 2>&1 | tail -1 || true
 }
 notrun() { grep -qx notrun=true "$tmp/output"; }
-echo 50 >"$tmp/left"
+echo "50 0" >"$tmp/left"
 check "no download is not run" eval '[[ $(ran v0.4.0) == *"not run: could not download"* ]] && notrun'
 : >"$tmp/dmg"
 check "a failed update is a failure" eval '[[ $(ran v0.4.0) == *"v0.4.0-rc.9 did not update to v0.4.0" ]] && ! notrun'
 check "a newer release is not run" eval '[[ $(ran v0.4.0-rc.10) == *"not run: a release newer"* ]] && notrun'
-echo 0 >"$tmp/left"
-check "no rate limit left is not run" eval '[[ $(ran v0.4.0) == *"not run: GitHub"* ]] && notrun'
+echo "0 9999999999" >"$tmp/left"
+check "a rate limit that resets too late is not run" eval '[[ $(ran v0.4.0) == *"not run: GitHub rate-limits"* ]] && notrun'
+: >"$tmp/left"
+check "an unreachable GitHub is not run" eval '[[ $(ran v0.4.0) == *"not run: GitHub is unreachable"* ]] && notrun'
 
 calls() { grep -c "^issue $1" "$tmp/gh.log"; }
 : >"$tmp/gh.log"
