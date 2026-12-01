@@ -56,8 +56,8 @@ fn scan_qr(cx: &mut VisualTestContext) -> String {
     };
     let (columns, rows) = edges(bounds);
     let width = columns.len();
-    // Grey where nothing solid is painted.
-    let mut pixels = vec![128; width * rows.len()];
+    // Nothing painted reads as light; a faint module does too.
+    let mut pixels = vec![1.; width * rows.len()];
     for quad in quads {
         let Some(color) = (quad.background.as_solid()).filter(|color| color.a > 0.) else {
             continue;
@@ -66,12 +66,12 @@ fn scan_qr(cx: &mut VisualTestContext) -> String {
         for y in ys.start.max(rows.start)..ys.end.min(rows.end) {
             for x in xs.start.max(columns.start)..xs.end.min(columns.end) {
                 let at = (y - rows.start) as usize * width + (x - columns.start) as usize;
-                pixels[at] = (color.l * 255.) as u8;
+                pixels[at] += (color.l - pixels[at]) * color.a;
             }
         }
     }
     let mut image = rqrr::PreparedImage::prepare_from_greyscale(width, rows.len(), |x, y| {
-        pixels[y * width + x]
+        if pixels[y * width + x] < 0.5 { 0 } else { 255 }
     });
     let codes = image.detect_grids();
     assert_eq!(codes.len(), 1, "one QR in {code:?}");

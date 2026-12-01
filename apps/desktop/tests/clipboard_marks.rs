@@ -18,15 +18,25 @@ fn main() {
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let has = |flag: &str| args.iter().any(|arg| arg == flag);
+        if has("--ignored") {
+            return;
+        }
         if has("--list") {
-            if !has("--ignored") {
-                println!("{NAME}: test");
-            }
+            println!("{NAME}: test");
             return;
         }
         // `cargo test <filter>` runs this binary too.
-        let filters: Vec<_> = args.iter().filter(|arg| !arg.starts_with('-')).collect();
-        if filters.is_empty() || filters.iter().any(|filter| NAME.contains(filter.as_str())) {
+        let (mut filters, mut skips) = (Vec::new(), Vec::new());
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--skip" => skips.extend(args.next().map(String::as_str)),
+                arg if !arg.starts_with('-') => filters.push(arg),
+                _ => {}
+            }
+        }
+        let named = |names: &[&str]| names.iter().any(|name| NAME.contains(name));
+        if (filters.is_empty() || named(&filters)) && !named(&skips) {
             run();
             println!("test {NAME} ... ok");
         }
@@ -70,10 +80,10 @@ fn run() {
 #[cfg(windows)]
 mod os {
     pub use gpui_windows::CONCEALED_CLIPBOARD_METADATA as TAG;
-    use std::{fs::File, ptr::null};
+    use std::ptr::{null, null_mut};
     use windows_sys::{
         Win32::{
-            Foundation::{GENERIC_ALL, HGLOBAL},
+            Foundation::{GENERIC_ALL, HGLOBAL, WAIT_ABANDONED, WAIT_OBJECT_0},
             System::{
                 DataExchange::{
                     CloseClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW,
@@ -81,47 +91,66 @@ mod os {
                 Memory::{GlobalLock, GlobalSize, GlobalUnlock},
                 StationsAndDesktops::{
                     CreateDesktopW, CreateWindowStationW, GetProcessWindowStation,
-                    SetProcessWindowStation, SetThreadDesktop,
+                    GetUserObjectInformationW, SetProcessWindowStation, SetThreadDesktop, UOI_NAME,
                 },
+                Threading::{CreateMutexW, WaitForSingleObject},
             },
         },
         core::w,
     };
 
     /// A non-interactive window station, which has its own clipboard.
-    pub struct OwnClipboard {
-        /// Windows names an unprivileged process's station after its logon,
-        /// so a second run beside this one gets the same station.
-        _turn: File,
-    }
+    pub struct OwnClipboard;
 
     impl OwnClipboard {
         pub fn new() -> Self {
-            let turn =
-                File::create(std::env::temp_dir().join("mdoc-clipboard-marks.lock")).unwrap();
-            turn.lock().unwrap();
             let last = std::io::Error::last_os_error;
-            // SAFETY: null names and attributes ask for the defaults, and
-            // this thread has no windows or hooks yet.
+            // SAFETY: null names and attributes ask for the defaults, this
+            // thread has no windows or hooks yet, and the name's buffer is
+            // as long as said.
             unsafe {
-                let users = GetProcessWindowStation();
+                // Windows names an unprivileged process's station after its
+                // logon, so a second run beside this one gets the same: one
+                // at a time, until the process ends.
+                let turn = CreateMutexW(null(), 0, w!("Local\\mdoc-clipboard-marks"));
+                assert!(!turn.is_null(), "{}", last());
+                let waited = WaitForSingleObject(turn, 60_000);
+                assert!(
+                    [WAIT_OBJECT_0, WAIT_ABANDONED].contains(&waited),
+                    "{waited}"
+                );
+
                 let station = CreateWindowStationW(null(), 0, GENERIC_ALL, null());
                 assert!(!station.is_null(), "{}", last());
+                // The user's clipboard is WinSta0's, the only interactive
+                // station. A service may already be in this one; no user
+                // reads its clipboard.
+                let mut name = [0u16; 64];
+                let bytes = size_of_val(&name) as u32;
+                let name_at = name.as_mut_ptr().cast();
+                let got = GetUserObjectInformationW(station, UOI_NAME, name_at, bytes, null_mut());
+                assert_ne!(got, 0, "{}", last());
+                let name = String::from_utf16_lossy(&name);
+                let name = name.trim_end_matches('\0');
+                assert!(
+                    !name.is_empty() && !name.eq_ignore_ascii_case("WinSta0"),
+                    "{name:?} is the user's"
+                );
                 assert_ne!(SetProcessWindowStation(station), 0, "{}", last());
+                assert_eq!(GetProcessWindowStation(), station);
                 let desktop =
                     CreateDesktopW(w!("mdoc-test"), null(), null(), 0, GENERIC_ALL, null());
                 assert!(!desktop.is_null(), "{}", last());
                 assert_ne!(SetThreadDesktop(desktop), 0, "{}", last());
-                assert_ne!(GetProcessWindowStation(), users, "the user's clipboard");
             }
-            Self { _turn: turn }
+            Self
         }
 
         pub fn assert_marked(&self) {
             let [monitors, history, cloud] = marks();
             assert!(monitors.is_some(), "monitors skip it");
-            assert_eq!(history, Some(0u32.to_ne_bytes().into()), "not in Win+V");
-            assert_eq!(cloud, Some(0u32.to_ne_bytes().into()), "not synced");
+            assert_eq!(history, Some(0), "not in Win+V");
+            assert_eq!(cloud, Some(0), "not synced");
         }
 
         pub fn assert_unmarked(&self) {
@@ -129,12 +158,13 @@ mod os {
         }
     }
 
-    /// The clipboard's data in the formats Windows reads to leave a copy
+    /// The clipboard's numbers in the formats Windows reads to leave a copy
     /// out of clipboard monitors, its history and the cloud.
-    fn marks() -> [Option<Vec<u8>>; 3] {
-        // SAFETY: the data is read while locked, with the clipboard open.
+    fn marks() -> [Option<u32>; 3] {
+        // SAFETY: the data is read while locked, with the clipboard open,
+        // and is at least as long as what is read.
         unsafe {
-            assert_ne!(OpenClipboard(std::ptr::null_mut()), 0);
+            assert_ne!(OpenClipboard(null_mut()), 0);
             let data = [
                 w!("ExcludeClipboardContentFromMonitorProcessing"),
                 w!("CanIncludeInClipboardHistory"),
@@ -142,12 +172,11 @@ mod os {
             ]
             .map(|name| {
                 let data = GetClipboardData(RegisterClipboardFormatW(name)) as HGLOBAL;
-                let bytes = (!data.is_null()).then(|| GlobalLock(data))?;
-                assert!(!bytes.is_null());
-                let copy = std::slice::from_raw_parts(bytes.cast::<u8>(), GlobalSize(data));
-                let copy = copy.to_vec();
+                let number = (!data.is_null()).then(|| GlobalLock(data))?;
+                assert!(!number.is_null() && GlobalSize(data) >= size_of::<u32>());
+                let value = number.cast::<u32>().read_unaligned();
                 GlobalUnlock(data);
-                Some(copy)
+                Some(value)
             });
             CloseClipboard();
             data
@@ -163,7 +192,7 @@ mod os {
         ffi::NSUInteger,
         msg_send,
         rc::Retained,
-        runtime::{AnyClass, AnyObject, Bool, Imp, Sel},
+        runtime::{AnyClass, AnyObject, Bool, Imp, Method, Sel},
         sel,
     };
     use std::{
@@ -176,39 +205,54 @@ mod os {
         },
     };
 
+    type General = extern "C-unwind" fn(&AnyClass, Sel) -> *mut AnyObject;
+    type Prepare = extern "C-unwind" fn(&AnyObject, Sel, NSUInteger) -> isize;
+    type Clear = extern "C-unwind" fn(&AnyObject, Sel) -> isize;
+
     /// `NSPasteboardContentsCurrentHostOnly`: not in Universal Clipboard.
     const THIS_MAC_ONLY: NSUInteger = 1;
 
     static PRIVATE: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut());
     static PREPARE: OnceLock<Imp> = OnceLock::new();
+    static CLEAR: OnceLock<Imp> = OnceLock::new();
     thread_local! {
-        /// The options of the last `prepareForNewContentsWithOptions:`.
-        static OPTIONS: Cell<Option<NSUInteger>> = const { Cell::new(None) };
+        /// The options the contents were last prepared with, which no one
+        /// can read back; a plain clear has none.
+        static OPTIONS: Cell<NSUInteger> = const { Cell::new(0) };
     }
 
     extern "C-unwind" fn private_pasteboard(_: &AnyClass, _: Sel) -> *mut AnyObject {
         PRIVATE.load(Ordering::Relaxed)
     }
 
-    /// Records the options, which no one can read back, then prepares.
     extern "C-unwind" fn prepare(this: &AnyObject, sel: Sel, options: NSUInteger) -> isize {
-        OPTIONS.set(Some(options));
         let original = PREPARE.get().expect("set before this is called");
         // SAFETY: the method's own implementation, with its signature.
-        unsafe {
-            transmute::<Imp, extern "C-unwind" fn(&AnyObject, Sel, NSUInteger) -> isize>(*original)(
-                this, sel, options,
-            )
-        }
+        let count = unsafe { transmute::<Imp, Prepare>(*original)(this, sel, options) };
+        // After the original, which may clear.
+        OPTIONS.set(options);
+        count
+    }
+
+    extern "C-unwind" fn clear(this: &AnyObject, sel: Sel) -> isize {
+        let original = CLEAR.get().expect("set before this is called");
+        // SAFETY: the method's own implementation, with its signature.
+        let count = unsafe { transmute::<Imp, Clear>(*original)(this, sel) };
+        OPTIONS.set(0);
+        count
     }
 
     /// A private pasteboard, which this process finds as the general one.
-    pub struct OwnClipboard(Retained<AnyObject>);
+    pub struct OwnClipboard {
+        pasteboard: Retained<AnyObject>,
+        /// The methods replaced, with their own implementations.
+        replaced: [(&'static Method, Imp); 3],
+    }
 
     impl OwnClipboard {
         pub fn new() -> Self {
             // SAFETY: each replacement has its method's signature, and the
-            // pasteboard lives in `self` past every call.
+            // pasteboard lives in `self` until they are put back.
             unsafe {
                 let pasteboard: Retained<AnyObject> =
                     msg_send![class!(NSPasteboard), pasteboardWithUniqueName];
@@ -216,28 +260,31 @@ mod os {
                 let general = class!(NSPasteboard)
                     .class_method(sel!(generalPasteboard))
                     .unwrap();
-                general.set_implementation(transmute::<
-                    extern "C-unwind" fn(&AnyClass, Sel) -> *mut AnyObject,
-                    Imp,
-                >(private_pasteboard));
-                let found: *mut AnyObject = msg_send![class!(NSPasteboard), generalPasteboard];
-                assert_eq!(found.cast_const(), Retained::as_ptr(&pasteboard));
-
-                let method = (pasteboard.class())
+                let own = pasteboard.class();
+                let preparing = own
                     .instance_method(sel!(prepareForNewContentsWithOptions:))
                     .unwrap();
-                PREPARE.set(method.implementation()).unwrap();
-                method.set_implementation(transmute::<
-                    extern "C-unwind" fn(&AnyObject, Sel, NSUInteger) -> isize,
-                    Imp,
-                >(prepare));
-                Self(pasteboard)
+                let clearing = own.instance_method(sel!(clearContents)).unwrap();
+                PREPARE.set(preparing.implementation()).unwrap();
+                CLEAR.set(clearing.implementation()).unwrap();
+                let replaced = [
+                    (general, transmute::<General, Imp>(private_pasteboard)),
+                    (preparing, transmute::<Prepare, Imp>(prepare)),
+                    (clearing, transmute::<Clear, Imp>(clear)),
+                ]
+                .map(|(method, new)| (method, method.set_implementation(new)));
+                let found: *mut AnyObject = msg_send![class!(NSPasteboard), generalPasteboard];
+                assert_eq!(found.cast_const(), Retained::as_ptr(&pasteboard));
+                Self {
+                    pasteboard,
+                    replaced,
+                }
             }
         }
 
-        /// The marker types it carries, and the options it was written with
-        /// since the last look.
-        fn marks(&self) -> ([bool; 2], Option<NSUInteger>) {
+        /// The marker types it carries, and whether its contents stay on
+        /// this Mac.
+        fn marks(&self) -> ([bool; 2], bool) {
             let carries = [
                 c"org.nspasteboard.ConcealedType",
                 c"org.nspasteboard.TransientType",
@@ -246,26 +293,32 @@ mod os {
             .map(|mark: &CStr| unsafe {
                 let mark: Retained<AnyObject> =
                     msg_send![class!(NSString), stringWithUTF8String: mark.as_ptr()];
-                let types: Retained<AnyObject> = msg_send![&*self.0, types];
+                let types: Retained<AnyObject> = msg_send![&*self.pasteboard, types];
                 let carried: Bool = msg_send![&*types, containsObject: &*mark];
                 carried.as_bool()
             });
-            (carries, OPTIONS.take())
+            (carries, OPTIONS.get() & THIS_MAC_ONLY != 0)
         }
 
         pub fn assert_marked(&self) {
-            assert_eq!(self.marks(), ([true; 2], Some(THIS_MAC_ONLY)));
+            assert_eq!(self.marks(), ([true; 2], true));
         }
 
         pub fn assert_unmarked(&self) {
-            assert_eq!(self.marks(), ([false; 2], None));
+            assert_eq!(self.marks(), ([false; 2], false));
         }
     }
 
     impl Drop for OwnClipboard {
         fn drop(&mut self) {
-            // SAFETY: no one uses the private pasteboard any more.
-            let () = unsafe { msg_send![&*self.0, releaseGlobally] };
+            // SAFETY: the methods' own implementations, put back before the
+            // private pasteboard goes.
+            unsafe {
+                for (method, original) in self.replaced {
+                    method.set_implementation(original);
+                }
+                let () = msg_send![&*self.pasteboard, releaseGlobally];
+            }
         }
     }
 }
