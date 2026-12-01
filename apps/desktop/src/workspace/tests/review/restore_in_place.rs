@@ -742,6 +742,89 @@ fn a_move_that_renumbers_identity_ids_keeps_the_reply(cx: &mut TestAppContext) {
     check("its Project's delete", cx);
 }
 
+/// Review of #1490: a name applied while the move waits is renumbered as
+/// the move writes the tab, and the reply follows that before it takes the
+/// move's own aliases.
+#[gpui::test]
+fn a_reply_follows_a_renumbering_the_move_itself_made(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Person;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let people = &[("Anna Petrova", Person), ("Boris Ivanov", Person)];
+    let other = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "c.md",
+        "Boris Ivanov signed.",
+        &people[1..],
+    );
+    let to = new_project(&tabs, cx, other);
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "b.md",
+        "Anna Petrova called Boris Ivanov.",
+        people,
+    );
+    let from = new_project(&tabs, cx, first);
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "a.md",
+        "Anna Petrova met Boris Ivanov.",
+        people,
+    );
+    move_tab(&tabs, cx, tab, Some(&from));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    let view = active(&tabs, cx);
+    open_share(&view, cx);
+    fill(&view, "PERSON_1 met PERSON_2.", cx);
+    let restored = "Anna Petrova met Boris Ivanov.";
+    assert_eq!(restored_reply(&view, cx), restored);
+    cx.run_until_parked();
+    // The move waits behind another write. Meanwhile another member's Not a
+    // name retires PERSON_1 in the Project, as its save would.
+    let other_view = cx.update(|_, cx| {
+        tabs.read(cx)
+            .tabs
+            .get(other)
+            .unwrap()
+            .view()
+            .unwrap()
+            .clone()
+    });
+    other_view.update(cx, |view, cx| {
+        view.editor.update(cx, |editor, cx| {
+            let later = format!("{} Later.", editor.text());
+            editor.set_text(later, cx);
+        })
+    });
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.autosave_all(window, cx);
+        tabs.move_tab(tab, Some(to.clone()), window, cx);
+    });
+    let first_id = cx.update(|_, cx| tabs.read(cx).tab_document(first, cx).unwrap());
+    tabs.update(cx, |tabs, _| {
+        tabs.projects.edit(&from, |project| {
+            let anna = (project.mapping.identities.iter_mut())
+                .find(|identity| identity.alias == "PERSON_1")?;
+            anna.originals.clear();
+            anna.not_a_name_by = Some(first_id.as_str().to_string());
+            Some(())
+        })
+    });
+    // A change of the tab's own names folds into the Project with the move.
+    view.update(cx, |view, cx| view.schedule_project_save(cx));
+    cx.run_until_parked();
+    assert_eq!(restored_reply(&view, cx), restored);
+}
+
 /// A rename in one member reaches another as its own edit; that member's
 /// reply follows the renamed identity.
 #[gpui::test]

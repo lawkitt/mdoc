@@ -68,13 +68,16 @@ impl DocumentView {
     }
 
     /// A move renumbered this document's names (`aliases`, beside `names`
-    /// as they were): its reply's tokens follow.
+    /// as they were): its reply's tokens follow. First those of a
+    /// renumbering the move's own write made, whose follow still waits:
+    /// `names` hold the aliases after it.
     pub(crate) fn realias_reply(
         &mut self,
         names: Vec<ExportedIdentity>,
         aliases: &[Option<String>],
         cx: &mut Context<Self>,
     ) {
+        self.follow_reply_aliases(cx);
         self.reply.realias(names, aliases);
         self.show_reply_text(cx);
     }
