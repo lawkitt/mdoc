@@ -217,7 +217,7 @@ for _ in $(seq 30); do [ -n "$(pid)" ] && ax windows mdoc | grep -q . && break; 
 sleep 4; tree relaunch 20; cat "$out/tree-relaunch.txt"; shot relaunch
 ax dialogs | grep . && result prompt-relaunch shown || result prompt-relaunch none
 ax press "$(pid)" first AXRow; sleep 4; tree relaunch-first 5; shot relaunch-first
-doc_text relaunch && cmp "$out/text-applied.md" "$out/text-relaunch.md" && result relaunch-text yes || result relaunch-text no
+doc_text relaunch; cmp "$out/text-applied.md" "$out/text-relaunch.md" && result relaunch-text yes || result relaunch-text no
 printf 'nothing yet' | pbcopy; ax menu "$(pid)" File "Copy for AI"; sleep 4
 LANG=en_US.UTF-8 pbpaste >"$out/clipboard-ai-relaunch.txt"
 cmp "$out/clipboard-ai.txt" "$out/clipboard-ai-relaunch.txt" && grep -q PERSON_ "$out/clipboard-ai.txt" && result relaunch-names "same aliases" || result relaunch-names "not the same"
