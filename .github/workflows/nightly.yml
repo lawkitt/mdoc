@@ -101,6 +101,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           tools: just
+          # The test job's cache, restored but never saved twice.
+          cache-key: test
+          cache-save: "false"
       - run: just wrong-names
         env:
           MDOC_WRONG_NAMES_SECONDS: "1200"
