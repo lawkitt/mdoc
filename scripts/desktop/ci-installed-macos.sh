@@ -88,12 +88,12 @@ assert_installed() {
 start() { # open-arguments...
   launch "${@:-$app}"
   poll 60 has_window || die "mdoc showed no window"
-  ax wait "$(pid)" '^Settings$' 30 AXButton >/dev/null || die "mdoc's window is unreadable"
+  see '^Settings$' 30 AXButton || die "mdoc's window is unreadable"
   assert_installed
 }
 
 wait_document() { # title when
-  ax wait "$(pid)" "^$1\$" 60 AXRow >/dev/null || die "no document \"$1\" $2"
+  see "^$1\$" 60 AXRow || die "no document \"$1\" $2"
 }
 
 # The open document's Markdown: the editor's text is not in the tree.
@@ -108,30 +108,16 @@ assert_text() { # regex when
   poll 30 text_is "$1" || die "no text matching $1 $2"
 }
 
-# A fresh reader each time: one waiting through the change can miss it.
-names_shown() {
-  if ax wait "$(pid)" '^Show replacements$' 0 AXButton >/dev/null 2>&1; then
-    ax press "$(pid)" '^Show replacements$' AXButton
-  fi
-  ax wait "$(pid)" "^$name to PERSON_1, 1 mentions, 1 applied" 3 >/dev/null 2>&1 && return
-  # DIAG
-  local m
-  d() { echo "DIAG $1: $(ax tree "$(pid)" | grep -E 'replacements"|Avery' | tr '\n' ';') windows: $(ax windows "$(pid)" | tr '\n\t' ';,') front: $(lsappinfo front | head -1) $(lsappinfo info -only name "$(lsappinfo front)" 2>/dev/null)"; }
-  d after-wait
-  m=$(ax windows "$(pid)" | awk -F'\t' '$3 == 0 { print $1; exit }')
-  screencapture -x -o -l "$m" "$evidence/diag-$SECONDS.png"; sleep 2; d after-capture
-  ax front "$(pid)"; sleep 2; d after-front
-  ax page "$(pid)"; sleep 2; d after-click
-  return 1
-}
-
 assert_names_back() { # when
   wait_document "$title" "$1"
   ax press "$(pid)" "^$title\$" AXRow || die "can't open \"$title\" $1"
-  ax wait "$(pid)" "^$title — mdoc\$" 15 AXWindow >/dev/null || die "\"$title\" did not open $1"
+  see "^$title — mdoc\$" 15 AXWindow || die "\"$title\" did not open $1"
   assert_text '^PERSON_1$' "$1"
-  ax wait "$(pid)" '^(Show|Hide) replacements$' 15 AXButton >/dev/null || die "no names panel button $1"
-  poll 45 names_shown || die "no $name $1"
+  see '^(Show|Hide) replacements$' 15 AXButton || die "no names panel button $1"
+  if see '^Show replacements$' 0 AXButton; then
+    ax press "$(pid)" '^Show replacements$' AXButton
+  fi
+  see "^$name to PERSON_1, 1 mentions, 1 applied" 30 || die "no $name $1"
 }
 
 # What an earlier build kept: names, contents, sizes and times.
@@ -185,7 +171,7 @@ echo "mdoc $version; the Vault key goes to the $where keychain"
 
 if [ -z "$lose_vault" ]; then
   step "another build's key: no dialog, documents locked"
-  scripts/desktop/keychain-launch-check.sh "$RUNNER_TEMP/mdoc-unmarked/mdoc.app" || echo "KNOWN on v0.4.0 (proof only)"
+  scripts/desktop/keychain-launch-check.sh "$RUNNER_TEMP/mdoc-unmarked/mdoc.app" || die "the Keychain launch check failed"
   rm -rf "$RUNNER_TEMP/mdoc-unmarked"
 
   step "Gatekeeper and a clean first launch"
@@ -204,13 +190,13 @@ else
   start
 fi
 
-ax wait "$(pid)" '^Open files…$' 30 AXButton >/dev/null || die "no Home at the first launch"
+see '^Open files…$' 30 AXButton || die "no Home at the first launch"
 sleep 3
 save_evidence first-launch
 assert_nothing_asked "at the first launch"
 # Settings is a dialog, so it proves that asked sees one.
 ax menu "$(pid)" mdoc "About mdoc"
-ax wait "$(pid)" '^Close Settings$' 15 AXButton >/dev/null || die "About did not open"
+see '^Close Settings$' 15 AXButton || die "About did not open"
 save_evidence about
 if ax asked "$(pid)" >/dev/null; then die "an open dialog went unseen"; fi
 ax press "$(pid)" '^Close Settings$' AXButton
@@ -234,7 +220,7 @@ ax press "$(pid)" '^Pseudonymize$' AXButton
 assert_text "^$name\$" "before replacing"
 mark_name() {
   ax front "$(pid)" && ax page "$(pid)" && ax key 0 cmd && ax key 35 cmd,alt &&
-    ax wait "$(pid)" '^Apply 1$' 5 AXButton >/dev/null
+    see '^Apply 1$' 5 AXButton
 }
 poll 45 mark_name || die "no proposed replacement"
 ax press "$(pid)" '^Apply 1$' AXButton
@@ -255,7 +241,7 @@ assert_nothing_asked "after a relaunch"
 ax menu "$(pid)" mdoc "Settings…"
 ax press "$(pid)" '^Vault$' AXRadioButton || die "no Vault in Settings"
 ax press "$(pid)" '^Show Recovery Key$' AXButton || die "no Show Recovery Key"
-ax wait "$(pid)" '^QR code of the recovery key$' 15 >/dev/null || die "no recovery key shown"
+see '^QR code of the recovery key$' 15 || die "no recovery key shown"
 within 20 screencapture -x -o -l "$(ax windows "$(pid)" | awk -F'\t' '$3 == 0 { print $1; exit }')" "$RUNNER_TEMP/mdoc-qr.png"
 # The key is the one line of its form.
 codes=$(ax qr "$RUNNER_TEMP/mdoc-qr.png" 2>/dev/null || true)
@@ -299,7 +285,7 @@ else
   rm -rf "$vault" "$profile/session.json"
   cp -R "$earlier/vault" "$vault"
   start
-  ax wait "$(pid)" '^Recovery key$' 30 AXTextField >/dev/null || die "no recovery key field"
+  see '^Recovery key$' 30 AXTextField || die "no recovery key field"
   save_evidence recovery
   ax front "$(pid)"
   ax click "$(pid)" '^Recovery key$' AXTextField
@@ -310,7 +296,7 @@ else
   kept() { [ -n "$(login_item vault-key)" ]; }
   poll 30 kept || die "the recovery key was not kept"
   assert_names_back "opened by the recovery key"
-  if ax wait "$(pid)" '^Recovery key$' 0 AXTextField >/dev/null 2>&1; then die "the recovery key opened the Vault and is still asked for"; fi
+  if see '^Recovery key$' 0 AXTextField; then die "the recovery key opened the Vault and is still asked for"; fi
   kept_key=$(login_item vault-key)
   quit_mdoc
   start

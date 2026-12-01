@@ -45,6 +45,23 @@ poll() { # seconds command...
   done
 }
 
+# On a hosted runner's display mdoc sometimes draws its next frame, and so its
+# tree, only once captured: a person's pointer or keys would make it draw.
+draw() {
+  local wid
+  wid=$(ax windows "$(pid)" | awk -F'\t' '$3 == 0 { print $1; exit }')
+  [ -z "$wid" ] || within 20 screencapture -x -o -l "$wid" "$RUNNER_TEMP/mdoc-frame.png" || true
+}
+
+# Waits for an element whose text matches.
+see() { # text seconds [role]
+  local end=$((SECONDS + $2))
+  until ax wait "$(pid)" "$1" 2 ${3:+"$3"} >/dev/null 2>&1; do
+    [ $SECONDS -lt $end ] || return 1
+    draw
+  done
+}
+
 has_window() { [ -n "$(pid)" ] && [ -n "$(ax windows "$(pid)" | awk -F'\t' '$3 == 0')" ]; }
 
 # Starts the app; `open` waits for Gatekeeper's answer, so it runs apart.
@@ -61,6 +78,8 @@ quit_mdoc() {
 # What ax asked saw; an unreadable window is a failure too.
 assert_nothing_asked() { # when [locked]
   local asked rc=0
+  draw
+  sleep 1
   asked=$(ax asked "$(pid)" ${2:+"$2"} 2>&1) || rc=$?
   [ $rc = 0 ] || die "$1: $asked"
 }
