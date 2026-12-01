@@ -9,8 +9,6 @@ name: Update check
 # By hand, from `main`: `gh workflow run update-check.yml -f to=v0.5.0`; a
 # deliberate failure is `-f from=v0.5.0 -f to=v0.5.0 -f dry-run=true`.
 on:
-  push:
-    branches: [mac/manual-checks-update-job]
   release:
     types: [published]
   workflow_dispatch:
@@ -32,7 +30,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: update-check-${{ 'v0.4.0' }}
+  group: update-check-${{ inputs.to || github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
@@ -56,8 +54,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TO: ${{ 'v0.4.0' }}
-          FROM: ''
+          TO: ${{ inputs.to || github.event.release.tag_name }}
+          FROM: ${{ inputs.from }}
         run: scripts/release/update-check.sh pick "$TO" ${FROM:+"$FROM"} | tee -a "$GITHUB_OUTPUT"
 
   update:
@@ -108,7 +106,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          DRY_RUN: ${{ true }}
+          DRY_RUN: ${{ inputs.dry-run || false }}
           FROM: ${{ needs.pick.outputs.from }}
           TO: ${{ needs.pick.outputs.to }}
         run: |
