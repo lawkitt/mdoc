@@ -289,7 +289,7 @@ enum Scenario {
 enum Move {
     New,
     Into,
-    UndoOfMove,
+    Undone,
     DeleteOfProject,
 }
 
@@ -606,7 +606,7 @@ impl Fixture<'_> {
             written(self.cx);
             other
         });
-        if way == Move::UndoOfMove {
+        if way == Move::Undone {
             let document = self.document.clone();
             tabs.update_in(self.cx, |tabs, window, cx| {
                 tabs.move_document_to_new_project(document, window, cx)
@@ -621,7 +621,7 @@ impl Fixture<'_> {
             match way {
                 Move::New => tabs.move_to_new_project(tab, window, cx),
                 Move::Into => tabs.move_document(document, other, window, cx),
-                Move::UndoOfMove => tabs.undo_move(window, cx),
+                Move::Undone => tabs.undo_move(window, cx),
                 Move::DeleteOfProject => {
                     let members = tabs.project_members(&self.project);
                     let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
@@ -1114,10 +1114,7 @@ fn a_move_into_a_project_loses_no_proposal(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_undone_move_loses_no_proposal(cx: &mut TestAppContext) {
-    no_exit_hands_out_a_name_this_move_could_lose(
-        cx,
-        Scenario::MovedWhileFinding(Move::UndoOfMove),
-    );
+    no_exit_hands_out_a_name_this_move_could_lose(cx, Scenario::MovedWhileFinding(Move::Undone));
 }
 
 #[gpui::test]
