@@ -1,0 +1,29 @@
+name: tmp installed windows
+on:
+  push:
+    branches: [mac/manual-checks-installed-app]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [installed]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.4.0 -R lawkitt/mdoc -p 'mdoc_*-setup.exe' -D dist
+      - shell: pwsh
+        run: ./scripts/desktop/ci-installed-windows.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-${{ matrix.scenario }}
+          path: installed-windows-evidence/*
