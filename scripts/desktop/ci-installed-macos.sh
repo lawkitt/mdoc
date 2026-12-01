@@ -108,16 +108,21 @@ assert_text() { # regex when
   poll 30 text_is "$1" || die "no text matching $1 $2"
 }
 
+# A fresh reader each time: one waiting through the change can miss it.
+names_shown() {
+  if ax wait "$(pid)" '^Show replacements$' 0 AXButton >/dev/null 2>&1; then
+    ax press "$(pid)" '^Show replacements$' AXButton
+  fi
+  ax wait "$(pid)" "^$name to PERSON_1, 1 mentions, 1 applied" 3 >/dev/null 2>&1
+}
+
 assert_names_back() { # when
   wait_document "$title" "$1"
   ax press "$(pid)" "^$title\$" AXRow || die "can't open \"$title\" $1"
   ax wait "$(pid)" "^$title — mdoc\$" 15 AXWindow >/dev/null || die "\"$title\" did not open $1"
   assert_text '^PERSON_1$' "$1"
   ax wait "$(pid)" '^(Show|Hide) replacements$' 15 AXButton >/dev/null || die "no names panel button $1"
-  if ax wait "$(pid)" '^Show replacements$' 0 AXButton >/dev/null 2>&1; then
-    ax press "$(pid)" '^Show replacements$' AXButton
-  fi
-  ax wait "$(pid)" "^$name to PERSON_1, 1 mentions, 1 applied" 15 >/dev/null || die "no $name $1"
+  poll 45 names_shown || die "no $name $1"
 }
 
 # What an earlier build kept: names, contents, sizes and times.
