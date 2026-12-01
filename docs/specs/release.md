@@ -61,7 +61,7 @@ gh variable set APPLE_SIGNING_IDENTITY --env release -R lawkitt/mdoc --body "Dev
   **Keychain Sharing**, in `APPLE_PROVISIONING_PROFILE_BASE64`) keeps the
   Vault key in the data protection keychain, so macOS never asks for the
   login password.
-- `keychain-launch-check.sh` never runs on a Mac that holds a Vault key.
+- `keychain-launch-check.sh` runs on hosted runners only.
 
 ## Release candidates
 
