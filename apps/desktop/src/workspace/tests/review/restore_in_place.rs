@@ -675,6 +675,73 @@ fn a_move_that_swaps_aliases_keeps_the_reply_naming_the_same_people(cx: &mut Tes
     assert_eq!(restored_reply(&view, cx), SWAPPED_RESTORED);
 }
 
+/// A move reloads the tab with its identities numbered anew, where an old
+/// id can be another name's: the reply still names the same ones, after the
+/// move, its Undo and a second move (#1453).
+#[gpui::test]
+fn a_move_that_renumbers_identity_ids_keeps_the_reply(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::{Date, Organization, Person};
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "b.md",
+        "Anna Petrova and Boris Ivanov wrote to Northwind Ltd and Elm Row LLP on 14 March 1988.",
+        &[
+            ("Anna Petrova", Person),
+            ("Boris Ivanov", Person),
+            ("Northwind Ltd", Organization),
+            ("Elm Row LLP", Organization),
+            ("14 March 1988", Date),
+        ],
+    );
+    let view = active(&tabs, cx);
+    let ids = |view: &Entity<DocumentView>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            (view
+                .read(cx)
+                .pii
+                .review()
+                .export_identities_with_ids()
+                .iter())
+            .map(|(id, identity)| (*id, identity.alias.clone()))
+            .collect::<Vec<_>>()
+        })
+    };
+    let reply = "PERSON_2 signs by DATE_1, then writes to ORG_1 and ORG_2.";
+    let restored =
+        "Boris Ivanov signs by 14 March 1988, then writes to Northwind Ltd and Elm Row LLP.";
+    open_share(&view, cx);
+    fill(&view, reply, cx);
+    let before = ids(&view, cx);
+    let check = |step: &str, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| assert_eq!(view.read(cx).reply.text(), reply, "{step}"));
+        assert_eq!(restored_reply(&view, cx), restored, "{step}");
+    };
+    new_project(&tabs, cx, tab);
+    let after = ids(&view, cx);
+    assert!(
+        (before.iter()).any(|(id, alias)| (after.iter()).any(|(now, a)| now == id && a != alias)),
+        "an old id is another name's now: {before:?}, {after:?}"
+    );
+    check("the move", cx);
+    tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
+    cx.run_until_parked();
+    check("its Undo", cx);
+    let project = new_project(&tabs, cx, tab);
+    check("a second move", cx);
+    tabs.update_in(cx, |tabs, window, cx| {
+        let members = tabs.project_members(&project);
+        let unfiled = mdoc_vault::ProjectDocuments::MoveToUnfiled;
+        tabs.forget_project(&project, unfiled, members, window, cx);
+    });
+    cx.run_until_parked();
+    check("its Project's delete", cx);
+}
+
 /// A rename in one member reaches another as its own edit; that member's
 /// reply follows the renamed identity.
 #[gpui::test]

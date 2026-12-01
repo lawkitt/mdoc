@@ -32,12 +32,14 @@ impl DocumentView {
         };
         self.pii.review = review;
         self.pii.reviewing = true;
+        self.rebind_reply();
         self.review_changed(cx);
     }
 
     pub(crate) fn reset_pii(&mut self, cx: &mut Context<Self>) {
         self.pii.cancel();
         self.pii.review = Review::default();
+        self.rebind_reply();
         self.pii.scans.clear();
         self.pii.dismiss_popup();
         self.pii.error = None;

@@ -95,6 +95,16 @@ impl DocumentView {
             .bind(review.revision(), review.export_identities_with_ids());
     }
 
+    /// Another review took this one's place and numbers its identities
+    /// anew: the reply's tokens are read against it as they stand, never
+    /// followed from the old review's ids. A move has already renamed them
+    /// ([`Self::realias_reply`]).
+    pub(crate) fn rebind_reply(&mut self) {
+        if self.reply.exists() {
+            self.bind_reply();
+        }
+    }
+
     /// The mapping may have changed: once this update settles (a join or an
     /// undo commits its identities last), the reply's alias tokens follow
     /// any identity whose alias changed, and the Project keeps the result.

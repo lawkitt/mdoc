@@ -89,7 +89,10 @@ impl DocumentView {
         // its replacements back before any edit.
         match self.saved_review() {
             Some(saved) => self.restore_review(saved, cx),
-            None => self.review_changed(cx),
+            None => {
+                self.rebind_reply();
+                self.review_changed(cx);
+            }
         }
         cx.notify();
         linked
