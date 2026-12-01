@@ -50,7 +50,9 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: scripts
+      # `shell: bash` sets pipefail, so a failed pick is not a silent skip.
       - id: pick
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
