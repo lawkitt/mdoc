@@ -60,14 +60,24 @@ scratch() {
   echo "$dir"
 }
 
+# The profile the wrapper app carries; empty without one.
+carried() {
+  "$buddy" -c 'Print :LSEnvironment:MDOC_DEV_PROFILE' "$app/Contents/Info.plist" 2>/dev/null || true
+}
+
+remove_app() {
+  "$lsregister" -u "$app" || true
+  rm -rf "$app"
+}
+
 remove() {
   local dir
   if running; then die "quit the session's mdoc first"; fi
-  if [ "$os" = macos-arm64 ] && [ -d "$app" ]; then
-    "$lsregister" -u "$app" || true
-    rm -rf "$app"
+  if dir=$(scratch); then
+    # Only this checkout's app: another may have built its own since.
+    if [ "$os" = macos-arm64 ] && [ "$(carried)" = "$dir/profile" ]; then remove_app; fi
+    rm -rf "$dir"
   fi
-  if dir=$(scratch); then rm -rf "$dir"; fi
   rm -f "$state"
 }
 
@@ -79,6 +89,7 @@ sign_and_register() {
 # The wrapper app around $2 (mdoc), on the scratch folder $1.
 wrap() {
   local dir=$1 mdoc=$2 plist=$app/Contents/Info.plist exe=$app/Contents/MacOS/mdoc i=0
+  if [ -d "$app" ]; then remove_app; fi
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp apps/desktop/resources/icons/icon.icns "$app/Contents/Resources/"
   cp apps/desktop/resources/Info.plist "$plist"
@@ -107,7 +118,7 @@ EOF
   sign_and_register
   open -g -W "$app" || true
   if [ "$(cat "$dir/probe" 2>/dev/null)" != "$dir/profile" ]; then
-    rm -rf "$app"
+    remove_app
     die "macOS did not pass on the wrapper's LSEnvironment: removed it, mdoc was not started"
   fi
   rm "$dir/probe" "$exe"
@@ -116,7 +127,7 @@ EOF
 }
 
 build() {
-  local dir target bin ext=
+  local dir target bin profile ext=
   if [ "$os" = windows-x64 ]; then ext=.exe; fi
   remove
   echo "Building mdoc…"
@@ -135,7 +146,9 @@ build() {
 
   echo "Seeding the scratch profile…"
   cargo build --locked -p mdoc-connector --example real_model
-  MDOC_DEV_PROFILE=$(native "$dir/profile") "$bin/examples/real_model$ext" seed >/dev/null
+  profile=$(native "$dir/profile")
+  [ -n "$profile" ] || die "no native path for $dir/profile"
+  MDOC_DEV_PROFILE=$profile "$bin/examples/real_model$ext" seed >/dev/null
   # It turned the AI connector's preview on, which replaces the shelf.
   rm "$dir/profile/data/mdoc/settings.json"
   cp "docs/product-media/Settlement agreement.docx" \
@@ -151,14 +164,18 @@ build() {
   else
     echo "App:      $(native "$dir/bin/mdoc-session.exe")"
   fi
+  touch "$dir/built"
   echo "Commit:   $(git rev-parse HEAD)$(git diff --quiet HEAD || echo ' with local changes')"
-  echo "Profile:  $(native "$dir/profile")"
+  echo "Profile:  $profile"
   echo "Fixtures: $(native "$dir/fixtures")"
 }
 
 open_session() {
-  local dir file=
-  dir=$(scratch) || die "nothing built here: run build first"
+  local dir profile file=
+  dir=$(scratch) && [ -f "$dir/built" ] || die "nothing built here: run build first"
+  profile=$(native "$dir/profile")
+  # Checked before mdoc starts: an empty variable is the real profile.
+  [ -n "$profile" ] || die "no native path for $dir/profile"
   if [ $# -gt 0 ]; then
     file=$1
     [ -f "$file" ] || file=$dir/fixtures/$1
@@ -166,14 +183,13 @@ open_session() {
   fi
   case "$os" in
     macos-arm64)
-      # Another checkout may have built its own since.
-      [ "$("$buddy" -c 'Print :LSEnvironment:MDOC_DEV_PROFILE' "$app/Contents/Info.plist" 2>/dev/null)" = "$dir/profile" ] ||
+      [ "$(carried)" = "$profile" ] ||
         die "$app is missing or another checkout's: run build again"
       if [ -n "$file" ]; then open -a "$app" "$file"; else open "$app"; fi
       ;;
     windows-x64)
       if [ -n "$file" ]; then set -- "$(native "$file")"; fi
-      MDOC_DEV_PROFILE=$(native "$dir/profile") nohup "$dir/bin/mdoc-session.exe" "$@" \
+      MDOC_DEV_PROFILE=$profile nohup "$dir/bin/mdoc-session.exe" "$@" \
         </dev/null >>"$dir/mdoc.log" 2>&1 &
       ;;
   esac
