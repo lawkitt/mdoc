@@ -242,8 +242,12 @@ fn sequence(seed: u64) -> Vec<Op> {
         ops.push(op(MoveNew, 0, 0, true));
         for document in 1..DOCUMENTS.len() as u8 {
             ops.push(op(Move, document, 1, rng.below(4) > 0));
-            ops.push(op(Save, 0, 0, true));
+            // Without one, the members find their names at once (#1505).
+            if rng.below(3) > 0 {
+                ops.push(op(Save, 0, 0, true));
+            }
         }
+        ops.push(op(Save, 0, 0, true));
         if rng.below(2) == 0 {
             ops.push(op(Close, rng.below(DOCUMENTS.len() as u64) as u8, 0, true));
         }
@@ -305,11 +309,6 @@ struct Gaps {
     /// Each reply's slots, by its tag, whose alias named no one at some
     /// point: a name marked later can take it (#1506).
     orphaned: BTreeSet<(usize, usize)>,
-    /// Two open members of a Project gave two people one alias: names one
-    /// found before the other's were folded into the Project (#1505), or a
-    /// Redo of a cancelled mark (#1468). The fold then makes them one
-    /// identity, so the sequence ends here.
-    collided: bool,
 }
 
 /// What sequences did, so a generator that stops reaching something fails.
@@ -323,7 +322,6 @@ struct Reached {
     cancels: usize,
     moves_undone: usize,
     projects_deleted: usize,
-    collided: usize,
 }
 
 impl Reached {
@@ -336,7 +334,6 @@ impl Reached {
         self.cancels += other.cancels;
         self.moves_undone += other.moves_undone;
         self.projects_deleted += other.projects_deleted;
-        self.collided += other.collided;
     }
 }
 
@@ -353,31 +350,6 @@ struct Run<'a> {
 impl Run<'_> {
     fn park(&mut self) {
         self.cx.run_until_parked();
-        self.note_collision();
-    }
-
-    /// Whether two open members of one Project give two people one alias.
-    fn note_collision(&mut self) {
-        let mut holders: HashMap<(String, String), String> = HashMap::new();
-        for document in 0..self.world.documents.len() {
-            let Some(view) = self.view(document) else {
-                continue;
-            };
-            let (project, identities) = view.read_with(self.cx, |view, _| {
-                let project = view.project.link().map(|link| link.id.clone());
-                (project, view.pii.review().export_identities())
-            });
-            let Some(project) = project else {
-                continue;
-            };
-            for identity in identities {
-                for original in identity.originals {
-                    let key = (project.clone(), identity.alias.clone());
-                    let holder = holders.entry(key).or_insert(original.to_string());
-                    self.world.gaps.collided |= *holder != *original;
-                }
-            }
-        }
     }
 
     /// Pauses end: edits are scanned and what waits is written.
@@ -849,23 +821,36 @@ impl Run<'_> {
     }
 
     /// Once written, an alias in a document names the same person in its
-    /// Project's names, which Restore Clipboard reads, as in itself.
+    /// Project's names, which Restore Clipboard reads, as in itself, and in
+    /// the Project's other open documents.
     fn check_projects(&mut self) -> Result<(), String> {
+        let mut holders: HashMap<(String, String), usize> = HashMap::new();
         for document in 0..DOCUMENTS.len() {
             let Some(view) = self.view(document) else {
                 continue;
             };
-            let (text, names) = view.read_with(self.cx, |view, cx| {
+            let (text, project) = view.read_with(self.cx, |view, cx| {
+                let project = view.project.link().map(|link| link.id.clone());
                 (
                     view.editor.read(cx).text().to_owned(),
-                    (view.project.link().is_some()).then(|| view.project.names().to_vec()),
+                    project.map(|id| (id, view.project.names().to_vec())),
                 )
             });
-            if let Some(names) = names.filter(|_| !text.is_empty()) {
+            if let Some((project, names)) = project.filter(|_| !text.is_empty()) {
                 let what = format!("document {document}'s Project");
                 let restored = RestoreMap::new(names).restore_in_place(&text).text;
                 let truth = self.world.documents[document].names;
                 check_restored(&what, &text, &restored, &truth, never)?;
+                for ((_, slot), truth) in slots_of(&text)?.into_iter().zip(truth) {
+                    let key = (project.clone(), slot.to_string());
+                    let holder = *holders.entry(key).or_insert(truth);
+                    if name_in(slot)?.is_none() && holder != truth {
+                        return Err(format!(
+                            "{what} gives {slot} to {} and {}",
+                            NAMES[holder].0, NAMES[truth].0
+                        ));
+                    }
+                }
             }
         }
         Ok(())
@@ -984,7 +969,6 @@ fn run_in(
         gaps: Gaps {
             skip,
             orphaned: BTreeSet::new(),
-            collided: false,
         },
         documents: Vec::new(),
         projects: Vec::new(),
@@ -1025,19 +1009,10 @@ fn run_in(
         this.follow_history();
         this.check()?;
         for op in ops {
-            let result = this.step(*op);
-            if skip && this.world.gaps.collided {
-                world.reached.collided += 1;
-                return Ok(world.reached);
-            }
-            result.map_err(|why| format!("after {}: {why}", print(&[*op])))?;
+            this.step(*op)
+                .map_err(|why| format!("after {}: {why}", print(&[*op])))?;
         }
-        let result = this.end();
-        if skip && this.world.gaps.collided {
-            world.reached.collided += 1;
-            return Ok(world.reached);
-        }
-        result?;
+        this.end()?;
         if launches.peek().is_some() {
             session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
             tabs.update_in(cx, |tabs, window, cx| tabs.quit(window, cx));
@@ -1152,11 +1127,6 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 1, 3, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue. The
-/// search looks past their kind ([`Gaps`]).
-const OPEN: &[(u64, &[Op])] = &[
     // #1505: two members' scans end together: each gives its next person PERSON_2,
     // and the Project makes them one.
     (
@@ -1171,20 +1141,6 @@ const OPEN: &[(u64, &[Op])] = &[
             op(Save, 0, 0, true),
             op(Apply, 0, 0, true),
             op(MoveNew, 0, 0, true),
-        ],
-    ),
-    // #1506: a name's mark is undone and its document moved: the box's reply still
-    // says PERSON_1, and the next name marked takes it.
-    (
-        2100221,
-        &[
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(FillBox, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(MoveNew, 2, 0, true),
-            op(Mark, 2, 3, false),
         ],
     ),
     // #1468: Redo of a cancelled mark that was never saved gives its name
@@ -1206,6 +1162,25 @@ const OPEN: &[(u64, &[Op])] = &[
             op(Redo, 0, 0, true),
             op(Apply, 0, 0, true),
             op(Save, 0, 0, true),
+        ],
+    ),
+];
+
+/// The sequences found that still break a rule, each an open issue. The
+/// search looks past their kind ([`Gaps`]).
+const OPEN: &[(u64, &[Op])] = &[
+    // #1506: a name's mark is undone and its document moved: the box's reply still
+    // says PERSON_1, and the next name marked takes it.
+    (
+        2100221,
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(MoveNew, 2, 0, true),
+            op(Mark, 2, 3, false),
         ],
     ),
 ];

@@ -1000,9 +1000,9 @@ pub struct JoinPlan {
 }
 
 /// Align a document's identities with a Project's: an identity sharing an
-/// original with one of the Project's takes its alias; any other whose alias
-/// the Project already uses takes the next free number. Aliases are never
-/// reused.
+/// original with one of the Project's takes its alias, the one it has already
+/// when several share it (homonyms); any other whose alias the Project already
+/// uses takes the next free number. Aliases are never reused.
 pub fn plan_join(
     project: &[ExportedIdentity],
     document: &[(u64, ExportedIdentity)],
@@ -1037,9 +1037,15 @@ pub fn plan_join(
     let mut plan = JoinPlan::default();
     let mut assigned: Vec<(u64, String, Category, bool)> = Vec::new();
     for (id, doc) in document {
-        let found = project.iter().position(|c| {
-            !matched.contains(&std::ptr::from_ref(c))
-                && c.originals.iter().any(|o| doc.originals.contains(o))
+        let own = |c: &ExportedIdentity, d: &ExportedIdentity| {
+            c.alias == d.alias && c.originals.iter().any(|o| d.originals.contains(o))
+        };
+        let found = project.iter().position(|c| own(c, doc)).or_else(|| {
+            project.iter().position(|c| {
+                !matched.contains(&std::ptr::from_ref(c))
+                    && c.originals.iter().any(|o| doc.originals.contains(o))
+                    && !document.iter().any(|(other, d)| other != id && own(c, d))
+            })
         });
         let target = match found {
             Some(index) => {

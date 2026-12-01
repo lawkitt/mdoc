@@ -413,6 +413,22 @@ fn joining_takes_project_aliases_and_renumbers_collisions() {
 }
 
 #[test]
+fn a_member_joining_again_keeps_its_homonyms_apart() {
+    let project = [
+        identity("PERSON_1", Category::Person, &["Anna Petrova"]),
+        identity("PERSON_2", Category::Person, &["Anna Petrova"]),
+    ];
+    let document = vec![
+        (3, project[1].clone()),
+        (4, project[0].clone()),
+        (5, identity("PERSON_3", Category::Person, &["Anna Petrova"])),
+    ];
+    let plan = plan_join(&project, &document, &[]);
+    assert_eq!(plan.changes, [], "each keeps its own alias");
+    assert!(plan.unmatched.is_empty());
+}
+
+#[test]
 fn reassigning_aliases_swaps_without_collisions_and_corrects_applied_text() {
     let source = "Anna Petrova met Boris Ivanov.";
     let mut review = Review::default();
