@@ -1,6 +1,6 @@
 # Desktop sessions
 
-The brief of a minor's two computer-use sessions, on the Mac and the PC
+The brief of a minor's two computer-use sessions
 ([release.md](../../docs/specs/release.md), Desktop acceptance). The fleet
 skill's `gui.md` applies too.
 
@@ -13,25 +13,22 @@ In the mdoc checkout, in Claude Desktop:
 
 Before leaving the machine, the maintainer quits the installed mdoc, hides
 other apps, turns Do Not Disturb on, adds a Russian keyboard layout if there
-is none and, on Windows, clears the clipboard history (Win+V shows it). Then
-they wait for step 1's card and approve it: nobody answers it later.
+is none and, on Windows, clears the clipboard history, then
+approves step 1's card.
 
 ## Start
 
-1. Ask for full-screen control at once. Drags, held keys and the menu bar
-   need it, and the app-only grant makes Explorer click-only.
-2. Check it out in a new worktree (`git worktree add --detach`); 0.4.0 and
-   older lack this folder.
-3. `scripts/desktop-session/session.sh build` (its header: what it makes),
-   in Git Bash on Windows. Nothing here downloads a model.
+1. Ask for full-screen control.
+2. Check it out in a new worktree (`git worktree add --detach`).
+3. `scripts/desktop-session/session.sh build`, in Git Bash on Windows. Nothing here downloads a model.
 4. `session.sh open`. The title must end in "dev profile"; otherwise quit
    mdoc, run nothing and report it.
-5. Capture mdoc's window. If that takes over 30 seconds, end with "capture
-   hangs": on a Mac, restarting `replayd` or the Mac clears it.
+5. Capture mdoc's window; if that takes over 30 seconds, end: "capture
+   hangs".
 6. Show `fixtures` in a Finder or Explorer window. Only these files and
    typed text go on screen.
 
-Start mdoc only with `session.sh open`, or on macOS also from the Dock and
+Start mdoc only with `session.sh open`, or on macOS from the Dock and
 Open With: the executable started by itself opens the real profile.
 
 ## Stop
@@ -60,7 +57,7 @@ or a capture of mdoc's window. A row whose input the tool lacks is Not run.
 | S7 | Put `PERSON_1 pays PERSON_2 900 EUR.` on the clipboard from the terminal. Open "Lease" and Paste AI reply (⌥⇧⌘V, Ctrl+Alt+Shift+V). Then Move to New Project, the toast's Undo, and Move to Project… into one made for it | After each step the reply reads "Anna Petrova pays Boris Ivanov 900 EUR.", and Copy for AI's text has no name |
 | S8 *macOS* | Add a word to "Lease" and press ⌘Q at once; `session.sh open`. Add another and choose Quit from the Dock icon's menu; open again | No question; both words are there |
 
-Then walk the app freely until the hour ends, starting with what
+Then walk the app until the hour ends, starting with what
 `CHANGELOG.md` and `changes/` say is new. Each problem becomes an
 issue with steps, expected and actual result.
 
