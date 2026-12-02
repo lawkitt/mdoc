@@ -65,7 +65,25 @@ impl Workspace {
             name.strip_suffix(".md").unwrap_or(&name).to_string()
         });
         let bindings = self.tab_view(tab).map_or_else(Vec::new, |view| {
-            let identities = view.read(cx).pii.review().export_identities();
+            let view = view.read(cx);
+            let mut identities = view.pii.review().export_identities();
+            // The tab's review holds only its own names; a reply may name
+            // another member's, which the Project's names give. An alias the
+            // tab spells for someone else stays the tab's.
+            let spelt = |e: &mdoc_pii::restore::ExportedIdentity| {
+                std::iter::once(&e.alias)
+                    .chain(&e.previous)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            };
+            let taken: std::collections::HashSet<String> =
+                identities.iter().flat_map(spelt).collect();
+            let others: Vec<_> = (view.project.names().iter())
+                .filter(|e| !identities.iter().any(|own| own.id == e.id))
+                .filter(|e| spelt(e).iter().all(|alias| !taken.contains(alias)))
+                .cloned()
+                .collect();
+            identities.extend(others);
             mdoc_vault::bindings_of(&identities, &markdown)
         });
         let save = ReplySave::Pasted {

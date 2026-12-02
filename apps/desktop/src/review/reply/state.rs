@@ -27,6 +27,10 @@ struct Read {
     alias: String,
     category: mdoc_pii::Category,
     custom: bool,
+    /// The alias the token stands in the text as, current or earlier, and
+    /// whether it is custom: what a save binds it under.
+    written: String,
+    written_custom: bool,
 }
 
 /// The identity `key` names among `identities`: its own, else the one it
@@ -213,28 +217,41 @@ impl ReplyBox {
         let map = RestoreMap::new(identities.clone());
         for token in map.tokens(&self.text) {
             let range = token.range;
-            let within = range.start >= unread.start && range.end <= unread.end;
-            let taken = self
-                .reads
-                .iter()
-                .any(|r| r.range.start < range.end && range.start < r.range.end);
-            if !within || taken {
+            // A token touching what changed may be one an edit made longer
+            // or shorter ("PERSON_1" typed on to "PERSON_12").
+            if range.start > unread.end || range.end < unread.start {
                 continue;
             }
+            let overlaps = |r: &Read| r.range.start < range.end && range.start < r.range.end;
+            if self.reads.iter().any(|r| r.range == range) {
+                // Kept whole beside the edit: it keeps its reading.
+                continue;
+            }
+            self.reads.retain(|r| !overlaps(r));
+            let written = &self.text[range.clone()];
             let read = match token.identity.map(|at| &identities[at]) {
-                Some(e) if !e.id.is_empty() => Read {
-                    range,
-                    key: Some(e.id.clone()),
-                    alias: e.alias.clone(),
-                    category: e.category,
-                    custom: e.custom,
-                },
+                Some(e) if !e.id.is_empty() => {
+                    let binding = mdoc_vault::bindings_of(std::slice::from_ref(e), written);
+                    let (written, written_custom) = (binding.into_iter().next())
+                        .map_or((e.alias.clone(), e.custom), |b| (b.alias, b.custom));
+                    Read {
+                        range,
+                        key: Some(e.id.clone()),
+                        alias: e.alias.clone(),
+                        category: e.category,
+                        custom: e.custom,
+                        written,
+                        written_custom,
+                    }
+                }
                 _ => Read {
                     range: range.clone(),
                     key: None,
-                    alias: self.text[range].to_string(),
+                    alias: written.to_string(),
                     category: mdoc_pii::Category::Person,
                     custom: false,
+                    written: written.to_string(),
+                    written_custom: false,
                 },
             };
             self.reads.push(read);
@@ -297,6 +314,8 @@ impl ReplyBox {
                     read.alias = e.alias.clone();
                     read.category = e.category;
                     read.custom = e.custom;
+                    read.written = e.alias.clone();
+                    read.written_custom = e.custom;
                 }
                 None => text.push_str(token),
             }
@@ -322,18 +341,19 @@ impl ReplyBox {
     }
 
     /// What each alias of the reply means, by id, as its tokens were read:
-    /// what a save hands the Vault. One binding per alias, the first token's.
+    /// what a save hands the Vault, under the alias as the text spells it.
+    /// One binding per alias, the first token's.
     pub(crate) fn bindings(&self) -> Vec<mdoc_vault::Binding> {
         let mut bindings: Vec<mdoc_vault::Binding> = Vec::new();
         for read in &self.reads {
             let Some(key) = &read.key else {
                 continue;
             };
-            if !bindings.iter().any(|b| b.alias == read.alias) {
+            if !bindings.iter().any(|b| b.alias == read.written) {
                 bindings.push(mdoc_vault::Binding {
-                    alias: read.alias.clone(),
+                    alias: read.written.clone(),
                     identity: key.clone(),
-                    custom: read.custom,
+                    custom: read.written_custom,
                 });
             }
         }
@@ -579,6 +599,63 @@ mod tests {
         reply.bind(4, now());
         reply.refresh(4, now);
         assert_eq!(reply.restored().text, "Anna left.");
+    }
+
+    /// A character typed onto a token makes another token, read again; one
+    /// typed beside it, with a token kept whole, keeps its reading.
+    #[test]
+    fn typing_onto_a_token_reads_the_token_it_makes() {
+        let both = || {
+            vec![
+                person("PERSON_1", "a", "Anna"),
+                person("PERSON_12", "b", "Boris"),
+            ]
+        };
+        let mut reply = ReplyBox::default();
+        reply.edited("PERSON_1", false);
+        reply.bind(1, both());
+        reply.refresh(1, both);
+        assert_eq!(reply.restored().text, "Anna");
+        reply.edited("PERSON_12", false);
+        reply.bind(2, both());
+        reply.refresh(2, both);
+        assert_eq!(reply.restored().text, "Boris");
+        reply.edited("PERSON_1", false);
+        reply.bind(3, both());
+        reply.refresh(3, both);
+        assert_eq!(reply.restored().text, "Anna");
+        // A token kept whole beside an edit keeps the reading it had,
+        // though the alias names someone else now.
+        let boris = || vec![person("PERSON_1", "b", "Boris")];
+        reply.edited("PERSON_1", false);
+        reply.bind(5, both());
+        reply.edited("PERSON_1.", false);
+        reply.bind(6, boris());
+        reply.refresh(6, boris);
+        assert_eq!(reply.restored().text, "PERSON_1.", "Anna is gone");
+    }
+
+    /// A token in an earlier alias is saved bound under that alias, as it
+    /// stands in the text, so the saved reply restores it too.
+    #[test]
+    fn a_token_in_an_earlier_alias_is_bound_as_written() {
+        let mut anna = person("WITNESS", "a", "Anna");
+        anna.custom = true;
+        anna.previous = vec!["PERSON_1".into()];
+        let mut reply = ReplyBox::default();
+        reply.edited("PERSON_1 thanks WITNESS.", false);
+        reply.bind(1, vec![anna.clone()]);
+        reply.refresh(1, || vec![anna.clone()]);
+        assert_eq!(reply.restored().text, "Anna thanks Anna.");
+        let binding = |alias: &str, custom| mdoc_vault::Binding {
+            alias: alias.into(),
+            identity: "a".into(),
+            custom,
+        };
+        assert_eq!(
+            reply.bindings(),
+            [binding("PERSON_1", false), binding("WITNESS", true)]
+        );
     }
 
     /// Tokens keep the ids they were read with: an undone merge gives each
