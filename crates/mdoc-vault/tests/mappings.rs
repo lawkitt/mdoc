@@ -3221,3 +3221,126 @@ fn a_moved_group_of_three_with_one_name_held_there_comes_apart() {
     );
     assert_one_holder_each(&mapping);
 }
+
+/// Property test seed 672, the move rule: an Unfiled document with the
+/// Project's ids merges Elm Row into Northwind, and its review also holds
+/// records of Elm Row's id with no mention (as earlier joins leave them).
+/// Moved back, the merge comes apart: Elm Row's wordings leave with its
+/// record, whichever record of that id the review lists first, and the
+/// Project's Northwind keeps its own wording only.
+#[test]
+fn a_merge_coming_apart_takes_its_wordings_from_a_record_with_mentions() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "ORG_1 and ORG_2.",
+        &[
+            org("ORG_1", &["Northwind Ltd"]),
+            org("ORG_2", &["Elm Row LLP"]),
+        ],
+        "Brief",
+    );
+    let before = vault.project(&project).unwrap().mapping;
+    let source = "Northwind Ltd, also Elm Row LLP.";
+    let mut review = mdoc_pii::Review::default();
+    review.seed(&before.exported(), source);
+    let northwind = review.identity_by_alias("ORG_1").unwrap();
+    let elm = review.identity_by_alias("ORG_2").unwrap();
+    let elm_key = review.identity(elm).unwrap().key.clone();
+    review.merge_identity(elm, northwind).unwrap();
+    for _ in 0..8 {
+        let idle = review.new_identity(Category::Organization);
+        review.rekey(idle, &elm_key).unwrap();
+    }
+    let plans = review.pending_plans(source, &Default::default()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    assert_eq!(text, "ORG_1, also ORG_1.");
+    review.refresh(&text);
+    let (exported, links) = (review.export_identities(), review.unsent_merge_ops());
+    review.mark_merges_sent(&links);
+    let memo = new_document(&vault, None, "Memo", &text);
+    vault
+        .update_document(&memo, |d| {
+            d.review = Some(review.save());
+            d.scanned = true;
+            d.mapping.fold_document(&exported, &links, None);
+        })
+        .unwrap();
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert!(moved.apart);
+    assert_eq!(moved.document.markdown, "ORG_1, also ORG_2.");
+    assert_eq!(as_written(&vault, &memo), source);
+    let mapping = vault.project(&project).unwrap().mapping;
+    for old in &before.identities {
+        let new = mapping.identity(&old.id).unwrap();
+        assert_eq!(
+            (&new.alias, &new.originals, &new.merged_into),
+            (&old.alias, &old.originals, &old.merged_into),
+            "{mapping:?}"
+        );
+    }
+    assert_one_holder_each(&mapping);
+}
+
+/// Property test seed 882, the move rule: the Project forgot a merged pair
+/// and has since taken Anna again as a new name. A document from where the
+/// pair is still merged moves in: Anna's occurrences take the new name,
+/// which keeps its own wording only, and Boris arrives on his own.
+#[test]
+fn a_merge_the_destination_forgot_comes_apart() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (from, _) = saved(
+        &vault,
+        "PERSON_1 and PERSON_2.",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+        ],
+        "Brief",
+    );
+    merge_named(&vault, &from, "PERSON_1", "PERSON_2");
+    let memo = member(
+        &vault,
+        &from,
+        "Anna Petrova met Boris Ivanov.",
+        &["Anna Petrova", "Boris Ivanov"],
+        "Memo",
+    );
+    assert_eq!(text(&vault, &memo), "PERSON_2 met PERSON_2.");
+    let (to, _) = saved(&vault, "PERSON_1 wrote.", &[], "Lease");
+    let held = vault.project(&from).unwrap().mapping;
+    let boris = held.identity_named("PERSON_2").unwrap().id.clone();
+    let to_mapping = vault
+        .update_project(&to, |p| {
+            p.mapping = held.clone();
+            assert!(p.forget_identity(&boris));
+            p.mapping.merge(&[person("PERSON_3", &["Anna Petrova"])]);
+        })
+        .unwrap()
+        .mapping;
+    let anna = to_mapping.identity_named("PERSON_3").unwrap().clone();
+    let moved = vault.move_document(&memo, Some(&to)).unwrap();
+    assert!(moved.document.markdown.starts_with("PERSON_3 met "));
+    assert!(
+        !moved.document.markdown.ends_with("PERSON_3."),
+        "{}",
+        moved.document.markdown
+    );
+    assert_eq!(as_written(&vault, &memo), "Anna Petrova met Boris Ivanov.");
+    let mapping = vault.project(&to).unwrap().mapping;
+    for old in &to_mapping.identities {
+        let new = mapping.identity(&old.id).unwrap();
+        assert_eq!(
+            (&new.alias, &new.originals, &new.merged_into),
+            (&old.alias, &old.originals, &old.merged_into),
+            "{mapping:?}"
+        );
+    }
+    assert_eq!(
+        mapping.identity(&anna.id).unwrap().originals,
+        ["Anna Petrova"]
+    );
+    assert_one_holder_each(&mapping);
+}

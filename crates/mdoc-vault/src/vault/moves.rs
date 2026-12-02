@@ -581,10 +581,13 @@ fn realias(
     // A move adds names to `to`; it never links, merges or changes a name
     // `to` holds (#1542). The group `to` shows a name in: the one of its
     // id, else the one group alone holding a wording of its own. Records
-    // linked into one group are that one holder of their wordings.
+    // linked into one group are that one holder of their wordings. A group
+    // `to` forgot holds no name: its wordings may be another's there now
+    // (property test seed 882).
     let to_groups = to.exported();
     let held_in = |key: &str, own: &[Arc<str>]| {
         (to.bound(key).map(|root| root.id.clone()))
+            .filter(|root| to_groups.iter().any(|group| group.id == *root))
             .or_else(|| sole_holder(&to_groups, own).map(|at| to_groups[at].id.clone()))
     };
     // Where `to` holds a record of this review, by its own wordings but

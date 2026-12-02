@@ -1481,8 +1481,18 @@ impl Review {
                     !(self.identities.ids()).any(|other| other != *id && absorbs(other, &held.key))
                 })
         })?;
-        let from = (self.identities.ids())
-            .find(|id| *id != held && self.identity(*id).is_some_and(|i| i.key == key))?;
+        // Its record: of two holding `key` (one left with no mention by an
+        // earlier join), the one whose wordings the group shows, so they
+        // leave with it (property test seed 672).
+        let records: Vec<u64> = (self.identities.ids())
+            .filter(|id| *id != held && self.identity(*id).is_some_and(|i| i.key == key))
+            .collect();
+        let from = (records.iter().copied())
+            .find(|id| {
+                (self.variants().iter())
+                    .any(|v| v.identity == *id && self.variant_identity(v.id) == Some(held))
+            })
+            .or_else(|| records.iter().copied().min())?;
         let old = self.identity_snapshot();
         self.revision.advance();
         let alias = self.identity(from)?.alias.clone();
