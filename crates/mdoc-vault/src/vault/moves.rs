@@ -310,7 +310,7 @@ impl Vault {
                 let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
                     let before = joined.mapping.clone();
                     joined.mapping.merge(&exported);
-                    joined.mapping.adopt(&bound);
+                    joined.mapping.adopt(&bound, live.0);
                     gather(&before, &joined.mapping);
                 })?;
                 (Some(joined), Mapping::default())
@@ -318,7 +318,7 @@ impl Vault {
             Landing::Unfiled(mapping) => {
                 let mut local = mapping.clone();
                 local.merge(&exported);
-                local.adopt(&bound);
+                local.adopt(&bound, live.0);
                 gather(mapping, &local);
                 (None, local)
             }

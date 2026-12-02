@@ -2019,3 +2019,38 @@ fn a_move_or_a_first_join_takes_no_alias_a_member_holds_unsaved() {
     assert!(!joined.starts_with("PERSON_1 "), "{joined}");
     assert_ne!(joined.split(' ').next(), moved.split(' ').next());
 }
+
+/// Review of #1542, round 3, finding 7: a reply-only name a move brings
+/// takes no alias a member of the joined Project holds unsaved.
+#[test]
+fn a_moved_reply_only_name_takes_no_alias_a_member_holds_unsaved() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, one) = saved(&vault, Some(&project.id), "Ann Lee signed.", &[], "One");
+    let (first, _) = reopened(&vault, &one.id);
+    propose(&first, &["Ann Lee"]);
+    assert_eq!(first.replace_all().unwrap().text, "PERSON_1 signed.");
+    let (_, memo) = saved(&vault, None, "Bob Hart paid.", &["Bob Hart"], "Memo");
+    let store = vault.store();
+    store
+        .save_reply(mdoc_vault::NewReply {
+            owner: mdoc_vault::ReplyOwner::Document(memo.id.clone()),
+            title: "Reply".into(),
+            source_app: None,
+            markdown: "PERSON_1 agrees.".into(),
+        })
+        .unwrap();
+    // Its text no longer names Bob: he comes along for the reply only.
+    store
+        .update_document(&memo.id, |d| d.markdown = "Nothing here.".into())
+        .unwrap();
+    vault
+        .move_document(memo.id.clone(), Some(project.id.clone()))
+        .unwrap();
+    let mapping = store.project(&project.id).unwrap().mapping;
+    let bob = (mapping.identities.iter())
+        .find(|i| i.originals.iter().any(|o| o == "Bob Hart"))
+        .expect("Bob comes along");
+    assert_ne!(bob.alias, "PERSON_1");
+}

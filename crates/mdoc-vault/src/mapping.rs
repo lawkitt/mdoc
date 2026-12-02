@@ -867,9 +867,13 @@ impl Mapping {
     /// replies are bound to but its text does not use, so the replies still
     /// restore here. Each is folded into the identity here that answers to
     /// one of its ids or shares an original with it, or else comes in with
-    /// its ids, no earlier aliases, and an alias no identity here has used:
-    /// its custom one when free, otherwise the next of its category.
-    pub(crate) fn adopt(&mut self, identities: &[Identity]) {
+    /// its ids, no earlier aliases, and an alias no identity here has used
+    /// and no open member holds unsaved (`live`): its custom one when free,
+    /// otherwise the next of its category.
+    pub(crate) fn adopt(&mut self, identities: &[Identity], live: &[String]) {
+        // Aliases the Project's open members hold unsaved are taken too
+        // (round 3, finding 7).
+        let live: HashSet<String> = live.iter().cloned().collect();
         for identity in identities {
             let free: Vec<String> = (identity.ids())
                 .filter(|id| self.bound(id).is_none())
@@ -890,10 +894,12 @@ impl Mapping {
             else {
                 continue;
             };
-            let custom = identity.custom && self.identity_named(&identity.alias).is_none();
+            let custom = identity.custom
+                && self.identity_named(&identity.alias).is_none()
+                && !live.contains(&identity.alias);
             let alias = match custom {
                 true => identity.alias.clone(),
-                false => self.next_alias(category),
+                false => self.next_alias_past(category, &live),
             };
             let mut adopted = Identity {
                 id: free.first().cloned().unwrap_or_else(identity_id),
