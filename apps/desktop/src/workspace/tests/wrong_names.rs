@@ -1861,6 +1861,22 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     (
+        246,
+        "PERSON_3 names two ids",
+        &[
+            op(Scan, 0, 0, true),
+            op(Mark, 2, 2, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Forget, 1, 0, true),
+            op(Merge, 0, 11, true),
+            op(UndoMove, 0, 0, true),
+        ],
+    ),
+    (
         153,
         "PERSON_1 names two ids",
         &[
