@@ -950,19 +950,18 @@ impl Mapping {
             .collect()
     }
 
-    /// Irreversibly discard the originals of identity `id`, keeping its
-    /// aliases reserved: the wordings it had, or `None` when there was
-    /// nothing to forget.
+    /// Irreversibly discard the originals of identity `id` and of every
+    /// identity merged into it (#1527 Decision 16), keeping their aliases
+    /// reserved: the wordings they had, or `None` when there was nothing
+    /// to forget. An Undo of such a merge brings no wording back.
     pub(crate) fn forget(&mut self, id: &str) -> Option<Vec<String>> {
-        let identity = self
-            .identities
-            .iter_mut()
-            .find(|identity| identity.id == id)?;
-        if identity.originals.is_empty() {
-            return None;
+        let group = self.linked_ids(id);
+        let mut forgotten = Vec::new();
+        for identity in (self.identities.iter_mut()).filter(|i| group.contains(&i.id)) {
+            // No Document's undo of a Not a name may give its wordings back.
+            identity.not_a_name_by = None;
+            forgotten.append(&mut identity.originals);
         }
-        // No Document's undo of a Not a name may give its wordings back.
-        identity.not_a_name_by = None;
-        Some(std::mem::take(&mut identity.originals))
+        (!forgotten.is_empty()).then_some(forgotten)
     }
 }

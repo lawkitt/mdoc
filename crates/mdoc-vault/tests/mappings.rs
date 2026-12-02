@@ -403,6 +403,47 @@ fn an_undone_merge_keeps_every_alias_of_the_merged_identity() {
     );
 }
 
+/// #1527 Decision 16: forgetting an identity forgets every identity merged
+/// into it; an Undo of the merge after that brings no wording back.
+#[test]
+fn forget_takes_the_identities_merged_in() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = new_project(
+        &vault,
+        "Bennett",
+        &[
+            with_id(person("PERSON_1", &["Maya Bennett"]), "a"),
+            with_id(person("PERSON_2", &["Ms Bennett"]), "b"),
+        ],
+    );
+    let own = with_id(person("PERSON_1", &["Maya Bennett"]), "a");
+    let mut merged = with_id(person("PERSON_2", &["Ms Bennett", "Maya Bennett"]), "b");
+    merged.absorbed = vec!["a".into()];
+    let project = vault
+        .update_project(&project.id, |p| {
+            p.mapping
+                .fold_document(&[merged], &[(own.clone(), "b".into())], &[], None);
+            assert!(p.forget_identity("b"));
+            p.mapping.fold_document(&[own], &[], &["a".into()], None);
+        })
+        .unwrap();
+    assert!(project.mapping.exported().is_empty());
+    assert!(
+        project
+            .mapping
+            .identities
+            .iter()
+            .all(|i| i.originals.is_empty())
+    );
+    assert!(
+        project
+            .mapping
+            .reserved_aliases()
+            .contains(&"PERSON_1".to_string())
+    );
+}
+
 /// A mapping stored by v0.4.0 kept a merge as folded ids: it reads and
 /// restores as before.
 #[test]

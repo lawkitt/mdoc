@@ -18,19 +18,21 @@ pub(crate) struct JoinSummary {
 }
 
 impl DocumentView {
-    /// Forget the Project identity `id` in this tab: every identity of
-    /// this review with that id, in its undo history too. An older scan may
-    /// not re-seed it.
+    /// Forget the Project identities `ids` (one and those merged into it)
+    /// in this tab: every identity of this review with one of those ids,
+    /// in its undo history too. An older scan may not re-seed them.
     pub(crate) fn forget_project_identity(
         &mut self,
-        id: &str,
+        ids: &[String],
         aliases: &[&str],
         originals: &[String],
         identities: &[ExportedIdentity],
         cx: &mut Context<Self>,
     ) {
         self.pii.cancel();
-        self.pii.review.forget_project_identity(id);
+        for id in ids {
+            self.pii.review.forget_project_identity(id);
+        }
         self.pii.mapping.forget_project_originals(originals);
         self.pii.review.reserve_aliases(
             &aliases

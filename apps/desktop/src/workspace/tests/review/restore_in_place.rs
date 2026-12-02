@@ -313,7 +313,7 @@ fn the_reply_box_restores_at_once_and_open_reply_shows_it_saved(cx: &mut TestApp
     source.update_in(cx, |view, window, cx| {
         view.set_view_mode(Some(CompareMode::Reply), window, cx);
         view.forget_project_identity(
-            &view.key_of("PERSON_1"),
+            &[view.key_of("PERSON_1")],
             &["PERSON_1"],
             &["Anna Petrova".into()],
             &[],
@@ -331,7 +331,7 @@ fn the_reply_box_restores_at_once_and_open_reply_shows_it_saved(cx: &mut TestApp
     // the last applied identity must leave the reply readable and editable.
     source.update(cx, |view, cx| {
         view.forget_project_identity(
-            &view.key_of("ORG_1"),
+            &[view.key_of("ORG_1")],
             &["ORG_1"],
             &["Northwind Traders Ltd".into()],
             &[],
@@ -483,14 +483,14 @@ fn without_aliases_the_box_hides_and_a_left_reply_restores_nothing(cx: &mut Test
 
     source.update(cx, |view, cx| {
         view.forget_project_identity(
-            &view.key_of("PERSON_1"),
+            &[view.key_of("PERSON_1")],
             &["PERSON_1"],
             &["Anna Petrova".into()],
             &[],
             cx,
         );
         view.forget_project_identity(
-            &view.key_of("ORG_1"),
+            &[view.key_of("ORG_1")],
             &["ORG_1"],
             &["Northwind Traders Ltd".into()],
             &[],

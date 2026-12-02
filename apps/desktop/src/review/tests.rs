@@ -43,7 +43,7 @@ fn forgetting_a_project_identity_rejects_an_older_scan_result(cx: &mut gpui::Tes
         let (generation, identity, revision) = install_scan(app, cx);
         let cancel = app.pii.job.as_ref().unwrap().cancel.clone();
         app.forget_project_identity(
-            &app.key_of("PERSON_1"),
+            &[app.key_of("PERSON_1")],
             &["PERSON_1"],
             &["Anna".into()],
             &[],

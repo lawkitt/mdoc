@@ -333,3 +333,43 @@ fn a_merge_into_a_name_another_member_lacks_undoes_there_too(cx: &mut TestAppCon
     assert_eq!(m.text(&second), "ORG_1 met.");
     assert_eq!(m.names().len(), 2);
 }
+
+/// Review of #1528, round 2, finding 1, and #1527 Decision 16: forgetting
+/// an identity forgets the one merged into it, so an Undo of the merge
+/// afterwards brings no wording back.
+#[gpui::test]
+fn forget_takes_the_merged_name_and_undo_brings_none_back(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, also Elm Row LLP, paid.",
+            "Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let first = m.first.clone();
+    let into = first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_2").unwrap();
+        let into = review.identity_by_alias("ORG_1").unwrap();
+        view.merge_identities(from, into, cx);
+        view.key_of("ORG_1")
+    });
+    m.settle();
+    let id = m.project.clone();
+    m.tabs.update(m.cx, |tabs, cx| {
+        tabs.forget_project_identity(&id, &into, cx)
+    });
+    m.settle();
+    m.undo(&first);
+    m.settle();
+    let stored = project(&m.tabs, m.cx, &m.project).mapping;
+    let known: Vec<String> = (stored.identities.iter())
+        .flat_map(|i| i.originals.clone())
+        .collect();
+    assert!(known.is_empty(), "{known:?}");
+}

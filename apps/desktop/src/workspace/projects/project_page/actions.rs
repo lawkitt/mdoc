@@ -179,30 +179,31 @@ impl Workspace {
         identity: &str,
         cx: &mut Context<Self>,
     ) {
+        // The identities merged into it go with it (#1527 Decision 16).
         let Some((forgotten, exported)) = self.projects.edit(id, |project| {
-            let identity = project.mapping.identity(identity)?.clone();
+            let group: Vec<_> = (project.mapping.linked_ids(identity).iter())
+                .filter_map(|id| project.mapping.identity(id).cloned())
+                .collect();
             project
-                .forget_identity(&identity.id)
-                .then(|| (identity, project.mapping.exported()))
+                .forget_identity(identity)
+                .then(|| (group, project.mapping.exported()))
         }) else {
             return;
         };
         self.write_project(id, cx);
+        let ids: Vec<String> = forgotten.iter().map(|i| i.id.clone()).collect();
+        let aliases: Vec<&str> = (forgotten.iter())
+            .flat_map(|i| {
+                std::iter::once(i.alias.as_str()).chain(i.previous.iter().map(String::as_str))
+            })
+            .collect();
+        let originals: Vec<String> = forgotten.iter().flat_map(|i| i.originals.clone()).collect();
         for view in self.tabs.iter().filter_map(|tab| tab.view()) {
             view.update(cx, |view, cx| {
                 if !view.project.is(id) {
                     return;
                 }
-                let aliases: Vec<_> = std::iter::once(forgotten.alias.as_str())
-                    .chain(forgotten.previous.iter().map(String::as_str))
-                    .collect();
-                view.forget_project_identity(
-                    &forgotten.id,
-                    &aliases,
-                    &forgotten.originals,
-                    &exported,
-                    cx,
-                );
+                view.forget_project_identity(&ids, &aliases, &originals, &exported, cx);
             });
         }
         cx.notify();
