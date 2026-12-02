@@ -13,6 +13,7 @@ use mdoc_pii::{
     numbering::Numbers,
     restore::{ExportedIdentity, Linking, RestoreMap, plan_join_past},
     saved::RestoreError,
+    saved::SavedReview,
 };
 
 /// What a move did.
@@ -286,8 +287,8 @@ impl Vault {
     ) -> Result<Moved, VaultError> {
         let from_mapping = from.as_ref().map_or(&stored.mapping, |p| &p.mapping);
         let still_finding = still_finding(stored).map_err(VaultError::Names)?;
-        let (text, exported) =
-            realias(stored, from_mapping, to.mapping(), live).map_err(VaultError::Names)?;
+        let (text, exported, review) = realias(stored, from_mapping, to.mapping(), live)
+            .map_err(VaultError::Names)?;
         // Its replies follow it, so the names they are bound to come along
         // even where its text no longer uses them.
         let ids: Vec<Vec<String>> = (exported.iter())
@@ -338,9 +339,12 @@ impl Vault {
         moved.names_checked_by_hand = false;
         // Without that review its names are not looked for yet.
         moved.scanned &= !still_finding;
-        // The review's ranges and identities were of that text and mapping
-        // too: the next open scans again.
-        moved.review = None;
+        // Its review comes along, renumbered with its text: Keeps, Not a
+        // name and the wording of each occurrence stay. One still finding
+        // its names, or that no longer fits, is cleared, and the next open
+        // scans again.
+        moved.review = review.filter(|_| !still_finding);
+        // Its counts were of the names where it was.
         moved.counts = None;
         // Its text is still to be made, though the move writes it.
         moved.unconverted = stored.pending_conversion();
@@ -504,20 +508,22 @@ fn still_finding(document: &Document) -> Result<bool, String> {
     }
 }
 
-/// A Document's text and the identities it brings, moving from mapping
-/// `from` into `to`: opened in `from` as a saved document reopens, its
-/// Not a name wordings `from` keeps for others left off, then
-/// joined to `to` (`plan_join_past`), so names `to` knows take its aliases and
-/// ids, clashing aliases its next free numbers, and the text is rewritten
-/// with them. The identities carry no earlier aliases: those name `from`'s
-/// history, which can mean other people in `to`. Each keeps its id, and
-/// the ids folded into it come as absorbed.
+/// A Document's text, the identities it brings and its review, moving from
+/// mapping `from` into `to`: opened in `from` as it would reopen there, its
+/// saved review where that still fits its text, its Not a name wordings
+/// `from` keeps for others left off. Then joined to `to`
+/// (`plan_join_past`): names `to` knows by id, or by a wording only one of them
+/// holds, take its aliases and ids, clashing aliases its next free
+/// numbers, and the text and review are rewritten with them. The
+/// identities carry no earlier aliases: those name `from`'s history, which
+/// can mean other people in `to`. Each keeps its id, and the ids folded
+/// into it come as absorbed.
 fn realias(
     document: &Document,
     from: &Mapping,
     to: &Mapping,
     (live, live_given): (&[String], &[(Category, u64)]),
-) -> Result<(String, Vec<ExportedIdentity>), String> {
+) -> Result<(String, Vec<ExportedIdentity>, Option<SavedReview>), String> {
     let text = document.markdown.as_str();
     // Retired aliases, those its open members hold unsaved, and every
     // number given there, gaps included, compared as numbers: an alias the
@@ -531,12 +537,25 @@ fn realias(
             None => given.push((category, number)),
         }
     }
-    let mut review = Review::default();
-    review.refresh(text);
+    let saved = (document.review.clone()).and_then(|saved| Review::restore(saved, text, 0).ok());
+    let kept = saved.is_some();
+    let mut review = saved.unwrap_or_default();
     review.reserve_aliases(&from.reserved_aliases());
     let from_exported = from.exported();
-    let seeded = review.seed(&from_exported, text);
-    review.relink(text, &from_exported, &seeded, 0);
+    if kept {
+        // As it would reopen in `from`: the names `from` learned since it
+        // was saved are proposed.
+        let missing: Vec<_> = (from_exported.iter())
+            .filter(|name| review.lacks(name))
+            .cloned()
+            .collect();
+        review.seed(&missing, text);
+    } else {
+        // Nothing better is known: each token relinks to its primary wording.
+        review.refresh(text);
+        let seeded = review.seed(&from_exported, text);
+        review.relink(text, &from_exported, &seeded, 0);
+    }
     review.leave_off(&from.not_names_of(&document.id));
     let document = review.export_identities_with_ids();
     let plan = plan_join_past(
@@ -562,27 +581,19 @@ fn realias(
         corrections.retain(|c| c.range != plan.range);
         corrections.push(plan);
     }
+    let out = review.rewrite(text, &corrections, 0);
     // The names `to` knows that this document does not are proposed.
     let unmatched: Vec<_> = (plan.unmatched.into_iter())
         .filter(|c| review.identity_by_key(&c.id).is_none())
         .collect();
-    review.seed(&unmatched, text);
+    review.seed(&unmatched, &out);
     let exported = (review.export_identities().into_iter())
         .map(|mut identity| {
             identity.previous.clear();
             identity
         })
         .collect();
-    corrections.sort_by_key(|plan| plan.range.start);
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    for plan in &corrections {
-        out.push_str(&text[at..plan.range.start]);
-        out.push_str(&plan.after);
-        at = plan.range.end;
-    }
-    out.push_str(&text[at..]);
-    Ok((out, exported))
+    Ok((out, exported, kept.then(|| review.save())))
 }
 
 #[cfg(test)]

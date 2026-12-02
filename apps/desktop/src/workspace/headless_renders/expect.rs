@@ -84,8 +84,13 @@ impl Driver {
                         let mentions = tab.and_then(|tab| w.tabs.get(tab)?.view()).map(|view| {
                             let review = view.read(cx).pii.review();
                             project.mapping.exported().iter().map(|identity| {
-                                review.identity_by_alias(&identity.alias)
-                                    .map_or(0, |id| review.identity_count(id))
+                                // Kept as written counts: a move keeps a Keep.
+                                review.identity_by_key(&identity.id).map_or(0, |id| {
+                                    review.identity_count(id)
+                                        + (review.kept_mentions().iter())
+                                            .filter(|(_, _, kept)| *kept == Some(id))
+                                            .count()
+                                })
                             }).collect::<Vec<_>>()
                         });
                         json!({"open": tab.is_some(), "mentions": mentions})

@@ -1764,56 +1764,113 @@ fn a_move_loses_no_name_only_a_review_still_finding_has() {
     }
 }
 
+/// A document whose review holds two forms of one name under one alias,
+/// replaced: its text and its saved review.
+fn reviewed(text: &str, forms: &[&str]) -> (String, mdoc_pii::saved::SavedReview) {
+    let mut review = mdoc_pii::Review::default();
+    review.refresh(text);
+    let mut ids = Vec::new();
+    for form in forms {
+        let at = text.find(form).unwrap();
+        let group = review
+            .add_manual(text, at..at + form.len(), Category::Person)
+            .unwrap();
+        ids.push(review.variant_identity(group).unwrap());
+    }
+    for from in &ids[1..] {
+        review.merge_identity(*from, ids[0]).unwrap();
+    }
+    let plans = review.pending_plans(text, &Default::default()).unwrap();
+    let replaced = review.rewrite(text, &plans, 0);
+    review.refresh(&replaced);
+    (replaced, review.save())
+}
+
+/// A move keeps a document's saved review, renumbered with its text: moved
+/// into a Project and back, every occurrence restores as it was written,
+/// with no new scan, though Ready is cleared.
 #[test]
-fn a_move_clears_the_documents_saved_review() {
+fn a_move_keeps_the_documents_saved_review() {
     let folder = Folder::new();
     let vault = folder.open();
-    let review = Some(mdoc_pii::Review::default().save());
-    let counts = Some(mdoc_vault::ReviewCounts {
-        proposed: 1,
-        replaced: 2,
-        kept: 0,
-    });
     let (project, _) = saved(
         &vault,
         "PERSON_1 wrote.",
         &[person("PERSON_1", &["Ann Lee"])],
         "Brief",
     );
-    let memo = new_document(&vault, None, "Memo", "Ann met Bob.");
-    let summary = |vault: &Vault| {
-        (vault.documents().into_iter())
-            .find(|d| d.id == memo)
-            .unwrap()
-            .counts
+    let (text, review) = reviewed("Peter Jackson met Peter.", &["Peter Jackson", "Peter"]);
+    assert_eq!(text, "PERSON_1 met PERSON_1.");
+    let memo = new_document(&vault, None, "Memo", &text);
+    vault
+        .update_document(&memo, |d| {
+            d.review = Some(review.clone());
+            d.scanned = true;
+            d.set_ready(true);
+            d.mapping.merge(
+                &mdoc_pii::Review::restore(review.clone(), &text, 0)
+                    .unwrap()
+                    .export_identities(),
+            );
+        })
+        .unwrap();
+    let as_written = |vault: &Vault| {
+        let stored = vault.document(&memo).unwrap();
+        let review =
+            mdoc_pii::Review::restore(stored.review.clone().unwrap(), &stored.markdown, 0).unwrap();
+        // Each applied occurrence back to the wording it replaced.
+        let mut text = stored.markdown.clone();
+        for applied in review.applied().iter().rev() {
+            text.replace_range(applied.range.clone(), applied.step.original());
+        }
+        (text, stored)
     };
-    vault
-        .update_document(&memo, |d| {
-            d.review = review.clone();
-            d.counts = counts;
-        })
-        .unwrap();
-    assert_eq!(summary(&vault), counts);
     let moved = vault.move_document(&memo, Some(&project)).unwrap();
-    assert_eq!(moved.document.review, None);
-    assert_eq!(vault.document(&memo).unwrap().review, None);
-    // The counts were of that review.
-    assert_eq!(vault.document(&memo).unwrap().counts, None);
-    assert_eq!(summary(&vault), None);
+    assert_eq!(moved.document.markdown, "PERSON_2 met PERSON_2.");
+    let (restored, stored) = as_written(&vault);
+    assert_eq!(restored, "Peter Jackson met Peter.");
+    assert!(stored.scanned, "no new scan");
+    assert!(stored.ready_fingerprint.is_none(), "Ready is cleared");
+    vault.move_document(&memo, None).unwrap();
+    let (restored, _) = as_written(&vault);
+    assert_eq!(restored, "Peter Jackson met Peter.");
+}
 
+/// A wording two of a Project's identities hold joins neither as a document
+/// moves in: it stays a name of its own, proposed under its own alias.
+#[test]
+fn a_wording_two_identities_hold_joins_neither() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["J. L. Penrow", "Penrow"]),
+            person("PERSON_2", &["M. K. Penrow", "Penrow"]),
+        ],
+        "Brief",
+    );
+    let (text, review) = reviewed("Penrow signed.", &["Penrow"]);
+    let memo = new_document(&vault, None, "Memo", &text);
     vault
         .update_document(&memo, |d| {
-            d.review = review.clone();
-            d.counts = counts;
+            d.review = Some(review.clone());
+            d.mapping.merge(
+                &mdoc_pii::Review::restore(review.clone(), &text, 0)
+                    .unwrap()
+                    .export_identities(),
+            );
         })
         .unwrap();
-    vault
-        .delete_project(&project, ProjectDocuments::MoveToUnfiled)
-        .unwrap();
-    assert_eq!(vault.document(&memo).unwrap().review, None);
-    assert_eq!(vault.document(&memo).unwrap().counts, None);
-    drop(vault);
-    assert_eq!(summary(&folder.open()), None);
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert_eq!(moved.document.markdown, "PERSON_3 signed.");
+    let mapping = vault.project(&project).unwrap().mapping;
+    assert_eq!(
+        mapping.identity_named("PERSON_3").unwrap().originals,
+        ["Penrow"]
+    );
+    assert_eq!(mapping.identities.len(), 3);
 }
 
 /// A mark taken back (#1451) is noted by its own (identity, wording) pair

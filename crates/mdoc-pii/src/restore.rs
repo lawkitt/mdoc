@@ -1077,6 +1077,31 @@ pub enum Linking {
     ByWording,
 }
 
+/// The one identity of `identities` that a wording of `originals` belongs
+/// to: a wording links only when exactly one identity holds it exactly, and
+/// such wordings must all point to the same identity. "Penrow" two people
+/// hold joins neither.
+pub fn sole_holder<S: AsRef<str>>(
+    identities: &[ExportedIdentity],
+    originals: &[S],
+) -> Option<usize> {
+    let mut found = None;
+    for original in originals {
+        let mut holders = (identities.iter().enumerate())
+            .filter(|(_, c)| c.originals.iter().any(|o| o.as_ref() == original.as_ref()))
+            .map(|(at, _)| at);
+        let (Some(at), None) = (holders.next(), holders.next()) else {
+            continue;
+        };
+        match found {
+            None => found = Some(at),
+            Some(other) if other != at => return None,
+            Some(_) => {}
+        }
+    }
+    found
+}
+
 /// How a document joining a Project lines up with it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JoinPlan {
@@ -1093,10 +1118,11 @@ pub struct JoinPlan {
     pub unmatched: Vec<ExportedIdentity>,
 }
 
-/// Align a document's identities with a Project's: an identity sharing an
-/// original with one of the Project's takes its alias; any other whose alias
-/// the Project already uses takes the next free number. Aliases are never
-/// reused.
+/// Align a document's identities with a Project's: an identity of the
+/// Project's id, or merged into one, takes its alias; else one with a
+/// wording only one of the Project's identities holds takes that one's
+/// alias and id; any other whose alias the Project already uses takes the
+/// next free number. Aliases are never reused.
 pub fn plan_join(
     project: &[ExportedIdentity],
     document: &[(u64, ExportedIdentity)],
@@ -1175,9 +1201,7 @@ pub fn plan_join_past(
             .flatten()
             .or_else(|| {
                 (linking == Linking::ByWording).then_some(())?;
-                project
-                    .iter()
-                    .position(|c| free(c) && c.originals.iter().any(|o| doc.originals.contains(o)))
+                sole_holder(project, &doc.originals).filter(|at| free(&project[*at]))
             });
         let target = match found {
             Some(index) => {

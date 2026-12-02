@@ -701,6 +701,47 @@ impl Review {
         self.revision.advance();
         self.tracking.prepare_corrections(plans)
     }
+    /// Rewrite `source`, this review's text at history state `history`,
+    /// with `plans` (alias corrections) as one edit outside any editor, as
+    /// a move does: the review follows the text, at state `history + 1`.
+    /// Returns the text.
+    pub fn rewrite(&mut self, source: &str, plans: &[ReplacementPlan], history: u64) -> String {
+        let added = self.prepare_replacements(plans);
+        let mut text = source.to_string();
+        let mut plans: Vec<&ReplacementPlan> = plans.iter().collect();
+        plans.sort_by_key(|plan| plan.range.start);
+        for plan in plans.iter().rev() {
+            text.replace_range(plan.range.clone(), &plan.after);
+        }
+        let edits = match plans.is_empty() {
+            true => vec![mdoc_history::SourceEdit {
+                range: 0..0,
+                new_len: 0,
+            }],
+            false => (plans.iter())
+                .map(|plan| mdoc_history::SourceEdit {
+                    range: plan.range.clone(),
+                    new_len: plan.after.len(),
+                })
+                .collect(),
+        };
+        let transaction = mdoc_history::EditorTransaction {
+            revision: history + 1,
+            changes: vec![mdoc_history::HistoryChange {
+                before: history,
+                after: history + 1,
+                edits,
+            }],
+            retained: vec![history + 1],
+        };
+        self.on_transaction(&transaction, &text);
+        self.commit_replacements(history + 1, added);
+        // Aliases for aliases: no name came or went, so nothing is owed a
+        // scan, and the mentions are found again at once.
+        self.mark_scanned();
+        self.refresh(&text);
+        text
+    }
     /// Record prepared replacements once the editor committed history state `history`.
     pub fn commit_replacements(&mut self, history: u64, added: Vec<Applied>) {
         self.revision.advance();

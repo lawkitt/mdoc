@@ -1621,3 +1621,32 @@ fn a_join_follows_ids() {
     assert_eq!(plan.changes, [(3, "CLIENT".into(), Category::Person, true)]);
     assert!(plan.keys.is_empty());
 }
+
+/// A rewrite of aliases keeps the proposals still pending, owes no scan,
+/// and moves applied ranges with the text.
+#[test]
+fn a_rewrite_of_aliases_keeps_pending_proposals() {
+    let text = "Anna Petrova met Boris Ivanov.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let anna = review.add_manual(text, 0..12, Category::Person).unwrap();
+    review.add_manual(text, 17..29, Category::Person).unwrap();
+    let plans: Vec<_> = (review
+        .pending_plans(text, &Default::default())
+        .unwrap()
+        .into_iter())
+    .filter(|plan| plan.range.start == 0)
+    .collect();
+    let replaced = review.rewrite(text, &plans, 0);
+    assert_eq!(replaced, "PERSON_1 met Boris Ivanov.");
+    let id = review.variant_identity(anna).unwrap();
+    review.rename_identity(id, "CLIENT").unwrap();
+    let corrections = review.alias_corrections(&replaced).unwrap();
+    let renamed = review.rewrite(&replaced, &corrections, 1);
+    assert_eq!(renamed, "CLIENT met Boris Ivanov.");
+    assert_eq!(review.candidates().len(), 1, "Boris is still proposed");
+    assert_eq!(review.applied()[0].range, 0..6);
+    assert!(!review.edits_unscanned());
+    let saved = review.save();
+    assert!(!saved.awaits_discovery());
+}

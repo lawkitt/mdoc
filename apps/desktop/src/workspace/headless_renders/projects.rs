@@ -133,7 +133,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
     Ok(id)
 }
 
-/// The Project has names, and every one has live mentions in its open member.
+/// The Project has names, and every one has mentions in its open member,
+/// proposed, replaced or kept.
 fn live_mentions(state: &Value) -> Result<()> {
     let names = state["project_page_names"].as_u64().unwrap_or(0);
     let mentions = &state["project_page_members"][0]["mentions"];

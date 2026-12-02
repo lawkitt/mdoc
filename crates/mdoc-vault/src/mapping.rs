@@ -917,10 +917,10 @@ impl Mapping {
     /// Take in identities of another mapping that a moving document's
     /// replies are bound to but its text does not use, so the replies still
     /// restore here. Each is folded into the identity here that answers to
-    /// one of its ids or shares an original with it, or else comes in with
-    /// its ids, no earlier aliases, and an alias no identity here has used
-    /// and no open member holds unsaved (`live`): its custom one when free,
-    /// otherwise the next of its category.
+    /// one of its ids or is the only one holding a wording of it, or else
+    /// comes in with its ids, no earlier aliases, and an alias no identity
+    /// here has used and no open member holds unsaved (`live`): its custom
+    /// one when free, otherwise the next of its category.
     pub(crate) fn adopt(&mut self, identities: &[Identity], live: &[String]) {
         // Aliases the Project's open members hold unsaved are taken too
         // (round 3, finding 7).
@@ -933,8 +933,23 @@ impl Mapping {
             let answering = (identity.ids()).find_map(|id| self.bound(id).map(|i| i.id.clone()));
             let same = match answering {
                 Some(id) => self.identities.iter().position(|i| i.id == id),
-                None => (self.identities.iter())
-                    .position(|i| identity.originals.iter().any(|o| i.originals.contains(o))),
+                // A wording only one identity here holds joins it.
+                None => {
+                    let here: Vec<ExportedIdentity> = (self.identities.iter())
+                        .map(|i| ExportedIdentity {
+                            id: i.id.clone(),
+                            absorbed: Vec::new(),
+                            alias: i.alias.clone(),
+                            previous: Vec::new(),
+                            category: Category::Person,
+                            custom: false,
+                            originals: (i.originals.iter())
+                                .map(|o| Arc::from(o.as_str()))
+                                .collect(),
+                        })
+                        .collect();
+                    mdoc_pii::restore::sole_holder(&here, &identity.originals)
+                }
             };
             if let Some(index) = same {
                 self.identities[index].fold(&free);

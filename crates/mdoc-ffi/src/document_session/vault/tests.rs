@@ -323,9 +323,9 @@ fn pending_changes_save_into_the_vault_and_rejoin() {
     assert_eq!((listed.replaced, listed.proposed), (2, 0));
 }
 
-/// Move with undo through the exported object: the text takes the
-/// Project's aliases, the review goes, the counts are taken again, and
-/// undo puts the document back with its own names. A session holding the
+/// Move with undo through the exported object: the text and its review
+/// take the Project's aliases, the counts are taken again, and undo puts
+/// the document back with its own names. A session holding the
 /// document never writes over the move.
 #[test]
 fn a_document_moves_into_a_project_and_back() {
@@ -359,7 +359,8 @@ fn a_document_moves_into_a_project_and_back() {
     );
     let stored = vault.store().document(&memo.id).unwrap();
     assert_eq!(stored.markdown, "PERSON_3 met PERSON_1.");
-    assert_eq!(stored.review, None);
+    let review = mdoc_pii::Review::restore(stored.review.unwrap(), &stored.markdown, 0).unwrap();
+    assert_eq!(review.applied().len(), 2, "the review comes along");
     assert!(
         stored.counts.is_none(),
         "counted from the record until saved"
@@ -605,11 +606,11 @@ fn a_moved_ready_document_lists_not_ready_until_its_next_save() {
 }
 
 /// #1292: a moved document whose save does not come out Ready still
-/// refuses. Moved into a Project that knows a name it kept, that name is
-/// proposed there: the list says so, and neither a save nor the outbound
-/// check lets its text leave until the proposal is decided.
+/// refuses. Moved into a Project that knows a name it kept, its Keep comes
+/// along (#1531), and neither a save nor the outbound check lets its text
+/// leave: the Project's name stands as written.
 #[test]
-fn a_moved_document_with_a_proposal_left_refuses_after_its_save() {
+fn a_moved_document_keeping_a_project_name_refuses_after_its_save() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let project = vault.create_project("Lease".into()).unwrap();
@@ -638,17 +639,20 @@ fn a_moved_document_with_a_proposal_left_refuses_after_its_save() {
     let moved = (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
     assert_eq!(
         (moved.document.phase, moved.document.proposed),
-        (DocumentPhase::Reviewing, 1)
+        (DocumentPhase::Reviewing, 0)
     );
     let (again, opened) = reopened(&vault, &id);
-    assert_eq!(opened.proposed, 1, "Bob Hart, known in the Project");
+    assert_eq!(opened.kept, 1, "Bob Hart, kept as it was");
     again.save_pending_into_vault(vault.clone()).unwrap();
     assert_ne!(
         vault.readiness(id.clone()).unwrap(),
         crate::vault::Readiness::Ready
     );
     assert!(vault.text_for_ai(id.clone()).is_err(), "the tap refuses");
-    assert_eq!(vault.document(id).unwrap().phase, DocumentPhase::Reviewing);
+    assert!(matches!(
+        vault.readiness(id).unwrap(),
+        crate::vault::Readiness::NamesNotReplaced { .. }
+    ));
 }
 
 /// A new document follows its first line and goes when left empty.
