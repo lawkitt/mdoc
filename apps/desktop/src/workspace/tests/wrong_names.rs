@@ -440,6 +440,9 @@ struct Run<'a> {
     world: &'a mut World,
     /// Whether the last step's work is done.
     settled: bool,
+    /// Each document's place before an Undo of a move: one refused
+    /// (#1527 Decision 20) moves nothing.
+    undoing: Option<Vec<(String, Option<String>)>>,
 }
 
 impl Run<'_> {
@@ -569,6 +572,8 @@ impl Run<'_> {
                 let offered =
                     (self.cx).update(|_, cx| self.tabs.read(cx).project_ui.toast.is_some());
                 self.world.reached.moves_undone += usize::from(offered);
+                self.undoing = offered.then(|| self.places());
+                self.tabs.update(self.cx, |tabs, _| tabs.notices.dismiss());
                 self.tabs
                     .update_in(self.cx, |tabs, window, cx| tabs.undo_move(window, cx));
             }
@@ -637,9 +642,33 @@ impl Run<'_> {
                 self.park();
             }
         }
+        if let Some(before) = self.undoing.take().filter(|_| self.settled) {
+            self.check_refused(&before)?;
+        }
         // Settled or not: what the window shows between two tasks is seen.
         self.follow_history();
         self.check()
+    }
+
+    /// Every stored document's place.
+    fn places(&mut self) -> Vec<(String, Option<String>)> {
+        let mut places: Vec<_> = (vault(&self.tabs, self.cx).documents().into_iter())
+            .map(|summary| (summary.id, summary.project))
+            .collect();
+        places.sort();
+        places
+    }
+
+    /// An Undo of a move either moves it back or, refused, moves nothing.
+    fn check_refused(&mut self, before: &[(String, Option<String>)]) -> Result<(), String> {
+        let notice = self
+            .cx
+            .update(|_, cx| (self.tabs.read(cx).notices.message()).map(str::to_owned));
+        let refused = notice.is_some_and(|n| n.ends_with("names changed since the move."));
+        if refused && self.places() != before {
+            return Err("an Undo of a move was refused, yet a document moved".into());
+        }
+        Ok(())
     }
 
     /// The identities of `document`'s review with an id, by alias.
@@ -1423,6 +1452,7 @@ fn run_in(
             cx,
             world: &mut world,
             settled: true,
+            undoing: None,
         };
         this.park();
         this.follow_history();
@@ -1744,6 +1774,108 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 0, 6, true),
         ],
     ),
+    // A Forget in a member, then the Undo of an earlier move: the document
+    // went back Unfiled with two names given ORG_1. Fixed by refusing a
+    // move's Undo once names changed since (#1527 Decision 20).
+    (
+        18,
+        &[
+            op(Mark, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(Forget, 2, 0, true),
+            op(UndoMove, 0, 0, true),
+        ],
+    ),
+    (
+        33,
+        &[
+            op(Mark, 0, 3, true),
+            op(Mark, 2, 4, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Forget, 2, 1, true),
+            op(UndoMove, 2, 0, true),
+        ],
+    ),
+    (
+        309,
+        &[
+            op(Scan, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Forget, 2, 0, true),
+            op(UndoMove, 2, 0, true),
+        ],
+    ),
+    (
+        91,
+        &[
+            op(Mark, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Apply, 2, 0, true),
+            op(Forget, 2, 4, true),
+            op(UndoMove, 1, 0, true),
+        ],
+    ),
+    // A merge in one member, then another member's move undone: one
+    // review gave PERSON_4 to two ids. Fixed by refusing a move's Undo once
+    // names changed since (#1527 Decision 20).
+    (
+        63,
+        &[
+            op(Mark, 0, 3, true),
+            op(Scan, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 5, true),
+            op(UndoMove, 1, 0, true),
+        ],
+    ),
+    (
+        246,
+        &[
+            op(Scan, 0, 0, true),
+            op(Mark, 2, 2, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Forget, 1, 0, true),
+            op(Merge, 0, 11, true),
+            op(UndoMove, 0, 0, true),
+        ],
+    ),
+    (
+        153,
+        &[
+            op(Mark, 1, 0, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 2, true),
+            op(UndoMove, 2, 0, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -1784,113 +1916,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Undo, 1, 0, true),
         ],
     ),
-    // A Forget in a member, then the Undo of an earlier move: the document
-    // goes back Unfiled with two names given ORG_1.
-    (
-        18,
-        "names Northwind Ltd where Elm Row LLP stood",
-        &[
-            op(Mark, 1, 0, true),
-            op(Scan, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Mark, 2, 0, true),
-            op(Forget, 2, 0, true),
-            op(UndoMove, 0, 0, true),
-        ],
-    ),
-    (
-        33,
-        "names Elm Row LLP where Northwind Ltd stood",
-        &[
-            op(Mark, 0, 3, true),
-            op(Mark, 2, 4, true),
-            op(Apply, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Forget, 2, 1, true),
-            op(UndoMove, 2, 0, true),
-        ],
-    ),
-    (
-        309,
-        "names Northwind Ltd where Elm Row LLP stood",
-        &[
-            op(Scan, 1, 0, true),
-            op(Scan, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Forget, 2, 0, true),
-            op(UndoMove, 2, 0, true),
-        ],
-    ),
-    (
-        91,
-        "names Anna Petrova where Boris Ivanov stood",
-        &[
-            op(Mark, 1, 0, true),
-            op(Scan, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Apply, 2, 0, true),
-            op(Forget, 2, 4, true),
-            op(UndoMove, 1, 0, true),
-        ],
-    ),
-    // A merge in one member, then another member's move undone: one
-    // review gives PERSON_4 to two ids.
-    (
-        63,
-        "PERSON_4 names two ids",
-        &[
-            op(Mark, 0, 3, true),
-            op(Scan, 1, 0, true),
-            op(Scan, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Merge, 2, 5, true),
-            op(UndoMove, 1, 0, true),
-        ],
-    ),
-    (
-        246,
-        "PERSON_3 names two ids",
-        &[
-            op(Scan, 0, 0, true),
-            op(Mark, 2, 2, true),
-            op(Apply, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Forget, 1, 0, true),
-            op(Merge, 0, 11, true),
-            op(UndoMove, 0, 0, true),
-        ],
-    ),
-    (
-        153,
-        "PERSON_1 names two ids",
-        &[
-            op(Mark, 1, 0, true),
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Merge, 2, 2, true),
-            op(UndoMove, 2, 0, true),
-        ],
-    ),
     // A merge after its Project was deleted, then a mark: one review gives
     // PERSON_2 to two ids.
     (
@@ -1914,7 +1939,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // Two members rename two names to one custom alias before their folds:
-    // until the fold, the alias names two ids.
+    // until the fold, the alias names two ids. Stays pinned for item #1532.
     (
         159,
         "CLIENT names two ids",
@@ -1980,3 +2005,5 @@ fn a_search_without_the_outbound_check_finds_a_leak() {
 
 mod merges;
 mod replies;
+
+mod moves;

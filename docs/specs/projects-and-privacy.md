@@ -66,6 +66,8 @@ in [CONTEXT.md](../../CONTEXT.md).
   Project's aliases, keeps its review and updates the document text undoably;
   deleting a non-empty Project always asks whether to move documents to
   Unfiled or delete them.
+- A move's Undo is refused, with a notice, once names changed where the
+  document went or where it left, so no alias comes back naming two people.
 - Deleting a Project deletes its own AI replies whichever way its documents
   go; a document's replies go with the document.
 - There is no project-wide undo: a change reaches other open members as an edit
