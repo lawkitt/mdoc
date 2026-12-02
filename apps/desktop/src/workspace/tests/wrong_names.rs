@@ -2050,17 +2050,12 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Merge, 0, 1, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The search skips their seeds.
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // New in the closing sweep, not class D. One Unfiled review renames
-    // three names, merges two, then renames another to CLIENT: one alias,
-    // two ids in the one review.
+    // From the closing sweep. One Unfiled review renamed three names,
+    // merged two, then renamed another to CLIENT: one alias, two ids in the
+    // one review. Fixed by refusing a rename onto an alias a merged name
+    // holds.
     (
         431,
-        "CLIENT names two ids",
         &[
             op(Mark, 1, 0, true),
             op(Mark, 1, 3, true),
@@ -2072,10 +2067,9 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // A merge in a member, then its move to another Project: two members
-    // give PERSON_1 to two ids (as 103 and 139 did before the link).
+    // gave PERSON_1 to two ids. Fixed by what the Project holds winning.
     (
         692,
-        "PERSON_1 names two ids",
         &[
             op(Mark, 1, 1, true),
             op(Mark, 2, 0, true),
@@ -2088,10 +2082,9 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // A mark cancelled, the document moved into a Project, then an Undo:
-    // its review gives PERSON_1 to two ids.
+    // its review gave PERSON_1 to two ids. Fixed on #1542's last review.
     (
         819,
-        "PERSON_1 names two ids",
         &[
             op(MoveNew, 2, 0, true),
             op(Mark, 2, 2, true),
@@ -2102,6 +2095,11 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Undo, 0, 0, true),
         ],
     ),
+];
+
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The search skips their seeds.
+const OPEN: &[(u64, &str, &[Op])] = &[
     // Two members rename two names to one custom alias before their folds:
     // until the fold, the alias names two ids. Stays pinned for item #1532.
     (
