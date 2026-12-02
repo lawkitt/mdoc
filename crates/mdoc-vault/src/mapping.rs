@@ -246,11 +246,17 @@ impl Mapping {
 
     /// The identity a reply bound to `id` restores with: the one with that
     /// id, else the one it was folded into, followed to the identity it
-    /// was merged into.
+    /// was merged into. A record left with no wording that a new id
+    /// replaced (it holds the old id folded in) gives way to that one; a
+    /// forgotten identity, which nothing replaced, stays itself.
     pub fn bound(&self, id: &str) -> Option<&Identity> {
-        let own = self.identity(id).or_else(|| {
-            (self.identities.iter()).find(|i| i.folded.iter().any(|folded| folded == id))
-        })?;
+        let folded_into =
+            || (self.identities.iter()).find(|i| i.folded.iter().any(|folded| folded == id));
+        let own = match self.identity(id) {
+            Some(own) if own.originals.is_empty() => folded_into().unwrap_or(own),
+            Some(own) => own,
+            None => folded_into()?,
+        };
         Some(self.root(own))
     }
 
