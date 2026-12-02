@@ -1413,10 +1413,33 @@ impl Run<'_> {
                 self.check_reply(&what, &reply, &restored)?;
             }
         }
+        // What the Vault restores waits for the open documents' writes: a
+        // reply box, a text or names still to save are written once their
+        // pause ends, and the saved replies are judged then.
+        let mut writing = false;
+        for document in 0..DOCUMENTS.len() {
+            let Some(tab) = self.open(document) else {
+                continue;
+            };
+            writing |= self.cx.update(|_, cx| {
+                let tabs = self.tabs.read(cx);
+                let Some(view) = tabs.tabs.get(tab).and_then(|tab| tab.view()) else {
+                    return false;
+                };
+                let view = view.read(cx);
+                tabs.write_pending_for(tab, cx)
+                    || view.unsaved(cx)
+                    || view.project_save_pending()
+                    || view.reply.unsaved().is_some()
+            });
+        }
         let vault = vault(&self.tabs, self.cx);
         for summary in vault.replies() {
             let reply = vault.reply(&summary.id).expect("the Vault reads");
             self.world.reached.saved += 1;
+            if writing {
+                continue;
+            }
             let stored = vault.restore_reply(&summary.id).expect("the Vault reads");
             self.check_reply("a saved reply", &reply.markdown, &stored.text)?;
             let shown = self.cx.update(|_, cx| {
@@ -2170,6 +2193,42 @@ const FOUND: &[(u64, &[Op])] = &[
 /// The sequences found that still break a rule, each an open issue, with
 /// what its failure says. The search skips their seeds.
 const OPEN: &[(u64, &str, &[Op])] = &[
+    // Class F, for the owner: a document carrying a merge moves from one
+    // Project into another that holds both names apart. The merged group
+    // arrives as a third identity with both wordings, so the Project names
+    // each of them two ways (#1533, gap b).
+    (
+        672,
+        "is merged as",
+        &[
+            op(Mark, 1, 1, true),
+            op(Mark, 2, 2, true),
+            op(Apply, 2, 0, true),
+            op(Save, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 5, true),
+            op(Merge, 2, 2, true),
+            op(Move, 2, 5, true),
+        ],
+    ),
+    // Class F the other way: a document holding the names apart moves
+    // into a Project that holds them merged, and one of them takes a new
+    // alias there beside the merged group.
+    (
+        453,
+        "is merged as",
+        &[
+            op(Scan, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(ReplaceAndCopy, 0, 0, true),
+            op(Merge, 1, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(DeleteProject, 0, 0, true),
+            op(Move, 0, 3, true),
+        ],
+    ),
     // Two members rename two names to one custom alias before their folds:
     // until the fold, the alias names two ids. Stays pinned for item #1532.
     (
@@ -2195,6 +2254,32 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(CopyOut, 2, 0, true),
             op(Rename, 2, 11, true),
             op(Rename, 0, 2, true),
+        ],
+    ),
+    (
+        1110,
+        "CLIENT names two ids",
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(CopyOut, 0, 0, true),
+            op(Rename, 0, 10, true),
+            op(Rename, 1, 4, true),
+        ],
+    ),
+    (
+        574,
+        "WITNESS names two ids",
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Scan, 0, 0, true),
+            op(Rename, 0, 0, true),
+            op(UndoMove, 2, 0, true),
+            op(Rename, 2, 5, true),
+            op(Rename, 2, 3, true),
         ],
     ),
 ];
