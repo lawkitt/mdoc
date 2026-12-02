@@ -15,6 +15,7 @@ pub mod mrz;
 mod propagation;
 pub use identities::{Identity, IdentitySnapshot};
 pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials};
+pub mod numbering;
 pub mod restore;
 pub mod saved;
 pub mod selection;
@@ -200,7 +201,9 @@ pub struct Review {
     occupied_tokens: HashSet<String>,
     reserved_tokens: HashSet<String>,
     discovery_version: u64,
-    counters: HashMap<Category, usize>,
+    /// Gives new identities their id and alias: the review keeps no alias
+    /// counters of its own.
+    numbering: Source,
     next_id: u64,
     /// Last manual-addition priority handed out; see `Variant::priority`.
     manual_priority: u64,
@@ -219,6 +222,16 @@ pub struct Review {
     /// a merge is sent once (#1527 Decision 15; [`Self::unsent_merge_ops`]),
     /// and the Project keeps it whatever Undo does here (Decision 19).
     merges_sent: HashSet<String>,
+}
+
+/// A review's [`numbering::Numbering`]; a numbering of its own until its
+/// document's Project or mapping gives one ([`Review::set_numbering`]).
+#[derive(Clone)]
+struct Source(Arc<dyn numbering::Numbering>);
+impl Default for Source {
+    fn default() -> Self {
+        Self(Arc::new(numbering::Numbers::default()))
+    }
 }
 
 /// Advanced by every `&mut` method, so data derived from a review can be keyed
@@ -1232,10 +1245,10 @@ impl Review {
             .identities
             .normalized_identity(original, category)
             .or(link.filter(|id| self.identity(*id).is_some_and(|i| i.category == category)));
-        let replacement = normalized
-            .and_then(|id| self.identity(id))
-            .map(|i| i.alias.clone())
-            .unwrap_or_else(|| self.allocate_alias(category));
+        let (key, replacement) = match normalized.and_then(|id| self.identity(id)) {
+            Some(identity) => (identity.key.clone(), identity.alias.clone()),
+            None => self.issue(category),
+        };
         self.next_id += 1;
         let id = self.next_id;
         self.occupied_tokens.insert(replacement.clone());
@@ -1243,7 +1256,7 @@ impl Review {
         if normalized.is_none() {
             self.identities.add(Identity {
                 id,
-                key: new_key(),
+                key,
                 alias: replacement.clone(),
                 custom_alias: false,
                 category,
@@ -1298,7 +1311,18 @@ impl Review {
         self.refresh(source);
         self.forget_cancelled(original);
         let existed = self.candidates.by_original(original).is_some();
+        // A wording taken off as Not a name names no one: marked again, it
+        // is someone new, with an id and alias of its own.
+        let silenced = (self.candidates.by_original(original))
+            .and_then(|id| self.variant(id))
+            .is_some_and(|variant| self.silenced(variant));
         let id = self.add_seed(original, category);
+        if silenced {
+            let fresh = self.new_identity(category);
+            self.identities
+                .remember_normalized(original, category, fresh);
+            self.assign_variant(id, fresh)?;
+        }
         self.manual_priority += 1;
         let priority = self.manual_priority;
         if let Some(group) = self.candidates.variant_mut(id) {

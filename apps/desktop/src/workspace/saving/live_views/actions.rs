@@ -34,6 +34,8 @@ pub(in crate::workspace) struct VaultLoaded {
     left_out: Option<String>,
     /// An Unfiled document's own names, for a load without its review.
     names: Option<LocalNames>,
+    /// An Unfiled document's numbering, from its own mapping.
+    numbers: Option<std::sync::Arc<mdoc_pii::numbering::Numbers>>,
     /// Its private notes.
     notes: String,
     /// The AI Reply it was promoted from.
@@ -92,6 +94,8 @@ pub(in crate::workspace) fn load_from_vault(
         reserved: stored.mapping.reserved_aliases_for(&stored.id),
         not_names: stored.mapping.not_names_of(&stored.id),
     });
+    let numbers =
+        (stored.project.is_none()).then(|| std::sync::Arc::new(stored.mapping.numbers(0)));
     let mut document = Document::in_vault(id, stored.markdown);
     document.review = stored.review;
     document.ready = stored.ready_fingerprint.is_some();
@@ -107,6 +111,7 @@ pub(in crate::workspace) fn load_from_vault(
             warning,
             left_out,
             names,
+            numbers,
             notes: stored.notes,
             from_reply: stored.from_reply,
         }),
@@ -337,10 +342,12 @@ impl Workspace {
                             view.session.replace(document);
                             let mut copy = None;
                             let mut names = None;
+                            let mut numbers = None;
                             let mut source_error = None;
                             if let Some(vault) = vault {
                                 source_error = vault.source_error;
                                 names = vault.names;
+                                numbers = vault.numbers;
                                 view.load_notes(loading.as_str(), vault.notes, notes_writes, cx);
                                 view.from_reply = (vault.from_reply).map(|id| {
                                     crate::document::notes::FromReply { id, gone: false }
@@ -371,6 +378,9 @@ impl Workspace {
                                 view.session.source = copy.clone();
                             }
                             view.reset_pii(cx);
+                            if let Some(numbers) = numbers {
+                                view.pii.set_numbers(numbers);
+                            }
                             view.editor.update(cx, |editor, cx| {
                                 editor.set_text(view.session.document.saved.clone(), cx);
                                 let mut caret = record.caret.min(editor.text().len());

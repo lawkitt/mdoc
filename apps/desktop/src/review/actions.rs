@@ -30,7 +30,7 @@ impl DocumentView {
         let Ok(review) = Review::restore(saved, editor.text(), editor.history_id()) else {
             return;
         };
-        self.pii.review = review;
+        self.pii.replace_review(review);
         self.pii.reviewing = true;
         self.rebind_reply();
         self.review_changed(cx);
@@ -38,7 +38,7 @@ impl DocumentView {
 
     pub(crate) fn reset_pii(&mut self, cx: &mut Context<Self>) {
         self.pii.cancel();
-        self.pii.review = Review::default();
+        self.pii.replace_review(Review::default());
         self.rebind_reply();
         self.pii.scans.clear();
         self.pii.dismiss_popup();

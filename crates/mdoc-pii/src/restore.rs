@@ -725,18 +725,16 @@ fn zone_number_reading<'w>(
 }
 
 impl Review {
-    /// Reserve retired Project aliases without retaining any original wording.
-    /// Generated counters are monotonic; custom reservations survive discovery.
+    /// Reserve retired Project aliases without retaining any original wording;
+    /// the numbering never gives them, and custom reservations survive
+    /// discovery.
     pub fn reserve_aliases(&mut self, aliases: &[String]) {
         self.revision.advance();
         for alias in aliases {
             self.reserved_tokens.insert(alias.clone());
             self.occupied_tokens.insert(alias.clone());
-            if let Some((category, number)) = parse_alias(alias) {
-                let counter = self.counters.entry(category).or_default();
-                *counter = (*counter).max(number as usize);
-            }
         }
+        self.numbering.0.learn(&mut aliases.iter().cloned());
     }
     /// This document's identities with the aliases its text contains, for
     /// restoring AI output and seeding another document's review.
@@ -921,11 +919,12 @@ impl Review {
             ids.push(id);
             for alias in std::iter::once(&exported.alias).chain(&exported.previous) {
                 self.occupied_tokens.insert(alias.clone());
-                if let Some((category, number)) = parse_alias(alias) {
-                    let counter = self.counters.entry(category).or_default();
-                    *counter = (*counter).max(number as usize);
-                }
             }
+            (self.numbering.0).learn(
+                &mut std::iter::once(&exported.alias)
+                    .chain(&exported.previous)
+                    .cloned(),
+            );
             for original in &exported.originals {
                 if !on_step
                     && let Some(group) = (self.candidates.by_original(original))

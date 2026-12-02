@@ -9,6 +9,7 @@ use crate::workspace::{
 };
 use crate::{document::DocumentView, document::markdown_search};
 use gpui::{App, Context, Entity, Focusable, Window, prelude::*};
+use mdoc_pii::numbering::Numbering;
 use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
 use mdoc_store::{document_id::VaultId, lists::Lists};
 use mdoc_vault::{Project, Vault, VaultError};
@@ -213,6 +214,11 @@ impl Workspace {
         let Some(document) = self.tab_document(id, cx) else {
             return;
         };
+        let Some(numbers) = (self.project_of(document.as_str()))
+            .and_then(|project| self.projects.numbers(&project))
+        else {
+            return;
+        };
         let Some(project) = (self.project_of(document.as_str()))
             .and_then(|project| self.projects.project(&project))
         else {
@@ -228,6 +234,8 @@ impl Workspace {
         // member stays off.
         let not_names = project.mapping.not_names_of(document.as_str());
         view.update(cx, |view, cx| {
+            // Its new names take their ids and aliases from the Project.
+            view.pii.set_numbers(numbers);
             view.project.set_skip(skip);
             view.project.set_lists(lists);
             view.dismiss_project_hints(&dismissed, cx);
@@ -361,6 +369,9 @@ impl Workspace {
                 .map(|project| self.restored_in_members(project, &member))
                 .unwrap_or_default()
         };
+        // The mapping keeps what the Project's numbering gave, so a
+        // renumbering never gives it again.
+        self.projects.numbered(&link.id);
         // What this tab must follow of the fold, even when it changed
         // nothing in the Project.
         let mut follow = Vec::new();
@@ -429,6 +440,7 @@ impl Workspace {
         let Some((renames, added, exported, lists)) = folded else {
             return Ok(());
         };
+        self.projects.numbered(&link.id);
         view.update(cx, |view, _| view.project.set_names(exported.clone()));
         self.write_project(&link.id, cx);
         if let Some(lists) = lists {
@@ -551,6 +563,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let term = term.trim();
+        let Some(numbers) = self.projects.numbers(project_id) else {
+            return;
+        };
         let Some(exported) = self.projects.edit(project_id, |project| {
             if term.is_empty()
                 || (project.mapping.identities.iter())
@@ -559,10 +574,11 @@ impl Workspace {
                 return None;
             }
             let category = mdoc_detect::guess_category(term, 0..term.len());
+            let (id, alias) = numbers.issue(category, &|_| false);
             let identity = ExportedIdentity {
-                id: String::new(),
+                id,
                 absorbed: Vec::new(),
-                alias: project.mapping.next_alias(category),
+                alias,
                 previous: Vec::new(),
                 category,
                 custom: false,
@@ -573,6 +589,7 @@ impl Workspace {
         }) else {
             return;
         };
+        self.projects.numbered(project_id);
         self.write_project(project_id, cx);
         for tab in &self.tabs {
             if let Some(view) = tab.view()

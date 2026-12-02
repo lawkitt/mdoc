@@ -59,6 +59,7 @@ pub(super) fn vault_save(
             cancelled: names.cancelled_pairs(),
             merges: names.merge_ops(),
             split: names.split_keys(),
+            given: view.pii.numbers().given(),
         },
         ready: crate::workspace::shelf_source::ready(view, cx),
         edits_unscanned: names.edits_unscanned(),
@@ -117,6 +118,7 @@ pub(super) fn save_vault(
             // In a Project its names are the Project's.
             if document.project.is_none() {
                 let (names, mapping) = (&save.names, &mut document.mapping);
+                mapping.keep_given(&names.given);
                 // Its own mapping, which no other document writes: an Undo
                 // here takes a merge back there too.
                 mapping.split(&names.split);

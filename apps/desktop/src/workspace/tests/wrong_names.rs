@@ -300,16 +300,14 @@ struct Written {
 }
 
 /// What the search looks past while its issue is open, so that it goes on
-/// to what is not known yet: a collision ends the sequence, and an orphaned
-/// alias empties its box.
+/// to what is not known yet: an orphaned alias empties its box.
 struct Gaps {
     /// Look past them: the search, but not [`OPEN`].
     skip: bool,
-    /// Two open members of a Project gave two people one alias: names one
-    /// found before the other's were folded into the Project (#1505), or a
-    /// Redo of a cancelled mark (#1468). The fold then makes them one
-    /// identity, so the sequence ends here.
-    collided: bool,
+    /// Two open members of a Project gave two people one alias, which the
+    /// Project's numbering never lets happen (#1505, #1468): a failure at
+    /// the step it is seen.
+    collided: Option<String>,
 }
 
 /// What sequences did, so a generator that stops reaching something fails.
@@ -323,7 +321,6 @@ struct Reached {
     cancels: usize,
     moves_undone: usize,
     projects_deleted: usize,
-    collided: usize,
 }
 
 impl Reached {
@@ -338,7 +335,6 @@ impl Reached {
             cancels,
             moves_undone,
             projects_deleted,
-            collided: _,
         } = *self;
         let reached = [
             copies,
@@ -361,7 +357,6 @@ impl Reached {
         self.cancels += other.cancels;
         self.moves_undone += other.moves_undone;
         self.projects_deleted += other.projects_deleted;
-        self.collided += other.collided;
     }
 }
 
@@ -421,7 +416,13 @@ impl Run<'_> {
                 let key = (project.clone(), identity.alias.clone());
                 let (other, name) =
                     (holders.entry(key)).or_insert((document, original.to_string()));
-                self.world.gaps.collided |= *other != document && **name != **original;
+                if *other != document && **name != **original && self.world.gaps.collided.is_none()
+                {
+                    self.world.gaps.collided = Some(format!(
+                        "documents {other} and {document} give {name} and {original} one alias, {}",
+                        identity.alias
+                    ));
+                }
             }
         }
     }
@@ -876,13 +877,10 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// A collision ends the sequence ([`Gaps::collided`]), but never hides a
-    /// leak.
-    fn ended(&mut self, result: &Result<(), String>) -> bool {
-        let leaked = (result.as_ref()).is_err_and(|why| why.contains("leaked"));
-        let ended = self.world.gaps.skip && self.world.gaps.collided && !leaked;
-        self.world.reached.collided += usize::from(ended);
-        ended
+    /// A collision seen during a step is that step's failure.
+    fn collided(&mut self, result: Result<(), String>) -> Result<(), String> {
+        result?;
+        self.world.gaps.collided.take().map_or(Ok(()), Err)
     }
 
     /// Everything is written, and holds.
@@ -1016,7 +1014,7 @@ fn run_in(
         finder,
         gaps: Gaps {
             skip,
-            collided: false,
+            collided: None,
         },
         documents: Vec::new(),
         projects: Vec::new(),
@@ -1058,17 +1056,11 @@ fn run_in(
         this.check()?;
         for op in ops {
             let result = this.step(*op);
-            let result = result.map_err(|why| format!("after {}: {why}", print(&[*op])));
-            if this.ended(&result) {
-                return Ok(world.reached);
-            }
-            result?;
+            let result = this.collided(result);
+            result.map_err(|why| format!("after {}: {why}", print(&[*op])))?;
         }
         let result = this.end();
-        if this.ended(&result) {
-            return Ok(world.reached);
-        }
-        result?;
+        this.collided(result)?;
         if launches.peek().is_some() {
             session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
             tabs.update_in(cx, |tabs, window, cx| tabs.quit(window, cx));
@@ -1314,6 +1306,22 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Save, 0, 0, true),
         ],
     ),
+    // #1505: a name marked again after its Cancel took back its alias, which
+    // another member's name took meanwhile. Fixed by the Project numbering.
+    (
+        13000199,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(Cancel, 2, 0, true),
+            op(Mark, 1, 0, true),
+            op(Move, 1, 0, true),
+            op(Apply, 2, 0, true),
+            op(Mark, 2, 0, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -1333,23 +1341,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Undo, 2, 0, true),
             op(MoveNew, 2, 0, true),
             op(Mark, 2, 3, false),
-        ],
-    ),
-    // #1505: a name marked again after its Cancel takes back its alias, which
-    // another member's name took meanwhile.
-    (
-        13000199,
-        "document 2 names Clara Moss where Boris Ivanov stood",
-        &[
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Mark, 2, 0, true),
-            op(Cancel, 2, 0, true),
-            op(Mark, 1, 0, true),
-            op(Move, 1, 0, true),
-            op(Apply, 2, 0, true),
-            op(Mark, 2, 0, true),
         ],
     ),
 ];

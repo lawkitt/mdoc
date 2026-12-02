@@ -89,6 +89,10 @@ pub(crate) struct ReviewText {
     pub text_revision: u64,
     /// The run of typing the next typed edit may join (`typing`).
     typing: typing::Run,
+    /// Where the review's new identities get their id and alias: its
+    /// Project's mapping, or its own while Unfiled. A review that replaces
+    /// this one asks it too.
+    numbers: Arc<mdoc_pii::numbering::Numbers>,
 }
 
 /// A review's counts (`ReviewText::counts`).
@@ -115,6 +119,7 @@ impl ReviewText {
         };
         let text = document.text.clone();
         document.review.refresh(&text);
+        document.set_numbers(Arc::default());
         document
     }
 
@@ -134,10 +139,22 @@ impl ReviewText {
         };
         reopened.review = Review::restore(saved, &reopened.text, reopened.history)
             .map_err(|error| CoreError::review(error.to_string()))?;
+        reopened.set_numbers(self.numbers.clone());
         reopened.dismissed = std::mem::take(&mut self.dismissed);
         *self = reopened;
         self.sync_ids();
         Ok(())
+    }
+
+    /// The review asks `numbers` for new identities from now on.
+    pub(crate) fn set_numbers(&mut self, numbers: Arc<mdoc_pii::numbering::Numbers>) {
+        self.review.set_numbering(numbers.clone());
+        self.numbers = numbers;
+    }
+
+    /// What its numbering gave, for its mapping to keep.
+    pub(crate) fn given(&self) -> Vec<(Category, u64)> {
+        self.numbers.given()
     }
 
     /// Undo and Redo start here, as in a document just opened.

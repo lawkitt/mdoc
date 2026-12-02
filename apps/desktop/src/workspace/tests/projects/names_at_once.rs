@@ -140,6 +140,51 @@ fn pair(alias: &str, originals: &[&str]) -> (String, Vec<String>) {
     )
 }
 
+/// Two proposals, neither replaced, and a reply pasted in each tab while
+/// both folds wait.
+#[gpui::test]
+fn two_proposals_and_their_replies_keep_their_people(cx: &mut TestAppContext) {
+    let mut m = members(cx, ["Anna Petrova signed.", "Boris Ivanov paid."], &[]);
+    let (first, second) = (m.first.clone(), m.second.clone());
+    m.mark(&first, "Anna Petrova");
+    m.mark(&second, "Boris Ivanov");
+    let reply = m.paste(&second, "PERSON_2 agrees.");
+    m.settle();
+    let names = [
+        pair("PERSON_1", &["Anna Petrova"]),
+        pair("PERSON_2", &["Boris Ivanov"]),
+    ];
+    let mut folded = m.names();
+    folded.sort();
+    assert_eq!(folded, names);
+    assert_eq!(m.restored(&reply), "Boris Ivanov agrees.");
+    assert_eq!(m.text(&first), "Anna Petrova signed.", "nothing replaced");
+}
+
+/// Nothing is renumbered, so Undo goes back step by step, with a save
+/// between.
+#[gpui::test]
+fn undo_goes_back_step_by_step_with_saves_between(cx: &mut TestAppContext) {
+    let mut m = members(cx, ["Anna Petrova signed.", "Boris Ivanov paid."], &[]);
+    let (first, second) = (m.first.clone(), m.second.clone());
+    m.mark(&first, "Anna Petrova");
+    m.apply(&first);
+    m.mark(&second, "Boris Ivanov");
+    m.apply(&second);
+    m.settle();
+    assert_eq!(m.text(&first), "PERSON_1 signed.");
+    assert_eq!(m.text(&second), "PERSON_2 paid.");
+    m.undo(&second);
+    m.settle();
+    assert_eq!(m.text(&second), "Boris Ivanov paid.");
+    m.undo(&second);
+    m.settle();
+    let left = second.read_with(m.cx, |view, _| {
+        view.pii.review().candidates().len() + view.pii.review().applied().len()
+    });
+    assert_eq!(left, 0, "the second Undo took the mark back");
+}
+
 /// A rename that waits for its fold survives a name found meanwhile.
 #[gpui::test]
 fn a_pending_rename_survives(cx: &mut TestAppContext) {
@@ -623,4 +668,46 @@ fn a_merge_of_two_forgotten_names_settles(cx: &mut TestAppContext) {
             "{settled:?}"
         );
     }
+}
+
+/// A mark undone and made again takes back its identity and alias, which
+/// no other member was given meanwhile; after Not a name it is a new one.
+#[gpui::test]
+fn a_mark_made_again_after_undo_is_the_same_identity(cx: &mut TestAppContext) {
+    let mut m = members(cx, ["Anna Petrova signed.", "Boris Ivanov paid."], &[]);
+    let (first, second) = (m.first.clone(), m.second.clone());
+    let identity = |m: &mut Members, view: &Entity<DocumentView>| {
+        view.read_with(m.cx, |view, _| {
+            let review = view.pii.review();
+            let variant = (review.variants().iter())
+                .find(|v| v.original.as_ref() == "Anna Petrova")
+                .map(|v| v.id)?;
+            let id = review.variant_identity(variant)?;
+            let identity = review.identity(id)?;
+            Some((identity.key.clone(), identity.alias.clone()))
+        })
+    };
+    m.mark(&first, "Anna Petrova");
+    let marked = identity(&mut m, &first).unwrap();
+    m.undo(&first);
+    m.mark(&second, "Boris Ivanov");
+    m.settle();
+    m.mark(&first, "Anna Petrova");
+    assert_eq!(identity(&mut m, &first).unwrap(), marked);
+    let boris = second.read_with(m.cx, |view, _| view.pii.review().export_identities());
+    assert!(boris.iter().all(|b| b.alias != marked.1), "{boris:?}");
+    // Not a name, then marked again: someone new.
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review_mut();
+        let mentions: Vec<_> = (review.candidates().iter())
+            .map(|c| (c.variant, c.range.clone()))
+            .collect();
+        review.not_a_name_mentions(mentions, &Default::default());
+        view.review_changed(cx);
+    });
+    m.cx.run_until_parked();
+    m.mark(&first, "Anna Petrova");
+    let again = identity(&mut m, &first).unwrap();
+    assert_ne!(again.0, marked.0);
+    assert_ne!(again.1, marked.1);
 }

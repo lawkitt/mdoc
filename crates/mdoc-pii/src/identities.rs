@@ -1336,10 +1336,7 @@ impl Review {
             identity.category = *category;
             identity.custom_alias = *custom;
             self.occupied_tokens.insert(alias.clone());
-            if let Some((c, n)) = crate::restore::parse_alias(alias) {
-                let counter = self.counters.entry(c).or_default();
-                *counter = (*counter).max(n as usize);
-            }
+            self.numbering.0.learn(&mut std::iter::once(alias.clone()));
             Arc::make_mut(&mut self.identities.policy)
                 .edited
                 .insert(*id, Arc::new(identity));
@@ -1413,33 +1410,35 @@ impl Review {
     }
     /// Preview without reserving a token or mutating policy on every render.
     pub fn next_alias(&self, category: Category) -> String {
-        let mut count = self.counters.get(&category).copied().unwrap_or(0);
-        loop {
-            count += 1;
-            let alias = format!("{}_{count}", category.token());
-            if !self.occupied_tokens.contains(&alias) {
-                return alias;
-            }
-        }
+        (self.numbering.0).next(category, &|alias| self.occupied_tokens.contains(alias))
     }
+    /// A new identity's id and alias, from this review's numbering: the
+    /// alias is its for good.
+    pub(super) fn issue(&mut self, category: Category) -> (String, String) {
+        let occupied = &self.occupied_tokens;
+        let (key, alias) = (self.numbering.0).issue(category, &|alias| occupied.contains(alias));
+        self.occupied_tokens.insert(alias.clone());
+        (key, alias)
+    }
+    /// A fresh alias for an identity that keeps its id.
     pub(super) fn allocate_alias(&mut self, category: Category) -> String {
-        let count = self.counters.entry(category).or_default();
-        loop {
-            *count += 1;
-            let alias = format!("{}_{count}", category.token());
-            if self.occupied_tokens.insert(alias.clone()) {
-                return alias;
-            }
-        }
+        self.issue(category).1
+    }
+    /// Where this review's new identities get their id and alias: its
+    /// document's open Project, or its own mapping while Unfiled.
+    pub fn set_numbering(&mut self, numbering: std::sync::Arc<dyn super::numbering::Numbering>) {
+        self.numbering = super::Source(numbering);
+        let aliases: Vec<String> = self.occupied_tokens.iter().cloned().collect();
+        self.numbering.0.learn(&mut aliases.into_iter());
     }
     pub fn new_identity(&mut self, category: Category) -> u64 {
         self.revision.advance();
-        let alias = self.allocate_alias(category);
+        let (key, alias) = self.issue(category);
         self.next_id += 1;
         let id = self.next_id;
         self.identities.add(Identity {
             id,
-            key: super::new_key(),
+            key,
             alias,
             category,
             owner: None,

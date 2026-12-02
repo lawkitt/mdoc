@@ -396,7 +396,9 @@ struct Pending {
     place: Place,
     text: String,
     identities: Vec<ExportedIdentity>,
-    /// Not a name (alias, wording) pairs the mapping drops on this save,
+    /// What its numbering gave, which its mapping keeps.
+    given: Vec<(mdoc_pii::Category, u64)>,
+    /// Not a name (identity id, wording) pairs the mapping drops on this save,
     /// and the kept ones it may take back from an undone one.
     not_names: Vec<(String, String)>,
     /// Marks taken back, by identity id (`Review::cancelled_pairs`).
@@ -456,6 +458,7 @@ impl Document {
             place: self.vault.clone().unwrap_or_default(),
             text: self.review.text.clone(),
             identities: self.review.review.export_identities(),
+            given: self.review.given(),
             not_names: self.review.review.not_a_name_pairs(),
             cancelled: self.review.review.cancelled_pairs(),
             merges: match in_project {
@@ -703,6 +706,7 @@ fn open_review(
     project: Option<&Project>,
 ) {
     let mapping: &Mapping = project.map_or(&stored.mapping, |p| &p.mapping);
+    review.set_numbers(Arc::new(mapping.numbers(0)));
     let restored = (stored.review.clone()).is_some_and(|saved| review.reopen(saved).is_ok());
     // Every retired alias stays retired, this document's own Not a name's
     // too: Undo starts afresh, so nothing here can give it back.
@@ -782,6 +786,7 @@ impl Pending {
                 // before anything is written.
                 if stored.project.is_none() {
                     let mut probe = stored.mapping.clone();
+                    probe.keep_given(&self.given);
                     probe.split(&self.split);
                     self.follow = probe.fold_document(&self.identities, &self.merges, Some(id));
                     if !self.follow.is_empty() {
@@ -861,6 +866,7 @@ impl Pending {
             record.names_checked_by_hand = self.checked;
             if record.project.is_none() {
                 // Unfiled: no other document shares its names.
+                record.mapping.keep_given(&self.given);
                 record.mapping.split(&self.split);
                 (record.mapping).fold_document(&self.identities, &self.merges, Some(&id));
                 record.mapping.refill(&self.kept, &id);
@@ -901,6 +907,7 @@ impl Pending {
             return Ok(None);
         }
         let mut changed = project.clone();
+        changed.mapping.keep_given(&self.given);
         self.follow =
             (changed.mapping).fold_document(&self.identities, &self.merges, Some(document));
         // Followed first: written as it is, it would hold an alias the

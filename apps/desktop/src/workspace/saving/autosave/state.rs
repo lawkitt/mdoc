@@ -89,6 +89,8 @@ pub(in crate::workspace) struct Names {
     /// it (#1527 Decision 19).
     pub(super) merges: Vec<(ExportedIdentity, String)>,
     pub(super) split: Vec<String>,
+    /// What its numbering gave, which its mapping keeps while Unfiled.
+    pub(super) given: Vec<(mdoc_pii::Category, u64)>,
 }
 
 /// What a job writes of one tab's document, read at the head of the
