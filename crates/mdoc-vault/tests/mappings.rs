@@ -1154,30 +1154,29 @@ fn a_move_is_not_undone_once_either_mapping_changed() {
     assert_eq!(back.document.project, None);
 }
 
-/// A merge made while Unfiled travels into the Project with a move (#1542's
-/// last review, finding 3). Undoing that move never takes the link out of
-/// the Project: a merge that reached it stays (#1527 Decision 19).
-#[test]
-fn undoing_a_move_that_brought_a_merge_leaves_the_link() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, letter) = saved(
-        &vault,
-        "PERSON_1 met PERSON_2.",
-        &[
-            person("PERSON_1", &["Ann Lee"]),
-            person("PERSON_2", &["Bob Hart"]),
-        ],
-        "Letter",
-    );
-    new_document(
-        &vault,
-        Some(&project),
-        "Memo",
-        "PERSON_2 wrote to PERSON_1.",
-    );
-    vault.move_document(&letter, None).unwrap();
+/// Project `id`'s names holding `wordings`, each with whether a merge's link
+/// joins it to another.
+fn linked_names(vault: &Vault, id: &str, wordings: &[&str]) -> Vec<(String, bool)> {
+    let mapping = vault.project(id).unwrap().mapping;
+    (mapping.identities.iter())
+        .filter(|i| i.originals.iter().any(|o| wordings.contains(&o.as_str())))
+        .map(|i| {
+            let linked = i.merged_into.is_some()
+                || (mapping.identities.iter()).any(|j| j.merged_into.as_ref() == Some(&i.id));
+            (i.alias.clone(), linked)
+        })
+        .collect()
+}
+
+/// An Unfiled document whose Ann is merged into Bob.
+fn merged_unfiled(vault: &Vault) -> String {
+    let letter = new_document(vault, None, "Letter", "PERSON_2 met PERSON_2.");
+    let names = mapping(&[
+        person("PERSON_1", &["Ann Lee"]),
+        person("PERSON_2", &["Bob Hart"]),
+    ]);
     (vault.update_document(&letter, |d| {
+        d.mapping = names;
         let bob = d.mapping.identity_named("PERSON_2").unwrap().id.clone();
         let ann = d
             .mapping
@@ -1185,23 +1184,69 @@ fn undoing_a_move_that_brought_a_merge_leaves_the_link() {
             .iter_mut()
             .find(|i| i.alias == "PERSON_1");
         ann.unwrap().merged_into = Some(bob);
-        d.markdown = "PERSON_2 met PERSON_2.".into();
     }))
     .unwrap();
-    let linked = |vault: &Vault| {
-        let mapping = vault.project(&project).unwrap().mapping;
-        let ann = mapping
-            .identity_named("PERSON_1")
-            .map(|i| i.merged_into.is_some());
-        ann.unwrap_or(false) || mapping.identities.iter().any(|i| !i.folded.is_empty())
-    };
-    assert!(!linked(&vault));
+    letter
+}
+
+/// A merged group arrives whole where none of its names is held, link and
+/// all; that move's Undo never leaves the two apart there: they go with the
+/// document, or stay linked (#1527 Decision 19).
+#[test]
+fn undoing_a_move_that_brought_a_whole_merge_never_splits_it() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Carl Diaz"])],
+        "Memo",
+    );
+    let letter = merged_unfiled(&vault);
     let moved = vault.move_document(&letter, Some(&project)).unwrap();
-    assert!(linked(&vault), "the merge travelled in");
-    // Nothing changed since: it moves back, merged as it left.
+    assert!(!moved.apart);
+    let arrived = linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]);
+    assert_eq!(arrived.len(), 2, "{arrived:?}");
+    assert!(arrived.iter().all(|(_, linked)| *linked), "{arrived:?}");
     let back = vault.undo_move(&moved.undo).unwrap();
     assert_eq!(back.document.project, None);
-    assert!(linked(&vault), "the Project keeps the link");
+    let after = linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]);
+    assert!(
+        after.iter().all(|(_, linked)| *linked),
+        "never apart: {after:?}"
+    );
+}
+
+/// A merged group meets a Project holding its names apart: the move takes
+/// it apart there and links nothing, and neither does its Undo.
+#[test]
+fn undoing_a_move_that_took_a_merge_apart_links_nothing() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["Ann Lee"]),
+            person("PERSON_2", &["Bob Hart"]),
+        ],
+        "Memo",
+    );
+    let letter = merged_unfiled(&vault);
+    let before = linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]);
+    assert!(before.iter().all(|(_, linked)| !linked));
+    let moved = vault.move_document(&letter, Some(&project)).unwrap();
+    assert!(moved.apart, "taken apart");
+    assert_eq!(
+        linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]),
+        before
+    );
+    let back = vault.undo_move(&moved.undo).unwrap();
+    assert_eq!(back.document.project, None);
+    assert_eq!(
+        linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]),
+        before
+    );
 }
 
 #[test]
