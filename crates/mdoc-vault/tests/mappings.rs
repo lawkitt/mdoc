@@ -269,8 +269,9 @@ fn renames_are_matched_by_id() {
     merged.previous.push("PERSON_2".into());
     merged.absorbed.push("b".into());
     let mut after = before.clone();
-    assert!(after.merge_from(&[merged], None).is_empty());
-    assert_eq!(after.identities.len(), 2);
+    let own = with_id(person("PERSON_2", &["Ms Bennett"]), "b");
+    assert!((after.fold_document(&[merged], &[(own, "a".into())], &[], None)).is_empty());
+    assert_eq!(after.identities.len(), 3, "b keeps its record");
     let renames = after.renames_since(&before);
     assert_eq!(renames.len(), 1);
     assert_eq!(
@@ -293,26 +294,40 @@ fn renames_are_matched_by_id() {
     );
 }
 
-/// A merge by the user names the ids it absorbed; the mapping folds them
-/// in, and a document that still has an absorbed id alone follows into
-/// the identity it went into, which keeps its alias.
+/// #1527 Decision 15: a merge is a link. The merged identity keeps its own
+/// record and shows and restores as the one it went into; a save naming
+/// its id alone follows that one; a stale save neither merges nor splits;
+/// only the Undo the merging document sends splits it, with its own
+/// aliases and wordings.
 #[test]
-fn a_merge_names_what_it_absorbed() {
+fn a_merge_is_a_link() {
     let mut mapping = mapping(&[
         with_id(person("PERSON_1", &["Maya Bennett"]), "a"),
         with_id(person("PERSON_2", &["Ms Bennett"]), "b"),
     ]);
-    let mut merged = with_id(person("PERSON_2", &["Maya Bennett", "Ms Bennett"]), "b");
+    let own = with_id(person("PERSON_1", &["Maya Bennett"]), "a");
+    let mut merged = with_id(person("PERSON_2", &["Ms Bennett", "Maya Bennett"]), "b");
     merged.previous = vec!["PERSON_1".into()];
     merged.absorbed = vec!["a".into()];
-    mapping.merge(&[merged]);
+    let follow = mapping.fold_document(&[merged.clone()], &[(own, "b".into())], &[], None);
+    assert!(follow.is_empty());
     assert_aliases_unique(&mapping);
-    assert_eq!(mapping.identities.len(), 1);
-    let kept = &mapping.identities[0];
-    assert_eq!((kept.id.as_str(), kept.alias.as_str()), ("b", "PERSON_2"));
-    assert_eq!(kept.previous, ["PERSON_1"]);
-    assert_eq!(kept.folded, ["a"]);
-    assert_eq!(kept.originals, ["Maya Bennett", "Ms Bennett"]);
+    let a = mapping.identity("a").unwrap();
+    assert_eq!(a.merged_into.as_deref(), Some("b"));
+    assert_eq!(a.originals, ["Maya Bennett"], "it keeps its own wordings");
+    assert_eq!(mapping.identity("b").unwrap().originals, ["Ms Bennett"]);
+    let shown = mapping.exported();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(
+        (shown[0].id.as_str(), shown[0].alias.as_str()),
+        ("b", "PERSON_2")
+    );
+    assert_eq!(shown[0].previous, ["PERSON_1"]);
+    assert_eq!(shown[0].absorbed, ["a"]);
+    assert_eq!(shown[0].originals.len(), 2);
+    assert_eq!(mapping.identity_named("PERSON_1").unwrap().id, "a");
+    assert_eq!(mapping.bound("a").unwrap().id, "b");
+    assert_eq!(restored(&mapping, "PERSON_1."), "Ms Bennett.");
     let expected = mapping.clone();
     // Another member that never saw the merge: its PERSON_1 follows.
     let follow = mapping.merge_from(&[with_id(person("PERSON_1", &["Maya Bennett"]), "a")], None);
@@ -328,25 +343,13 @@ fn a_merge_names_what_it_absorbed() {
         with_id(person("PERSON_2", &["Ms Bennett"]), "b"),
     ];
     mapping.merge(&stale);
-    let kept = &mapping.identities;
-    assert_eq!(kept.len(), 1, "a save never splits a merge by itself");
-    assert_eq!(
-        (kept[0].alias.as_str(), &kept[0].folded[..]),
-        ("PERSON_2", &["a".to_string()][..])
-    );
-    assert_eq!(
-        kept[0].originals.len(),
-        expected.identities[0].originals.len()
-    );
+    assert_eq!(mapping, expected, "a save never splits a merge by itself");
     // The document that merged undoes it and says so: both stand alone.
-    mapping.split(&["a".to_string()], &stale);
-    mapping.merge(&[
-        with_id(person("PERSON_1", &["Maya Bennett"]), "a"),
-        with_id(person("PERSON_2", &["Ms Bennett"]), "b"),
-    ]);
+    mapping.fold_document(&stale, &[], &["a".to_string()], None);
     assert_aliases_unique(&mapping);
     let a = mapping.identity("a").unwrap();
     let b = mapping.identity("b").unwrap();
+    assert_eq!(a.merged_into, None);
     assert_eq!(
         (a.alias.as_str(), &a.originals[..]),
         ("PERSON_1", &["Maya Bennett".to_string()][..])
@@ -354,6 +357,67 @@ fn a_merge_names_what_it_absorbed() {
     assert_eq!(
         (b.alias.as_str(), &b.originals[..]),
         ("PERSON_2", &["Ms Bennett".to_string()][..])
+    );
+    // A member that followed the merge still says b absorbed a: it merges
+    // nothing again, and follows the split.
+    let before = mapping.clone();
+    let follow = mapping.merge_from(&[merged], None);
+    assert_eq!(mapping.identity("a").unwrap().merged_into, None);
+    assert_eq!(mapping.identity("b"), before.identity("b"));
+    let mut ids: Vec<_> = follow.iter().map(|f| f.id.as_str()).collect();
+    ids.sort();
+    assert_eq!(ids, ["a", "b"]);
+}
+
+/// Review of #1528, round 2, finding 6: a renamed identity merged and
+/// split again keeps every alias it had; `PERSON_1` never names the
+/// identity it was merged into.
+#[test]
+fn an_undone_merge_keeps_every_alias_of_the_merged_identity() {
+    let mut mapping = mapping(&[
+        with_id(person("PERSON_1", &["Anna Petrova"]), "a"),
+        with_id(person("PERSON_2", &["Boris Ivanov"]), "b"),
+    ]);
+    let mut renamed = with_id(person("WITNESS", &["Anna Petrova"]), "a");
+    renamed.custom = true;
+    mapping.merge(std::slice::from_ref(&renamed));
+    assert_eq!(mapping.identity("a").unwrap().previous, ["PERSON_1"]);
+    let mut own = renamed.clone();
+    own.previous = vec!["PERSON_1".into()];
+    let mut merged = with_id(person("PERSON_2", &["Boris Ivanov", "Anna Petrova"]), "b");
+    merged.previous = vec!["WITNESS".into(), "PERSON_1".into()];
+    merged.absorbed = vec!["a".into()];
+    mapping.fold_document(&[merged], &[(own.clone(), "b".into())], &[], None);
+    assert_eq!(
+        restored(&mapping, "WITNESS, PERSON_1."),
+        "Boris Ivanov, Boris Ivanov."
+    );
+    let b = with_id(person("PERSON_2", &["Boris Ivanov"]), "b");
+    mapping.fold_document(&[own, b], &[], &["a".to_string()], None);
+    assert_aliases_unique(&mapping);
+    assert_eq!(mapping.identity_named("PERSON_1").unwrap().id, "a");
+    assert_eq!(mapping.identity_named("WITNESS").unwrap().id, "a");
+    assert_eq!(
+        restored(&mapping, "PERSON_1, WITNESS, PERSON_2."),
+        "Anna Petrova, Anna Petrova, Boris Ivanov."
+    );
+}
+
+/// A mapping stored by v0.4.0 kept a merge as folded ids: it reads and
+/// restores as before.
+#[test]
+fn a_merge_stored_by_v0_4_0_reads_as_before() {
+    let stored = r#"{"identities": [{"id": "b", "alias": "PERSON_2",
+        "previous": ["PERSON_1"], "category": "PERSON",
+        "originals": ["Ms Bennett", "Maya Bennett"], "folded": ["a"]}]}"#;
+    let mapping: Mapping = serde_json::from_str(stored).unwrap();
+    assert_eq!(mapping.bound("a").unwrap().id, "b");
+    assert_eq!(mapping.exported()[0].absorbed, ["a"]);
+    assert_eq!(restored(&mapping, "PERSON_1."), "Ms Bennett.");
+    assert!(
+        !serde_json::to_string(&mapping)
+            .unwrap()
+            .contains("merged_into")
     );
 }
 

@@ -30,11 +30,17 @@ pub struct Identity {
     /// only its undo gives them back, a reserved alias included.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_a_name_by: Option<String>,
-    /// Ids of identities folded into this one: merged into it, or a moved
-    /// document's names matched to it. A reply bound to one of them
-    /// restores with this identity (#1091 Decision 18).
+    /// Ids folded into this one that have no record here: a moved
+    /// document's names matched to it, an id a Not a name rekey left, or a
+    /// merge stored by v0.4.0. A reply bound to one of them restores with
+    /// this identity (#1091 Decision 18).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folded: Vec<String>,
+    /// The identity this one was merged into (#1527 Decision 15): it keeps
+    /// its own aliases and wordings, shows and restores as that one, and an
+    /// Undo of the merge clears the link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged_into: Option<String>,
 }
 
 impl Identity {
@@ -48,6 +54,7 @@ impl Identity {
             originals: e.originals.iter().map(|o| o.to_string()).collect(),
             not_a_name_by: None,
             folded: Vec::new(),
+            merged_into: None,
         }
     }
 
@@ -66,7 +73,8 @@ impl Identity {
         }
     }
 
-    /// As a review takes it; `None` once forgotten.
+    /// Its own record as a review takes it, merges left out
+    /// ([`Mapping::export_of`] follows them); `None` once forgotten.
     pub fn exported(&self) -> Option<ExportedIdentity> {
         let category = *Category::ALL.iter().find(|c| c.token() == self.category)?;
         (!self.originals.is_empty()).then(|| ExportedIdentity {
@@ -198,11 +206,112 @@ impl Mapping {
     }
 
     /// The identity a reply bound to `id` restores with: the one with that
-    /// id, else the one it was folded into.
+    /// id, else the one it was folded into, followed to the identity it
+    /// was merged into.
     pub fn bound(&self, id: &str) -> Option<&Identity> {
-        self.identity(id).or_else(|| {
+        let own = self.identity(id).or_else(|| {
             (self.identities.iter()).find(|i| i.folded.iter().any(|folded| folded == id))
-        })
+        })?;
+        Some(self.root(own))
+    }
+
+    /// The identity `identity` shows as: the end of its merge links.
+    fn root<'a>(&'a self, mut identity: &'a Identity) -> &'a Identity {
+        // At most one step per identity: a cycle stops.
+        for _ in 0..self.identities.len() {
+            match identity
+                .merged_into
+                .as_deref()
+                .and_then(|into| self.identity(into))
+            {
+                Some(into) if into.id != identity.id => identity = into,
+                _ => break,
+            }
+        }
+        identity
+    }
+
+    /// Whether `identity` stands on its own: merged into none here.
+    fn is_root(&self, identity: &Identity) -> bool {
+        self.root(identity).id == identity.id
+    }
+
+    /// The identities merged into `root`, directly or through another.
+    pub fn linked_into<'a>(&'a self, root: &'a Identity) -> impl Iterator<Item = &'a Identity> {
+        (self.identities.iter()).filter(move |i| i.id != root.id && self.root(i).id == root.id)
+    }
+
+    /// The ids of `id` and of every identity merged into it.
+    pub fn linked_ids(&self, id: &str) -> Vec<String> {
+        let Some(identity) = self.identity(id) else {
+            return Vec::new();
+        };
+        std::iter::once(identity.id.clone())
+            .chain(
+                (self.identities.iter())
+                    .filter(|i| i.id != id && self.reaches(i, id))
+                    .map(|i| i.id.clone()),
+            )
+            .collect()
+    }
+
+    /// Whether `identity`'s merge links pass through `id`.
+    fn reaches<'a>(&'a self, mut identity: &'a Identity, id: &str) -> bool {
+        for _ in 0..self.identities.len() {
+            match identity
+                .merged_into
+                .as_deref()
+                .and_then(|into| self.identity(into))
+            {
+                Some(into) if into.id == id => return true,
+                Some(into) if into.id != identity.id => identity = into,
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// Identity `id` as a review takes it, with the identities merged into
+    /// it: its alias, theirs as earlier aliases, its wordings then theirs,
+    /// and their ids as absorbed. `None` once forgotten, or for one merged
+    /// into another (that one carries it).
+    pub fn export_of(&self, id: &str) -> Option<ExportedIdentity> {
+        let root = self.identity(id).filter(|i| self.is_root(i))?;
+        let mut exported = root.exported()?;
+        for linked in self.linked_into(root) {
+            for alias in std::iter::once(&linked.alias).chain(&linked.previous) {
+                if *alias != exported.alias && !exported.previous.contains(alias) {
+                    exported.previous.push(alias.clone());
+                }
+            }
+            for original in &linked.originals {
+                if !exported.originals.iter().any(|o| o.as_ref() == original) {
+                    exported.originals.push(Arc::from(original.as_str()));
+                }
+            }
+            for id in linked.ids() {
+                if !exported.absorbed.contains(id) {
+                    exported.absorbed.push(id.clone());
+                }
+            }
+        }
+        Some(exported)
+    }
+
+    /// `identity` with the identities merged into it poured in, for a
+    /// mapping that keeps no link: another document's, after a move.
+    pub(crate) fn flattened(&self, identity: &Identity) -> Identity {
+        let root = self.root(identity);
+        let mut flat = Identity {
+            merged_into: None,
+            ..root.clone()
+        };
+        if let Some(exported) = self.export_of(&root.id) {
+            flat.previous = exported.previous;
+            flat.originals = exported.originals.iter().map(|o| o.to_string()).collect();
+            flat.folded = exported.absorbed;
+        }
+        flat
     }
 
     /// The identity `alias` names now or named before.
@@ -210,11 +319,11 @@ impl Mapping {
         self.identities.iter().find(|i| i.names(alias))
     }
 
-    /// The identities that still restore, as a review takes them.
+    /// The identities that still restore, as a review takes them: each
+    /// with those merged into it ([`Self::export_of`]).
     pub fn exported(&self) -> Vec<ExportedIdentity> {
-        self.identities
-            .iter()
-            .filter_map(Identity::exported)
+        (self.identities.iter())
+            .filter_map(|identity| self.export_of(&identity.id))
             .collect()
     }
 
@@ -223,8 +332,11 @@ impl Mapping {
     /// forgotten identities left out. One binding per alias, in the order
     /// the reply first uses it.
     pub fn bindings(&self, reply: &str) -> Vec<Binding> {
+        // Each identity's own aliases, restored as the one it shows as: a
+        // merged one's alias still names it.
         let live: Vec<(&Identity, ExportedIdentity)> = (self.identities.iter())
-            .filter_map(|identity| Some((identity, identity.exported()?)))
+            .filter(|identity| !identity.originals.is_empty())
+            .filter_map(|identity| Some((identity, self.export_of(&self.root(identity).id)?)))
             .collect();
         // One entry per alias, so a token tells which alias it read.
         let current = live
@@ -263,7 +375,7 @@ impl Mapping {
         RestoreMap::new(
             (bindings.iter())
                 .filter_map(|binding| {
-                    let identity = self.bound(&binding.identity)?.exported()?;
+                    let identity = self.export_of(&self.bound(&binding.identity)?.id)?;
                     Some(single(&identity, &binding.alias, binding.custom))
                 })
                 .collect(),
@@ -325,45 +437,142 @@ impl Mapping {
     /// by id: what the other open members follow. A merge's absorbed ids
     /// come with the identity they went into.
     pub fn renames_since(&self, before: &Self) -> Vec<ExportedIdentity> {
-        self.identities
-            .iter()
+        let absorbed = |mapping: &Self, id: &str| {
+            let mut ids = mapping
+                .export_of(id)
+                .map(|e| e.absorbed)
+                .unwrap_or_default();
+            ids.sort();
+            ids
+        };
+        (self.identities.iter())
+            .filter(|new| self.is_root(new))
             .filter(|new| match before.identity(&new.id) {
                 Some(old) => {
                     old.alias != new.alias
                         || old.category != new.category
-                        || new.folded != old.folded
+                        // Merged into another there: split off since.
+                        || !before.is_root(old)
+                        || absorbed(self, &new.id) != absorbed(before, &new.id)
                 }
-                // New here: split off a merge, or taking in an identity
-                // that stood alone.
+                // New here: taking in an identity that stood alone.
                 None => {
                     before.bound(&new.id).is_some()
-                        || new.folded.iter().any(|id| before.identity(id).is_some())
+                        || (self
+                            .export_of(&new.id)
+                            .map(|e| e.absorbed)
+                            .unwrap_or_default())
+                        .iter()
+                        .any(|id| before.identity(id).is_some())
                 }
             })
-            .filter_map(Identity::exported)
+            .filter_map(|identity| self.export_of(&identity.id))
             .collect()
     }
 
-    /// Split each identity of `keys` off the identity it was folded into:
-    /// the document that merged it undid the merge. `exported` is that
-    /// document's save: the split identity's alias and the wordings only it
-    /// has go with it. A key folded nowhere is left alone.
-    pub fn split(&mut self, keys: &[String], exported: &[ExportedIdentity]) {
+    /// A document's save: its identities ([`Self::merge_from`]), with the
+    /// merges its user made since it opened (`merges`: each identity merged
+    /// away, as it stood before, and the id it went into) and the ones an
+    /// Undo there took back (`splits`). Only the document where they were
+    /// made sends them; a save never asserts a merge by what it exports
+    /// (#1527 Decision 15). Returns the identities it must follow.
+    pub fn fold_document(
+        &mut self,
+        exported: &[ExportedIdentity],
+        merges: &[(ExportedIdentity, String)],
+        splits: &[String],
+        document: Option<&str>,
+    ) -> Vec<ExportedIdentity> {
+        // What a merged identity brought stays its own: the identity it went
+        // into takes none of its wordings, aliases or ids.
+        let mut exported = exported.to_vec();
+        for (own, into) in merges {
+            let held = self
+                .identity(into)
+                .map(|i| i.originals.clone())
+                .unwrap_or_default();
+            if let Some(e) = exported.iter_mut().find(|e| e.id == *into) {
+                e.originals
+                    .retain(|o| held.iter().any(|h| h == o.as_ref()) || !own.originals.contains(o));
+                e.previous
+                    .retain(|alias| *alias != own.alias && !own.previous.contains(alias));
+                e.absorbed
+                    .retain(|id| *id != own.id && !own.absorbed.contains(id));
+            }
+        }
+        self.split(splits);
+        let follow = self.merge_from(&exported, document);
+        self.link(merges);
+        follow
+    }
+
+    /// Undo of a merge where it was made: each identity of `keys` stands
+    /// on its own again, with the aliases and wordings it kept. A key with
+    /// no record here leaves the identity it was folded into.
+    pub fn split(&mut self, keys: &[String]) {
         for key in keys {
-            let Some(holder) = (self.identities.iter()).position(|i| i.folded.contains(key)) else {
+            if let Some(at) = self.position_of(key) {
+                self.identities[at].merged_into = None;
+                continue;
+            }
+            for identity in &mut self.identities {
+                identity.folded.retain(|folded| folded != key);
+            }
+        }
+    }
+
+    /// Link each identity merged away (as it stood before) into the one it
+    /// went into: it keeps its record, made from what it brought when there
+    /// is none here.
+    fn link(&mut self, merges: &[(ExportedIdentity, String)]) {
+        for (own, into) in merges {
+            let Some(target) = self.bound(into).map(|i| i.id.clone()) else {
                 continue;
             };
-            let holder_id = self.identities[holder].id.clone();
-            let own = exported.iter().find(|e| e.id == *key);
-            let kept = exported.iter().find(|e| e.id == holder_id);
-            let holder = &mut self.identities[holder];
-            holder.folded.retain(|folded| folded != key);
-            if let Some(own) = own {
-                holder.previous.retain(|alias| *alias != own.alias);
-                holder.originals.retain(|o| {
-                    !own.originals.iter().any(|w| w.as_ref() == o)
-                        || kept.is_some_and(|k| k.originals.iter().any(|w| w.as_ref() == o))
-                });
+            let into = match self.identity(into) {
+                Some(identity) => identity.id.clone(),
+                None => target.clone(),
+            };
+            if own.id.is_empty() || own.id == target {
+                continue;
+            }
+            for identity in &mut self.identities {
+                identity.folded.retain(|folded| *folded != own.id);
+            }
+            match self.position_of(&own.id) {
+                Some(at) => {
+                    let identity = &self.identities[at];
+                    // Merged there already, or forgotten: nothing to link.
+                    if self.root(identity).id == target || identity.originals.is_empty() {
+                        continue;
+                    }
+                    let identity = &mut self.identities[at];
+                    identity.merged_into = Some(into);
+                    for original in &own.originals {
+                        if !identity.originals.iter().any(|o| o == original.as_ref()) {
+                            identity.originals.push(original.to_string());
+                        }
+                    }
+                }
+                None => {
+                    let mut identity = Identity::from_exported(own.id.clone(), own);
+                    if !self.free_for(&identity.alias, &identity.id) {
+                        let category = (Category::ALL.into_iter())
+                            .find(|c| c.token() == identity.category)
+                            .unwrap_or(Category::Person);
+                        identity.alias = self.next_alias_past(category, &HashSet::new());
+                        identity.custom = false;
+                    }
+                    let id = identity.id.clone();
+                    identity.previous.retain(|alias| self.free_for(alias, &id));
+                    let folded: Vec<String> = (own.absorbed.iter())
+                        .filter(|a| self.bound(a).is_none())
+                        .cloned()
+                        .collect();
+                    identity.fold(&folded);
+                    identity.merged_into = Some(into);
+                    self.identities.push(identity);
+                }
             }
         }
     }
@@ -401,10 +610,12 @@ impl Mapping {
             // originals. A document that took its alias off it, for another
             // document's Not a name, still calls the wording a name: that is
             // a new identity, whose id the document follows.
-            if let Some(gone) = self.bound(&id).filter(|identity| {
-                identity.originals.is_empty()
-                    && (document.is_none() || identity.not_a_name_by.as_deref() != document)
-            }) {
+            if let Some(gone) =
+                (self.identity(&id).or_else(|| self.bound(&id))).filter(|identity| {
+                    identity.originals.is_empty()
+                        && (document.is_none() || identity.not_a_name_by.as_deref() != document)
+                })
+            {
                 let reserved = std::iter::once(&e.alias)
                     .chain(&e.previous)
                     .any(|alias| gone.names(alias));
@@ -415,15 +626,46 @@ impl Mapping {
                 moved.push((std::mem::replace(&mut id, new.clone()), new.clone()));
                 follow.push(new);
             }
-            // The identities the user merged into this one fold in; a
-            // forgotten one keeps its ids and aliases to itself.
-            let mut absorbed = Vec::new();
+            // What it says it absorbed is no merge: only the document that
+            // made one sends it ([`Self::fold_document`]). An id with no
+            // record here folds in; one that stands on its own here was
+            // split off, and the document follows that.
+            let root = self.identity(&id).map(|i| self.root(i).id.clone());
+            // Wordings an identity it says it absorbed keeps for itself
+            // are not this one's.
+            let withheld: Vec<String> = (e.absorbed.iter())
+                .filter(|gone| **gone != id)
+                .filter_map(|gone| self.identity(gone))
+                .flat_map(|gone| gone.originals.iter().cloned())
+                .collect();
             for gone in e.absorbed.iter().filter(|gone| **gone != id) {
-                if let Some(at) = self.position_of(gone)
-                    && !self.identities[at].originals.is_empty()
+                if let Some(other) = self.identity(gone)
+                    && !other.originals.is_empty()
+                    && root.as_deref() != Some(self.root(other).id.as_str())
                 {
-                    absorbed.push(self.identities.remove(at));
+                    follow.push(self.root(other).id.clone());
+                    follow.push(root.clone().unwrap_or_else(|| id.clone()));
                 }
+            }
+            // Merged into another here: it keeps its record and its alias,
+            // takes the wordings it brings, and the document follows the
+            // identity it shows as. Only an Undo where it was merged splits
+            // it ([`Self::split`]).
+            if let Some(at) = self.position_of(&id)
+                && let Some(root) = root.filter(|root| *root != id)
+            {
+                let held: Vec<String> = (self.linked_ids(&root).iter())
+                    .filter_map(|other| self.identity(other))
+                    .flat_map(|other| other.originals.iter().cloned())
+                    .collect();
+                let identity = &mut self.identities[at];
+                for original in &e.originals {
+                    if !held.iter().any(|h| h == original.as_ref()) {
+                        identity.originals.push(original.to_string());
+                    }
+                }
+                follow.push(root);
+                continue;
             }
             let mut found = self.position_of(&id);
             if found.is_none()
@@ -436,6 +678,7 @@ impl Mapping {
                 follow.push(self.identities[holder].id.clone());
             }
             let mut incoming = Identity::from_exported(id.clone(), e);
+            (incoming.originals).retain(|o| !withheld.contains(o));
             incoming.folded = e.absorbed.iter().filter(|a| **a != id).cloned().collect();
             match found {
                 Some(index) => {
@@ -449,21 +692,22 @@ impl Mapping {
                         // this one: the document follows.
                         follow.push(stored_id.clone());
                     }
-                    // Earlier aliases it brings, its absorbed identities'
-                    // and a merged one's own, where no other identity has
-                    // them.
+                    // Earlier aliases it brings, and a folded one's own,
+                    // where no other identity has them.
                     let earlier: Vec<String> = (incoming.previous.iter().cloned())
-                        .chain(absorbed.iter().flat_map(|a| {
-                            std::iter::once(a.alias.clone()).chain(a.previous.iter().cloned())
-                        }))
                         .chain((!own).then(|| incoming.alias.clone()))
                         .filter(|alias| self.free_for(alias, &stored_id))
                         .collect();
-                    let folded: Vec<String> = (absorbed.iter())
-                        .flat_map(|a| a.ids().cloned().collect::<Vec<_>>())
-                        .chain(incoming.folded.iter().cloned())
+                    let folded: Vec<String> = (incoming.folded.iter().cloned())
                         .chain((!own).then(|| id.clone()))
+                        .filter(|folded| self.identity(folded).is_none())
                         .filter(|folded| self.bound(folded).is_none_or(|b| b.id == stored_id))
+                        .collect();
+                    // Wordings an identity merged into it keeps are not
+                    // its own.
+                    let linked: Vec<String> = (self.linked_ids(&stored_id).into_iter().skip(1))
+                        .filter_map(|other| self.identity(&other))
+                        .flat_map(|other| other.originals.iter().cloned())
                         .collect();
                     let stored = &mut self.identities[index];
                     stored.fold(&folded);
@@ -484,10 +728,8 @@ impl Mapping {
                         }
                     }
                     let mut originals = std::mem::take(&mut stored.originals);
-                    for o in (incoming.originals.into_iter())
-                        .chain(absorbed.into_iter().flat_map(|a| a.originals))
-                    {
-                        if !originals.contains(&o) {
+                    for o in incoming.originals.into_iter() {
+                        if !originals.contains(&o) && !linked.contains(&o) {
                             originals.push(o);
                         }
                     }
@@ -514,22 +756,12 @@ impl Mapping {
                     }
                     let previous = std::mem::take(&mut incoming.previous);
                     incoming.previous = (previous.into_iter())
-                        .chain(absorbed.iter().flat_map(|a| {
-                            std::iter::once(a.alias.clone()).chain(a.previous.iter().cloned())
-                        }))
                         .filter(|alias| self.free_for(alias, &id) && *alias != incoming.alias)
                         .collect();
-                    let folded: Vec<String> = (absorbed.iter())
-                        .flat_map(|a| a.ids().cloned().collect::<Vec<_>>())
-                        .chain(std::mem::take(&mut incoming.folded))
+                    let folded: Vec<String> = (std::mem::take(&mut incoming.folded).into_iter())
                         .filter(|folded| self.bound(folded).is_none())
                         .collect();
                     incoming.fold(&folded);
-                    for o in absorbed.into_iter().flat_map(|a| a.originals) {
-                        if !incoming.originals.contains(&o) {
-                            incoming.originals.push(o);
-                        }
-                    }
                     self.identities.push(incoming);
                 }
             }
@@ -538,7 +770,8 @@ impl Mapping {
         (follow.into_iter())
             .filter(|id| seen.insert(id.clone()))
             .filter_map(|id| {
-                let mut exported = self.identity(&id)?.exported()?;
+                let root = self.bound(&id)?.id.clone();
+                let mut exported = self.export_of(&root)?;
                 // The document's identity of the old id takes the new one.
                 (moved.iter())
                     .filter(|(_, new)| *new == id)
@@ -587,6 +820,7 @@ impl Mapping {
                 custom,
                 not_a_name_by: None,
                 folded: Vec::new(),
+                merged_into: None,
                 ..identity.clone()
             };
             adopted.fold(&free);
@@ -654,14 +888,10 @@ impl Mapping {
     ) {
         let mut kept = Vec::new();
         for (id, wording) in pairs {
-            let Some(at) = (self.identities.iter()).position(|i| i.ids().any(|own| own == id))
-            else {
+            let Some(at) = self.holder(id, |i| i.originals.contains(wording)) else {
                 continue;
             };
             let identity = &mut self.identities[at];
-            if !identity.originals.contains(wording) {
-                continue;
-            }
             if in_use(identity, wording) {
                 kept.push((identity.id.clone(), wording.clone()));
                 continue;
@@ -684,13 +914,27 @@ impl Mapping {
         // The mark stays: another of its wordings may come back by a later
         // undo step.
         for (id, wording) in pairs {
-            if let Some(identity) = self.identities.iter_mut().find(|i| {
-                i.ids().any(|own| own == id) && i.not_a_name_by.as_deref() == Some(document)
-            }) && !identity.originals.contains(wording)
-            {
+            let Some(at) = self.holder(id, |i| i.not_a_name_by.as_deref() == Some(document)) else {
+                continue;
+            };
+            let identity = &mut self.identities[at];
+            if !identity.originals.contains(wording) {
                 identity.originals.push(wording.clone());
             }
         }
+    }
+
+    /// The identity of `id` that `has`, or one merged into it, or the one
+    /// it shows as: a review names a merged identity's wording under the
+    /// identity it went into.
+    fn holder(&self, id: &str, has: impl Fn(&Identity) -> bool) -> Option<usize> {
+        let own = (self.identities.iter()).position(|i| i.ids().any(|own| own == id));
+        if let Some(at) = own.filter(|at| has(&self.identities[*at])) {
+            return Some(at);
+        }
+        let root = self.bound(id)?.id.clone();
+        let group = self.linked_ids(&root);
+        (self.identities.iter()).position(|i| group.contains(&i.id) && has(i))
     }
 
     /// The (identity id, wording) pairs `document` took off as Not a name

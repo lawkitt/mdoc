@@ -320,7 +320,7 @@ impl Workspace {
                 .map_err(|error| error.to_string())?;
             }
         }
-        let (link, identities, not_names, kept, split) = {
+        let (link, identities, not_names, kept, merges, split) = {
             let v = view.read(cx);
             let Some(link) = v.project.link().cloned() else {
                 return Ok(());
@@ -331,6 +331,7 @@ impl Workspace {
                 review.export_identities(),
                 review.not_a_name_pairs(),
                 review.kept_pairs(),
+                review.merge_ops(),
                 review.split_keys(),
             )
         };
@@ -367,6 +368,7 @@ impl Workspace {
             follow = fold(
                 &mut project.mapping,
                 &identities,
+                &merges,
                 &split,
                 &kept,
                 &not_names,

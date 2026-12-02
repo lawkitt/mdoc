@@ -783,13 +783,19 @@ impl ReviewText {
         linking: Linking,
     ) -> Result<(), CoreError> {
         let document = self.review.export_identities_with_ids();
-        let plan = plan_join(project, &document, reserved, linking);
+        let mut plan = plan_join(project, &document, reserved, linking);
+        // A merge this review's own Undo took back stays undone: its save
+        // splits it in the Project.
+        let undone = self.review.split_keys();
+        (plan.merges).retain(|(from, _)| {
+            (self.review.identity(*from)).is_none_or(|from| !undone.contains(&from.key))
+        });
         self.review.reserve_aliases(reserved);
         let history = self.history;
         let old = self.review.identity_snapshot();
         for (from, into) in &plan.merges {
             self.review
-                .merge_identity(*from, *into)
+                .follow_merge(*from, *into)
                 .map_err(CoreError::review)?;
         }
         for (id, key) in &plan.keys {
@@ -912,6 +918,7 @@ impl ReviewText {
                     }
                 }
             }
+            let mut into = into;
             for gone in &rename.absorbed {
                 // Merged here already: nothing to follow.
                 if into.is_some_and(|into| self.review.absorbed_keys(into).contains(gone)) {
@@ -921,14 +928,29 @@ impl ReviewText {
                 else {
                     continue;
                 };
+                let same = (self.review.identity(from)).is_some_and(|f| f.alias == rename.alias);
                 match into {
-                    Some(into) => {
-                        if self.review.merge_identity(from, into).is_ok() {
-                            merged.push((from, into));
+                    Some(target) => {
+                        if self.review.follow_merge(from, target).is_ok() {
+                            merged.push((from, target));
                         }
                     }
-                    None => {
+                    // The same name under a new id: it takes the id.
+                    None if same => {
                         let _ = self.review.rekey(from, &rename.id);
+                    }
+                    // Merged into one this review lacks: that one comes
+                    // in, and this one keeps its own place in it, for an
+                    // Undo to split again.
+                    None => {
+                        let text = self.text.clone();
+                        let seeded = self.review.seed(std::slice::from_ref(rename), &text);
+                        if let Some(&target) = seeded.first()
+                            && self.review.follow_merge(from, target).is_ok()
+                        {
+                            merged.push((from, target));
+                            into = Some(target);
+                        }
                     }
                 }
             }

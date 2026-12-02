@@ -57,6 +57,7 @@ pub(super) fn vault_save(
             kept: names.kept_pairs(),
             not_names: names.not_a_name_pairs(),
             cancelled: names.cancelled_wordings(),
+            merges: names.merge_ops(),
             split: names.split_keys(),
         },
         ready: crate::workspace::shelf_source::ready(view, cx),
@@ -116,8 +117,12 @@ pub(super) fn save_vault(
             // In a Project its names are the Project's.
             if document.project.is_none() {
                 let (names, mapping) = (&save.names, &mut document.mapping);
-                mapping.split(&names.split, &names.identities);
-                mapping.merge_from(&names.identities, Some(id.as_str()));
+                mapping.fold_document(
+                    &names.identities,
+                    &names.merges,
+                    &names.split,
+                    Some(id.as_str()),
+                );
                 mapping.refill(&names.kept, id.as_str());
                 mapping.leave_off(
                     &names.not_names,

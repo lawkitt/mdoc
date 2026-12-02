@@ -305,13 +305,16 @@ fn a_reply_restores_the_same_people_after_a_merge() {
             .clone(),
     ];
     merged.previous = vec!["PERSON_2".into()];
+    let mut own = person("PERSON_2", &["Ms Bennett"]);
+    own.id = merged.absorbed[0].clone();
     let project = vault
         .update_project(&project.id, |p| {
-            p.mapping.merge(std::slice::from_ref(&merged));
+            p.mapping
+                .fold_document(&[merged.clone()], &[(own, merged.id.clone())], &[], None);
             p.mapping.merge(&[person("PERSON_3", &["Tom Reed"])]);
         })
         .unwrap();
-    assert_eq!(project.mapping.identities.len(), 2);
+    assert_eq!(project.mapping.exported().len(), 2);
     assert_eq!(
         restored(&vault, &reply.id),
         "Maya Bennett and Maya Bennett and PERSON_3."

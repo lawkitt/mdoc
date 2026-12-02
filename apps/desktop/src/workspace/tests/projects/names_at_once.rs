@@ -86,10 +86,13 @@ impl Members<'_> {
     fn names(&mut self) -> Vec<(String, Vec<String>)> {
         (project(&self.tabs, self.cx, &self.project)
             .mapping
-            .identities)
-            .into_iter()
-            .map(|identity| (identity.alias, identity.originals))
-            .collect()
+            .exported())
+        .into_iter()
+        .map(|identity| {
+            let originals = identity.originals.iter().map(|o| o.to_string()).collect();
+            (identity.alias, originals)
+        })
+        .collect()
     }
 
     /// Paste AI Reply in `view`; the saved reply's id.
@@ -263,4 +266,70 @@ fn a_merge_and_its_undo_reach_every_member(cx: &mut TestAppContext) {
             pair("ORG_2", &["Elm Row LLP"])
         ]
     );
+}
+
+/// Review of #1528, round 2, finding 7: Undo in a member that only followed
+/// a merge takes back its own step, not the merge: the Project keeps it,
+/// and that member follows it again on its save.
+#[gpui::test]
+fn undo_in_a_member_that_followed_a_merge_splits_nothing(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, also Elm Row LLP, paid.",
+            "Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let (first, second) = (m.first.clone(), m.second.clone());
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_2").unwrap();
+        let into = review.identity_by_alias("ORG_1").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    m.settle();
+    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
+    m.undo(&second);
+    m.settle();
+    assert_eq!(m.names().len(), 1, "the merge stands");
+    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
+    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
+}
+
+/// Review of #1528, round 2, finding 5: a merge into an identity another
+/// member lacks keeps the merged identity's own place there, so the Undo
+/// splits it there too.
+#[gpui::test]
+fn a_merge_into_a_name_another_member_lacks_undoes_there_too(cx: &mut TestAppContext) {
+    let names = [("Northwind Ltd", Organization)];
+    let mut m = members(
+        cx,
+        ["Northwind Ltd paid Acme Corp.", "Northwind Ltd met."],
+        &names,
+    );
+    let (first, second) = (m.first.clone(), m.second.clone());
+    assert_eq!(m.text(&second), "ORG_1 met.");
+    m.mark(&first, "Acme Corp");
+    m.apply(&first);
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_1").unwrap();
+        let into = (review.export_identities_with_ids().into_iter())
+            .find(|(_, e)| e.originals.iter().any(|o| &**o == "Acme Corp"))
+            .unwrap()
+            .0;
+        view.merge_identities(from, into, cx);
+    });
+    m.settle();
+    let merged = m.text(&second);
+    assert_ne!(merged, "ORG_1 met.", "the second member follows the merge");
+    m.undo(&first);
+    m.settle();
+    assert_eq!(m.text(&second), "ORG_1 met.");
+    assert_eq!(m.names().len(), 2);
 }

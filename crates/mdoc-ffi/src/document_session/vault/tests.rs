@@ -1765,3 +1765,68 @@ fn a_retried_save_never_merges_by_wording() {
     assert_eq!(holders.len(), 2, "{:?}", mapping.identities);
     assert_ne!(holders[0].alias, holders[1].alias);
 }
+
+/// Review of #1528, round 2, finding 4: a phone that followed another
+/// member's merge never puts it back after that member's Undo. Its save
+/// still says one absorbed the other, which the mapping does not take as a
+/// merge; it follows the split instead.
+#[test]
+fn a_phone_save_never_reapplies_an_undone_merge() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Mia Fox.",
+        &["Ann Lee", "Mia Fox"],
+        "One",
+    );
+    let (second, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Mia Fox and Ann Lee met Zed Roe and Kim Ray.",
+        &["Ann Lee", "Mia Fox"],
+        "Two",
+    );
+    assert_eq!(
+        second.snapshot().unwrap().text,
+        "PERSON_2 and PERSON_1 met Zed Roe and Kim Ray."
+    );
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    // Its next save rejoins and follows the merge.
+    propose(&second, &["Kim Ray"]);
+    second.replace_all().unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        second.snapshot().unwrap().text,
+        "PERSON_1 and PERSON_1 met Zed Roe and PERSON_3."
+    );
+    first.undo().unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    let shown = |vault: &Arc<Vault>| {
+        vault
+            .store()
+            .project(&project.id)
+            .unwrap()
+            .mapping
+            .exported()
+            .len()
+    };
+    assert_eq!(shown(&vault), 3, "split");
+    propose(&second, &["Zed Roe"]);
+    second.replace_all().unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(shown(&vault), 4, "still split, and Zed Roe");
+    assert!(
+        second
+            .snapshot()
+            .unwrap()
+            .text
+            .starts_with("PERSON_2 and PERSON_1"),
+        "{}",
+        second.snapshot().unwrap().text
+    );
+}

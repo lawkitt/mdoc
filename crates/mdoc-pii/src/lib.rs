@@ -211,10 +211,10 @@ pub struct Review {
     /// The paragraphs as last scanned (`edited`).
     scanned: edited::Scanned,
     /// Keys of identities this review merged into another during the
-    /// session, whatever undo did since: one standing alone again was split
-    /// off by an Undo here ([`Self::split_keys`]). Not saved: undo does not
-    /// outlive the session.
-    merged_away: HashSet<String>,
+    /// session, as each stood before, whatever undo did since: one standing
+    /// alone again was split off by an Undo here ([`Self::split_keys`]).
+    /// Not saved: undo does not outlive the session.
+    merged_away: HashMap<String, restore::ExportedIdentity>,
 }
 
 /// Advanced by every `&mut` method, so data derived from a review can be keyed

@@ -440,7 +440,7 @@ impl Vault {
                         || identities.iter().any(|i| i.id == *id)
                 };
                 if identity.exported().is_some() && !known(&identity.id) {
-                    identities.push(identity.clone());
+                    identities.push(from.flattened(identity));
                 }
             }
         }
@@ -494,7 +494,7 @@ fn bound_identities(mapping: &Mapping, reply: &Reply) -> Mapping {
         }
         own.identities.push(Identity {
             not_a_name_by: None,
-            ..identity.clone()
+            ..mapping.flattened(identity)
         });
     }
     own

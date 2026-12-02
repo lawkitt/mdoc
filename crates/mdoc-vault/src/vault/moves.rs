@@ -401,7 +401,7 @@ impl Vault {
     ) -> Result<Project, VaultError> {
         let candidates: Vec<(String, ExportedIdentity)> = (project.mapping.identities.iter())
             .filter(|i| ids.contains(&i.id))
-            .filter_map(|i| Some((i.id.clone(), i.exported()?)))
+            .filter_map(|i| Some((i.id.clone(), project.mapping.export_of(&i.id)?)))
             .collect();
         if candidates.is_empty() {
             return Ok(project.clone());
@@ -504,7 +504,7 @@ fn realias(
     let plan = plan_join(&to.exported(), &document, &reserved, Linking::ByWording);
     review.reserve_aliases(&reserved);
     for (from, into) in &plan.merges {
-        review.merge_identity(*from, *into)?;
+        review.follow_merge(*from, *into)?;
     }
     for (id, key) in &plan.keys {
         review.rekey(*id, key)?;

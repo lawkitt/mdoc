@@ -401,7 +401,9 @@ struct Pending {
     not_names: Vec<(String, String)>,
     /// Marks taken back (`Review::cancelled_wordings`).
     cancelled: Vec<String>,
-    /// Merges an Undo took back (`Review::split_keys`).
+    /// Merges made here this session (`Review::merge_ops`), sent once by
+    /// this document, and those an Undo took back (`Review::split_keys`).
+    merges: Vec<(ExportedIdentity, String)>,
     split: Vec<String>,
     /// What the mapping gave back for this document to follow before it is
     /// written: names renumbered, merged elsewhere or given a new id.
@@ -448,6 +450,7 @@ impl Document {
             identities: self.review.review.export_identities(),
             not_names: self.review.review.not_a_name_pairs(),
             cancelled: self.review.review.cancelled_wordings(),
+            merges: self.review.review.merge_ops(),
             split: self.review.review.split_keys(),
             follow: Vec::new(),
             kept: self.review.review.kept_pairs(),
@@ -762,8 +765,8 @@ impl Pending {
                 // before anything is written.
                 if stored.project.is_none() {
                     let mut probe = stored.mapping.clone();
-                    probe.split(&self.split, &self.identities);
-                    self.follow = probe.merge_from(&self.identities, Some(id));
+                    self.follow =
+                        probe.fold_document(&self.identities, &self.merges, &self.split, Some(id));
                     if !self.follow.is_empty() {
                         return Ok(None);
                     }
@@ -841,8 +844,12 @@ impl Pending {
             record.names_checked_by_hand = self.checked;
             if record.project.is_none() {
                 // Unfiled: no other document shares its names.
-                record.mapping.split(&self.split, &self.identities);
-                record.mapping.merge_from(&self.identities, Some(&id));
+                (record.mapping).fold_document(
+                    &self.identities,
+                    &self.merges,
+                    &self.split,
+                    Some(&id),
+                );
                 record.mapping.refill(&self.kept, &id);
                 (record.mapping).leave_off(&self.not_names, &self.cancelled, bound.as_ref(), &id);
             }
@@ -875,8 +882,12 @@ impl Pending {
             return Ok(None);
         }
         let mut changed = project.clone();
-        changed.mapping.split(&self.split, &self.identities);
-        self.follow = changed.mapping.merge_from(&self.identities, Some(document));
+        self.follow = (changed.mapping).fold_document(
+            &self.identities,
+            &self.merges,
+            &self.split,
+            Some(document),
+        );
         // Followed first: written as it is, it would hold an alias the
         // Project gives someone else.
         if !self.follow.is_empty() {

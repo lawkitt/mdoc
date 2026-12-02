@@ -126,7 +126,13 @@ impl DocumentView {
     ) -> Result<JoinSummary, String> {
         let document = self.pii.review.export_identities_with_ids();
         // A member: its identities are the Project's by id, or its own.
-        let plan = plan_join(identities, &document, reserved, Linking::ById);
+        let mut plan = plan_join(identities, &document, reserved, Linking::ById);
+        // A merge this tab's own Undo took back stays undone: its save
+        // splits it in the Project.
+        let undone = self.pii.review.split_keys();
+        (plan.merges).retain(|(from, _)| {
+            (self.pii.review.identity(*from)).is_none_or(|from| !undone.contains(&from.key))
+        });
         self.pii.review.reserve_aliases(reserved);
         self.project.set_names(identities.to_vec());
         let history = self.editor.read(cx).history_id();
@@ -134,7 +140,7 @@ impl DocumentView {
         // A merge another member made is made here too, and a name the
         // Project knows takes its id with its alias.
         for (from, into) in &plan.merges {
-            self.pii.review.merge_identity(*from, *into)?;
+            self.pii.review.follow_merge(*from, *into)?;
         }
         for (id, key) in &plan.keys {
             self.pii.review.rekey(*id, key)?;
@@ -185,6 +191,7 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         self.project.set_names(identities.to_vec());
+        let source = self.editor.read(cx).text().to_owned();
         let old = self.pii.review.identity_snapshot();
         let (mut merged, mut split) = (Vec::new(), Vec::new());
         for rename in renames {
@@ -201,6 +208,7 @@ impl DocumentView {
                     }
                 }
             }
+            let mut into = into;
             for gone in &rename.absorbed {
                 let review = &mut self.pii.review;
                 // Merged here already: nothing to follow.
@@ -213,15 +221,29 @@ impl DocumentView {
                 else {
                     continue;
                 };
+                let same = (review.identity(from)).is_some_and(|f| f.alias == rename.alias);
                 match into {
-                    Some(into) => {
-                        if review.merge_identity(from, into).is_ok() {
-                            merged.push((from, into));
+                    Some(target) => {
+                        if review.follow_merge(from, target).is_ok() {
+                            merged.push((from, target));
                         }
                     }
-                    // This tab knows it by the id it had: it takes the new one.
-                    None => {
+                    // This tab knows the same name by the id it had: it
+                    // takes the new one.
+                    None if same => {
                         let _ = review.rekey(from, &rename.id);
+                    }
+                    // Merged into one this tab lacks: that one comes in,
+                    // and this one keeps its own place in it, for an Undo
+                    // to split again.
+                    None => {
+                        let seeded = review.seed(std::slice::from_ref(rename), &source);
+                        if let Some(&target) = seeded.first()
+                            && review.follow_merge(from, target).is_ok()
+                        {
+                            merged.push((from, target));
+                            into = Some(target);
+                        }
                     }
                 }
             }

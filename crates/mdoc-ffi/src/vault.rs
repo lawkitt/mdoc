@@ -224,8 +224,7 @@ impl Vault {
     /// A Project page: the Project, its documents and its names.
     pub fn project_page(&self, id: String) -> Result<ProjectPage, CoreError> {
         let project = self.store.project(&id)?;
-        let names = (project.mapping.identities.iter())
-            .filter_map(|identity| identity.exported())
+        let names = (project.mapping.exported().into_iter())
             .map(|identity| ProjectName {
                 alias: identity.alias,
                 category: identity.category.into(),
