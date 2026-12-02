@@ -1071,7 +1071,12 @@ impl Review {
                     }
                 })
             })
-            .filter(|plan| self.tracking.at(&plan.range).is_none())
+            // Not over tracked provenance, at its bounds or across them: a
+            // token reaching into a tracked alias is not one alias.
+            .filter(|plan| {
+                !(self.tracking.applied.iter())
+                    .any(|a| a.range.start < plan.range.end && plan.range.start < a.range.end)
+            })
             .collect();
         let added = self.tracking.prepare(&plans);
         let count = added.len();

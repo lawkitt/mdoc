@@ -931,13 +931,20 @@ impl Mapping {
     /// comes in with its ids, no earlier aliases, and an alias no identity
     /// here has used and no open member holds unsaved (`live`): its custom
     /// one when free, otherwise the next of its category.
-    pub(crate) fn adopt(&mut self, identities: &[Identity], live: &[String]) {
+    pub(crate) fn adopt(
+        &mut self,
+        identities: &[Identity],
+        before: &Mapping,
+        brought: &[ExportedIdentity],
+        live: &[String],
+    ) {
         // Aliases the Project's open members hold unsaved are taken too
         // (round 3, finding 7).
         let live: HashSet<String> = live.iter().cloned().collect();
-        // Wordings link against this mapping as it stood before: an
-        // identity adopted now is no holder for the next one.
-        let here: Vec<ExportedIdentity> = (self.identities.iter())
+        // Wordings link against this mapping as it stood before the move
+        // (`before`): neither an identity adopted now nor one the document
+        // brought (`brought`) is a holder for them.
+        let here: Vec<ExportedIdentity> = (before.identities.iter())
             .map(|i| ExportedIdentity {
                 id: i.id.clone(),
                 absorbed: Vec::new(),
@@ -959,15 +966,19 @@ impl Mapping {
             let same = match answering {
                 Some(id) => self.identities.iter().position(|i| i.id == id),
                 // A wording only one identity here holds joins it, unless
-                // another identity coming in holds it too.
+                // another identity coming in, the document's own included,
+                // holds it too.
                 None => {
                     let own: Vec<&String> = (identity.originals.iter())
                         .filter(|o| {
                             !(identities.iter().enumerate())
                                 .any(|(other, i)| other != at && i.originals.contains(o))
+                                && !(brought.iter())
+                                    .any(|e| e.originals.iter().any(|w| w.as_ref() == o.as_str()))
                         })
                         .collect();
                     mdoc_pii::restore::sole_holder(&here, &own)
+                        .and_then(|at| (self.identities.iter()).position(|i| i.id == here[at].id))
                 }
             };
             if let Some(index) = same {

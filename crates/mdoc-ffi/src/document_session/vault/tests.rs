@@ -653,6 +653,58 @@ fn a_moved_document_with_a_proposal_left_refuses_after_its_save() {
     assert_eq!(vault.document(id).unwrap().phase, DocumentPhase::Reviewing);
 }
 
+/// Review of #1531, round 2, finding 5, and #1527 Decision 17: a Keep of a
+/// wording two identities of the joined Project hold is asked again too,
+/// under neither of them, so the phone never lists as Ready a document the
+/// Vault refuses to share.
+#[test]
+fn a_keep_two_names_of_the_joined_project_hold_is_asked_again() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let holder = |alias: &str, full: &str| mdoc_pii::restore::ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
+        alias: alias.into(),
+        previous: Vec::new(),
+        category: mdoc_pii::Category::Person,
+        custom: false,
+        originals: vec![full.into(), "Penrow".into()],
+    };
+    vault
+        .store()
+        .update_project(&project.id, |p| {
+            p.mapping.merge(&[
+                holder("PERSON_1", "J. L. Penrow"),
+                holder("PERSON_2", "M. K. Penrow"),
+            ])
+        })
+        .unwrap();
+    let session = session("Ann Lee met Penrow.", "Memo");
+    propose(&session, &["Ann Lee", "Penrow"]);
+    let text = session.snapshot().unwrap().text;
+    session
+        .replace(at(&text, "Ann Lee", 0), Scope::All)
+        .unwrap();
+    let text = session.snapshot().unwrap().text;
+    session.keep(at(&text, "Penrow", 0), Scope::All).unwrap();
+    let id = session.save_into_vault(vault.clone()).unwrap().id;
+    drop(session);
+    assert_eq!(
+        vault.readiness(id.clone()).unwrap(),
+        crate::vault::Readiness::Ready
+    );
+    let moved = (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
+    assert_eq!(
+        (moved.document.phase, moved.document.proposed),
+        (DocumentPhase::Reviewing, 1)
+    );
+    let (again, opened) = reopened(&vault, &id);
+    assert_eq!(opened.proposed, 1, "Penrow, two names in the Project");
+    again.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(vault.document(id).unwrap().phase, DocumentPhase::Reviewing);
+}
+
 /// A new document follows its first line and goes when left empty.
 #[test]
 fn a_new_document_follows_its_first_line_and_goes_when_empty() {

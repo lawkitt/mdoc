@@ -8,6 +8,8 @@ use crate::{
     mapping::Mapping,
     records::{Document, NewProject, Project, Reply, ReplyOwner},
 };
+use std::collections::HashSet;
+
 use mdoc_pii::{
     Category, Review,
     numbering::Numbers,
@@ -311,7 +313,7 @@ impl Vault {
                 let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
                     let before = joined.mapping.clone();
                     joined.mapping.merge(&exported);
-                    joined.mapping.adopt(&bound, live.0);
+                    joined.mapping.adopt(&bound, &before, &exported, live.0);
                     gather(&before, &joined.mapping);
                 })?;
                 (Some(joined), Mapping::default())
@@ -319,7 +321,7 @@ impl Vault {
             Landing::Unfiled(mapping) => {
                 let mut local = mapping.clone();
                 local.merge(&exported);
-                local.adopt(&bound, live.0);
+                local.adopt(&bound, mapping, &exported, live.0);
                 gather(mapping, &local);
                 (None, local)
             }
@@ -570,6 +572,22 @@ fn realias(
         let seeded = review.seed(&from_exported, text);
         review.relink(text, &from_exported, &seeded, 0);
     }
+    // A merge `from` made since the save (a link, #1527 Decision 15) is
+    // followed here first: the merged name's occurrences go with the name
+    // it went into.
+    let mut merges: Vec<(u64, u64)> = Vec::new();
+    if kept {
+        for (local, own) in review.export_identities_with_ids() {
+            let into = (from.identity(&own.id))
+                .and_then(|_| from.bound(&own.id))
+                .filter(|root| root.id != own.id)
+                .and_then(|root| review.identity_by_key(&root.id));
+            if let Some(into) = into.filter(|into| *into != local) {
+                review.follow_merge(local, into)?;
+                merges.push((local, into));
+            }
+        }
+    }
     review.leave_off(&from.not_names_of(&document.id));
     let document = review.export_identities_with_ids();
     let plan = plan_join_past(
@@ -583,6 +601,7 @@ fn realias(
     for (from, into) in &plan.merges {
         review.follow_merge(*from, *into)?;
     }
+    merges.extend(plan.merges.iter().copied());
     for (id, key) in &plan.keys {
         review.rekey(*id, key)?;
     }
@@ -590,17 +609,64 @@ fn realias(
     let mut corrections = review.alias_corrections(text)?;
     // A name `to` merged into another shows that one's alias, every
     // occurrence of it included.
-    let (merged, _) = review.merged_occurrences(&plan.merges);
+    let (merged, pins) = review.merged_occurrences(&merges);
     for plan in merged {
         corrections.retain(|c| c.range != plan.range);
         corrections.push(plan);
     }
+    // One edit of disjoint spans, or none: overlapping rewrites would
+    // leave part of one alias in the text.
+    corrections.sort_by_key(|plan| plan.range.start);
+    if (corrections.windows(2)).any(|pair| pair[0].range.end > pair[1].range.start) {
+        return Err("The document's aliases overlap. Open it and check its names first.".into());
+    }
     let out = review.rewrite(text, &corrections, 0);
-    // The names `to` knows that this document does not are proposed.
-    let unmatched: Vec<_> = (plan.unmatched.into_iter())
-        .filter(|c| review.identity_by_key(&c.id).is_none())
+    // An occurrence pinned to a merged name is pinned to the one it went
+    // into, where the rewrite moved it.
+    for (range, identity) in pins {
+        let shift: isize = (corrections.iter())
+            .filter(|c| c.range.end <= range.start)
+            .map(|c| c.after.len() as isize - c.range.len() as isize)
+            .sum();
+        let range =
+            range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift);
+        review.commit_assignment(1, range, identity);
+    }
+    // The names `to` knows that this document does not are proposed, and
+    // the wordings it lacks of a name it matched: seeded together against
+    // all of `to`, so a wording two of them hold goes to neither.
+    let to_exported = to.exported();
+    let unknown: Vec<_> = (to_exported.iter())
+        .filter_map(|name| {
+            if review.identity_by_key(&name.id).is_none() {
+                return Some(name.clone());
+            }
+            let mut name = name.clone();
+            (name.originals).retain(|o| !review.variants().iter().any(|v| v.original == *o));
+            (!name.originals.is_empty()).then_some(name)
+        })
         .collect();
-    review.seed(&unmatched, &out);
+    review.seed(&unknown, &out);
+    // A wording still only proposed that two or more names of `to` hold is
+    // its own name there: proposed under none of them.
+    let shared: Vec<(u64, Category)> = (review.candidates().iter())
+        .filter_map(|candidate| {
+            let variant = review.variant(candidate.variant)?;
+            let holders = (to_exported.iter())
+                .filter(|name| name.originals.contains(&variant.original))
+                .count();
+            let identity = review.identity(review.variant_identity(variant.id)?)?;
+            (holders > 1 && to_exported.iter().any(|name| name.id == identity.key))
+                .then_some((variant.id, identity.category))
+        })
+        .collect();
+    let mut detached = HashSet::new();
+    for (group, category) in shared {
+        if detached.insert(group) {
+            let own = review.new_identity(category);
+            review.assign_variant(group, own)?;
+        }
+    }
     // A Keep of a name `to` knows is proposed again there, after the
     // rewrite (state 1).
     review.repropose_kept(&to.exported(), 1);

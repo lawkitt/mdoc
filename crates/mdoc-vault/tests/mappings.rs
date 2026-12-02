@@ -2449,3 +2449,135 @@ fn a_move_undone_keeps_the_number_it_gave() {
     let none = |_: &str| false;
     assert_eq!(mapping.numbers(0).next(Category::Person, &none), "PERSON_3");
 }
+
+/// The moved document's text with each applied occurrence back to the
+/// wording it replaced.
+fn as_written(vault: &Vault, document: &str) -> String {
+    let (stored, review) = moved_review(vault, document);
+    let mut text = stored.markdown.clone();
+    for applied in review.applied().iter().rev() {
+        text.replace_range(applied.range.clone(), applied.step.original());
+    }
+    text
+}
+
+/// Review of #1531, round 2, finding 2: a merge another member made in the
+/// old Project while the document was closed survives its move: both
+/// occurrences share the survivor's alias and restore as written.
+#[test]
+fn a_move_keeps_a_merge_its_old_project_made() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["Peter Jackson"]),
+            person("PERSON_2", &["Peter"]),
+        ],
+        "Brief",
+    );
+    let memo = member(
+        &vault,
+        &project,
+        "Peter Jackson met Peter.",
+        &["Peter Jackson", "Peter"],
+        "Memo",
+    );
+    assert_eq!(text(&vault, &memo), "PERSON_1 met PERSON_2.");
+    vault
+        .update_project(&project, |p| {
+            let id = |alias: &str| p.mapping.identity_named(alias).unwrap().id.clone();
+            let (a, b) = (id("PERSON_1"), id("PERSON_2"));
+            let own = with_id(person("PERSON_2", &["Peter"]), &b);
+            let mut merged = with_id(person("PERSON_1", &["Peter Jackson", "Peter"]), &a);
+            merged.previous = vec!["PERSON_2".into()];
+            merged.absorbed = vec![b.clone()];
+            p.mapping.fold_document(&[merged], &[(own, a)], &[], None);
+        })
+        .unwrap();
+    let moved = vault.move_document(&memo, None).unwrap();
+    assert_eq!(moved.document.markdown, "PERSON_1 met PERSON_1.");
+    assert_eq!(as_written(&vault, &memo), "Peter Jackson met Peter.");
+    assert_eq!(moved.document.mapping.exported().len(), 1);
+}
+
+/// Review of #1531, round 2, finding 4: a wording two of the joined
+/// Project's identities hold is proposed under neither, though the
+/// document's name matched one of them by its full wording; one only that
+/// name holds is proposed for it.
+#[test]
+fn a_shared_wording_is_proposed_under_neither_holder() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let proposed_for = |vault: &Vault, memo: &str, project: &str| {
+        let (stored, review) = moved_review(vault, memo);
+        let mapping = vault.project(project).unwrap().mapping;
+        (review.candidates().iter())
+            .filter(|c| &stored.markdown[c.range.clone()] == "Penrow")
+            .map(|c| {
+                let id = review.variant_identity(c.variant).unwrap();
+                let key = review.identity(id).unwrap().key.clone();
+                mapping.identity(&key).map(|i| i.alias.clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    let memo_in = |vault: &Vault| {
+        // J. L. Penrow replaced; the plain Penrow left in the text.
+        let source = "J. L. Penrow signed. Penrow left.";
+        let mut review = mdoc_pii::Review::default();
+        review.refresh(source);
+        review.add_manual(source, 0..12, Category::Person).unwrap();
+        let plans: Vec<_> = (review.pending_plans(source, &Default::default()).unwrap())
+            .into_iter()
+            .filter(|plan| plan.range == (0..12))
+            .collect();
+        let text = review.rewrite(source, &plans, 0);
+        review.refresh(&text);
+        assert_eq!(text, "PERSON_1 signed. Penrow left.");
+        let review = review.save();
+        let memo = new_document(vault, None, "Memo", &text);
+        vault
+            .update_document(&memo, |d| {
+                d.review = Some(review.clone());
+                d.mapping.merge(
+                    &mdoc_pii::Review::restore(review.clone(), &text, 0)
+                        .unwrap()
+                        .export_identities(),
+                );
+            })
+            .unwrap();
+        memo
+    };
+    let (both, _) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["J. L. Penrow", "Penrow"]),
+            person("PERSON_2", &["M. K. Penrow", "Penrow"]),
+        ],
+        "Brief",
+    );
+    let memo = memo_in(&vault);
+    vault.move_document(&memo, Some(&both)).unwrap();
+    let proposed = proposed_for(&vault, &memo, &both);
+    assert_eq!(proposed.len(), 1, "Penrow is proposed");
+    assert!(
+        (proposed.iter())
+            .all(|alias| alias.as_deref() != Some("PERSON_1")
+                && alias.as_deref() != Some("PERSON_2")),
+        "{proposed:?}"
+    );
+    let (sole, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["J. L. Penrow", "Penrow"])],
+        "Lease",
+    );
+    let memo = memo_in(&vault);
+    vault.move_document(&memo, Some(&sole)).unwrap();
+    assert_eq!(
+        proposed_for(&vault, &memo, &sole),
+        [Some("PERSON_1".to_string())]
+    );
+}

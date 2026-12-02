@@ -701,34 +701,51 @@ impl Review {
         self.revision.advance();
         self.tracking.prepare_corrections(plans)
     }
-    /// A moved document's Keeps of wordings that exactly one of `holders`
-    /// (the Project it joins) holds become proposals again, for that
-    /// identity here by its id: a name the Project knows is not kept
-    /// there just because it was elsewhere. The review is at history
-    /// state `history`. Returns how many.
+    /// A moved document's Keeps of wordings `holders` (the Project it
+    /// joins) knows as a name, with one holder or several, become
+    /// proposals again (#1527 Decision 17): a name the Project knows is not
+    /// kept there just because it was elsewhere. With one holder the
+    /// proposal is that identity's here, by its id; with several it is
+    /// asked as its own name, under none of them. Other Keeps survive the
+    /// move. The review is at history state `history`. Returns how many.
     pub fn repropose_kept(&mut self, holders: &[restore::ExportedIdentity], history: u64) -> usize {
-        let holder = |review: &Self, wording: &Arc<str>| {
-            let at = restore::sole_holder(holders, std::slice::from_ref(wording))?;
-            review.identity_by_key(&holders[at].id)
+        // None: not a name there. Some(None): held by several.
+        let holder = |review: &Self, wording: &Arc<str>| -> Option<Option<u64>> {
+            let held = (holders.iter())
+                .filter(|h| h.originals.iter().any(|o| o == wording))
+                .count();
+            match held {
+                0 => None,
+                1 => {
+                    let at = restore::sole_holder(holders, std::slice::from_ref(wording))?;
+                    Some(review.identity_by_key(&holders[at].id))
+                }
+                _ => Some(None),
+            }
         };
         // Kept everywhere: the wording's variant.
-        let groups: Vec<(u64, u64)> = (self.variants().iter())
+        let groups: Vec<(u64, Option<u64>)> = (self.variants().iter())
             .filter(|variant| variant.kept && !self.cancelled_mark(variant.id))
             .filter_map(|variant| Some((variant.id, holder(self, &variant.original)?)))
             .collect();
         for (group, identity) in &groups {
             self.set_kept(*group, false);
-            let _ = self.assign_variant(*group, *identity);
+            if let Some(identity) = identity {
+                let _ = self.assign_variant(*group, *identity);
+            }
         }
-        // Kept occurrences: each is proposed for that identity.
-        let mentions: Vec<(Range<usize>, u64)> = (self.kept_mentions().into_iter())
+        // Kept occurrences: each is proposed, for that identity when one
+        // holds it.
+        let mentions: Vec<(Range<usize>, Option<u64>)> = (self.kept_mentions().into_iter())
             .filter_map(|(range, wording, _)| Some((range, holder(self, &wording)?)))
             .collect();
         let ranges = mentions.iter().map(|(r, _)| (r.start, r.end)).collect();
         self.tracking.unkeep(&ranges);
         for (range, identity) in &mentions {
-            self.tracking
-                .commit_assignment(history, range.clone(), *identity);
+            if let Some(identity) = identity {
+                self.tracking
+                    .commit_assignment(history, range.clone(), *identity);
+            }
         }
         if !mentions.is_empty() {
             let source = self.source.clone();

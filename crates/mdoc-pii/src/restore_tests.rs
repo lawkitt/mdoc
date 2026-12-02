@@ -1690,3 +1690,39 @@ fn a_wording_two_seeded_identities_hold_is_its_own_proposal() {
     assert!(alias != "PERSON_1" && alias != "PERSON_2", "{alias}");
     assert_eq!(review.candidates().len(), 1, "proposed");
 }
+
+/// Review of #1531, round 2, finding 1: a token that overlaps a tracked
+/// alias is never relinked, though it spells another identity's alias: two
+/// overlapping rewrites would corrupt the text on a move.
+#[test]
+fn a_token_overlapping_a_tracked_alias_is_not_relinked() {
+    let identities = vec![
+        identity("B", Category::Person, &["Bob Hart"]),
+        identity("A-B", Category::Person, &["Ann Lee"]),
+    ];
+    let mut review = Review::default();
+    let ids = review.seed(&identities, "B paid.");
+    assert_eq!(review.relink("B paid.", &identities[..1], &ids[..1], 7), 1);
+    // "A-" typed just before the tracked alias.
+    let text = "A-B paid.";
+    review.on_transaction(
+        &EditorTransaction {
+            revision: 8,
+            changes: vec![HistoryChange {
+                before: 7,
+                after: 8,
+                edits: vec![SourceEdit {
+                    range: 0..0,
+                    new_len: 2,
+                }],
+            }],
+            retained: vec![7, 8],
+        },
+        text,
+    );
+    assert_eq!(review.relink(text, &identities, &ids, 8), 0);
+    let tracked: Vec<_> = (review.applied().iter())
+        .map(|a| (a.range.start, a.range.end))
+        .collect();
+    assert_eq!(tracked, [(2, 3)]);
+}
