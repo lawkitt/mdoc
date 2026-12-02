@@ -1989,3 +1989,33 @@ fn two_sessions_of_a_project_never_give_one_alias() {
         "{first} / {second}"
     );
 }
+
+/// Review of #1529, round 2, finding 2: a document moved in, or joining
+/// first, through the handle of a member that holds an alias unsaved keeps
+/// none of it.
+#[test]
+fn a_move_or_a_first_join_takes_no_alias_a_member_holds_unsaved() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, one) = saved(&vault, Some(&project.id), "Ann Lee signed.", &[], "One");
+    let (first, _) = reopened(&vault, &one.id);
+    propose(&first, &["Ann Lee"]);
+    assert_eq!(first.replace_all().unwrap().text, "PERSON_1 signed.");
+    let (_, memo) = saved(&vault, None, "Bob Hart paid.", &["Bob Hart"], "Memo");
+    assert_eq!(memo.review.text, "PERSON_1 paid.");
+    vault
+        .move_document(memo.id.clone(), Some(project.id.clone()))
+        .unwrap();
+    let moved = vault.store().document(&memo.id).unwrap().markdown;
+    assert!(!moved.starts_with("PERSON_1 "), "{moved}");
+    let joining = session("Cara Moss wrote.", "Note");
+    propose(&joining, &["Cara Moss"]);
+    assert_eq!(joining.replace_all().unwrap().text, "PERSON_1 wrote.");
+    let joined = joining
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap()
+        .text;
+    assert!(!joined.starts_with("PERSON_1 "), "{joined}");
+    assert_ne!(joined.split(' ').next(), moved.split(' ').next());
+}

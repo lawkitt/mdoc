@@ -21,7 +21,7 @@ use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
-    restore::{ExportedIdentity, Linking, plan_join},
+    restore::{ExportedIdentity, Linking, plan_join_past},
     saved::SavedReview,
     tracking::ReplacementPlan,
 };
@@ -787,9 +787,21 @@ impl ReviewText {
         reserved: &[String],
         linking: Linking,
     ) -> Result<(), CoreError> {
+        self.join_past(project, reserved, &[], linking)
+    }
+
+    /// [`Self::join`] past `given`, the highest number the Project's
+    /// numbering gave per category (`mdoc_pii::restore::plan_join_past`).
+    pub fn join_past(
+        &mut self,
+        project: &[ExportedIdentity],
+        reserved: &[String],
+        given: &[(mdoc_pii::Category, u64)],
+        linking: Linking,
+    ) -> Result<(), CoreError> {
         let step = Step::new(StepKind::JoinProject, String::new(), Focus::default());
         self.step(step, |document, _| {
-            document.join_now(project, reserved, linking)
+            document.join_now(project, reserved, given, linking)
         })
     }
 
@@ -797,6 +809,7 @@ impl ReviewText {
         &mut self,
         project: &[ExportedIdentity],
         reserved: &[String],
+        given: &[(mdoc_pii::Category, u64)],
         linking: Linking,
     ) -> Result<(), CoreError> {
         // A forgotten name's alias stays its own: no identity here keeps it
@@ -805,7 +818,7 @@ impl ReviewText {
         let document = self.review.export_identities_with_ids();
         // A merge the Project has is made here too, even one this review's
         // Undo took back: the Project keeps it (#1527 Decision 19).
-        let plan = plan_join(project, &document, reserved, linking);
+        let plan = plan_join_past(project, &document, reserved, given, linking);
         self.review.reserve_aliases(reserved);
         let history = self.history;
         let old = self.review.identity_snapshot();

@@ -32,8 +32,10 @@ impl ExportedIdentity {
     }
 }
 
-/// `PERSON_3` → (Person, 3). Only the canonical shape: uppercase token, `_`, digits.
-pub(crate) fn parse_alias(value: &str) -> Option<(Category, u64)> {
+/// `PERSON_3` → (Person, 3). Only the canonical shape: uppercase token, `_`, digits
+/// (nine at most): the one reading of a generated alias, for numbering and
+/// for what a mapping keeps of it.
+pub fn parse_alias(value: &str) -> Option<(Category, u64)> {
     let (prefix, digits) = value.split_once('_')?;
     let category = *Category::ALL.iter().find(|c| c.token() == prefix)?;
     if digits.is_empty() || digits.len() > 9 || !digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -1053,6 +1055,25 @@ pub fn plan_join(
     reserved: &[String],
     linking: Linking,
 ) -> JoinPlan {
+    plan_join_past(project, document, reserved, &[], linking)
+}
+
+/// [`plan_join`] past `given`, the highest number the Project's numbering
+/// gave per category: a document's generated alias at or below it is taken
+/// (a gap an undone mark left included), and a fresh number comes after
+/// it. Compared as numbers, never listed.
+pub fn plan_join_past(
+    project: &[ExportedIdentity],
+    document: &[(u64, ExportedIdentity)],
+    reserved: &[String],
+    given: &[(Category, u64)],
+    linking: Linking,
+) -> JoinPlan {
+    let gave = |alias: &str| {
+        parse_alias(alias).is_some_and(|(category, number)| {
+            (given.iter()).any(|(c, highest)| *c == category && number <= *highest)
+        })
+    };
     let names = |e: &ExportedIdentity| {
         std::iter::once(e.alias.clone())
             .chain(e.previous.iter().cloned())
@@ -1071,7 +1092,7 @@ pub fn plan_join(
         .cloned()
         .chain(document.iter().flat_map(|(_, d)| names(d)))
         .collect();
-    let mut counters: HashMap<Category, u64> = HashMap::new();
+    let mut counters: HashMap<Category, u64> = given.iter().copied().collect();
     for alias in &taken {
         if let Some((category, number)) = parse_alias(alias) {
             let counter = counters.entry(category).or_default();
@@ -1120,10 +1141,11 @@ pub fn plan_join(
                 (c.alias.clone(), c.category, c.custom)
             }
             None if project_names.contains(&doc.alias)
+                || gave(&doc.alias)
                 || doc
                     .previous
                     .iter()
-                    .any(|alias| project_names.contains(alias))
+                    .any(|alias| project_names.contains(alias) || gave(alias))
                 || assigned.iter().any(|a| a.1 == doc.alias)
                 || document
                     .iter()

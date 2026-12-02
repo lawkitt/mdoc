@@ -77,6 +77,14 @@ impl Numbers {
         given
     }
 
+    /// Every alias it knows as taken, generated or custom: what a document
+    /// arriving keeps none of ([`Self::given`] covers the numbers).
+    pub fn aliases(&self) -> Vec<String> {
+        let mut aliases: Vec<String> = self.lock().used.iter().cloned().collect();
+        aliases.sort();
+        aliases
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner
             .lock()

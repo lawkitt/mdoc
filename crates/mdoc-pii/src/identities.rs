@@ -1151,6 +1151,11 @@ impl Review {
         identity.alias = alias.into();
         identity.custom_alias = true;
         self.occupied_tokens.insert(alias.into());
+        // Its numbering, which a Project's open members share, never gives
+        // the spelling to another name now.
+        self.numbering
+            .0
+            .learn(&mut std::iter::once(alias.to_string()));
         Arc::make_mut(&mut self.identities.policy)
             .edited
             .insert(id, Arc::new(identity));

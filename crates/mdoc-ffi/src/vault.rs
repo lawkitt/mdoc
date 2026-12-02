@@ -376,7 +376,20 @@ impl Vault {
         project_id: Option<String>,
     ) -> Result<DocumentMove, CoreError> {
         let _writes = self.lock_writes();
-        let moved = self.store.move_document(&id, project_id.as_deref())?;
+        let moved = match project_id.as_deref() {
+            // An alias the Project's open sessions gave and have not saved
+            // yet is taken too.
+            Some(project) => {
+                let live = self.numbers(project, &self.store.project(project)?.mapping);
+                let moved = self.store.move_document_past(&id, project, &live)?;
+                if let Some(joined) = &moved.project {
+                    // What the move brought is never given again.
+                    self.numbers(project, &joined.mapping);
+                }
+                moved
+            }
+            None => self.store.move_document(&id, None)?,
+        };
         self.moved(moved)
     }
 

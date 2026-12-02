@@ -150,13 +150,20 @@ impl DocumentSession {
             _ => {
                 // Numbered by the Project from now on; its numbers so far are
                 // taken, gaps included.
+                // What its open members hold unsaved is taken too: the
+                // shared numbering's aliases and numbers, not the stored
+                // mapping's alone.
                 let numbers = vault.numbers(&project_id, &project.mapping);
-                document.review.set_numbers(numbers);
                 let mut reserved = project.mapping.reserved_aliases();
-                reserved.extend(project.mapping.given_aliases());
-                document
-                    .review
-                    .join(&project.mapping.exported(), &reserved, Linking::ByWording)?;
+                reserved.extend(numbers.aliases());
+                let given = numbers.given();
+                document.review.set_numbers(numbers);
+                document.review.join_past(
+                    &project.mapping.exported(),
+                    &reserved,
+                    &given,
+                    Linking::ByWording,
+                )?;
                 document.review.dismiss_pairs(&project.dismissed_hints);
                 document.skip = project.skipped();
                 document.vault = Some(Place {

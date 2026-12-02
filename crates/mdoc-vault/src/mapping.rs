@@ -4,7 +4,7 @@
 use mdoc_pii::{
     Category,
     numbering::Numbers,
-    restore::{ExportedIdentity, RestoreMap},
+    restore::{ExportedIdentity, RestoreMap, parse_alias},
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc};
@@ -422,43 +422,39 @@ impl Mapping {
         Numbers::new(start, used, given)
     }
 
-    /// Every generated alias up to the highest number given or held per
-    /// category: what a document arriving here may not keep, gaps included.
-    pub fn given_aliases(&self) -> Vec<String> {
-        let mut highest: Vec<(&str, u64)> = (self.given.iter())
-            .map(|(token, number)| (token.as_str(), *number))
+    /// The highest number given or held per category, read as numbering
+    /// reads an alias ([`parse_alias`]): what a document arriving here may
+    /// not keep at or below, gaps included (`mdoc_pii::restore::plan_join_past`).
+    pub fn high_water(&self) -> Vec<(Category, u64)> {
+        let mut highest: Vec<(Category, u64)> = (self.given.iter())
+            .filter_map(|(token, number)| {
+                let category = Category::ALL.into_iter().find(|c| c.token() == token)?;
+                Some((category, *number))
+            })
             .collect();
-        for alias in
-            (self.identities.iter()).flat_map(|i| std::iter::once(&i.alias).chain(&i.previous))
-        {
-            let Some((token, digits)) = alias.split_once('_') else {
-                continue;
-            };
-            let (Some(category), Ok(number)) = (
-                Category::ALL.into_iter().find(|c| c.token() == token),
-                digits.parse::<u64>(),
-            ) else {
-                continue;
-            };
-            match highest.iter_mut().find(|(t, _)| *t == category.token()) {
+        let held = (self.identities.iter())
+            .flat_map(|i| std::iter::once(&i.alias).chain(&i.previous))
+            .filter_map(|alias| parse_alias(alias));
+        for (category, number) in held {
+            match highest.iter_mut().find(|(c, _)| *c == category) {
                 Some((_, kept)) => *kept = (*kept).max(number),
-                None => highest.push((category.token(), number)),
+                None => highest.push((category, number)),
             }
         }
-        (highest.into_iter())
-            .flat_map(|(token, number)| (1..=number).map(move |n| format!("{token}_{n}")))
-            .collect()
+        highest
     }
 
     /// Keep what a numbering gave (`given`, [`Numbers::given`]), so one
     /// made again gives none of it.
     pub fn keep_given(&mut self, given: &[(Category, u64)]) {
         for &(category, number) in given {
-            // A number an alias here holds needs no record of its own.
+            // A number an alias here holds needs no record of its own; read
+            // as numbering reads it, so no other spelling hides one.
             let held = (self.identities.iter())
                 .flat_map(|i| std::iter::once(&i.alias).chain(&i.previous))
-                .filter_map(|alias| alias.strip_prefix(category.token())?.strip_prefix('_'))
-                .filter_map(|digits| digits.parse::<u64>().ok())
+                .filter_map(|alias| parse_alias(alias))
+                .filter(|(c, _)| *c == category)
+                .map(|(_, n)| n)
                 .max()
                 .unwrap_or(0);
             if number <= held {

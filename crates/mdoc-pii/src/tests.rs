@@ -4140,3 +4140,26 @@ fn a_mark_made_again_after_not_a_name_keeps_the_old_decision() {
     assert_ne!(review.identity(fresh).unwrap().key, old_key);
     assert_eq!(review.not_a_name_pairs(), [(old_key, "Ann".to_string())]);
 }
+
+/// Review of #1529, round 2, finding 4: a rename to a generated spelling
+/// still free reserves it in the numbering the Project's members share, so
+/// no other member is given it before the fold.
+#[test]
+fn a_rename_reserves_its_alias_in_the_shared_numbering() {
+    let shared = std::sync::Arc::new(crate::numbering::Numbers::default());
+    let mut first = Review::default();
+    first.set_numbering(shared.clone());
+    let group = first
+        .add_manual("Ann signed.", 0..3, Category::Person)
+        .unwrap();
+    let ann = first.variant_identity(group).unwrap();
+    assert_eq!(first.identity(ann).unwrap().alias, "PERSON_1");
+    first.rename_identity(ann, "PERSON_2").unwrap();
+    let mut second = Review::default();
+    second.set_numbering(shared);
+    let group = second
+        .add_manual("Bob paid.", 0..3, Category::Person)
+        .unwrap();
+    let bob = second.variant_identity(group).unwrap();
+    assert_ne!(second.identity(bob).unwrap().alias, "PERSON_2");
+}
