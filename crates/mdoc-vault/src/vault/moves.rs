@@ -492,7 +492,10 @@ fn realias(
     to: &Mapping,
 ) -> Result<(String, Vec<ExportedIdentity>), String> {
     let text = document.markdown.as_str();
-    let reserved = to.reserved_aliases();
+    // Retired aliases and every number given there, gaps included: an
+    // alias the document brings may keep none of them.
+    let mut reserved = to.reserved_aliases();
+    reserved.extend(to.given_aliases());
     let mut review = Review::default();
     review.refresh(text);
     review.reserve_aliases(&from.reserved_aliases());

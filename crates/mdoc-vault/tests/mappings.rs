@@ -2158,3 +2158,28 @@ fn two_merges_in_one_save_link_both() {
         assert!(known.is_empty(), "{known:?}");
     }
 }
+
+/// A document moving in keeps no alias the destination ever gave, a gap
+/// left by an undone mark included.
+#[test]
+fn a_move_fills_no_gap_the_destination_gave() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_2 wrote.",
+        &[person("PERSON_2", &["Bob Hart"])],
+        "Lease",
+    );
+    vault
+        .update_project(&project, |p| p.mapping.keep_given(&[(Category::Person, 2)]))
+        .unwrap();
+    let memo = new_document(&vault, None, "Memo", "PERSON_1 wrote.");
+    vault
+        .update_document(&memo, |d| {
+            d.mapping.merge(&[person("PERSON_1", &["Clara Moss"])])
+        })
+        .unwrap();
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert_eq!(moved.document.markdown, "PERSON_3 wrote.");
+}

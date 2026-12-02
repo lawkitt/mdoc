@@ -518,7 +518,10 @@ impl Review {
                 .iter()
                 .any(|e| !e.silent && e.original.as_ref() == wording && e.identity == identity)
         };
-        let mut wordings: Vec<(Option<u64>, Arc<str>)> = Vec::new();
+        let mut wordings: Vec<(Option<u64>, Arc<str>)> = (self.identities.dropped().iter())
+            .map(|(owner, wording)| (Some(*owner), wording.clone()))
+            .filter(|(owner, wording)| !shown(*owner, wording))
+            .collect();
         for exclusion in self.tracking.exclusions.iter().filter(|e| e.silent) {
             let pair = (exclusion.identity, exclusion.original.clone());
             if !wordings.contains(&pair) && !shown(pair.0, &pair.1) {
@@ -1316,6 +1319,19 @@ impl Review {
         let silenced = (self.candidates.by_original(original))
             .and_then(|id| self.variant(id))
             .is_some_and(|variant| self.silenced(variant));
+        if silenced {
+            // The identities it was taken out of stay without it, and pins
+            // of its mentions go: the new mark names someone new.
+            let dropped: Vec<u64> = (self.tracking.exclusions.iter())
+                .filter(|e| e.silent && e.original.as_ref() == original)
+                .filter_map(|e| e.identity)
+                .collect();
+            for owner in dropped {
+                self.identities.drop_wording(owner, Arc::from(original));
+            }
+            self.tracking
+                .unpin(|pin| source.get(pin.range.clone()) == Some(original));
+        }
         let id = self.add_seed(original, category);
         if silenced {
             let fresh = self.new_identity(category);

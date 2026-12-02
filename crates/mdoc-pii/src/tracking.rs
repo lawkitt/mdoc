@@ -280,6 +280,22 @@ impl Tracking {
         merge(&mut self.exclusions, exclusions, |o| o.range.start);
         self.index();
     }
+    /// Take away the occurrence pins `unpinned` names, as part of the
+    /// current step.
+    pub(crate) fn unpin(&mut self, unpinned: impl Fn(&Assignment) -> bool) {
+        let mut removed = Vec::new();
+        self.assignments.retain(|a| {
+            if unpinned(a) {
+                removed.push(a.clone());
+                false
+            } else {
+                true
+            }
+        });
+        if let Some(delta) = self.current.and_then(|id| self.journal.get_mut(&id)) {
+            delta.removed_assignments.extend(removed);
+        }
+    }
     pub(crate) fn remove_keeps_for(&mut self, original: &str) {
         let mut removed = Vec::new();
         self.exclusions.retain(|e| {

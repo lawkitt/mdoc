@@ -422,10 +422,48 @@ impl Mapping {
         Numbers::new(start, used, given)
     }
 
+    /// Every generated alias up to the highest number given or held per
+    /// category: what a document arriving here may not keep, gaps included.
+    pub fn given_aliases(&self) -> Vec<String> {
+        let mut highest: Vec<(&str, u64)> = (self.given.iter())
+            .map(|(token, number)| (token.as_str(), *number))
+            .collect();
+        for alias in
+            (self.identities.iter()).flat_map(|i| std::iter::once(&i.alias).chain(&i.previous))
+        {
+            let Some((token, digits)) = alias.split_once('_') else {
+                continue;
+            };
+            let (Some(category), Ok(number)) = (
+                Category::ALL.into_iter().find(|c| c.token() == token),
+                digits.parse::<u64>(),
+            ) else {
+                continue;
+            };
+            match highest.iter_mut().find(|(t, _)| *t == category.token()) {
+                Some((_, kept)) => *kept = (*kept).max(number),
+                None => highest.push((category.token(), number)),
+            }
+        }
+        (highest.into_iter())
+            .flat_map(|(token, number)| (1..=number).map(move |n| format!("{token}_{n}")))
+            .collect()
+    }
+
     /// Keep what a numbering gave (`given`, [`Numbers::given`]), so one
     /// made again gives none of it.
     pub fn keep_given(&mut self, given: &[(Category, u64)]) {
         for &(category, number) in given {
+            // A number an alias here holds needs no record of its own.
+            let held = (self.identities.iter())
+                .flat_map(|i| std::iter::once(&i.alias).chain(&i.previous))
+                .filter_map(|alias| alias.strip_prefix(category.token())?.strip_prefix('_'))
+                .filter_map(|digits| digits.parse::<u64>().ok())
+                .max()
+                .unwrap_or(0);
+            if number <= held {
+                continue;
+            }
             let token = category.token();
             match self.given.iter_mut().find(|(t, _)| t == token) {
                 Some((_, kept)) => *kept = (*kept).max(number),

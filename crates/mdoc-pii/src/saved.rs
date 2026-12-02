@@ -123,6 +123,8 @@ pub(crate) struct SavedPolicy {
     pub every_mention: Vec<u64>,
     #[serde(default)]
     pub absorbed: Vec<(u64, Vec<String>)>,
+    #[serde(default)]
+    pub dropped: Vec<(u64, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

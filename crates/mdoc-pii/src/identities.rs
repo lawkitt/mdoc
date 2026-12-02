@@ -43,6 +43,9 @@ pub struct IdentityPolicy {
     /// The keys of identities merged into this one: its mapping folds them
     /// in. Follows undo, so an undone merge names none.
     absorbed: HashMap<u64, Vec<String>>,
+    /// Wordings an identity lost to Not a name whose mark was made again
+    /// for someone new: still taken out of that identity on save.
+    dropped: Vec<(u64, Arc<str>)>,
 }
 pub type IdentitySnapshot = Arc<IdentityPolicy>;
 /// A mark's policy while a scan reads as if it was not made.
@@ -101,6 +104,9 @@ impl IdentityStore {
             automatic: sorted(&policy.automatic),
             every_mention: sorted(&policy.every_mention),
             absorbed: sorted_pairs(&policy.absorbed),
+            dropped: (policy.dropped.iter())
+                .map(|(id, wording)| (*id, wording.to_string()))
+                .collect(),
         };
         let mut normalized: Vec<_> = self
             .normalized
@@ -140,6 +146,9 @@ impl IdentityStore {
                 automatic: policy.automatic.into_iter().collect(),
                 every_mention: policy.every_mention.into_iter().collect(),
                 absorbed: policy.absorbed.into_iter().collect(),
+                dropped: (policy.dropped.into_iter())
+                    .map(|(id, wording)| (id, Arc::from(wording)))
+                    .collect(),
             }),
             normalized: normalized
                 .into_iter()
@@ -185,6 +194,17 @@ impl IdentityStore {
     }
     pub(super) fn retired_aliases(&self, id: u64) -> &[String] {
         self.policy.retired.get(&id).map_or(&[], Vec::as_slice)
+    }
+    /// Not a name decisions kept through a mark made again
+    /// ([`super::Review::add_manual`]).
+    pub(super) fn dropped(&self) -> &[(u64, Arc<str>)] {
+        &self.policy.dropped
+    }
+    pub(super) fn drop_wording(&mut self, id: u64, wording: Arc<str>) {
+        let dropped = &mut Arc::make_mut(&mut self.policy).dropped;
+        if !dropped.contains(&(id, wording.clone())) {
+            dropped.push((id, wording));
+        }
     }
     pub(super) fn absorbed(&self, id: u64) -> &[String] {
         self.policy.absorbed.get(&id).map_or(&[], Vec::as_slice)
@@ -677,6 +697,7 @@ impl Review {
             policy.edited.remove(&id);
             policy.retired.remove(&id);
             policy.absorbed.remove(&id);
+            policy.dropped.retain(|(owner, _)| *owner != id);
             policy.primary.remove(&id);
             policy
                 .variants

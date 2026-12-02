@@ -408,18 +408,14 @@ impl Run<'_> {
             let Some(project) = project else {
                 continue;
             };
+            // By id: two ids with one alias are two people, whatever their
+            // wordings.
             for identity in identities {
-                // Two people in one identity is a merge, not this gap.
-                let [original] = &identity.originals[..] else {
-                    continue;
-                };
                 let key = (project.clone(), identity.alias.clone());
-                let (other, name) =
-                    (holders.entry(key)).or_insert((document, original.to_string()));
-                if *other != document && **name != **original && self.world.gaps.collided.is_none()
-                {
+                let (other, id) = (holders.entry(key)).or_insert((document, identity.id.clone()));
+                if *other != document && *id != identity.id && self.world.gaps.collided.is_none() {
                     self.world.gaps.collided = Some(format!(
-                        "documents {other} and {document} give {name} and {original} one alias, {}",
+                        "documents {other} and {document} give two ids one alias, {}",
                         identity.alias
                     ));
                 }

@@ -711,3 +711,18 @@ fn a_mark_made_again_after_undo_is_the_same_identity(cx: &mut TestAppContext) {
     assert_ne!(again.0, marked.0);
     assert_ne!(again.1, marked.1);
 }
+
+/// An alias given to a mark undone before any save is written with the
+/// Project, so no member is given it after a restart.
+#[gpui::test]
+fn an_alias_given_to_an_undone_mark_is_written(cx: &mut TestAppContext) {
+    let mut m = members(cx, ["Anna Petrova signed.", "Boris Ivanov paid."], &[]);
+    let first = m.first.clone();
+    m.mark(&first, "Anna Petrova");
+    m.undo(&first);
+    m.settle();
+    first.update(m.cx, |view, cx| view.review_changed(cx));
+    m.settle();
+    let stored = vault(&m.tabs, m.cx).project(&m.project).unwrap();
+    assert_eq!(stored.mapping.given, [("PERSON".to_string(), 1)]);
+}

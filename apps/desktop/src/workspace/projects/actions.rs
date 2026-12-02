@@ -370,8 +370,15 @@ impl Workspace {
                 .unwrap_or_default()
         };
         // The mapping keeps what the Project's numbering gave, so a
-        // renumbering never gives it again.
+        // renumbering never gives it again, after a restart too.
+        let given = |projects: &super::Projects| {
+            (projects.project(&link.id)).map(|project| project.mapping.given.clone())
+        };
+        let given_before = given(&self.projects);
         self.projects.numbered(&link.id);
+        if given(&self.projects) != given_before {
+            self.write_project(&link.id, cx);
+        }
         // What this tab must follow of the fold, even when it changed
         // nothing in the Project.
         let mut follow = Vec::new();

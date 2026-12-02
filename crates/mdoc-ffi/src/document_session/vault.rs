@@ -52,6 +52,8 @@ pub(super) struct Place {
 pub(super) struct FromVault {
     pub document: mdoc_vault::Document,
     pub project: Option<Project>,
+    /// Its mapping's numbering, shared by the handle's sessions.
+    pub numbers: Arc<mdoc_pii::numbering::Numbers>,
 }
 
 /// Where `save_into_vault` put the document.
@@ -111,9 +113,17 @@ impl DocumentSession {
             #[cfg(not(target_os = "android"))]
             unlocked_docx: None,
         };
+        let numbers = match &project {
+            Some(project) => vault.numbers(&project.id, &project.mapping),
+            None => vault.numbers(&document.id, &document.mapping),
+        };
         let opened = super::Opened {
             origin: document.origin.into(),
-            vault: Some(FromVault { document, project }),
+            vault: Some(FromVault {
+                document,
+                project,
+                numbers,
+            }),
         };
         self.open(imported, &cancel, Some(opened))
     }
@@ -138,11 +148,15 @@ impl DocumentSession {
                 Err(CoreError::project("This document is in another Project."))
             }
             _ => {
-                document.review.join(
-                    &project.mapping.exported(),
-                    &project.mapping.reserved_aliases(),
-                    Linking::ByWording,
-                )?;
+                // Numbered by the Project from now on; its numbers so far are
+                // taken, gaps included.
+                let numbers = vault.numbers(&project_id, &project.mapping);
+                document.review.set_numbers(numbers);
+                let mut reserved = project.mapping.reserved_aliases();
+                reserved.extend(project.mapping.given_aliases());
+                document
+                    .review
+                    .join(&project.mapping.exported(), &reserved, Linking::ByWording)?;
                 document.review.dismiss_pairs(&project.dismissed_hints);
                 document.skip = project.skipped();
                 document.vault = Some(Place {
@@ -658,8 +672,9 @@ impl Document {
         let FromVault {
             document: stored,
             project,
+            numbers,
         } = from;
-        open_review(&mut self.review, &stored, project.as_ref());
+        open_review(&mut self.review, &stored, project.as_ref(), Some(numbers));
         self.scanned = stored.scanned;
         // Saved unscanned and not Ready: it may have been left mid-edit, so
         // none of its text counts as scanned.
@@ -704,9 +719,10 @@ fn open_review(
     review: &mut super::review::ReviewText,
     stored: &mdoc_vault::Document,
     project: Option<&Project>,
+    numbers: Option<Arc<mdoc_pii::numbering::Numbers>>,
 ) {
     let mapping: &Mapping = project.map_or(&stored.mapping, |p| &p.mapping);
-    review.set_numbers(Arc::new(mapping.numbers(0)));
+    review.set_numbers(numbers.unwrap_or_else(|| Arc::new(mapping.numbers(0))));
     let restored = (stored.review.clone()).is_some_and(|saved| review.reopen(saved).is_ok());
     // Every retired alias stays retired, this document's own Not a name's
     // too: Undo starts afresh, so nothing here can give it back.
@@ -747,7 +763,7 @@ pub(crate) fn vault_counts(
     project: Option<&Project>,
 ) -> super::Counts {
     let mut review = super::review::ReviewText::new(stored.markdown.clone());
-    open_review(&mut review, stored, project);
+    open_review(&mut review, stored, project, None);
     review.counts()
 }
 

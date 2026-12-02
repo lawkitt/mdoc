@@ -4117,3 +4117,26 @@ fn a_scan_keeps_a_marks_merge_undoable() {
     travel(&mut review, 1, 2);
     assert_eq!(alias(&review), merged);
 }
+
+/// A wording taken off as Not a name and marked again is someone new, and
+/// the identity it was taken out of still loses it on save.
+#[test]
+fn a_mark_made_again_after_not_a_name_keeps_the_old_decision() {
+    let source = "Ann signed.";
+    let mut review = Review::default();
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let old = review.variant_identity(group).unwrap();
+    let old_key = review.identity(old).unwrap().key.clone();
+    let mentions: Vec<_> = (review.candidates().iter())
+        .map(|c| (c.variant, c.range.clone()))
+        .collect();
+    review.not_a_name_mentions(mentions, &Default::default());
+    assert_eq!(
+        review.not_a_name_pairs(),
+        [(old_key.clone(), "Ann".to_string())]
+    );
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let fresh = review.variant_identity(group).unwrap();
+    assert_ne!(review.identity(fresh).unwrap().key, old_key);
+    assert_eq!(review.not_a_name_pairs(), [(old_key, "Ann".to_string())]);
+}

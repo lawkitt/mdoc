@@ -40,6 +40,10 @@ pub struct Vault {
     writes: Mutex<()>,
     /// Moves Undo can still take back, and where text was shared from.
     undo: Mutex<Undo>,
+    /// Each mapping's numbering, by its owner (a Project's id, or an
+    /// Unfiled Document's), shared by every session of this handle that
+    /// has it open, so two never give one alias.
+    numbers: Mutex<HashMap<String, Arc<mdoc_pii::numbering::Numbers>>>,
     /// Run once by a document's save once it holds the write lock, before
     /// it writes.
     #[cfg(test)]
@@ -196,6 +200,7 @@ impl Vault {
             store: mdoc_vault::Vault::open(root, &key)?,
             writes: Mutex::new(()),
             undo: Mutex::default(),
+            numbers: Mutex::default(),
             #[cfg(test)]
             during_save: Mutex::default(),
         }))
@@ -699,5 +704,33 @@ impl From<DocumentSourceKind> for mdoc_vault::SourceKind {
             DocumentSourceKind::Markdown => Self::Markdown,
             DocumentSourceKind::Text => Self::Text,
         }
+    }
+}
+
+impl Vault {
+    /// The numbering of the mapping `owner` holds (a Project's id, or an
+    /// Unfiled Document's), made from `mapping` the first time and taught
+    /// what it holds every time after.
+    pub(crate) fn numbers(
+        &self,
+        owner: &str,
+        mapping: &mdoc_vault::Mapping,
+    ) -> Arc<mdoc_pii::numbering::Numbers> {
+        let mut all = self.numbers.lock().unwrap_or_else(|e| e.into_inner());
+        let numbers = (all.entry(owner.to_string()))
+            .or_insert_with(|| Arc::new(mapping.numbers(0)))
+            .clone();
+        numbers.learn_all(
+            (mapping.identities.iter())
+                .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.iter().cloned())),
+        );
+        let given = (mapping.given.iter()).filter_map(|(token, number)| {
+            let category = mdoc_pii::Category::ALL
+                .into_iter()
+                .find(|c| c.token() == token)?;
+            Some(format!("{}_{number}", category.token()))
+        });
+        numbers.learn_all(given);
+        numbers
     }
 }
