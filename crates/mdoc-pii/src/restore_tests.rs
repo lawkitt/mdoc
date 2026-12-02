@@ -1650,3 +1650,43 @@ fn a_rewrite_of_aliases_keeps_pending_proposals() {
     let saved = review.save();
     assert!(!saved.awaits_discovery());
 }
+
+/// Review of #1531: a wording two identities of the arriving document hold
+/// links to none of the Project's, though only one there holds it.
+#[test]
+fn a_wording_two_document_identities_hold_links_nowhere() {
+    let with = |alias: &str, id: &str, originals: &[&str]| ExportedIdentity {
+        id: id.into(),
+        ..identity(alias, Category::Person, originals)
+    };
+    let project = [with("PERSON_1", "a", &["J. L. Penrow", "Penrow"])];
+    let document = [
+        (1, with("PERSON_1", "b", &["Penrow"])),
+        (2, with("PERSON_2", "c", &["M. K. Penrow", "Penrow"])),
+    ];
+    let plan = plan_join(&project, &document, &[], Linking::ByWording);
+    assert!(plan.keys.is_empty(), "neither takes J. L. Penrow's id");
+    assert_eq!(plan.unmatched.len(), 1);
+}
+
+/// Review of #1531: a wording two seeded identities hold is proposed as an
+/// identity of its own, for the user to link, not as the first one's.
+#[test]
+fn a_wording_two_seeded_identities_hold_is_its_own_proposal() {
+    let text = "Penrow signed.";
+    let mut review = Review::default();
+    let project = [
+        identity("PERSON_1", Category::Person, &["J. L. Penrow", "Penrow"]),
+        identity("PERSON_2", Category::Person, &["M. K. Penrow", "Penrow"]),
+    ];
+    let ids = review.seed(&project, text);
+    let penrow = (review.variants().iter())
+        .find(|v| &*v.original == "Penrow")
+        .unwrap()
+        .id;
+    let identity = review.variant_identity(penrow).unwrap();
+    assert!(!ids.contains(&identity));
+    let alias = &review.identity(identity).unwrap().alias;
+    assert!(alias != "PERSON_1" && alias != "PERSON_2", "{alias}");
+    assert_eq!(review.candidates().len(), 1, "proposed");
+}

@@ -935,6 +935,25 @@ impl Review {
     ) -> Vec<u64> {
         self.revision.advance();
         let mut ids = Vec::with_capacity(identities.len());
+        // A wording two of them hold names neither: it is proposed as its
+        // own identity, for the user to link.
+        let shared = |original: &Arc<str>| {
+            (identities.iter())
+                .filter(|e| e.originals.contains(original))
+                .nth(1)
+                .is_some()
+        };
+        // Every alias they bring is taken before any is issued here.
+        for exported in identities {
+            for alias in std::iter::once(&exported.alias).chain(&exported.previous) {
+                self.occupied_tokens.insert(alias.clone());
+            }
+            (self.numbering.0).learn(
+                &mut std::iter::once(&exported.alias)
+                    .chain(&exported.previous)
+                    .cloned(),
+            );
+        }
         for exported in identities {
             // An identity this review has by its id already takes the
             // wordings: one id is one identity.
@@ -967,14 +986,6 @@ impl Review {
                 }
             };
             ids.push(id);
-            for alias in std::iter::once(&exported.alias).chain(&exported.previous) {
-                self.occupied_tokens.insert(alias.clone());
-            }
-            (self.numbering.0).learn(
-                &mut std::iter::once(&exported.alias)
-                    .chain(&exported.previous)
-                    .cloned(),
-            );
             for original in &exported.originals {
                 if !on_step
                     && let Some(group) = (self.candidates.by_original(original))
@@ -996,6 +1007,10 @@ impl Review {
                     }
                     continue;
                 }
+                let id = match shared(original) {
+                    true => self.new_identity(exported.category),
+                    false => id,
+                };
                 self.next_id += 1;
                 self.candidates.push(super::Variant {
                     id: self.next_id,
@@ -1201,7 +1216,14 @@ pub fn plan_join_past(
             .flatten()
             .or_else(|| {
                 (linking == Linking::ByWording).then_some(())?;
-                sole_holder(project, &doc.originals).filter(|at| free(&project[*at]))
+                // A wording another identity of this document holds too
+                // names no one in particular.
+                let own: Vec<&Arc<str>> = (doc.originals.iter())
+                    .filter(|o| {
+                        !(document.iter()).any(|(other, d)| other != id && d.originals.contains(o))
+                    })
+                    .collect();
+                sole_holder(project, &own).filter(|at| free(&project[*at]))
             });
         let target = match found {
             Some(index) => {

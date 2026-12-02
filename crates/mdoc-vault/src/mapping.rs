@@ -512,6 +512,16 @@ impl Mapping {
         self.reserved(|_| true)
     }
 
+    /// The ids of identities forgotten here (not emptied by a Not a name),
+    /// with the ids folded into them: a saved review still holding one
+    /// forgets it too.
+    pub fn forgotten_ids(&self) -> Vec<String> {
+        (self.identities.iter())
+            .filter(|identity| identity.originals.is_empty() && identity.not_a_name_by.is_none())
+            .flat_map(|identity| identity.ids().cloned())
+            .collect()
+    }
+
     /// [`Self::reserved_aliases`] but those `document`'s own Not a name
     /// reserved, which its undo may give back.
     pub fn reserved_aliases_for(&self, document: &str) -> Vec<String> {
@@ -925,7 +935,22 @@ impl Mapping {
         // Aliases the Project's open members hold unsaved are taken too
         // (round 3, finding 7).
         let live: HashSet<String> = live.iter().cloned().collect();
-        for identity in identities {
+        // Wordings link against this mapping as it stood before: an
+        // identity adopted now is no holder for the next one.
+        let here: Vec<ExportedIdentity> = (self.identities.iter())
+            .map(|i| ExportedIdentity {
+                id: i.id.clone(),
+                absorbed: Vec::new(),
+                alias: i.alias.clone(),
+                previous: Vec::new(),
+                category: Category::Person,
+                custom: false,
+                originals: (i.originals.iter())
+                    .map(|o| Arc::from(o.as_str()))
+                    .collect(),
+            })
+            .collect();
+        for (at, identity) in identities.iter().enumerate() {
             let free: Vec<String> = (identity.ids())
                 .filter(|id| self.bound(id).is_none())
                 .cloned()
@@ -933,22 +958,16 @@ impl Mapping {
             let answering = (identity.ids()).find_map(|id| self.bound(id).map(|i| i.id.clone()));
             let same = match answering {
                 Some(id) => self.identities.iter().position(|i| i.id == id),
-                // A wording only one identity here holds joins it.
+                // A wording only one identity here holds joins it, unless
+                // another identity coming in holds it too.
                 None => {
-                    let here: Vec<ExportedIdentity> = (self.identities.iter())
-                        .map(|i| ExportedIdentity {
-                            id: i.id.clone(),
-                            absorbed: Vec::new(),
-                            alias: i.alias.clone(),
-                            previous: Vec::new(),
-                            category: Category::Person,
-                            custom: false,
-                            originals: (i.originals.iter())
-                                .map(|o| Arc::from(o.as_str()))
-                                .collect(),
+                    let own: Vec<&String> = (identity.originals.iter())
+                        .filter(|o| {
+                            !(identities.iter().enumerate())
+                                .any(|(other, i)| other != at && i.originals.contains(o))
                         })
                         .collect();
-                    mdoc_pii::restore::sole_holder(&here, &identity.originals)
+                    mdoc_pii::restore::sole_holder(&here, &own)
                 }
             };
             if let Some(index) = same {

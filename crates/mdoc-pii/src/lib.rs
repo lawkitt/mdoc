@@ -701,6 +701,41 @@ impl Review {
         self.revision.advance();
         self.tracking.prepare_corrections(plans)
     }
+    /// A moved document's Keeps of wordings that exactly one of `holders`
+    /// (the Project it joins) holds become proposals again, for that
+    /// identity here by its id: a name the Project knows is not kept
+    /// there just because it was elsewhere. The review is at history
+    /// state `history`. Returns how many.
+    pub fn repropose_kept(&mut self, holders: &[restore::ExportedIdentity], history: u64) -> usize {
+        let holder = |review: &Self, wording: &Arc<str>| {
+            let at = restore::sole_holder(holders, std::slice::from_ref(wording))?;
+            review.identity_by_key(&holders[at].id)
+        };
+        // Kept everywhere: the wording's variant.
+        let groups: Vec<(u64, u64)> = (self.variants().iter())
+            .filter(|variant| variant.kept && !self.cancelled_mark(variant.id))
+            .filter_map(|variant| Some((variant.id, holder(self, &variant.original)?)))
+            .collect();
+        for (group, identity) in &groups {
+            self.set_kept(*group, false);
+            let _ = self.assign_variant(*group, *identity);
+        }
+        // Kept occurrences: each is proposed for that identity.
+        let mentions: Vec<(Range<usize>, u64)> = (self.kept_mentions().into_iter())
+            .filter_map(|(range, wording, _)| Some((range, holder(self, &wording)?)))
+            .collect();
+        let ranges = mentions.iter().map(|(r, _)| (r.start, r.end)).collect();
+        self.tracking.unkeep(&ranges);
+        for (range, identity) in &mentions {
+            self.tracking
+                .commit_assignment(history, range.clone(), *identity);
+        }
+        if !mentions.is_empty() {
+            let source = self.source.clone();
+            self.refresh(&source);
+        }
+        groups.len() + mentions.len()
+    }
     /// Rewrite `source`, this review's text at history state `history`,
     /// with `plans` (alias corrections) as one edit outside any editor, as
     /// a move does: the review follows the text, at state `history + 1`.

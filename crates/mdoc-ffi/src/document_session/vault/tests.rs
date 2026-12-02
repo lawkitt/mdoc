@@ -606,11 +606,12 @@ fn a_moved_ready_document_lists_not_ready_until_its_next_save() {
 }
 
 /// #1292: a moved document whose save does not come out Ready still
-/// refuses. Moved into a Project that knows a name it kept, its Keep comes
-/// along (#1531), and neither a save nor the outbound check lets its text
-/// leave: the Project's name stands as written.
+/// refuses. Moved into a Project that knows a name it kept, that name is
+/// proposed there (#1531: a Keep holds only where it was made): the list
+/// says so, and neither a save nor the outbound check lets its text leave
+/// until the proposal is decided.
 #[test]
-fn a_moved_document_keeping_a_project_name_refuses_after_its_save() {
+fn a_moved_document_with_a_proposal_left_refuses_after_its_save() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let project = vault.create_project("Lease".into()).unwrap();
@@ -639,20 +640,17 @@ fn a_moved_document_keeping_a_project_name_refuses_after_its_save() {
     let moved = (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
     assert_eq!(
         (moved.document.phase, moved.document.proposed),
-        (DocumentPhase::Reviewing, 0)
+        (DocumentPhase::Reviewing, 1)
     );
     let (again, opened) = reopened(&vault, &id);
-    assert_eq!(opened.kept, 1, "Bob Hart, kept as it was");
+    assert_eq!(opened.proposed, 1, "Bob Hart, known in the Project");
     again.save_pending_into_vault(vault.clone()).unwrap();
     assert_ne!(
         vault.readiness(id.clone()).unwrap(),
         crate::vault::Readiness::Ready
     );
     assert!(vault.text_for_ai(id.clone()).is_err(), "the tap refuses");
-    assert!(matches!(
-        vault.readiness(id).unwrap(),
-        crate::vault::Readiness::NamesNotReplaced { .. }
-    ));
+    assert_eq!(vault.document(id).unwrap().phase, DocumentPhase::Reviewing);
 }
 
 /// A new document follows its first line and goes when left empty.

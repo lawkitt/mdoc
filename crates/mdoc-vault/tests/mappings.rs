@@ -1873,6 +1873,155 @@ fn a_wording_two_identities_hold_joins_neither() {
     assert_eq!(mapping.identities.len(), 3);
 }
 
+/// A Project member as a save leaves it: its review seeded with the
+/// Project's names and the occurrences of `replace` replaced. Its text,
+/// written into a new member called `title`.
+fn member(vault: &Vault, project: &str, text: &str, replace: &[&str], title: &str) -> String {
+    let mapping = vault.project(project).unwrap().mapping;
+    let mut review = mdoc_pii::Review::default();
+    review.seed(&mapping.exported(), text);
+    let plans: Vec<_> = (review.pending_plans(text, &Default::default()).unwrap())
+        .into_iter()
+        .filter(|plan| replace.contains(&&text[plan.range.clone()]))
+        .collect();
+    let replaced = review.rewrite(text, &plans, 0);
+    review.refresh(&replaced);
+    let document = new_document(vault, Some(project), title, &replaced);
+    vault
+        .update_document(&document, |d| {
+            d.review = Some(review.save());
+            d.scanned = true;
+        })
+        .unwrap();
+    document
+}
+
+/// The moved document's saved review.
+fn moved_review(vault: &Vault, document: &str) -> (mdoc_vault::Document, mdoc_pii::Review) {
+    let stored = vault.document(document).unwrap();
+    let review =
+        mdoc_pii::Review::restore(stored.review.clone().unwrap(), &stored.markdown, 0).unwrap();
+    (stored, review)
+}
+
+/// Review of #1531: a move proposes a wording its old Project learned
+/// since the save, though the document replaced another wording of that
+/// name already, and carries it into its new mapping.
+#[test]
+fn a_move_proposes_a_wording_its_project_learned_since() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Jane Smith"])],
+        "Brief",
+    );
+    let memo = member(
+        &vault,
+        &project,
+        "Jane Smith met Janet Williams.",
+        &["Jane Smith"],
+        "Memo",
+    );
+    assert_eq!(text(&vault, &memo), "PERSON_1 met Janet Williams.");
+    // Another member links Janet Williams to Jane.
+    vault
+        .update_project(&project, |p| {
+            p.mapping.identities[0]
+                .originals
+                .push("Janet Williams".into());
+        })
+        .unwrap();
+    vault.move_document(&memo, None).unwrap();
+    let (stored, review) = moved_review(&vault, &memo);
+    let proposed: Vec<_> = (review.candidates().iter())
+        .map(|c| &stored.markdown[c.range.clone()])
+        .collect();
+    assert_eq!(proposed, ["Janet Williams"]);
+    let jane = stored.mapping.identity_named("PERSON_1").unwrap();
+    assert!(jane.originals.contains(&"Janet Williams".to_string()));
+}
+
+/// Review of #1531: an identity the old Project forgot since the save does
+/// not come back with a move.
+#[test]
+fn a_move_does_not_bring_back_a_forgotten_identity() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+        ],
+        "Brief",
+    );
+    let memo = member(
+        &vault,
+        &project,
+        "Anna Petrova met Boris Ivanov.",
+        &["Anna Petrova", "Boris Ivanov"],
+        "Memo",
+    );
+    vault
+        .update_project(&project, |p| {
+            let anna = p.mapping.identity_named("PERSON_1").unwrap().id.clone();
+            assert!(p.forget_identity(&anna));
+        })
+        .unwrap();
+    vault.move_document(&memo, None).unwrap();
+    let (stored, review) = moved_review(&vault, &memo);
+    assert!(
+        !(stored.mapping.exported().iter())
+            .any(|e| e.originals.iter().any(|o| &**o == "Anna Petrova")),
+        "Anna stays forgotten"
+    );
+    assert!(
+        review
+            .applied()
+            .iter()
+            .all(|a| a.step.original() != "Anna Petrova")
+    );
+    assert_eq!(restored(&stored.mapping, "PERSON_2."), "Boris Ivanov.");
+}
+
+/// Review of #1531: an alias pasted into the text as a plain token means
+/// whom it meant in the old Project, so a move renumbers it with the
+/// occurrence it was copied from.
+#[test]
+fn a_pasted_alias_moves_with_the_name_it_meant() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (from, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Alice Moore"])],
+        "Brief",
+    );
+    let memo = member(
+        &vault,
+        &from,
+        "Alice Moore wrote. PERSON_1 agreed.",
+        &["Alice Moore"],
+        "Memo",
+    );
+    assert_eq!(text(&vault, &memo), "PERSON_1 wrote. PERSON_1 agreed.");
+    let (to, _) = saved(
+        &vault,
+        "PERSON_1 sued.",
+        &[person("PERSON_1", &["Bob Stone"])],
+        "Lease",
+    );
+    let moved = vault.move_document(&memo, Some(&to)).unwrap();
+    assert_eq!(moved.document.markdown, "PERSON_2 wrote. PERSON_2 agreed.");
+    assert_eq!(
+        restored_in(&vault, &to, &moved.document.markdown),
+        "Alice Moore wrote. Alice Moore agreed."
+    );
+}
+
 /// A mark taken back (#1451) is noted by its own (identity, wording) pair
 /// and stays in the mapping; another wording of its identity that is Not a
 /// name goes, and so does the same one once it is Not a name itself.

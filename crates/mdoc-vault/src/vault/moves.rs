@@ -287,8 +287,8 @@ impl Vault {
     ) -> Result<Moved, VaultError> {
         let from_mapping = from.as_ref().map_or(&stored.mapping, |p| &p.mapping);
         let still_finding = still_finding(stored).map_err(VaultError::Names)?;
-        let (text, exported, review) = realias(stored, from_mapping, to.mapping(), live)
-            .map_err(VaultError::Names)?;
+        let (text, exported, review) =
+            realias(stored, from_mapping, to.mapping(), live).map_err(VaultError::Names)?;
         // Its replies follow it, so the names they are bound to come along
         // even where its text no longer uses them.
         let ids: Vec<Vec<String>> = (exported.iter())
@@ -543,13 +543,27 @@ fn realias(
     review.reserve_aliases(&from.reserved_aliases());
     let from_exported = from.exported();
     if kept {
-        // As it would reopen in `from`: the names `from` learned since it
-        // was saved are proposed.
+        // As it would reopen in `from`: what `from` forgot since it was
+        // saved goes, the names and wordings it learned are proposed, and
+        // an alias of `from` pasted as text means whom it means there.
+        for key in from.forgotten_ids() {
+            review.forget_project_identity(&key);
+        }
         let missing: Vec<_> = (from_exported.iter())
-            .filter(|name| review.lacks(name))
-            .cloned()
+            .filter_map(|name| {
+                if review.identity_by_key(&name.id).is_none() {
+                    return Some(name.clone());
+                }
+                let mut name = name.clone();
+                (name.originals).retain(|o| !review.variants().iter().any(|v| v.original == *o));
+                (!name.originals.is_empty()).then_some(name)
+            })
             .collect();
         review.seed(&missing, text);
+        let (bound, ids): (Vec<_>, Vec<_>) = (from_exported.iter())
+            .filter_map(|name| Some((name.clone(), review.identity_by_key(&name.id)?)))
+            .unzip();
+        review.relink(text, &bound, &ids, 0);
     } else {
         // Nothing better is known: each token relinks to its primary wording.
         review.refresh(text);
@@ -587,6 +601,9 @@ fn realias(
         .filter(|c| review.identity_by_key(&c.id).is_none())
         .collect();
     review.seed(&unmatched, &out);
+    // A Keep of a name `to` knows is proposed again there, after the
+    // rewrite (state 1).
+    review.repropose_kept(&to.exported(), 1);
     let exported = (review.export_identities().into_iter())
         .map(|mut identity| {
             identity.previous.clear();
