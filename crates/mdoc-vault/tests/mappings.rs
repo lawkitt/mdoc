@@ -3008,3 +3008,216 @@ fn names_held_apart_follow_one_record_holding_both() {
     assert_eq!(mapping.exported().len(), 1, "{mapping:?}");
     assert_one_holder_each(&mapping);
 }
+
+/// An Unfiled document naming `names` (people) in `source`, each marked by
+/// hand, with `merges` (indices, merged into) made before its names were
+/// applied, saved with its review and its mapping's links.
+fn unfiled_merged(
+    vault: &Vault,
+    source: &str,
+    names: &[&str],
+    merges: &[(usize, usize)],
+) -> String {
+    let mut review = mdoc_pii::Review::default();
+    review.refresh(source);
+    let ids: Vec<u64> = (names.iter())
+        .map(|name| {
+            let at = source.find(name).unwrap();
+            let group = review
+                .add_manual(source, at..at + name.len(), Category::Person)
+                .unwrap();
+            review.variant_identity(group).unwrap()
+        })
+        .collect();
+    for (from, into) in merges {
+        review.merge_identity(ids[*from], ids[*into]).unwrap();
+    }
+    let plans = review.pending_plans(source, &Default::default()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    review.refresh(&text);
+    let (exported, links) = (review.export_identities(), review.unsent_merge_ops());
+    review.mark_merges_sent(&links);
+    let memo = new_document(vault, None, "Memo", &text);
+    vault
+        .update_document(&memo, |d| {
+            d.review = Some(review.save());
+            d.scanned = true;
+            d.mapping.fold_document(&exported, &links, None);
+        })
+        .unwrap();
+    memo
+}
+
+/// The document's text as stored.
+fn shown(vault: &Vault, document: &str) -> String {
+    vault.document(document).unwrap().markdown
+}
+
+/// #1542 hub rule: a move adds names to the place it joins and never links
+/// or changes one that place holds. An Unfiled document that merged Anna
+/// into Dmitry moves into a Project holding only Anna: Anna's occurrences
+/// take the Project's Anna, Dmitry arrives apart as a new name, the
+/// Project's Anna is unchanged, and the move says the merge is apart.
+#[test]
+fn a_moved_merge_matching_one_name_there_comes_apart() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = unfiled_merged(
+        &vault,
+        "Anna Petrova met Dmitry Orlov.",
+        &["Anna Petrova", "Dmitry Orlov"],
+        &[(0, 1)],
+    );
+    assert_eq!(shown(&vault, &memo), "PERSON_2 met PERSON_2.");
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Anna Petrova"])],
+        "Brief",
+    );
+    let before = vault.project(&project).unwrap().mapping;
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert!(moved.apart);
+    assert_eq!(moved.document.markdown, "PERSON_1 met PERSON_2.");
+    assert_eq!(as_written(&vault, &memo), "Anna Petrova met Dmitry Orlov.");
+    let mapping = vault.project(&project).unwrap().mapping;
+    // Its record keeps its alias, wording and links; only the document's id
+    // for it is noted, as for any name a move matches by wording.
+    let anna = before.identity_named("PERSON_1").unwrap();
+    let after = mapping.identity(&anna.id).unwrap();
+    assert_eq!(
+        (&after.alias, &after.originals, &after.merged_into),
+        (&anna.alias, &anna.originals, &anna.merged_into)
+    );
+    assert!(
+        mapping.identities.iter().all(|i| i.merged_into.is_none()),
+        "{mapping:?}"
+    );
+    assert_eq!(mapping.exported().len(), 2, "{mapping:?}");
+    assert_one_holder_each(&mapping);
+}
+
+/// The hub rule, both names held apart there: the Project keeps them
+/// apart and the document follows, each occurrence the name holding its
+/// wording.
+#[test]
+fn a_moved_merge_whose_names_are_both_held_apart_comes_apart() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = unfiled_merged(
+        &vault,
+        "Anna Petrova met Dmitry Orlov.",
+        &["Anna Petrova", "Dmitry Orlov"],
+        &[(0, 1)],
+    );
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 and PERSON_2.",
+        &[
+            person("PERSON_1", &["Dmitry Orlov"]),
+            person("PERSON_2", &["Anna Petrova"]),
+        ],
+        "Brief",
+    );
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert!(moved.apart);
+    assert_eq!(moved.document.markdown, "PERSON_2 met PERSON_1.");
+    let mapping = vault.project(&project).unwrap().mapping;
+    assert_eq!(mapping.identities.len(), 2, "{mapping:?}");
+    assert!(
+        mapping.identities.iter().all(|i| i.merged_into.is_none()),
+        "{mapping:?}"
+    );
+    assert_one_holder_each(&mapping);
+}
+
+/// The hub rule, no name of the group held there: it arrives whole, its
+/// records added with their link.
+#[test]
+fn a_moved_merge_matching_nothing_there_arrives_whole() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = unfiled_merged(
+        &vault,
+        "Anna Petrova met Dmitry Orlov.",
+        &["Anna Petrova", "Dmitry Orlov"],
+        &[(0, 1)],
+    );
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Clara Moss"])],
+        "Brief",
+    );
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert!(!moved.apart);
+    // Its alias is the group's, taking no number the Project gave.
+    let group = moved.document.markdown[..8].to_string();
+    assert_ne!(group, "PERSON_1");
+    assert_eq!(moved.document.markdown, format!("{group} met {group}."));
+    let mapping = vault.project(&project).unwrap().mapping;
+    assert_eq!(mapping.exported().len(), 2, "{mapping:?}");
+    assert_eq!(
+        mapping.identities.len(),
+        3,
+        "each record its own: {mapping:?}"
+    );
+    let anna = (mapping.identities.iter())
+        .find(|i| i.originals == ["Anna Petrova"])
+        .unwrap();
+    let dmitry = mapping.identity_named(&group).unwrap();
+    assert_eq!(
+        anna.merged_into.as_deref(),
+        Some(dmitry.id.as_str()),
+        "{mapping:?}"
+    );
+    assert_one_holder_each(&mapping);
+}
+
+/// The hub rule, a group of three of which one name is held there: the
+/// group comes apart whole, that name follows its match and the other two
+/// arrive as two new names, apart.
+#[test]
+fn a_moved_group_of_three_with_one_name_held_there_comes_apart() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = unfiled_merged(
+        &vault,
+        "Anna Petrova, Boris Ivanov and Clara Moss.",
+        &["Anna Petrova", "Boris Ivanov", "Clara Moss"],
+        &[(1, 0), (2, 0)],
+    );
+    assert_eq!(shown(&vault, &memo), "PERSON_1, PERSON_1 and PERSON_1.");
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Boris Ivanov"])],
+        "Brief",
+    );
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert!(moved.apart);
+    let aliases: Vec<&str> = moved
+        .document
+        .markdown
+        .trim_end_matches('.')
+        .split([',', ' '])
+        .filter(|w| w.starts_with("PERSON_"))
+        .collect();
+    assert_eq!(aliases.len(), 3, "{aliases:?}");
+    assert_eq!(aliases[1], "PERSON_1");
+    assert!(
+        aliases[0] != aliases[2] && !aliases.ends_with(&["PERSON_1"]) && aliases[0] != "PERSON_1",
+        "{aliases:?}"
+    );
+    assert_eq!(
+        as_written(&vault, &memo),
+        "Anna Petrova, Boris Ivanov and Clara Moss."
+    );
+    let mapping = vault.project(&project).unwrap().mapping;
+    assert_eq!(mapping.exported().len(), 3, "{mapping:?}");
+    assert!(
+        mapping.identities.iter().all(|i| i.merged_into.is_none()),
+        "{mapping:?}"
+    );
+    assert_one_holder_each(&mapping);
+}

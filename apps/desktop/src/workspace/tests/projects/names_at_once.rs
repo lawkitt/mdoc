@@ -376,13 +376,13 @@ fn two_merges_of_one_name_into_different_names_settle_on_the_first(cx: &mut Test
     );
 }
 
-/// Review of the last step of #1542, finding 3: a member moved to Unfiled
-/// merges two of the Project's names there and is moved back while that
-/// merge still waits for its save. The merge travels with it: the Project
-/// links the names as for any merge a member sends, and the document and
-/// the Project agree.
+/// Review of the last step of #1542, finding 3, under the hub's rule: a
+/// member moved to Unfiled merges two of the Project's names there and is
+/// moved back while that merge still waits for its save. A move never links
+/// names the place it joins holds: the Project keeps them apart, the
+/// document follows, and a notice says they can be merged again.
 #[gpui::test]
-fn a_merge_made_unfiled_travels_back_into_the_project(cx: &mut TestAppContext) {
+fn a_merge_made_unfiled_comes_apart_back_in_the_project(cx: &mut TestAppContext) {
     let names = [
         ("Northwind Ltd", Organization),
         ("Elm Row LLP", Organization),
@@ -411,18 +411,30 @@ fn a_merge_made_unfiled_travels_back_into_the_project(cx: &mut TestAppContext) {
     let first = view_of(&m.tabs, m.cx, tab);
     let second = m.second.clone();
     let texts = (m.text(&first), m.text(&second));
+    let mut names = m.names();
+    names.sort();
     assert_eq!(
-        m.names(),
-        [pair("ORG_2", &["Elm Row LLP", "Northwind Ltd"])],
+        names,
+        [
+            pair("ORG_1", &["Northwind Ltd"]),
+            pair("ORG_2", &["Elm Row LLP"]),
+        ],
         "{texts:?}"
     );
-    assert_eq!(texts.0, "ORG_2, also ORG_2, paid.");
-    assert_eq!(texts.1, "ORG_2 and ORG_2 met.");
+    assert_eq!(texts.0, "ORG_1, also ORG_2, paid.");
+    assert_eq!(texts.1, "ORG_2 and ORG_1 met.");
+    let notice = m.notice();
+    assert!(
+        notice
+            .as_deref()
+            .is_some_and(|n| n.contains("are apart here")),
+        "{notice:?}"
+    );
 }
 
-/// Finding 3 with finding 1's rule: while the member is Unfiled, another
-/// merges the same name into a third. Moved back, the member follows the
-/// Project: its merge is not made, and nothing joins the other two.
+/// Finding 3 under the hub's rule: while the member is Unfiled, another
+/// merges the same name into a third. Moved back, the member's merge comes
+/// apart and each name follows the Project: nothing joins the other two.
 #[gpui::test]
 fn a_merge_made_unfiled_follows_the_project_that_merged_the_name_elsewhere(
     cx: &mut TestAppContext,

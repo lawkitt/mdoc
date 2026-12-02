@@ -394,6 +394,9 @@ impl Workspace {
                 };
                 let undo = (!matches!(moving, Moving::Undo)).then(|| (moved.undo.clone(), made));
                 self.show_toast(text, undo, window, cx);
+                if moved.apart {
+                    self.notices.post(text::merged_names_apart(&title));
+                }
                 // "Move to a new Project and share" asks now. A move into
                 // the shared Project asks only while it still is: a share
                 // made since the click is never undone (#1312).
