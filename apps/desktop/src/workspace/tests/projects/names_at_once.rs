@@ -412,10 +412,21 @@ fn a_renamed_name_merged_and_saved_stays_merged_after_undo(cx: &mut TestAppConte
     let group = m.paste(&first, "PERSON_2 signed.");
     let group = m.restored(&group);
     assert_eq!(group, "Boris Ivanov signed.");
-    for (view, alias) in [(&first, "PERSON_1"), (&second, "WITNESS")] {
+    // The reply box knows the aliases the review shows; `PERSON_1`, an
+    // alias a rename gave up, the Project restores.
+    for (view, alias) in [(&first, "WITNESS"), (&second, "WITNESS")] {
         let reply = m.paste(view, &format!("{alias} signed."));
         assert_eq!(m.restored(&reply), group, "{alias}");
     }
+    let saved = vault(&m.tabs, m.cx)
+        .save_reply(mdoc_vault::NewReply {
+            owner: mdoc_vault::ReplyOwner::Project(m.project.clone()),
+            title: "Reply".into(),
+            source_app: None,
+            markdown: "PERSON_1 signed.".into(),
+        })
+        .unwrap();
+    assert_eq!(m.restored(&saved.id), group);
     assert!(m.stays_merged_notice(), "{:?}", m.notice());
 }
 
