@@ -14,6 +14,14 @@ in [CONTEXT.md](../../CONTEXT.md).
 - Detection never changes text: applying proposals is explicit and
   undoable, and linking two wordings needs a user action unless the form is
   a unique propagated one.
+- An identity is matched by its id, never by alias or wording
+  ([ADR 0133](../adr/0133-an-identity-carries-one-id-everywhere.md)); a
+  wording joins an existing identity by itself only when exactly one holds it.
+- A generated alias keeps its identity for good, even when its mark is undone
+  before a save, so numbering has gaps. A custom alias another name holds or
+  held moves only by the user's confirmed choice.
+- Forms of one name share an alias. A document restores each occurrence as it
+  was written, through a move too; a reply restores one wording per identity.
 - 2 MiB with 20,000 occurrences is the stress benchmark, not a cap.
 
 ## Projects and Vault
@@ -55,8 +63,9 @@ in [CONTEXT.md](../../CONTEXT.md).
 - Desktop `session.json` stores opaque Vault ids only, never Project or
   Document titles.
 - Moving a document into a Project reconciles matching originals to the target
-  Project's aliases and updates the document text undoably; deleting a non-empty
-  Project always asks whether to move documents to Unfiled or delete them.
+  Project's aliases, keeps its review and updates the document text undoably;
+  deleting a non-empty Project always asks whether to move documents to
+  Unfiled or delete them.
 - Deleting a Project deletes its own AI replies whichever way its documents
   go; a document's replies go with the document.
 - There is no project-wide undo: a change reaches other open members as an edit

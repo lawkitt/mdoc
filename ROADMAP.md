@@ -27,7 +27,9 @@ Desktop, iOS and Android release separately, each when ready.
 
 ## Next
 
-In this order:
+First, **[Identity ids](https://github.com/lawkitt/mdoc/milestone/19)**, in
+0.5.0: one id for a name from the review to the Vault, which the redesign's
+names and Vault transfer build on. Then, in this order:
 
 1. **[Desktop redesign](https://github.com/lawkitt/mdoc/milestone/12)**, as
    0.5.0.
