@@ -279,6 +279,35 @@ fn sequence(seed: u64) -> Vec<Op> {
                 None => break,
             }
         }
+        if kind == Merge && rng.below(4) == 0 {
+            // #1527 Decision 21. A merge made Unfiled beside a name marked
+            // there, carried into a Project: whole, linked into the one
+            // group there holding some of its names, or apart. Or another
+            // member leaves, a merge lands in the Project, and it comes
+            // back, its move perhaps undone, landing Unfiled again.
+            let to = 1 + rng.below(11) as u8;
+            if rng.below(2) == 0 {
+                ops.extend([
+                    op(Move, document, 0, true),
+                    op(Mark, document, rng.below(6) as u8, true),
+                    op(Merge, document, rng.below(12) as u8, true),
+                    op(Save, 0, 0, true),
+                    op(Move, document, to, true),
+                ]);
+            } else {
+                let other = (document + 1 + rng.below(2) as u8) % DOCUMENTS.len() as u8;
+                ops.extend([
+                    op(Move, other, 0, true),
+                    op(Merge, document, rng.below(12) as u8, true),
+                    op(Save, 0, 0, true),
+                    op(Move, other, to, true),
+                ]);
+            }
+            if rng.below(2) == 0 {
+                ops.push(op(UndoMove, document, 0, true));
+            }
+            continue;
+        }
         if kind == Merge && rng.below(5) == 0 {
             // Made Unfiled, the merge travels into a Project with the next
             // move (#1542's last review, finding 3).
@@ -301,7 +330,13 @@ fn sequence(seed: u64) -> Vec<Op> {
         if kind == Merge && rng.below(2) == 0 {
             // The document moves with its merge, Unfiled or into another
             // Project, and that move is perhaps undone: a merge that reached
-            // a Project stays (#1527 Decisions 19 and 20).
+            // a Project stays (#1527 Decisions 19 and 20). Half the time
+            // from a quiet window, so the move rule sees how its merged
+            // group arrives: whole, linked into a group held there, or
+            // apart (Decision 21).
+            if rng.below(2) == 0 {
+                ops.push(op(Save, 0, 0, true));
+            }
             ops.push(op(Move, document, 1 + rng.below(11) as u8, true));
             if rng.below(2) == 0 {
                 ops.push(op(UndoMove, document, 0, true));
@@ -335,6 +370,9 @@ struct World {
     /// Names one by a merge a Project took: an Undo keeps them one (#1527
     /// Decision 19).
     kept: BTreeSet<(usize, usize)>,
+    /// Each document's own names when it last left Unfiled by a quiet move:
+    /// what an Undo of that move lands among.
+    left_unfiled: BTreeMap<String, Vec<mdoc_vault::Identity>>,
 }
 
 /// A merge made in a document, for its Undo.
@@ -389,6 +427,15 @@ struct Reached {
     merges: usize,
     renames: usize,
     forgets: usize,
+    /// Moves bringing a merged group (#1527 Decision 21): none of its names
+    /// held where it went, so it arrived whole;
+    arrived_whole: usize,
+    /// one group there held some, so the rest arrived linked into it;
+    arrived_joined: usize,
+    /// and the same back Unfiled by a move's Undo;
+    joined_on_undo: usize,
+    /// two or more groups there held them, so it came apart.
+    came_apart: usize,
 }
 
 impl Reached {
@@ -406,6 +453,12 @@ impl Reached {
             merges,
             renames,
             forgets,
+            // Too rare for the pull request's 20 seeds; the sweeps count
+            // them.
+            arrived_whole: _,
+            arrived_joined: _,
+            joined_on_undo: _,
+            came_apart: _,
         } = *self;
         let reached = [
             copies,
@@ -434,6 +487,10 @@ impl Reached {
         self.merges += other.merges;
         self.renames += other.renames;
         self.forgets += other.forgets;
+        self.arrived_whole += other.arrived_whole;
+        self.arrived_joined += other.arrived_joined;
+        self.joined_on_undo += other.joined_on_undo;
+        self.came_apart += other.came_apart;
     }
 }
 
@@ -458,10 +515,30 @@ impl std::fmt::Display for Failure {
 /// The clipboard before a copy.
 const BEFORE: &str = "before";
 
+/// Whether names new among `was` arrived linked to one another (a group
+/// arriving whole), and whether some arrived linked into a group `was`
+/// held (#1527 Decision 21).
+fn arrival(was: &[mdoc_vault::Identity], is: &[mdoc_vault::Identity]) -> (bool, bool) {
+    let old: BTreeSet<&str> = was.iter().map(|identity| identity.id.as_str()).collect();
+    let new = || {
+        is.iter()
+            .filter(|identity| !old.contains(identity.id.as_str()))
+    };
+    let into = |held: bool| {
+        new().any(|identity| {
+            (identity.merged_into.as_deref()).is_some_and(|to| old.contains(to) == held)
+        })
+    };
+    (into(false), into(true))
+}
+
 /// What [`Run::check_held`] compares.
 struct Held {
     names: BTreeMap<String, Vec<mdoc_vault::Identity>>,
     places: BTreeMap<String, Option<String>>,
+    /// Each Unfiled document's own names.
+    unfiled: BTreeMap<String, Vec<mdoc_vault::Identity>>,
+    notice: Option<String>,
 }
 
 /// A sequence's window, until its next restart.
@@ -550,8 +627,17 @@ impl Run<'_> {
     fn step(&mut self, op: Op) -> Result<(), String> {
         let document = op.a as usize % DOCUMENTS.len();
         // A move from a quiet window: nothing else writes while it runs.
-        let moving = matches!(op.kind, Move | UndoMove) && self.settled && !self.writing();
+        let moving =
+            matches!(op.kind, Move | MoveNew | UndoMove) && self.settled && !self.writing();
         let held = moving.then(|| self.held());
+        if let Some(held) = &held
+            && op.kind == Move
+        {
+            let id = self.world.documents[document].id.to_string();
+            if let Some(names) = held.unfiled.get(&id) {
+                self.world.left_unfiled.insert(id, names.clone());
+            }
+        }
         for merge in &mut self.world.merges {
             merge.stale |= match op.kind {
                 Merge | Rename => merge.document != document,
@@ -681,7 +767,7 @@ impl Run<'_> {
             self.check_refused(&before)?;
         }
         if let Some(held) = held.filter(|_| self.settled) {
-            self.check_held(&held)?;
+            self.check_held(&held, op.kind == UndoMove)?;
         }
         // Settled or not: what the window shows between two tasks is seen.
         self.follow_history();
@@ -1065,26 +1151,55 @@ impl Run<'_> {
                 Some((summary.id, project.mapping.identities))
             })
             .collect();
-        let places = (vault.documents().into_iter())
+        let places: BTreeMap<_, _> = (vault.documents().into_iter())
             .map(|summary| (summary.id, summary.project))
             .collect();
-        Held { names, places }
+        let unfiled = (places.iter())
+            .filter(|(_, place)| place.is_none())
+            .filter_map(|(id, _)| Some((id.clone(), vault.document(id).ok()?.mapping.identities)))
+            .collect();
+        let notice =
+            (self.cx).update(|_, cx| (self.tabs.read(cx).notices.message()).map(str::to_owned));
+        Held {
+            names,
+            places,
+            unfiled,
+            notice,
+        }
     }
 
     /// The move rule: a move adds names to the place a document joins, and
     /// never changes one held there before, its alias, wordings or links.
-    fn check_held(&mut self, before: &Held) -> Result<(), String> {
+    fn check_held(&mut self, before: &Held, undo: bool) -> Result<(), String> {
         let now = self.held();
+        let apart = now.notice != before.notice
+            && (now.notice.as_deref()).is_some_and(|n| n.contains("are apart here"));
+        self.world.reached.came_apart += usize::from(apart);
         for (document, place) in &now.places {
-            let Some(project) = place else {
-                continue;
-            };
             if before.places.get(document) == Some(place) {
                 continue;
             }
-            let (Some(was), Some(is)) = (before.names.get(project), now.names.get(project)) else {
+            let Some(project) = place else {
+                // Back Unfiled by an Undo: among the names it left with.
+                if undo
+                    && let (Some(was), Some(is)) = (
+                        self.world.left_unfiled.get(document),
+                        now.unfiled.get(document),
+                    )
+                {
+                    let (_, joined) = arrival(was, is);
+                    self.world.reached.joined_on_undo += usize::from(joined);
+                }
                 continue;
             };
+            // A Project the move made held nothing.
+            let was = before.names.get(project).map_or(&[][..], Vec::as_slice);
+            let Some(is) = now.names.get(project) else {
+                continue;
+            };
+            let (whole, joined) = arrival(was, is);
+            self.world.reached.arrived_whole += usize::from(whole && !joined);
+            self.world.reached.arrived_joined += usize::from(joined);
             for old in was {
                 let Some(new) = is.iter().find(|identity| identity.id == old.id) else {
                     return Err(format!(
@@ -1691,6 +1806,7 @@ fn run_in(
         reached: Reached::default(),
         merges: Vec::new(),
         kept: BTreeSet::new(),
+        left_unfiled: BTreeMap::new(),
     };
     let mut session = Session::default();
     let mut launches = ops.split(|op| op.kind == Restart).peekable();
@@ -2296,17 +2412,12 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 0, 3, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The search skips their seeds.
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // For the owner, the move rule broken: a document carrying a merge
-    // moves into a Project, and a name held there takes the merged name's
-    // wording too (unlinked). 672's sequence under the new generator.
+    // The move rule broken: a document carrying a merge moved into a
+    // Project, and a name held there took the merged name's wording too.
+    // Under the same seed as the class F 672 above (a later generator).
+    // Fixed: a merge coming apart takes its own wordings.
     (
         672,
-        "a move changed",
         &[
             op(Mark, 0, 0, true),
             op(Mark, 1, 1, true),
@@ -2320,10 +2431,10 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 2, true),
         ],
     ),
-    // The same after a Forget: a held name takes another's wording.
+    // The same after a Forget. Fixed likewise; a forgotten group holds no
+    // name.
     (
         882,
-        "a move changed",
         &[
             op(Mark, 1, 0, true),
             op(Mark, 1, 2, true),
@@ -2343,10 +2454,10 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // Class F again: merges in a member that left its Project, moved back,
-    // leave a name merged and apart in one Project.
+    // left a name merged and apart in one Project. Fixed: a nested merge
+    // comes apart innermost first.
     (
         684,
-        "is merged as",
         &[
             op(Mark, 2, 0, true),
             op(MoveNew, 0, 0, true),
@@ -2357,6 +2468,254 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(MoveNew, 1, 0, true),
             op(Merge, 1, 11, true),
             op(Move, 1, 1, true),
+        ],
+    ),
+];
+
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The search skips their seeds.
+const OPEN: &[(u64, &str, &[Op])] = &[
+    // Merged names meeting a move. Class F: merges made in a member that
+    // left for a new Project (one with a Forget between), moved back, leave
+    // a name merged and apart in one Project. Seed 684 again, shrunk anew
+    // after the innermost-first fix.
+    (
+        684,
+        "is merged as",
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+            op(MoveNew, 1, 0, false),
+            op(Forget, 1, 8, true),
+            op(Merge, 1, 5, true),
+            op(Move, 1, 1, true),
+        ],
+    ),
+    // Merged names meeting a move. The move rule: an Undo of a move takes
+    // a document back into the Project it left, after a merge there, and a
+    // name held there (PERSON_1, Boris) takes Clara's wording, unlinked.
+    (
+        1947,
+        "a move changed",
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Restart, 2, 0, true),
+            op(CopyOut, 0, 0, true),
+            op(Merge, 0, 9, true),
+            op(Move, 1, 1, true),
+            op(UndoMove, 1, 0, true),
+        ],
+    ),
+    // Merged names meeting a move, the move rule: after a merge, a Forget
+    // and a Project delete, a move back into the first Project gives a name
+    // held there (ORG_2, Elm Row) Northwind's wording, unlinked.
+    (
+        1326,
+        "a move changed",
+        &[
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 1, 0, true),
+            op(Merge, 1, 0, true),
+            op(Forget, 1, 0, true),
+            op(DeleteProject, 1, 1, true),
+            op(Move, 1, 3, true),
+            op(UndoMove, 1, 0, true),
+            op(Redo, 1, 0, true),
+            op(Move, 1, 3, true),
+        ],
+    ),
+    // No merge: two members follow a third into a new Project, and one
+    // alias names two ids among them. Seed 672 once more, a third sequence
+    // (the two above in FOUND are fixed).
+    (
+        672,
+        "PERSON_6 names two ids",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 1, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 5, true),
+            op(Move, 2, 5, true),
+        ],
+    ),
+    // Class C: two merges in one member, after another member left the
+    // Project; one alias names two ids in the first member. The merged
+    // names never move.
+    (
+        1940,
+        "PERSON_2 names two ids",
+        &[
+            op(Mark, 1, 0, true),
+            op(Mark, 1, 4, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Move, 0, 0, true),
+            op(Merge, 2, 0, true),
+            op(Mark, 2, 0, true),
+            op(Mark, 2, 4, true),
+            op(Merge, 2, 1, true),
+        ],
+    ),
+    // Class B, no merge: Forgets around a move to a new Project, and the
+    // text restores Anna where Boris stood.
+    (
+        1954,
+        "names Anna Petrova where Boris Ivanov stood",
+        &[
+            op(Mark, 1, 1, true),
+            op(Mark, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Forget, 1, 5, true),
+            op(MoveNew, 1, 0, false),
+            op(Forget, 1, 0, true),
+        ],
+    ),
+    // The same: two Forgets, then moves, and a Project restores Northwind
+    // where Elm Row stood.
+    (
+        1752,
+        "names Northwind Ltd where Elm Row LLP stood",
+        &[
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Forget, 1, 0, true),
+            op(Forget, 1, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Move, 2, 2, true),
+        ],
+    ),
+    // No move after the merge: a Forget in another member right after a
+    // merge leaves a name merged and apart in one Project.
+    (
+        622,
+        "is merged as",
+        &[
+            op(Mark, 0, 4, true),
+            op(Mark, 1, 0, true),
+            op(Mark, 1, 3, true),
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 11, true),
+            op(Forget, 1, 5, true),
+        ],
+    ),
+    // The same, the Forget in the member that merged.
+    (
+        1518,
+        "is merged as",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 2, true),
+            op(Mark, 1, 3, true),
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 5, true),
+            op(Forget, 2, 7, true),
+        ],
+    ),
+    // The same, after the merging member moved back before its merge.
+    (
+        726,
+        "is merged as",
+        &[
+            op(Mark, 0, 2, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 2, 0, true),
+            op(ReplaceAndCopy, 2, 0, true),
+            op(Move, 2, 4, true),
+            op(Merge, 2, 4, true),
+            op(Forget, 1, 9, true),
+        ],
+    ),
+    // Class A, no move: a reply pasted during a merge, the merge undone,
+    // another merge made, and a reply names one person where another stood.
+    (
+        191,
+        "a saved reply names Dmitry Orlov where Anna Petrova stood",
+        &[
+            op(Mark, 2, 0, true),
+            op(Mark, 2, 1, true),
+            op(Mark, 2, 5, true),
+            op(Mark, 2, 2, true),
+            op(Apply, 2, 0, true),
+            op(Merge, 2, 5, true),
+            op(PasteReply, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Merge, 2, 3, true),
+        ],
+    ),
+    // The same in the reply box.
+    (
+        1032,
+        "reply box names Anna Petrova where Boris Ivanov stood",
+        &[
+            op(Scan, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(Merge, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Merge, 2, 5, true),
+        ],
+    ),
+    // The same for a saved reply, a merge undone after the reply box was
+    // filled and taken back.
+    (
+        1137,
+        "a saved reply names Northwind Ltd where Elm Row LLP stood",
+        &[
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(FillBox, 1, 0, true),
+            op(Undo, 1, 0, true),
+            op(Save, 1, 0, true),
+            op(Merge, 1, 0, true),
+            op(Save, 0, 0, true),
+            op(Undo, 1, 0, true),
+        ],
+    ),
+    // Class C, no move: merges in two members, one right after the other,
+    // and one alias names two ids among them.
+    (
+        1581,
+        "ORG_1 names two ids",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+            op(Merge, 0, 0, true),
         ],
     ),
     // Two members rename two names to one custom alias before their folds:
@@ -2468,6 +2827,74 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Undo, 0, 0, true),
             op(ReplaceAndCopy, 2, 0, true),
             op(Rename, 2, 2, true),
+        ],
+    ),
+    // Class D from the sweep of 1-2024, for #1532.
+    (
+        1932,
+        "COUNSEL names two ids",
+        &[
+            op(Scan, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Rename, 1, 5, true),
+            op(Rename, 2, 2, true),
+        ],
+    ),
+    (
+        1966,
+        "CLIENT names two ids",
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, false),
+            op(Forget, 0, 0, true),
+            op(Rename, 0, 1, true),
+            op(Rename, 2, 1, true),
+        ],
+    ),
+    (
+        308,
+        "CLIENT names two ids",
+        &[
+            op(Mark, 1, 0, true),
+            op(Mark, 2, 0, true),
+            op(Mark, 2, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Rename, 0, 1, true),
+            op(CopyOut, 0, 0, true),
+            op(Rename, 0, 0, true),
+            op(Rename, 0, 1, true),
+        ],
+    ),
+    (
+        1343,
+        "CLIENT names two ids",
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Mark, 1, 0, true),
+            op(Rename, 0, 1, true),
+            op(Rename, 1, 4, true),
+        ],
+    ),
+    (
+        657,
+        "COUNSEL names two ids",
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Scan, 0, 0, true),
+            op(Rename, 0, 8, true),
+            op(UndoMove, 1, 0, true),
+            op(Undo, 0, 0, true),
+            op(Rename, 0, 2, true),
         ],
     ),
 ];
