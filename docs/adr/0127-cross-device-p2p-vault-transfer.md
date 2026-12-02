@@ -8,7 +8,7 @@ People scan on a phone and continue on a desktop, and transfer is the only way t
 
 The sender builds one bundle sealed under a one-time pairing key. Either device shows the key as a QR, since a desktop cannot scan a phone; between desktops it is pasted. The bundle travels over a direct local-network connection, or as a file the user moves. Sealing makes the carrier irrelevant, and neither route adds a dependency or contacts a third party.
 
-A Project merges only when no alias, current or earlier, points at two identities; otherwise it arrives as a separate copy, because rewriting cannot reach text already sent to an AI, and a late reply would restore as the wrong person. Each document records the hash of its last transfer, to tell one-sided edits from two-sided.
+Projects merge by identity id, each copy numbering in its own range ([ADR 0133](0133-an-identity-carries-one-id-everywhere.md)). An alias still pointing at two identities makes a separate copy: rewriting cannot reach text sent to an AI, and a late reply would restore as the wrong person. Each document records the hash of its last transfer, to tell one-sided edits from two-sided.
 
 ## Rejected
 
