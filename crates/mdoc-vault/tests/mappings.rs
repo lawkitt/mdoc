@@ -1154,6 +1154,56 @@ fn a_move_is_not_undone_once_either_mapping_changed() {
     assert_eq!(back.document.project, None);
 }
 
+/// A merge made while Unfiled travels into the Project with a move (#1542's
+/// last review, finding 3). Undoing that move never takes the link out of
+/// the Project: a merge that reached it stays (#1527 Decision 19).
+#[test]
+fn undoing_a_move_that_brought_a_merge_leaves_the_link() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, letter) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["Ann Lee"]),
+            person("PERSON_2", &["Bob Hart"]),
+        ],
+        "Letter",
+    );
+    new_document(
+        &vault,
+        Some(&project),
+        "Memo",
+        "PERSON_2 wrote to PERSON_1.",
+    );
+    vault.move_document(&letter, None).unwrap();
+    (vault.update_document(&letter, |d| {
+        let bob = d.mapping.identity_named("PERSON_2").unwrap().id.clone();
+        let ann = d
+            .mapping
+            .identities
+            .iter_mut()
+            .find(|i| i.alias == "PERSON_1");
+        ann.unwrap().merged_into = Some(bob);
+        d.markdown = "PERSON_2 met PERSON_2.".into();
+    }))
+    .unwrap();
+    let linked = |vault: &Vault| {
+        let mapping = vault.project(&project).unwrap().mapping;
+        let ann = mapping
+            .identity_named("PERSON_1")
+            .map(|i| i.merged_into.is_some());
+        ann.unwrap_or(false) || mapping.identities.iter().any(|i| !i.folded.is_empty())
+    };
+    assert!(!linked(&vault));
+    let moved = vault.move_document(&letter, Some(&project)).unwrap();
+    assert!(linked(&vault), "the merge travelled in");
+    // Nothing changed since: it moves back, merged as it left.
+    let back = vault.undo_move(&moved.undo).unwrap();
+    assert_eq!(back.document.project, None);
+    assert!(linked(&vault), "the Project keeps the link");
+}
+
 #[test]
 fn a_move_into_where_it_is_or_a_missing_project_is_refused() {
     let folder = Folder::new();
