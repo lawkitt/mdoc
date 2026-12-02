@@ -2479,6 +2479,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     // left for a new Project (one with a Forget between), moved back, leave
     // a name merged and apart in one Project. Seed 684 again, shrunk anew
     // after the innermost-first fix.
+    // #1551.
     (
         684,
         "is merged as",
@@ -2498,6 +2499,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     // Merged names meeting a move. The move rule: an Undo of a move takes
     // a document back into the Project it left, after a merge there, and a
     // name held there (PERSON_1, Boris) takes Clara's wording, unlinked.
+    // #1551.
     (
         1947,
         "a move changed",
@@ -2516,6 +2518,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     // Merged names meeting a move, the move rule: after a merge, a Forget
     // and a Project delete, a move back into the first Project gives a name
     // held there (ORG_2, Elm Row) Northwind's wording, unlinked.
+    // #1551.
     (
         1326,
         "a move changed",
@@ -2537,6 +2540,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     // No merge: two members follow a third into a new Project, and one
     // alias names two ids among them. Seed 672 once more, a third sequence
     // (the two above in FOUND are fixed).
+    // #1553.
     (
         672,
         "PERSON_6 names two ids",
@@ -2557,6 +2561,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     // Class C: two merges in one member, after another member left the
     // Project; one alias names two ids in the first member. The merged
     // names never move.
+    // #1553.
     (
         1940,
         "PERSON_2 names two ids",
@@ -2575,6 +2580,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     ),
     // Class B, no merge: Forgets around a move to a new Project, and the
     // text restores Anna where Boris stood.
+    // #1550.
     (
         1954,
         "names Anna Petrova where Boris Ivanov stood",
@@ -2590,6 +2596,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     ),
     // The same: two Forgets, then moves, and a Project restores Northwind
     // where Elm Row stood.
+    // #1550.
     (
         1752,
         "names Northwind Ltd where Elm Row LLP stood",
@@ -2606,6 +2613,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     ),
     // No move after the merge: a Forget in another member right after a
     // merge leaves a name merged and apart in one Project.
+    // #1552.
     (
         622,
         "is merged as",
@@ -2623,6 +2631,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // The same, the Forget in the member that merged.
+    // #1552.
     (
         1518,
         "is merged as",
@@ -2640,6 +2649,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // The same, after the merging member moved back before its merge.
+    // #1552.
     (
         726,
         "is merged as",
@@ -2659,6 +2669,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     ),
     // Class A, no move: a reply pasted during a merge, the merge undone,
     // another merge made, and a reply names one person where another stood.
+    // #1549.
     (
         191,
         "a saved reply names Dmitry Orlov where Anna Petrova stood",
@@ -2675,6 +2686,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // The same in the reply box.
+    // #1549.
     (
         1032,
         "reply box names Anna Petrova where Boris Ivanov stood",
@@ -2689,6 +2701,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     ),
     // The same for a saved reply, a merge undone after the reply box was
     // filled and taken back.
+    // #1549.
     (
         1137,
         "a saved reply names Northwind Ltd where Elm Row LLP stood",
@@ -2705,6 +2718,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     ),
     // Class C, no move: merges in two members, one right after the other,
     // and one alias names two ids among them.
+    // #1553.
     (
         1581,
         "ORG_1 names two ids",
@@ -2720,6 +2734,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     ),
     // Two members rename two names to one custom alias before their folds:
     // until the fold, the alias names two ids. Stays pinned for item #1532.
+    // #1532.
     (
         159,
         "CLIENT names two ids",
@@ -2732,6 +2747,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 0, 1, true),
         ],
     ),
+    // #1532.
     (
         24,
         "COUNSEL names two ids",
@@ -2745,6 +2761,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 0, 2, true),
         ],
     ),
+    // #1532.
     (
         1110,
         "CLIENT names two ids",
@@ -2758,6 +2775,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 1, 4, true),
         ],
     ),
+    // #1532.
     (
         574,
         "WITNESS names two ids",
@@ -2772,6 +2790,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // Class D from the sweep of 1-1620, for #1532.
+    // #1532.
     (
         1299,
         "COUNSEL names two ids",
@@ -2785,6 +2804,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 0, 2, true),
         ],
     ),
+    // #1532.
     (
         1323,
         "CLIENT names two ids",
@@ -2798,6 +2818,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 2, 4, true),
         ],
     ),
+    // #1532.
     (
         1365,
         "COUNSEL names two ids",
@@ -2811,6 +2832,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     ),
     // Class D after the fold: the Project already gives COUNSEL to another
     // member's name, and a rename in this one still takes it.
+    // #1532.
     (
         1348,
         "COUNSEL names two ids",
@@ -2830,6 +2852,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // Class D from the sweep of 1-2024, for #1532.
+    // #1532.
     (
         1932,
         "COUNSEL names two ids",
@@ -2842,6 +2865,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 2, 2, true),
         ],
     ),
+    // #1532.
     (
         1966,
         "CLIENT names two ids",
@@ -2856,6 +2880,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 2, 1, true),
         ],
     ),
+    // #1532.
     (
         308,
         "CLIENT names two ids",
@@ -2872,6 +2897,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 0, 1, true),
         ],
     ),
+    // #1532.
     (
         1343,
         "CLIENT names two ids",
@@ -2885,6 +2911,7 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 1, 4, true),
         ],
     ),
+    // #1532.
     (
         657,
         "COUNSEL names two ids",
