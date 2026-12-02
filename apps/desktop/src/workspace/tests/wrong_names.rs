@@ -2301,6 +2301,64 @@ const FOUND: &[(u64, &[Op])] = &[
 /// The sequences found that still break a rule, each an open issue, with
 /// what its failure says. The search skips their seeds.
 const OPEN: &[(u64, &str, &[Op])] = &[
+    // For the owner, the move rule broken: a document carrying a merge
+    // moves into a Project, and a name held there takes the merged name's
+    // wording too (unlinked). 672's sequence under the new generator.
+    (
+        672,
+        "a move changed",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 1, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(MoveNew, 0, 0, false),
+            op(Move, 1, 11, true),
+            op(Move, 1, 0, true),
+            op(Merge, 1, 6, true),
+            op(Move, 1, 2, true),
+        ],
+    ),
+    // The same after a Forget: a held name takes another's wording.
+    (
+        882,
+        "a move changed",
+        &[
+            op(Mark, 1, 0, true),
+            op(Mark, 1, 2, true),
+            op(Apply, 1, 0, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 0, 8, true),
+            op(Move, 0, 0, true),
+            op(Forget, 1, 2, true),
+            op(Apply, 1, 0, true),
+            op(Save, 1, 0, true),
+            op(Move, 0, 3, true),
+        ],
+    ),
+    // Class F again: merges in a member that left its Project, moved back,
+    // leave a name merged and apart in one Project.
+    (
+        684,
+        "is merged as",
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 3, true),
+            op(MoveNew, 1, 0, true),
+            op(Merge, 1, 11, true),
+            op(Move, 1, 1, true),
+        ],
+    ),
     // Two members rename two names to one custom alias before their folds:
     // until the fold, the alias names two ids. Stays pinned for item #1532.
     (
@@ -2352,6 +2410,64 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(UndoMove, 2, 0, true),
             op(Rename, 2, 5, true),
             op(Rename, 2, 3, true),
+        ],
+    ),
+    // Class D from the sweep of 1-1620, for #1532.
+    (
+        1299,
+        "COUNSEL names two ids",
+        &[
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Rename, 2, 11, true),
+            op(Rename, 0, 2, true),
+        ],
+    ),
+    (
+        1323,
+        "CLIENT names two ids",
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Rename, 1, 1, true),
+            op(Rename, 2, 4, true),
+        ],
+    ),
+    (
+        1365,
+        "COUNSEL names two ids",
+        &[
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Rename, 2, 2, true),
+            op(Rename, 0, 8, true),
+        ],
+    ),
+    // Class D after the fold: the Project already gives COUNSEL to another
+    // member's name, and a rename in this one still takes it.
+    (
+        1348,
+        "COUNSEL names two ids",
+        &[
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Mark, 2, 0, true),
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Rename, 1, 2, true),
+            op(PasteReply, 1, 0, true),
+            op(Undo, 0, 0, true),
+            op(ReplaceAndCopy, 2, 0, true),
+            op(Rename, 2, 2, true),
         ],
     ),
 ];
