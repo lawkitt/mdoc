@@ -8,12 +8,12 @@ use crate::{
     mapping::Mapping,
     records::{Document, NewProject, Project, Reply, ReplyOwner},
 };
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 use mdoc_pii::{
     Category, Review,
     numbering::Numbers,
-    restore::{ExportedIdentity, Linking, RestoreMap, plan_join_past},
+    restore::{ExportedIdentity, Linking, RestoreMap, plan_join_past, sole_holder},
     saved::RestoreError,
     saved::SavedReview,
 };
@@ -571,6 +571,29 @@ fn realias(
     let kept = saved.is_some();
     let mut review = saved.unwrap_or_default();
     review.reserve_aliases(&from.reserved_aliases());
+    // Operations travel, state follows the destination (property test
+    // seeds 672 and 453): a merge that is only the state of `from` merges
+    // nothing in `to`. The group `to` shows a name in: the one of its id,
+    // else the one group alone holding a wording of its own. Records
+    // linked into one group are that one holder of their wordings.
+    let to_groups = to.exported();
+    let held_in = |key: &str, own: &[Arc<str>]| {
+        (to.bound(key).map(|root| root.id.clone()))
+            .or_else(|| sole_holder(&to_groups, own).map(|at| to_groups[at].id.clone()))
+    };
+    // Where `to` holds a record of this review, by its own wordings but
+    // those of `but`.
+    let place = |review: &Review, record: u64, but: &[Arc<str>]| {
+        let own: Vec<Arc<str>> = (review.variants().iter())
+            .filter(|v| v.identity == record && !but.contains(&v.original))
+            .map(|v| v.original.clone())
+            .collect();
+        held_in(&review.identity(record)?.key, &own)
+    };
+    let differ =
+        |a: Option<String>, b: Option<String>| matches!((a, b), (Some(a), Some(b)) if a != b);
+    let apart =
+        |review: &Review, a: u64, b: u64| differ(place(review, a, &[]), place(review, b, &[]));
     let from_exported = from.exported();
     if kept {
         // As it would reopen in `from`: what `from` forgot since it was
@@ -610,7 +633,8 @@ fn realias(
                 .and_then(|_| from.bound(&own.id))
                 .filter(|root| root.id != own.id)
                 .and_then(|root| review.identity_by_key(&root.id));
-            if let Some(into) = into.filter(|into| *into != local) {
+            if let Some(into) = into.filter(|into| *into != local && !apart(&review, local, *into))
+            {
                 review.follow_merge(local, into)?;
                 merges.push((local, into));
             }
@@ -630,6 +654,67 @@ fn realias(
             {
                 moved.push(move_out);
             }
+        }
+    }
+    // A name merged here that `to` holds apart from its group stands on its
+    // own: its occurrences take the alias of the name holding their
+    // wording there (seed 672).
+    for (local, group) in review.export_identities_with_ids() {
+        for key in &group.absorbed {
+            let split = match review.identity_by_key(key).filter(|r| *r != local) {
+                Some(record) if apart(&review, record, local) => review.split_merged(key),
+                Some(_) => None,
+                // Taken in whole, seeded after the merge: the wordings its
+                // record holds in `from` are its own.
+                None => (from.identity(key).and_then(|i| i.exported()))
+                    .filter(|own| {
+                        differ(
+                            held_in(key, &own.originals),
+                            place(&review, local, &own.originals),
+                        )
+                    })
+                    .and_then(|own| review.split_wordings(&own)),
+            };
+            moved.extend(split);
+        }
+    }
+    // A name matched by a wording only one group of `to` holds is the
+    // record of that group holding it, and follows the group as a merged
+    // name (seed 453). Where the group's target holds it too, it is the
+    // target's.
+    let mut records: Vec<(u64, String)> = Vec::new();
+    let names = review.export_identities_with_ids();
+    for (local, name) in &names {
+        if to.bound(&name.id).is_some() || name.absorbed.iter().any(|k| to.bound(k).is_some()) {
+            continue;
+        }
+        let own: Vec<&Arc<str>> = (name.originals.iter())
+            .filter(|o| !(names.iter()).any(|(other, d)| other != local && d.originals.contains(o)))
+            .collect();
+        let Some(group) = sole_holder(&to_groups, &own).map(|at| &to_groups[at]) else {
+            continue;
+        };
+        let holders: Vec<&str> = (std::iter::once(&group.id).chain(&group.absorbed))
+            .filter_map(|id| to.identity(id))
+            .filter(|i| (i.originals.iter()).any(|o| own.iter().any(|w| w.as_ref() == o)))
+            .map(|i| i.id.as_str())
+            .collect();
+        let record = match holders[..] {
+            [one] => one,
+            _ if holders.contains(&group.id.as_str()) => group.id.as_str(),
+            _ => continue,
+        };
+        records.push((*local, record.to_string()));
+    }
+    // Two names here that one record there holds are one there: the first
+    // takes its id, the others follow it.
+    for (at, (local, key)) in records.iter().enumerate() {
+        match records[..at].iter().find(|(_, k)| k == key) {
+            Some((first, _)) => {
+                review.follow_merge(*local, *first)?;
+                merges.push((*local, *first));
+            }
+            None => review.rekey(*local, key)?,
         }
     }
     review.leave_off(&from.not_names_of(&document.id));

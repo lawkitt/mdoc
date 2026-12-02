@@ -2811,3 +2811,200 @@ fn a_keep_survives_a_move_while_its_review_is_still_finding() {
     let review = mdoc_pii::Review::restore(review, &stored.markdown, 0).unwrap();
     assert_eq!(review.kept_mentions().len(), 1);
 }
+
+fn org(alias: &str, originals: &[&str]) -> ExportedIdentity {
+    identity(alias, Category::Organization, originals)
+}
+
+/// In `project`, the identity aliased `merged` merged into the one aliased
+/// `into`, as the merging document's save leaves it: a link.
+fn merge_named(vault: &Vault, project: &str, merged: &str, into: &str) {
+    vault
+        .update_project(project, |p| {
+            let named = |alias: &str| p.mapping.identity_named(alias).unwrap().clone();
+            let (from, to) = (named(merged), named(into));
+            let own = p.mapping.export_of(&from.id).unwrap();
+            let mut group = p.mapping.export_of(&to.id).unwrap();
+            group.originals.extend(own.originals.iter().cloned());
+            group.previous.push(from.alias.clone());
+            group.absorbed.push(from.id.clone());
+            p.mapping
+                .fold_document(&[group], &[(own, to.id.clone())], None);
+        })
+        .unwrap();
+}
+
+/// After a move, settled: each wording is one shown name's, so no name is
+/// held both merged and apart, and no alias names two ids.
+fn assert_one_holder_each(mapping: &Mapping) {
+    assert_aliases_unique(mapping);
+    let shown = mapping.exported();
+    let mut wordings = HashSet::new();
+    for name in &shown {
+        for wording in &name.originals {
+            assert!(
+                wordings.insert(wording.clone()),
+                "{wording} twice: {shown:?}"
+            );
+        }
+    }
+}
+
+/// A Project named `title` holding the two names apart: with the ids of
+/// `like`'s, or with its own.
+fn held_apart(vault: &Vault, like: &str, same_ids: bool, title: &str) -> String {
+    let names = [
+        org("ORG_1", &["Northwind Ltd"]),
+        org("ORG_2", &["Elm Row LLP"]),
+    ];
+    let (project, _) = saved(vault, "ORG_1 or ORG_2.", &names, title);
+    if same_ids {
+        let mapping = vault.project(like).unwrap().mapping;
+        vault
+            .update_project(&project, |p| p.mapping = mapping.clone())
+            .unwrap();
+    }
+    project
+}
+
+/// Property test seed 672 (class F): a document whose old Project merged
+/// Northwind into Elm Row moves into a Project holding the two apart. The
+/// merge is the state of where it left, not an operation it sends: it
+/// follows the destination, each occurrence the name that holds its own
+/// wording there, and no third name is made.
+#[test]
+fn a_merge_where_a_document_leaves_follows_a_destination_holding_the_names_apart() {
+    for same_ids in [false, true] {
+        a_merge_where_it_leaves_follows_one_holding_them_apart(same_ids);
+    }
+}
+
+fn a_merge_where_it_leaves_follows_one_holding_them_apart(same_ids: bool) {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let names = [
+        org("ORG_1", &["Northwind Ltd"]),
+        org("ORG_2", &["Elm Row LLP"]),
+    ];
+    let (from, _) = saved(&vault, "ORG_1 and ORG_2.", &names, "Brief");
+    let memo = member(
+        &vault,
+        &from,
+        "Northwind Ltd, also Elm Row LLP.",
+        &["Northwind Ltd", "Elm Row LLP"],
+        "Memo",
+    );
+    let apart = held_apart(&vault, &from, same_ids, "Lease");
+    merge_named(&vault, &from, "ORG_1", "ORG_2");
+    let moved = vault.move_document(&memo, Some(&apart)).unwrap();
+    assert_eq!(moved.document.markdown, "ORG_1, also ORG_2.");
+    assert_eq!(
+        as_written(&vault, &memo),
+        "Northwind Ltd, also Elm Row LLP."
+    );
+    let mapping = vault.project(&apart).unwrap().mapping;
+    assert_eq!(mapping.identities.len(), 2, "{mapping:?}");
+    assert_one_holder_each(&mapping);
+    // One reviewed after the merge holds both wordings in one name, and
+    // knows the wording of each occurrence.
+    let after = member(
+        &vault,
+        &from,
+        "Elm Row LLP, then Northwind Ltd.",
+        &["Northwind Ltd", "Elm Row LLP"],
+        "After",
+    );
+    assert_eq!(text(&vault, &after), "ORG_2, then ORG_2.");
+    let moved = vault.move_document(&after, Some(&apart)).unwrap();
+    assert_eq!(moved.document.markdown, "ORG_2, then ORG_1.");
+    assert_eq!(
+        as_written(&vault, &after),
+        "Elm Row LLP, then Northwind Ltd."
+    );
+    let mapping = vault.project(&apart).unwrap().mapping;
+    assert_eq!(mapping.identities.len(), 2, "{mapping:?}");
+    assert_one_holder_each(&mapping);
+    // Without a saved review only the primary wording is known.
+    let note = new_document(&vault, Some(&from), "Note", "ORG_2 wrote.");
+    let moved = vault.move_document(&note, Some(&apart)).unwrap();
+    assert_eq!(moved.document.markdown, "ORG_2 wrote.");
+    let mapping = vault.project(&apart).unwrap().mapping;
+    assert_eq!(mapping.identities.len(), 2, "{mapping:?}");
+    assert_one_holder_each(&mapping);
+}
+
+/// Property test seed 453 (class F), the other way: a document holding
+/// Northwind and Elm Row apart moves into a Project holding them merged.
+/// Each matches the record holding its wording in the group and shows the
+/// group's alias; nothing takes a new alias beside it.
+#[test]
+fn names_held_apart_follow_a_destination_holding_them_merged() {
+    for same_ids in [false, true] {
+        names_held_apart_follow_one_holding_them_merged(same_ids);
+    }
+}
+
+fn names_held_apart_follow_one_holding_them_merged(same_ids: bool) {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let names = [
+        org("ORG_1", &["Northwind Ltd"]),
+        org("ORG_2", &["Elm Row LLP"]),
+    ];
+    let (from, _) = saved(&vault, "ORG_1 and ORG_2.", &names, "Brief");
+    let memo = member(
+        &vault,
+        &from,
+        "Northwind Ltd, also Elm Row LLP.",
+        &["Northwind Ltd", "Elm Row LLP"],
+        "Memo",
+    );
+    let merged = held_apart(&vault, &from, same_ids, "Lease");
+    merge_named(&vault, &merged, "ORG_1", "ORG_2");
+    let moved = vault.move_document(&memo, Some(&merged)).unwrap();
+    assert_eq!(moved.document.markdown, "ORG_2, also ORG_2.");
+    assert_eq!(
+        as_written(&vault, &memo),
+        "Northwind Ltd, also Elm Row LLP."
+    );
+    let mapping = vault.project(&merged).unwrap().mapping;
+    assert_eq!(mapping.identities.len(), 2, "{mapping:?}");
+    assert_eq!(mapping.exported().len(), 1, "{mapping:?}");
+    assert_one_holder_each(&mapping);
+}
+
+/// Seed 453 as the property test reaches it: the destination holds the
+/// merged pair as one record with both wordings (a group that arrived
+/// whole). The document's two names both follow that record.
+#[test]
+fn names_held_apart_follow_one_record_holding_both() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let names = [
+        org("ORG_1", &["Northwind Ltd"]),
+        org("ORG_2", &["Elm Row LLP"]),
+    ];
+    let (from, _) = saved(&vault, "ORG_1 and ORG_2.", &names, "Brief");
+    let memo = member(
+        &vault,
+        &from,
+        "Northwind Ltd, also Elm Row LLP.",
+        &["Northwind Ltd", "Elm Row LLP"],
+        "Memo",
+    );
+    let (whole, _) = saved(
+        &vault,
+        "ORG_2 wrote.",
+        &[org("ORG_2", &["Elm Row LLP", "Northwind Ltd"])],
+        "Lease",
+    );
+    let moved = vault.move_document(&memo, Some(&whole)).unwrap();
+    assert_eq!(moved.document.markdown, "ORG_2, also ORG_2.");
+    assert_eq!(
+        as_written(&vault, &memo),
+        "Northwind Ltd, also Elm Row LLP."
+    );
+    let mapping = vault.project(&whole).unwrap().mapping;
+    assert_eq!(mapping.exported().len(), 1, "{mapping:?}");
+    assert_one_holder_each(&mapping);
+}
