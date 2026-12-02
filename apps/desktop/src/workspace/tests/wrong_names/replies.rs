@@ -179,8 +179,9 @@ fn project_names(
         .collect()
 }
 
-/// A reply saved while two of its names are merged keeps each token's own
-/// person: once the merge is undone, its page restores both, as the box
+/// An Unfiled document's reply saved while two of its names are merged
+/// keeps each token's own person: its mapping's only writer may undo the
+/// merge (#1527 Decision 19), and its page then restores both, as the box
 /// does.
 #[gpui::test]
 fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppContext) {
@@ -232,4 +233,71 @@ fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppCon
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
     assert_eq!(page_text(&tabs, cx), restored, "the saved reply's page");
+}
+
+/// In a Project, a reply saved while its Project has two of its names
+/// merged: the Undo keeps them merged (#1527 Decision 19), so the box, the
+/// saved reply and its page all name the one person.
+#[gpui::test]
+fn a_reply_saved_during_a_projects_merge_keeps_it_after_an_undo(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "loan.md",
+        "Anna Petrova lent to Boris Ivanov.",
+        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
+    );
+    new_project(&tabs, cx, tab);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    settle(cx);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 owes PERSON_2.", window, cx)
+    });
+    settle(cx);
+    view.update(cx, |view, cx| {
+        let review = view.pii.review();
+        let anna = review.identity_by_alias("PERSON_1").unwrap();
+        let boris = review.identity_by_alias("PERSON_2").unwrap();
+        view.merge_identities(anna, boris, cx);
+    });
+    settle(cx);
+    let merged = view.read_with(cx, |view, _| view.reply.text().to_owned());
+    assert_eq!(merged, "PERSON_2 owes PERSON_2.");
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply(&format!("{merged} Today."), window, cx)
+    });
+    settle(cx);
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    view.update_in(cx, |view, window, cx| {
+        view.editor
+            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+    });
+    settle(cx);
+    let (text, boxed, reply) = view.update(cx, |view, cx| {
+        view.refresh_reply();
+        (
+            view.editor.read(cx).text().to_owned(),
+            view.reply.restored().text.clone(),
+            view.reply.text().to_owned(),
+        )
+    });
+    let notice = cx.update(|_, cx| tabs.read(cx).notices.message().map(str::to_owned));
+    let saved = vault(&tabs, cx).reply(&id).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    let one = "Boris Ivanov owes Boris Ivanov. Today.";
+    assert_eq!(text, "PERSON_2 lent to PERSON_2.", "the merge stays");
+    assert_eq!(
+        (reply.as_str(), boxed.as_str()),
+        ("PERSON_2 owes PERSON_2. Today.", one)
+    );
+    assert!(notice.is_some_and(|n| n.starts_with("These names stay merged")));
+    assert_eq!(saved.markdown, "PERSON_2 owes PERSON_2. Today.");
+    assert_eq!(saved.bindings.len(), 1);
+    assert_eq!(page_text(&tabs, cx), one, "the saved reply's page");
 }
