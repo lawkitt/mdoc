@@ -458,6 +458,12 @@ impl std::fmt::Display for Failure {
 /// The clipboard before a copy.
 const BEFORE: &str = "before";
 
+/// What [`Run::check_held`] compares.
+struct Held {
+    names: BTreeMap<String, Vec<mdoc_vault::Identity>>,
+    places: BTreeMap<String, Option<String>>,
+}
+
 /// A sequence's window, until its next restart.
 struct Run<'a> {
     tabs: Entity<Workspace>,
@@ -543,6 +549,9 @@ impl Run<'_> {
 
     fn step(&mut self, op: Op) -> Result<(), String> {
         let document = op.a as usize % DOCUMENTS.len();
+        // A move from a quiet window: nothing else writes while it runs.
+        let moving = matches!(op.kind, Move | UndoMove) && self.settled && !self.writing();
+        let held = moving.then(|| self.held());
         for merge in &mut self.world.merges {
             merge.stale |= match op.kind {
                 Merge | Rename => merge.document != document,
@@ -670,6 +679,9 @@ impl Run<'_> {
         }
         if let Some(before) = self.undoing.take().filter(|_| self.settled) {
             self.check_refused(&before)?;
+        }
+        if let Some(held) = held.filter(|_| self.settled) {
+            self.check_held(&held)?;
         }
         // Settled or not: what the window shows between two tasks is seen.
         self.follow_history();
@@ -1014,6 +1026,85 @@ impl Run<'_> {
                     return Err(format!(
                         "after a merge and its Undo, {alias} names {} in {}, not {id}",
                         claim.id, claim.source
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an open document has a write waiting: its text, its names,
+    /// its reply box.
+    fn writing(&mut self) -> bool {
+        let mut writing = false;
+        for document in 0..DOCUMENTS.len() {
+            let Some(tab) = self.open(document) else {
+                continue;
+            };
+            writing |= self.cx.update(|_, cx| {
+                let tabs = self.tabs.read(cx);
+                let Some(view) = tabs.tabs.get(tab).and_then(|tab| tab.view()) else {
+                    return false;
+                };
+                let view = view.read(cx);
+                tabs.write_pending_for(tab, cx)
+                    || view.unsaved(cx)
+                    || view.project_save_pending()
+                    || view.reply.unsaved().is_some()
+            });
+        }
+        writing
+    }
+
+    /// Every Project's names as stored, and each document's place.
+    fn held(&mut self) -> Held {
+        let vault = vault(&self.tabs, self.cx);
+        let names = (vault.projects().into_iter())
+            .filter_map(|summary| {
+                let project = vault.project(&summary.id).ok()?;
+                Some((summary.id, project.mapping.identities))
+            })
+            .collect();
+        let places = (vault.documents().into_iter())
+            .map(|summary| (summary.id, summary.project))
+            .collect();
+        Held { names, places }
+    }
+
+    /// The move rule: a move adds names to the place a document joins, and
+    /// never changes one held there before, its alias, wordings or links.
+    fn check_held(&mut self, before: &Held) -> Result<(), String> {
+        let now = self.held();
+        for (document, place) in &now.places {
+            let Some(project) = place else {
+                continue;
+            };
+            if before.places.get(document) == Some(place) {
+                continue;
+            }
+            let (Some(was), Some(is)) = (before.names.get(project), now.names.get(project)) else {
+                continue;
+            };
+            for old in was {
+                let Some(new) = is.iter().find(|identity| identity.id == old.id) else {
+                    return Err(format!(
+                        "a move took {} out of the Project it joined",
+                        old.alias
+                    ));
+                };
+                let wordings =
+                    |i: &mdoc_vault::Identity| i.originals.iter().cloned().collect::<BTreeSet<_>>();
+                if new.alias != old.alias
+                    || wordings(new) != wordings(old)
+                    || new.merged_into != old.merged_into
+                {
+                    return Err(format!(
+                        "a move changed {} {:?} in the Project it joined: now {} {:?}, linked {}",
+                        old.alias,
+                        old.originals,
+                        new.alias,
+                        new.originals,
+                        new.merged_into.is_some()
                     ));
                 }
             }
@@ -1416,23 +1507,7 @@ impl Run<'_> {
         // What the Vault restores waits for the open documents' writes: a
         // reply box, a text or names still to save are written once their
         // pause ends, and the saved replies are judged then.
-        let mut writing = false;
-        for document in 0..DOCUMENTS.len() {
-            let Some(tab) = self.open(document) else {
-                continue;
-            };
-            writing |= self.cx.update(|_, cx| {
-                let tabs = self.tabs.read(cx);
-                let Some(view) = tabs.tabs.get(tab).and_then(|tab| tab.view()) else {
-                    return false;
-                };
-                let view = view.read(cx);
-                tabs.write_pending_for(tab, cx)
-                    || view.unsaved(cx)
-                    || view.project_save_pending()
-                    || view.reply.unsaved().is_some()
-            });
-        }
+        let writing = self.writing();
         let vault = vault(&self.tabs, self.cx);
         for summary in vault.replies() {
             let reply = vault.reply(&summary.id).expect("the Vault reads");
@@ -2188,18 +2263,12 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Undo, 0, 0, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The search skips their seeds.
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // Class F, for the owner: a document carrying a merge moves from one
-    // Project into another that holds both names apart. The merged group
-    // arrives as a third identity with both wordings, so the Project names
-    // each of them two ways (#1533, gap b).
+    // Class F: a document carrying a merge moved from one Project into
+    // another that holds both names apart, and the Project named each two
+    // ways. Fixed: a move never links or changes a name the place it joins
+    // holds; the group comes apart there.
     (
         672,
-        "is merged as",
         &[
             op(Mark, 1, 1, true),
             op(Mark, 2, 2, true),
@@ -2211,12 +2280,10 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 2, 5, true),
         ],
     ),
-    // Class F the other way: a document holding the names apart moves
-    // into a Project that holds them merged, and one of them takes a new
-    // alias there beside the merged group.
+    // Class F the other way: names apart moved into a Project holding them
+    // merged, and one took a new alias beside the group. Fixed likewise.
     (
         453,
-        "is merged as",
         &[
             op(Scan, 0, 0, true),
             op(Mark, 1, 0, true),
@@ -2229,6 +2296,11 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 0, 3, true),
         ],
     ),
+];
+
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The search skips their seeds.
+const OPEN: &[(u64, &str, &[Op])] = &[
     // Two members rename two names to one custom alias before their folds:
     // until the fold, the alias names two ids. Stays pinned for item #1532.
     (
