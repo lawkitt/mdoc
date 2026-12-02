@@ -279,6 +279,11 @@ fn sequence(seed: u64) -> Vec<Op> {
                 None => break,
             }
         }
+        if kind == Merge && rng.below(5) == 0 {
+            // Made Unfiled, the merge travels into a Project with the next
+            // move (#1542's last review, finding 3).
+            ops.push(op(Move, document, 0, true));
+        }
         ops.push(op(kind, document, rng.below(12) as u8, rng.below(4) > 0));
         if kind == Merge && rng.below(3) > 0 {
             // Its Undo, in the member that made it or in another, and
@@ -290,6 +295,16 @@ fn sequence(seed: u64) -> Vec<Op> {
             ops.push(op(Undo, undo, 0, rng.below(4) > 0));
             if rng.below(3) == 0 {
                 ops.push(op(Redo, undo, 0, rng.below(4) > 0));
+            }
+            continue;
+        }
+        if kind == Merge && rng.below(2) == 0 {
+            // The document moves with its merge, Unfiled or into another
+            // Project, and that move is perhaps undone: a merge that reached
+            // a Project stays (#1527 Decisions 19 and 20).
+            ops.push(op(Move, document, 1 + rng.below(11) as u8, true));
+            if rng.below(2) == 0 {
+                ops.push(op(UndoMove, document, 0, true));
             }
             continue;
         }
@@ -1006,6 +1021,58 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// Once settled, a Project holding two names merged never holds either
+    /// of them apart too: the document that brought the merge and the
+    /// Project would name one person two ways.
+    fn check_wordings(&mut self) -> Result<(), String> {
+        for project in self.projects() {
+            let identities = self.cx.update(|_, cx| {
+                let tabs = self.tabs.read(cx);
+                Some(tabs.projects.project(&project)?.mapping.identities.clone())
+            });
+            let identities = identities.unwrap_or_default();
+            let person = |wording: &String| NAMES.iter().position(|(name, _)| name == wording);
+            for group in &identities {
+                let people: BTreeSet<usize> = group.originals.iter().filter_map(person).collect();
+                if people.len() < 2 {
+                    continue;
+                }
+                let root = self.root_in(&identities, &group.id);
+                for other in &identities {
+                    let apart = self.root_in(&identities, &other.id) != root;
+                    let shared =
+                        (other.originals.iter()).find(|wording| group.originals.contains(wording));
+                    if let Some(wording) = shared.filter(|_| apart) {
+                        return Err(format!(
+                            "{wording} is merged as {} and apart as {} in one Project",
+                            group.alias, other.alias
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The identity `id` is one with in `identities`, through links.
+    fn root_in(&self, identities: &[mdoc_vault::Identity], id: &str) -> String {
+        let mut id = id.to_string();
+        for _ in 0..identities.len() + 1 {
+            let next = (identities.iter()).find_map(|i| {
+                if i.id == id {
+                    i.merged_into.clone()
+                } else {
+                    i.folded.contains(&id).then(|| i.id.clone())
+                }
+            });
+            match next {
+                Some(next) if next != id => id = next,
+                _ => break,
+            }
+        }
+        id
+    }
+
     /// Whether Project `project`'s names join the two ids of `ids`.
     fn project_links(&mut self, project: &str, ids: &(String, String)) -> bool {
         let identities = self.cx.update(|_, cx| {
@@ -1360,6 +1427,9 @@ impl Run<'_> {
             self.check_reply("a reply's page", &reply.markdown, &shown)?;
         }
         self.check_ids()?;
+        if self.settled {
+            self.check_wordings()?;
+        }
         self.check_merges()
     }
 
