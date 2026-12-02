@@ -1199,21 +1199,42 @@ impl Review {
     /// away, as it stood before, and the key of the identity it is in now.
     /// The mapping links the one into the other (#1527 Decision 15).
     pub fn merge_ops(&self) -> Vec<(super::restore::ExportedIdentity, String)> {
-        // One merged into another before that one was merged on rides
-        // along with it: the mapping keeps the chain.
         let merged = |key: &String| {
             (self.identities.ids()).any(|id| self.identities.absorbed(id).contains(key))
         };
-        let carried = |key: &String| {
+        // Each direct edge, as made: one merged into another that was then
+        // merged on goes into that one, not the end of the chain, so the
+        // mapping links both (round 3, finding 2).
+        let carrier = |key: &String| {
             (self.merged_away.iter())
-                .any(|(other, own)| own.absorbed.contains(key) && merged(other))
+                .find(|(other, own)| *other != key && own.absorbed.contains(key) && merged(other))
+                .map(|(other, _)| other.clone())
         };
         let mut ops: Vec<_> = (self.merged_away.iter())
-            .filter(|(key, _)| !carried(key))
+            .filter(|(key, _)| merged(key))
             .filter_map(|(key, own)| {
-                let into = (self.identities.ids())
-                    .find(|id| self.identities.absorbed(*id).contains(key))?;
-                Some((own.clone(), self.identity(into)?.key.clone()))
+                let into = match carrier(key) {
+                    Some(other) => other,
+                    None => {
+                        let into = (self.identities.ids())
+                            .find(|id| self.identities.absorbed(*id).contains(key))?;
+                        self.identity(into)?.key.clone()
+                    }
+                };
+                // Its own record only: what a name merged into it before
+                // brought is that one's, sent as its own edge.
+                let mut own = own.clone();
+                for (other, theirs) in &self.merged_away {
+                    if other == key || !own.absorbed.contains(other) || !merged(other) {
+                        continue;
+                    }
+                    own.originals.retain(|o| !theirs.originals.contains(o));
+                    own.previous
+                        .retain(|a| *a != theirs.alias && !theirs.previous.contains(a));
+                    own.absorbed
+                        .retain(|id| id != other && !theirs.absorbed.contains(id));
+                }
+                Some((own, into))
             })
             .collect();
         ops.sort_by(|a, b| a.0.id.cmp(&b.0.id));

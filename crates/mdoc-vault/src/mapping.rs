@@ -277,7 +277,20 @@ impl Mapping {
     /// into another (that one carries it).
     pub fn export_of(&self, id: &str) -> Option<ExportedIdentity> {
         let root = self.identity(id).filter(|i| self.is_root(i))?;
-        let mut exported = root.exported()?;
+        // Its own record even with no wording left: the group shows while
+        // any identity merged into it has one (round 3, finding 1).
+        let category = *Category::ALL.iter().find(|c| c.token() == root.category)?;
+        let mut exported = ExportedIdentity {
+            id: root.id.clone(),
+            absorbed: root.folded.clone(),
+            alias: root.alias.clone(),
+            previous: root.previous.clone(),
+            category,
+            custom: root.custom,
+            originals: (root.originals.iter())
+                .map(|o| Arc::from(o.as_str()))
+                .collect(),
+        };
         for linked in self.linked_into(root) {
             for alias in std::iter::once(&linked.alias).chain(&linked.previous) {
                 if *alias != exported.alias && !exported.previous.contains(alias) {
@@ -295,7 +308,7 @@ impl Mapping {
                 }
             }
         }
-        Some(exported)
+        (!exported.originals.is_empty()).then_some(exported)
     }
 
     /// `identity` with the identities merged into it poured in, for a
@@ -335,7 +348,6 @@ impl Mapping {
         // Each identity's own aliases, restored as the one it shows as: a
         // merged one's alias still names it.
         let live: Vec<(&Identity, ExportedIdentity)> = (self.identities.iter())
-            .filter(|identity| !identity.originals.is_empty())
             .filter_map(|identity| Some((identity, self.export_of(&self.root(identity).id)?)))
             .collect();
         // One entry per alias, so a token tells which alias it read.
@@ -487,11 +499,14 @@ impl Mapping {
         // into takes none of its wordings, aliases or ids.
         let mut exported = exported.to_vec();
         for (own, into) in merges {
-            let held = self
-                .identity(into)
-                .map(|i| i.originals.clone())
-                .unwrap_or_default();
-            if let Some(e) = exported.iter_mut().find(|e| e.id == *into) {
+            // The identity it went into, or the end of a chain it went
+            // through in the same save.
+            for e in (exported.iter_mut()).filter(|e| e.id == *into || e.absorbed.contains(&own.id))
+            {
+                let held = (self.identities.iter())
+                    .find(|i| i.id == e.id)
+                    .map(|i| i.originals.clone())
+                    .unwrap_or_default();
                 e.originals
                     .retain(|o| held.iter().any(|h| h == o.as_ref()) || !own.originals.contains(o));
                 e.previous
@@ -930,8 +945,12 @@ impl Mapping {
             let Some(at) = self.holder(id, |i| i.originals.contains(wording)) else {
                 continue;
             };
+            // Asked of the identity it shows as: a merged one's wording is
+            // restored elsewhere under the group's alias (round 3,
+            // finding 6). The note stays the owner's, by its id.
+            let shown = self.root(&self.identities[at]).clone();
             let identity = &mut self.identities[at];
-            if in_use(identity, wording) {
+            if in_use(&shown, wording) {
                 kept.push((identity.id.clone(), wording.clone()));
                 continue;
             }

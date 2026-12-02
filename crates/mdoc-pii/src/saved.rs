@@ -74,7 +74,7 @@ impl SavedReview {
     /// poured the merged alias into the identity it went into.
     pub fn fill_keys(
         &mut self,
-        by_alias: impl Fn(&str) -> Option<(String, bool)>,
+        by_alias: impl Fn(&str) -> Option<(String, bool, Vec<String>)>,
         fallback: impl Fn(u64) -> String,
     ) {
         let mut given: Vec<String> = Vec::new();
@@ -88,12 +88,18 @@ impl SavedReview {
                 let edited = self.policy.edited.iter().position(|e| e.id == identity.id);
                 let alias = edited.map_or(&identity.alias, |e| &self.policy.edited[e].alias);
                 let found = by_alias(alias);
-                if current && !found.as_ref().is_some_and(|(_, now)| *now) {
+                if current && !found.as_ref().is_some_and(|(_, now, _)| *now) {
                     continue;
                 }
-                let key = (found.map(|(key, _)| key))
-                    .filter(|key| !given.contains(key))
-                    .unwrap_or_else(|| fallback(identity.id));
+                // Its id, or, when the identity whose alias that is now has
+                // taken it (a merge v0.4.0 stored), an id folded into that
+                // one: the name follows the merge on its first save.
+                let key = (found.and_then(|(key, _, folded)| {
+                    std::iter::once(key)
+                        .chain(folded)
+                        .find(|key| !given.contains(key))
+                }))
+                .unwrap_or_else(|| fallback(identity.id));
                 given.push(key.clone());
                 if let Some(e) = edited {
                     self.policy.edited[e].key.clone_from(&key);

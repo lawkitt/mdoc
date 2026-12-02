@@ -1962,8 +1962,15 @@ fn a_v0_4_0_review_read_after_a_merge_keeps_each_name_its_id() {
         assert_eq!(key("PERSON_2"), "b", "{v0_4_0_merge}");
         match v0_4_0_merge {
             false => assert_eq!(key("PERSON_1"), "a"),
-            true => assert!(key("PERSON_1") != "b" && is_id(&key("PERSON_1"))),
+            // A merge v0.4.0 stored: the merged name takes the id folded
+            // into the survivor, so it follows the merge.
+            true => assert_eq!(key("PERSON_1"), "a"),
         }
+        // Review of #1542, round 3, finding 9: its first save after the
+        // upgrade follows the merge; the Project shows no second row.
+        let mut mapping = vault.project(&project).unwrap().mapping;
+        mapping.merge_from(&exported, Some(&document));
+        assert_eq!(mapping.exported().len(), 1, "{v0_4_0_merge}: {mapping:?}");
     }
 }
 
@@ -2035,4 +2042,123 @@ fn a_review_saved_by_v0_4_0_opens_with_its_mappings_ids() {
         restored.export_identities()[0].id,
         note.mapping.identities[0].id
     );
+}
+
+/// A mapping with A (`a`, Ann Lee) merged into B (`b`, Bob Hart), as the
+/// merging document's save leaves it.
+fn a_merged_into_b() -> Mapping {
+    let mut mapping = mapping(&[
+        with_id(person("PERSON_1", &["Ann Lee"]), "a"),
+        with_id(person("PERSON_2", &["Bob Hart"]), "b"),
+    ]);
+    let own = with_id(person("PERSON_1", &["Ann Lee"]), "a");
+    let mut merged = with_id(person("PERSON_2", &["Bob Hart", "Ann Lee"]), "b");
+    merged.previous = vec!["PERSON_1".into()];
+    merged.absorbed = vec!["a".into()];
+    mapping.fold_document(&[merged], &[(own, "b".into())], &[], None);
+    mapping
+}
+
+/// Review of #1542, round 3, finding 1: the merge target's last wording
+/// taken off as Not a name leaves the group shown, and checked, with the
+/// wording a merged identity still has.
+#[test]
+fn a_group_whose_target_lost_its_wordings_still_shows() {
+    let mut mapping = a_merged_into_b();
+    let document = "d".repeat(32);
+    mapping.drop_wordings(&[("b".into(), "Bob Hart".into())], &document, |_| false);
+    let shown = mapping.exported();
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    assert_eq!(&*shown[0].originals[0], "Ann Lee");
+    assert_eq!(restored(&mapping, "PERSON_2."), "Ann Lee.");
+}
+
+/// Review of #1542, round 3, finding 6: Not a name of a merged identity's
+/// wording asks whether the group's alias is in use elsewhere, and keeps
+/// the wording when it is.
+#[test]
+fn not_a_name_of_a_linked_wording_asks_by_the_groups_alias() {
+    let mut mapping = a_merged_into_b();
+    let document = "d".repeat(32);
+    mapping.drop_wordings(&[("b".into(), "Ann Lee".into())], &document, |identity| {
+        identity.alias == "PERSON_2"
+    });
+    assert_eq!(mapping.identity("a").unwrap().originals, ["Ann Lee"]);
+    assert_eq!(
+        mapping.not_names_of(&document),
+        [("b".to_string(), "Ann Lee".to_string())]
+    );
+}
+
+/// Three names saved, then merged in a chain before the next save, as
+/// `first` into `second` and `second` into `third` (indices into Ann, Bob,
+/// Cy): a Project with their mapping and the document's review.
+fn chain(first: usize, second: usize, third: usize) -> (Folder, String, [String; 3]) {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "Ann Lee, Bob Hart and Cy Moss.";
+    let mut review = mdoc_pii::Review::default();
+    review.refresh(text);
+    let ids: Vec<u64> = ["Ann Lee", "Bob Hart", "Cy Moss"]
+        .iter()
+        .map(|name| {
+            let at = text.find(name).unwrap();
+            let group = review
+                .add_manual(text, at..at + name.len(), Category::Person)
+                .unwrap();
+            review.variant_identity(group).unwrap()
+        })
+        .collect();
+    let keys: Vec<String> = (ids.iter())
+        .map(|id| review.identity(*id).unwrap().key.clone())
+        .collect();
+    let project = new_project(&vault, "Chain", &review.export_identities());
+    review.merge_identity(ids[first], ids[second]).unwrap();
+    review.merge_identity(ids[second], ids[third]).unwrap();
+    let (exported, merges, splits) = (
+        review.export_identities(),
+        review.unsent_merge_ops(),
+        review.unsent_split_keys(),
+    );
+    vault
+        .update_project(&project.id, |p| {
+            p.mapping.fold_document(&exported, &merges, &splits, None);
+        })
+        .unwrap();
+    drop(vault);
+    (
+        folder,
+        project.id,
+        [keys[0].clone(), keys[1].clone(), keys[2].clone()],
+    )
+}
+
+/// Review of #1542, round 3, finding 2 and the Decision 16 line: two
+/// merges in one save link both, each identity keeping its own wordings,
+/// in either order; Forget of the last forgets all three.
+#[test]
+fn two_merges_in_one_save_link_both() {
+    for (first, second, third) in [(0, 1, 2), (1, 2, 0)] {
+        let (folder, project, keys) = chain(first, second, third);
+        let vault = folder.open();
+        let mapping = vault.project(&project).unwrap().mapping;
+        let names = ["Ann Lee", "Bob Hart", "Cy Moss"];
+        for at in [first, second] {
+            let identity = mapping.identity(&keys[at]).unwrap();
+            assert_eq!(identity.originals, [names[at]], "{mapping:?}");
+            assert_eq!(mapping.bound(&keys[at]).unwrap().id, keys[third]);
+        }
+        let end = mapping.identity(&keys[third]).unwrap();
+        assert_eq!(end.originals, [names[third]], "{mapping:?}");
+        assert_eq!(mapping.exported().len(), 1);
+        let stored = vault
+            .update_project(&project, |p| {
+                assert!(p.forget_identity(&keys[third]));
+            })
+            .unwrap();
+        let known: Vec<_> = (stored.mapping.identities.iter())
+            .flat_map(|i| i.originals.clone())
+            .collect();
+        assert!(known.is_empty(), "{known:?}");
+    }
 }

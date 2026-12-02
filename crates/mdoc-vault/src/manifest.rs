@@ -255,7 +255,10 @@ impl Record for Document {
         // it, so two reads never disagree.
         let document = self.id.clone();
         review.fill_keys(
-            |alias| (mapping.identity_named(alias)).map(|i| (i.id.clone(), i.alias == alias)),
+            |alias| {
+                (mapping.identity_named(alias))
+                    .map(|i| (i.id.clone(), i.alias == alias, i.folded.clone()))
+            },
             |number| {
                 let digest = sha2::Sha256::digest(format!("mdoc-identity:{document}:{number}"));
                 digest.iter().take(16).map(|b| format!("{b:02x}")).collect()

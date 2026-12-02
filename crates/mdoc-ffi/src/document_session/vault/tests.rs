@@ -1830,3 +1830,55 @@ fn a_phone_save_never_reapplies_an_undone_merge() {
         second.snapshot().unwrap().text
     );
 }
+
+/// Review of #1542, round 3, finding 3 (merge Undo across members): a
+/// phone member that followed a merge into a name it lacks splits it again
+/// when the member that made it undoes it. Reproduced and left for the
+/// maintainer's call (#1527 Decision 18).
+#[test]
+#[ignore = "round 3 finding 3 reproduces; #1527 Decision 18: the maintainer decides whether merge Undo across members stays in 0.5.0"]
+fn a_phone_follower_splits_a_merge_into_a_name_it_lacks() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Kim Ray.",
+        &["Ann Lee"],
+        "One",
+    );
+    let (second, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Zed Roe and Mo Li.",
+        &["Ann Lee"],
+        "Two",
+    );
+    assert!(second.snapshot().unwrap().text.starts_with("PERSON_1 met"));
+    propose(&first, &["Kim Ray"]);
+    first.replace_all().unwrap();
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    let (ann, kim) = (alias("PERSON_1"), alias("PERSON_2"));
+    first.link(ann, kim).unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
+    // The second member's next save follows the merge.
+    propose(&second, &["Zed Roe"]);
+    second.replace_all().unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    let followed = second.snapshot().unwrap().text;
+    assert!(followed.starts_with("PERSON_2 met"), "{followed}");
+    // Undone where it was made, then both saved again.
+    first.undo().unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_1 met PERSON_2.");
+    propose(&second, &["Mo Li"]);
+    second.replace_all().unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    let split = second.snapshot().unwrap().text;
+    assert!(split.starts_with("PERSON_1 met"), "{split}");
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    let kim = mapping.identity_named("PERSON_2").unwrap();
+    assert!(!kim.originals.iter().any(|o| o == "Ann Lee"), "{mapping:?}");
+}
