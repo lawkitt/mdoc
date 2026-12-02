@@ -331,12 +331,41 @@ impl Mapping {
                 Some(old) => {
                     old.alias != new.alias
                         || old.category != new.category
-                        || new.folded.iter().any(|id| !old.folded.contains(id))
+                        || new.folded != old.folded
                 }
-                None => false,
+                // New here: split off a merge, or taking in an identity
+                // that stood alone.
+                None => {
+                    before.bound(&new.id).is_some()
+                        || new.folded.iter().any(|id| before.identity(id).is_some())
+                }
             })
             .filter_map(Identity::exported)
             .collect()
+    }
+
+    /// Split each identity of `keys` off the identity it was folded into:
+    /// the document that merged it undid the merge. `exported` is that
+    /// document's save: the split identity's alias and the wordings only it
+    /// has go with it. A key folded nowhere is left alone.
+    pub fn split(&mut self, keys: &[String], exported: &[ExportedIdentity]) {
+        for key in keys {
+            let Some(holder) = (self.identities.iter()).position(|i| i.folded.contains(key)) else {
+                continue;
+            };
+            let holder_id = self.identities[holder].id.clone();
+            let own = exported.iter().find(|e| e.id == *key);
+            let kept = exported.iter().find(|e| e.id == holder_id);
+            let holder = &mut self.identities[holder];
+            holder.folded.retain(|folded| folded != key);
+            if let Some(own) = own {
+                holder.previous.retain(|alias| *alias != own.alias);
+                holder.originals.retain(|o| {
+                    !own.originals.iter().any(|w| w.as_ref() == o)
+                        || kept.is_some_and(|k| k.originals.iter().any(|w| w.as_ref() == o))
+                });
+            }
+        }
     }
 
     /// Fold a document's current identities into the mapping, by id.
@@ -400,24 +429,11 @@ impl Mapping {
             if found.is_none()
                 && let Some(holder) = (self.identities.iter()).position(|i| i.folded.contains(&id))
             {
-                let holder_id = self.identities[holder].id.clone();
-                let split = (exported.iter())
-                    .any(|other| other.id == holder_id && !other.absorbed.contains(&id));
-                if split {
-                    // The document that merged it undid the merge: it is its
-                    // own identity again.
-                    let holder = &mut self.identities[holder];
-                    holder.folded.retain(|folded| *folded != id);
-                    holder.previous.retain(|alias| *alias != e.alias);
-                    holder
-                        .originals
-                        .retain(|o| !e.originals.iter().any(|w| w.as_ref() == o));
-                } else {
-                    // Another document merged it: it takes the wordings,
-                    // keeps its alias, and the document follows.
-                    found = Some(holder);
-                    follow.push(holder_id);
-                }
+                // Another document merged it: it takes the wordings, keeps
+                // its alias, and the document follows. Only an Undo where
+                // it was merged splits it again ([`Self::split`]).
+                found = Some(holder);
+                follow.push(self.identities[holder].id.clone());
             }
             let mut incoming = Identity::from_exported(id.clone(), e);
             incoming.folded = e.absorbed.iter().filter(|a| **a != id).cloned().collect();

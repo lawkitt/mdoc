@@ -10,12 +10,18 @@ fn retired_project_aliases_survive_discovery_and_renumber_join_collisions() {
     assert_eq!(review.identity(id).unwrap().alias, "PERSON_8");
     assert!(review.rename_identity(id, "RETIRED").is_err());
     let document = vec![(10, identity("PERSON_2", Category::Person, &["Carol"]))];
-    let plan = plan_join(&[], &document, &["PERSON_2".into(), "PERSON_7".into()]);
+    let plan = plan_join(
+        &[],
+        &document,
+        &["PERSON_2".into(), "PERSON_7".into()],
+        Linking::ByWording,
+    );
     assert_eq!(
         plan.changes,
         [(10, "PERSON_8".into(), Category::Person, false)]
     );
 }
+use super::Linking;
 use crate::{Detection, Recognizer};
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 
@@ -401,7 +407,7 @@ fn joining_takes_project_aliases_and_renumbers_collisions() {
         // EMAIL_1 is free in the Project and keeps its alias.
         (12, identity("EMAIL_1", Category::Email, &["b@x.example"])),
     ];
-    let plan = plan_join(&project, &document, &[]);
+    let plan = plan_join(&project, &document, &[], Linking::ByWording);
     assert_eq!(
         plan.changes,
         [
@@ -471,7 +477,7 @@ fn joining_never_hands_out_an_alias_the_document_used_before() {
             identity("PERSON_1", Category::Person, &["Ivan Sidorov"]),
         ),
     ];
-    let plan = plan_join(&project, &document, &[]);
+    let plan = plan_join(&project, &document, &[], Linking::ByWording);
     assert_eq!(
         plan.changes,
         [(11, "PERSON_4".into(), Category::Person, false)]
@@ -1078,7 +1084,7 @@ fn saved_raw_originals_survive_reopen_relink_revert_and_join() {
         assert_eq!(restored, source, "{original}");
         let exported = reopened.export_identities_with_ids();
         assert_eq!(exported[0].1.originals, saved[0].originals);
-        let joined = plan_join(&saved, &exported, &[]);
+        let joined = plan_join(&saved, &exported, &[], Linking::ByWording);
         assert!(joined.changes.is_empty(), "{original}: {joined:?}");
         assert!(joined.unmatched.is_empty(), "{original}: {joined:?}");
     }
@@ -1105,7 +1111,7 @@ fn an_old_raw_mapping_keeps_its_alias_on_save() {
         let exported = review.export_identities_with_ids();
         assert_eq!(exported[0].1.originals, old[0].originals, "{original}");
         assert_eq!(exported[0].1.alias, alias, "{original}");
-        let joined = plan_join(&old, &exported, &[]);
+        let joined = plan_join(&old, &exported, &[], Linking::ByWording);
         assert_eq!(joined, JoinPlan::default(), "{original}");
     }
 }
@@ -1610,7 +1616,7 @@ fn a_join_follows_ids() {
         (2, with("PERSON_2", "b", &["A. Petrova"], &[])),
         (3, with("PERSON_3", "c", &["C. Moss"], &[])),
     ];
-    let plan = plan_join(&project, &document, &[]);
+    let plan = plan_join(&project, &document, &[], Linking::ByWording);
     assert_eq!(plan.merges, [(2, 1)]);
     assert_eq!(plan.changes, [(3, "CLIENT".into(), Category::Person, true)]);
     assert!(plan.keys.is_empty());

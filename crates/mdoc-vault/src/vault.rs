@@ -786,9 +786,9 @@ impl Vault {
         match load::<R>(&self.sealer, &R::path(&self.root, id), id) {
             Ok((mut record, _)) => {
                 record.keyed(&|project| {
-                    (self.load_record::<crate::records::Project>(project).ok())
+                    (self.load_record::<crate::records::Project>(project))
                         .map(|project| project.mapping)
-                });
+                })?;
                 Ok(record)
             }
             Err(LoadError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(not_found::<R>(id)),

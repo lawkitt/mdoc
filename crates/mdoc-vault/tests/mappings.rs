@@ -322,7 +322,24 @@ fn a_merge_names_what_it_absorbed() {
         (follow[0].id.as_str(), follow[0].alias.as_str()),
         ("b", "PERSON_2")
     );
-    // The document that merged undoes it: both are their own again.
+    // A stale save that never saw the merge names both: it splits nothing.
+    let stale = [
+        with_id(person("PERSON_1", &["Maya Bennett"]), "a"),
+        with_id(person("PERSON_2", &["Ms Bennett"]), "b"),
+    ];
+    mapping.merge(&stale);
+    let kept = &mapping.identities;
+    assert_eq!(kept.len(), 1, "a save never splits a merge by itself");
+    assert_eq!(
+        (kept[0].alias.as_str(), &kept[0].folded[..]),
+        ("PERSON_2", &["a".to_string()][..])
+    );
+    assert_eq!(
+        kept[0].originals.len(),
+        expected.identities[0].originals.len()
+    );
+    // The document that merged undoes it and says so: both stand alone.
+    mapping.split(&["a".to_string()], &stale);
     mapping.merge(&[
         with_id(person("PERSON_1", &["Maya Bennett"]), "a"),
         with_id(person("PERSON_2", &["Ms Bennett"]), "b"),
@@ -1765,6 +1782,10 @@ fn a_review_saved_by_v0_4_0_opens_with_its_mappings_ids() {
         .and_then(|v| restored.identity(v.identity))
         .unwrap();
     assert!(is_id(&clara.key) && mapping.identity(&clara.key).is_none());
+    // Read again before any save: the same ids, Clara's included.
+    let again = vault.document(&document).unwrap().review.unwrap();
+    let again = mdoc_pii::Review::restore(again, text, 0).unwrap();
+    assert_eq!(again.export_identities(), restored.export_identities());
     let note = vault.document(&unfiled).unwrap();
     let restored = mdoc_pii::Review::restore(note.review.unwrap(), "PERSON_1 wrote.", 0).unwrap();
     assert_eq!(

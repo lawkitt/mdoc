@@ -1016,6 +1016,18 @@ impl Review {
     }
 }
 
+/// Whether a join may link a document's identity to one of the Project's
+/// by wording, or only by id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Linking {
+    /// A member already in the Project, or a save retried against it: its
+    /// identities are the Project's by id or are their own.
+    ById,
+    /// A document arriving (a move, or a new document's first join): it
+    /// may also link by wording.
+    ByWording,
+}
+
 /// How a document joining a Project lines up with it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JoinPlan {
@@ -1040,6 +1052,7 @@ pub fn plan_join(
     project: &[ExportedIdentity],
     document: &[(u64, ExportedIdentity)],
     reserved: &[String],
+    linking: Linking,
 ) -> JoinPlan {
     let names = |e: &ExportedIdentity| {
         std::iter::once(e.alias.clone())
@@ -1093,6 +1106,7 @@ pub fn plan_join(
             })
             .flatten()
             .or_else(|| {
+                (linking == Linking::ByWording).then_some(())?;
                 project
                     .iter()
                     .position(|c| free(c) && c.originals.iter().any(|o| doc.originals.contains(o)))

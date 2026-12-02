@@ -1705,3 +1705,63 @@ fn an_undone_renamed_mark_is_no_known_name() {
     session.save_pending_into_vault(vault.clone()).unwrap();
     assert!(!knows(&vault, &saved.id, "signed"));
 }
+
+/// A save the mapping renumbers is followed before it is written: an alias
+/// the mapping holds for someone else never reaches the record.
+#[test]
+fn a_save_follows_its_mapping_before_it_is_written() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (session, saved) = saved(
+        &vault,
+        None,
+        "Ann Lee met Bob Hart.",
+        &["Ann Lee", "Bob Hart"],
+        "Memo",
+    );
+    let rename = |from: &str, to: &str| {
+        let text = session.snapshot().unwrap().text;
+        let renamed = session.rename(at(&text, from, 0), Scope::All, to.into());
+        session.save_into_vault(vault.clone()).unwrap();
+        renamed.is_ok()
+    };
+    assert!(rename("PERSON_1", "CLIENT"));
+    assert!(rename("CLIENT", "WITNESS"));
+    // CLIENT is Ann's earlier alias: Bob never takes it in the record.
+    if rename("PERSON_2", "CLIENT") {
+        let stored = vault.store().document(&saved.id).unwrap();
+        assert!(!stored.markdown.contains("CLIENT"), "{}", stored.markdown);
+        assert_eq!(session.snapshot().unwrap().text, stored.markdown);
+    }
+    let from = crate::vault::SharedFrom::Document {
+        id: saved.id.clone(),
+    };
+    assert_eq!(
+        vault.restore_text(from, "CLIENT".into()).unwrap().text,
+        "Ann Lee"
+    );
+}
+
+/// Two members mark the same wording for two people before either saves:
+/// the second save, retried against the Project, matches by id only and
+/// stays its own person.
+#[test]
+fn a_retried_save_never_merges_by_wording() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, _) = saved(&vault, Some(&project.id), "Alex Smith signed.", &[], "One");
+    let (second, _) = saved(&vault, Some(&project.id), "Alex Smith paid.", &[], "Two");
+    propose(&first, &["Alex Smith"]);
+    first.replace_all().unwrap();
+    propose(&second, &["Alex Smith"]);
+    second.replace_all().unwrap();
+    first.save_into_vault(vault.clone()).unwrap();
+    second.save_into_vault(vault.clone()).unwrap();
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    let holders: Vec<_> = (mapping.identities.iter())
+        .filter(|i| i.originals.iter().any(|o| o == "Alex Smith"))
+        .collect();
+    assert_eq!(holders.len(), 2, "{:?}", mapping.identities);
+    assert_ne!(holders[0].alias, holders[1].alias);
+}

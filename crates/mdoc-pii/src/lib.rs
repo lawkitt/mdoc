@@ -210,6 +210,11 @@ pub struct Review {
     awaiting_discovery: bool,
     /// The paragraphs as last scanned (`edited`).
     scanned: edited::Scanned,
+    /// Keys of identities this review merged into another during the
+    /// session, whatever undo did since: one standing alone again was split
+    /// off by an Undo here ([`Self::split_keys`]). Not saved: undo does not
+    /// outlive the session.
+    merged_away: HashSet<String>,
 }
 
 /// Advanced by every `&mut` method, so data derived from a review can be keyed
@@ -582,6 +587,38 @@ impl Review {
     }
     pub fn assignments(&self) -> &[Assignment] {
         &self.tracking.assignments
+    }
+    /// After [`Self::merge_identity`] of each (from, into) in `merged`: the
+    /// plans that give the applied mentions of `from` the identity and alias
+    /// of `into`, and the occurrences pinned to `from` pinned to `into`
+    /// instead, as a merge made here moves them.
+    pub fn merged_occurrences(
+        &self,
+        merged: &[(u64, u64)],
+    ) -> (Vec<ReplacementPlan>, Vec<(Range<usize>, u64)>) {
+        let into = |identity: u64| {
+            merged
+                .iter()
+                .find(|(from, _)| *from == identity)
+                .map(|m| m.1)
+        };
+        let plans = (self.tracking.applied.iter())
+            .filter_map(|applied| {
+                let target = into(applied.step.identity)?;
+                let identity = self.identity(target)?;
+                Some(ReplacementPlan {
+                    range: applied.range.clone(),
+                    before: applied.step.after.clone(),
+                    after: identity.alias.as_str().into(),
+                    category: identity.category,
+                    identity: target,
+                })
+            })
+            .collect();
+        let pins = (self.tracking.assignments.iter())
+            .filter_map(|pin| Some((pin.range.clone(), into(pin.identity)?)))
+            .collect();
+        (plans, pins)
     }
     /// Whether provenance was recorded against this editor history state.
     pub fn matches_history(&self, history: u64) -> bool {

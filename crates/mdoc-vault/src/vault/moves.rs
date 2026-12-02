@@ -10,7 +10,7 @@ use crate::{
 };
 use mdoc_pii::{
     Review,
-    restore::{ExportedIdentity, RestoreMap, plan_join},
+    restore::{ExportedIdentity, Linking, RestoreMap, plan_join},
     saved::RestoreError,
 };
 
@@ -501,7 +501,7 @@ fn realias(
     review.relink(text, &from_exported, &seeded, 0);
     review.leave_off(&from.not_names_of(&document.id));
     let document = review.export_identities_with_ids();
-    let plan = plan_join(&to.exported(), &document, &reserved);
+    let plan = plan_join(&to.exported(), &document, &reserved, Linking::ByWording);
     review.reserve_aliases(&reserved);
     for (from, into) in &plan.merges {
         review.merge_identity(*from, *into)?;

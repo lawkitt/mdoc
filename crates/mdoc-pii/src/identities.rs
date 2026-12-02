@@ -1183,6 +1183,83 @@ impl Review {
         }
         Ok(())
     }
+    /// Keys of identities merged away here this session that stand alone
+    /// again: an Undo split them off, and the mapping splits them too.
+    pub fn split_keys(&self) -> Vec<String> {
+        let active = self.active_identities();
+        let mut keys: Vec<String> = (self.merged_away.iter())
+            .filter(|key| {
+                let alone = active
+                    .iter()
+                    .any(|id| self.identity(*id).is_some_and(|i| i.key == **key));
+                let absorbed =
+                    (self.identities.ids()).any(|id| self.identities.absorbed(id).contains(key));
+                alone && !absorbed
+            })
+            .cloned()
+            .collect();
+        keys.sort();
+        keys
+    }
+    /// The keys identity `id` took in by a merge.
+    pub fn absorbed_keys(&self, id: u64) -> &[String] {
+        self.identities.absorbed(id)
+    }
+    /// Split the identity of key `key` off the identity `into` it was merged
+    /// into here, as another member's Undo split it in the mapping: its
+    /// wordings and its earlier alias are its own again. Returns its local
+    /// id; [`Self::split_occurrences`] gives the plans for its mentions.
+    pub fn split_off(&mut self, key: &str, into: u64) -> Result<u64, String> {
+        self.revision.advance();
+        let from = (self.identities.ids())
+            .find(|id| *id != into && self.identity(*id).is_some_and(|i| i.key == key))
+            .ok_or("Identity is no longer available.")?;
+        let alias = self
+            .identity(from)
+            .map(|i| i.alias.clone())
+            .unwrap_or_default();
+        let groups: Vec<u64> = (self.variants().iter())
+            .filter(|v| v.identity == from && self.variant_identity(v.id) == Some(into))
+            .map(|v| v.id)
+            .collect();
+        let policy = Arc::make_mut(&mut self.identities.policy);
+        for group in &groups {
+            policy.variants.remove(group);
+            policy.automatic.remove(group);
+        }
+        if let Some(absorbed) = policy.absorbed.get_mut(&into) {
+            absorbed.retain(|k| k != key);
+        }
+        if let Some(retired) = policy.retired.get_mut(&into) {
+            retired.retain(|a| *a != alias);
+        }
+        self.merged_away.remove(key);
+        self.sync_identity_variants();
+        Ok(from)
+    }
+    /// After [`Self::split_off`] of each (from, into) in `split`: plans that
+    /// give `from`'s own wordings, applied under `into`, its identity and
+    /// alias again.
+    pub fn split_occurrences(&self, split: &[(u64, u64)]) -> Vec<super::tracking::ReplacementPlan> {
+        (self.tracking.applied.iter())
+            .filter_map(|applied| {
+                let (from, _) = split.iter().find(|(from, into)| {
+                    applied.step.identity == *into
+                        && self.variants().iter().any(|v| {
+                            v.identity == *from && v.original.as_ref() == applied.step.original()
+                        })
+                })?;
+                let identity = self.identity(*from)?;
+                Some(super::tracking::ReplacementPlan {
+                    range: applied.range.clone(),
+                    before: applied.step.after.clone(),
+                    after: identity.alias.as_str().into(),
+                    category: identity.category,
+                    identity: *from,
+                })
+            })
+            .collect()
+    }
     /// The identity currently called `alias`, preferring one with mentions.
     pub fn identity_by_alias(&self, alias: &str) -> Option<u64> {
         let active = self.active_identities();
@@ -1400,6 +1477,7 @@ impl Review {
             .chain(self.identities.absorbed(from).iter().cloned())
             .filter(|key| !key.is_empty())
             .collect::<Vec<_>>();
+        self.merged_away.extend(absorbed.iter().cloned());
         self.identities.absorb(target, absorbed);
         let groups: Vec<_> = self
             .variants()

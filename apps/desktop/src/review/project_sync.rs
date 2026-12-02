@@ -7,7 +7,8 @@ use super::text;
 use crate::{document::DocumentView, document::markdown_search};
 use gpui::{AppContext, Context, Focusable, Window};
 use mdoc_pii::Category;
-use mdoc_pii::restore::{ExportedIdentity, plan_join};
+use mdoc_pii::restore::{ExportedIdentity, Linking, plan_join};
+use std::sync::Arc;
 
 /// What lining a tab up with its Project changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -61,14 +62,19 @@ impl DocumentView {
             return Ok(());
         }
         let old = self.pii.review.identity_snapshot();
-        self.retag_identities_since(old, changes, cx)
+        self.follow_identities_since(old, changes, &[], &[], cx)
     }
-    /// [`Self::retag_identities`] as one undo step with what changed since
-    /// `old`, the identities as they were before it.
-    fn retag_identities_since(
+    /// Retag `changes` as one undo step with what changed since `old`, the
+    /// identities as they were before it, after merges (`merged`, from and
+    /// into) and splits (`split`, from and into) already made in the
+    /// policy: their applied mentions and pinned occurrences move with
+    /// them, in the same step.
+    fn follow_identities_since(
         &mut self,
         old: mdoc_pii::IdentitySnapshot,
         changes: &[(u64, String, Category, bool)],
+        merged: &[(u64, u64)],
+        split: &[(u64, u64)],
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         if let Err(error) = self.pii.review.reassign_aliases(changes) {
@@ -76,20 +82,36 @@ impl DocumentView {
             return Err(error);
         }
         let text = self.editor.read(cx).text().to_owned();
-        let plans = match self.pii.review.alias_corrections(&text) {
+        let mut plans = match self.pii.review.alias_corrections(&text) {
             Ok(plans) => plans,
             Err(error) => {
                 self.pii.review.restore_identity_snapshot(old);
                 return Err(error);
             }
         };
+        let (moved, pins) = self.pii.review.merged_occurrences(merged);
+        let moved = moved
+            .into_iter()
+            .chain(self.pii.review.split_occurrences(split));
+        for plan in moved {
+            plans.retain(|p| p.range != plan.range);
+            plans.push(plan);
+        }
+        plans.sort_by_key(|p| p.range.start);
         let revision = self.editor.read(cx).revision();
-        if self
-            .commit_plans(revision, &plans, Some(old.clone()), cx)
-            .is_none()
-        {
+        let Some(after) = self.commit_plans(revision, &plans, Some(old.clone()), cx) else {
             self.pii.review.restore_identity_snapshot(old);
             return Err(text::DOCUMENT_CHANGED_TRY_AGAIN.into());
+        };
+        // Pins after the rewrite: each range shifts with the edits before it.
+        for (range, identity) in pins {
+            let shift: isize = (plans.iter())
+                .filter(|p| p.range.end <= range.start)
+                .map(|p| p.after.len() as isize - p.range.len() as isize)
+                .sum();
+            let range =
+                range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift);
+            self.pii.review.commit_assignment(after, range, identity);
         }
         Ok(())
     }
@@ -103,7 +125,8 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) -> Result<JoinSummary, String> {
         let document = self.pii.review.export_identities_with_ids();
-        let plan = plan_join(identities, &document, reserved);
+        // A member: its identities are the Project's by id, or its own.
+        let plan = plan_join(identities, &document, reserved, Linking::ById);
         self.pii.review.reserve_aliases(reserved);
         self.project.set_names(identities.to_vec());
         let history = self.editor.read(cx).history_id();
@@ -117,7 +140,7 @@ impl DocumentView {
             self.pii.review.rekey(*id, key)?;
         }
         if !plan.changes.is_empty() || !plan.merges.is_empty() {
-            self.retag_identities_since(old.clone(), &plan.changes, cx)?;
+            self.follow_identities_since(old.clone(), &plan.changes, &plan.merges, &[], cx)?;
         }
         let before = self.pii.review.remaining();
         if !plan.unmatched.is_empty() {
@@ -163,21 +186,44 @@ impl DocumentView {
     ) {
         self.project.set_names(identities.to_vec());
         let old = self.pii.review.identity_snapshot();
-        let mut merged = false;
+        let (mut merged, mut split) = (Vec::new(), Vec::new());
         for rename in renames {
+            let into = self.pii.review.identity_by_key(&rename.id);
+            // An Undo in another member split these off: split here too.
+            if let Some(into) = into {
+                let gone: Vec<String> = (self.pii.review.absorbed_keys(into).iter())
+                    .filter(|key| !rename.absorbed.contains(key))
+                    .cloned()
+                    .collect();
+                for key in gone {
+                    if let Ok(from) = self.pii.review.split_off(&key, into) {
+                        split.push((from, into));
+                    }
+                }
+            }
             for gone in &rename.absorbed {
                 let review = &mut self.pii.review;
-                let (Some(from), into) = (
-                    review.identity_by_key(gone),
-                    review.identity_by_key(&rename.id),
-                ) else {
+                // Merged here already: nothing to follow.
+                if into.is_some_and(|into| review.absorbed_keys(into).contains(gone)) {
+                    continue;
+                }
+                let Some(from) = review
+                    .identity_by_key(gone)
+                    .filter(|from| Some(*from) != into)
+                else {
                     continue;
                 };
-                let done = match into {
-                    Some(into) => review.merge_identity(from, into),
-                    None => review.rekey(from, &rename.id),
-                };
-                merged |= done.is_ok();
+                match into {
+                    Some(into) => {
+                        if review.merge_identity(from, into).is_ok() {
+                            merged.push((from, into));
+                        }
+                    }
+                    // This tab knows it by the id it had: it takes the new one.
+                    None => {
+                        let _ = review.rekey(from, &rename.id);
+                    }
+                }
             }
         }
         let review = &self.pii.review;
@@ -190,8 +236,9 @@ impl DocumentView {
                     .then(|| (id, new.alias.clone(), new.category, new.custom))
             })
             .collect();
-        if (merged || !changes.is_empty())
-            && let Err(error) = self.retag_identities_since(old, &changes, cx)
+        let rekeyed = !Arc::ptr_eq(&old, &self.pii.review.identity_snapshot());
+        if (rekeyed || !changes.is_empty())
+            && let Err(error) = self.follow_identities_since(old, &changes, &merged, &split, cx)
         {
             self.pii.error = Some(text::could_not_follow(error));
         }

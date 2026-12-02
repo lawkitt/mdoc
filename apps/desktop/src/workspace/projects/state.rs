@@ -145,16 +145,19 @@ impl Projects {
 /// Fold a document's names into `mapping`, its Project's: its identities,
 /// what an undo of its Not a name gave back, and its Not a name wordings,
 /// which stay where `in_use` finds their alias restored in another
-/// document. Returns the identities the document must follow
-/// ([`Mapping::merge_from`]).
+/// document; `split` are merges an Undo in it took back. Returns the
+/// identities the document must follow ([`Mapping::merge_from`]).
 pub(super) fn fold(
     mapping: &mut Mapping,
     identities: &[ExportedIdentity],
+    split: &[String],
     kept: &[(String, String)],
     not_names: &[(String, String)],
     document: &str,
     in_use: impl Fn(&str) -> bool,
 ) -> Vec<ExportedIdentity> {
+    // Merges an Undo there took back first, so its names stand alone.
+    mapping.split(split, identities);
     let follow = mapping.merge_from(identities, Some(document));
     mapping.refill(kept, document);
     mapping.drop_wordings(not_names, document, |identity| in_use(&identity.alias));

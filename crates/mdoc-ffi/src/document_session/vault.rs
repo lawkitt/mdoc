@@ -15,7 +15,7 @@ use crate::{
     vault::{DocumentSourceKind, ProjectInfo, Vault},
 };
 use mdoc_pii::{
-    restore::{ExportedIdentity, RestoreMap},
+    restore::{ExportedIdentity, Linking, RestoreMap},
     saved::SavedReview,
 };
 use mdoc_vault::{Identity, Mapping, NewDocument, Project};
@@ -141,6 +141,7 @@ impl DocumentSession {
                 document.review.join(
                     &project.mapping.exported(),
                     &project.mapping.reserved_aliases(),
+                    Linking::ByWording,
                 )?;
                 document.review.dismiss_pairs(&project.dismissed_hints);
                 document.skip = project.skipped();
@@ -169,6 +170,7 @@ impl DocumentSession {
         let document = guard.as_mut().ok_or_else(no_document)?;
         document.run_owed_rules(self.by_hand.load(Ordering::Relaxed));
         document.vault.get_or_insert_with(Place::default);
+        let mut follows = 0;
         loop {
             let mut pending = document.vault_pending();
             pending.by_hand = self.by_hand.load(Ordering::Relaxed);
@@ -185,6 +187,13 @@ impl DocumentSession {
                         project,
                         review: document.snapshot(),
                     });
+                }
+                None if !pending.follow.is_empty() => {
+                    follows += 1;
+                    if follows > FOLLOWS {
+                        return Err(changed_elsewhere());
+                    }
+                    document.follow_vault(&vault, &pending.follow)?
                 }
                 None => document.rejoin_vault(&vault)?,
             }
@@ -208,6 +217,7 @@ impl DocumentSession {
         if let Some(document) = self.lock_document().as_mut() {
             document.run_owed_rules(by_hand);
         }
+        let mut follows = 0;
         loop {
             let mut pending = {
                 let guard = self.lock_document();
@@ -243,7 +253,15 @@ impl DocumentSession {
                     return Ok(Some(change));
                 }
                 None => {
-                    document.rejoin_vault(&vault)?;
+                    if pending.follow.is_empty() {
+                        document.rejoin_vault(&vault)?;
+                    } else {
+                        follows += 1;
+                        if follows > FOLLOWS {
+                            return Err(changed_elsewhere().into());
+                        }
+                        document.follow_vault(&vault, &pending.follow)?;
+                    }
                     document.rejoined = true;
                 }
             }
@@ -362,6 +380,10 @@ impl DocumentSession {
     }
 }
 
+/// How many times one save follows its mapping before it gives up: each
+/// follow settles what it names, so a save needs one or two.
+const FOLLOWS: usize = 4;
+
 /// What a Vault save writes, taken from the document under its lock; then
 /// written without it.
 struct Pending {
@@ -379,6 +401,11 @@ struct Pending {
     not_names: Vec<(String, String)>,
     /// Marks taken back (`Review::cancelled_wordings`).
     cancelled: Vec<String>,
+    /// Merges an Undo took back (`Review::split_keys`).
+    split: Vec<String>,
+    /// What the mapping gave back for this document to follow before it is
+    /// written: names renumbered, merged elsewhere or given a new id.
+    follow: Vec<ExportedIdentity>,
     kept: Vec<(String, String)>,
     dismissed: Vec<(String, String)>,
     counts: super::Counts,
@@ -421,6 +448,8 @@ impl Document {
             identities: self.review.review.export_identities(),
             not_names: self.review.review.not_a_name_pairs(),
             cancelled: self.review.review.cancelled_wordings(),
+            split: self.review.review.split_keys(),
+            follow: Vec::new(),
             kept: self.review.review.kept_pairs(),
             dismissed: self.review.dismissed_pairs(),
             counts: self.review.counts(),
@@ -516,6 +545,25 @@ impl Document {
             .is_some_and(|place| place.ready != ready || place.checked != checked)
     }
 
+    /// Follow what its mapping gave back on a save (`follow`), by id, as
+    /// a desktop tab does after its fold.
+    fn follow_vault(
+        &mut self,
+        vault: &Vault,
+        follow: &[ExportedIdentity],
+    ) -> Result<(), CoreError> {
+        let Some(place) = &self.vault else {
+            return Ok(());
+        };
+        let store = vault.store();
+        let identities = match (&place.project, &place.id) {
+            (Some(project), _) => store.project(project)?.mapping.exported(),
+            (None, Some(document)) => store.document(document)?.mapping.exported(),
+            (None, None) => Vec::new(),
+        };
+        self.review.follow_project(follow, &identities)
+    }
+
     /// Join its Project as stored now: only when another document changed
     /// it since, as joining against this document's own last save would
     /// take back what Undo just reverted.
@@ -533,7 +581,8 @@ impl Document {
             Some(document) => project.mapping.reserved_aliases_for(document),
             None => project.mapping.reserved_aliases(),
         };
-        self.review.join(&project.mapping.exported(), &reserved)?;
+        self.review
+            .join(&project.mapping.exported(), &reserved, Linking::ById)?;
         self.review.dismiss_pairs(&project.dismissed_hints);
         // Only once joined: a join that failed must be tried again.
         place.synced = Some(project.mapping.identities);
@@ -644,7 +693,7 @@ fn open_review(
         review.review.reserve_aliases(&reserved);
         if project.is_some() {
             // A join that cannot apply leaves the review as it was saved.
-            let _ = review.join(&mapping.exported(), &reserved);
+            let _ = review.join(&mapping.exported(), &reserved, Linking::ById);
             review.forget_undo();
         }
     }
@@ -708,6 +757,16 @@ impl Pending {
                 let stored = store.document(id)?;
                 if stored.revision != self.place.revision || stored.project != self.place.project {
                     return Err(changed_elsewhere());
+                }
+                // Unfiled: what its own mapping would give back is followed
+                // before anything is written.
+                if stored.project.is_none() {
+                    let mut probe = stored.mapping.clone();
+                    probe.split(&self.split, &self.identities);
+                    self.follow = probe.merge_from(&self.identities, Some(id));
+                    if !self.follow.is_empty() {
+                        return Ok(None);
+                    }
                 }
                 id.clone()
             }
@@ -782,6 +841,7 @@ impl Pending {
             record.names_checked_by_hand = self.checked;
             if record.project.is_none() {
                 // Unfiled: no other document shares its names.
+                record.mapping.split(&self.split, &self.identities);
                 record.mapping.merge_from(&self.identities, Some(&id));
                 record.mapping.refill(&self.kept, &id);
                 (record.mapping).leave_off(&self.not_names, &self.cancelled, bound.as_ref(), &id);
@@ -804,7 +864,7 @@ impl Pending {
     /// another document changed it since this one last joined or saved it:
     /// then `None`.
     fn write_names(
-        &self,
+        &mut self,
         vault: &Vault,
         id: &str,
         document: &str,
@@ -815,7 +875,13 @@ impl Pending {
             return Ok(None);
         }
         let mut changed = project.clone();
-        changed.mapping.merge_from(&self.identities, Some(document));
+        changed.mapping.split(&self.split, &self.identities);
+        self.follow = changed.mapping.merge_from(&self.identities, Some(document));
+        // Followed first: written as it is, it would hold an alias the
+        // Project gives someone else.
+        if !self.follow.is_empty() {
+            return Ok(None);
+        }
         changed.mapping.refill(&self.kept, document);
         // Under the aliases the merge gave.
         let used = self.used_elsewhere(vault, &changed.mapping, id, document);

@@ -320,7 +320,7 @@ impl Workspace {
                 .map_err(|error| error.to_string())?;
             }
         }
-        let (link, identities, not_names, kept) = {
+        let (link, identities, not_names, kept, split) = {
             let v = view.read(cx);
             let Some(link) = v.project.link().cloned() else {
                 return Ok(());
@@ -331,6 +331,7 @@ impl Workspace {
                 review.export_identities(),
                 review.not_a_name_pairs(),
                 review.kept_pairs(),
+                review.split_keys(),
             )
         };
         // Its Keeps and manual marks since the last save, for the Project's
@@ -357,12 +358,16 @@ impl Workspace {
                 .map(|project| self.restored_in_members(project, &member))
                 .unwrap_or_default()
         };
-        let Some((renames, added, exported, lists)) = self.projects.edit(&link.id, |project| {
+        // What this tab must follow of the fold, even when it changed
+        // nothing in the Project.
+        let mut follow = Vec::new();
+        let folded = self.projects.edit(&link.id, |project| {
             let before = project.mapping.clone();
             let lists_before = project.lists.clone();
-            let follow = fold(
+            follow = fold(
                 &mut project.mapping,
                 &identities,
+                &split,
                 &kept,
                 &not_names,
                 &member,
@@ -392,17 +397,22 @@ impl Workspace {
             if project.mapping == before && project.lists == lists_before {
                 return None;
             }
-            // Renamed, recategorized or merged identities, and this tab's
-            // renumbered ones, by id.
-            let mut renames = project.mapping.renames_since(&before);
-            for identity in follow {
-                if !renames.iter().any(|r| r.id == identity.id) {
-                    renames.push(identity);
-                }
-            }
+            // Renamed, recategorized, merged or split identities, by id.
+            let renames = project.mapping.renames_since(&before);
             let added = project.mapping.identities.len() > before.identities.len();
             Some((renames, added, project.mapping.exported(), lists))
-        }) else {
+        });
+        // This tab's own: names renumbered, merged elsewhere or given a new
+        // id; no other member has them.
+        if !follow.is_empty() {
+            let exported = (self.projects.project(&link.id))
+                .map(|project| project.mapping.exported())
+                .unwrap_or_default();
+            view.update(cx, |view, cx| {
+                view.sync_project_identities(&follow, &exported, cx)
+            });
+        }
+        let Some((renames, added, exported, lists)) = folded else {
             return Ok(());
         };
         view.update(cx, |view, _| view.project.set_names(exported.clone()));
@@ -424,8 +434,7 @@ impl Workspace {
         if renames.is_empty() && !added {
             return Ok(());
         }
-        // Open members follow, each as an edit in its own history; this
-        // tab too, where the Project renumbered a name of its own.
+        // Open members follow, each as an edit in its own history.
         for tab in &self.tabs {
             if tab.id() == id && renames.is_empty() {
                 continue;

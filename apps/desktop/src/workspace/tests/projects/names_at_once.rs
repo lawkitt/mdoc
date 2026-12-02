@@ -70,6 +70,14 @@ impl Members<'_> {
         self.cx.run_until_parked();
     }
 
+    fn undo(&mut self, view: &Entity<DocumentView>) {
+        view.update_in(self.cx, |view, window, cx| {
+            view.editor
+                .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+        });
+        self.cx.run_until_parked();
+    }
+
     fn text(&mut self, view: &Entity<DocumentView>) -> String {
         view.read_with(self.cx, |view, cx| view.editor.read(cx).text().to_owned())
     }
@@ -209,5 +217,50 @@ fn a_shared_surname_merges_no_one(cx: &mut TestAppContext) {
     assert!(
         second_text.starts_with(&holder("M. K. Penrow")),
         "{second_text}"
+    );
+}
+
+/// A merge in one member reaches the other, replaced mentions and all. An
+/// Undo where it was made splits it again, in the Project and in the other
+/// member.
+#[gpui::test]
+fn a_merge_and_its_undo_reach_every_member(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, also Elm Row LLP, paid.",
+            "Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let (first, second) = (m.first.clone(), m.second.clone());
+    assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
+    assert_eq!(m.text(&second), "ORG_2 and ORG_1 met.");
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_2").unwrap();
+        let into = review.identity_by_alias("ORG_1").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    m.settle();
+    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
+    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
+    assert_eq!(m.names().len(), 1);
+    m.undo(&first);
+    m.settle();
+    assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
+    assert_eq!(m.text(&second), "ORG_2 and ORG_1 met.");
+    let mut names = m.names();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            pair("ORG_1", &["Northwind Ltd"]),
+            pair("ORG_2", &["Elm Row LLP"])
+        ]
     );
 }

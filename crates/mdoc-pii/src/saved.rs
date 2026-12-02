@@ -65,10 +65,16 @@ impl SavedReview {
             .any(|identity| identity.key.is_empty())
     }
 
-    /// Give each identity saved without an id one, once, at load: `by_alias`
-    /// gives the id of the mapping's identity its alias names, else a new
-    /// one is made. At rest an alias names one identity, so this is exact.
-    pub fn fill_keys(&mut self, by_alias: impl Fn(&str) -> Option<String>) {
+    /// Give each identity saved without an id one at load: `by_alias`
+    /// gives the id of the mapping's identity its alias names, else
+    /// `fallback` gives one from the identity's number in this review, the
+    /// same at every load until a save keeps it. At rest an alias names one
+    /// identity, so this is exact.
+    pub fn fill_keys(
+        &mut self,
+        by_alias: impl Fn(&str) -> Option<String>,
+        fallback: impl Fn(u64) -> String,
+    ) {
         let mut given: Vec<String> = Vec::new();
         for at in 0..self.identities.len() {
             let identity = &self.identities[at];
@@ -80,7 +86,7 @@ impl SavedReview {
             let alias = edited.map_or(&identity.alias, |e| &self.policy.edited[e].alias);
             let key = by_alias(alias)
                 .filter(|key| !given.contains(key))
-                .unwrap_or_else(super::new_key);
+                .unwrap_or_else(|| fallback(identity.id));
             given.push(key.clone());
             if let Some(e) = edited {
                 self.policy.edited[e].key.clone_from(&key);
@@ -363,6 +369,7 @@ impl Review {
             revision: Default::default(),
             awaiting_discovery: saved.awaiting_discovery,
             scanned: Default::default(),
+            merged_away: Default::default(),
         };
         // Saved from this text: it counts as scanned, unless the caller
         // knows it may not be (`Review::owe_whole_text`).

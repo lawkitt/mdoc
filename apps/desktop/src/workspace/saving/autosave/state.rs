@@ -82,6 +82,8 @@ pub(in crate::workspace) struct Names {
     pub(super) not_names: Vec<(String, String)>,
     /// Marks taken back (`Review::cancelled_wordings`).
     pub(super) cancelled: Vec<String>,
+    /// Merges an Undo took back (`Review::split_keys`).
+    pub(super) split: Vec<String>,
 }
 
 /// What a job writes of one tab's document, read at the head of the
