@@ -786,7 +786,7 @@ impl ReviewText {
         let mut plan = plan_join(project, &document, reserved, linking);
         // A merge this review's own Undo took back stays undone: its save
         // splits it in the Project.
-        let undone = self.review.split_keys();
+        let undone = self.review.unsent_split_keys();
         (plan.merges).retain(|(from, _)| {
             (self.review.identity(*from)).is_none_or(|from| !undone.contains(&from.key))
         });

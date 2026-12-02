@@ -83,7 +83,9 @@ pub(in crate::workspace) struct Names {
     /// Marks taken back, by identity id (`Review::cancelled_pairs`).
     pub(super) cancelled: Vec<(String, String)>,
     /// Merges made here this session (`Review::merge_ops`), and those an
-    /// Undo took back (`Review::split_keys`).
+    /// Undo took back (`Review::split_keys`), all of them every save: only
+    /// an Unfiled document's own mapping takes them here. A Project takes
+    /// each once, at its fold (`Review::unsent_merge_ops`).
     pub(super) merges: Vec<(ExportedIdentity, String)>,
     pub(super) split: Vec<String>,
 }

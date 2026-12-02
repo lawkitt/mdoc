@@ -215,6 +215,10 @@ pub struct Review {
     /// alone again was split off by an Undo here ([`Self::split_keys`]).
     /// Not saved: undo does not outlive the session.
     merged_away: HashMap<String, restore::ExportedIdentity>,
+    /// Keys of `merged_away` whose merge the Project has from this review:
+    /// a merge is sent once, its Undo once after it (#1527 Decision 15;
+    /// [`Self::unsent_merge_ops`]).
+    merges_sent: HashSet<String>,
 }
 
 /// Advanced by every `&mut` method, so data derived from a review can be keyed

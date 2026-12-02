@@ -331,8 +331,10 @@ impl Workspace {
                 review.export_identities(),
                 review.not_a_name_pairs(),
                 review.kept_pairs(),
-                review.merge_ops(),
-                review.split_keys(),
+                // Sent once: the Project's mapping other members write
+                // takes each merge and its Undo a single time.
+                review.unsent_merge_ops(),
+                review.unsent_split_keys(),
             )
         };
         // Its Keeps and manual marks since the last save, for the Project's
@@ -362,7 +364,9 @@ impl Workspace {
         // What this tab must follow of the fold, even when it changed
         // nothing in the Project.
         let mut follow = Vec::new();
+        let mut sent = false;
         let folded = self.projects.edit(&link.id, |project| {
+            sent = true;
             let before = project.mapping.clone();
             let lists_before = project.lists.clone();
             follow = fold(
@@ -404,6 +408,11 @@ impl Workspace {
             let added = project.mapping.identities.len() > before.identities.len();
             Some((renames, added, project.mapping.exported(), lists))
         });
+        if sent && !(merges.is_empty() && split.is_empty()) {
+            view.update(cx, |view, _| {
+                view.pii.review_mut().mark_merges_sent(&merges, &split)
+            });
+        }
         // This tab's own: names renumbered, merged elsewhere or given a new
         // id; no other member has them.
         if !follow.is_empty() {

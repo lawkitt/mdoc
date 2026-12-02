@@ -1823,26 +1823,39 @@ fn a_mark_taken_back_is_left_off_by_its_own_pair() {
     let cancelled = [pair("PERSON_1", "acme")];
     let none = Default::default();
     let bound = Some(&none);
-    mapping.leave_off(&[pair("PERSON_1", "ACME")], &cancelled, bound, &document);
+    mapping.leave_off(
+        &[pair("PERSON_1", "ACME")],
+        &cancelled,
+        &[],
+        bound,
+        &document,
+    );
     assert_eq!(mapping.identities[0].originals, ["acme"]);
     assert_eq!(mapping.not_names_of(&document), [pair("PERSON_1", "acme")]);
     // Reopened without its review, the document calls it Not a name: it
     // stays, as a reply may be bound to it since.
-    mapping.leave_off(&[pair("PERSON_1", "acme")], &[], None, &document);
+    mapping.leave_off(&[pair("PERSON_1", "acme")], &[], &[], None, &document);
     assert_eq!(mapping.identities[0].originals, ["acme"]);
     assert_eq!(mapping.not_names_of(&document), [pair("PERSON_1", "acme")]);
     // Bound by a reply, or not known not to be, it is not left off.
     let ids = mapping.identities[0].ids().cloned().collect();
     for bound in [Some(&ids), None] {
-        mapping.leave_off(&[], &cancelled, bound, &document);
+        mapping.leave_off(&[], &cancelled, &[], bound, &document);
         assert!(mapping.not_names.is_empty());
         assert_eq!(mapping.identities[0].originals, ["acme"]);
     }
     // Known again: no longer left off, and a Not a name of it then goes.
-    mapping.leave_off(&[], &cancelled, bound, &document);
-    mapping.leave_off(&[], &[], bound, &document);
+    mapping.leave_off(&[], &cancelled, &[], bound, &document);
+    let known = mapping.exported();
+    mapping.leave_off(&[], &[], &known, bound, &document);
     assert!(mapping.not_names.is_empty());
-    mapping.leave_off(&[pair("PERSON_1", "acme")], &cancelled, bound, &document);
+    mapping.leave_off(
+        &[pair("PERSON_1", "acme")],
+        &cancelled,
+        &[],
+        bound,
+        &document,
+    );
     assert!(mapping.identities[0].originals.is_empty());
     assert!(mapping.not_names.is_empty());
 }
@@ -1858,7 +1871,7 @@ fn a_mark_taken_back_is_noted_under_its_identity_only() {
         with_id(person("PERSON_2", &["M. K. Penrow", "Penrow"]), "b"),
     ]);
     let none = Default::default();
-    mapping.leave_off(&[], &[pair("a", "Penrow")], Some(&none), &document);
+    mapping.leave_off(&[], &[pair("a", "Penrow")], &[], Some(&none), &document);
     assert_eq!(mapping.not_names_of(&document), [pair("a", "Penrow")]);
 }
 

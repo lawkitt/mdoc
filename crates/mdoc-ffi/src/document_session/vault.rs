@@ -401,8 +401,9 @@ struct Pending {
     not_names: Vec<(String, String)>,
     /// Marks taken back, by identity id (`Review::cancelled_pairs`).
     cancelled: Vec<(String, String)>,
-    /// Merges made here this session (`Review::merge_ops`), sent once by
-    /// this document, and those an Undo took back (`Review::split_keys`).
+    /// Merges made here this session (`Review::merge_ops`) and those an
+    /// Undo took back (`Review::split_keys`); in a Project only those it
+    /// does not have yet, each sent once (`Review::unsent_merge_ops`).
     merges: Vec<(ExportedIdentity, String)>,
     split: Vec<String>,
     /// What the mapping gave back for this document to follow before it is
@@ -438,6 +439,9 @@ struct Written {
 
 impl Document {
     fn vault_pending(&self) -> Pending {
+        // A Project's mapping, which other documents write, takes a merge
+        // and its Undo once; an Unfiled document's own, every save.
+        let in_project = (self.vault.as_ref()).is_some_and(|place| place.project.is_some());
         Pending {
             generation: self.generation,
             key: self.change_key(),
@@ -450,8 +454,14 @@ impl Document {
             identities: self.review.review.export_identities(),
             not_names: self.review.review.not_a_name_pairs(),
             cancelled: self.review.review.cancelled_pairs(),
-            merges: self.review.review.merge_ops(),
-            split: self.review.review.split_keys(),
+            merges: match in_project {
+                true => self.review.review.unsent_merge_ops(),
+                false => self.review.review.merge_ops(),
+            },
+            split: match in_project {
+                true => self.review.review.unsent_split_keys(),
+                false => self.review.review.split_keys(),
+            },
             follow: Vec::new(),
             kept: self.review.review.kept_pairs(),
             dismissed: self.review.dismissed_pairs(),
@@ -490,6 +500,9 @@ impl Document {
 
     /// The document is saved as it was when `pending` was taken.
     fn vault_saved_as(&mut self, pending: &Pending, written: Written) {
+        if written.project.is_some() {
+            (self.review.review).mark_merges_sent(&pending.merges, &pending.split);
+        }
         self.vault = Some(Place {
             id: Some(written.id),
             synced: written
@@ -851,7 +864,13 @@ impl Pending {
                     Some(&id),
                 );
                 record.mapping.refill(&self.kept, &id);
-                (record.mapping).leave_off(&self.not_names, &self.cancelled, bound.as_ref(), &id);
+                (record.mapping).leave_off(
+                    &self.not_names,
+                    &self.cancelled,
+                    &self.identities,
+                    bound.as_ref(),
+                    &id,
+                );
             }
             record.set_ready(ready);
         })?;

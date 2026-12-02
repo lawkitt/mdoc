@@ -127,6 +127,7 @@ pub(super) fn save_vault(
                 mapping.leave_off(
                     &names.not_names,
                     &names.cancelled,
+                    &names.identities,
                     bound.as_ref(),
                     id.as_str(),
                 );

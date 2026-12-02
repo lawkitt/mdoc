@@ -845,32 +845,69 @@ impl Mapping {
 
     /// [`Self::drop_wordings`] of an Unfiled `document`'s `not_names`, with
     /// the `cancelled` (identity id, wording) pairs of marks it took back
-    /// noted as left off under that identity, by its id. Such a wording stays, as a
+    /// noted as left off under that identity, by its id, until the document
+    /// (`exported`, its save) calls it a name again. Such a wording stays, as a
     /// reply may use its alias; one whose identity a reply is bound to
-    /// already (`bound`; `None` when that is not known) is not left off. An
-    /// earlier note is a cancelled mark's too, though the document, reopened
+    /// already (`bound`; `None` when that is not known) is not left off,
+    /// though an earlier note stays while that is not known. An earlier
+    /// note is a cancelled mark's too, though the document, reopened
     /// without its review, calls the wording Not a name.
     pub fn leave_off(
         &mut self,
         not_names: &[(String, String)],
         cancelled: &[(String, String)],
+        exported: &[ExportedIdentity],
         bound: Option<&HashSet<String>>,
         document: &str,
     ) {
         let noted = self.not_names_of(document);
+        let unbound =
+            |identity: &Identity| bound.is_some_and(|b| !identity.ids().any(|id| b.contains(id)));
+        // A note an earlier save made, by id, stays until the document
+        // calls that identity's wording a name again (`exported`): a later
+        // mark of the wording under another identity, taken back too,
+        // leaves it in place. One this save takes back again is decided
+        // below; a reply known to be bound to it lifts it.
+        let again: Vec<(String, String)> = (cancelled.iter())
+            .filter_map(|(id, wording)| {
+                let at = self.holder(id, |i| i.originals.contains(wording))?;
+                Some((self.identities[at].id.clone(), wording.clone()))
+            })
+            .collect();
+        let earlier: Vec<NotName> = (self.not_names.iter())
+            .filter(|n| n.document == document)
+            .filter(|n| {
+                !again
+                    .iter()
+                    .any(|(id, w)| *id == n.identity && *w == n.wording)
+            })
+            .filter(|n| {
+                !exported.iter().any(|e| {
+                    (e.id == n.identity || e.absorbed.contains(&n.identity))
+                        && e.originals.iter().any(|o| o.as_ref() == n.wording)
+                })
+            })
+            .filter(|n| bound.is_none() || self.identity(&n.identity).is_some_and(unbound))
+            .cloned()
+            .collect();
         self.drop_or_note(not_names, document, |identity, wording| {
             noted
                 .iter()
                 .any(|(id, w)| w == wording && identity.ids().any(|own| own == id))
         });
+        for note in earlier {
+            if !self.not_names.contains(&note) {
+                self.not_names.push(note);
+            }
+        }
         for (id, wording) in cancelled {
             let Some(at) = self.holder(id, |i| i.originals.contains(wording)) else {
                 continue;
             };
-            let identity = &self.identities[at];
-            if !bound.is_some_and(|bound| !identity.ids().any(|id| bound.contains(id))) {
+            if !unbound(&self.identities[at]) {
                 continue;
             }
+            let identity = &self.identities[at];
             let note = NotName {
                 document: document.to_string(),
                 identity: identity.id.clone(),

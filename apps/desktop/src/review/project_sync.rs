@@ -131,7 +131,7 @@ impl DocumentView {
         let mut plan = plan_join(identities, &document, reserved, Linking::ById);
         // A merge this tab's own Undo took back stays undone: its save
         // splits it in the Project.
-        let undone = self.pii.review.split_keys();
+        let undone = self.pii.review.unsent_split_keys();
         (plan.merges).retain(|(from, _)| {
             (self.pii.review.identity(*from)).is_none_or(|from| !undone.contains(&from.key))
         });

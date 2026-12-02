@@ -373,3 +373,43 @@ fn forget_takes_the_merged_name_and_undo_brings_none_back(cx: &mut TestAppContex
         .collect();
     assert!(known.is_empty(), "{known:?}");
 }
+
+/// #1527 Decision 15: a merge and its Undo are sent once, by the member
+/// that made them. An Undo split there long ago is not sent again when that
+/// member later steps back from the same merge another member made since.
+#[gpui::test]
+fn an_undo_sent_once_never_splits_a_later_merge(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, also Elm Row LLP, paid.",
+            "Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let (first, second) = (m.first.clone(), m.second.clone());
+    let merge = |view: &mut DocumentView, cx: &mut Context<DocumentView>| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_2").unwrap();
+        let into = review.identity_by_alias("ORG_1").unwrap();
+        view.merge_identities(from, into, cx);
+    };
+    first.update(m.cx, merge);
+    m.settle();
+    m.undo(&first);
+    m.settle();
+    assert_eq!(m.names().len(), 2);
+    second.update(m.cx, merge);
+    m.settle();
+    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
+    // The first member takes back the step that followed the second's merge.
+    m.undo(&first);
+    m.settle();
+    assert_eq!(m.names().len(), 1, "the second member's merge stands");
+    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
+    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
+}

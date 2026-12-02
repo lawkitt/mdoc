@@ -378,6 +378,7 @@ impl Review {
             awaiting_discovery: saved.awaiting_discovery,
             scanned: Default::default(),
             merged_away: Default::default(),
+            merges_sent: Default::default(),
         };
         // Saved from this text: it counts as scanned, unless the caller
         // knows it may not be (`Review::owe_whole_text`).

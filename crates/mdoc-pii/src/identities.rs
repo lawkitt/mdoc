@@ -1237,6 +1237,37 @@ impl Review {
         keys.sort();
         keys
     }
+    /// [`Self::merge_ops`] the Project does not have from this review yet:
+    /// a mapping other documents write takes a merge once, so a later save
+    /// never makes again one that another member's Undo split since
+    /// (#1527 Decision 15). [`Self::mark_merges_sent`] once it has them.
+    pub fn unsent_merge_ops(&self) -> Vec<(super::restore::ExportedIdentity, String)> {
+        let mut ops = self.merge_ops();
+        ops.retain(|(own, _)| !self.merges_sent.contains(&own.id));
+        ops
+    }
+    /// [`Self::split_keys`] of merges the Project has from this review:
+    /// one never sent has nothing there to split.
+    pub fn unsent_split_keys(&self) -> Vec<String> {
+        let mut keys = self.split_keys();
+        keys.retain(|key| self.merges_sent.contains(key));
+        keys
+    }
+    /// The Project took `merges` and `splits` (as
+    /// [`Self::unsent_merge_ops`] and [`Self::unsent_split_keys`] gave
+    /// them): none is sent again.
+    pub fn mark_merges_sent(
+        &mut self,
+        merges: &[(super::restore::ExportedIdentity, String)],
+        splits: &[String],
+    ) {
+        for (own, _) in merges {
+            self.merges_sent.insert(own.id.clone());
+        }
+        for key in splits {
+            self.merges_sent.remove(key);
+        }
+    }
     /// The keys identity `id` took in by a merge.
     pub fn absorbed_keys(&self, id: u64) -> &[String] {
         self.identities.absorbed(id)
@@ -1270,6 +1301,7 @@ impl Review {
             retired.retain(|a| *a != alias);
         }
         self.merged_away.remove(key);
+        self.merges_sent.remove(key);
         self.sync_identity_variants();
         Ok(from)
     }
@@ -1479,9 +1511,20 @@ impl Review {
             return Ok(());
         }
         let old = self.identity_snapshot();
+        // Keys `from` carries, its own and those merged into it.
+        let keys: Vec<String> = (self.identity(from).map(|i| i.key.clone()).into_iter())
+            .chain(self.identities.absorbed(from).iter().cloned())
+            .collect();
         let merged = self.merge_identity_into(from, target, authored);
         if merged.is_err() {
             self.restore_identity_snapshot(old);
+        } else if !authored {
+            // Another's merge now, even one this review made and undid
+            // before: not this review's to send again or to split.
+            for key in &keys {
+                self.merged_away.remove(key);
+                self.merges_sent.remove(key);
+            }
         }
         merged
     }
