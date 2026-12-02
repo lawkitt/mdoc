@@ -374,7 +374,8 @@ pub(crate) fn moved(title: &str, place: &str, renumbered: usize) -> String {
     }
 }
 /// A move took apart names merged where the document came from: the place
-/// it joined holds one of them, and a move changes no name there (#1542).
+/// it joined holds them apart, and a move links no two names there (#1527
+/// Decision 21).
 pub(crate) fn merged_names_apart(title: &str) -> String {
     format!("Names merged where “{title}” came from are apart here. You can merge them again.")
 }

@@ -32,9 +32,11 @@ pub struct Moved {
     pub left: Option<Project>,
     /// What [`Vault::undo_move`] takes to move it back.
     pub undo: MoveUndo,
-    /// Whether the move took apart names merged where it came from: the
-    /// place it joined holds one of them, and a move never links or changes
-    /// a name there, so they are apart there and can be merged again.
+    /// Whether the move took apart names merged where it came from: two or
+    /// more groups of the place it joined hold them, and a move never links
+    /// two names there, so they are apart there and can be merged again.
+    /// Names of a group one group there holds arrive linked into it, with
+    /// no notice (#1527 Decision 21).
     pub apart: bool,
 }
 
@@ -301,13 +303,20 @@ impl Vault {
                 .iter()
                 .filter_map(|identity| identity.exported())
                 .collect();
-        // A move never links a name the place it joins holds (#1542): a
-        // merged group with a name held there came apart in `realias`. One
-        // that arrives whole brings its records with their links.
-        let (text, exported, review, apart) =
-            realias(stored, from_mapping, to.mapping(), live, &replying)
-                .map_err(VaultError::Names)?;
-        let links: Vec<(ExportedIdentity, String)> = (from_mapping.links().into_iter())
+        // A move never links two names the place it joins holds (#1527
+        // Decision 21): a merged group whose names two groups there hold
+        // came apart in `realias`. One that arrives whole brings its records
+        // with their links; the names of one joining a group there arrive
+        // as records linked into it (`linked`).
+        let Realiased {
+            text,
+            exported,
+            review,
+            apart,
+            linked,
+        } = realias(stored, from_mapping, to.mapping(), live, &replying)
+            .map_err(VaultError::Names)?;
+        let mut links: Vec<(ExportedIdentity, String)> = (from_mapping.links().into_iter())
             .filter(|(own, _)| {
                 to.mapping().bound(&own.id).is_none()
                     && (exported.iter()).any(|e| {
@@ -345,6 +354,7 @@ impl Vault {
             Landing::Project(project) => {
                 let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
                     let before = joined.mapping.clone();
+                    links.extend(joined.mapping.arriving(&linked, live.0));
                     joined.mapping.fold_document(&exported, &links, None);
                     joined.mapping.adopt(&bound, &before, &brought, live.0);
                     gather(&before, &joined.mapping);
@@ -353,7 +363,8 @@ impl Vault {
             }
             Landing::Unfiled(mapping) => {
                 let mut local = mapping.clone();
-                local.merge(&exported);
+                let linked = local.arriving(&linked, live.0);
+                local.fold_document(&exported, &linked, None);
                 local.adopt(&bound, mapping, &brought, live.0);
                 gather(mapping, &local);
                 (None, local)
@@ -544,6 +555,20 @@ fn still_finding(document: &Document) -> Result<bool, String> {
     }
 }
 
+/// What [`realias`] makes of a moving Document.
+struct Realiased {
+    text: String,
+    exported: Vec<ExportedIdentity>,
+    review: Option<SavedReview>,
+    /// Whether a merged group came apart (two or more groups there held
+    /// its names).
+    apart: bool,
+    /// Each name not held where it goes, of a group whose other names one
+    /// group there holds: its own record, and the id of that group, which
+    /// it arrives linked into (#1527 Decision 21).
+    linked: Vec<(ExportedIdentity, String)>,
+}
+
 /// A Document's text, the identities it brings and its review, moving from
 /// mapping `from` into `to`: opened in `from` as it would reopen there, its
 /// saved review where that still fits its text, its Not a name wordings
@@ -560,7 +585,7 @@ fn realias(
     to: &Mapping,
     (live, live_given): (&[String], &[(Category, u64)]),
     replying: &[ExportedIdentity],
-) -> Result<(String, Vec<ExportedIdentity>, Option<SavedReview>, bool), String> {
+) -> Result<Realiased, String> {
     let text = document.markdown.as_str();
     // Retired aliases, those its open members hold unsaved, and every
     // number given there, gaps included, compared as numbers: an alias the
@@ -578,8 +603,8 @@ fn realias(
     let kept = saved.is_some();
     let mut review = saved.unwrap_or_default();
     review.reserve_aliases(&from.reserved_aliases());
-    // A move adds names to `to`; it never links, merges or changes a name
-    // `to` holds (#1542). The group `to` shows a name in: the one of its
+    // A move adds names to `to`; it never links two names `to` holds or
+    // changes one (#1527 Decision 21). The group `to` shows a name in: the one of its
     // id, else the one group alone holding a wording of its own. Records
     // linked into one group are that one holder of their wordings. A group
     // `to` forgot holds no name: its wordings may be another's there now
@@ -599,12 +624,16 @@ fn realias(
             .collect();
         held_in(&review.identity(record)?.key, &own)
     };
-    // A merged group comes apart once a name of it is held in `to`, unless
-    // `to` holds them all in one group.
-    let comes_apart = |places: &[Option<String>]| {
-        places.iter().any(Option::is_some)
-            && !(places.iter()).all(|p| p.is_some() && *p == places[0])
+    // The groups of `to` holding names of a merged group (#1527 Decision
+    // 21). It comes apart once two or more groups there hold its names; with
+    // one, the names it does not hold arrive linked into that one.
+    let holders = |places: &[Option<String>]| {
+        let mut held: Vec<&String> = places.iter().flatten().collect();
+        held.sort();
+        held.dedup();
+        held.len()
     };
+    let comes_apart = |places: &[Option<String>]| holders(places) > 1;
     let mut apart = false;
     let from_exported = from.exported();
     if kept {
@@ -668,9 +697,12 @@ fn realias(
             }
         }
     }
-    // A group with a name `to` holds comes apart: each name goes its own
-    // way, one held there to its match, one not as a new name (seeds 672
-    // and 453, the hub rule of #1542).
+    // A group with names two groups of `to` hold comes apart: each name
+    // goes its own way, one held there to its match, one not as a new name
+    // (seeds 672 and 453). With names one group there holds, the others
+    // arrive as new records linked into it, and the group shows its alias
+    // (#1527 Decision 21): that group's records stay as they are.
+    let mut linked: Vec<(ExportedIdentity, String)> = Vec::new();
     for (local, group) in review.export_identities_with_ids() {
         // Each merged name: its record here, or, for a group taken in whole
         // (seeded after the merge), its record in `from`.
@@ -714,6 +746,77 @@ fn realias(
                     (None, None) => None,
                 }),
         );
+        if holders(&places) == 1 {
+            let Some(target) = places.iter().flatten().next().cloned() else {
+                continue;
+            };
+            // Each name not held there, with its own wordings only: a held
+            // record never takes another name's.
+            let newcomer = |key: &str, record: u64, but: &[Arc<str>]| {
+                let identity = review.identity(record)?;
+                let originals: Vec<Arc<str>> = (review.variants().iter())
+                    .filter(|v| {
+                        v.identity == record
+                            && review.variant_identity(v.id) == Some(local)
+                            && !but.contains(&v.original)
+                    })
+                    .map(|v| v.original.clone())
+                    .collect();
+                (!originals.is_empty()).then(|| ExportedIdentity {
+                    id: key.to_string(),
+                    absorbed: Vec::new(),
+                    alias: identity.alias.clone(),
+                    previous: Vec::new(),
+                    category: identity.category,
+                    custom: false,
+                    originals,
+                })
+            };
+            let own_root = (places[0].is_none())
+                .then(|| review.identity(local).map(|i| i.key.clone()))
+                .flatten()
+                .and_then(|key| newcomer(&key, local, &whole));
+            let mut arriving: Vec<(Option<u64>, ExportedIdentity)> = Vec::new();
+            for ((key, record, own), place) in records.iter().zip(&places[1..]) {
+                if place.is_some() {
+                    continue;
+                }
+                match (record, own) {
+                    (Some(record), _) => {
+                        arriving
+                            .extend(newcomer(key, *record, &[]).map(|own| (Some(*record), own)));
+                    }
+                    (None, Some(own)) => arriving.push((
+                        None,
+                        ExportedIdentity {
+                            absorbed: Vec::new(),
+                            previous: Vec::new(),
+                            custom: false,
+                            ..own.clone()
+                        },
+                    )),
+                    (None, None) => {}
+                }
+            }
+            // Its own name arriving too: the group takes the id of the one
+            // there, so it joins that one.
+            if let Some(own) = own_root {
+                review.rekey(local, &target)?;
+                arriving.push((None, own));
+            }
+            for (record, mut own) in arriving {
+                // An id `to` forgot is no one's there now: the name arrives
+                // under a new one (property test seed 882).
+                if to.identity(&own.id).is_some() {
+                    own.id = crate::mapping::identity_id();
+                    if let Some(record) = record {
+                        review.rekey(record, &own.id)?;
+                    }
+                }
+                linked.push((own, target.clone()));
+            }
+            continue;
+        }
         if !comes_apart(&places) {
             continue;
         }
@@ -933,7 +1036,13 @@ fn realias(
             identity
         })
         .collect();
-    Ok((out, exported, kept.then(|| review.save()), apart))
+    Ok(Realiased {
+        text: out,
+        exported,
+        review: kept.then(|| review.save()),
+        apart,
+        linked,
+    })
 }
 
 #[cfg(test)]

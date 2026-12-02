@@ -6,5 +6,6 @@
   name two of the Project's people share joins neither.
 - **A move never merges names in the Project it joins.** When a document
   brings names merged elsewhere and the Project holds one of them, the
-  names come apart in the document, each following the Project, and a
-  notice says they can be merged again.
+  others join that name there. When the Project holds them apart, they
+  come apart in the document, each following the Project, and a notice
+  says they can be merged again.

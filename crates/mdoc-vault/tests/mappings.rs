@@ -3053,22 +3053,29 @@ fn shown(vault: &Vault, document: &str) -> String {
     vault.document(document).unwrap().markdown
 }
 
-/// #1542 hub rule: a move adds names to the place it joins and never links
-/// or changes one that place holds. An Unfiled document that merged Anna
-/// into Dmitry moves into a Project holding only Anna: Anna's occurrences
-/// take the Project's Anna, Dmitry arrives apart as a new name, the
-/// Project's Anna is unchanged, and the move says the merge is apart.
+/// #1527 Decision 21: an Unfiled document merged Anna and Dmitry, and
+/// moves into a Project holding only Anna. Dmitry arrives as a new record
+/// linked into the Project's Anna, the document shows Anna's alias for
+/// both, and Anna's record keeps its alias, wording and links. The
+/// direction of the document's merge does not matter: the newcomer always
+/// points at the name already there.
 #[test]
-fn a_moved_merge_matching_one_name_there_comes_apart() {
+fn a_moved_merge_matching_one_name_there_links_the_other_to_it() {
+    // Anna into Dmitry, then Dmitry into Anna.
+    for merge in [(0, 1), (1, 0)] {
+        one_name_there_links_the_other(merge);
+    }
+}
+
+fn one_name_there_links_the_other(merge: (usize, usize)) {
     let folder = Folder::new();
     let vault = folder.open();
     let memo = unfiled_merged(
         &vault,
         "Anna Petrova met Dmitry Orlov.",
         &["Anna Petrova", "Dmitry Orlov"],
-        &[(0, 1)],
+        &[merge],
     );
-    assert_eq!(shown(&vault, &memo), "PERSON_2 met PERSON_2.");
     let (project, _) = saved(
         &vault,
         "PERSON_1 wrote.",
@@ -3077,23 +3084,77 @@ fn a_moved_merge_matching_one_name_there_comes_apart() {
     );
     let before = vault.project(&project).unwrap().mapping;
     let moved = vault.move_document(&memo, Some(&project)).unwrap();
-    assert!(moved.apart);
-    assert_eq!(moved.document.markdown, "PERSON_1 met PERSON_2.");
+    assert!(!moved.apart, "no notice when names arrive linked");
+    assert_eq!(moved.document.markdown, "PERSON_1 met PERSON_1.");
     assert_eq!(as_written(&vault, &memo), "Anna Petrova met Dmitry Orlov.");
     let mapping = vault.project(&project).unwrap().mapping;
-    // Its record keeps its alias, wording and links; only the document's id
-    // for it is noted, as for any name a move matches by wording.
     let anna = before.identity_named("PERSON_1").unwrap();
     let after = mapping.identity(&anna.id).unwrap();
     assert_eq!(
         (&after.alias, &after.originals, &after.merged_into),
         (&anna.alias, &anna.originals, &anna.merged_into)
     );
-    assert!(
-        mapping.identities.iter().all(|i| i.merged_into.is_none()),
-        "{mapping:?}"
+    let dmitry = (mapping.identities.iter())
+        .find(|i| i.originals == ["Dmitry Orlov"])
+        .unwrap();
+    assert_eq!(dmitry.merged_into.as_deref(), Some(anna.id.as_str()));
+    assert_eq!(dmitry.alias, "PERSON_2", "a number the Project never gave");
+    assert_eq!(mapping.identities.len(), 2, "{mapping:?}");
+    assert_eq!(mapping.exported().len(), 1, "{mapping:?}");
+    assert_eq!(
+        restored_in(&vault, &project, &moved.document.markdown),
+        "Anna Petrova met Anna Petrova."
     );
-    assert_eq!(mapping.exported().len(), 2, "{mapping:?}");
+    assert_one_holder_each(&mapping);
+}
+
+/// Decision 21, the names held there lying in one group: a document
+/// merging Anna, Boris and Clara moves into a Project that holds Anna and
+/// Boris merged. Clara arrives linked into that group; Anna's and Boris's
+/// records stay as they were.
+#[test]
+fn a_moved_merge_whose_held_names_are_merged_there_links_the_rest() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = unfiled_merged(
+        &vault,
+        "Anna Petrova, Boris Ivanov and Clara Moss.",
+        &["Anna Petrova", "Boris Ivanov", "Clara Moss"],
+        &[(1, 0), (2, 0)],
+    );
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 and PERSON_2.",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+        ],
+        "Brief",
+    );
+    merge_named(&vault, &project, "PERSON_1", "PERSON_2");
+    let before = vault.project(&project).unwrap().mapping;
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert!(!moved.apart);
+    assert_eq!(moved.document.markdown, "PERSON_2, PERSON_2 and PERSON_2.");
+    assert_eq!(
+        as_written(&vault, &memo),
+        "Anna Petrova, Boris Ivanov and Clara Moss."
+    );
+    let mapping = vault.project(&project).unwrap().mapping;
+    for old in &before.identities {
+        let new = mapping.identity(&old.id).unwrap();
+        assert_eq!(
+            (&new.alias, &new.originals, &new.merged_into),
+            (&old.alias, &old.originals, &old.merged_into),
+            "{mapping:?}"
+        );
+    }
+    let boris = before.identity_named("PERSON_2").unwrap();
+    let clara = (mapping.identities.iter())
+        .find(|i| i.originals == ["Clara Moss"])
+        .unwrap();
+    assert_eq!(clara.merged_into.as_deref(), Some(boris.id.as_str()));
+    assert_eq!(mapping.exported().len(), 1, "{mapping:?}");
     assert_one_holder_each(&mapping);
 }
 
@@ -3174,11 +3235,11 @@ fn a_moved_merge_matching_nothing_there_arrives_whole() {
     assert_one_holder_each(&mapping);
 }
 
-/// The hub rule, a group of three of which one name is held there: the
-/// group comes apart whole, that name follows its match and the other two
-/// arrive as two new names, apart.
+/// Decision 21, a group of three of which one name is held there: the
+/// other two arrive as new records linked into it, and the document shows
+/// its alias for all three.
 #[test]
-fn a_moved_group_of_three_with_one_name_held_there_comes_apart() {
+fn a_moved_group_of_three_with_one_name_held_there_links_the_other_two() {
     let folder = Folder::new();
     let vault = folder.open();
     let memo = unfiled_merged(
@@ -3194,31 +3255,29 @@ fn a_moved_group_of_three_with_one_name_held_there_comes_apart() {
         &[person("PERSON_1", &["Boris Ivanov"])],
         "Brief",
     );
+    let before = vault.project(&project).unwrap().mapping;
     let moved = vault.move_document(&memo, Some(&project)).unwrap();
-    assert!(moved.apart);
-    let aliases: Vec<&str> = moved
-        .document
-        .markdown
-        .trim_end_matches('.')
-        .split([',', ' '])
-        .filter(|w| w.starts_with("PERSON_"))
-        .collect();
-    assert_eq!(aliases.len(), 3, "{aliases:?}");
-    assert_eq!(aliases[1], "PERSON_1");
-    assert!(
-        aliases[0] != aliases[2] && !aliases.ends_with(&["PERSON_1"]) && aliases[0] != "PERSON_1",
-        "{aliases:?}"
-    );
+    assert!(!moved.apart);
+    assert_eq!(moved.document.markdown, "PERSON_1, PERSON_1 and PERSON_1.");
     assert_eq!(
         as_written(&vault, &memo),
         "Anna Petrova, Boris Ivanov and Clara Moss."
     );
     let mapping = vault.project(&project).unwrap().mapping;
-    assert_eq!(mapping.exported().len(), 3, "{mapping:?}");
-    assert!(
-        mapping.identities.iter().all(|i| i.merged_into.is_none()),
-        "{mapping:?}"
+    let boris = before.identity_named("PERSON_1").unwrap();
+    let after = mapping.identity(&boris.id).unwrap();
+    assert_eq!(
+        (&after.alias, &after.originals, &after.merged_into),
+        (&boris.alias, &boris.originals, &boris.merged_into)
     );
+    for wording in ["Anna Petrova", "Clara Moss"] {
+        let newcomer = (mapping.identities.iter())
+            .find(|i| i.originals == [wording])
+            .unwrap();
+        assert_eq!(newcomer.merged_into.as_deref(), Some(boris.id.as_str()));
+    }
+    assert_eq!(mapping.exported().len(), 1, "{mapping:?}");
+    assert_aliases_unique(&mapping);
     assert_one_holder_each(&mapping);
 }
 
@@ -3285,10 +3344,12 @@ fn a_merge_coming_apart_takes_its_wordings_from_a_record_with_mentions() {
 
 /// Property test seed 882, the move rule: the Project forgot a merged pair
 /// and has since taken Anna again as a new name. A document from where the
-/// pair is still merged moves in: Anna's occurrences take the new name,
-/// which keeps its own wording only, and Boris arrives on his own.
+/// pair is still merged moves in: the forgotten group holds neither name,
+/// so Anna's occurrences take the new name, which keeps its own wording
+/// only, and Boris arrives as a new record, under a new id, linked into it
+/// (Decision 21).
 #[test]
-fn a_merge_the_destination_forgot_comes_apart() {
+fn a_merge_the_destination_forgot_links_to_the_name_there_now() {
     let folder = Folder::new();
     let vault = folder.open();
     let (from, _) = saved(
@@ -3322,12 +3383,8 @@ fn a_merge_the_destination_forgot_comes_apart() {
         .mapping;
     let anna = to_mapping.identity_named("PERSON_3").unwrap().clone();
     let moved = vault.move_document(&memo, Some(&to)).unwrap();
-    assert!(moved.document.markdown.starts_with("PERSON_3 met "));
-    assert!(
-        !moved.document.markdown.ends_with("PERSON_3."),
-        "{}",
-        moved.document.markdown
-    );
+    assert!(!moved.apart);
+    assert_eq!(moved.document.markdown, "PERSON_3 met PERSON_3.");
     assert_eq!(as_written(&vault, &memo), "Anna Petrova met Boris Ivanov.");
     let mapping = vault.project(&to).unwrap().mapping;
     for old in &to_mapping.identities {
@@ -3342,6 +3399,11 @@ fn a_merge_the_destination_forgot_comes_apart() {
         mapping.identity(&anna.id).unwrap().originals,
         ["Anna Petrova"]
     );
+    let newcomer = (mapping.identities.iter())
+        .find(|i| i.originals == ["Boris Ivanov"])
+        .unwrap();
+    assert_eq!(newcomer.merged_into.as_deref(), Some(anna.id.as_str()));
+    assert!(to_mapping.identity(&newcomer.id).is_none(), "a new id");
     assert_one_holder_each(&mapping);
 }
 

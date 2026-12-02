@@ -752,6 +752,31 @@ impl Mapping {
         refused
     }
 
+    /// Names a move brings linked into a group here (#1527 Decision 21),
+    /// as [`Self::fold_document`] takes them: each with an alias this
+    /// mapping never gave and no open member holds unsaved (`live`), for
+    /// the alias it had where it came from can name another here.
+    pub(crate) fn arriving(
+        &self,
+        linked: &[(ExportedIdentity, String)],
+        live: &[String],
+    ) -> Vec<(ExportedIdentity, String)> {
+        let mut taken: HashSet<String> = live.iter().cloned().collect();
+        (linked.iter())
+            .map(|(own, into)| {
+                let alias = self.next_alias_past(own.category, &taken);
+                taken.insert(alias.clone());
+                let own = ExportedIdentity {
+                    alias,
+                    custom: false,
+                    previous: Vec::new(),
+                    ..own.clone()
+                };
+                (own, into.clone())
+            })
+            .collect()
+    }
+
     /// Fold a document's current identities into the mapping, by id.
     /// Identities the document no longer uses stay; a renamed alias is kept
     /// as an earlier alias, so old files and replies still restore.
