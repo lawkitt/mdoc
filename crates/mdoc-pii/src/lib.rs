@@ -228,6 +228,26 @@ impl Default for Revision {
     }
 }
 
+/// A new identity key: 32 lowercase hex digits, as a mapping's ids. std's
+/// hasher keys are drawn from the OS once per thread and the counter and
+/// clock make each input unique, so two keys never repeat in practice.
+pub fn new_key() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    static KEYS: AtomicU64 = AtomicU64::new(0);
+    let count = KEYS.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let half = |salt: u64| {
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u64(salt);
+        hasher.write_u64(count);
+        hasher.write_u128(nanos);
+        hasher.finish()
+    };
+    format!("{:016x}{:016x}", half(1), half(2))
+}
+
 /// `PERSON_3`-shaped text: a category token, `_`, then digits.
 pub(crate) fn generated_alias(value: &str) -> bool {
     value.split_once('_').is_some_and(|(prefix, suffix)| {
@@ -485,35 +505,35 @@ impl Review {
         }
         wordings
     }
-    /// [`Self::not_a_name_wordings`] as (alias, wording) pairs, what a
-    /// Project save drops; a wording with no identity names nothing there.
+    /// [`Self::not_a_name_wordings`] as (identity key, wording) pairs, what
+    /// a Project save drops; a wording with no identity names nothing there.
     pub fn not_a_name_pairs(&self) -> Vec<(String, String)> {
-        self.alias_pairs(self.not_a_name_wordings())
+        self.key_pairs(self.not_a_name_wordings())
     }
-    /// The kept mentions as (alias, wording) pairs: what a Project save puts
-    /// back after an undone Not a name.
+    /// The kept mentions as (identity key, wording) pairs: what a Project
+    /// save puts back after an undone Not a name.
     pub fn kept_pairs(&self) -> Vec<(String, String)> {
-        self.alias_pairs(
+        self.key_pairs(
             self.kept_mentions()
                 .into_iter()
                 .map(|(_, wording, identity)| (identity, wording)),
         )
     }
-    fn alias_pairs(
+    fn key_pairs(
         &self,
         pairs: impl IntoIterator<Item = (Option<u64>, Arc<str>)>,
     ) -> Vec<(String, String)> {
         pairs
             .into_iter()
             .filter_map(|(identity, wording)| {
-                let alias = self.identity(identity?)?.alias.clone();
-                Some((alias, wording.to_string()))
+                let key = self.identity(identity?)?.key.clone();
+                Some((key, wording.to_string()))
             })
             .collect()
     }
     /// Not a name again, with no undo step, for the proposed mentions of
-    /// these (alias, wording) pairs: a document opening in a Project that
-    /// keeps them for another of its documents.
+    /// these (identity key, wording) pairs: a document opening in a Project
+    /// that keeps them for another of its documents.
     pub fn leave_off(&mut self, pairs: &[(String, String)]) {
         if pairs.is_empty() {
             return;
@@ -525,13 +545,13 @@ impl Review {
                 let Some(variant) = self.variant(c.variant) else {
                     return false;
                 };
-                let alias = self
+                let key = self
                     .occurrence_identity(c.variant, &c.range)
                     .and_then(|id| self.identity(id))
-                    .map(|identity| identity.alias.as_str());
+                    .map(|identity| identity.key.as_str());
                 pairs
                     .iter()
-                    .any(|(a, w)| w == variant.original.as_ref() && alias == Some(a.as_str()))
+                    .any(|(k, w)| w == variant.original.as_ref() && key == Some(k.as_str()))
             })
             .map(|c| (c.variant, c.range.clone()))
             .collect();
@@ -1182,6 +1202,7 @@ impl Review {
         if normalized.is_none() {
             self.identities.add(Identity {
                 id,
+                key: new_key(),
                 alias: replacement.clone(),
                 custom_alias: false,
                 category,

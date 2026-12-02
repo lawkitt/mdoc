@@ -47,6 +47,8 @@ fn known(names: &[(&str, &str)]) -> RestoreMap {
     RestoreMap::new(
         (names.iter())
             .map(|(alias, original)| ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
                 alias: (*alias).into(),
                 previous: Vec::new(),
                 category: Category::Person,

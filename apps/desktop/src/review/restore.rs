@@ -52,6 +52,8 @@ impl DocumentView {
         let mut names = review.export_identities();
         names.extend(self.project.names().iter().cloned());
         names.extend(review.known_variants().map(|variant| ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: variant.replacement.clone(),
             previous: Vec::new(),
             category: variant.category,

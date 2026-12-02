@@ -4,6 +4,7 @@
 pub(super) mod export_project;
 pub(super) mod folder_sheet;
 pub(super) mod move_into;
+mod names_at_once;
 pub(super) mod new_project;
 pub(super) mod project_page;
 use super::*;
@@ -1034,6 +1035,8 @@ fn merge_hint_dismissal_survives_project_reopen(cx: &mut TestAppContext) {
     let root = dir.path().join("vault");
     let store = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
     let person = |alias: &str, name: &str| mdoc_pii::restore::ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: vec![],
         category: mdoc_pii::Category::Person,

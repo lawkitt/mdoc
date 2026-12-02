@@ -783,6 +783,14 @@ impl ReviewText {
         self.review.reserve_aliases(reserved);
         let history = self.history;
         let old = self.review.identity_snapshot();
+        for (from, into) in &plan.merges {
+            self.review
+                .merge_identity(*from, *into)
+                .map_err(CoreError::review)?;
+        }
+        for (id, key) in &plan.keys {
+            self.review.rekey(*id, key).map_err(CoreError::review)?;
+        }
         self.retag(&plan.changes)?;
         // Joining again (each save does, against the Project as stored now)
         // seeds only names this review does not know yet, as a Project-wide
@@ -1112,6 +1120,8 @@ mod tests {
     #[test]
     fn a_reopened_member_relinks_its_aliases() {
         let project = [ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: "PERSON_1".into(),
             previous: Vec::new(),
             category: Category::Person,
@@ -1180,6 +1190,8 @@ mod tests {
         let text = "Ivan Petrov and Anna Ivanova signed.";
         let mut document = document(text, &[("Anna Ivanova", Category::Person)]);
         let project = [ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: "PERSON_4".into(),
             previous: Vec::new(),
             category: Category::Person,
@@ -1565,6 +1577,8 @@ mod tests {
         document.replace_all().unwrap();
         let before = shown(&mut document);
         let project = [ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: "PERSON_1".into(),
             previous: Vec::new(),
             category: Category::Person,

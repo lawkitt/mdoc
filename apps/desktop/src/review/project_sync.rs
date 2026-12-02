@@ -17,17 +17,19 @@ pub(crate) struct JoinSummary {
 }
 
 impl DocumentView {
-    /// Forget this Project identity without touching a different identity whose
-    /// alias collided before it joined. An older scan may not re-seed it.
+    /// Forget the Project identity `id` in this tab: every identity of
+    /// this review with that id, in its undo history too. An older scan may
+    /// not re-seed it.
     pub(crate) fn forget_project_identity(
         &mut self,
+        id: &str,
         aliases: &[&str],
         originals: &[String],
         identities: &[ExportedIdentity],
         cx: &mut Context<Self>,
     ) {
         self.pii.cancel();
-        self.pii.review.forget_project_identity(aliases, originals);
+        self.pii.review.forget_project_identity(id);
         self.pii.mapping.forget_project_originals(originals);
         self.pii.review.reserve_aliases(
             &aliases
@@ -39,7 +41,17 @@ impl DocumentView {
         self.review_changed(cx);
         cx.notify();
     }
+    /// The id of this tab's identity called `alias` (tests).
+    #[cfg(test)]
+    pub(crate) fn key_of(&self, alias: &str) -> String {
+        let review = &self.pii.review;
+        let id = review
+            .identity_by_alias(alias)
+            .expect("an identity has the alias");
+        review.identity(id).unwrap().key.clone()
+    }
     /// Retag identities and rewrite their applied aliases as one undo step.
+    #[cfg(test)]
     pub(crate) fn retag_identities(
         &mut self,
         changes: &[(u64, String, Category, bool)],
@@ -49,7 +61,20 @@ impl DocumentView {
             return Ok(());
         }
         let old = self.pii.review.identity_snapshot();
-        self.pii.review.reassign_aliases(changes)?;
+        self.retag_identities_since(old, changes, cx)
+    }
+    /// [`Self::retag_identities`] as one undo step with what changed since
+    /// `old`, the identities as they were before it.
+    fn retag_identities_since(
+        &mut self,
+        old: mdoc_pii::IdentitySnapshot,
+        changes: &[(u64, String, Category, bool)],
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if let Err(error) = self.pii.review.reassign_aliases(changes) {
+            self.pii.review.restore_identity_snapshot(old);
+            return Err(error);
+        }
         let text = self.editor.read(cx).text().to_owned();
         let plans = match self.pii.review.alias_corrections(&text) {
             Ok(plans) => plans,
@@ -83,7 +108,17 @@ impl DocumentView {
         self.project.set_names(identities.to_vec());
         let history = self.editor.read(cx).history_id();
         let old = self.pii.review.identity_snapshot();
-        self.retag_identities(&plan.changes, cx)?;
+        // A merge another member made is made here too, and a name the
+        // Project knows takes its id with its alias.
+        for (from, into) in &plan.merges {
+            self.pii.review.merge_identity(*from, *into)?;
+        }
+        for (id, key) in &plan.keys {
+            self.pii.review.rekey(*id, key)?;
+        }
+        if !plan.changes.is_empty() || !plan.merges.is_empty() {
+            self.retag_identities_since(old.clone(), &plan.changes, cx)?;
+        }
         let before = self.pii.review.remaining();
         if !plan.unmatched.is_empty() {
             let text = self.editor.read(cx).text().to_owned();
@@ -115,26 +150,49 @@ impl DocumentView {
         cx.notify();
         Ok(summary)
     }
-    /// Follow changes another member made: `renames` maps an alias this tab
-    /// may use to the identity it became; Project names this tab lacks are added.
+    /// Follow what the Project changed, by id: `renames` are its
+    /// identities whose alias or category changed, or that took in others
+    /// by a merge, and this tab's identity of each id takes its alias; one
+    /// it merged in is merged here too. Project names this tab lacks are
+    /// added.
     pub(crate) fn sync_project_identities(
         &mut self,
-        renames: &[(String, ExportedIdentity)],
+        renames: &[ExportedIdentity],
         identities: &[ExportedIdentity],
         cx: &mut Context<Self>,
     ) {
         self.project.set_names(identities.to_vec());
+        let old = self.pii.review.identity_snapshot();
+        let mut merged = false;
+        for rename in renames {
+            for gone in &rename.absorbed {
+                let review = &mut self.pii.review;
+                let (Some(from), into) = (
+                    review.identity_by_key(gone),
+                    review.identity_by_key(&rename.id),
+                ) else {
+                    continue;
+                };
+                let done = match into {
+                    Some(into) => review.merge_identity(from, into),
+                    None => review.rekey(from, &rename.id),
+                };
+                merged |= done.is_ok();
+            }
+        }
         let review = &self.pii.review;
         let changes: Vec<_> = renames
             .iter()
-            .filter_map(|(old, new)| {
-                let id = review.identity_by_alias(old)?;
+            .filter_map(|new| {
+                let id = review.identity_by_key(&new.id)?;
                 let identity = review.identity(id)?;
                 (identity.alias != new.alias || identity.category != new.category)
                     .then(|| (id, new.alias.clone(), new.category, new.custom))
             })
             .collect();
-        if let Err(error) = self.retag_identities(&changes, cx) {
+        if (merged || !changes.is_empty())
+            && let Err(error) = self.retag_identities_since(old, &changes, cx)
+        {
             self.pii.error = Some(text::could_not_follow(error));
         }
         let missing: Vec<_> = identities

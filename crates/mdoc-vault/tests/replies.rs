@@ -31,6 +31,8 @@ impl Folder {
 
 fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
     ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: Vec::new(),
         category: Category::Person,
@@ -288,6 +290,20 @@ fn a_reply_restores_the_same_people_after_a_merge() {
     );
     // A document merged PERSON_2 into PERSON_1.
     let mut merged = person("PERSON_1", &["Maya Bennett", "Ms Bennett"]);
+    merged.id = project
+        .mapping
+        .identity_named("PERSON_1")
+        .unwrap()
+        .id
+        .clone();
+    merged.absorbed = vec![
+        project
+            .mapping
+            .identity_named("PERSON_2")
+            .unwrap()
+            .id
+            .clone(),
+    ];
     merged.previous = vec!["PERSON_2".into()];
     let project = vault
         .update_project(&project.id, |p| {
@@ -322,7 +338,9 @@ fn a_forgotten_identity_stops_restoring() {
         "PERSON_1 and PERSON_2.",
     );
     vault
-        .update_project(&project.id, |p| assert!(p.forget_identity("PERSON_1")))
+        .update_project(&project.id, |p| {
+            assert!(p.forget_identity(&p.mapping.identity_named("PERSON_1").unwrap().id.clone()))
+        })
         .unwrap();
     let restored_now = vault.restore_reply(&reply.id).unwrap();
     assert_eq!(restored_now.text, "PERSON_1 and Boris Petrov.");
@@ -335,7 +353,9 @@ fn a_forgotten_identity_stops_restoring() {
     let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
     assert_eq!(moved.document.markdown, "PERSON_2.");
     vault
-        .update_project(&memo.id, |p| assert!(p.forget_identity("PERSON_2")))
+        .update_project(&memo.id, |p| {
+            assert!(p.forget_identity(&p.mapping.identity_named("PERSON_2").unwrap().id.clone()))
+        })
         .unwrap();
     assert_eq!(restored(&vault, &moved_reply.id), "PERSON_1.");
 }
@@ -802,7 +822,7 @@ fn an_id_a_forgotten_identity_keeps_is_not_folded_elsewhere() {
     vault.move_document(&note, None).unwrap();
     vault
         .update_project(&project.id, |p| {
-            assert!(p.forget_identity("PERSON_2"));
+            assert!(p.forget_identity(&p.mapping.identity_named("PERSON_2").unwrap().id.clone()));
             p.mapping.identities[0].originals.push("Ann Lee".into());
         })
         .unwrap();

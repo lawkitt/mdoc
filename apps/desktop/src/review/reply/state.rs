@@ -275,6 +275,8 @@ mod tests {
 
     fn map() -> RestoreMap {
         RestoreMap::new(vec![ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: "PERSON_1".into(),
             previous: vec![],
             category: Category::Person,
@@ -311,6 +313,8 @@ mod tests {
     #[test]
     fn the_reply_follows_its_identities_through_a_swap_and_back() {
         let person = |alias: &str, name: &str| ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: alias.into(),
             previous: vec![],
             category: Category::Person,

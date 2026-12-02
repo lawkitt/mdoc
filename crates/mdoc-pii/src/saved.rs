@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, fmt, ops::Range, sync::Arc};
 
 /// The format this build writes. A newer one is refused, never guessed at.
-const FORMAT: u32 = 1;
+/// Format 2 gives each identity its mapping id; a review of format 1 gets
+/// them at load ([`Review::fill_keys`]).
+const FORMAT: u32 = 2;
 
 /// One document's review, saved. Equal reviews save equal values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -55,6 +57,40 @@ impl SavedReview {
     pub fn awaits_discovery(&self) -> bool {
         self.awaiting_discovery
     }
+
+    /// Saved before identities carried their mapping's ids.
+    pub fn lacks_keys(&self) -> bool {
+        self.identities
+            .iter()
+            .any(|identity| identity.key.is_empty())
+    }
+
+    /// Give each identity saved without an id one, once, at load: `by_alias`
+    /// gives the id of the mapping's identity its alias names, else a new
+    /// one is made. At rest an alias names one identity, so this is exact.
+    pub fn fill_keys(&mut self, by_alias: impl Fn(&str) -> Option<String>) {
+        let mut given: Vec<String> = Vec::new();
+        for at in 0..self.identities.len() {
+            let identity = &self.identities[at];
+            if !identity.key.is_empty() {
+                continue;
+            }
+            // The alias it has now: an edit's, else its own.
+            let edited = self.policy.edited.iter().position(|e| e.id == identity.id);
+            let alias = edited.map_or(&identity.alias, |e| &self.policy.edited[e].alias);
+            let key = by_alias(alias)
+                .filter(|key| !given.contains(key))
+                .unwrap_or_else(super::new_key);
+            given.push(key.clone());
+            if let Some(e) = edited {
+                self.policy.edited[e].key.clone_from(&key);
+            }
+            self.identities[at].key = key;
+        }
+        if !self.lacks_keys() {
+            self.format = self.format.max(FORMAT);
+        }
+    }
 }
 
 /// The identity policy as it stands, without its history.
@@ -67,6 +103,8 @@ pub(crate) struct SavedPolicy {
     pub primary: Vec<(u64, String)>,
     pub automatic: Vec<u64>,
     pub every_mention: Vec<u64>,
+    #[serde(default)]
+    pub absorbed: Vec<(u64, Vec<String>)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

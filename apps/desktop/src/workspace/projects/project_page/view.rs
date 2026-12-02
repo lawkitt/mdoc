@@ -659,12 +659,13 @@ impl Workspace {
             );
             for identity in identities {
                 let alias = identity.alias.clone();
+                let key = identity.id.clone();
                 let id = id.clone();
                 let counts = (open_members.iter())
                     .map(|(view, title)| {
                         let review = view.read(cx).pii.review();
                         let count = review
-                            .identity_by_alias(&identity.alias)
+                            .identity_by_key(&identity.id)
                             .map_or(0, |id| review.identity_count(id));
                         text::open_count(title, count)
                     })
@@ -707,7 +708,9 @@ impl Workspace {
                             )
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
-                                    this.confirm_forget_project_identity(&id, &alias, window, cx)
+                                    this.confirm_forget_project_identity(
+                                        &id, &key, &alias, window, cx,
+                                    )
                                 },
                             )),
                         ),

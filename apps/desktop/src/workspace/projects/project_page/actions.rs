@@ -146,11 +146,12 @@ impl Workspace {
     pub(in crate::workspace) fn confirm_forget_project_identity(
         &mut self,
         id: &str,
+        identity: &str,
         alias: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (id, alias) = (id.to_string(), alias.to_string());
+        let (id, identity, alias) = (id.to_string(), identity.to_string(), alias.to_string());
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
             &text::forget_identity_question(&alias),
@@ -161,7 +162,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             if answer.await.ok() == Some(0) {
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.forget_project_identity(&id, &alias, cx);
+                    this.forget_project_identity(&id, &identity, cx);
                     if let Some(page) = this.project_ui.page.as_ref().filter(|page| page.id == id) {
                         window.focus(&page.add.read(cx).focus_handle(cx), cx);
                     }
@@ -171,18 +172,17 @@ impl Workspace {
         .detach();
     }
 
+    /// Forget identity `identity` of Project `id`, by its id.
     pub(in crate::workspace) fn forget_project_identity(
         &mut self,
         id: &str,
-        alias: &str,
+        identity: &str,
         cx: &mut Context<Self>,
     ) {
         let Some((forgotten, exported)) = self.projects.edit(id, |project| {
-            let identity = (project.mapping.identities.iter())
-                .find(|identity| identity.names(alias))?
-                .clone();
+            let identity = project.mapping.identity(identity)?.clone();
             project
-                .forget_identity(alias)
+                .forget_identity(&identity.id)
                 .then(|| (identity, project.mapping.exported()))
         }) else {
             return;
@@ -196,7 +196,13 @@ impl Workspace {
                 let aliases: Vec<_> = std::iter::once(forgotten.alias.as_str())
                     .chain(forgotten.previous.iter().map(String::as_str))
                     .collect();
-                view.forget_project_identity(&aliases, &forgotten.originals, &exported, cx);
+                view.forget_project_identity(
+                    &forgotten.id,
+                    &aliases,
+                    &forgotten.originals,
+                    &exported,
+                    cx,
+                );
             });
         }
         cx.notify();

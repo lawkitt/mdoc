@@ -157,6 +157,9 @@ pub(crate) trait Record: Clone + Serialize + DeserializeOwned {
     /// As read from its file, before anyone sees it: fill in what an older
     /// build left out.
     fn loaded(&mut self) {}
+    /// After [`Self::loaded`]: give a review saved before identity ids
+    /// the ids of its mapping, which `project` reads for a Project's id.
+    fn keyed(&mut self, _project: &dyn Fn(&str) -> Option<crate::mapping::Mapping>) {}
 }
 
 impl Record for Project {
@@ -229,6 +232,16 @@ impl Record for Document {
     }
     /// A Document imported before `unconverted` existed says so here, so a
     /// write that changes something else keeps it waiting.
+    fn keyed(&mut self, project: &dyn Fn(&str) -> Option<crate::mapping::Mapping>) {
+        let Some(review) = self.review.as_mut().filter(|review| review.lacks_keys()) else {
+            return;
+        };
+        let mapping = match &self.project {
+            Some(id) => project(id).unwrap_or_default(),
+            None => self.mapping.clone(),
+        };
+        review.fill_keys(|alias| mapping.identity_named(alias).map(|i| i.id.clone()));
+    }
     fn loaded(&mut self) {
         self.unconverted = self.pending_conversion();
     }

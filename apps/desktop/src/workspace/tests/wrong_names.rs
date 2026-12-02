@@ -1277,17 +1277,10 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Mark, 1, 0, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The
-/// search looks past their kind ([`Gaps`]).
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // #1505: two members' scans end together: each gives its next person PERSON_2,
-    // and the Project makes them one.
+    // #1505: two members' scans end together: each gave its next person
+    // PERSON_2, and the Project made them one. Fixed by matching by id.
     (
         4200108,
-        "document 0 names Anna Petrova where Clara Moss stood",
         &[
             op(Mark, 0, 2, true),
             op(Apply, 0, 0, true),
@@ -1300,26 +1293,10 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(MoveNew, 0, 0, true),
         ],
     ),
-    // #1506: a name's mark is undone and its document moved: the box's reply still
-    // says PERSON_1, and the next name marked takes it.
-    (
-        2100221,
-        "document 2's reply box names Boris Ivanov where Clara Moss stood",
-        &[
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(FillBox, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(MoveNew, 2, 0, true),
-            op(Mark, 2, 3, false),
-        ],
-    ),
-    // #1468: Redo of a cancelled mark that was never saved gives its name
-    // the alias another member's name took meanwhile.
+    // #1468: Redo of a cancelled mark that was never saved gave its name
+    // the alias another member's name took meanwhile. Fixed by matching by id.
     (
         2,
-        "document 1's Project names Clara Moss where Dmitry Orlov stood",
         &[
             op(Mark, 0, 0, true),
             op(Apply, 0, 0, true),
@@ -1335,6 +1312,27 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Redo, 0, 0, true),
             op(Apply, 0, 0, true),
             op(Save, 0, 0, true),
+        ],
+    ),
+];
+
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The
+/// search looks past their kind ([`Gaps`]).
+const OPEN: &[(u64, &str, &[Op])] = &[
+    // #1506: a name's mark is undone and its document moved: the box's reply still
+    // says PERSON_1, and the next name marked takes it.
+    (
+        2100221,
+        "document 2's reply box names Boris Ivanov where Clara Moss stood",
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(MoveNew, 2, 0, true),
+            op(Mark, 2, 3, false),
         ],
     ),
     // #1505: a name marked again after its Cancel takes back its alias, which

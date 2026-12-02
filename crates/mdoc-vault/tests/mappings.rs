@@ -37,6 +37,8 @@ impl Folder {
 
 fn identity(alias: &str, category: Category, originals: &[&str]) -> ExportedIdentity {
     ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: Vec::new(),
         category,
@@ -63,7 +65,9 @@ fn new_project(vault: &Vault, name: &str, names: &[ExportedIdentity]) -> Project
         })
         .unwrap();
     vault
-        .update_project(&project.id, |p| p.mapping.merge(names))
+        .update_project(&project.id, |p| {
+            p.mapping.merge(names);
+        })
         .unwrap()
 }
 
@@ -150,9 +154,12 @@ fn identities_have_stable_random_ids() {
     assert!(ids.iter().all(|id| is_id(id)), "{ids:?}");
     assert_ne!(ids[0], ids[1]);
     // A rename, a new variant and a category change keep the id.
-    let mut renamed = person("BUYER", &["Anna Petrova", "A. Petrova"]);
+    let mut renamed = with_id(person("BUYER", &["Anna Petrova", "A. Petrova"]), &ids[0]);
     renamed.previous.push("PERSON_1".into());
-    mapping.merge(&[renamed, person("ORG_1", &["Northwind Ltd"])]);
+    mapping.merge(&[
+        renamed,
+        with_id(person("ORG_1", &["Northwind Ltd"]), &ids[1]),
+    ]);
     assert_eq!(mapping.identity(&ids[0]).unwrap().alias, "BUYER");
     assert_eq!(mapping.identity(&ids[1]).unwrap().category, "PERSON");
     assert_eq!(mapping.identity_named("PERSON_1").unwrap().id, ids[0]);
@@ -240,128 +247,139 @@ fn a_project_saved_before_mappings_opens_empty() {
     assert!(old.mapping.is_empty() && old.lists.is_empty() && old.dismissed_hints.is_empty());
 }
 
+/// `identity` as a document exports it, with mapping id `id`.
+fn with_id(mut identity: ExportedIdentity, id: &str) -> ExportedIdentity {
+    identity.id = id.into();
+    identity
+}
+
+/// Renames and category changes are found by id, a merge's absorbed ids
+/// with the identity they went into.
 #[test]
-fn renames_exclude_absorbed_entries_and_follow_the_trailing_identity() {
+fn renames_are_matched_by_id() {
     let before = mapping(&[
-        person("PERSON_1", &["Maya Bennett"]),
-        person("PERSON_2", &["Ms Bennett"]),
-        identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
+        with_id(person("PERSON_1", &["Maya Bennett"]), "a"),
+        with_id(person("PERSON_2", &["Ms Bennett"]), "b"),
+        with_id(
+            identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
+            "c",
+        ),
     ]);
-    let mut merged = person("PERSON_1", &["Maya Bennett", "Ms Bennett"]);
+    let mut merged = with_id(person("PERSON_1", &["Maya Bennett", "Ms Bennett"]), "a");
     merged.previous.push("PERSON_2".into());
+    merged.absorbed.push("b".into());
     let mut after = before.clone();
-    after.merge(&[merged]);
+    assert!(after.merge_from(&[merged], None).is_empty());
     assert_eq!(after.identities.len(), 2);
-    assert!(after.renames_since(&before).is_empty());
-    let mut org = identity("COMPANY", Category::Organization, &["Northwind Ltd"]);
+    let renames = after.renames_since(&before);
+    assert_eq!(renames.len(), 1);
+    assert_eq!(
+        (renames[0].id.as_str(), &renames[0].absorbed[..]),
+        ("a", &["b".to_string()][..])
+    );
+    let mut org = with_id(
+        identity("COMPANY", Category::Organization, &["Northwind Ltd"]),
+        "c",
+    );
     org.previous.push("ORG_1".into());
+    let middle = after.clone();
     after.merge(std::slice::from_ref(&org));
     after.identities.reverse();
-    assert_eq!(after.renames_since(&before), [("ORG_1".into(), org)]);
+    let renames = after.renames_since(&middle);
+    assert_eq!(renames.len(), 1);
+    assert_eq!(
+        (renames[0].id.as_str(), renames[0].alias.as_str()),
+        ("c", "COMPANY")
+    );
 }
 
+/// A merge by the user names the ids it absorbed; the mapping folds them
+/// in, and a document that still has an absorbed id alone follows into
+/// the identity it went into, which keeps its alias.
 #[test]
-fn unmerged_documents_cannot_reverse_a_merge() {
-    let mut document = vec![
-        person("PERSON_1", &["Maya Bennett"]),
-        person("PERSON_2", &["Ms Bennett"]),
-    ];
-    let mut mapping = mapping(&document);
-    let mut merged = person("PERSON_1", &["Maya Bennett", "Ms Bennett"]);
-    merged.previous.push("PERSON_2".into());
+fn a_merge_names_what_it_absorbed() {
+    let mut mapping = mapping(&[
+        with_id(person("PERSON_1", &["Maya Bennett"]), "a"),
+        with_id(person("PERSON_2", &["Ms Bennett"]), "b"),
+    ]);
+    let mut merged = with_id(person("PERSON_2", &["Maya Bennett", "Ms Bennett"]), "b");
+    merged.previous = vec!["PERSON_1".into()];
+    merged.absorbed = vec!["a".into()];
     mapping.merge(&[merged]);
+    assert_aliases_unique(&mapping);
+    assert_eq!(mapping.identities.len(), 1);
+    let kept = &mapping.identities[0];
+    assert_eq!((kept.id.as_str(), kept.alias.as_str()), ("b", "PERSON_2"));
+    assert_eq!(kept.previous, ["PERSON_1"]);
+    assert_eq!(kept.folded, ["a"]);
+    assert_eq!(kept.originals, ["Maya Bennett", "Ms Bennett"]);
     let expected = mapping.clone();
-    for _ in 0..2 {
-        mapping.merge(&document);
-        assert_eq!(mapping, expected);
-        assert!(mapping.renames_since(&expected).is_empty());
-        document.reverse();
-    }
+    // Another member that never saw the merge: its PERSON_1 follows.
+    let follow = mapping.merge_from(&[with_id(person("PERSON_1", &["Maya Bennett"]), "a")], None);
+    assert_eq!(mapping, expected);
+    assert_eq!(follow.len(), 1);
+    assert_eq!(
+        (follow[0].id.as_str(), follow[0].alias.as_str()),
+        ("b", "PERSON_2")
+    );
+    // The document that merged undoes it: both are their own again.
+    mapping.merge(&[
+        with_id(person("PERSON_1", &["Maya Bennett"]), "a"),
+        with_id(person("PERSON_2", &["Ms Bennett"]), "b"),
+    ]);
+    assert_aliases_unique(&mapping);
+    let a = mapping.identity("a").unwrap();
+    let b = mapping.identity("b").unwrap();
+    assert_eq!(
+        (a.alias.as_str(), &a.originals[..]),
+        ("PERSON_1", &["Maya Bennett".to_string()][..])
+    );
+    assert_eq!(
+        (b.alias.as_str(), &b.originals[..]),
+        ("PERSON_2", &["Ms Bennett".to_string()][..])
+    );
 }
 
+/// Two ids with one alias: the mapping's holder keeps it, and the other
+/// takes the next number no identity and nothing in the batch has, for
+/// its document to follow.
 #[test]
-fn unmerged_document_renames_follow_the_merged_identity_in_either_order() {
-    let mut merged = person("PERSON_1", &["Maya Bennett", "Ms Bennett"]);
-    merged.previous.push("PERSON_2".into());
-    let base = mapping(&[merged]);
-    let id = base.identities[0].id.clone();
-    // The unmerged document renames PERSON_1 forward: whichever entry it
-    // exports first, the merged identity takes the new alias.
-    let mut client = person("CLIENT", &["Maya Bennett"]);
-    client.previous.push("PERSON_1".into());
-    let short = person("PERSON_2", &["Ms Bennett"]);
-    let mut mapping = base.clone();
-    for document in [
-        [client.clone(), short.clone()],
-        [short.clone(), client.clone()],
-    ] {
-        mapping = base.clone();
-        mapping.merge(&document);
-        assert_eq!(mapping.identities.len(), 1);
-        assert_eq!(mapping.identities[0].id, id);
-        assert_eq!(mapping.identities[0].alias, "CLIENT");
-        assert_eq!(mapping.identities[0].originals[0], "Maya Bennett");
-        assert_eq!(mapping.renames_since(&base)[0].0, "PERSON_1");
-    }
-    // Undo in that document restores history that no longer remembers
-    // CLIENT. The wording order decides which entry is the merged
-    // identity, so the Undo propagates as PERSON_1 in either order.
-    let renamed = mapping.clone();
-    let undone = person("PERSON_1", &["Maya Bennett"]);
-    for document in [
-        [undone.clone(), short.clone()],
-        [short.clone(), undone.clone()],
-    ] {
-        mapping = renamed.clone();
-        mapping.merge(&document);
-        assert_eq!(mapping.identities.len(), 1);
-        let identity = &mapping.identities[0];
-        assert_eq!(identity.alias, "PERSON_1");
-        assert_eq!(identity.originals[0], "Maya Bennett");
-        assert!(identity.names("PERSON_2") && identity.names("CLIENT"));
-        let renames = mapping.renames_since(&renamed);
-        assert_eq!(renames.len(), 1);
-        assert_eq!(renames[0].0, "CLIENT");
-        assert_eq!(renames[0].1.alias, "PERSON_1");
-    }
+fn two_ids_with_one_alias_renumber_the_newcomer() {
+    let mut mapping = mapping(&[with_id(person("PERSON_1", &["Anna Petrova"]), "a")]);
+    let follow = mapping.merge_from(
+        &[
+            with_id(person("PERSON_1", &["Boris Ivanov"]), "b"),
+            with_id(person("PERSON_2", &["Clara Moss"]), "c"),
+        ],
+        None,
+    );
+    assert_aliases_unique(&mapping);
+    assert_eq!(mapping.identity("a").unwrap().alias, "PERSON_1");
+    assert_eq!(mapping.identity("b").unwrap().alias, "PERSON_3");
+    assert_eq!(mapping.identity("c").unwrap().alias, "PERSON_2");
+    assert_eq!(follow.len(), 1);
+    assert_eq!(
+        (follow[0].id.as_str(), follow[0].alias.as_str()),
+        ("b", "PERSON_3")
+    );
+    // A rename onto another's alias, earlier ones included, is refused too.
+    let follow = mapping.merge_from(&[with_id(person("PERSON_1", &["Clara Moss"]), "c")], None);
+    assert_eq!(mapping.identity("c").unwrap().alias, "PERSON_2");
+    assert_eq!(follow[0].alias, "PERSON_2");
 }
 
+/// One wording, two ids: two people. Nothing joins them by wording.
 #[test]
-fn rename_correspondence_prefers_aliases_then_previous_then_originals() {
-    // Homonyms kept apart by alias, built one at a time so the shared
-    // original cannot fold them before the test starts.
-    let mut before = mapping(&[person("PERSON_1", &["Alex Smith"])]);
-    let other = mapping(&[person("PERSON_2", &["Alex Smith"])]);
-    before.identities.extend(other.identities);
-    let mut after = before.clone();
-    after.identities.reverse();
-    assert!(
-        after.renames_since(&before).is_empty(),
-        "same alias wins over a shared original"
-    );
-    let mut split = before.clone();
-    let mut document = before.exported();
-    document.push(person("PERSON_3", &["Alex Smith"]));
-    split.merge(&document);
-    assert!(
-        split.renames_since(&before).is_empty(),
-        "splits are not renames"
-    );
-    let new = &mut after.identities[0];
-    new.previous
-        .push(std::mem::replace(&mut new.alias, "CLIENT".into()));
-    new.originals = vec!["Alexander Smith".into()];
-    assert_eq!(
-        after.renames_since(&before)[0].0,
-        "PERSON_2",
-        "earlier alias wins even without a shared original"
-    );
-    let before = mapping(&[person("PERSON_1", &["Northwind"])]);
-    let after = mapping(&[identity("ORG_1", Category::Organization, &["Northwind"])]);
-    assert_eq!(
-        after.renames_since(&before),
-        [("PERSON_1".into(), after.exported()[0].clone())]
-    );
+fn homonyms_stay_apart_by_id() {
+    let mut mapping = mapping(&[with_id(person("PERSON_1", &["Alex Smith"]), "a")]);
+    mapping.merge(&[with_id(person("PERSON_2", &["Alex Smith"]), "b")]);
+    assert_eq!(mapping.identities.len(), 2);
+    let renamed = with_id(person("CLIENT", &["Alexander Smith"]), "b");
+    let before = mapping.clone();
+    mapping.merge(&[renamed]);
+    assert_eq!(mapping.identity("a").unwrap().alias, "PERSON_1");
+    assert_eq!(mapping.identity("b").unwrap().alias, "CLIENT");
+    assert_eq!(mapping.renames_since(&before)[0].id, "b");
 }
 
 #[test]
@@ -377,7 +395,7 @@ fn forgotten_originals_cannot_return_from_a_stale_document() {
         ],
     );
     let old = project.mapping.exported();
-    let alias = old[0].alias.clone();
+    let (id, alias) = (old[0].id.clone(), old[0].alias.clone());
     let wording = old[0].wording().to_string();
     let mut forgot = false;
     let project = vault
@@ -387,7 +405,7 @@ fn forgotten_originals_cannot_return_from_a_stale_document() {
                 (wording.clone(), "Other variant".into()),
                 ("Unrelated short".into(), "Unrelated full".into()),
             ];
-            forgot = p.forget_identity(&alias);
+            forgot = p.forget_identity(&id);
         })
         .unwrap();
     assert!(forgot);
@@ -396,19 +414,14 @@ fn forgotten_originals_cannot_return_from_a_stale_document() {
         [("Unrelated short".into(), "Unrelated full".into())]
     );
     let mut stale = project.clone();
-    assert!(!stale.forget_identity(&alias));
+    assert!(!stale.forget_identity(&id));
     let project = vault
-        .update_project(&project.id, |p| p.mapping.merge(&old))
+        .update_project(&project.id, |p| {
+            p.mapping.merge(&old);
+        })
         .unwrap();
     assert!(!project.mapping.exported().iter().any(|e| e.alias == alias));
-    assert!(
-        project
-            .mapping
-            .identity_named(&alias)
-            .unwrap()
-            .originals
-            .is_empty()
-    );
+    assert!(project.mapping.identity(&id).unwrap().originals.is_empty());
     assert!(project.mapping.reserved_aliases().contains(&alias));
     assert_ne!(project.mapping.next_alias(old[0].category), alias);
     drop(vault);
@@ -416,86 +429,18 @@ fn forgotten_originals_cannot_return_from_a_stale_document() {
 }
 
 #[test]
-fn a_merge_into_a_later_identity_folds_the_earlier_one() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let project = new_project(
-        &vault,
-        "Bennett",
-        &[
-            person("PERSON_1", &["Ms Bennett"]),
-            identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
-            person("PERSON_2", &["Maya Bennett"]),
-        ],
-    );
-    let kept = project
-        .mapping
-        .identity_named("PERSON_2")
-        .unwrap()
-        .id
-        .clone();
-    // The document merged PERSON_1 into PERSON_2, which keeps its alias.
-    let mut merged = person("PERSON_2", &["Maya Bennett", "Ms Bennett"]);
-    merged.previous = vec!["PERSON_1".into()];
-    let project = vault
-        .update_project(&project.id, |p| {
-            p.mapping.merge(std::slice::from_ref(&merged))
-        })
-        .unwrap();
-    let mapping = &project.mapping;
-    assert_aliases_unique(mapping);
-    let people: Vec<_> = (mapping.identities.iter())
-        .filter(|i| i.category == "PERSON")
-        .collect();
-    assert_eq!(people.len(), 1, "{:?}", mapping.identities);
-    assert_eq!(people[0].id, kept);
-    assert_eq!(people[0].alias, "PERSON_2");
-    assert_eq!(people[0].previous, ["PERSON_1"]);
-    assert_eq!(people[0].originals, ["Maya Bennett", "Ms Bennett"]);
-    assert_eq!(mapping.identities[0].alias, "ORG_1", "order otherwise kept");
-    // Reopened, it keeps one entry; merging again changes nothing.
-    drop(vault);
-    let mut reopened = folder.open().project(&project.id).unwrap();
-    assert_eq!(reopened, project);
-    reopened.mapping.merge(&[merged]);
-    assert_eq!(reopened.mapping, project.mapping);
-    assert_eq!(reopened.mapping.next_alias(Category::Person), "PERSON_3");
-    let exported = reopened.mapping.exported();
-    assert_eq!(exported.len(), 2);
-    assert!(
-        exported
-            .iter()
-            .any(|e| e.alias == "PERSON_2" && e.previous == ["PERSON_1"])
-    );
-}
-
-#[test]
-fn a_merge_into_an_earlier_identity_keeps_one_entry() {
-    let mut mapping = mapping(&[
-        person("PERSON_1", &["Maya Bennett"]),
-        person("PERSON_2", &["Ms Bennett"]),
-    ]);
-    let kept = mapping.identities[0].id.clone();
-    let mut merged = person("PERSON_1", &["Maya Bennett", "Ms Bennett"]);
-    merged.previous = vec!["PERSON_2".into()];
-    mapping.merge(&[merged]);
-    assert_aliases_unique(&mapping);
-    assert_eq!(mapping.identities.len(), 1);
-    assert_eq!(mapping.identities[0].id, kept);
-    assert_eq!(mapping.identities[0].alias, "PERSON_1");
-    assert_eq!(mapping.identities[0].previous, ["PERSON_2"]);
-}
-
-#[test]
 fn merging_keeps_unused_identities_and_renamed_aliases() {
     let mut mapping = mapping(&[
-        person("PERSON_1", &["Anna Petrova"]),
-        identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
+        with_id(person("PERSON_1", &["Anna Petrova"]), "a"),
+        with_id(
+            identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
+            "o",
+        ),
     ]);
     // The document renamed PERSON_1, learned a variant and dropped ORG_1.
-    let mut renamed = person("BUYER", &["Anna Petrova", "A. Petrova"]);
+    let mut renamed = with_id(person("BUYER", &["Anna Petrova", "A. Petrova"]), "a");
     renamed.custom = true;
-    mapping.merge(&[renamed, person("PERSON_2", &["Ivan Ivanov"])]);
+    mapping.merge(&[renamed, with_id(person("PERSON_2", &["Ivan Ivanov"]), "i")]);
     assert_eq!(mapping.identities.len(), 3);
     let anna = &mapping.identities[0];
     assert_eq!(anna.alias, "BUYER");
@@ -504,7 +449,7 @@ fn merging_keeps_unused_identities_and_renamed_aliases() {
     assert_eq!(mapping.identities[1].alias, "ORG_1");
     assert_eq!(mapping.identities[2].alias, "PERSON_2");
     // Renaming back moves the alias, never duplicating it.
-    mapping.merge(&[person("PERSON_1", &["Anna Petrova"])]);
+    mapping.merge(&[with_id(person("PERSON_1", &["Anna Petrova"]), "a")]);
     let anna = &mapping.identities[0];
     assert_eq!(
         (anna.alias.as_str(), anna.previous.as_slice()),
@@ -512,16 +457,17 @@ fn merging_keeps_unused_identities_and_renamed_aliases() {
     );
 }
 
-/// Not a name drops a wording from the identity its alias names only,
+/// Not a name drops a wording from the identity it names by id only,
 /// never a homonym's; the Document's undo refills it, and its own
 /// reservation is not reserved for it.
 #[test]
 fn not_a_name_drops_one_identitys_wording_and_its_undo_refills_it() {
-    let mut mapping = mapping(&[person("PERSON_1", &["Alex Kim"])]);
-    let homonym = self::mapping(&[person("PERSON_2", &["Alex Kim"])]);
-    mapping.identities.extend(homonym.identities);
+    let mut mapping = mapping(&[
+        with_id(person("PERSON_1", &["Alex Kim"]), "a"),
+        with_id(person("PERSON_2", &["Alex Kim"]), "b"),
+    ]);
     let (document, other) = ("a".repeat(32), "b".repeat(32));
-    let pair = [("PERSON_1".to_string(), "Alex Kim".to_string())];
+    let pair = [("a".to_string(), "Alex Kim".to_string())];
     mapping.drop_wordings(&pair, &document, |_| false);
     assert!(mapping.identities[0].originals.is_empty());
     assert_eq!(
@@ -544,8 +490,8 @@ fn not_a_name_drops_one_identitys_wording_and_its_undo_refills_it() {
     // Two wordings of one identity come back together.
     mapping.identities[0].originals = vec!["Alex Kim".into(), "A. Kim".into()];
     let both = [
-        ("PERSON_1".to_string(), "Alex Kim".to_string()),
-        ("PERSON_1".to_string(), "A. Kim".to_string()),
+        ("a".to_string(), "Alex Kim".to_string()),
+        ("a".to_string(), "A. Kim".to_string()),
     ];
     mapping.drop_wordings(&both, &document, |_| false);
     assert!(mapping.identities[0].originals.is_empty());
@@ -556,10 +502,7 @@ fn not_a_name_drops_one_identitys_wording_and_its_undo_refills_it() {
     // Kept for another Document's sake: noted for this one instead.
     mapping.drop_wordings(&pair, &document, |_| true);
     assert_eq!(mapping.identities[0].originals, ["Alex Kim"]);
-    assert_eq!(
-        mapping.not_names_of(&document),
-        [("PERSON_1".to_string(), "Alex Kim".to_string())]
-    );
+    assert_eq!(mapping.not_names_of(&document), pair);
     mapping.drop_wordings(&[], &document, |_| true);
     assert!(
         mapping.not_names.is_empty(),
@@ -575,12 +518,16 @@ fn a_forgotten_identity_is_not_refilled_by_a_not_a_name_undo() {
     let vault = folder.open();
     let names = [person("PERSON_1", &["Alex Kim", "A. Kim"])];
     let (project, document) = saved(&vault, "PERSON_1 wrote.", &names, "Lease");
-    let dropped = [("PERSON_1".to_string(), "A. Kim".to_string())];
+    let id = vault.project(&project).unwrap().mapping.identities[0]
+        .id
+        .clone();
+    let names = [with_id(names[0].clone(), &id)];
+    let dropped = [(id.clone(), "A. Kim".to_string())];
     let mut forgot = false;
     let project = vault
         .update_project(&project, |p| {
             p.mapping.drop_wordings(&dropped, &document, |_| false);
-            forgot = p.forget_identity("PERSON_1");
+            forgot = p.forget_identity(&id);
         })
         .unwrap();
     assert!(forgot);
@@ -591,10 +538,11 @@ fn a_forgotten_identity_is_not_refilled_by_a_not_a_name_undo() {
     assert!((mapping.reserved_aliases_for(&document)).contains(&"PERSON_1".to_string()));
 }
 
-/// A note kept for another Document follows a rename of its identity; the
-/// Document is named by its id, which no rename or move changes.
+/// A note kept for another Document names its identity by id, so a rename
+/// changes nothing; the Document is named by its id, which no rename or
+/// move changes.
 #[test]
-fn not_a_name_notes_follow_renames() {
+fn not_a_name_notes_name_their_identity_by_id() {
     let folder = Folder::new();
     let vault = folder.open();
     let (project, document) = saved(
@@ -603,7 +551,10 @@ fn not_a_name_notes_follow_renames() {
         &[person("PERSON_1", &["Alex Kim"])],
         "Lease",
     );
-    let pair = [("PERSON_1".to_string(), "Alex Kim".to_string())];
+    let id = vault.project(&project).unwrap().mapping.identities[0]
+        .id
+        .clone();
+    let pair = [(id.clone(), "Alex Kim".to_string())];
     let project = vault
         .update_project(&project, |p| {
             p.mapping.drop_wordings(&pair, &document, |_| true);
@@ -612,10 +563,7 @@ fn not_a_name_notes_follow_renames() {
             identity.alias = "Seller".into();
         })
         .unwrap();
-    assert_eq!(
-        project.mapping.not_names_of(&document),
-        [("Seller".to_string(), "Alex Kim".to_string())]
-    );
+    assert_eq!(project.mapping.not_names_of(&document), pair);
     let project = vault
         .update_project(&project.id, |p| {
             p.mapping.drop_wordings(&pair, &document, |_| false);
@@ -629,6 +577,23 @@ fn not_a_name_notes_follow_renames() {
         Some(document.as_str())
     );
     assert!(reopened.mapping.reserved_aliases_for(&document).is_empty());
+}
+
+/// A note v0.4.0 wrote names its identity by alias: it takes the id once,
+/// as the mapping is read.
+#[test]
+fn a_note_from_v0_4_0_takes_its_identitys_id() {
+    let json = r#"{"identities":[{"id":"a","alias":"Seller","previous":["PERSON_1"],
+        "category":"PERSON","originals":["Alex Kim"]}],
+        "not_names":[{"document":"d","alias":"PERSON_1","wording":"Alex Kim"},
+        {"document":"d","alias":"PERSON_9","wording":"Gone"}]}"#;
+    let mapping: Mapping = serde_json::from_str(json).unwrap();
+    assert_eq!(
+        mapping.not_names_of("d"),
+        [("a".to_string(), "Alex Kim".to_string())]
+    );
+    let again: Mapping = serde_json::from_str(&serde_json::to_string(&mapping).unwrap()).unwrap();
+    assert_eq!(again, mapping);
 }
 
 #[test]
@@ -741,7 +706,9 @@ fn a_document_in_a_project_keeps_no_mapping_of_its_own() {
     let unfiled = vault
         .update_document(&unfiled, |d| d.mapping.merge(&names))
         .unwrap();
-    assert_eq!(unfiled.mapping.exported(), names);
+    let exported = unfiled.mapping.exported();
+    assert!(is_id(&exported[0].id));
+    assert_eq!(exported, [with_id(names[0].clone(), &exported[0].id)]);
     drop(vault);
     assert_eq!(folder.open().document(&unfiled.id).unwrap(), unfiled);
 }
@@ -1273,7 +1240,10 @@ fn a_moved_document_leaves_its_not_a_name_wordings_off() {
         "Lease",
     );
     let street = new_document(&vault, Some(&project), "Street", "Alex Kim Street is long.");
-    let pair = [("PERSON_1".to_string(), "Alex Kim".to_string())];
+    let id = vault.project(&project).unwrap().mapping.identities[0]
+        .id
+        .clone();
+    let pair = [(id, "Alex Kim".to_string())];
     vault
         .update_project(&project, |p| {
             p.mapping.drop_wordings(&pair, &street, |_| true)
@@ -1677,14 +1647,14 @@ fn a_move_clears_the_documents_saved_review() {
     assert_eq!(summary(&folder.open()), None);
 }
 
-/// A mark taken back (#1451) is noted by its own (alias, wording) pair and
-/// stays in the mapping; another wording of its alias that is Not a name
-/// goes, and so does the same one once it is Not a name itself.
+/// A mark taken back (#1451) is noted by its own (identity, wording) pair
+/// and stays in the mapping; another wording of its identity that is Not a
+/// name goes, and so does the same one once it is Not a name itself.
 #[test]
 fn a_mark_taken_back_is_left_off_by_its_own_pair() {
     let document = "a".repeat(32);
-    let pair = |alias: &str, wording: &str| (alias.to_string(), wording.to_string());
-    let mut mapping = mapping(&[person("PERSON_1", &["ACME", "acme"])]);
+    let pair = |id: &str, wording: &str| (id.to_string(), wording.to_string());
+    let mut mapping = mapping(&[with_id(person("PERSON_1", &["ACME", "acme"]), "PERSON_1")]);
     let cancelled = ["acme".to_string()];
     let none = Default::default();
     let bound = Some(&none);
@@ -1710,4 +1680,95 @@ fn a_mark_taken_back_is_left_off_by_its_own_pair() {
     mapping.leave_off(&[pair("PERSON_1", "acme")], &cancelled, bound, &document);
     assert!(mapping.identities[0].originals.is_empty());
     assert!(mapping.not_names.is_empty());
+}
+
+/// A review v0.4.0 saved: format 1, its identities without ids.
+fn as_v0_4_0(review: &mdoc_pii::saved::SavedReview) -> mdoc_pii::saved::SavedReview {
+    let mut json = serde_json::to_value(review).unwrap();
+    json["format"] = 1.into();
+    fn strip(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(map) => {
+                map.remove("key");
+                map.remove("absorbed");
+                map.values_mut().for_each(strip);
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut json);
+    let old: mdoc_pii::saved::SavedReview = serde_json::from_value(json).unwrap();
+    assert!(old.lacks_keys());
+    old
+}
+
+/// A Vault v0.4.0 wrote opens with its saved reviews intact: each identity
+/// takes the id of its mapping's identity its alias names, once, as the
+/// document is read, and a name the mapping never knew gets an id of its
+/// own.
+#[test]
+fn a_review_saved_by_v0_4_0_opens_with_its_mappings_ids() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let names = [
+        person("PERSON_1", &["Anna Petrova"]),
+        person("PERSON_2", &["Boris Ivanov"]),
+    ];
+    let text = "PERSON_1 met PERSON_2 and Clara Moss.";
+    let (project, document) = saved(&vault, text, &names, "Lease");
+    let mut unfiled_names = Mapping::default();
+    unfiled_names.merge(&[person("PERSON_1", &["Dmitry Orlov"])]);
+    let unfiled = new_document(&vault, None, "Note", "PERSON_1 wrote.");
+    let mapping = vault.project(&project).unwrap().mapping;
+    let review = |mapping: &Mapping, text: &str| {
+        let mut review = mdoc_pii::Review::default();
+        review.refresh(text);
+        let exported = mapping.exported();
+        let seeded = review.seed(&exported, text);
+        review.relink(text, &exported, &seeded, 0);
+        review.save()
+    };
+    // Clara Moss: a name its review knew that the Project never took in.
+    let mut known = mapping.clone();
+    known.merge(&[person("PERSON_3", &["Clara Moss"])]);
+    let saved_now = review(&known, text);
+    let old = as_v0_4_0(&saved_now);
+    let old_unfiled = as_v0_4_0(&review(&unfiled_names, "PERSON_1 wrote."));
+    vault
+        .update_document(&document, |d| d.review = Some(old.clone()))
+        .unwrap();
+    vault
+        .update_document(&unfiled, |d| {
+            d.mapping = unfiled_names.clone();
+            d.review = Some(old_unfiled.clone());
+        })
+        .unwrap();
+    drop(vault);
+
+    let vault = folder.open();
+    let reopened = vault.document(&document).unwrap().review.unwrap();
+    assert!(!reopened.lacks_keys());
+    let restored = mdoc_pii::Review::restore(reopened, text, 0).unwrap();
+    let exported = restored.export_identities();
+    for alias in ["PERSON_1", "PERSON_2"] {
+        let identity = exported.iter().find(|e| e.alias == alias).unwrap();
+        assert_eq!(
+            identity.id,
+            mapping.identity_named(alias).unwrap().id,
+            "{alias}"
+        );
+    }
+    assert_eq!(restored.applied().len(), 2, "its replacements are intact");
+    let clara = (restored.variants().iter())
+        .find(|v| v.original.as_ref() == "Clara Moss")
+        .and_then(|v| restored.identity(v.identity))
+        .unwrap();
+    assert!(is_id(&clara.key) && mapping.identity(&clara.key).is_none());
+    let note = vault.document(&unfiled).unwrap();
+    let restored = mdoc_pii::Review::restore(note.review.unwrap(), "PERSON_1 wrote.", 0).unwrap();
+    assert_eq!(
+        restored.export_identities()[0].id,
+        note.mapping.identities[0].id
+    );
 }

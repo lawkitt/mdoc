@@ -127,6 +127,8 @@ pub(in crate::workspace::headless_renders) fn saved_reply(d: &mut Driver) -> Res
         .iter()
         .map(|identity| {
             Ok(mdoc_pii::restore::ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
                 alias: identity["alias"].as_str().ok_or("fixture alias")?.into(),
                 previous: vec![],
                 custom: false,

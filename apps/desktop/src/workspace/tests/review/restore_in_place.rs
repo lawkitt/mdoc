@@ -63,6 +63,8 @@ fn captured_identities(json: &str) -> Vec<ExportedIdentity> {
                 .split_once('_')
                 .is_some_and(|(p, n)| p == category.token() && n.parse::<u64>().is_ok());
             ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
                 custom: !generated,
                 previous: strings(&entry["previous"]),
                 originals: strings(&entry["originals"])
@@ -310,7 +312,13 @@ fn the_reply_box_restores_at_once_and_open_reply_shows_it_saved(cx: &mut TestApp
     cx.run_until_parked();
     source.update_in(cx, |view, window, cx| {
         view.set_view_mode(Some(CompareMode::Reply), window, cx);
-        view.forget_project_identity(&["PERSON_1"], &["Anna Petrova".into()], &[], cx);
+        view.forget_project_identity(
+            &view.key_of("PERSON_1"),
+            &["PERSON_1"],
+            &["Anna Petrova".into()],
+            &[],
+            cx,
+        );
     });
     draw(cx);
     assert_eq!(
@@ -322,7 +330,13 @@ fn the_reply_box_restores_at_once_and_open_reply_shows_it_saved(cx: &mut TestApp
     // Reply is independent of the document's before/after views. Removing
     // the last applied identity must leave the reply readable and editable.
     source.update(cx, |view, cx| {
-        view.forget_project_identity(&["ORG_1"], &["Northwind Traders Ltd".into()], &[], cx);
+        view.forget_project_identity(
+            &view.key_of("ORG_1"),
+            &["ORG_1"],
+            &["Northwind Traders Ltd".into()],
+            &[],
+            cx,
+        );
     });
     draw(cx);
     assert_eq!(mode(&source, cx), Some(CompareMode::Reply));
@@ -468,8 +482,20 @@ fn without_aliases_the_box_hides_and_a_left_reply_restores_nothing(cx: &mut Test
     cx.update(|_, cx| assert!(source.read(cx).reply.restorable()));
 
     source.update(cx, |view, cx| {
-        view.forget_project_identity(&["PERSON_1"], &["Anna Petrova".into()], &[], cx);
-        view.forget_project_identity(&["ORG_1"], &["Northwind Traders Ltd".into()], &[], cx);
+        view.forget_project_identity(
+            &view.key_of("PERSON_1"),
+            &["PERSON_1"],
+            &["Anna Petrova".into()],
+            &[],
+            cx,
+        );
+        view.forget_project_identity(
+            &view.key_of("ORG_1"),
+            &["ORG_1"],
+            &["Northwind Traders Ltd".into()],
+            &[],
+            cx,
+        );
     });
     draw(cx);
     cx.update(|_, cx| assert!(!source.read(cx).has_applied_aliases()));

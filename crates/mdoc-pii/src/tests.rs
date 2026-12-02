@@ -44,23 +44,22 @@ fn forgetting_an_identity_preserves_another_homonyms_assigned_mention() {
 }
 
 #[test]
-fn forgetting_a_project_alias_also_scrubs_a_pending_document_rename() {
-    for project_alias in ["PERSON_1", "CLIENT"] {
-        let mut review = Review::default();
-        let group = review.add_manual("Ann", 0..3, Category::Person).unwrap();
-        let id = review.variant_identity(group).unwrap();
-        let initial = review.identity_snapshot();
-        review.rename_identity(id, "CLIENT").unwrap();
-        review.commit_identity_snapshot(0, 1, initial);
-        let previous = review.identity_snapshot();
-        // The page can open before the document's debounced save reaches the
-        // Project.
-        review.rename_identity(id, "BUYER").unwrap();
-        review.commit_identity_snapshot(1, 2, previous);
-        review.forget_project_identity(&[project_alias], &["Ann".into()]);
-        assert!(review.identity(id).is_none());
-        assert!(review.export_identities().is_empty());
-    }
+fn forgetting_a_project_identity_also_scrubs_a_pending_document_rename() {
+    let mut review = Review::default();
+    let group = review.add_manual("Ann", 0..3, Category::Person).unwrap();
+    let id = review.variant_identity(group).unwrap();
+    let key = review.identity(id).unwrap().key.clone();
+    let initial = review.identity_snapshot();
+    review.rename_identity(id, "CLIENT").unwrap();
+    review.commit_identity_snapshot(0, 1, initial);
+    let previous = review.identity_snapshot();
+    // The page can open before the document's debounced save reaches the
+    // Project.
+    review.rename_identity(id, "BUYER").unwrap();
+    review.commit_identity_snapshot(1, 2, previous);
+    review.forget_project_identity(&key);
+    assert!(review.identity(id).is_none());
+    assert!(review.export_identities().is_empty());
 }
 #[test]
 fn mutations_advance_the_revision_and_a_new_review_never_repeats_one() {
@@ -3022,6 +3021,8 @@ fn the_ordinary_word_rule_leaves_saved_wordings_and_marks_alone() {
     let source = "Grant Pellover signed.\nGrant agreed.";
     let mut seeded = Review::default();
     let saved = [crate::restore::ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: "PERSON_1".into(),
         previous: vec![],
         category: Category::Person,

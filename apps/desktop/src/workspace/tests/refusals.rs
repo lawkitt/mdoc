@@ -91,6 +91,8 @@ fn reviewing(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> bool {
 
 fn person(alias: &str, original: &str) -> ExportedIdentity {
     ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: vec![],
         category: Person,

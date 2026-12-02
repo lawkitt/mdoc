@@ -114,9 +114,9 @@ fn known_identities(document: &Document, mapping: &Mapping) -> Vec<ExportedIdent
     let left_off = mapping.not_names_of(&document.id);
     (mapping.exported().into_iter())
         .filter_map(|mut identity| {
-            let alias = identity.alias.clone();
+            let id = identity.id.clone();
             (identity.originals)
-                .retain(|o| !left_off.iter().any(|(a, w)| *a == alias && w == o.as_ref()));
+                .retain(|o| !left_off.iter().any(|(i, w)| *i == id && w == o.as_ref()));
             (!identity.originals.is_empty()).then_some(identity)
         })
         .collect()
@@ -315,6 +315,8 @@ mod tests {
 
     fn person(alias: &str, original: &str) -> ExportedIdentity {
         ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: alias.into(),
             previous: Vec::new(),
             category: Category::Person,
@@ -396,8 +398,14 @@ mod tests {
                 }
                 (other.update_document(&letter, |d| d.markdown = "PERSON_1 met PERSON_2.".into()))
                     .unwrap();
-                (other.update_project(&project, |p| assert!(p.forget_identity("PERSON_2"))))
-                    .unwrap();
+                (other.update_project(&project, |p| {
+                    assert!(
+                        p.forget_identity(
+                            &p.mapping.identity_named("PERSON_2").unwrap().id.clone()
+                        )
+                    )
+                }))
+                .unwrap();
                 if free {
                     tried.send(true).unwrap();
                 }

@@ -2,7 +2,7 @@
 //! members' names, the writes, rename, categories and lists, and the Open
 //! Project list's.
 
-use super::state::{fold, keep_fields, renames_of};
+use super::state::{fold, keep_fields};
 use super::text;
 use crate::workspace::{
     Workspace, projects::ProjectLink, saving::autosave::Write, saving::document_writer::Target,
@@ -227,17 +227,17 @@ impl Workspace {
         // What it took off as Not a name that the Project keeps for another
         // member stays off.
         let not_names = project.mapping.not_names_of(document.as_str());
-        let renames = renames_of(&project.mapping);
         view.update(cx, |view, cx| {
             view.project.set_skip(skip);
             view.project.set_lists(lists);
             view.dismiss_project_hints(&dismissed, cx);
             if restored {
-                // Its review came back as saved: it follows what other
-                // members renamed since, and proposes the names it lacks.
+                // Its review came back as saved: each of its identities
+                // follows the Project's of its id, and it proposes the names
+                // it lacks.
                 view.pii.review_mut().reserve_aliases(&reserved);
                 view.project.attach(Some(link));
-                view.sync_project_identities(&renames, &identities, cx);
+                view.sync_project_identities(&identities, &identities, cx);
             } else {
                 view.open_project_mapping(link, &identities, &reserved, cx);
                 view.pii.review_mut().leave_off(&not_names);
@@ -360,7 +360,7 @@ impl Workspace {
         let Some((renames, added, exported, lists)) = self.projects.edit(&link.id, |project| {
             let before = project.mapping.clone();
             let lists_before = project.lists.clone();
-            fold(
+            let follow = fold(
                 &mut project.mapping,
                 &identities,
                 &kept,
@@ -392,8 +392,14 @@ impl Workspace {
             if project.mapping == before && project.lists == lists_before {
                 return None;
             }
-            // Renamed or recategorized identities, by the alias they had.
-            let renames = project.mapping.renames_since(&before);
+            // Renamed, recategorized or merged identities, and this tab's
+            // renumbered ones, by id.
+            let mut renames = project.mapping.renames_since(&before);
+            for identity in follow {
+                if !renames.iter().any(|r| r.id == identity.id) {
+                    renames.push(identity);
+                }
+            }
             let added = project.mapping.identities.len() > before.identities.len();
             Some((renames, added, project.mapping.exported(), lists))
         }) else {
@@ -418,9 +424,10 @@ impl Workspace {
         if renames.is_empty() && !added {
             return Ok(());
         }
-        // Other open members follow, each as an edit in its own history.
+        // Open members follow, each as an edit in its own history; this
+        // tab too, where the Project renumbered a name of its own.
         for tab in &self.tabs {
-            if tab.id() == id {
+            if tab.id() == id && renames.is_empty() {
                 continue;
             }
             if let Some(view) = tab.view()
@@ -530,6 +537,8 @@ impl Workspace {
             }
             let category = mdoc_detect::guess_category(term, 0..term.len());
             let identity = ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
                 alias: project.mapping.next_alias(category),
                 previous: Vec::new(),
                 category,
