@@ -1,9 +1,12 @@
 //! A property test for wrong names (#1493): random sequences of mark,
 //! cancel, undo, redo, scan, apply, save, move, undo of a move, delete of a
-//! Project, paste of a reply, reopen, restart and Copy for AI on the real
-//! tab shell. After every step, no alias may restore to another person (in
-//! a document, in the reply box, in a saved reply), and no copy may hold a
-//! name the document or its Project knows.
+//! Project, paste of a reply, reopen, restart, Copy for AI, merge (Same as),
+//! rename to a custom alias and Forget from the Project page on the real
+//! tab shell. After every step, settled or not, no alias may restore to
+//! another person (in a document, in the reply box, in a saved reply), no
+//! alias, current or earlier, may name two ids among the open members and
+//! their Project, an undone merge leaves every alias naming whom it named
+//! before, and no copy may hold a name the document or its Project knows.
 //!
 //! What is right is known from outside the app: each document's text is a
 //! row of [`CUTS`] with one name between each two, so a text, a copy and a
@@ -28,11 +31,11 @@ use crate::review::{CopyForAi, TEST_SCAN, refusal::Step};
 use mdoc_pii::{
     Category::{self, Organization, Person},
     Detection, Recognizer,
-    restore::RestoreMap,
+    restore::{ExportedIdentity, RestoreMap},
 };
 use mdoc_store::document_id::VaultId;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     panic::{AssertUnwindSafe, catch_unwind},
     time::{Duration, Instant},
 };
@@ -89,14 +92,19 @@ fn slots_of(text: &str) -> Result<Vec<(std::ops::Range<usize>, &str)>, String> {
     Ok(slots)
 }
 
+/// The custom aliases a rename gives. None is a name, a cut or a generated
+/// alias.
+const CUSTOM: [&str; 3] = ["WITNESS", "CLIENT", "COUNSEL"];
+
 /// Which of [`NAMES`] `slot` is, or `None` for an alias.
 fn name_in(slot: &str) -> Result<Option<usize>, String> {
     if let Some(name) = NAMES.iter().position(|(name, _)| *name == slot) {
         return Ok(Some(name));
     }
-    let alias = slot.split_once('_').is_some_and(|(token, number)| {
-        Category::ALL.iter().any(|c| c.token() == token) && number.parse::<u32>().is_ok()
-    });
+    let alias = CUSTOM.contains(&slot)
+        || slot.split_once('_').is_some_and(|(token, number)| {
+            Category::ALL.iter().any(|c| c.token() == token) && number.parse::<u32>().is_ok()
+        });
     if alias {
         Ok(None)
     } else {
@@ -152,14 +160,17 @@ enum Kind {
     Restart,
     CopyOut,
     ReplaceAndCopy,
+    Merge,
+    Rename,
+    Forget,
 }
 use Kind::{
-    Apply, Cancel, Close, CopyOut, DeleteProject, FillBox, Mark, Move, MoveNew, PasteReply, Redo,
-    Reopen, ReplaceAndCopy, Restart, Save, Scan, Undo, UndoMove,
+    Apply, Cancel, Close, CopyOut, DeleteProject, FillBox, Forget, Mark, Merge, Move, MoveNew,
+    PasteReply, Redo, Rename, Reopen, ReplaceAndCopy, Restart, Save, Scan, Undo, UndoMove,
 };
 
 /// How often each step comes.
-const WEIGHTS: [(Kind, u64); 18] = [
+const WEIGHTS: [(Kind, u64); 21] = [
     (Mark, 18),
     (Cancel, 6),
     (Undo, 10),
@@ -178,6 +189,9 @@ const WEIGHTS: [(Kind, u64); 18] = [
     (Restart, 1),
     (CopyOut, 10),
     (ReplaceAndCopy, 3),
+    (Merge, 8),
+    (Rename, 6),
+    (Forget, 6),
 ];
 
 /// One step: `a` and `b` pick among what there is when it runs (a document,
@@ -219,8 +233,9 @@ impl Rng {
 }
 
 /// The sequence of `seed`. Steps at random seldom meet, so it keeps to a
-/// document for a while, starts most documents with aliases, and follows a
-/// mark with its Cancel and a move with its Undo.
+/// document for a while, starts most documents with aliases, follows a mark
+/// with its Cancel and a move with its Undo, and a merge with an Undo in its
+/// own document or in another, and sometimes its Redo.
 fn sequence(seed: u64) -> Vec<Op> {
     let mut rng = Rng(seed);
     let total: u64 = WEIGHTS.iter().map(|(_, weight)| weight).sum();
@@ -265,6 +280,19 @@ fn sequence(seed: u64) -> Vec<Op> {
             }
         }
         ops.push(op(kind, document, rng.below(12) as u8, rng.below(4) > 0));
+        if kind == Merge && rng.below(3) > 0 {
+            // Its Undo, in the member that made it or in another, and
+            // perhaps its Redo.
+            let undo = match rng.below(2) {
+                0 => document,
+                _ => rng.below(DOCUMENTS.len() as u64) as u8,
+            };
+            ops.push(op(Undo, undo, 0, rng.below(4) > 0));
+            if rng.below(3) == 0 {
+                ops.push(op(Redo, undo, 0, rng.below(4) > 0));
+            }
+            continue;
+        }
         let then = match kind {
             Mark if rng.below(4) == 0 => Cancel,
             Move | MoveNew if rng.below(4) == 0 => UndoMove,
@@ -279,13 +307,32 @@ fn sequence(seed: u64) -> Vec<Op> {
 /// What one sequence knows from outside the app.
 struct World {
     finder: fn(&str) -> Vec<Detection>,
-    gaps: Gaps,
     documents: Vec<Written>,
     projects: Vec<String>,
-    /// Each pasted reply's slots, by the tag its text starts with.
-    replies: Vec<Vec<usize>>,
+    /// Each pasted reply's slots, by the tag its text starts with, and
+    /// which names were one by a merge when it was written: one alias then,
+    /// either may be meant after the merge's Undo.
+    replies: Vec<(Vec<usize>, [usize; 6])>,
     /// How much the sequence reached, for [`Reached`].
     reached: Reached,
+    /// Each merge made: what every alias named before it.
+    merges: Vec<Merged>,
+}
+
+/// A merge made in a document, for its Undo.
+struct Merged {
+    document: usize,
+    /// The document's editor before the merge: back there, it is undone.
+    before: (gpui::EntityId, u64, u64),
+    /// Every alias, current or earlier, of the document and its Project
+    /// that named one id before the merge, and that id.
+    named: Vec<(String, String)>,
+    /// Away from `before` since last checked there.
+    armed: bool,
+    /// The names changed since outside the document's history, by another
+    /// member's merge or rename, a Forget or a move: an Undo there no
+    /// longer brings back what was.
+    stale: bool,
 }
 
 struct Written {
@@ -297,14 +344,10 @@ struct Written {
     marked_at: HashMap<(gpui::EntityId, u64, u64), BTreeSet<usize>>,
     /// The names a scan found in it, known for good.
     found: BTreeSet<usize>,
-}
-
-/// What a run notes between its checks.
-struct Gaps {
-    /// Two open members of a Project gave two people one alias, which the
-    /// Project's numbering never lets happen (#1505, #1468): a failure at
-    /// the step it is seen.
-    collided: Option<String>,
+    /// The names merged by hand, two by two, as its editor is now.
+    merged: BTreeSet<(usize, usize)>,
+    /// `merged` at each state of the editor's history.
+    merged_at: HashMap<(gpui::EntityId, u64, u64), BTreeSet<(usize, usize)>>,
 }
 
 /// What sequences did, so a generator that stops reaching something fails.
@@ -318,6 +361,9 @@ struct Reached {
     cancels: usize,
     moves_undone: usize,
     projects_deleted: usize,
+    merges: usize,
+    renames: usize,
+    forgets: usize,
 }
 
 impl Reached {
@@ -332,6 +378,9 @@ impl Reached {
             cancels,
             moves_undone,
             projects_deleted,
+            merges,
+            renames,
+            forgets,
         } = *self;
         let reached = [
             copies,
@@ -342,6 +391,9 @@ impl Reached {
             cancels,
             moves_undone,
             projects_deleted,
+            merges,
+            renames,
+            forgets,
         ];
         assert!(reached.iter().all(|times| *times > 0), "{self:?}");
     }
@@ -354,6 +406,9 @@ impl Reached {
         self.cancels += other.cancels;
         self.moves_undone += other.moves_undone;
         self.projects_deleted += other.projects_deleted;
+        self.merges += other.merges;
+        self.renames += other.renames;
+        self.forgets += other.forgets;
     }
 }
 
@@ -383,41 +438,13 @@ struct Run<'a> {
     tabs: Entity<Workspace>,
     cx: &'a mut VisualTestContext,
     world: &'a mut World,
+    /// Whether the last step's work is done.
+    settled: bool,
 }
 
 impl Run<'_> {
     fn park(&mut self) {
         self.cx.run_until_parked();
-        self.note_collision();
-    }
-
-    /// Whether two open members of one Project give two people one alias.
-    fn note_collision(&mut self) {
-        let mut holders: HashMap<(String, String), (usize, String)> = HashMap::new();
-        for document in 0..self.world.documents.len() {
-            let Some(view) = self.view(document) else {
-                continue;
-            };
-            let (project, identities) = view.read_with(self.cx, |view, _| {
-                let project = view.project.link().map(|link| link.id.clone());
-                (project, view.pii.review().export_identities())
-            });
-            let Some(project) = project else {
-                continue;
-            };
-            // By id: two ids with one alias are two people, whatever their
-            // wordings.
-            for identity in identities {
-                let key = (project.clone(), identity.alias.clone());
-                let (other, id) = (holders.entry(key)).or_insert((document, identity.id.clone()));
-                if *other != document && *id != identity.id && self.world.gaps.collided.is_none() {
-                    self.world.gaps.collided = Some(format!(
-                        "documents {other} and {document} give two ids one alias, {}",
-                        identity.alias
-                    ));
-                }
-            }
-        }
     }
 
     /// Pauses end: edits are scanned and what waits is written.
@@ -488,6 +515,13 @@ impl Run<'_> {
 
     fn step(&mut self, op: Op) -> Result<(), String> {
         let document = op.a as usize % DOCUMENTS.len();
+        for merge in &mut self.world.merges {
+            merge.stale |= match op.kind {
+                Merge | Rename => merge.document != document,
+                Forget | Move | MoveNew | UndoMove | DeleteProject => true,
+                _ => false,
+            };
+        }
         match op.kind {
             Mark => self.mark(document, op.b as usize % 6)?,
             Cancel => self.cancel(),
@@ -589,21 +623,349 @@ impl Run<'_> {
             }
             Restart => unreachable!("run by the sequence"),
             CopyOut | ReplaceAndCopy => self.copy(document, op.kind == ReplaceAndCopy)?,
+            Merge => self.merge(document, op.b as usize),
+            Rename => self.rename(document, op.b as usize),
+            Forget => self.forget(document, op.b as usize),
         }
         self.projects();
-        if op.park || self.cx.has_pending_prompt() {
+        self.settled = op.park || self.cx.has_pending_prompt();
+        if self.settled {
             self.park();
             // A delete asking again, a move's question: not here.
             while self.cx.has_pending_prompt() {
                 self.cx.simulate_prompt_answer("Cancel");
                 self.park();
             }
-            self.follow_history();
-            self.check()?;
-        } else {
-            self.follow_history();
+        }
+        // Settled or not: what the window shows between two tasks is seen.
+        self.follow_history();
+        self.check()
+    }
+
+    /// The identities of `document`'s review with an id, by alias.
+    fn identities(&mut self, view: &Entity<DocumentView>) -> Vec<ExportedIdentity> {
+        let mut identities: Vec<_> = (view
+            .read_with(self.cx, |view, _| view.pii.review().export_identities()))
+        .into_iter()
+        .filter(|e| !e.id.is_empty())
+        .collect();
+        identities.sort_by(|a, b| a.alias.cmp(&b.alias));
+        identities
+    }
+
+    /// Same as: merge one of `document`'s names into another of its
+    /// category, as the mapping panel does.
+    fn merge(&mut self, document: usize, pick: usize) {
+        let Some((_, view)) = self.show(document) else {
+            return;
+        };
+        let identities = self.identities(&view);
+        if identities.is_empty() {
+            return;
+        }
+        let from = &identities[pick % identities.len()];
+        let others: Vec<_> = (identities.iter())
+            .filter(|e| e.category == from.category && e.id != from.id)
+            .collect();
+        if others.is_empty() {
+            return;
+        }
+        let into = others[pick / 2 % others.len()];
+        let pairs: Vec<_> = (names_of(from).into_iter())
+            .flat_map(|a| {
+                names_of(into)
+                    .into_iter()
+                    .map(move |b| (a.min(b), a.max(b)))
+            })
+            .collect();
+        let before = self.at(&view);
+        let named = self.claims_around(document);
+        let (from, into) = (from.alias.clone(), into.alias.clone());
+        view.update(self.cx, |view, cx| {
+            let review = view.pii.review();
+            let ids = (
+                review.identity_by_alias(&from),
+                review.identity_by_alias(&into),
+            );
+            if let (Some(from), Some(into)) = ids {
+                view.merge_identities(from, into, cx);
+            }
+        });
+        let after = self.at(&view);
+        if before == after {
+            return;
+        }
+        self.world.reached.merges += 1;
+        let written = &mut self.world.documents[document];
+        (written.merged_at)
+            .entry(before)
+            .or_insert(written.merged.clone());
+        written.merged.extend(pairs);
+        written.merged_at.insert(after, written.merged.clone());
+        // An alias that named two ids then (a merge not yet everywhere)
+        // says nothing of whom it names.
+        let mut ids: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for claim in named {
+            ids.entry(claim.alias).or_default().insert(claim.id);
+        }
+        let named = (ids.into_iter())
+            .filter(|(_, ids)| ids.len() == 1)
+            .map(|(alias, ids)| (alias, ids.into_iter().next().unwrap()))
+            .collect();
+        self.world.merges.push(Merged {
+            document,
+            before,
+            named,
+            armed: true,
+            stale: false,
+        });
+    }
+
+    /// Rename one of `document`'s names to a custom alias as one undo step;
+    /// past the sixth pick, a reply written before the rename fills the box.
+    fn rename(&mut self, document: usize, pick: usize) {
+        let Some((_, view)) = self.show(document) else {
+            return;
+        };
+        let identities = self.identities(&view);
+        let custom = CUSTOM[pick % CUSTOM.len()];
+        let Some(target) = (!identities.is_empty()).then(|| &identities[pick % identities.len()])
+        else {
+            return;
+        };
+        if target.alias == custom {
+            return;
+        }
+        let earlier = self.reply_to(document, &view);
+        let (alias, category) = (target.alias.clone(), target.category);
+        let renamed = view.update(self.cx, |view, cx| {
+            let id = view.pii.review().identity_by_alias(&alias)?;
+            let renamed = (view.retag_identities(&[(id, custom.into(), category, true)], cx)).ok();
+            view.review_changed(cx);
+            renamed
+        });
+        if renamed.is_none() {
+            return;
+        }
+        self.world.reached.renames += 1;
+        if pick >= 6
+            && let Some(reply) = earlier
+        {
+            view.update_in(self.cx, |view, window, cx| {
+                view.fill_reply(&reply, window, cx)
+            });
+        }
+    }
+
+    /// Forget one of the names of `document`'s Project from its Project
+    /// page: the names merged into it go too.
+    fn forget(&mut self, document: usize, pick: usize) {
+        let summaries = vault(&self.tabs, self.cx).documents();
+        let project_of = |written: &Written| {
+            (summaries.iter())
+                .find(|summary| summary.id == written.id.as_str())
+                .and_then(|summary| summary.project.clone())
+        };
+        let Some(project) = project_of(&self.world.documents[document]) else {
+            return;
+        };
+        let identities = self.cx.update(|_, cx| {
+            let tabs = self.tabs.read(cx);
+            let project = tabs.projects.project(&project)?;
+            Some(project.mapping.identities.clone())
+        });
+        let mut identities: Vec<_> = (identities.unwrap_or_default().into_iter())
+            .filter(|identity| !identity.originals.is_empty())
+            .collect();
+        if identities.is_empty() {
+            return;
+        }
+        identities.sort_by(|a, b| a.alias.cmp(&b.alias));
+        let target = identities[pick % identities.len()].clone();
+        let mut forgotten: BTreeSet<usize> = BTreeSet::new();
+        for identity in &identities {
+            if identity.id == target.id || target.folded.contains(&identity.id) {
+                forgotten.extend(
+                    (identity.originals.iter())
+                        .filter_map(|o| NAMES.iter().position(|(name, _)| name == o)),
+                );
+            }
+        }
+        self.tabs.update(self.cx, |tabs, cx| {
+            tabs.forget_project_identity(&project, &target.id, cx)
+        });
+        self.world.reached.forgets += 1;
+        // Its members know those names no more, in their history too, until
+        // marked or found again.
+        for written in &mut self.world.documents {
+            if project_of(written).as_ref() == Some(&project) {
+                for marked in
+                    std::iter::once(&mut written.marked).chain(written.marked_at.values_mut())
+                {
+                    marked.retain(|name| !forgotten.contains(name));
+                }
+                written.found.retain(|name| !forgotten.contains(name));
+            }
+        }
+    }
+
+    /// Every alias, current or earlier, that the open members of each
+    /// Project and the Project itself give, or an Unfiled document alone,
+    /// with the id it names and the ids folded into another.
+    fn claims(&mut self) -> (Vec<Claim>, BTreeSet<(String, String)>) {
+        let mut claims = Vec::new();
+        let mut folded = BTreeSet::new();
+        let mut projects = BTreeSet::new();
+        for document in 0..DOCUMENTS.len() {
+            let Some(view) = self.view(document) else {
+                continue;
+            };
+            let (project, ready, identities) = view.read_with(self.cx, |view, _| {
+                (
+                    view.project.link().map(|link| link.id.clone()),
+                    view.lifecycle.ready(),
+                    view.pii.review().export_identities(),
+                )
+            });
+            if !ready {
+                continue;
+            }
+            let scope = project
+                .clone()
+                .unwrap_or_else(|| format!("document {document}"));
+            projects.extend(project);
+            for e in identities.iter().filter(|e| !e.id.is_empty()) {
+                for alias in std::iter::once(&e.alias).chain(&e.previous) {
+                    claims.push(Claim {
+                        scope: scope.clone(),
+                        source: format!("document {document}"),
+                        alias: alias.clone(),
+                        id: e.id.clone(),
+                    });
+                }
+                folded.extend(e.absorbed.iter().map(|a| (a.clone(), e.id.clone())));
+            }
+        }
+        for project in projects {
+            let identities = self.cx.update(|_, cx| {
+                let tabs = self.tabs.read(cx);
+                Some(tabs.projects.project(&project)?.mapping.identities.clone())
+            });
+            for identity in identities.unwrap_or_default() {
+                for alias in std::iter::once(&identity.alias).chain(&identity.previous) {
+                    claims.push(Claim {
+                        scope: project.clone(),
+                        source: "the Project".into(),
+                        alias: alias.clone(),
+                        id: identity.id.clone(),
+                    });
+                }
+                let id = &identity.id;
+                folded.extend(identity.folded.iter().map(|f| (f.clone(), id.clone())));
+            }
+        }
+        (claims, folded)
+    }
+
+    /// The claims of `document`'s scope.
+    fn claims_around(&mut self, document: usize) -> Vec<Claim> {
+        let source = format!("document {document}");
+        let (claims, _) = self.claims();
+        let Some(scope) = (claims.iter())
+            .find(|claim| claim.source == source)
+            .map(|claim| claim.scope.clone())
+        else {
+            return Vec::new();
+        };
+        (claims.into_iter())
+            .filter(|claim| claim.scope == scope)
+            .collect()
+    }
+
+    /// No alias names two ids: in one review or mapping ever, and across
+    /// them only while one is folded into the other (a merge not yet
+    /// everywhere).
+    fn check_ids(&mut self) -> Result<(), String> {
+        let (claims, folded) = self.claims();
+        let linked = |a: &String, b: &String| {
+            folded.contains(&(a.clone(), b.clone())) || folded.contains(&(b.clone(), a.clone()))
+        };
+        let mut seen: HashMap<(&str, &str), &Claim> = HashMap::new();
+        for claim in &claims {
+            let key = (claim.scope.as_str(), claim.alias.as_str());
+            for other in [seen.get(&key).copied()].into_iter().flatten() {
+                if other.id != claim.id
+                    && (other.source == claim.source || !linked(&other.id, &claim.id))
+                {
+                    return Err(format!(
+                        "{} names two ids: {} in {}, {} in {}",
+                        claim.alias, other.id, other.source, claim.id, claim.source
+                    ));
+                }
+            }
+            seen.entry(key).or_insert(claim);
         }
         Ok(())
+    }
+
+    /// A document come back, settled, to where it was before a merge names,
+    /// by every alias it and its Project gave then, whom that alias named
+    /// then. Checked once on each return: what other steps change later is
+    /// theirs.
+    fn check_merges(&mut self) -> Result<(), String> {
+        for at in 0..self.world.merges.len() {
+            let document = self.world.merges[at].document;
+            let Some(view) = self.view(document) else {
+                continue;
+            };
+            let here = self.at(&view);
+            let settled = self.settled;
+            let merge = &mut self.world.merges[at];
+            if here != merge.before {
+                merge.armed = true;
+                continue;
+            }
+            if !merge.armed || !settled || merge.stale {
+                continue;
+            }
+            merge.armed = false;
+            let now = self.claims_around(document);
+            for (alias, id) in &self.world.merges[at].named {
+                if let Some(claim) = (now.iter()).find(|c| c.alias == *alias && c.id != *id) {
+                    return Err(format!(
+                        "after a merge and its Undo, {alias} names {} in {}, not {id}",
+                        claim.id, claim.source
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Which of [`NAMES`] are one person by a merge in force somewhere: each
+    /// name's first of its kind.
+    fn same(&self) -> [usize; 6] {
+        let mut same = [0, 1, 2, 3, 4, 5];
+        let pairs: BTreeSet<_> = (self.world.documents.iter())
+            .flat_map(|written| written.merged.iter().copied())
+            .collect();
+        // Few names: join until nothing changes.
+        loop {
+            let mut changed = false;
+            for (a, b) in &pairs {
+                let (x, y) = (same[*a], same[*b]);
+                let low = x.min(y);
+                for name in &mut same {
+                    if (*name == x || *name == y) && *name != low {
+                        *name = low;
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                return same;
+            }
+        }
     }
 
     /// Mark slot `slot`'s name by hand, as its selection's Replace does.
@@ -670,6 +1032,9 @@ impl Run<'_> {
         let written = &mut self.world.documents[document];
         // A state not seen before: what was marked there is not known.
         written.marked = written.marked_at.get(&at).cloned().unwrap_or_default();
+        if let Some(merged) = written.merged_at.get(&at) {
+            written.merged = merged.clone();
+        }
     }
 
     /// Each open document's marks follow its editor's history.
@@ -682,6 +1047,12 @@ impl Run<'_> {
                     Some(marked) => written.marked = marked.clone(),
                     None => {
                         written.marked_at.insert(at, written.marked.clone());
+                    }
+                }
+                match written.merged_at.get(&at) {
+                    Some(merged) => written.merged = merged.clone(),
+                    None => {
+                        written.merged_at.insert(at, written.merged.clone());
                     }
                 }
             }
@@ -719,9 +1090,8 @@ impl Run<'_> {
             return None;
         }
         let tag = self.world.replies.len();
-        self.world
-            .replies
-            .push(self.world.documents[document].names.to_vec());
+        let then = self.same();
+        (self.world.replies).push((self.world.documents[document].names.to_vec(), then));
         Some(written_with(&format!("Reply {tag}"), &slots))
     }
 
@@ -780,15 +1150,19 @@ impl Run<'_> {
             }
         }
         let names = self.world.documents[document].names;
+        let same = self.same();
         let mut aliases: HashMap<&str, usize> = HashMap::new();
         for ((_, slot), truth) in slots_of(copied)?.into_iter().zip(names) {
-            if name_in(slot)?.is_none() && *aliases.entry(slot).or_insert(truth) != truth {
+            if name_in(slot)?.is_none()
+                && same[*aliases.entry(slot).or_insert(truth)] != same[truth]
+            {
                 return Err(format!(
                     "{what} of document {document} calls two people {slot}: {copied}"
                 ));
             }
         }
-        check_restored(what, copied, &map.restore_in_place(copied).text, &names)
+        let restored = map.restore_in_place(copied).text;
+        check_restored(what, copied, &restored, &names, &same)
     }
 
     /// The reply in `document`'s box, and what it restores to now.
@@ -824,7 +1198,14 @@ impl Run<'_> {
             }
             let map = RestoreMap::new(identities);
             let what = format!("document {document}");
-            check_restored(&what, &text, &map.restore_in_place(&text).text, &names)?;
+            let same = self.same();
+            check_restored(
+                &what,
+                &text,
+                &map.restore_in_place(&text).text,
+                &names,
+                &same,
+            )?;
             self.world.reached.aliases += usize::from(!map.is_empty());
             if let Some((reply, restored)) = self.boxed(document) {
                 self.world.reached.boxed += 1;
@@ -845,7 +1226,8 @@ impl Run<'_> {
             let shown = shown.expect("the Vault reads");
             self.check_reply("a reply's page", &reply.markdown, &shown)?;
         }
-        Ok(())
+        self.check_ids()?;
+        self.check_merges()
     }
 
     /// Once written, what the shelf and the AI connector read of a document
@@ -867,15 +1249,10 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// A collision seen during a step is that step's failure.
-    fn collided(&mut self, result: Result<(), String>) -> Result<(), String> {
-        result?;
-        self.world.gaps.collided.take().map_or(Ok(()), Err)
-    }
-
     /// Everything is written, and holds.
     fn end(&mut self) -> Result<(), String> {
         self.settle();
+        self.settled = true;
         self.follow_history();
         self.check()?;
         self.check_stored()?;
@@ -899,16 +1276,21 @@ impl Run<'_> {
                 let what = format!("document {document}'s Project");
                 let restored = RestoreMap::new(names).restore_in_place(&text).text;
                 let truth = self.world.documents[document].names;
-                check_restored(&what, &text, &restored, &truth)?;
+                check_restored(&what, &text, &restored, &truth, &self.same())?;
             }
         }
         Ok(())
     }
 
-    /// The reply `text`, `restored`, names the people of its slots, or no
-    /// one.
+    /// The reply `text`, `restored`, names the people of its slots, one
+    /// merged with them then or now, or no one.
     fn check_reply(&mut self, what: &str, text: &str, restored: &str) -> Result<(), String> {
-        check_restored(what, text, restored, &self.world.replies[tag_of(text)?])
+        let (names, then) = self.world.replies[tag_of(text)?].clone();
+        let now = self.same();
+        if check_restored(what, text, restored, &names, &now).is_ok() {
+            return Ok(());
+        }
+        check_restored(what, text, restored, &names, &then)
     }
 }
 
@@ -919,10 +1301,34 @@ fn tag_of(text: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("a reply lost its tag: {text}"))
 }
 
-/// `restored`, made from `text`, names each slot's own person or no one.
-fn check_restored(what: &str, text: &str, restored: &str, names: &[usize]) -> Result<(), String> {
+/// One alias as a review or a mapping gives it.
+struct Claim {
+    /// The Project, or the Unfiled document, whose aliases it is among.
+    scope: String,
+    /// The review or mapping that gives it.
+    source: String,
+    alias: String,
+    id: String,
+}
+
+/// Which of [`NAMES`] `identity` holds.
+fn names_of(identity: &ExportedIdentity) -> Vec<usize> {
+    (identity.originals.iter())
+        .filter_map(|o| NAMES.iter().position(|(name, _)| **name == **o))
+        .collect()
+}
+
+/// `restored`, made from `text`, names each slot's own person, one merged
+/// with them (`same`), or no one.
+fn check_restored(
+    what: &str,
+    text: &str,
+    restored: &str,
+    names: &[usize],
+    same: &[usize; 6],
+) -> Result<(), String> {
     for ((_, slot), truth) in slots_of(restored)?.into_iter().zip(names) {
-        if name_in(slot)?.is_some_and(|name| name != *truth) {
+        if name_in(slot)?.is_some_and(|name| same[name] != same[*truth]) {
             return Err(format!(
                 "{what} names {slot} where {} stood: {text:?} restored to {restored:?}",
                 NAMES[*truth].0
@@ -978,11 +1384,11 @@ fn run_in(
     let root = dir.path().join("vault");
     let mut world = World {
         finder,
-        gaps: Gaps { collided: None },
         documents: Vec::new(),
         projects: Vec::new(),
         replies: Vec::new(),
         reached: Reached::default(),
+        merges: Vec::new(),
     };
     let mut session = Session::default();
     let mut launches = ops.split(|op| op.kind == Restart).peekable();
@@ -1006,6 +1412,8 @@ fn run_in(
                     marked: BTreeSet::new(),
                     marked_at: HashMap::new(),
                     found: BTreeSet::new(),
+                    merged: BTreeSet::new(),
+                    merged_at: HashMap::new(),
                 });
             }
         }
@@ -1013,17 +1421,16 @@ fn run_in(
             tabs: tabs.clone(),
             cx,
             world: &mut world,
+            settled: true,
         };
         this.park();
         this.follow_history();
         this.check()?;
         for op in ops {
             let result = this.step(*op);
-            let result = this.collided(result);
             result.map_err(|why| format!("after {}: {why}", print(&[*op])))?;
         }
-        let result = this.end();
-        this.collided(result)?;
+        this.end()?;
         if launches.peek().is_some() {
             session = cx.update(|_, cx| tabs.read(cx).snapshot(cx));
             tabs.update_in(cx, |tabs, window, cx| tabs.quit(window, cx));
@@ -1102,6 +1509,10 @@ fn search(
     for seed in seed..seed + most as u64 {
         if until.is_some_and(|until| Instant::now() >= until) {
             break;
+        }
+        // Its failure is pinned, shrunk, while its issue is open.
+        if OPEN.iter().any(|(open, _, _)| *open == seed) {
+            continue;
         }
         let ops = sequence(seed);
         match run(seed, &ops) {
@@ -1303,8 +1714,141 @@ const FOUND: &[(u64, &[Op])] = &[
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
-/// what its failure says.
-const OPEN: &[(u64, &str, &[Op])] = &[];
+/// what its failure says. The search skips their seeds.
+const OPEN: &[(u64, &str, &[Op])] = &[
+    // #1527 Decision 15: a name renamed to WITNESS is merged into another,
+    // and the merge undone: its earlier alias names the other in the
+    // Project.
+    (
+        3,
+        "after a merge and its Undo",
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Mark, 0, 0, true),
+            op(Mark, 0, 1, true),
+            op(Apply, 0, 0, true),
+            op(Save, 0, 0, true),
+            op(Rename, 0, 6, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 1, true),
+            op(Save, 0, 0, true),
+            op(Undo, 0, 0, true),
+            op(Save, 0, 0, true),
+        ],
+    ),
+    // A Forget in a member, then the Undo of an earlier move: the document
+    // goes back Unfiled with two names given ORG_1.
+    (
+        18,
+        "names Northwind Ltd where Elm Row LLP stood",
+        &[
+            op(Mark, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(Forget, 2, 0, true),
+            op(UndoMove, 0, 0, true),
+        ],
+    ),
+    (
+        33,
+        "names Elm Row LLP where Northwind Ltd stood",
+        &[
+            op(Mark, 0, 3, true),
+            op(Mark, 2, 4, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Forget, 2, 1, true),
+            op(UndoMove, 2, 0, true),
+        ],
+    ),
+    (
+        91,
+        "names Anna Petrova where Boris Ivanov stood",
+        &[
+            op(Mark, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Apply, 2, 0, true),
+            op(Forget, 2, 4, true),
+            op(UndoMove, 1, 0, true),
+        ],
+    ),
+    // A merge in one member, then another member's move undone: one
+    // review gives PERSON_4 to two ids.
+    (
+        63,
+        "PERSON_4 names two ids",
+        &[
+            op(Mark, 0, 3, true),
+            op(Scan, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 5, true),
+            op(UndoMove, 1, 0, true),
+        ],
+    ),
+    // A merge in a member that moved, then a move: one review gives ORG_1
+    // to two ids.
+    (
+        103,
+        "ORG_1 names two ids",
+        &[
+            op(Mark, 0, 3, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Scan, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Merge, 2, 0, true),
+            op(Apply, 0, 0, true),
+            op(Move, 0, 1, true),
+        ],
+    ),
+    (
+        139,
+        "ORG_1 names two ids",
+        &[
+            op(Mark, 0, 3, true),
+            op(Apply, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Rename, 1, 0, true),
+            op(Move, 1, 0, true),
+            op(UndoMove, 1, 0, true),
+            op(Merge, 1, 2, true),
+            op(MoveNew, 1, 0, true),
+            op(Move, 0, 6, true),
+        ],
+    ),
+    // Two members rename two names to COUNSEL before their folds: until
+    // the fold, the alias names two ids.
+    (
+        24,
+        "COUNSEL names two ids",
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Scan, 1, 0, true),
+            op(CopyOut, 2, 0, true),
+            op(Rename, 2, 11, true),
+            op(Rename, 0, 2, true),
+        ],
+    ),
+];
 
 #[test]
 fn every_sequence_found_stays_fixed() {

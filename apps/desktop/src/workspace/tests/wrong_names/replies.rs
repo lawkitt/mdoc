@@ -99,3 +99,82 @@ fn a_pasted_reply_restores_another_members_alias(cx: &mut TestAppContext) {
         "Anna Petrova was paid by Boris Ivanov."
     );
 }
+
+/// Two members give two names one custom alias before their folds, and a
+/// reply is pasted in the first meanwhile: the fold gives the alias to the
+/// other name, and the reply still names the first's.
+#[gpui::test]
+fn a_reply_keeps_its_name_when_the_fold_gives_its_alias_away(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Organization;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Northwind Ltd paid.",
+        &[("Northwind Ltd", Organization)],
+    );
+    let project = new_project(&tabs, cx, first);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let second = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "receipt.md",
+        "Elm Row LLP paid.",
+        &[("Elm Row LLP", Organization)],
+    );
+    move_tab(&tabs, cx, second, Some(&project));
+    settle(cx);
+    let (first, second) = (cx_view(&tabs, cx, first), cx_view(&tabs, cx, second));
+    for (view, alias) in [(&second, "ORG_2"), (&first, "ORG_1")] {
+        view.update(cx, |view, cx| {
+            let id = view.pii.review().identity_by_alias(alias).unwrap();
+            view.retag_identities(&[(id, "CLIENT".into(), Organization, true)], cx)
+                .unwrap();
+            view.review_changed(cx);
+        });
+    }
+    let northwind = first.read_with(cx, |view, _| view.key_of("CLIENT"));
+    first.update_in(cx, |view, window, cx| {
+        view.fill_reply("CLIENT agrees.", window, cx)
+    });
+    settle(cx);
+    let id = (first.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    // The fold gave CLIENT to the other name: the mapping at the save is
+    // not the one at the paste.
+    let holder = (project_names(&tabs, cx, &project).into_iter())
+        .find(|(alias, _)| alias == "CLIENT")
+        .map(|(_, originals)| originals);
+    assert_eq!(holder, Some(vec!["Elm Row LLP".to_string()]));
+    // The box followed Northwind to its alias now, and the save bound that
+    // alias to it.
+    let saved = vault(&tabs, cx).reply(&id).unwrap();
+    assert_eq!(saved.markdown, "ORG_1 agrees.");
+    let bound: Vec<_> = (saved.bindings.iter())
+        .map(|b| (b.alias.as_str(), b.identity.as_str()))
+        .collect();
+    assert_eq!(bound, [("ORG_1", northwind.as_str())]);
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), "Northwind Ltd agrees.");
+}
+
+/// The view of tab `tab`.
+fn cx_view(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, tab: u64) -> Entity<DocumentView> {
+    cx.update(|_, cx| tabs.read(cx).tabs.get(tab).unwrap().view().unwrap().clone())
+}
+
+/// Project `id`'s names: each alias and its wordings.
+fn project_names(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    id: &str,
+) -> Vec<(String, Vec<String>)> {
+    (project(tabs, cx, id).mapping.identities.into_iter())
+        .map(|identity| (identity.alias, identity.originals))
+        .collect()
+}
