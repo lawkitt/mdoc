@@ -26,6 +26,8 @@ fn a_reply_in_an_earlier_alias_restores_once_saved(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
     let view = active(&tabs, cx);
+    // The mapping panel's Rename rewrites every mention, so the review keeps
+    // no earlier alias; one it still gives (text holding it) is set here.
     view.update(cx, |view, cx| {
         let review = view.pii.review_mut();
         let anna = review.identity_by_alias("PERSON_1").unwrap();
@@ -133,9 +135,7 @@ fn a_reply_keeps_its_name_when_the_fold_gives_its_alias_away(cx: &mut TestAppCon
     for (view, alias) in [(&second, "ORG_2"), (&first, "ORG_1")] {
         view.update(cx, |view, cx| {
             let id = view.pii.review().identity_by_alias(alias).unwrap();
-            view.retag_identities(&[(id, "CLIENT".into(), Organization, true)], cx)
-                .unwrap();
-            view.review_changed(cx);
+            view.rename_identity(id, "CLIENT", cx).unwrap();
         });
     }
     let northwind = first.read_with(cx, |view, _| view.key_of("CLIENT"));

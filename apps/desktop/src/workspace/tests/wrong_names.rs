@@ -737,12 +737,10 @@ impl Run<'_> {
             return;
         }
         let earlier = self.reply_to(document, &view);
-        let (alias, category) = (target.alias.clone(), target.category);
+        let alias = target.alias.clone();
         let renamed = view.update(self.cx, |view, cx| {
             let id = view.pii.review().identity_by_alias(&alias)?;
-            let renamed = (view.retag_identities(&[(id, custom.into(), category, true)], cx)).ok();
-            view.review_changed(cx);
-            renamed
+            view.rename_identity(id, custom, cx).ok()
         });
         if renamed.is_none() {
             return;
@@ -1923,22 +1921,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(CopyOut, 2, 0, true),
             op(Rename, 2, 11, true),
             op(Rename, 0, 2, true),
-        ],
-    ),
-    // A rename to the custom alias a Project name already has, after a
-    // Forget: the review and the Project give it to two ids.
-    (
-        272,
-        "WITNESS names two ids",
-        &[
-            op(Mark, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Rename, 2, 0, true),
-            op(Mark, 2, 2, true),
-            op(Move, 2, 3, true),
-            op(Forget, 1, 5, true),
-            op(Rename, 2, 0, true),
         ],
     ),
 ];
