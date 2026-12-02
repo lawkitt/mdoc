@@ -66,32 +66,40 @@ impl SavedReview {
     }
 
     /// Give each identity saved without an id one at load: `by_alias`
-    /// gives the id of the mapping's identity its alias names, else
-    /// `fallback` gives one from the identity's number in this review, the
-    /// same at every load until a save keeps it. At rest an alias names one
-    /// identity, so this is exact.
+    /// gives the id of the mapping's identity its alias names, and whether
+    /// that is its alias now; else `fallback` gives one from the
+    /// identity's number in this review, the same at every load until a
+    /// save keeps it. An id goes to one identity only, first to the one
+    /// whose alias is that identity's alias now: a merge v0.4.0 stored
+    /// poured the merged alias into the identity it went into.
     pub fn fill_keys(
         &mut self,
-        by_alias: impl Fn(&str) -> Option<String>,
+        by_alias: impl Fn(&str) -> Option<(String, bool)>,
         fallback: impl Fn(u64) -> String,
     ) {
         let mut given: Vec<String> = Vec::new();
-        for at in 0..self.identities.len() {
-            let identity = &self.identities[at];
-            if !identity.key.is_empty() {
-                continue;
+        for current in [true, false] {
+            for at in 0..self.identities.len() {
+                let identity = &self.identities[at];
+                if !identity.key.is_empty() {
+                    continue;
+                }
+                // The alias it has now: an edit's, else its own.
+                let edited = self.policy.edited.iter().position(|e| e.id == identity.id);
+                let alias = edited.map_or(&identity.alias, |e| &self.policy.edited[e].alias);
+                let found = by_alias(alias);
+                if current && !found.as_ref().is_some_and(|(_, now)| *now) {
+                    continue;
+                }
+                let key = (found.map(|(key, _)| key))
+                    .filter(|key| !given.contains(key))
+                    .unwrap_or_else(|| fallback(identity.id));
+                given.push(key.clone());
+                if let Some(e) = edited {
+                    self.policy.edited[e].key.clone_from(&key);
+                }
+                self.identities[at].key = key;
             }
-            // The alias it has now: an edit's, else its own.
-            let edited = self.policy.edited.iter().position(|e| e.id == identity.id);
-            let alias = edited.map_or(&identity.alias, |e| &self.policy.edited[e].alias);
-            let key = by_alias(alias)
-                .filter(|key| !given.contains(key))
-                .unwrap_or_else(|| fallback(identity.id));
-            given.push(key.clone());
-            if let Some(e) = edited {
-                self.policy.edited[e].key.clone_from(&key);
-            }
-            self.identities[at].key = key;
         }
         if !self.lacks_keys() {
             self.format = self.format.max(FORMAT);

@@ -80,8 +80,8 @@ pub(in crate::workspace) struct Names {
     pub(super) identities: Vec<ExportedIdentity>,
     pub(super) kept: Vec<(String, String)>,
     pub(super) not_names: Vec<(String, String)>,
-    /// Marks taken back (`Review::cancelled_wordings`).
-    pub(super) cancelled: Vec<String>,
+    /// Marks taken back, by identity id (`Review::cancelled_pairs`).
+    pub(super) cancelled: Vec<(String, String)>,
     /// Merges made here this session (`Review::merge_ops`), and those an
     /// Undo took back (`Review::split_keys`).
     pub(super) merges: Vec<(ExportedIdentity, String)>,

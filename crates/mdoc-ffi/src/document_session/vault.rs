@@ -399,8 +399,8 @@ struct Pending {
     /// Not a name (alias, wording) pairs the mapping drops on this save,
     /// and the kept ones it may take back from an undone one.
     not_names: Vec<(String, String)>,
-    /// Marks taken back (`Review::cancelled_wordings`).
-    cancelled: Vec<String>,
+    /// Marks taken back, by identity id (`Review::cancelled_pairs`).
+    cancelled: Vec<(String, String)>,
     /// Merges made here this session (`Review::merge_ops`), sent once by
     /// this document, and those an Undo took back (`Review::split_keys`).
     merges: Vec<(ExportedIdentity, String)>,
@@ -449,7 +449,7 @@ impl Document {
             text: self.review.text.clone(),
             identities: self.review.review.export_identities(),
             not_names: self.review.review.not_a_name_pairs(),
-            cancelled: self.review.review.cancelled_wordings(),
+            cancelled: self.review.review.cancelled_pairs(),
             merges: self.review.review.merge_ops(),
             split: self.review.review.split_keys(),
             follow: Vec::new(),

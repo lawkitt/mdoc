@@ -843,6 +843,18 @@ impl Review {
             .map(|variant| variant.original.to_string())
             .collect()
     }
+    /// [`Self::cancelled_wordings`] as (identity key, wording) pairs: the
+    /// identity each mark was taken back from, by its id.
+    pub fn cancelled_pairs(&self) -> Vec<(String, String)> {
+        (self.variants().iter())
+            .filter(|variant| self.cancelled_mark(variant.id))
+            .filter_map(|variant| {
+                let identity = self.identity(self.variant_identity(variant.id)?)?;
+                (!identity.key.is_empty())
+                    .then(|| (identity.key.clone(), variant.original.to_string()))
+            })
+            .collect()
+    }
     /// Whether this review knows `name` neither by its id in use nor by its
     /// wordings: a Project's name to seed. An identity left by a mark taken
     /// back may hold the id, and counts for nothing.

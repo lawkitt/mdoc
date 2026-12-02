@@ -444,6 +444,49 @@ fn forget_takes_the_identities_merged_in() {
     );
 }
 
+/// Review of #1528, round 2, finding 2: moved into a Project that merged
+/// one of its names into another, the document's occurrences of that name
+/// take the other's alias; none keeps an alias that names a third person
+/// there.
+#[test]
+fn a_move_follows_a_merge_the_project_joined_made() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let from = new_project(
+        &vault,
+        "From",
+        &[
+            with_id(person("PERSON_1", &["Anna Petrova"]), "a"),
+            with_id(person("PERSON_2", &["Boris Ivanov"]), "b"),
+        ],
+    );
+    let note = new_document(&vault, Some(&from.id), "Note", "PERSON_1 met PERSON_2.");
+    let to = new_project(
+        &vault,
+        "To",
+        &[
+            with_id(person("PERSON_1", &["Carl Diaz"]), "c"),
+            with_id(person("PERSON_2", &["Boris Ivanov"]), "b"),
+            with_id(person("PERSON_3", &["Anna Petrova"]), "a"),
+        ],
+    );
+    let own = with_id(person("PERSON_3", &["Anna Petrova"]), "a");
+    let mut merged = with_id(person("PERSON_2", &["Boris Ivanov", "Anna Petrova"]), "b");
+    merged.absorbed = vec!["a".into()];
+    vault
+        .update_project(&to.id, |p| {
+            p.mapping
+                .fold_document(&[merged], &[(own, "b".into())], &[], None);
+        })
+        .unwrap();
+    let moved = vault.move_document(&note, Some(&to.id)).unwrap();
+    assert_eq!(moved.document.markdown, "PERSON_2 met PERSON_2.");
+    assert_eq!(
+        restored_in(&vault, &to.id, &moved.document.markdown),
+        "Boris Ivanov met Boris Ivanov."
+    );
+}
+
 /// A mapping stored by v0.4.0 kept a merge as folded ids: it reads and
 /// restores as before.
 #[test]
@@ -1777,7 +1820,7 @@ fn a_mark_taken_back_is_left_off_by_its_own_pair() {
     let document = "a".repeat(32);
     let pair = |id: &str, wording: &str| (id.to_string(), wording.to_string());
     let mut mapping = mapping(&[with_id(person("PERSON_1", &["ACME", "acme"]), "PERSON_1")]);
-    let cancelled = ["acme".to_string()];
+    let cancelled = [pair("PERSON_1", "acme")];
     let none = Default::default();
     let bound = Some(&none);
     mapping.leave_off(&[pair("PERSON_1", "ACME")], &cancelled, bound, &document);
@@ -1802,6 +1845,21 @@ fn a_mark_taken_back_is_left_off_by_its_own_pair() {
     mapping.leave_off(&[pair("PERSON_1", "acme")], &cancelled, bound, &document);
     assert!(mapping.identities[0].originals.is_empty());
     assert!(mapping.not_names.is_empty());
+}
+
+/// Review of #1528, round 2: a mark taken back is noted under its own
+/// identity by id, never under another that holds the same wording.
+#[test]
+fn a_mark_taken_back_is_noted_under_its_identity_only() {
+    let document = "a".repeat(32);
+    let pair = |id: &str, wording: &str| (id.to_string(), wording.to_string());
+    let mut mapping = mapping(&[
+        with_id(person("PERSON_1", &["J. L. Penrow", "Penrow"]), "a"),
+        with_id(person("PERSON_2", &["M. K. Penrow", "Penrow"]), "b"),
+    ]);
+    let none = Default::default();
+    mapping.leave_off(&[], &[pair("a", "Penrow")], Some(&none), &document);
+    assert_eq!(mapping.not_names_of(&document), [pair("a", "Penrow")]);
 }
 
 /// A review v0.4.0 saved: format 1, its identities without ids.
@@ -1829,6 +1887,73 @@ fn as_v0_4_0(review: &mdoc_pii::saved::SavedReview) -> mdoc_pii::saved::SavedRev
 /// takes the id of its mapping's identity its alias names, once, as the
 /// document is read, and a name the mapping never knew gets an id of its
 /// own.
+/// Review of #1528, round 2, finding 3: a v0.4.0 review whose names were
+/// merged in the Project before it was read gives each its own id: the
+/// merged name's alias still names its own record. With a merge v0.4.0
+/// stored (its alias poured into the other), the identity whose alias is
+/// the record's alias now takes the id, never the merged one.
+#[test]
+fn a_v0_4_0_review_read_after_a_merge_keeps_each_name_its_id() {
+    for v0_4_0_merge in [false, true] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let names = [
+            with_id(person("PERSON_1", &["Anna Petrova"]), "a"),
+            with_id(person("PERSON_2", &["Boris Ivanov"]), "b"),
+        ];
+        let text = "PERSON_1 met PERSON_2.";
+        let (project, document) = saved(&vault, text, &names, "Lease");
+        let mut review = mdoc_pii::Review::default();
+        review.refresh(text);
+        let exported = mapping(&names).exported();
+        let seeded = review.seed(&exported, text);
+        review.relink(text, &exported, &seeded, 0);
+        let old = as_v0_4_0(&review.save());
+        vault
+            .update_project(&project, |p| {
+                if v0_4_0_merge {
+                    let b = &mut p.mapping.identities[1];
+                    b.previous.push("PERSON_1".into());
+                    b.originals.push("Anna Petrova".into());
+                    b.folded.push("a".into());
+                    p.mapping.identities.remove(0);
+                } else {
+                    let mut merged =
+                        with_id(person("PERSON_2", &["Boris Ivanov", "Anna Petrova"]), "b");
+                    merged.absorbed = vec!["a".into()];
+                    p.mapping.fold_document(
+                        &[merged],
+                        &[(names[0].clone(), "b".into())],
+                        &[],
+                        None,
+                    );
+                }
+            })
+            .unwrap();
+        vault
+            .update_document(&document, |d| d.review = Some(old.clone()))
+            .unwrap();
+        drop(vault);
+        let vault = folder.open();
+        let reopened = vault.document(&document).unwrap().review.unwrap();
+        let restored = mdoc_pii::Review::restore(reopened, text, 0).unwrap();
+        let exported = restored.export_identities();
+        let key = |alias: &str| {
+            exported
+                .iter()
+                .find(|e| e.alias == alias)
+                .unwrap()
+                .id
+                .clone()
+        };
+        assert_eq!(key("PERSON_2"), "b", "{v0_4_0_merge}");
+        match v0_4_0_merge {
+            false => assert_eq!(key("PERSON_1"), "a"),
+            true => assert!(key("PERSON_1") != "b" && is_id(&key("PERSON_1"))),
+        }
+    }
+}
+
 #[test]
 fn a_review_saved_by_v0_4_0_opens_with_its_mappings_ids() {
     let folder = Folder::new();

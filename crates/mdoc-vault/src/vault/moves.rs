@@ -511,6 +511,13 @@ fn realias(
     }
     review.reassign_aliases(&plan.changes)?;
     let mut corrections = review.alias_corrections(text)?;
+    // A name `to` merged into another shows that one's alias, every
+    // occurrence of it included.
+    let (merged, _) = review.merged_occurrences(&plan.merges);
+    for plan in merged {
+        corrections.retain(|c| c.range != plan.range);
+        corrections.push(plan);
+    }
     // The names `to` knows that this document does not are proposed.
     let unmatched: Vec<_> = (plan.unmatched.into_iter())
         .filter(|c| review.identity_by_key(&c.id).is_none())

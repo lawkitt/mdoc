@@ -56,7 +56,7 @@ pub(super) fn vault_save(
             identities: names.export_identities(),
             kept: names.kept_pairs(),
             not_names: names.not_a_name_pairs(),
-            cancelled: names.cancelled_wordings(),
+            cancelled: names.cancelled_pairs(),
             merges: names.merge_ops(),
             split: names.split_keys(),
         },

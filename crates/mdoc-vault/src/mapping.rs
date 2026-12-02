@@ -844,8 +844,8 @@ impl Mapping {
     }
 
     /// [`Self::drop_wordings`] of an Unfiled `document`'s `not_names`, with
-    /// the `cancelled` wordings of marks it took back noted as left off
-    /// under the identities that have them here. Such a wording stays, as a
+    /// the `cancelled` (identity id, wording) pairs of marks it took back
+    /// noted as left off under that identity, by its id. Such a wording stays, as a
     /// reply may use its alias; one whose identity a reply is bound to
     /// already (`bound`; `None` when that is not known) is not left off. An
     /// earlier note is a cancelled mark's too, though the document, reopened
@@ -853,7 +853,7 @@ impl Mapping {
     pub fn leave_off(
         &mut self,
         not_names: &[(String, String)],
-        cancelled: &[String],
+        cancelled: &[(String, String)],
         bound: Option<&HashSet<String>>,
         document: &str,
     ) {
@@ -863,19 +863,21 @@ impl Mapping {
                 .iter()
                 .any(|(id, w)| w == wording && identity.ids().any(|own| own == id))
         });
-        for identity in &self.identities {
+        for (id, wording) in cancelled {
+            let Some(at) = self.holder(id, |i| i.originals.contains(wording)) else {
+                continue;
+            };
+            let identity = &self.identities[at];
             if !bound.is_some_and(|bound| !identity.ids().any(|id| bound.contains(id))) {
                 continue;
             }
-            for wording in cancelled.iter().filter(|w| identity.originals.contains(w)) {
-                let note = NotName {
-                    document: document.to_string(),
-                    identity: identity.id.clone(),
-                    wording: wording.clone(),
-                };
-                if !self.not_names.contains(&note) {
-                    self.not_names.push(note);
-                }
+            let note = NotName {
+                document: document.to_string(),
+                identity: identity.id.clone(),
+                wording: wording.clone(),
+            };
+            if !self.not_names.contains(&note) {
+                self.not_names.push(note);
             }
         }
     }
