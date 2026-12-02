@@ -317,6 +317,9 @@ struct World {
     reached: Reached,
     /// Each merge made: what every alias named before it.
     merges: Vec<Merged>,
+    /// Names one by a merge a Project took: an Undo keeps them one (#1527
+    /// Decision 19).
+    kept: BTreeSet<(usize, usize)>,
 }
 
 /// A merge made in a document, for its Undo.
@@ -333,6 +336,13 @@ struct Merged {
     /// member's merge or rename, a Forget or a move: an Undo there no
     /// longer brings back what was.
     stale: bool,
+    /// The ids merged: the one merged away, and the one it joined.
+    ids: (String, String),
+    /// Seen in its Project's names: an Undo no longer splits it (#1527
+    /// Decision 19).
+    folded: bool,
+    /// Which of [`NAMES`] it made one.
+    pairs: Vec<(usize, usize)>,
 }
 
 struct Written {
@@ -709,6 +719,7 @@ impl Run<'_> {
             .collect();
         let before = self.at(&view);
         let named = self.claims_around(document);
+        let merged_ids = (from.id.clone(), into.id.clone());
         let (from, into) = (from.alias.clone(), into.alias.clone());
         view.update(self.cx, |view, cx| {
             let review = view.pii.review();
@@ -729,7 +740,7 @@ impl Run<'_> {
         (written.merged_at)
             .entry(before)
             .or_insert(written.merged.clone());
-        written.merged.extend(pairs);
+        written.merged.extend(pairs.iter().copied());
         written.merged_at.insert(after, written.merged.clone());
         // An alias that named two ids then (a merge not yet everywhere)
         // says nothing of whom it names.
@@ -747,6 +758,9 @@ impl Run<'_> {
             named,
             armed: true,
             stale: false,
+            ids: merged_ids,
+            folded: false,
+            pairs,
         });
     }
 
@@ -950,6 +964,18 @@ impl Run<'_> {
             };
             let here = self.at(&view);
             let settled = self.settled;
+            let project = view.read_with(self.cx, |view, _| {
+                view.project.link().map(|link| link.id.clone())
+            });
+            let ids = self.world.merges[at].ids.clone();
+            let folded = settled
+                && !self.world.merges[at].stale
+                && (project.as_ref()).is_some_and(|project| self.project_links(project, &ids));
+            let merge = &mut self.world.merges[at];
+            if folded && !merge.folded {
+                merge.folded = true;
+                self.world.kept.extend(merge.pairs.iter().copied());
+            }
             let merge = &mut self.world.merges[at];
             if here != merge.before {
                 merge.armed = true;
@@ -959,6 +985,12 @@ impl Run<'_> {
                 continue;
             }
             merge.armed = false;
+            if merge.folded {
+                // In a Project its merge stands: once the tab followed the
+                // Project back, in every member and in the Project.
+                self.settle();
+                return self.check_merge_stands(&ids, project.as_deref());
+            }
             let now = self.claims_around(document);
             for (alias, id) in &self.world.merges[at].named {
                 if let Some(claim) = (now.iter()).find(|c| c.alias == *alias && c.id != *id) {
@@ -972,12 +1004,81 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// Whether Project `project`'s names join the two ids of `ids`.
+    fn project_links(&mut self, project: &str, ids: &(String, String)) -> bool {
+        let identities = self.cx.update(|_, cx| {
+            let tabs = self.tabs.read(cx);
+            Some(tabs.projects.project(project)?.mapping.identities.clone())
+        });
+        let identities = identities.unwrap_or_default();
+        let root = |id: &str| {
+            let mut id = id.to_string();
+            for _ in 0..identities.len() + 1 {
+                let next = (identities.iter()).find_map(|i| {
+                    if i.id == id {
+                        i.merged_into.clone()
+                    } else {
+                        i.folded.contains(&id).then(|| i.id.clone())
+                    }
+                });
+                match next {
+                    Some(next) if next != id => id = next,
+                    _ => break,
+                }
+            }
+            id
+        };
+        root(&ids.0) == root(&ids.1)
+    }
+
+    /// A merge the Project took, after an Undo: the Project still joins
+    /// its ids, and no open member shows them apart.
+    fn check_merge_stands(
+        &mut self,
+        ids: &(String, String),
+        project: Option<&str>,
+    ) -> Result<(), String> {
+        let Some(project) = project else {
+            return Ok(());
+        };
+        if !self.project_links(project, ids) {
+            return Err("after a folded merge and its Undo, the Project split it".into());
+        }
+        for document in 0..DOCUMENTS.len() {
+            let Some(view) = self.view(document) else {
+                continue;
+            };
+            let (member, identities) = view.read_with(self.cx, |view, _| {
+                (
+                    view.project.link().map(|link| link.id.clone()),
+                    view.pii.review().export_identities(),
+                )
+            });
+            if member.as_deref() != Some(project) {
+                continue;
+            }
+            let holder = |id: &str| {
+                (identities.iter()).position(|e| e.id == id || e.absorbed.iter().any(|a| a == id))
+            };
+            if let (Some(a), Some(b)) = (holder(&ids.0), holder(&ids.1))
+                && a != b
+            {
+                return Err(format!(
+                    "after a folded merge and its Undo, document {document} shows {} and {} apart",
+                    identities[a].alias, identities[b].alias
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Which of [`NAMES`] are one person by a merge in force somewhere: each
     /// name's first of its kind.
     fn same(&self) -> [usize; 6] {
         let mut same = [0, 1, 2, 3, 4, 5];
         let pairs: BTreeSet<_> = (self.world.documents.iter())
             .flat_map(|written| written.merged.iter().copied())
+            .chain(self.world.kept.iter().copied())
             .collect();
         // Few names: join until nothing changes.
         loop {
@@ -1419,6 +1520,7 @@ fn run_in(
         replies: Vec::new(),
         reached: Reached::default(),
         merges: Vec::new(),
+        kept: BTreeSet::new(),
     };
     let mut session = Session::default();
     let mut launches = ops.split(|op| op.kind == Restart).peekable();
@@ -1876,17 +1978,11 @@ const FOUND: &[(u64, &[Op])] = &[
             op(UndoMove, 2, 0, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The search skips their seeds.
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // #1527 Decision 15: a name renamed to WITNESS is merged into another,
-    // and the merge undone: its earlier alias names the other in the
-    // Project.
+    // #1527 Decision 15: a name renamed to WITNESS was merged into another
+    // and the merge undone: its earlier alias named the other in the
+    // Project. Fixed by Decision 19: a merge the Project took stays.
     (
         3,
-        "after a merge and its Undo",
         &[
             op(MoveNew, 0, 0, true),
             op(Move, 1, 1, true),
@@ -1903,10 +1999,9 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // A merge made in the member that joined, and undone there: the first
-    // member still gives ORG_1 to the merged name.
+    // member still gave ORG_1 to the merged name. Fixed by Decision 19.
     (
         177,
-        "after a merge and its Undo, ORG_1 names",
         &[
             op(Scan, 1, 0, true),
             op(MoveNew, 0, 0, true),
@@ -1916,11 +2011,11 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Undo, 1, 0, true),
         ],
     ),
-    // A merge after its Project was deleted, then a mark: one review gives
-    // PERSON_2 to two ids.
+    // A merge after its Project was deleted, then a mark: one review gave
+    // PERSON_2 to two ids. Fixed by the review keeping a merged name's
+    // earlier aliases taken.
     (
         277,
-        "PERSON_2 names two ids",
         &[
             op(Mark, 1, 0, true),
             op(MoveNew, 0, 0, true),
@@ -1938,6 +2033,26 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Mark, 2, 0, true),
         ],
     ),
+    // A Merge after two Forgets, one unsettled, never returned (#1533).
+    (
+        289,
+        &[
+            op(Mark, 1, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Close, 0, 0, true),
+            op(Forget, 2, 3, false),
+            op(Forget, 2, 0, true),
+            op(Merge, 0, 1, true),
+        ],
+    ),
+];
+
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The search skips their seeds.
+const OPEN: &[(u64, &str, &[Op])] = &[
     // Two members rename two names to one custom alias before their folds:
     // until the fold, the alias names two ids. Stays pinned for item #1532.
     (

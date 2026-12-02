@@ -35,8 +35,9 @@ fn undo(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
     settle(cx);
 }
 
-/// A merge made and undone in one member, then made in the other: an Undo
-/// of the first member's next step leaves the second's merge standing.
+/// A merge made in one member reaches the Project, so its Undo there
+/// leaves it standing in both (#1527 Decision 19), and so does an Undo of
+/// that member's next step.
 #[gpui::test]
 fn an_undo_in_one_member_leaves_the_others_merge(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -70,10 +71,15 @@ fn an_undo_in_one_member_leaves_the_others_merge(cx: &mut TestAppContext) {
     assert_eq!(text(&a, cx), "ORG_1 and ORG_2 met Clara Moss.");
     assert_eq!(text(&b, cx), "ORG_2 paid ORG_1.");
     merge(&a, cx, "ORG_2", "ORG_1");
+    assert_eq!(text(&b, cx), "ORG_1 paid ORG_1.", "A's merge reached B");
     undo(&a, cx);
-    assert_eq!(text(&b, cx), "ORG_2 paid ORG_1.", "A's Undo reached B");
-    merge(&b, cx, "ORG_2", "ORG_1");
-    assert_eq!(text(&a, cx), "ORG_1 and ORG_1 met Clara Moss.");
+    assert_eq!(text(&a, cx), "ORG_1 and ORG_1 met Clara Moss.", "it stays");
+    assert_eq!(text(&b, cx), "ORG_1 paid ORG_1.", "A's Undo left B");
+    let notice = cx.update(|_, cx| tabs.read(cx).notices.message().map(str::to_owned));
+    assert!(
+        notice.is_some_and(|n| n.contains("merged")),
+        "the notice says so"
+    );
     // A's next step, and its Undo.
     a.update_in(cx, |view, window, cx| {
         let source = view.editor.read(cx).text().to_owned();
@@ -90,16 +96,16 @@ fn an_undo_in_one_member_leaves_the_others_merge(cx: &mut TestAppContext) {
     assert_eq!(
         text(&a, cx),
         "ORG_1 and ORG_1 met Clara Moss.",
-        "B's merge stands in A"
+        "the merge stands in A"
     );
-    assert_eq!(text(&b, cx), "ORG_1 paid ORG_1.", "B's merge stands in B");
+    assert_eq!(text(&b, cx), "ORG_1 paid ORG_1.", "the merge stands in B");
     let elm = (project_of(&tabs, cx, &project)
         .mapping
         .identities
         .into_iter())
     .find(|identity| identity.originals.iter().any(|o| o == "Elm Row LLP"))
     .unwrap();
-    assert!(elm.merged_into.is_some(), "the Project keeps B's merge");
+    assert!(elm.merged_into.is_some(), "the Project keeps the merge");
 }
 
 fn project_of(
