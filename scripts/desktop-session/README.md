@@ -13,17 +13,22 @@ In the mdoc checkout, in Claude Desktop:
 
 Before leaving the machine, the maintainer quits the installed mdoc, hides
 other apps, turns Do Not Disturb on, adds a Russian keyboard layout if there
-is none and, on Windows, clears the clipboard history (Win+V shows it).
+is none and, on Windows, clears the clipboard history (Win+V shows it). Then
+they wait for step 1's card and approve it: nobody answers it later.
 
 ## Start
 
-1. Check it out in a new worktree (`git worktree add --detach`); 0.4.0 and
+1. Ask for full-screen control at once. Drags, held keys and the menu bar
+   need it, and the app-only grant makes Explorer click-only.
+2. Check it out in a new worktree (`git worktree add --detach`); 0.4.0 and
    older lack this folder.
-2. `scripts/desktop-session/session.sh build` (its header: what it makes),
+3. `scripts/desktop-session/session.sh build` (its header: what it makes),
    in Git Bash on Windows. Nothing here downloads a model.
-3. `session.sh open`. The title must end in "dev profile"; otherwise quit
+4. `session.sh open`. The title must end in "dev profile"; otherwise quit
    mdoc, run nothing and report it.
-4. Show `fixtures` in a Finder or Explorer window. Only these files and
+5. Capture mdoc's window. If that takes over 30 seconds, end with "capture
+   hangs": on a Mac, restarting `replayd` or the Mac clears it.
+6. Show `fixtures` in a Finder or Explorer window. Only these files and
    typed text go on screen.
 
 Start mdoc only with `session.sh open`, or on macOS also from the Dock and
