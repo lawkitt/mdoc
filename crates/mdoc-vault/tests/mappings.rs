@@ -2581,3 +2581,196 @@ fn a_shared_wording_is_proposed_under_neither_holder() {
         [Some("PERSON_1".to_string())]
     );
 }
+
+fn reply(vault: &Vault, owner: mdoc_vault::ReplyOwner, markdown: &str) -> String {
+    vault
+        .save_reply(mdoc_vault::NewReply {
+            owner,
+            title: "Reply".into(),
+            source_app: Some("Claude".into()),
+            markdown: markdown.into(),
+        })
+        .unwrap()
+        .id
+}
+
+/// Review of #1542, round 3, finding 4: a move keeps the name a merged
+/// group restores as: a reply bound to it restores the same wording after
+/// the member that holds both names moves.
+#[test]
+fn a_move_keeps_the_name_a_merged_group_restores_as() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["Alexandria Stone"]),
+            person("PERSON_2", &["Robin Fox"]),
+        ],
+        "Brief",
+    );
+    let memo = member(
+        &vault,
+        &project,
+        "Alexandria Stone met Robin Fox.",
+        &["Alexandria Stone", "Robin Fox"],
+        "Memo",
+    );
+    vault
+        .update_project(&project, |p| {
+            let id = |alias: &str| p.mapping.identity_named(alias).unwrap().id.clone();
+            let (a, r) = (id("PERSON_1"), id("PERSON_2"));
+            let own = with_id(person("PERSON_1", &["Alexandria Stone"]), &a);
+            let mut merged = with_id(person("PERSON_2", &["Robin Fox", "Alexandria Stone"]), &r);
+            merged.previous = vec!["PERSON_1".into()];
+            merged.absorbed = vec![a.clone()];
+            p.mapping.fold_document(&[merged], &[(own, r)], &[], None);
+        })
+        .unwrap();
+    let answer = reply(
+        &vault,
+        mdoc_vault::ReplyOwner::Document(memo.clone()),
+        "PERSON_2 agrees.",
+    );
+    assert_eq!(
+        vault.restore_reply(&answer).unwrap().text,
+        "Robin Fox agrees."
+    );
+    vault.move_document(&memo, None).unwrap();
+    assert_eq!(
+        vault.restore_reply(&answer).unwrap().text,
+        "Robin Fox agrees."
+    );
+}
+
+/// Review of #1542, round 3, finding 5: a reply-only homonym of the name a
+/// moving member's text uses keeps that name from matching, by the wording
+/// they share, a destination identity that holds it.
+#[test]
+fn a_reply_only_homonym_keeps_a_shared_wording_from_matching() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (from, _) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["J. L. Penrow", "Penrow"]),
+            person("PERSON_2", &["M. K. Penrow", "Penrow"]),
+        ],
+        "Brief",
+    );
+    let memo = member(
+        &vault,
+        &from,
+        "J. L. Penrow left.",
+        &["J. L. Penrow"],
+        "Memo",
+    );
+    let answer = reply(
+        &vault,
+        mdoc_vault::ReplyOwner::Document(memo.clone()),
+        "PERSON_1, PERSON_2.",
+    );
+    let (to, _) = saved(
+        &vault,
+        "PERSON_1 sued.",
+        &[person("PERSON_1", &["Mia Penrow", "Penrow"])],
+        "Lease",
+    );
+    vault.move_document(&memo, Some(&to)).unwrap();
+    assert_eq!(
+        vault.restore_reply(&answer).unwrap().text,
+        "J. L. Penrow, M. K. Penrow."
+    );
+}
+
+/// An Unfiled document with J. L. Penrow replaced and its plain `Penrow`
+/// mention, pinned to J. L., kept; `awaiting`: saved while its review was
+/// still finding names again after an edit.
+fn kept_penrow(vault: &Vault, awaiting: bool) -> String {
+    let source = "J. L. Penrow signed. Penrow left.";
+    let mut review = mdoc_pii::Review::default();
+    review.refresh(source);
+    let full = review.add_manual(source, 0..12, Category::Person).unwrap();
+    let jl = review.variant_identity(full).unwrap();
+    let plans: Vec<_> = (review.pending_plans(source, &Default::default()).unwrap())
+        .into_iter()
+        .filter(|plan| plan.range == (0..12))
+        .collect();
+    let text = review.rewrite(source, &plans, 0);
+    review.refresh(&text);
+    let plain = (review.candidates().iter())
+        .find(|c| &text[c.range.clone()] == "Penrow")
+        .map(|c| (c.variant, c.range.clone()))
+        .unwrap();
+    review.commit_assignment(1, plain.1.clone(), jl);
+    review.keep_mentions([plain]);
+    assert_eq!(review.kept_mentions().len(), 1);
+    let mut saved = review.save();
+    if awaiting {
+        let mut json = serde_json::to_value(&saved).unwrap();
+        json["awaiting_discovery"] = true.into();
+        saved = serde_json::from_value(json).unwrap();
+        assert!(saved.awaits_discovery());
+    }
+    let memo = new_document(vault, None, "Memo", &text);
+    vault
+        .update_document(&memo, |d| {
+            d.mapping.merge(&review.export_identities());
+            d.review = Some(saved.clone());
+            d.scanned = true;
+        })
+        .unwrap();
+    memo
+}
+
+/// Review of #1542, round 3, finding 8: a Keep pinned to a name reopens,
+/// after a move into a Project where two names hold its wording, under
+/// neither of them.
+#[test]
+fn an_ambiguous_pinned_keep_reopens_under_neither_holder() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (both, _) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["J. L. Penrow", "Penrow"]),
+            person("PERSON_2", &["M. K. Penrow", "Penrow"]),
+        ],
+        "Brief",
+    );
+    let memo = kept_penrow(&vault, false);
+    let holders: Vec<String> = (vault.project(&both).unwrap().mapping.identities.iter())
+        .filter(|i| i.originals.iter().any(|o| o == "Penrow"))
+        .map(|i| i.id.clone())
+        .collect();
+    vault.move_document(&memo, Some(&both)).unwrap();
+    let (stored, review) = moved_review(&vault, &memo);
+    let proposed: Vec<String> = (review.candidates().iter())
+        .filter(|c| &stored.markdown[c.range.clone()] == "Penrow")
+        .map(|c| {
+            let id = review.occurrence_identity(c.variant, &c.range).unwrap();
+            review.identity(id).unwrap().key.clone()
+        })
+        .collect();
+    assert_eq!(proposed.len(), 1, "asked again");
+    assert!(!holders.contains(&proposed[0]), "{proposed:?} {holders:?}");
+}
+
+/// Review of #1542, round 3, the Decision 17 line: a Keep survives a move
+/// to where no name holds its wording, though the review was saved still
+/// finding names again.
+#[test]
+fn a_keep_survives_a_move_while_its_review_is_still_finding() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = kept_penrow(&vault, true);
+    let (empty, _) = saved(&vault, "Nothing here.", &[], "Empty");
+    vault.move_document(&memo, Some(&empty)).unwrap();
+    let stored = vault.document(&memo).unwrap();
+    let review = stored.review.clone().expect("the review comes along");
+    let review = mdoc_pii::Review::restore(review, &stored.markdown, 0).unwrap();
+    assert_eq!(review.kept_mentions().len(), 1);
+}

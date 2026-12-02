@@ -728,24 +728,53 @@ impl Review {
             .filter(|variant| variant.kept && !self.cancelled_mark(variant.id))
             .filter_map(|variant| Some((variant.id, holder(self, &variant.original)?)))
             .collect();
+        // Several holders: asked as a name of its own, one per wording,
+        // whatever the Keep was pinned to before (round 3, finding 8).
+        let mut own: Vec<(Arc<str>, u64)> = Vec::new();
+        let mut own_for = |review: &mut Self, wording: &Arc<str>, category: Category| {
+            if let Some((_, id)) = own.iter().find(|(w, _)| w == wording) {
+                return *id;
+            }
+            let id = review.new_identity(category);
+            own.push((wording.clone(), id));
+            id
+        };
         for (group, identity) in &groups {
             self.set_kept(*group, false);
-            if let Some(identity) = identity {
-                let _ = self.assign_variant(*group, *identity);
-            }
+            let target = match identity {
+                Some(identity) => *identity,
+                None => {
+                    let Some(variant) = self.variant(*group).cloned() else {
+                        continue;
+                    };
+                    own_for(self, &variant.original, variant.category)
+                }
+            };
+            let _ = self.assign_variant(*group, target);
         }
         // Kept occurrences: each is proposed, for that identity when one
         // holds it.
-        let mentions: Vec<(Range<usize>, Option<u64>)> = (self.kept_mentions().into_iter())
-            .filter_map(|(range, wording, _)| Some((range, holder(self, &wording)?)))
-            .collect();
-        let ranges = mentions.iter().map(|(r, _)| (r.start, r.end)).collect();
+        let mentions: Vec<(Range<usize>, Arc<str>, Option<u64>)> =
+            (self.kept_mentions().into_iter())
+                .filter_map(|(range, wording, _)| {
+                    let identity = holder(self, &wording)?;
+                    Some((range, wording, identity))
+                })
+                .collect();
+        let ranges = mentions.iter().map(|(r, _, _)| (r.start, r.end)).collect();
         self.tracking.unkeep(&ranges);
-        for (range, identity) in &mentions {
-            if let Some(identity) = identity {
-                self.tracking
-                    .commit_assignment(history, range.clone(), *identity);
-            }
+        for (range, wording, identity) in &mentions {
+            let target = match identity {
+                Some(identity) => *identity,
+                None => {
+                    let category = (holders.iter())
+                        .find(|h| h.originals.contains(wording))
+                        .map_or(Category::Person, |h| h.category);
+                    own_for(self, wording, category)
+                }
+            };
+            self.tracking
+                .commit_assignment(history, range.clone(), target);
         }
         if !mentions.is_empty() {
             let source = self.source.clone();

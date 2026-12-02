@@ -289,8 +289,25 @@ impl Vault {
     ) -> Result<Moved, VaultError> {
         let from_mapping = from.as_ref().map_or(&stored.mapping, |p| &p.mapping);
         let still_finding = still_finding(stored).map_err(VaultError::Names)?;
-        let (text, exported, review) =
-            realias(stored, from_mapping, to.mapping(), live).map_err(VaultError::Names)?;
+        // Every name its replies are bound to: a wording one of them shares
+        // with a name of its text is no one name's on the moving side
+        // (round 3, finding 5).
+        let replying: Vec<ExportedIdentity> =
+            (self.reply_identities(&stored.id, from_mapping, &[])?)
+                .iter()
+                .filter_map(|identity| identity.exported())
+                .collect();
+        let (text, exported, review) = realias(stored, from_mapping, to.mapping(), live, &replying)
+            .map_err(VaultError::Names)?;
+        // What the document brings, with each name's wordings as `from`
+        // knows them: none of them is a holder for a reply-only name.
+        let brought: Vec<ExportedIdentity> = (exported.iter().cloned())
+            .chain(exported.iter().filter_map(|e| {
+                let root = (std::iter::once(&e.id).chain(&e.absorbed))
+                    .find_map(|id| from_mapping.bound(id))?;
+                from_mapping.export_of(&root.id)
+            }))
+            .collect();
         // Its replies follow it, so the names they are bound to come along
         // even where its text no longer uses them.
         let ids: Vec<Vec<String>> = (exported.iter())
@@ -313,7 +330,7 @@ impl Vault {
                 let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
                     let before = joined.mapping.clone();
                     joined.mapping.merge(&exported);
-                    joined.mapping.adopt(&bound, &before, &exported, live.0);
+                    joined.mapping.adopt(&bound, &before, &brought, live.0);
                     gather(&before, &joined.mapping);
                 })?;
                 (Some(joined), Mapping::default())
@@ -321,7 +338,7 @@ impl Vault {
             Landing::Unfiled(mapping) => {
                 let mut local = mapping.clone();
                 local.merge(&exported);
-                local.adopt(&bound, mapping, &exported, live.0);
+                local.adopt(&bound, mapping, &brought, live.0);
                 gather(mapping, &local);
                 (None, local)
             }
@@ -343,9 +360,9 @@ impl Vault {
         moved.scanned &= !still_finding;
         // Its review comes along, renumbered with its text: Keeps, Not a
         // name and the wording of each occurrence stay. One still finding
-        // its names, or that no longer fits, is cleared, and the next open
-        // scans again.
-        moved.review = review.filter(|_| !still_finding);
+        // its names comes too (#1527 Decision 17: its Keeps survive), and
+        // the next open scans again; one that no longer fits is cleared.
+        moved.review = review;
         // Its counts were of the names where it was.
         moved.counts = None;
         // Its text is still to be made, though the move writes it.
@@ -525,6 +542,7 @@ fn realias(
     from: &Mapping,
     to: &Mapping,
     (live, live_given): (&[String], &[(Category, u64)]),
+    replying: &[ExportedIdentity],
 ) -> Result<(String, Vec<ExportedIdentity>, Option<SavedReview>), String> {
     let text = document.markdown.as_str();
     // Retired aliases, those its open members hold unsaved, and every
@@ -589,14 +607,33 @@ fn realias(
         }
     }
     review.leave_off(&from.not_names_of(&document.id));
-    let document = review.export_identities_with_ids();
-    let plan = plan_join_past(
+    let mut document = review.export_identities_with_ids();
+    let own: Vec<u64> = document.iter().map(|(id, _)| *id).collect();
+    // The names only its replies use count for whether a wording is one
+    // name's here, and take nothing of the plan.
+    let reply_only = (replying.iter())
+        .filter(|e| !(document.iter()).any(|(_, d)| d.id == e.id || d.absorbed.contains(&e.id)))
+        .cloned()
+        .collect::<Vec<_>>();
+    for (at, e) in reply_only.into_iter().enumerate() {
+        let entry = ExportedIdentity {
+            alias: String::new(),
+            previous: Vec::new(),
+            ..e
+        };
+        document.push((u64::MAX - at as u64, entry));
+    }
+    let mut plan = plan_join_past(
         &to.exported(),
         &document,
         &reserved,
         &given,
         Linking::ByWording,
     );
+    plan.changes.retain(|c| own.contains(&c.0));
+    plan.keys.retain(|k| own.contains(&k.0));
+    plan.merges
+        .retain(|(from, into)| own.contains(from) && own.contains(into));
     review.reserve_aliases(&reserved);
     for (from, into) in &plan.merges {
         review.follow_merge(*from, *into)?;
@@ -673,6 +710,19 @@ fn realias(
     let exported = (review.export_identities().into_iter())
         .map(|mut identity| {
             identity.previous.clear();
+            // The wording the group restores as in `from` stays first, so
+            // a reply bound to it restores the same name (round 3,
+            // finding 4).
+            let primary = (std::iter::once(&identity.id).chain(&identity.absorbed))
+                .find_map(|id| from.bound(id))
+                .and_then(|root| from.export_of(&root.id))
+                .map(|e| e.originals[0].clone());
+            if let Some(at) =
+                primary.and_then(|primary| identity.originals.iter().position(|o| *o == primary))
+            {
+                let primary = identity.originals.remove(at);
+                identity.originals.insert(0, primary);
+            }
             identity
         })
         .collect();
