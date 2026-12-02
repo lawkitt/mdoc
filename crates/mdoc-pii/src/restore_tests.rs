@@ -1612,9 +1612,6 @@ fn a_join_follows_ids() {
     ];
     let plan = plan_join(&project, &document, &[]);
     assert_eq!(plan.merges, [(2, 1)]);
-    assert_eq!(
-        plan.changes,
-        [(3, "CLIENT".into(), Category::Person, true)]
-    );
+    assert_eq!(plan.changes, [(3, "CLIENT".into(), Category::Person, true)]);
     assert!(plan.keys.is_empty());
 }
