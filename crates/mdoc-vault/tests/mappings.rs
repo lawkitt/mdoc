@@ -2493,7 +2493,7 @@ fn a_move_keeps_a_merge_its_old_project_made() {
             let mut merged = with_id(person("PERSON_1", &["Peter Jackson", "Peter"]), &a);
             merged.previous = vec!["PERSON_2".into()];
             merged.absorbed = vec![b.clone()];
-            p.mapping.fold_document(&[merged], &[(own, a)], &[], None);
+            p.mapping.fold_document(&[merged], &[(own, a)], None);
         })
         .unwrap();
     let moved = vault.move_document(&memo, None).unwrap();
@@ -2625,7 +2625,7 @@ fn a_move_keeps_the_name_a_merged_group_restores_as() {
             let mut merged = with_id(person("PERSON_2", &["Robin Fox", "Alexandria Stone"]), &r);
             merged.previous = vec!["PERSON_1".into()];
             merged.absorbed = vec![a.clone()];
-            p.mapping.fold_document(&[merged], &[(own, r)], &[], None);
+            p.mapping.fold_document(&[merged], &[(own, r)], None);
         })
         .unwrap();
     let answer = reply(
