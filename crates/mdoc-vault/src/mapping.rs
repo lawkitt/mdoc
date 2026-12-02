@@ -549,11 +549,17 @@ impl Mapping {
     /// by id: what the other open members follow. A merge's absorbed ids
     /// come with the identity they went into.
     pub fn renames_since(&self, before: &Self) -> Vec<ExportedIdentity> {
+        // Merged in: linked here, or folded with no record of its own. An
+        // id that still stands alone (one a new id replaced) is no merge to
+        // follow.
+        let merge =
+            |mapping: &Self, id: &String| mapping.identity(id).is_none_or(|i| !mapping.is_root(i));
         let absorbed = |mapping: &Self, id: &str| {
             let mut ids = mapping
                 .export_of(id)
                 .map(|e| e.absorbed)
                 .unwrap_or_default();
+            ids.retain(|id| merge(mapping, id));
             ids.sort();
             ids
         };
@@ -575,7 +581,7 @@ impl Mapping {
                             .map(|e| e.absorbed)
                             .unwrap_or_default())
                         .iter()
-                        .any(|id| before.identity(id).is_some())
+                        .any(|id| before.identity(id).is_some() && merge(self, id))
                 }
             })
             .filter_map(|identity| self.export_of(&identity.id))
@@ -878,6 +884,13 @@ impl Mapping {
                     incoming.fold(&folded);
                     self.identities.push(incoming);
                 }
+            }
+        }
+        // A new id keeps the old one it replaced folded in, so replies and
+        // reply boxes that named the old find the new.
+        for (old, new) in &moved {
+            if let Some(at) = self.position_of(new) {
+                self.identities[at].fold(std::iter::once(old));
             }
         }
         let mut seen = HashSet::new();
