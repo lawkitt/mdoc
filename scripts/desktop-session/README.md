@@ -25,8 +25,7 @@ approves step 1's card.
    mdoc, run nothing and report it.
 5. Capture mdoc's window; if that takes over 30 seconds, end: "capture
    hangs".
-6. Show `fixtures` in a Finder or Explorer window. Only these files and
-   typed text go on screen.
+6. Minimize other Finder or Explorer windows; show `fixtures` in one. Only these files and typed text go on screen.
 
 Start mdoc only with `session.sh open`, or on macOS from the Dock and
 Open With: the executable started by itself opens the real profile.
@@ -37,7 +36,7 @@ Open With: the executable started by itself opens the real profile.
   make, a locked screen, a system, Keychain or permission dialog, a password
   field, or anything private on screen ends the session.
 - Never open a browser or an AI app, download a model, change a system
-  setting, or open Settings › AI connector: its setup writes Claude
+  setting, or open Settings › AI connector: it writes Claude
   Desktop's real configuration.
 - Leave a row after 15 minutes and end after 60; the rest is Not run.
 
@@ -59,7 +58,7 @@ or a capture of mdoc's window. A row whose input the tool lacks is Not run.
 
 Then walk the app until the hour ends, starting with what
 `CHANGELOG.md` and `changes/` say is new. Each problem becomes an
-issue with steps, expected and actual result.
+issue: steps, expected, actual.
 
 ## Evidence
 
@@ -79,6 +78,6 @@ stay in the scratch folder. A must-fix Fail says so (release.md).
 
 ## Cleanup
 
-Quit mdoc, close the windows this session opened, clear the clipboard, run
+Quit mdoc, close or restore the windows this session touched, clear the clipboard, run
 `session.sh remove` in the worktree, then remove the worktree. Delete no
 other profile.
