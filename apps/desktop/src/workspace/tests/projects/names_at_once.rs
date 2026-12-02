@@ -3,6 +3,7 @@
 //! become one.
 use super::*;
 use mdoc_pii::Category::{Organization, Person};
+use std::collections::HashSet;
 
 struct Members<'a> {
     tabs: Entity<Workspace>,
@@ -111,6 +112,17 @@ impl Members<'_> {
             })
             .expect("the reply is saved")
             .id
+    }
+
+    /// The window's notice, if any.
+    fn notice(&mut self) -> Option<String> {
+        let tabs = self.tabs.clone();
+        (self.cx).update(|_, cx| tabs.read(cx).notices.message().map(str::to_owned))
+    }
+
+    /// The notice says the names stay merged (#1527 Decision 19).
+    fn stays_merged_notice(&mut self) -> bool {
+        (self.notice()).is_some_and(|notice| notice.starts_with("These names stay merged"))
     }
 
     fn restored(&mut self, reply: &str) -> String {
@@ -223,11 +235,11 @@ fn a_shared_surname_merges_no_one(cx: &mut TestAppContext) {
     );
 }
 
-/// A merge in one member reaches the other, replaced mentions and all. An
-/// Undo where it was made splits it again, in the Project and in the other
-/// member.
+/// #1527 Decision 19: a merge in one member reaches the other, replaced
+/// mentions and all, and once it is in the Project an Undo where it was made
+/// leaves it merged everywhere, with a notice saying so.
 #[gpui::test]
-fn a_merge_and_its_undo_reach_every_member(cx: &mut TestAppContext) {
+fn a_saved_merge_stays_merged_after_its_undo(cx: &mut TestAppContext) {
     let names = [
         ("Northwind Ltd", Organization),
         ("Elm Row LLP", Organization),
@@ -255,6 +267,40 @@ fn a_merge_and_its_undo_reach_every_member(cx: &mut TestAppContext) {
     assert_eq!(m.names().len(), 1);
     m.undo(&first);
     m.settle();
+    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
+    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
+    assert_eq!(
+        m.names(),
+        [pair("ORG_1", &["Northwind Ltd", "Elm Row LLP"])]
+    );
+    assert!(m.stays_merged_notice(), "{:?}", m.notice());
+}
+
+/// A merge the Project does not have yet is the member's own: its Undo
+/// takes it back, and the Project never merges the names.
+#[gpui::test]
+fn a_merge_undone_before_its_fold_never_reaches_the_project(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, also Elm Row LLP, paid.",
+            "Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let (first, second) = (m.first.clone(), m.second.clone());
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_2").unwrap();
+        let into = review.identity_by_alias("ORG_1").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    m.undo(&first);
+    m.settle();
     assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
     assert_eq!(m.text(&second), "ORG_2 and ORG_1 met.");
     let mut names = m.names();
@@ -266,6 +312,66 @@ fn a_merge_and_its_undo_reach_every_member(cx: &mut TestAppContext) {
             pair("ORG_2", &["Elm Row LLP"])
         ]
     );
+    assert!(!m.stays_merged_notice(), "{:?}", m.notice());
+}
+
+/// #1527 Decision 19, the case review round 2 found: A is `PERSON_1`,
+/// renamed `WITNESS`, merged into B and saved, then Undo. The merge stands
+/// in both members and the Project, each alias A or B ever had names one
+/// id, and a reply with any of them restores the group's name.
+#[gpui::test]
+fn a_renamed_name_merged_and_saved_stays_merged_after_undo(cx: &mut TestAppContext) {
+    let names = [("Anna Petrova", Person), ("Boris Ivanov", Person)];
+    let mut m = members(
+        cx,
+        [
+            "Anna Petrova met Boris Ivanov.",
+            "Boris Ivanov saw Anna Petrova.",
+        ],
+        &names,
+    );
+    let (first, second) = (m.first.clone(), m.second.clone());
+    assert_eq!(m.text(&first), "PERSON_1 met PERSON_2.");
+    first.update(m.cx, |view, cx| {
+        let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
+        view.retag_identities(&[(anna, "WITNESS".into(), Person, true)], cx)
+            .unwrap();
+        view.review_changed(cx);
+    });
+    m.settle();
+    assert_eq!(m.text(&second), "PERSON_2 saw WITNESS.");
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("WITNESS").unwrap();
+        let into = review.identity_by_alias("PERSON_2").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    m.settle();
+    m.undo(&first);
+    m.settle();
+    assert_eq!(m.text(&first), "PERSON_2 met PERSON_2.");
+    assert_eq!(m.text(&second), "PERSON_2 saw PERSON_2.");
+    let mapping = project(&m.tabs, m.cx, &m.project).mapping;
+    let ids: Vec<HashSet<String>> = ["PERSON_1", "WITNESS", "PERSON_2"]
+        .iter()
+        .map(|alias| {
+            (mapping.identities.iter())
+                .filter(|identity| identity.names(alias))
+                .filter_map(|identity| mapping.bound(&identity.id))
+                .map(|root| root.id.clone())
+                .collect()
+        })
+        .collect();
+    assert_eq!(ids[0].len(), 1, "{mapping:?}");
+    assert!(ids.iter().all(|id| *id == ids[0]), "{ids:?}");
+    let group = m.paste(&first, "PERSON_2 signed.");
+    let group = m.restored(&group);
+    assert_eq!(group, "Boris Ivanov signed.");
+    for (view, alias) in [(&first, "PERSON_1"), (&second, "WITNESS")] {
+        let reply = m.paste(view, &format!("{alias} signed."));
+        assert_eq!(m.restored(&reply), group, "{alias}");
+    }
+    assert!(m.stays_merged_notice(), "{:?}", m.notice());
 }
 
 /// Review of #1528, round 2, finding 7: Undo in a member that only followed
@@ -301,11 +407,11 @@ fn undo_in_a_member_that_followed_a_merge_splits_nothing(cx: &mut TestAppContext
     assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
 }
 
-/// Review of #1528, round 2, finding 5: a merge into an identity another
-/// member lacks keeps the merged identity's own place there, so the Undo
-/// splits it there too.
+/// Review of #1542, round 3, finding 3, answered by #1527 Decision 19: a
+/// merge into an identity another member lacks stays there after its Undo
+/// where it was made.
 #[gpui::test]
-fn a_merge_into_a_name_another_member_lacks_undoes_there_too(cx: &mut TestAppContext) {
+fn a_merge_into_a_name_another_member_lacks_stays_after_its_undo(cx: &mut TestAppContext) {
     let names = [("Northwind Ltd", Organization)];
     let mut m = members(
         cx,
@@ -330,8 +436,8 @@ fn a_merge_into_a_name_another_member_lacks_undoes_there_too(cx: &mut TestAppCon
     assert_ne!(merged, "ORG_1 met.", "the second member follows the merge");
     m.undo(&first);
     m.settle();
-    assert_eq!(m.text(&second), "ORG_1 met.");
-    assert_eq!(m.names().len(), 2);
+    assert_eq!(m.text(&second), merged);
+    assert_eq!(m.names().len(), 1);
 }
 
 /// Review of #1528, round 2, finding 1, and #1527 Decision 16: forgetting
@@ -374,11 +480,11 @@ fn forget_takes_the_merged_name_and_undo_brings_none_back(cx: &mut TestAppContex
     assert!(known.is_empty(), "{known:?}");
 }
 
-/// #1527 Decision 15: a merge and its Undo are sent once, by the member
-/// that made them. An Undo split there long ago is not sent again when that
-/// member later steps back from the same merge another member made since.
+/// A name merged, before its fold, into one the Project lacks gives that one
+/// its alias as an earlier one, and Forget then reserves that alias: the
+/// next join takes it off, so it never names the new name in the Project.
 #[gpui::test]
-fn an_undo_sent_once_never_splits_a_later_merge(cx: &mut TestAppContext) {
+fn a_merge_never_gives_a_new_name_a_forgotten_alias(cx: &mut TestAppContext) {
     let names = [
         ("Northwind Ltd", Organization),
         ("Elm Row LLP", Organization),
@@ -386,30 +492,135 @@ fn an_undo_sent_once_never_splits_a_later_merge(cx: &mut TestAppContext) {
     let mut m = members(
         cx,
         [
-            "Northwind Ltd, also Elm Row LLP, paid.",
+            "Northwind Ltd and Elm Row LLP paid Acme Corp.",
             "Elm Row LLP and Northwind Ltd met.",
         ],
         &names,
     );
-    let (first, second) = (m.first.clone(), m.second.clone());
-    let merge = |view: &mut DocumentView, cx: &mut Context<DocumentView>| {
+    let first = m.first.clone();
+    assert_eq!(m.text(&first), "ORG_1 and ORG_2 paid Acme Corp.");
+    first.update_in(m.cx, |view, window, cx| {
+        let start = view.editor.read(cx).text().find("Acme Corp").unwrap();
+        view.editor
+            .update(cx, |editor, cx| editor.set_selection(start..start + 9, cx));
+        view.add_manual_candidate(Some(Organization), window, cx);
+    });
+    m.cx.run_until_parked();
+    m.apply(&first);
+    let elm = first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_2").unwrap();
+        let into = review.identity_by_alias("ORG_3").unwrap();
+        let elm = review.identity(from).unwrap().key.clone();
+        view.merge_identities(from, into, cx);
+        elm
+    });
+    let id = m.project.clone();
+    m.tabs
+        .update(m.cx, |tabs, cx| tabs.forget_project_identity(&id, &elm, cx));
+    let aliases = |m: &mut Members| {
+        first.read_with(m.cx, |view, _| {
+            let mut aliases: Vec<_> = (view.pii.review().export_identities())
+                .into_iter()
+                .map(|e| (e.alias, e.previous))
+                .collect();
+            aliases.sort();
+            aliases
+        })
+    };
+    m.settle();
+    let settled = aliases(&mut m);
+    for _ in 0..3 {
+        m.settle();
+        assert_eq!(aliases(&mut m), settled, "each fold renumbers again");
+    }
+    let reserved = project(&m.tabs, m.cx, &id).mapping.reserved_aliases();
+    for (alias, previous) in &settled {
+        assert!(
+            !reserved.contains(alias) && !previous.iter().any(|p| reserved.contains(p)),
+            "{alias} {previous:?} holds a forgotten alias: {reserved:?}"
+        );
+    }
+}
+
+/// The property test's hang (#1533): a member closed while Forget takes two
+/// of its names reopens with both in its saved review, and a merge of one
+/// into the other gives the survivor, whose id the Project keeps only as
+/// forgotten, a forgotten alias as an earlier one. Each fold joined again
+/// and numbered the survivor anew, never dropping that alias, for ever.
+/// Bounded: a few folds, and the aliases stop changing.
+#[gpui::test]
+fn a_merge_of_two_forgotten_names_settles(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd and Elm Row LLP paid.",
+            "Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let first = m.first.clone();
+    let document = first.read_with(m.cx, |view, _| match view.session.document.id() {
+        Some(mdoc_store::document_id::DocumentId::Vault(id)) => id,
+        _ => panic!("a Vault document"),
+    });
+    let keys = first.read_with(m.cx, |view, _| [view.key_of("ORG_1"), view.key_of("ORG_2")]);
+    let find = |m: &mut Members| {
+        let tabs = m.tabs.clone();
+        (m.cx).update(|_, cx| {
+            let id = mdoc_store::document_id::DocumentId::Vault(document.clone());
+            tabs.read(cx).find_document(&id, None, cx)
+        })
+    };
+    let tab = find(&mut m).unwrap();
+    m.tabs
+        .update_in(m.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+    m.cx.run_until_parked();
+    let id = m.project.clone();
+    for key in &keys {
+        m.tabs
+            .update(m.cx, |tabs, cx| tabs.forget_project_identity(&id, key, cx));
+    }
+    m.settle();
+    m.tabs.update_in(m.cx, |tabs, window, cx| {
+        tabs.open_vault_document(document.clone(), window, cx)
+    });
+    m.cx.run_until_parked();
+    let tab = find(&mut m).unwrap();
+    let first = view_of(&m.tabs, m.cx, tab);
+    first.update(m.cx, |view, cx| {
         let review = view.pii.review();
         let from = review.identity_by_alias("ORG_2").unwrap();
         let into = review.identity_by_alias("ORG_1").unwrap();
         view.merge_identities(from, into, cx);
+    });
+    let aliases = |m: &mut Members| {
+        first.read_with(m.cx, |view, _| {
+            let mut aliases: Vec<_> = (view.pii.review().export_identities())
+                .into_iter()
+                .map(|e| (e.alias, e.previous))
+                .collect();
+            aliases.sort();
+            aliases
+        })
     };
-    first.update(m.cx, merge);
     m.settle();
-    m.undo(&first);
-    m.settle();
-    assert_eq!(m.names().len(), 2);
-    second.update(m.cx, merge);
-    m.settle();
-    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
-    // The first member takes back the step that followed the second's merge.
-    m.undo(&first);
-    m.settle();
-    assert_eq!(m.names().len(), 1, "the second member's merge stands");
-    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
-    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
+    let settled = aliases(&mut m);
+    for _ in 0..4 {
+        m.cx.executor()
+            .advance_clock(std::time::Duration::from_millis(800));
+        m.cx.run_until_parked();
+        assert_eq!(aliases(&mut m), settled, "each fold numbers it again");
+    }
+    let reserved = project(&m.tabs, m.cx, &id).mapping.reserved_aliases();
+    for (_, previous) in &settled {
+        assert!(
+            !previous.iter().any(|p| reserved.contains(p)),
+            "{settled:?}"
+        );
+    }
 }

@@ -1195,6 +1195,22 @@ impl Review {
         }
         Ok(())
     }
+    /// Take `aliases` off every identity's earlier aliases: a Project's
+    /// reserved ones, which a forgotten name keeps, restore no one here. A
+    /// merge may have brought one in from an identity this review still
+    /// had; kept, every join would number its holder again (#1533).
+    pub fn drop_retired_aliases(&mut self, aliases: &[String]) {
+        let held = (self.identities.policy.retired.values())
+            .any(|retired| retired.iter().any(|alias| aliases.contains(alias)));
+        if !held {
+            return;
+        }
+        self.revision.advance();
+        let policy = Arc::make_mut(&mut self.identities.policy);
+        for retired in policy.retired.values_mut() {
+            retired.retain(|alias| !aliases.contains(alias));
+        }
+    }
     /// The merges made here this session that stand: each identity merged
     /// away, as it stood before, and the key of the identity it is in now.
     /// The mapping links the one into the other (#1527 Decision 15).
@@ -1241,7 +1257,9 @@ impl Review {
         ops
     }
     /// Keys of identities merged away here this session that stand alone
-    /// again: an Undo split them off, and the mapping splits them too.
+    /// again: an Undo took the merge back before the mapping had it, or in
+    /// an Unfiled document, whose own mapping no other document writes. A
+    /// Project keeps a merge it has (#1527 Decision 19).
     pub fn split_keys(&self) -> Vec<String> {
         let active = self.active_identities();
         let mut keys: Vec<String> = (self.merged_away.keys())
@@ -1259,95 +1277,23 @@ impl Review {
         keys
     }
     /// [`Self::merge_ops`] the Project does not have from this review yet:
-    /// a mapping other documents write takes a merge once, so a later save
-    /// never makes again one that another member's Undo split since
-    /// (#1527 Decision 15). [`Self::mark_merges_sent`] once it has them.
+    /// a mapping other documents write takes a merge once (#1527 Decision
+    /// 15). [`Self::mark_merges_sent`] once it has them.
     pub fn unsent_merge_ops(&self) -> Vec<(super::restore::ExportedIdentity, String)> {
         let mut ops = self.merge_ops();
         ops.retain(|(own, _)| !self.merges_sent.contains(&own.id));
         ops
     }
-    /// [`Self::split_keys`] of merges the Project has from this review:
-    /// one never sent has nothing there to split.
-    pub fn unsent_split_keys(&self) -> Vec<String> {
-        let mut keys = self.split_keys();
-        keys.retain(|key| self.merges_sent.contains(key));
-        keys
-    }
-    /// The Project took `merges` and `splits` (as
-    /// [`Self::unsent_merge_ops`] and [`Self::unsent_split_keys`] gave
-    /// them): none is sent again.
-    pub fn mark_merges_sent(
-        &mut self,
-        merges: &[(super::restore::ExportedIdentity, String)],
-        splits: &[String],
-    ) {
+    /// The Project took `merges` (as [`Self::unsent_merge_ops`] gave them):
+    /// none is sent again.
+    pub fn mark_merges_sent(&mut self, merges: &[(super::restore::ExportedIdentity, String)]) {
         for (own, _) in merges {
             self.merges_sent.insert(own.id.clone());
-        }
-        for key in splits {
-            self.merges_sent.remove(key);
         }
     }
     /// The keys identity `id` took in by a merge.
     pub fn absorbed_keys(&self, id: u64) -> &[String] {
         self.identities.absorbed(id)
-    }
-    /// Split the identity of key `key` off the identity `into` it was merged
-    /// into here, as another member's Undo split it in the mapping: its
-    /// wordings and its earlier alias are its own again. Returns its local
-    /// id; [`Self::split_occurrences`] gives the plans for its mentions.
-    pub fn split_off(&mut self, key: &str, into: u64) -> Result<u64, String> {
-        self.revision.advance();
-        let from = (self.identities.ids())
-            .find(|id| *id != into && self.identity(*id).is_some_and(|i| i.key == key))
-            .ok_or("Identity is no longer available.")?;
-        let alias = self
-            .identity(from)
-            .map(|i| i.alias.clone())
-            .unwrap_or_default();
-        let groups: Vec<u64> = (self.variants().iter())
-            .filter(|v| v.identity == from && self.variant_identity(v.id) == Some(into))
-            .map(|v| v.id)
-            .collect();
-        let policy = Arc::make_mut(&mut self.identities.policy);
-        for group in &groups {
-            policy.variants.remove(group);
-            policy.automatic.remove(group);
-        }
-        if let Some(absorbed) = policy.absorbed.get_mut(&into) {
-            absorbed.retain(|k| k != key);
-        }
-        if let Some(retired) = policy.retired.get_mut(&into) {
-            retired.retain(|a| *a != alias);
-        }
-        self.merged_away.remove(key);
-        self.merges_sent.remove(key);
-        self.sync_identity_variants();
-        Ok(from)
-    }
-    /// After [`Self::split_off`] of each (from, into) in `split`: plans that
-    /// give `from`'s own wordings, applied under `into`, its identity and
-    /// alias again.
-    pub fn split_occurrences(&self, split: &[(u64, u64)]) -> Vec<super::tracking::ReplacementPlan> {
-        (self.tracking.applied.iter())
-            .filter_map(|applied| {
-                let (from, _) = split.iter().find(|(from, into)| {
-                    applied.step.identity == *into
-                        && self.variants().iter().any(|v| {
-                            v.identity == *from && v.original.as_ref() == applied.step.original()
-                        })
-                })?;
-                let identity = self.identity(*from)?;
-                Some(super::tracking::ReplacementPlan {
-                    range: applied.range.clone(),
-                    before: applied.step.after.clone(),
-                    after: identity.alias.as_str().into(),
-                    category: identity.category,
-                    identity: *from,
-                })
-            })
-            .collect()
     }
     /// The identity currently called `alias`, preferring one with mentions.
     pub fn identity_by_alias(&self, alias: &str) -> Option<u64> {
@@ -1522,7 +1468,7 @@ impl Review {
     }
     /// [`Self::merge_identity`] made elsewhere and followed here (another
     /// member's merge, a join, a move): not this review's to send to the
-    /// mapping, nor to split by an Undo ([`Self::merge_ops`]).
+    /// mapping ([`Self::merge_ops`]).
     pub fn follow_merge(&mut self, from: u64, target: u64) -> Result<(), String> {
         self.merge_identity_as(from, target, false)
     }
@@ -1541,7 +1487,7 @@ impl Review {
             self.restore_identity_snapshot(old);
         } else if !authored {
             // Another's merge now, even one this review made and undid
-            // before: not this review's to send again or to split.
+            // before: not this review's to send again.
             for key in &keys {
                 self.merged_away.remove(key);
                 self.merges_sent.remove(key);

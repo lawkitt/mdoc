@@ -310,7 +310,7 @@ fn a_reply_restores_the_same_people_after_a_merge() {
     let project = vault
         .update_project(&project.id, |p| {
             p.mapping
-                .fold_document(&[merged.clone()], &[(own, merged.id.clone())], &[], None);
+                .fold_document(&[merged.clone()], &[(own, merged.id.clone())], None);
             p.mapping.merge(&[person("PERSON_3", &["Tom Reed"])]);
         })
         .unwrap();

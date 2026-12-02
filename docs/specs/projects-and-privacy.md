@@ -61,6 +61,9 @@ in [CONTEXT.md](../../CONTEXT.md).
   go; a document's replies go with the document.
 - There is no project-wide undo: a change reaches other open members as an edit
   in each one's own history.
+- A merge that has reached the Project stays merged: a document's Undo leaves
+  it, with a notice, and no member separates it
+  ([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 19).
 - Encryption at rest protects against other people and casual inspection,
   not against malware running as the same user.
 - Pseudonymized text is still personal data; never call a Project or its output

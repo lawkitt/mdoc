@@ -401,10 +401,13 @@ struct Pending {
     not_names: Vec<(String, String)>,
     /// Marks taken back, by identity id (`Review::cancelled_pairs`).
     cancelled: Vec<(String, String)>,
-    /// Merges made here this session (`Review::merge_ops`) and those an
-    /// Undo took back (`Review::split_keys`); in a Project only those it
-    /// does not have yet, each sent once (`Review::unsent_merge_ops`).
+    /// Merges made here this session (`Review::merge_ops`); in a Project
+    /// only those it does not have yet, each sent once
+    /// (`Review::unsent_merge_ops`), and kept whatever Undo does here
+    /// (#1527 Decision 19).
     merges: Vec<(ExportedIdentity, String)>,
+    /// Unfiled: merges an Undo here took back (`Review::split_keys`), which
+    /// its own mapping, written by no other document, takes back too.
     split: Vec<String>,
     /// What the mapping gave back for this document to follow before it is
     /// written: names renumbered, merged elsewhere or given a new id.
@@ -440,7 +443,8 @@ struct Written {
 impl Document {
     fn vault_pending(&self) -> Pending {
         // A Project's mapping, which other documents write, takes a merge
-        // and its Undo once; an Unfiled document's own, every save.
+        // once and keeps it; an Unfiled document's own takes merges and
+        // their Undo every save.
         let in_project = (self.vault.as_ref()).is_some_and(|place| place.project.is_some());
         Pending {
             generation: self.generation,
@@ -459,7 +463,7 @@ impl Document {
                 false => self.review.review.merge_ops(),
             },
             split: match in_project {
-                true => self.review.review.unsent_split_keys(),
+                true => Vec::new(),
                 false => self.review.review.split_keys(),
             },
             follow: Vec::new(),
@@ -501,7 +505,7 @@ impl Document {
     /// The document is saved as it was when `pending` was taken.
     fn vault_saved_as(&mut self, pending: &Pending, written: Written) {
         if written.project.is_some() {
-            (self.review.review).mark_merges_sent(&pending.merges, &pending.split);
+            (self.review.review).mark_merges_sent(&pending.merges);
         }
         self.vault = Some(Place {
             id: Some(written.id),
@@ -778,8 +782,8 @@ impl Pending {
                 // before anything is written.
                 if stored.project.is_none() {
                     let mut probe = stored.mapping.clone();
-                    self.follow =
-                        probe.fold_document(&self.identities, &self.merges, &self.split, Some(id));
+                    probe.split(&self.split);
+                    self.follow = probe.fold_document(&self.identities, &self.merges, Some(id));
                     if !self.follow.is_empty() {
                         return Ok(None);
                     }
@@ -857,12 +861,8 @@ impl Pending {
             record.names_checked_by_hand = self.checked;
             if record.project.is_none() {
                 // Unfiled: no other document shares its names.
-                (record.mapping).fold_document(
-                    &self.identities,
-                    &self.merges,
-                    &self.split,
-                    Some(&id),
-                );
+                record.mapping.split(&self.split);
+                (record.mapping).fold_document(&self.identities, &self.merges, Some(&id));
                 record.mapping.refill(&self.kept, &id);
                 (record.mapping).leave_off(
                     &self.not_names,
@@ -901,12 +901,8 @@ impl Pending {
             return Ok(None);
         }
         let mut changed = project.clone();
-        self.follow = (changed.mapping).fold_document(
-            &self.identities,
-            &self.merges,
-            &self.split,
-            Some(document),
-        );
+        self.follow =
+            (changed.mapping).fold_document(&self.identities, &self.merges, Some(document));
         // Followed first: written as it is, it would hold an alias the
         // Project gives someone else.
         if !self.follow.is_empty() {

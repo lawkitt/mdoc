@@ -64,19 +64,17 @@ impl DocumentView {
             return Ok(());
         }
         let old = self.pii.review.identity_snapshot();
-        self.follow_identities_since(old, changes, &[], &[], cx)
+        self.follow_identities_since(old, changes, &[], cx)
     }
     /// Retag `changes` as one undo step with what changed since `old`, the
     /// identities as they were before it, after merges (`merged`, from and
-    /// into) and splits (`split`, from and into) already made in the
-    /// policy: their applied mentions and pinned occurrences move with
-    /// them, in the same step.
+    /// into) already made in the policy: their applied mentions and pinned
+    /// occurrences move with them, in the same step.
     fn follow_identities_since(
         &mut self,
         old: mdoc_pii::IdentitySnapshot,
         changes: &[(u64, String, Category, bool)],
         merged: &[(u64, u64)],
-        split: &[(u64, u64)],
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         if let Err(error) = self.pii.review.reassign_aliases(changes) {
@@ -92,9 +90,6 @@ impl DocumentView {
             }
         };
         let (moved, pins) = self.pii.review.merged_occurrences(merged);
-        let moved = moved
-            .into_iter()
-            .chain(self.pii.review.split_occurrences(split));
         for plan in moved {
             plans.retain(|p| p.range != plan.range);
             plans.push(plan);
@@ -126,15 +121,14 @@ impl DocumentView {
         reserved: &[String],
         cx: &mut Context<Self>,
     ) -> Result<JoinSummary, String> {
+        // A forgotten name's alias stays its own: no identity here keeps it
+        // as an earlier one, or each join would number that one again.
+        self.pii.review.drop_retired_aliases(reserved);
         let document = self.pii.review.export_identities_with_ids();
         // A member: its identities are the Project's by id, or its own.
-        let mut plan = plan_join(identities, &document, reserved, Linking::ById);
-        // A merge this tab's own Undo took back stays undone: its save
-        // splits it in the Project.
-        let undone = self.pii.review.unsent_split_keys();
-        (plan.merges).retain(|(from, _)| {
-            (self.pii.review.identity(*from)).is_none_or(|from| !undone.contains(&from.key))
-        });
+        // A merge the Project has is made here too, even one this tab's
+        // Undo took back: the Project keeps it (#1527 Decision 19).
+        let plan = plan_join(identities, &document, reserved, Linking::ById);
         self.pii.review.reserve_aliases(reserved);
         self.project.set_names(identities.to_vec());
         let history = self.editor.read(cx).history_id();
@@ -148,7 +142,7 @@ impl DocumentView {
             self.pii.review.rekey(*id, key)?;
         }
         if !plan.changes.is_empty() || !plan.merges.is_empty() {
-            self.follow_identities_since(old.clone(), &plan.changes, &plan.merges, &[], cx)?;
+            self.follow_identities_since(old.clone(), &plan.changes, &plan.merges, cx)?;
         }
         let before = self.pii.review.remaining();
         if !plan.unmatched.is_empty() {
@@ -184,33 +178,21 @@ impl DocumentView {
     /// Follow what the Project changed, by id: `renames` are its
     /// identities whose alias or category changed, or that took in others
     /// by a merge, and this tab's identity of each id takes its alias; one
-    /// it merged in is merged here too. Project names this tab lacks are
-    /// added.
+    /// it merged in is merged here too, even after this tab's Undo took it
+    /// back, since the Project keeps it (#1527 Decision 19). Project names
+    /// this tab lacks are added. Returns how many merges it made here.
     pub(crate) fn sync_project_identities(
         &mut self,
         renames: &[ExportedIdentity],
         identities: &[ExportedIdentity],
         cx: &mut Context<Self>,
-    ) {
+    ) -> usize {
         self.project.set_names(identities.to_vec());
         let source = self.editor.read(cx).text().to_owned();
         let old = self.pii.review.identity_snapshot();
-        let (mut merged, mut split) = (Vec::new(), Vec::new());
+        let mut merged = Vec::new();
         for rename in renames {
-            let into = self.pii.review.identity_by_key(&rename.id);
-            // An Undo in another member split these off: split here too.
-            if let Some(into) = into {
-                let gone: Vec<String> = (self.pii.review.absorbed_keys(into).iter())
-                    .filter(|key| !rename.absorbed.contains(key))
-                    .cloned()
-                    .collect();
-                for key in gone {
-                    if let Ok(from) = self.pii.review.split_off(&key, into) {
-                        split.push((from, into));
-                    }
-                }
-            }
-            let mut into = into;
+            let mut into = self.pii.review.identity_by_key(&rename.id);
             for gone in &rename.absorbed {
                 let review = &mut self.pii.review;
                 // Merged here already: nothing to follow.
@@ -236,8 +218,7 @@ impl DocumentView {
                         let _ = review.rekey(from, &rename.id);
                     }
                     // Merged into one this tab lacks: that one comes in,
-                    // and this one keeps its own place in it, for an Undo
-                    // to split again.
+                    // and this one keeps its own place in it.
                     None => {
                         let seeded = review.seed(std::slice::from_ref(rename), &source);
                         if let Some(&target) = seeded.first()
@@ -262,7 +243,7 @@ impl DocumentView {
             .collect();
         let rekeyed = !Arc::ptr_eq(&old, &self.pii.review.identity_snapshot());
         if (rekeyed || !changes.is_empty())
-            && let Err(error) = self.follow_identities_since(old, &changes, &merged, &split, cx)
+            && let Err(error) = self.follow_identities_since(old, &changes, &merged, cx)
         {
             self.pii.error = Some(text::could_not_follow(error));
         }
@@ -277,6 +258,7 @@ impl DocumentView {
             self.review_changed(cx);
         }
         cx.notify();
+        merged.len()
     }
 
     /// Enter in the Project-name field: add its name to the Project and empty it.

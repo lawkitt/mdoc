@@ -484,15 +484,15 @@ impl Mapping {
 
     /// A document's save: its identities ([`Self::merge_from`]), with the
     /// merges its user made since it opened (`merges`: each identity merged
-    /// away, as it stood before, and the id it went into) and the ones an
-    /// Undo there took back (`splits`). Only the document where they were
-    /// made sends them; a save never asserts a merge by what it exports
-    /// (#1527 Decision 15). Returns the identities it must follow.
+    /// away, as it stood before, and the id it went into). Only the document
+    /// where they were made sends them; a save never asserts a merge by what
+    /// it exports (#1527 Decision 15), and no save takes one back: a merge
+    /// stays (Decision 19), and the document follows it. Returns the
+    /// identities it must follow.
     pub fn fold_document(
         &mut self,
         exported: &[ExportedIdentity],
         merges: &[(ExportedIdentity, String)],
-        splits: &[String],
         document: Option<&str>,
     ) -> Vec<ExportedIdentity> {
         // What a merged identity brought stays its own: the identity it went
@@ -515,15 +515,16 @@ impl Mapping {
                     .retain(|id| *id != own.id && !own.absorbed.contains(id));
             }
         }
-        self.split(splits);
         let follow = self.merge_from(&exported, document);
         self.link(merges);
         follow
     }
 
-    /// Undo of a merge where it was made: each identity of `keys` stands
-    /// on its own again, with the aliases and wordings it kept. A key with
-    /// no record here leaves the identity it was folded into.
+    /// Undo of a merge in an Unfiled document, whose own mapping no other
+    /// document writes: each identity of `keys` stands on its own again,
+    /// with the aliases and wordings it kept. A key with no record here
+    /// leaves the identity it was folded into. A Project's mapping is never
+    /// split: a merge it has stays (#1527 Decision 19).
     pub fn split(&mut self, keys: &[String]) {
         for key in keys {
             if let Some(at) = self.position_of(key) {
@@ -643,8 +644,8 @@ impl Mapping {
             }
             // What it says it absorbed is no merge: only the document that
             // made one sends it ([`Self::fold_document`]). An id with no
-            // record here folds in; one that stands on its own here was
-            // split off, and the document follows that.
+            // record here folds in; one that stands on its own here stands
+            // on its own, and the document follows that.
             let root = self.identity(&id).map(|i| self.root(i).id.clone());
             // Wordings an identity it says it absorbed keeps for itself
             // are not this one's.
@@ -664,8 +665,7 @@ impl Mapping {
             }
             // Merged into another here: it keeps its record and its alias,
             // takes the wordings it brings, and the document follows the
-            // identity it shows as. Only an Undo where it was merged splits
-            // it ([`Self::split`]).
+            // identity it shows as: a merge stays (#1527 Decision 19).
             if let Some(at) = self.position_of(&id)
                 && let Some(root) = root.filter(|root| *root != id)
             {
@@ -687,8 +687,7 @@ impl Mapping {
                 && let Some(holder) = (self.identities.iter()).position(|i| i.folded.contains(&id))
             {
                 // Another document merged it: it takes the wordings, keeps
-                // its alias, and the document follows. Only an Undo where
-                // it was merged splits it again ([`Self::split`]).
+                // its alias, and the document follows.
                 found = Some(holder);
                 follow.push(self.identities[holder].id.clone());
             }

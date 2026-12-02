@@ -270,7 +270,7 @@ fn renames_are_matched_by_id() {
     merged.absorbed.push("b".into());
     let mut after = before.clone();
     let own = with_id(person("PERSON_2", &["Ms Bennett"]), "b");
-    assert!((after.fold_document(&[merged], &[(own, "a".into())], &[], None)).is_empty());
+    assert!((after.fold_document(&[merged], &[(own, "a".into())], None)).is_empty());
     assert_eq!(after.identities.len(), 3, "b keeps its record");
     let renames = after.renames_since(&before);
     assert_eq!(renames.len(), 1);
@@ -309,7 +309,7 @@ fn a_merge_is_a_link() {
     let mut merged = with_id(person("PERSON_2", &["Ms Bennett", "Maya Bennett"]), "b");
     merged.previous = vec!["PERSON_1".into()];
     merged.absorbed = vec!["a".into()];
-    let follow = mapping.fold_document(&[merged.clone()], &[(own, "b".into())], &[], None);
+    let follow = mapping.fold_document(&[merged.clone()], &[(own, "b".into())], None);
     assert!(follow.is_empty());
     assert_aliases_unique(&mapping);
     let a = mapping.identity("a").unwrap();
@@ -344,8 +344,11 @@ fn a_merge_is_a_link() {
     ];
     mapping.merge(&stale);
     assert_eq!(mapping, expected, "a save never splits a merge by itself");
-    // The document that merged undoes it and says so: both stand alone.
-    mapping.fold_document(&stale, &[], &["a".to_string()], None);
+    // An Unfiled document that merged undoes it and says so: its own
+    // mapping, which no other document writes, splits them. A Project's
+    // never does (#1527 Decision 19).
+    mapping.split(&["a".to_string()]);
+    mapping.fold_document(&stale, &[], None);
     assert_aliases_unique(&mapping);
     let a = mapping.identity("a").unwrap();
     let b = mapping.identity("b").unwrap();
@@ -370,8 +373,8 @@ fn a_merge_is_a_link() {
 }
 
 /// Review of #1528, round 2, finding 6: a renamed identity merged and
-/// split again keeps every alias it had; `PERSON_1` never names the
-/// identity it was merged into.
+/// split again in an Unfiled document's mapping keeps every alias it had;
+/// `PERSON_1` never names the identity it was merged into.
 #[test]
 fn an_undone_merge_keeps_every_alias_of_the_merged_identity() {
     let mut mapping = mapping(&[
@@ -387,13 +390,14 @@ fn an_undone_merge_keeps_every_alias_of_the_merged_identity() {
     let mut merged = with_id(person("PERSON_2", &["Boris Ivanov", "Anna Petrova"]), "b");
     merged.previous = vec!["WITNESS".into(), "PERSON_1".into()];
     merged.absorbed = vec!["a".into()];
-    mapping.fold_document(&[merged], &[(own.clone(), "b".into())], &[], None);
+    mapping.fold_document(&[merged], &[(own.clone(), "b".into())], None);
     assert_eq!(
         restored(&mapping, "WITNESS, PERSON_1."),
         "Boris Ivanov, Boris Ivanov."
     );
     let b = with_id(person("PERSON_2", &["Boris Ivanov"]), "b");
-    mapping.fold_document(&[own, b], &[], &["a".to_string()], None);
+    mapping.split(&["a".to_string()]);
+    mapping.fold_document(&[own, b], &[], None);
     assert_aliases_unique(&mapping);
     assert_eq!(mapping.identity_named("PERSON_1").unwrap().id, "a");
     assert_eq!(mapping.identity_named("WITNESS").unwrap().id, "a");
@@ -404,7 +408,7 @@ fn an_undone_merge_keeps_every_alias_of_the_merged_identity() {
 }
 
 /// #1527 Decision 16: forgetting an identity forgets every identity merged
-/// into it; an Undo of the merge after that brings no wording back.
+/// into it; a save after an Undo of the merge brings no wording back.
 #[test]
 fn forget_takes_the_identities_merged_in() {
     let folder = Folder::new();
@@ -423,9 +427,9 @@ fn forget_takes_the_identities_merged_in() {
     let project = vault
         .update_project(&project.id, |p| {
             p.mapping
-                .fold_document(&[merged], &[(own.clone(), "b".into())], &[], None);
+                .fold_document(&[merged], &[(own.clone(), "b".into())], None);
             assert!(p.forget_identity("b"));
-            p.mapping.fold_document(&[own], &[], &["a".into()], None);
+            p.mapping.fold_document(&[own], &[], None);
         })
         .unwrap();
     assert!(project.mapping.exported().is_empty());
@@ -476,7 +480,7 @@ fn a_move_follows_a_merge_the_project_joined_made() {
     vault
         .update_project(&to.id, |p| {
             p.mapping
-                .fold_document(&[merged], &[(own, "b".into())], &[], None);
+                .fold_document(&[merged], &[(own, "b".into())], None);
         })
         .unwrap();
     let moved = vault.move_document(&note, Some(&to.id)).unwrap();
@@ -1934,12 +1938,8 @@ fn a_v0_4_0_review_read_after_a_merge_keeps_each_name_its_id() {
                     let mut merged =
                         with_id(person("PERSON_2", &["Boris Ivanov", "Anna Petrova"]), "b");
                     merged.absorbed = vec!["a".into()];
-                    p.mapping.fold_document(
-                        &[merged],
-                        &[(names[0].clone(), "b".into())],
-                        &[],
-                        None,
-                    );
+                    p.mapping
+                        .fold_document(&[merged], &[(names[0].clone(), "b".into())], None);
                 }
             })
             .unwrap();
@@ -2055,7 +2055,7 @@ fn a_merged_into_b() -> Mapping {
     let mut merged = with_id(person("PERSON_2", &["Bob Hart", "Ann Lee"]), "b");
     merged.previous = vec!["PERSON_1".into()];
     merged.absorbed = vec!["a".into()];
-    mapping.fold_document(&[merged], &[(own, "b".into())], &[], None);
+    mapping.fold_document(&[merged], &[(own, "b".into())], None);
     mapping
 }
 
@@ -2115,14 +2115,10 @@ fn chain(first: usize, second: usize, third: usize) -> (Folder, String, [String;
     let project = new_project(&vault, "Chain", &review.export_identities());
     review.merge_identity(ids[first], ids[second]).unwrap();
     review.merge_identity(ids[second], ids[third]).unwrap();
-    let (exported, merges, splits) = (
-        review.export_identities(),
-        review.unsent_merge_ops(),
-        review.unsent_split_keys(),
-    );
+    let (exported, merges) = (review.export_identities(), review.unsent_merge_ops());
     vault
         .update_project(&project.id, |p| {
-            p.mapping.fold_document(&exported, &merges, &splits, None);
+            p.mapping.fold_document(&exported, &merges, None);
         })
         .unwrap();
     drop(vault);

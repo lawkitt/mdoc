@@ -145,21 +145,18 @@ impl Projects {
 /// Fold a document's names into `mapping`, its Project's: its identities,
 /// what an undo of its Not a name gave back, and its Not a name wordings,
 /// which stay where `in_use` finds their alias restored in another
-/// document; `merges` are the merges its user made, `split` those an Undo
-/// in it took back. Returns the identities the document must follow
-/// ([`Mapping::fold_document`]).
-#[allow(clippy::too_many_arguments)]
+/// document; `merges` are the merges its user made. Returns the identities
+/// the document must follow ([`Mapping::fold_document`]).
 pub(super) fn fold(
     mapping: &mut Mapping,
     identities: &[ExportedIdentity],
     merges: &[(ExportedIdentity, String)],
-    split: &[String],
     kept: &[(String, String)],
     not_names: &[(String, String)],
     document: &str,
     in_use: impl Fn(&str) -> bool,
 ) -> Vec<ExportedIdentity> {
-    let follow = mapping.fold_document(identities, merges, split, Some(document));
+    let follow = mapping.fold_document(identities, merges, Some(document));
     mapping.refill(kept, document);
     mapping.drop_wordings(not_names, document, |identity| in_use(&identity.alias));
     follow

@@ -117,12 +117,10 @@ pub(super) fn save_vault(
             // In a Project its names are the Project's.
             if document.project.is_none() {
                 let (names, mapping) = (&save.names, &mut document.mapping);
-                mapping.fold_document(
-                    &names.identities,
-                    &names.merges,
-                    &names.split,
-                    Some(id.as_str()),
-                );
+                // Its own mapping, which no other document writes: an Undo
+                // here takes a merge back there too.
+                mapping.split(&names.split);
+                mapping.fold_document(&names.identities, &names.merges, Some(id.as_str()));
                 mapping.refill(&names.kept, id.as_str());
                 mapping.leave_off(
                     &names.not_names,

@@ -216,8 +216,8 @@ pub struct Review {
     /// Not saved: undo does not outlive the session.
     merged_away: HashMap<String, restore::ExportedIdentity>,
     /// Keys of `merged_away` whose merge the Project has from this review:
-    /// a merge is sent once, its Undo once after it (#1527 Decision 15;
-    /// [`Self::unsent_merge_ops`]).
+    /// a merge is sent once (#1527 Decision 15; [`Self::unsent_merge_ops`]),
+    /// and the Project keeps it whatever Undo does here (Decision 19).
     merges_sent: HashSet<String>,
 }
 

@@ -85,7 +85,8 @@ pub(in crate::workspace) struct Names {
     /// Merges made here this session (`Review::merge_ops`), and those an
     /// Undo took back (`Review::split_keys`), all of them every save: only
     /// an Unfiled document's own mapping takes them here. A Project takes
-    /// each once, at its fold (`Review::unsent_merge_ops`).
+    /// each merge once, at its fold (`Review::unsent_merge_ops`), and keeps
+    /// it (#1527 Decision 19).
     pub(super) merges: Vec<(ExportedIdentity, String)>,
     pub(super) split: Vec<String>,
 }

@@ -782,14 +782,13 @@ impl ReviewText {
         reserved: &[String],
         linking: Linking,
     ) -> Result<(), CoreError> {
+        // A forgotten name's alias stays its own: no identity here keeps it
+        // as an earlier one, or each join would number that one again.
+        self.review.drop_retired_aliases(reserved);
         let document = self.review.export_identities_with_ids();
-        let mut plan = plan_join(project, &document, reserved, linking);
-        // A merge this review's own Undo took back stays undone: its save
-        // splits it in the Project.
-        let undone = self.review.unsent_split_keys();
-        (plan.merges).retain(|(from, _)| {
-            (self.review.identity(*from)).is_none_or(|from| !undone.contains(&from.key))
-        });
+        // A merge the Project has is made here too, even one this review's
+        // Undo took back: the Project keeps it (#1527 Decision 19).
+        let plan = plan_join(project, &document, reserved, linking);
         self.review.reserve_aliases(reserved);
         let history = self.history;
         let old = self.review.identity_snapshot();
@@ -802,7 +801,7 @@ impl ReviewText {
             self.review.rekey(*id, key).map_err(CoreError::review)?;
         }
         if !plan.changes.is_empty() || !plan.merges.is_empty() {
-            self.follow_since(old.clone(), &plan.changes, &plan.merges, &[])?;
+            self.follow_since(old.clone(), &plan.changes, &plan.merges)?;
         }
         // Joining again (each save does, against the Project as stored now)
         // seeds only names this review does not know yet, as a Project-wide
@@ -842,15 +841,14 @@ impl ReviewText {
     /// Retag identities and rewrite their applied aliases as one step
     /// (`retag_identities`).
     /// Retag `changes` as one step with what changed since `old`, after
-    /// merges (`merged`, from and into) and splits (`split`) already made in
-    /// the policy: their applied mentions and pinned occurrences move with
-    /// them (`follow_identities_since`).
+    /// merges (`merged`, from and into) already made in the policy: their
+    /// applied mentions and pinned occurrences move with them
+    /// (`follow_identities_since`).
     fn follow_since(
         &mut self,
         old: IdentitySnapshot,
         changes: &[(u64, String, Category, bool)],
         merged: &[(u64, u64)],
-        split: &[(u64, u64)],
     ) -> Result<(), CoreError> {
         if let Err(error) = self.review.reassign_aliases(changes) {
             self.review.restore_identity_snapshot(old);
@@ -864,10 +862,7 @@ impl ReviewText {
             }
         };
         let (moved, pins) = self.review.merged_occurrences(merged);
-        for plan in moved
-            .into_iter()
-            .chain(self.review.split_occurrences(split))
-        {
+        for plan in moved {
             plans.retain(|p| p.range != plan.range);
             plans.push(plan);
         }
@@ -887,8 +882,9 @@ impl ReviewText {
 
     /// Follow what the Project changed, by id, as a desktop tab does
     /// (`sync_project_identities`): `renames` are its identities whose
-    /// alias or category changed, that took in others by a merge or that an
-    /// Undo split; the Project names this review lacks are proposed.
+    /// alias or category changed or that took in others by a merge, which
+    /// is made here too, even after this review's Undo took it back (#1527
+    /// Decision 19); the Project names this review lacks are proposed.
     pub fn follow_project(
         &mut self,
         renames: &[ExportedIdentity],
@@ -904,21 +900,9 @@ impl ReviewText {
         identities: &[ExportedIdentity],
     ) -> Result<(), CoreError> {
         let old = self.review.identity_snapshot();
-        let (mut merged, mut split) = (Vec::new(), Vec::new());
+        let mut merged = Vec::new();
         for rename in renames {
-            let into = self.review.identity_by_key(&rename.id);
-            if let Some(into) = into {
-                let gone: Vec<String> = (self.review.absorbed_keys(into).iter())
-                    .filter(|key| !rename.absorbed.contains(key))
-                    .cloned()
-                    .collect();
-                for key in gone {
-                    if let Ok(from) = self.review.split_off(&key, into) {
-                        split.push((from, into));
-                    }
-                }
-            }
-            let mut into = into;
+            let mut into = self.review.identity_by_key(&rename.id);
             for gone in &rename.absorbed {
                 // Merged here already: nothing to follow.
                 if into.is_some_and(|into| self.review.absorbed_keys(into).contains(gone)) {
@@ -940,8 +924,7 @@ impl ReviewText {
                         let _ = self.review.rekey(from, &rename.id);
                     }
                     // Merged into one this review lacks: that one comes
-                    // in, and this one keeps its own place in it, for an
-                    // Undo to split again.
+                    // in, and this one keeps its own place in it.
                     None => {
                         let text = self.text.clone();
                         let seeded = self.review.seed(std::slice::from_ref(rename), &text);
@@ -964,7 +947,7 @@ impl ReviewText {
             })
             .collect();
         if !std::sync::Arc::ptr_eq(&old, &self.review.identity_snapshot()) || !changes.is_empty() {
-            self.follow_since(old, &changes, &merged, &split)?;
+            self.follow_since(old, &changes, &merged)?;
         }
         let missing: Vec<_> = (identities.iter())
             .filter(|c| self.review.lacks(c))

@@ -320,7 +320,7 @@ impl Workspace {
                 .map_err(|error| error.to_string())?;
             }
         }
-        let (link, identities, not_names, kept, merges, split) = {
+        let (link, identities, not_names, kept, merges) = {
             let v = view.read(cx);
             let Some(link) = v.project.link().cloned() else {
                 return Ok(());
@@ -332,9 +332,9 @@ impl Workspace {
                 review.not_a_name_pairs(),
                 review.kept_pairs(),
                 // Sent once: the Project's mapping other members write
-                // takes each merge and its Undo a single time.
+                // takes each merge a single time, and keeps it (#1527
+                // Decision 19).
                 review.unsent_merge_ops(),
-                review.unsent_split_keys(),
             )
         };
         // Its Keeps and manual marks since the last save, for the Project's
@@ -373,7 +373,6 @@ impl Workspace {
                 &mut project.mapping,
                 &identities,
                 &merges,
-                &split,
                 &kept,
                 &not_names,
                 &member,
@@ -403,25 +402,29 @@ impl Workspace {
             if project.mapping == before && project.lists == lists_before {
                 return None;
             }
-            // Renamed, recategorized, merged or split identities, by id.
+            // Renamed, recategorized or merged identities, by id.
             let renames = project.mapping.renames_since(&before);
             let added = project.mapping.identities.len() > before.identities.len();
             Some((renames, added, project.mapping.exported(), lists))
         });
-        if sent && !(merges.is_empty() && split.is_empty()) {
+        if sent && !merges.is_empty() {
             view.update(cx, |view, _| {
-                view.pii.review_mut().mark_merges_sent(&merges, &split)
+                view.pii.review_mut().mark_merges_sent(&merges)
             });
         }
         // This tab's own: names renumbered, merged elsewhere or given a new
-        // id; no other member has them.
+        // id; no other member has them. A merge it makes again is one its
+        // Undo took back, which the Project keeps (#1527 Decision 19).
         if !follow.is_empty() {
             let exported = (self.projects.project(&link.id))
                 .map(|project| project.mapping.exported())
                 .unwrap_or_default();
-            view.update(cx, |view, cx| {
+            let merged = view.update(cx, |view, cx| {
                 view.sync_project_identities(&follow, &exported, cx)
             });
+            if merged > 0 {
+                self.notices.post(text::NAMES_STAY_MERGED);
+            }
         }
         let Some((renames, added, exported, lists)) = folded else {
             return Ok(());
