@@ -4163,3 +4163,38 @@ fn a_rename_reserves_its_alias_in_the_shared_numbering() {
     let bob = second.variant_identity(group).unwrap();
     assert_ne!(second.identity(bob).unwrap().alias, "PERSON_2");
 }
+
+/// The property test's seed 277: Anna is merged into Boris, so Boris keeps
+/// Anna's alias as an earlier one, and the review then numbers from a
+/// mapping that never had the merge (its Project deleted, the document
+/// Unfiled). A scan rebuilds the review's taken aliases from its text; the
+/// next new name is still never given an alias an identity here holds,
+/// current or earlier.
+#[test]
+fn a_new_name_never_takes_an_alias_a_merged_name_holds() {
+    let source = "Boris Ivanov met Anna Petrova and Clara Moss.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mark = |review: &mut Review, name: &str| {
+        let at = source.find(name).unwrap();
+        let group = review
+            .add_manual(source, at..at + name.len(), Category::Person)
+            .unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let boris = mark(&mut review, "Boris Ivanov");
+    let anna = mark(&mut review, "Anna Petrova");
+    assert_eq!(review.identity(anna).unwrap().alias, "PERSON_2");
+    review.merge_identity(anna, boris).unwrap();
+    review.refresh(source);
+    // The numbering of a mapping that knows Boris only.
+    let numbers = crate::numbering::Numbers::new(0, ["PERSON_1".to_string()], []);
+    review.set_numbering(std::sync::Arc::new(numbers));
+    assert_ne!(review.next_alias(Category::Person), "PERSON_2");
+    let clara = mark(&mut review, "Clara Moss");
+    let alias = review.identity(clara).unwrap().alias.clone();
+    assert!(
+        !["PERSON_1", "PERSON_2"].contains(&alias.as_str()),
+        "{alias}"
+    );
+}

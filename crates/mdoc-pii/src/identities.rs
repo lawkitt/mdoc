@@ -1434,15 +1434,26 @@ impl Review {
             Some(self.next_alias(category))
         }
     }
+    /// Whether `alias` is taken here: a token the text or a proposal uses,
+    /// a reserved one, or one an identity of this review holds now or held
+    /// before, merged into another or not, whatever mapping the numbering
+    /// came from (the property test's seed 277).
+    fn alias_taken(&self, alias: &str) -> bool {
+        self.occupied_tokens.contains(alias)
+            || (self.identities.ids())
+                .filter_map(|id| self.identities.get(id))
+                .any(|identity| identity.alias == alias)
+            || (self.identities.policy.retired.values())
+                .any(|retired| retired.iter().any(|a| a == alias))
+    }
     /// Preview without reserving a token or mutating policy on every render.
     pub fn next_alias(&self, category: Category) -> String {
-        (self.numbering.0).next(category, &|alias| self.occupied_tokens.contains(alias))
+        (self.numbering.0).next(category, &|alias| self.alias_taken(alias))
     }
     /// A new identity's id and alias, from this review's numbering: the
     /// alias is its for good.
     pub(super) fn issue(&mut self, category: Category) -> (String, String) {
-        let occupied = &self.occupied_tokens;
-        let (key, alias) = (self.numbering.0).issue(category, &|alias| occupied.contains(alias));
+        let (key, alias) = (self.numbering.0).issue(category, &|alias| self.alias_taken(alias));
         self.occupied_tokens.insert(alias.clone());
         (key, alias)
     }
