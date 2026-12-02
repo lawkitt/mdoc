@@ -1737,6 +1737,20 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Save, 0, 0, true),
         ],
     ),
+    // A merge made in the member that joined, and undone there: the first
+    // member still gives ORG_1 to the merged name.
+    (
+        177,
+        "after a merge and its Undo, ORG_1 names",
+        &[
+            op(Scan, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Merge, 1, 0, true),
+            op(CopyOut, 1, 0, true),
+            op(Undo, 1, 0, true),
+        ],
+    ),
     // A Forget in a member, then the Undo of an earlier move: the document
     // goes back Unfiled with two names given ORG_1.
     (
@@ -1769,6 +1783,20 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     (
+        309,
+        "names Northwind Ltd where Elm Row LLP stood",
+        &[
+            op(Scan, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Forget, 2, 0, true),
+            op(UndoMove, 2, 0, true),
+        ],
+    ),
+    (
         91,
         "names Anna Petrova where Boris Ivanov stood",
         &[
@@ -1797,6 +1825,43 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 2, 1, true),
             op(Merge, 2, 5, true),
             op(UndoMove, 1, 0, true),
+        ],
+    ),
+    (
+        153,
+        "PERSON_1 names two ids",
+        &[
+            op(Mark, 1, 0, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 2, true),
+            op(UndoMove, 2, 0, true),
+        ],
+    ),
+    // A merge after its Project was deleted, then a mark: one review gives
+    // PERSON_2 to two ids.
+    (
+        277,
+        "PERSON_2 names two ids",
+        &[
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Redo, 1, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(DeleteProject, 1, 3, true),
+            op(DeleteProject, 2, 5, true),
+            op(Merge, 2, 5, true),
+            op(DeleteProject, 2, 0, true),
+            op(Mark, 2, 0, true),
         ],
     ),
     // A merge in a member that moved, then a move: one review gives ORG_1
@@ -1833,8 +1898,20 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 0, 6, true),
         ],
     ),
-    // Two members rename two names to COUNSEL before their folds: until
-    // the fold, the alias names two ids.
+    // Two members rename two names to one custom alias before their folds:
+    // until the fold, the alias names two ids.
+    (
+        159,
+        "CLIENT names two ids",
+        &[
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Rename, 1, 4, true),
+            op(Rename, 0, 1, true),
+        ],
+    ),
     (
         24,
         "COUNSEL names two ids",
@@ -1846,6 +1923,22 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(CopyOut, 2, 0, true),
             op(Rename, 2, 11, true),
             op(Rename, 0, 2, true),
+        ],
+    ),
+    // A rename to the custom alias a Project name already has, after a
+    // Forget: the review and the Project give it to two ids.
+    (
+        272,
+        "WITNESS names two ids",
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Rename, 2, 0, true),
+            op(Mark, 2, 2, true),
+            op(Move, 2, 3, true),
+            op(Forget, 1, 5, true),
+            op(Rename, 2, 0, true),
         ],
     ),
 ];
