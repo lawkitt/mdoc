@@ -585,8 +585,6 @@ impl Mapping {
                 Some(old) => {
                     old.alias != new.alias
                         || old.category != new.category
-                        // Merged into another there: split off since.
-                        || !before.is_root(old)
                         || absorbed(self, &new.id) != absorbed(before, &new.id)
                 }
                 // New here: taking in an identity that stood alone.
@@ -637,8 +635,18 @@ impl Mapping {
                     .retain(|id| *id != own.id && !own.absorbed.contains(id));
             }
         }
-        let follow = self.merge_from(&exported, document);
-        self.link(merges);
+        let mut follow = self.merge_from(&exported, document);
+        // A merge the Project kept from: the document follows both groups.
+        for id in self.link(merges) {
+            let Some(root) = self.bound(&id).map(|i| i.id.clone()) else {
+                continue;
+            };
+            if !follow.iter().any(|f| f.id == root)
+                && let Some(exported) = self.export_of(&root)
+            {
+                follow.push(exported);
+            }
+        }
         follow
     }
 
@@ -659,10 +667,25 @@ impl Mapping {
         }
     }
 
+    /// The merges this mapping holds as links (#1527 Decision 15), as
+    /// [`Self::fold_document`] takes them: each identity merged into
+    /// another, its own record, and the id it went into. An Unfiled
+    /// document's mapping holds only that document's own.
+    pub fn links(&self) -> Vec<(ExportedIdentity, String)> {
+        (self.identities.iter())
+            .filter_map(|identity| {
+                let into = identity.merged_into.clone()?;
+                Some((identity.exported()?, into))
+            })
+            .collect()
+    }
+
     /// Link each identity merged away (as it stood before) into the one it
     /// went into: it keeps its record, made from what it brought when there
-    /// is none here.
-    fn link(&mut self, merges: &[(ExportedIdentity, String)]) {
+    /// is none here. Returns the identities of each merge not made, which
+    /// the document follows.
+    pub fn link(&mut self, merges: &[(ExportedIdentity, String)]) -> Vec<String> {
+        let mut refused = Vec::new();
         for (own, into) in merges {
             let Some(target) = self.bound(into).map(|i| i.id.clone()) else {
                 continue;
@@ -672,6 +695,19 @@ impl Mapping {
                 None => target.clone(),
             };
             if own.id.is_empty() || own.id == target {
+                continue;
+            }
+            // What the Project holds wins: an identity merged into another
+            // group here, by a document this one never saw, stays there; no
+            // link joins the two groups (review of the last step of #1542,
+            // finding 1).
+            let held = match self.identity(&own.id) {
+                Some(identity) if identity.originals.is_empty() => None,
+                Some(identity) => Some(self.root(identity).id.clone()),
+                None => self.bound(&own.id).map(|i| i.id.clone()),
+            };
+            if let Some(held) = held.filter(|held| *held != own.id && *held != target) {
+                refused.extend([held, target]);
                 continue;
             }
             for identity in &mut self.identities {
@@ -713,6 +749,7 @@ impl Mapping {
                 }
             }
         }
+        refused
     }
 
     /// Fold a document's current identities into the mapping, by id.

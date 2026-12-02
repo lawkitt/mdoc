@@ -1882,6 +1882,63 @@ fn a_phone_merge_saved_stays_merged_after_its_undo() {
     );
 }
 
+/// Review of the last step of #1542, finding 1: a member whose review
+/// never saw Ann merged into Mia merges Ann into Kim and saves. What the
+/// Project holds wins: Ann stays Mia's, nothing joins Mia and Kim, and the
+/// stale member follows, Ann's occurrences taking Mia's alias.
+#[test]
+fn a_stale_phone_merge_never_moves_a_name_the_project_linked() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Mia Fox", "Kim Ray"];
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Mia Fox and Kim Ray.",
+        &names,
+        "One",
+    );
+    let (second, two) = saved(
+        &vault,
+        Some(&project.id),
+        "Kim Ray, Mia Fox and Ann Lee.",
+        &names,
+        "Two",
+    );
+    assert_eq!(
+        second.snapshot().unwrap().text,
+        "PERSON_3, PERSON_2 and PERSON_1."
+    );
+    let alias = |session: &DocumentSession, alias: &str| {
+        session.identity_with_alias(alias.into()).unwrap().unwrap()
+    };
+    first
+        .link(alias(&first, "PERSON_1"), alias(&first, "PERSON_2"))
+        .unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    second
+        .link(alias(&second, "PERSON_1"), alias(&second, "PERSON_3"))
+        .unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    let ann = mapping.identity_named("PERSON_1").unwrap();
+    let mia = mapping.identity_named("PERSON_2").unwrap();
+    let kim = mapping.identity_named("PERSON_3").unwrap();
+    assert_eq!(mapping.bound(&ann.id).unwrap().id, mia.id, "{mapping:?}");
+    assert_eq!(mapping.bound(&kim.id).unwrap().id, kim.id, "{mapping:?}");
+    assert_eq!(
+        second.snapshot().unwrap().text,
+        "PERSON_3, PERSON_2 and PERSON_2."
+    );
+    let restore = |text: &str| {
+        let from = crate::vault::SharedFrom::Document { id: two.id.clone() };
+        vault.restore_text(from, text.into()).unwrap().text
+    };
+    assert_eq!(restore("PERSON_1."), "Mia Fox.");
+    assert_eq!(restore("PERSON_3."), "Kim Ray.");
+}
+
 /// Review of #1542, round 3, finding 3, answered by #1527 Decision 19: a
 /// phone member that followed a merge into a name it lacks keeps it when
 /// the member that made it undoes it.

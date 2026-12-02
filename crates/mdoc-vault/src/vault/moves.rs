@@ -297,8 +297,18 @@ impl Vault {
                 .iter()
                 .filter_map(|identity| identity.exported())
                 .collect();
-        let (text, exported, review) = realias(stored, from_mapping, to.mapping(), live, &replying)
-            .map_err(VaultError::Names)?;
+        // A merge made in an Unfiled document travels with it into a
+        // Project as any merge a document sends: once, and not where the
+        // Project holds the name in another group, which the document then
+        // follows (review of the last step of #1542, finding 3).
+        let links = match (&from, to) {
+            (None, Landing::Project(_)) => stored.mapping.links(),
+            _ => Vec::new(),
+        };
+        let mut linked = to.mapping().clone();
+        linked.link(&links);
+        let (text, exported, review) =
+            realias(stored, from_mapping, &linked, live, &replying).map_err(VaultError::Names)?;
         // What the document brings, with each name's wordings as `from`
         // knows them: none of them is a holder for a reply-only name.
         let brought: Vec<ExportedIdentity> = (exported.iter().cloned())
@@ -329,7 +339,7 @@ impl Vault {
             Landing::Project(project) => {
                 let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
                     let before = joined.mapping.clone();
-                    joined.mapping.merge(&exported);
+                    joined.mapping.fold_document(&exported, &links, None);
                     joined.mapping.adopt(&bound, &before, &brought, live.0);
                     gather(&before, &joined.mapping);
                 })?;
@@ -606,6 +616,22 @@ fn realias(
             }
         }
     }
+    // A name `to` holds in another group than the one it is in here goes
+    // there: what the Project holds wins (review of the last step of
+    // #1542, findings 1 and 3).
+    let mut moved = Vec::new();
+    for root in to.exported() {
+        let Some(local) = review.identity_by_key(&root.id) else {
+            continue;
+        };
+        for key in &root.absorbed {
+            if !review.absorbed_keys(local).contains(key)
+                && let Some(move_out) = review.move_merged(key, local)
+            {
+                moved.push(move_out);
+            }
+        }
+    }
     review.leave_off(&from.not_names_of(&document.id));
     let mut document = review.export_identities_with_ids();
     let own: Vec<u64> = document.iter().map(|(id, _)| *id).collect();
@@ -643,11 +669,25 @@ fn realias(
         review.rekey(*id, key)?;
     }
     review.reassign_aliases(&plan.changes)?;
+    // An earlier alias `to` gives another name is not this one's there
+    // (property test seed 692).
+    let held: Vec<(String, Vec<String>)> = (to.identities.iter())
+        .flat_map(|i| {
+            let ids: Vec<String> = i.ids().cloned().collect();
+            (std::iter::once(&i.alias).chain(&i.previous)).map(move |a| (a.clone(), ids.clone()))
+        })
+        .collect();
+    review.drop_retired_aliases_held(&held);
+    // A name no mention uses here (a cancelled mark, one merged away) that
+    // holds an alias `to` gives another takes one `to` never gave (property
+    // test seed 819).
+    review.set_numbering(std::sync::Arc::new(to.numbers(0)));
+    review.renumber_idle_held(&held, &reserved);
     let mut corrections = review.alias_corrections(text)?;
     // A name `to` merged into another shows that one's alias, every
     // occurrence of it included.
     let (merged, pins) = review.merged_occurrences(&merges);
-    for plan in merged {
+    for plan in merged.into_iter().chain(review.moved_occurrences(&moved)) {
         corrections.retain(|c| c.range != plan.range);
         corrections.push(plan);
     }

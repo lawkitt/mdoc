@@ -64,17 +64,19 @@ impl DocumentView {
             return Ok(());
         }
         let old = self.pii.review.identity_snapshot();
-        self.follow_identities_since(old, changes, &[], cx)
+        self.follow_identities_since(old, changes, &[], &[], cx)
     }
     /// Retag `changes` as one undo step with what changed since `old`, the
     /// identities as they were before it, after merges (`merged`, from and
-    /// into) already made in the policy: their applied mentions and pinned
+    /// into) and moves out of a group (`moved`, from and the group it left)
+    /// already made in the policy: their applied mentions and pinned
     /// occurrences move with them, in the same step.
     fn follow_identities_since(
         &mut self,
         old: mdoc_pii::IdentitySnapshot,
         changes: &[(u64, String, Category, bool)],
         merged: &[(u64, u64)],
+        moved: &[(u64, u64)],
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         if let Err(error) = self.pii.review.reassign_aliases(changes) {
@@ -89,8 +91,11 @@ impl DocumentView {
                 return Err(error);
             }
         };
-        let (moved, pins) = self.pii.review.merged_occurrences(merged);
-        for plan in moved {
+        let (merges, pins) = self.pii.review.merged_occurrences(merged);
+        for plan in merges
+            .into_iter()
+            .chain(self.pii.review.moved_occurrences(moved))
+        {
             plans.retain(|p| p.range != plan.range);
             plans.push(plan);
         }
@@ -142,7 +147,7 @@ impl DocumentView {
             self.pii.review.rekey(*id, key)?;
         }
         if !plan.changes.is_empty() || !plan.merges.is_empty() {
-            self.follow_identities_since(old.clone(), &plan.changes, &plan.merges, cx)?;
+            self.follow_identities_since(old.clone(), &plan.changes, &plan.merges, &[], cx)?;
         }
         let before = self.pii.review.remaining();
         if !plan.unmatched.is_empty() {
@@ -190,13 +195,22 @@ impl DocumentView {
         self.project.set_names(identities.to_vec());
         let source = self.editor.read(cx).text().to_owned();
         let old = self.pii.review.identity_snapshot();
-        let mut merged = Vec::new();
+        let (mut merged, mut moved) = (Vec::new(), Vec::new());
         for rename in renames {
             let mut into = self.pii.review.identity_by_key(&rename.id);
             for gone in &rename.absorbed {
                 let review = &mut self.pii.review;
                 // Merged here already: nothing to follow.
                 if into.is_some_and(|into| review.absorbed_keys(into).contains(gone)) {
+                    continue;
+                }
+                // Merged here into another group the Project never joined
+                // it to: it goes where the Project holds it (review of the
+                // last step of #1542, finding 1).
+                if let Some(target) = into
+                    && let Some(move_out) = review.move_merged(gone, target)
+                {
+                    moved.push(move_out);
                     continue;
                 }
                 let Some(from) = review
@@ -221,9 +235,13 @@ impl DocumentView {
                     // and this one keeps its own place in it.
                     None => {
                         let seeded = review.seed(std::slice::from_ref(rename), &source);
-                        if let Some(&target) = seeded.first()
-                            && review.follow_merge(from, target).is_ok()
-                        {
+                        let Some(&target) = seeded.first() else {
+                            continue;
+                        };
+                        if let Some(move_out) = review.move_merged(gone, target) {
+                            moved.push(move_out);
+                            into = Some(target);
+                        } else if review.follow_merge(from, target).is_ok() {
                             merged.push((from, target));
                             into = Some(target);
                         }
@@ -243,7 +261,7 @@ impl DocumentView {
             .collect();
         let rekeyed = !Arc::ptr_eq(&old, &self.pii.review.identity_snapshot());
         if (rekeyed || !changes.is_empty())
-            && let Err(error) = self.follow_identities_since(old, &changes, &merged, cx)
+            && let Err(error) = self.follow_identities_since(old, &changes, &merged, &moved, cx)
         {
             self.pii.error = Some(text::could_not_follow(error));
         }

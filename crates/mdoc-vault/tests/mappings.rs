@@ -296,9 +296,10 @@ fn renames_are_matched_by_id() {
 
 /// #1527 Decision 15: a merge is a link. The merged identity keeps its own
 /// record and shows and restores as the one it went into; a save naming
-/// its id alone follows that one; a stale save neither merges nor splits;
-/// only the Undo the merging document sends splits it, with its own
-/// aliases and wordings.
+/// its id alone follows that one; a stale save neither merges nor splits.
+/// A Project's mapping is never split (#1527 Decision 19); only an Unfiled
+/// document's Undo, in the mapping no other document writes, splits it,
+/// with its own aliases and wordings.
 #[test]
 fn a_merge_is_a_link() {
     let mut mapping = mapping(&[
@@ -370,6 +371,42 @@ fn a_merge_is_a_link() {
     let mut ids: Vec<_> = follow.iter().map(|f| f.id.as_str()).collect();
     ids.sort();
     assert_eq!(ids, ["a", "b"]);
+}
+
+/// Review of the last step of #1542, finding 1: what the Project holds
+/// wins. A stale member that never saw A merged into B merges A into C;
+/// A stays B's, nothing links B and C, and the document follows: A's
+/// occurrences go with B, C keeps its own.
+#[test]
+fn a_stale_merge_never_moves_a_linked_identity() {
+    let mut mapping = mapping(&[
+        with_id(person("PERSON_1", &["Anna Petrova"]), "a"),
+        with_id(person("PERSON_2", &["Boris Ivanov"]), "b"),
+        with_id(person("PERSON_3", &["Carl Diaz"]), "c"),
+    ]);
+    let own = with_id(person("PERSON_1", &["Anna Petrova"]), "a");
+    let mut into_b = with_id(person("PERSON_2", &["Boris Ivanov", "Anna Petrova"]), "b");
+    into_b.previous = vec!["PERSON_1".into()];
+    into_b.absorbed = vec!["a".into()];
+    assert!((mapping.fold_document(&[into_b], &[(own.clone(), "b".into())], None)).is_empty());
+    let committed = mapping.clone();
+    let mut into_c = with_id(person("PERSON_3", &["Carl Diaz", "Anna Petrova"]), "c");
+    into_c.previous = vec!["PERSON_1".into()];
+    into_c.absorbed = vec!["a".into()];
+    let follow = mapping.fold_document(&[into_c], &[(own, "c".into())], None);
+    assert_eq!(mapping, committed, "the Project's link stays");
+    assert_eq!(mapping.bound("a").unwrap().id, "b");
+    assert_eq!(restored(&mapping, "PERSON_1."), "Boris Ivanov.");
+    assert_eq!(restored(&mapping, "PERSON_3."), "Carl Diaz.");
+    let mut followed: Vec<_> = (follow.iter())
+        .map(|f| (f.id.as_str(), f.absorbed.clone()))
+        .collect();
+    followed.sort();
+    assert_eq!(
+        followed,
+        [("b", vec!["a".to_string()]), ("c", Vec::new())],
+        "the document takes A back into B's group"
+    );
 }
 
 /// Review of #1528, round 2, finding 6: a renamed identity merged and

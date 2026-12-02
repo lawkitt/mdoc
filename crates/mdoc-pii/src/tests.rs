@@ -61,6 +61,36 @@ fn forgetting_a_project_identity_also_scrubs_a_pending_document_rename() {
     assert!(review.identity(id).is_none());
     assert!(review.export_identities().is_empty());
 }
+/// Property test seed 431: an alias a name merged away still holds, as its
+/// own or as an earlier one, is never another name's by a rename: one alias
+/// would name two ids.
+#[test]
+fn a_rename_never_takes_an_alias_a_merged_name_holds() {
+    let source = "Ann met Bob and Cy";
+    let mut review = Review::default();
+    let id = |review: &mut Review, range: Range<usize>| {
+        let group = review.add_manual(source, range, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let (ann, bob, cy) = (
+        id(&mut review, 0..3),
+        id(&mut review, 8..11),
+        id(&mut review, 16..18),
+    );
+    review.rename_identity(bob, "CLIENT").unwrap();
+    review.merge_identity(bob, ann).unwrap();
+    assert!(review.rename_identity(cy, "CLIENT").is_err());
+    review.rename_identity(ann, "WITNESS").unwrap();
+    assert!(review.rename_identity(cy, "WITNESS").is_err());
+    let mut aliases: Vec<String> = (review.export_identities().into_iter())
+        .flat_map(|e| std::iter::once(e.alias).chain(e.previous))
+        .collect();
+    let all = aliases.len();
+    aliases.sort();
+    aliases.dedup();
+    assert_eq!(aliases.len(), all, "{aliases:?}");
+}
+
 #[test]
 fn mutations_advance_the_revision_and_a_new_review_never_repeats_one() {
     let source = "Ann met Bob";
