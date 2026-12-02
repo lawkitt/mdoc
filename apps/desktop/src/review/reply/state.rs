@@ -72,6 +72,10 @@ pub(crate) struct ReplyBox {
     /// saved: none once that reply was deleted, so the text is not saved
     /// again until it changes.
     saved: Option<(Option<String>, u64)>,
+    /// The saved text gave one alias to two people (a merge then): its
+    /// bindings, one per alias, hold only one of them, so a rewrite that
+    /// tells them apart again saves anew.
+    saved_lossy: bool,
 }
 
 impl ReplyBox {
@@ -169,9 +173,24 @@ impl ReplyBox {
             .as_ref()
             .is_some_and(|(_, at)| *at == self.revision);
         self.set(text);
-        if current && let Some((_, at)) = self.saved.as_mut() {
+        if current
+            && !self.saved_lossy
+            && let Some((_, at)) = self.saved.as_mut()
+        {
             *at = self.revision;
         }
+    }
+
+    /// Whether some alias of the reply names two people as its tokens were
+    /// read.
+    fn lossy(&self) -> bool {
+        (self.reads.iter()).any(|read| {
+            (read.key.as_ref()).is_some_and(|key| {
+                (self.reads.iter()).any(|other| {
+                    other.written == read.written && other.key.as_ref().is_some_and(|k| k != key)
+                })
+            })
+        })
     }
 
     /// The saved reply this box holds.
@@ -193,6 +212,7 @@ impl ReplyBox {
     pub(crate) fn mark_saved(&mut self, id: &str, revision: u64) {
         if self.exists() {
             self.saved = Some((Some(id.to_string()), revision));
+            self.saved_lossy = revision == self.revision && self.lossy();
         }
     }
 

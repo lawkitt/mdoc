@@ -782,7 +782,9 @@ impl Run<'_> {
         let target = identities[pick % identities.len()].clone();
         let mut forgotten: BTreeSet<usize> = BTreeSet::new();
         for identity in &identities {
-            if identity.id == target.id || target.folded.contains(&identity.id) {
+            let linked = target.folded.contains(&identity.id)
+                || identity.merged_into.as_ref() == Some(&target.id);
+            if identity.id == target.id || linked {
                 forgotten.extend(
                     (identity.originals.iter())
                         .filter_map(|o| NAMES.iter().position(|(name, _)| name == o)),
@@ -860,6 +862,7 @@ impl Run<'_> {
                 }
                 let id = &identity.id;
                 folded.extend(identity.folded.iter().map(|f| (f.clone(), id.clone())));
+                folded.extend((identity.merged_into.iter()).map(|into| (id.clone(), into.clone())));
             }
         }
         (claims, folded)
@@ -1709,6 +1712,38 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Mark, 2, 3, false),
         ],
     ),
+    // A merge in a member that moved, then a move: one review gave ORG_1 to
+    // two ids. Fixed by keeping a merge as a link (#1527 Decision 15).
+    (
+        103,
+        &[
+            op(Mark, 0, 3, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Scan, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Merge, 2, 0, true),
+            op(Apply, 0, 0, true),
+            op(Move, 0, 1, true),
+        ],
+    ),
+    (
+        139,
+        &[
+            op(Mark, 0, 3, true),
+            op(Apply, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Rename, 1, 0, true),
+            op(Move, 1, 0, true),
+            op(UndoMove, 1, 0, true),
+            op(Merge, 1, 2, true),
+            op(MoveNew, 1, 0, true),
+            op(Move, 0, 6, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -1862,40 +1897,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Mark, 2, 0, true),
         ],
     ),
-    // A merge in a member that moved, then a move: one review gives ORG_1
-    // to two ids.
-    (
-        103,
-        "ORG_1 names two ids",
-        &[
-            op(Mark, 0, 3, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Scan, 0, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Merge, 2, 0, true),
-            op(Apply, 0, 0, true),
-            op(Move, 0, 1, true),
-        ],
-    ),
-    (
-        139,
-        "ORG_1 names two ids",
-        &[
-            op(Mark, 0, 3, true),
-            op(Apply, 0, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(MoveNew, 1, 0, true),
-            op(Rename, 1, 0, true),
-            op(Move, 1, 0, true),
-            op(UndoMove, 1, 0, true),
-            op(Merge, 1, 2, true),
-            op(MoveNew, 1, 0, true),
-            op(Move, 0, 6, true),
-        ],
-    ),
     // Two members rename two names to one custom alias before their folds:
     // until the fold, the alias names two ids.
     (
@@ -1961,4 +1962,5 @@ fn a_search_without_the_outbound_check_finds_a_leak() {
     assert!(leaked);
 }
 
+mod merges;
 mod replies;

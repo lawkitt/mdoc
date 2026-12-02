@@ -178,3 +178,58 @@ fn project_names(
         .map(|identity| (identity.alias, identity.originals))
         .collect()
 }
+
+/// A reply saved while two of its names are merged keeps each token's own
+/// person: once the merge is undone, its page restores both, as the box
+/// does.
+#[gpui::test]
+fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "loan.md",
+        "Anna Petrova lent to Boris Ivanov.",
+        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
+    );
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 owes PERSON_2.", window, cx)
+    });
+    settle(cx);
+    view.update(cx, |view, cx| {
+        let review = view.pii.review();
+        let anna = review.identity_by_alias("PERSON_1").unwrap();
+        let boris = review.identity_by_alias("PERSON_2").unwrap();
+        view.merge_identities(anna, boris, cx);
+    });
+    settle(cx);
+    // An edit while merged: the box saves its text as it stands.
+    let merged = view.read_with(cx, |view, _| view.reply.text().to_owned());
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply(&format!("{merged} Today."), window, cx)
+    });
+    settle(cx);
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    view.update_in(cx, |view, window, cx| {
+        view.editor
+            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+    });
+    settle(cx);
+    let restored = "Anna Petrova owes Boris Ivanov. Today.";
+    let boxed = view.update(cx, |view, _| {
+        view.refresh_reply();
+        view.reply.restored().text.clone()
+    });
+    assert_eq!(boxed, restored, "the box");
+    // Saved anew: one alias per person again, each bound to its own.
+    let saved = vault(&tabs, cx).reply(&id).unwrap();
+    assert_eq!(saved.markdown, "PERSON_1 owes PERSON_2. Today.");
+    assert_eq!(saved.bindings.len(), 2);
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), restored, "the saved reply's page");
+}
