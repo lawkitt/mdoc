@@ -1435,17 +1435,21 @@ impl Review {
         let known =
             (self.identities.ids()).any(|id| self.identity(id).is_some_and(|i| i.key == key));
         if !known {
-            let held = (self.identities.ids())
-                .find(|id| self.identities.absorbed(*id).iter().any(|k| k == key))?;
-            let groups: Vec<u64> = (self.variants().iter())
-                .filter(|v| {
-                    self.variant_identity(v.id) == Some(held) && own.originals.contains(&v.original)
-                })
-                .map(|v| v.id)
-                .collect();
-            if groups.is_empty() {
-                return None;
-            }
+            // The group showing its wordings: of two that took `key` in (a
+            // group merged into another keeps its list), the outer one.
+            let shown = |held: u64| -> Vec<u64> {
+                (self.variants().iter())
+                    .filter(|v| {
+                        self.variant_identity(v.id) == Some(held)
+                            && own.originals.contains(&v.original)
+                    })
+                    .map(|v| v.id)
+                    .collect()
+            };
+            let (_, groups) = (self.identities.ids())
+                .filter(|id| self.identities.absorbed(*id).iter().any(|k| k == key))
+                .map(|held| (held, shown(held)))
+                .find(|(_, groups)| !groups.is_empty())?;
             self.revision.advance();
             self.next_id += 1;
             let id = self.next_id;

@@ -687,6 +687,20 @@ fn realias(
         if records.is_empty() {
             continue;
         }
+        // A name merged into another of the group first: each split then
+        // takes that record's own wordings, and its occurrences follow it
+        // (property test seed 684).
+        let mut records = records;
+        let depth = |key: &str| {
+            (records.iter())
+                .filter_map(|(_, record, _)| *record)
+                .filter(|record| review.absorbed_keys(*record).iter().any(|k| k == key))
+                .count()
+        };
+        let depths: Vec<usize> = records.iter().map(|(key, ..)| depth(key)).collect();
+        let mut order: Vec<usize> = (0..records.len()).collect();
+        order.sort_by_key(|at| std::cmp::Reverse(depths[*at]));
+        records = order.into_iter().map(|at| records[at].clone()).collect();
         let whole: Vec<Arc<str>> = (records.iter())
             .flat_map(|(_, _, own)| own.iter().flat_map(|o| o.originals.clone()))
             .collect();

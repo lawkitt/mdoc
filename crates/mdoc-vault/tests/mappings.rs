@@ -3344,3 +3344,118 @@ fn a_merge_the_destination_forgot_comes_apart() {
     );
     assert_one_holder_each(&mapping);
 }
+
+/// In `document`, of `project`, the name aliased `merged` merged into the
+/// one aliased `into` by the mapping panel, and saved: its occurrences
+/// take that alias, and the Project takes the merge as a link.
+fn merge_in(vault: &Vault, document: &str, project: &str, merged: &str, into: &str) {
+    let (stored, mut review) = moved_review(vault, document);
+    let from = review.identity_by_alias(merged).unwrap();
+    let target = review.identity_by_alias(into).unwrap();
+    review.merge_identity(from, target).unwrap();
+    let plans: Vec<_> = (review.applied().iter())
+        .filter(|a| a.step.identity == from)
+        .map(|a| mdoc_pii::tracking::ReplacementPlan {
+            range: a.range.clone(),
+            before: a.step.after.clone(),
+            after: into.into(),
+            category: Category::Person,
+            identity: target,
+        })
+        .collect();
+    let text = review.rewrite(&stored.markdown, &plans, 0);
+    review.refresh(&text);
+    let (exported, links) = (review.export_identities(), review.unsent_merge_ops());
+    review.mark_merges_sent(&links);
+    vault
+        .update_document(document, |d| {
+            d.markdown = text.clone();
+            d.review = Some(review.save());
+        })
+        .unwrap();
+    vault
+        .update_project(project, |p| {
+            p.mapping.fold_document(&exported, &links, None);
+        })
+        .unwrap();
+}
+
+/// Property test seed 684: a member merges Anna into Boris, moves to a new
+/// Project, merges Boris's group into Dmitry there, and moves back. The
+/// Project holds Dmitry and Boris's group apart, so the document's group
+/// comes apart; Anna leaves with Boris, her wording too, and Dmitry's
+/// record takes none of it. Also with the first merge made in the Project
+/// before the member's review, which then holds Anna and Boris as one.
+#[test]
+fn a_nested_merge_coming_apart_takes_the_names_merged_into_each() {
+    for seeded_whole in [false, true] {
+        a_nested_merge_comes_apart(seeded_whole);
+    }
+}
+
+fn a_nested_merge_comes_apart(seeded_whole: bool) {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (from, _) = saved(
+        &vault,
+        "PERSON_1, PERSON_2 and PERSON_3.",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+            person("PERSON_3", &["Dmitry Orlov"]),
+        ],
+        "Brief",
+    );
+    if seeded_whole {
+        merge_named(&vault, &from, "PERSON_1", "PERSON_2");
+    }
+    let source = "Anna Petrova met Boris Ivanov and Dmitry Orlov.";
+    let memo = member(
+        &vault,
+        &from,
+        source,
+        &["Anna Petrova", "Boris Ivanov", "Dmitry Orlov"],
+        "Memo",
+    );
+    if !seeded_whole {
+        merge_in(&vault, &memo, &from, "PERSON_1", "PERSON_2");
+    }
+    assert_eq!(text(&vault, &memo), "PERSON_2 met PERSON_2 and PERSON_3.");
+    let before = vault.project(&from).unwrap().mapping;
+    let moved = vault
+        .move_document_to_new_project(
+            &memo,
+            NewProject {
+                name: "Lease".into(),
+                ..NewProject::default()
+            },
+        )
+        .unwrap();
+    let new = moved.project.unwrap().id;
+    let named = |wording: &str| {
+        let mapping = vault.project(&new).unwrap().mapping;
+        (mapping.exported().into_iter())
+            .find(|e| e.originals.iter().any(|o| o.as_ref() == wording))
+            .unwrap()
+            .alias
+    };
+    let (boris, dmitry) = (named("Boris Ivanov"), named("Dmitry Orlov"));
+    merge_in(&vault, &memo, &new, &boris, &dmitry);
+    let back = vault.move_document(&memo, Some(&from)).unwrap();
+    assert!(back.apart);
+    assert_eq!(
+        back.document.markdown,
+        "PERSON_2 met PERSON_2 and PERSON_3."
+    );
+    assert_eq!(as_written(&vault, &memo), source);
+    let mapping = vault.project(&from).unwrap().mapping;
+    for old in &before.identities {
+        let new = mapping.identity(&old.id).unwrap();
+        assert_eq!(
+            (&new.alias, &new.originals, &new.merged_into),
+            (&old.alias, &old.originals, &old.merged_into),
+            "{mapping:?}"
+        );
+    }
+    assert_one_holder_each(&mapping);
+}
