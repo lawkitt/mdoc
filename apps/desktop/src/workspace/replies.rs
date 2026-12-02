@@ -31,6 +31,8 @@ pub(super) enum ReplySave {
         document: VaultId,
         title: String,
         markdown: String,
+        /// What each of its aliases meant in the tab as it was pasted.
+        bindings: Vec<mdoc_vault::Binding>,
     },
 }
 

@@ -925,3 +925,43 @@ fn a_shared_reply_updated_in_place_keeps_its_id() {
     ));
     assert!(vault.replies().is_empty());
 }
+
+/// A reply saved from a tab keeps the bindings the tab gives: each alias
+/// means whom the tab showed, even where the stored names give it someone
+/// else, and an identity gone from them is unrestored, not read as another.
+#[test]
+fn a_reply_from_a_tab_keeps_the_tabs_bindings() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let note = unfiled(
+        &vault,
+        "PERSON_1.",
+        &[person("PERSON_1", &["Anna Petrova"])],
+    );
+    let from = mdoc_vault::SharedFrom::Document(note.clone());
+    let mut boris = person("PERSON_1", &["Boris Ivanov"]);
+    boris.id = "b".repeat(32);
+    let mut gone = person("PERSON_2", &["Clara Moss"]);
+    gone.id = "c".repeat(32);
+    let markdown = "PERSON_1 and PERSON_2.";
+    let bindings = mdoc_vault::bindings_of(&[boris.clone(), gone], markdown);
+    let reply = vault
+        .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bindings))
+        .unwrap();
+    assert_eq!(
+        reply
+            .bindings
+            .iter()
+            .map(|b| b.identity.as_str())
+            .collect::<Vec<_>>(),
+        [boris.id.as_str(), &"c".repeat(32)]
+    );
+    // Boris is in no stored mapping yet: neither token restores, and
+    // neither reads as Anna.
+    assert_eq!(restored(&vault, &reply.id), "PERSON_1 and PERSON_2.");
+    // Without the tab's word, the stored names bind it.
+    let plain = vault
+        .save_shared_reply(&from, "Reply".into(), None, markdown.into())
+        .unwrap();
+    assert_eq!(restored(&vault, &plain.id), "Anna Petrova and PERSON_2.");
+}

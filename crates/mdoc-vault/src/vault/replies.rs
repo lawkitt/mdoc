@@ -7,7 +7,7 @@ use crate::{
     clock::now,
     is_id,
     manifest::{Entry, Record, reply_path},
-    mapping::{Identity, Mapping},
+    mapping::{Binding, Identity, Mapping},
     new_id,
     records::{
         Document, DocumentOrigin, DocumentSummary, NewDocument, NewReply, Project, ProjectSummary,
@@ -154,6 +154,21 @@ impl Vault {
         source_app: Option<String>,
         markdown: String,
     ) -> Result<Reply, VaultError> {
+        self.save_shared_reply_bound(from, title, source_app, markdown, None)
+    }
+
+    /// [`Self::save_shared_reply`] of a reply whose tab says what each of
+    /// its aliases meant (`bindings`): those are kept as they are, never
+    /// read again against the stored mapping, which may not be what the tab
+    /// showed.
+    pub fn save_shared_reply_bound(
+        &self,
+        from: &SharedFrom,
+        title: String,
+        source_app: Option<String>,
+        markdown: String,
+        bindings: Option<Vec<Binding>>,
+    ) -> Result<Reply, VaultError> {
         let lock = self.write_lock()?;
         let (owner, mapping) = self.shared_owner(from)?;
         let new = NewReply {
@@ -162,7 +177,8 @@ impl Vault {
             source_app,
             markdown,
         };
-        self.save_reply_locked(&lock, new, &mapping)
+        let bindings = bindings.unwrap_or_else(|| mapping.bindings(&new.markdown));
+        self.save_bound_locked(&lock, new, bindings)
     }
 
     /// [`Self::save_shared_reply`] in place of AI Reply `id`: the same id,
@@ -176,6 +192,19 @@ impl Vault {
         title: String,
         markdown: String,
     ) -> Result<Reply, VaultError> {
+        self.update_shared_reply_bound(id, from, title, markdown, None)
+    }
+
+    /// [`Self::update_shared_reply`] with the tab's `bindings`
+    /// ([`Self::save_shared_reply_bound`]).
+    pub fn update_shared_reply_bound(
+        &self,
+        id: &str,
+        from: &SharedFrom,
+        title: String,
+        markdown: String,
+        bindings: Option<Vec<Binding>>,
+    ) -> Result<Reply, VaultError> {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
@@ -184,7 +213,7 @@ impl Vault {
         let (owner, mapping) = self.shared_owner(from)?;
         let reply = Reply {
             id: stored.id,
-            bindings: mapping.bindings(&markdown),
+            bindings: bindings.unwrap_or_else(|| mapping.bindings(&markdown)),
             owner,
             title,
             source_app: stored.source_app,
@@ -201,9 +230,19 @@ impl Vault {
         new: NewReply,
         mapping: &Mapping,
     ) -> Result<Reply, VaultError> {
+        let bindings = mapping.bindings(&new.markdown);
+        self.save_bound_locked(lock, new, bindings)
+    }
+
+    fn save_bound_locked(
+        &self,
+        lock: &WriteLock<'_>,
+        new: NewReply,
+        bindings: Vec<Binding>,
+    ) -> Result<Reply, VaultError> {
         let reply = Reply {
             id: new_id()?,
-            bindings: mapping.bindings(&new.markdown),
+            bindings,
             owner: new.owner,
             title: new.title,
             source_app: new.source_app,

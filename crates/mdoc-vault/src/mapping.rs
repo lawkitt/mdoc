@@ -195,6 +195,37 @@ fn single(identity: &ExportedIdentity, alias: &str, custom: bool) -> ExportedIde
     }
 }
 
+/// What each alias token of `reply` means among `identities` (each with its
+/// id), read as a [`RestoreMap`] of them reads them: current aliases before
+/// earlier ones. One binding per alias, in the order the reply first uses
+/// it: what a tab that knows its reply's identities hands a save.
+pub fn bindings_of(identities: &[ExportedIdentity], reply: &str) -> Vec<Binding> {
+    // One entry per alias, so a token tells which alias it read.
+    let current = (identities.iter()).map(|e| (e, &e.alias, e.custom));
+    let earlier =
+        (identities.iter()).flat_map(|e| (e.previous.iter()).map(move |alias| (e, alias, false)));
+    let entries: Vec<_> = current.chain(earlier).collect();
+    let map = RestoreMap::new(
+        (entries.iter())
+            .map(|(e, alias, custom)| single(e, alias, *custom))
+            .collect(),
+    );
+    let mut bindings: Vec<Binding> = Vec::new();
+    for token in map.tokens(reply) {
+        let Some((e, alias, custom)) = token.identity.map(|at| entries[at]) else {
+            continue;
+        };
+        if !e.id.is_empty() && !bindings.iter().any(|b| b.alias == *alias) {
+            bindings.push(Binding {
+                alias: alias.clone(),
+                identity: e.id.clone(),
+                custom,
+            });
+        }
+    }
+    bindings
+}
+
 /// A new random identity id.
 pub(crate) fn identity_id() -> String {
     use aes_gcm::aead::Generate;
@@ -351,7 +382,8 @@ impl Mapping {
     /// What each alias token of `reply` means in this mapping, read as a
     /// [`RestoreMap`] of it reads them: current aliases before earlier ones,
     /// forgotten identities left out. One binding per alias, in the order
-    /// the reply first uses it.
+    /// the reply first uses it. For a reply with no tab to say what its
+    /// tokens meant: the Restore extension's and `deliver_reply`'s.
     pub fn bindings(&self, reply: &str) -> Vec<Binding> {
         // Each identity's own aliases, restored as the one it shows as: a
         // merged one's alias still names it.

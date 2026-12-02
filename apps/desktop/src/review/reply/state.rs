@@ -28,10 +28,12 @@ pub(crate) struct ReplyBox {
     next: usize,
     /// Whether the mapping of the last restoration had identities to restore.
     restorable: bool,
-    /// The mapping the reply's alias tokens were last read against, by
-    /// identity id, and its review revision: when an identity's alias
-    /// changes, the reply's tokens for it follow.
-    bound: Vec<(u64, ExportedIdentity)>,
+    /// The identities the reply's alias tokens were read against when it
+    /// was pasted or typed, by id, each as the tab last showed it, and the
+    /// review revision of that: a token follows its identity's alias, and
+    /// one whose identity is gone stays bound to it, unrecognized until it
+    /// comes back.
+    bound: Vec<ExportedIdentity>,
     bound_at: Option<u64>,
     /// The revision of the box's text last saved, and the AI Reply it
     /// saved: none once that reply was deleted, so the text is not saved
@@ -77,17 +79,6 @@ impl ReplyBox {
             effects.push(ReplyEffect::LeaveReply);
         }
         effects
-    }
-
-    /// A move gave the document's names other aliases: the reply's tokens
-    /// follow, as they follow a rename.
-    pub(crate) fn realias(&mut self, names: Vec<ExportedIdentity>, aliases: &[Option<String>]) {
-        if !self.exists() || aliases.iter().all(Option::is_none) {
-            return;
-        }
-        if let Some(text) = RestoreMap::new(names).realias(&self.text, aliases) {
-            self.set_followed(text);
-        }
     }
 
     fn set(&mut self, text: String) {
@@ -141,22 +132,29 @@ impl ReplyBox {
         }
     }
 
-    /// Read the reply's alias tokens against the mapping at `review` (its
-    /// revision) from now on, as when it is pasted or loaded.
-    pub(crate) fn bind(&mut self, review: u64, mapping: Vec<(u64, ExportedIdentity)>) {
-        self.bound = mapping;
+    /// Read the reply's alias tokens against `identities`, the review's at
+    /// revision `review`, as when it is pasted or typed. Identities bound
+    /// before and gone now stay bound.
+    pub(crate) fn bind(&mut self, review: u64, identities: Vec<ExportedIdentity>) {
+        let gone: Vec<_> = std::mem::take(&mut self.bound)
+            .into_iter()
+            .filter(|old| !identities.iter().any(|now| now.id == old.id))
+            .collect();
+        self.bound = identities;
+        self.bound.extend(gone);
         self.bound_at = Some(review);
     }
 
-    /// The mapping moved on to `review`: rewrite the reply's alias tokens
-    /// whose identity now has another alias, so the reply keeps naming the
-    /// same people whatever renumbered them (a join, a Project-wide rename, an
-    /// undo of either). The reply stays in alias form; nothing restored is
-    /// kept. Returns whether the reply changed.
+    /// The review moved on to `review`, or another took its place: rewrite
+    /// the reply's alias tokens whose identity has another alias now, found
+    /// by its id or as merged into another, so the reply keeps naming the
+    /// same people whatever renumbered them (a join, a move, a Project-wide
+    /// rename, an undo of either). The reply stays in alias form; nothing
+    /// restored is kept. Returns whether the reply changed.
     pub(crate) fn follow(
         &mut self,
         review: u64,
-        mapping: impl FnOnce() -> Vec<(u64, ExportedIdentity)>,
+        identities: impl FnOnce() -> Vec<ExportedIdentity>,
     ) -> bool {
         if !self.exists() {
             self.bound.clear();
@@ -166,23 +164,36 @@ impl ReplyBox {
         if self.bound_at == Some(review) {
             return false;
         }
+        let now = identities();
         let before = std::mem::take(&mut self.bound);
-        self.bind(review, mapping());
-        let aliases: Vec<_> = before
-            .iter()
-            .map(|(id, old)| {
-                self.bound
-                    .iter()
-                    .find(|(now, _)| now == id)
-                    .map(|(_, now)| &now.alias)
-                    .filter(|alias| **alias != old.alias)
-                    .cloned()
+        let followed: Vec<Option<&ExportedIdentity>> = (before.iter())
+            .map(|old| {
+                (now.iter().find(|e| e.id == old.id))
+                    .or_else(|| now.iter().find(|e| e.absorbed.contains(&old.id)))
             })
             .collect();
+        // A token takes its identity's alias now where that differs, or
+        // where it may read an earlier alias the identity no longer has.
+        let aliases: Vec<Option<String>> = (before.iter().zip(&followed))
+            .map(|(old, now)| {
+                let now = (*now)?;
+                let dropped = old.previous.iter().any(|p| !now.previous.contains(p));
+                (now.alias != old.alias || dropped).then(|| now.alias.clone())
+            })
+            .collect();
+        let mut bound: Vec<ExportedIdentity> = Vec::new();
+        for (old, now) in before.iter().zip(&followed) {
+            let entry = now.map_or_else(|| old.clone(), |now| (*now).clone());
+            if !bound.iter().any(|b| b.id == entry.id) {
+                bound.push(entry);
+            }
+        }
+        self.bound = bound;
+        self.bound_at = Some(review);
         if aliases.iter().all(Option::is_none) {
             return false;
         }
-        let map = RestoreMap::new(before.into_iter().map(|(_, e)| e).collect());
+        let map = RestoreMap::new(before);
         match map.realias(&self.text, &aliases) {
             Some(text) => {
                 self.set_followed(text);
@@ -192,17 +203,33 @@ impl ReplyBox {
         }
     }
 
-    /// Restore against the mapping at `review` (its revision), unless the
-    /// reply and mapping are what the last restoration used. Returns whether
-    /// the restoration changed.
-    pub(crate) fn refresh(&mut self, review: u64, map: impl FnOnce() -> RestoreMap) -> bool {
+    /// The identities the reply is bound to, by id, as the tab shows them
+    /// now or last showed them: what a save hands the Vault.
+    pub(crate) fn bound(&self) -> &[ExportedIdentity] {
+        &self.bound
+    }
+
+    /// Restore against the review's identities at `review` (its revision)
+    /// that the reply is bound to, unless the reply and review are what the
+    /// last restoration used. Returns whether the restoration changed.
+    pub(crate) fn refresh(
+        &mut self,
+        review: u64,
+        identities: impl FnOnce() -> Vec<ExportedIdentity>,
+    ) -> bool {
         let key = Some((self.revision, review));
         if self.made_from == key {
             return false;
         }
         self.made_from = key;
         let restored = if self.exists() {
-            let map = map();
+            // Only the identities it is bound to, as they are now: one gone
+            // is unrecognized, and a name marked since is no one it meant.
+            let map = RestoreMap::new(
+                (identities().into_iter())
+                    .filter(|now| self.bound.iter().any(|b| b.id == now.id))
+                    .collect(),
+            );
             self.restorable = !map.is_empty();
             map.restore_in_place(&self.text)
         } else {
@@ -273,16 +300,20 @@ mod tests {
     use super::*;
     use mdoc_pii::{Category, restore::ExportedIdentity};
 
-    fn map() -> RestoreMap {
-        RestoreMap::new(vec![ExportedIdentity {
-            id: String::new(),
+    fn person(alias: &str, id: &str, name: &str) -> ExportedIdentity {
+        ExportedIdentity {
+            id: id.into(),
             absorbed: Vec::new(),
-            alias: "PERSON_1".into(),
+            alias: alias.into(),
             previous: vec![],
             category: Category::Person,
             custom: false,
-            originals: vec!["Anna Petrova".into()],
-        }])
+            originals: vec![name.into()],
+        }
+    }
+
+    fn anna() -> Vec<ExportedIdentity> {
+        vec![person("PERSON_1", "a", "Anna Petrova")]
     }
 
     #[test]
@@ -312,17 +343,8 @@ mod tests {
 
     #[test]
     fn the_reply_follows_its_identities_through_a_swap_and_back() {
-        let person = |alias: &str, name: &str| ExportedIdentity {
-            id: String::new(),
-            absorbed: Vec::new(),
-            alias: alias.into(),
-            previous: vec![],
-            category: Category::Person,
-            custom: false,
-            originals: vec![name.into()],
-        };
         let mapping =
-            |anna: &str, boris: &str| vec![(1, person(anna, "Anna")), (2, person(boris, "Boris"))];
+            |anna: &str, boris: &str| vec![person(anna, "a", "Anna"), person(boris, "b", "Boris")];
         let mut reply = ReplyBox::default();
         reply.edited("PERSON_1 owes PERSON_2.", false);
         reply.bind(1, mapping("PERSON_1", "PERSON_2"));
@@ -332,9 +354,30 @@ mod tests {
         assert_eq!(reply.text(), "PERSON_2 owes PERSON_1.");
         assert!(reply.follow(4, || mapping("PERSON_1", "PERSON_2")));
         assert_eq!(reply.text(), "PERSON_1 owes PERSON_2.");
-        // A forgotten identity's tokens stay as they are.
-        assert!(!reply.follow(5, || vec![(2, person("PERSON_2", "Boris"))]));
+        // A forgotten identity's tokens stay as they are, bound to it.
+        assert!(!reply.follow(5, || vec![person("PERSON_2", "b", "Boris")]));
         assert_eq!(reply.text(), "PERSON_1 owes PERSON_2.");
+        assert!(reply.refresh(5, || vec![person("PERSON_2", "b", "Boris")]));
+        assert_eq!(reply.restored().text, "PERSON_1 owes Boris.");
+        // A name marked since takes no token it never had; the one that
+        // comes back reads again.
+        let carl = || {
+            vec![
+                person("PERSON_3", "c", "Carl"),
+                person("PERSON_2", "b", "Boris"),
+            ]
+        };
+        assert!(!reply.follow(6, carl));
+        reply.refresh(6, carl);
+        assert_eq!(reply.restored().text, "PERSON_1 owes Boris.");
+        assert!(!reply.follow(7, || mapping("PERSON_1", "PERSON_2")));
+        reply.refresh(7, || mapping("PERSON_1", "PERSON_2"));
+        assert_eq!(reply.restored().text, "Anna owes Boris.");
+        // Merged into another identity: its tokens take that one's alias.
+        let mut merged = person("PERSON_2", "b", "Boris");
+        merged.absorbed = vec!["a".into()];
+        assert!(reply.follow(8, || vec![merged.clone()]));
+        assert_eq!(reply.text(), "PERSON_2 owes PERSON_2.");
     }
 
     #[test]
@@ -344,7 +387,8 @@ mod tests {
             "PERSON_1 and PERSON_1 met PERSON_8, PERSON_9 and PERSON_8.",
             false,
         );
-        assert!(reply.refresh(1, map));
+        reply.bind(1, anna());
+        assert!(reply.refresh(1, anna));
         assert!(!reply.refresh(1, || unreachable!("cached")));
         // One identity twice is one value; PERSON_8 twice is one unknown.
         assert_eq!(reply.summary(), "1 value restored · 2 unrecognized");
@@ -357,7 +401,7 @@ mod tests {
         // Next unrecognised visits every occurrence, then wraps.
         assert_eq!(seen, ["PERSON_8", "PERSON_9", "PERSON_8", "PERSON_8"]);
         reply.edited("PERSON_1", false);
-        reply.refresh(1, map);
+        reply.refresh(1, anna);
         assert_eq!(reply.summary(), "1 value restored · 0 unrecognized");
         assert_eq!(reply.next_unresolved(), None);
     }
