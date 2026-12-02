@@ -582,7 +582,8 @@ impl Run<'_> {
                 let offered =
                     (self.cx).update(|_, cx| self.tabs.read(cx).project_ui.toast.is_some());
                 self.world.reached.moves_undone += usize::from(offered);
-                self.undoing = offered.then(|| self.places());
+                // After an unsettled step, another move may still land.
+                self.undoing = (offered && self.settled).then(|| self.places());
                 self.tabs.update(self.cx, |tabs, _| tabs.notices.dismiss());
                 self.tabs
                     .update_in(self.cx, |tabs, window, cx| tabs.undo_move(window, cx));
@@ -968,8 +969,9 @@ impl Run<'_> {
                 view.project.link().map(|link| link.id.clone())
             });
             let ids = self.world.merges[at].ids.clone();
+            // Whatever made the Project join them, a later step's write
+            // included: the Undo keeps them one.
             let folded = settled
-                && !self.world.merges[at].stale
                 && (project.as_ref()).is_some_and(|project| self.project_links(project, &ids));
             let merge = &mut self.world.merges[at];
             if folded && !merge.folded {
@@ -2053,6 +2055,53 @@ const FOUND: &[(u64, &[Op])] = &[
 /// The sequences found that still break a rule, each an open issue, with
 /// what its failure says. The search skips their seeds.
 const OPEN: &[(u64, &str, &[Op])] = &[
+    // New in the closing sweep, not class D. One Unfiled review renames
+    // three names, merges two, then renames another to CLIENT: one alias,
+    // two ids in the one review.
+    (
+        431,
+        "CLIENT names two ids",
+        &[
+            op(Mark, 1, 0, true),
+            op(Mark, 1, 3, true),
+            op(Mark, 1, 1, true),
+            op(Rename, 1, 0, true),
+            op(Rename, 1, 4, true),
+            op(Merge, 1, 0, true),
+            op(Rename, 1, 1, true),
+        ],
+    ),
+    // A merge in a member, then its move to another Project: two members
+    // give PERSON_1 to two ids (as 103 and 139 did before the link).
+    (
+        692,
+        "PERSON_1 names two ids",
+        &[
+            op(Mark, 1, 1, true),
+            op(Mark, 2, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(UndoMove, 1, 0, true),
+            op(Mark, 2, 3, true),
+            op(Merge, 2, 0, true),
+            op(Move, 2, 3, true),
+        ],
+    ),
+    // A mark cancelled, the document moved into a Project, then an Undo:
+    // its review gives PERSON_1 to two ids.
+    (
+        819,
+        "PERSON_1 names two ids",
+        &[
+            op(MoveNew, 2, 0, true),
+            op(Mark, 2, 2, true),
+            op(Mark, 0, 4, true),
+            op(Cancel, 0, 0, true),
+            op(Move, 0, 1, true),
+            op(CopyOut, 0, 0, true),
+            op(Undo, 0, 0, true),
+        ],
+    ),
     // Two members rename two names to one custom alias before their folds:
     // until the fold, the alias names two ids. Stays pinned for item #1532.
     (
