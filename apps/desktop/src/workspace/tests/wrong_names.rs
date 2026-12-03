@@ -1048,10 +1048,12 @@ impl Run<'_> {
         let linked = |a: &String, b: &String| {
             folded.contains(&(a.clone(), b.clone())) || folded.contains(&(b.clone(), a.clone()))
         };
-        let mut seen: HashMap<(&str, &str), &Claim> = HashMap::new();
+        // Every earlier claim, not only the first: a review claiming one
+        // alias for two ids is caught though a third source links them.
+        let mut seen: HashMap<(&str, &str), Vec<&Claim>> = HashMap::new();
         for claim in &claims {
             let key = (claim.scope.as_str(), claim.alias.as_str());
-            for other in [seen.get(&key).copied()].into_iter().flatten() {
+            for other in seen.get(&key).into_iter().flatten() {
                 if other.id != claim.id
                     && (other.source == claim.source || !linked(&other.id, &claim.id))
                 {
@@ -1061,7 +1063,7 @@ impl Run<'_> {
                     ));
                 }
             }
-            seen.entry(key).or_insert(claim);
+            seen.entry(key).or_default().push(claim);
         }
         Ok(())
     }
