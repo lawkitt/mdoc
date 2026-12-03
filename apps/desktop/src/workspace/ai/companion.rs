@@ -161,6 +161,9 @@ pub(crate) fn replaceable(review: &Review) -> Option<Vec<CompanionProposal>> {
 /// window again.
 pub(crate) type ReviewMark = Option<(usize, bool)>;
 
+/// What [`Workspace::companion_marks`] gives.
+pub(crate) type CompanionMarks = (Option<String>, Option<String>, ReviewMark, usize);
+
 /// Where a look at the tab left the companion's Replace all.
 enum Look {
     Again,
@@ -265,10 +268,21 @@ impl Workspace {
             return Some(Vec::new());
         };
         // A review that no longer fits the text proposes nothing.
-        match Review::restore(saved, &stored?.markdown, 0) {
-            Ok(review) => replaceable(&review),
-            Err(_) => Some(Vec::new()),
-        }
+        let Ok(mut review) = Review::restore(saved, &stored?.markdown, 0) else {
+            return Some(Vec::new());
+        };
+        // The Vault took out what its stored Project forgot; a Forget may
+        // still wait to be written (#1547).
+        review.forget_keys(&self.forgotten_in_project_of(document));
+        replaceable(&review)
+    }
+
+    /// The ids the window's Project of document `document` forgot.
+    fn forgotten_in_project_of(&self, document: &str) -> Vec<String> {
+        (self.project_of(document))
+            .and_then(|project| self.projects.project(&project))
+            .map(|project| project.mapping.forgotten_ids())
+            .unwrap_or_default()
     }
 
     /// The tab that has Vault document `document`, if one does.
@@ -278,18 +292,17 @@ impl Workspace {
     }
 
     /// What the window shares, the document it was last asked to review,
-    /// and that document's review in its tab: the companion reads the
-    /// window again when any changes.
-    pub(crate) fn companion_marks(&self, cx: &App) -> (Option<String>, Option<String>, ReviewMark) {
+    /// that document's review in its tab, and how many names its Project
+    /// forgot, which a closed one's saved review may still hold (#1547):
+    /// the companion reads the window again when any changes.
+    pub(crate) fn companion_marks(&self, cx: &App) -> CompanionMarks {
         let mark = self.companion_review_view(cx).map(|view| {
             let view = view.read(cx);
             (view.pii.review().remaining(), view.review_settled())
         });
-        (
-            self.ai_shared(),
-            self.ai.project.review_ask().map(|ask| ask.document.clone()),
-            mark,
-        )
+        let ask = self.ai.project.review_ask().map(|ask| ask.document.clone());
+        let forgotten = (ask.as_deref()).map_or(0, |ask| self.forgotten_in_project_of(ask).len());
+        (self.ai_shared(), ask, mark, forgotten)
     }
 
     /// The tab view of the document last asked to review, if a tab has

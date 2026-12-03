@@ -721,6 +721,81 @@ fn what_only_mdoc_decides_offers_open_in_mdoc(cx: &mut TestAppContext) {
     crate::document::DocumentView::hold_scans(false);
 }
 
+/// Review of #1580 on aba3ab09, finding 4 (#1547): a name forgotten on the
+/// Project page while the requested document is closed leaves the
+/// companion's proposals at once, before its write is made, and after.
+#[gpui::test]
+fn a_forgotten_name_leaves_the_companions_proposals(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = fixture();
+    let text = "Anna Petrova rents from Boris Ivanov.";
+    let anna = {
+        let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
+        let names = [
+            ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
+                alias: "PERSON_1".into(),
+                previous: Vec::new(),
+                category: Person,
+                custom: false,
+                originals: vec!["Anna Petrova".into()],
+            },
+            ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
+                alias: "PERSON_2".into(),
+                previous: Vec::new(),
+                category: Person,
+                custom: false,
+                originals: vec!["Boris Ivanov".into()],
+            },
+        ];
+        let project = vault
+            .update_project(&fixture.lease, |p| {
+                p.mapping.merge(&names);
+            })
+            .unwrap();
+        let names = project.mapping.exported();
+        let mut review = mdoc_pii::Review::default();
+        review.refresh(text);
+        let seeded = review.seed(&names, text);
+        review.relink(text, &names, &seeded, 0);
+        vault
+            .update_document(&fixture.lease_doc, |d| {
+                d.markdown = text.into();
+                d.scanned = true;
+                d.review = Some(review.save());
+                d.set_ready(false);
+            })
+            .unwrap();
+        project
+            .mapping
+            .identity_named("PERSON_1")
+            .unwrap()
+            .id
+            .clone()
+    };
+    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
+    install_menu_bar(&tabs, cx);
+    let (open, _) = asked(&tabs, cx, &fixture);
+    let listed = |cx: &mut VisualTestContext| match step(open, cx) {
+        Some(crate::workspace::ReviewStep::Proposals(proposals)) => (proposals.iter())
+            .map(|p| p.original.clone())
+            .collect::<Vec<_>>(),
+        other => panic!("its proposals: {other:?}"),
+    };
+    assert_eq!(listed(cx), ["Anna Petrova", "Boris Ivanov"]);
+    let lease = fixture.lease.clone();
+    tabs.update(cx, |tabs, cx| {
+        tabs.forget_project_identity(&lease, &anna, cx)
+    });
+    assert_eq!(listed(cx), ["Boris Ivanov"], "before its write");
+    cx.run_until_parked();
+    assert_eq!(listed(cx), ["Boris Ivanov"], "after its write");
+    crate::document::DocumentView::hold_scans(false);
+}
+
 /// Done when: Open in mdoc on a request the companion has not touched
 /// opens its review in front, at its proposals.
 #[gpui::test]

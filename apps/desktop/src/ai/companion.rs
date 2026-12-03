@@ -43,7 +43,7 @@ pub(crate) mod windows;
 use crate::{
     shelf::shelf_ui::{Fit, ShelfRows},
     ui::style::Theme,
-    workspace::{CompanionContent, CompanionProposal, ReviewMark, ReviewStep, Workspace},
+    workspace::{CompanionContent, CompanionMarks, CompanionProposal, ReviewStep, Workspace},
 };
 use gpui::{
     App, Bounds, Context, DisplayId, Entity, EntityId, FocusHandle, Pixels, Render, Subscription,
@@ -197,7 +197,7 @@ pub(crate) struct CompanionView {
     /// What the window last shared and asked to review, and that
     /// document's review: when any changes, the companion reads the
     /// window again.
-    marks: (Option<String>, Option<String>, ReviewMark),
+    marks: CompanionMarks,
     _workspace_changes: Option<Subscription>,
     /// The requested document's tab, watched while a tab has it: a scan
     /// there changes what the card can do.
