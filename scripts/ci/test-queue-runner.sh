@@ -458,6 +458,11 @@ case "$behavior $cmd" in
     ;;
   # A new runner reaches main while this job runs.
   "bump lint") git --git-dir="$FAKE_ORIGIN" update-ref refs/heads/main "$(cat "$FAKE/next-main")" ;;
+  # CI's emulator does not answer (android-check.sh exit 75).
+  "devicefail android")
+    echo "error: CI's emulator stopped answering"
+    exit 75
+    ;;
   # An emulator test fails: Gradle's log names no test, its XML does.
   "gradlefail android")
     r=apps/android/app/build/outputs/androidTest-results/connected/debug
@@ -573,10 +578,11 @@ flake=$(qc 14 setupflake src/lib.rs)
 unread=$(qc 15 unread src/lib.rs)
 echo 2 >"$FAKE/pr-down-15"
 gradlefail=$(at=apps/android/ci-behavior qc 19 gradlefail apps/android/App.kt)
+devicefail=$(at=apps/android/ci-behavior qc 30 devicefail apps/android/App.kt)
 # The CI machinery alone: ci/scripts runs it, hosted.
 gate=$(at=scripts/ci/merge-gate.sh qc 20 gate .github/workflows/ci.yml)
 {
-  for n in 1 2 3 7 8 9 10 11 12 14 15 19 20; do echo "$n User false"; done
+  for n in 1 2 3 7 8 9 10 11 12 14 15 19 20 30; do echo "$n User false"; done
   echo "4 User true"
   echo "5 Bot false"
 } >"$FAKE/prs.tsv"
@@ -769,6 +775,9 @@ check "with Gradle's XML copied to the job's folder" eval '[ -f "$aout/${gradlef
   [ -f "$aout/${gradlefail:0:7}/test-results/testDebugUnitTest/TEST-parity.xml" ]'
 check "and Gradle's last lines, plain, in the summary" \
   grep -qx "FAILURE: Build failed with an exception." "$aout/${gradlefail:0:7}/summary.txt"
+check "CI's emulator failing is a runner error, so the job runs hosted" \
+  has "$devicefail" "$A" "error	Runner error: CI's emulator did not boot or answer; see the log	*"
+check "and the summary says so" grep -q "^just android: CI's emulator failed (exit 75) after " "$aout/${devicefail:0:7}/summary.txt"
 check "a target/ over its size is deleted before a job" grep -q "^kotlin android .* target=gone" "$FAKE/just.log"
 check "a desktop-only commit leaves ci/android not affected" has "$pass" "$A" "success	Not affected: no core or android change	"
 check "a docs-only one passes it" has "$docs" "$A" "success	Docs only	"

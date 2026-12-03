@@ -689,7 +689,9 @@ unbox_job() {
 }
 
 # Runs in the background in its own process group; output goes to log.txt.
-# Exit 0 passed, 1 a step failed (named in .step), 3 the checkout failed.
+# Exit 0 passed, 1 a step failed (named in .step), 3 the checkout failed, 4
+# the Android step's device failed (android-check.sh exit 75: CI's emulator
+# did not boot or stopped answering), the runner's own trouble.
 job() { # sha dir clean-reason
   set +m
   local sha=$1 dir=$2 why=$3 step start rc kb
@@ -756,6 +758,10 @@ job() { # sha dir clean-reason
     esac
     # The Android job's Gradle reports and test results, passed or failed.
     [ "$step" != android ] || copy_android_outputs "$dir"
+    if [ "$step" = android ] && [ "$rc" -eq 75 ]; then
+      echo "$(label "$step"): CI's emulator failed (exit 75) after $(duration $((${EPOCHSECONDS:-$(date +%s)} - start)))" >>"$dir/summary.txt"
+      exit 4
+    fi
     if [ "$rc" -eq 0 ]; then
       echo "$(label "$step"): passed in $(duration $((${EPOCHSECONDS:-$(date +%s)} - start)))" >>"$dir/summary.txt"
     else
@@ -961,6 +967,8 @@ check_job() {
       checkout_failed="${run_sha:0:7} at $utc${reason} ${run_url:-$run_dir}"
       finish error "Runner error: could not check out the commit$reason"
       ;;
+    # Not the commit's: an error, so merge-gate runs the job hosted (#1554).
+    4) finish error "Runner error: CI's emulator did not boot or answer; see the log" ;;
     *) finish error "Runner error (exit $rc); see the log" ;;
   esac
 }
