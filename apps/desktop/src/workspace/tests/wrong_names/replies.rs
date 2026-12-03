@@ -201,6 +201,66 @@ fn a_reply_keeps_its_name_when_the_fold_gives_its_alias_away(cx: &mut TestAppCon
     assert_eq!(page_text(&tabs, cx), "Northwind Ltd agrees.");
 }
 
+/// The same through Paste AI Reply, pasted before the folds: the paste
+/// writes its tab's names first, so the fold gives CLIENT to the name the
+/// tab spelt it for, and the reply, bound to that name's id, restores it.
+#[gpui::test]
+fn a_pasted_reply_keeps_its_name_when_the_fold_gives_its_alias_away(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Organization;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Northwind Ltd paid.",
+        &[("Northwind Ltd", Organization)],
+    );
+    let project = new_project(&tabs, cx, first);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let second = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "receipt.md",
+        "Elm Row LLP paid.",
+        &[("Elm Row LLP", Organization)],
+    );
+    move_tab(&tabs, cx, second, Some(&project));
+    settle(cx);
+    let (first_view, second_view) = (cx_view(&tabs, cx, first), cx_view(&tabs, cx, second));
+    for (view, alias) in [(&second_view, "ORG_2"), (&first_view, "ORG_1")] {
+        view.update(cx, |view, cx| {
+            let id = view.pii.review().identity_by_alias(alias).unwrap();
+            view.rename_identity(id, "CLIENT", cx).unwrap();
+        });
+    }
+    let northwind = first_view.read_with(cx, |view, _| view.key_of("CLIENT"));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("CLIENT agrees.".into()));
+    first_view.update_in(cx, |view, window, cx| {
+        view.paste_ai_response(&PasteAiResponse, window, cx)
+    });
+    settle(cx);
+    let holder = (project_names(&tabs, cx, &project).into_iter())
+        .find(|(alias, _)| alias == "CLIENT")
+        .map(|(_, originals)| originals);
+    assert_eq!(holder, Some(vec!["Northwind Ltd".to_string()]), "the fold");
+    let vault = vault(&tabs, cx);
+    let replies = vault.replies();
+    assert_eq!(replies.len(), 1);
+    let saved = vault.reply(&replies[0].id).unwrap();
+    let bound: Vec<_> = (saved.bindings.iter())
+        .map(|b| (b.alias.as_str(), b.identity.as_str()))
+        .collect();
+    assert_eq!(bound, [("CLIENT", northwind.as_str())]);
+    let id = replies[0].id.clone();
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), "Northwind Ltd agrees.");
+}
+
 /// The view of tab `tab`.
 fn cx_view(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, tab: u64) -> Entity<DocumentView> {
     cx.update(|_, cx| tabs.read(cx).tabs.get(tab).unwrap().view().unwrap().clone())
