@@ -68,12 +68,13 @@ impl SavedReview {
         !self.identities.is_empty()
     }
 
-    /// Whether an identity here, as created or as edited since, has one of
-    /// the mapping ids `keys`.
+    /// Whether an identity here has one of the mapping ids `keys` now: its
+    /// edit's, else the one it was created with.
     pub fn holds_any_key(&self, keys: &[String]) -> bool {
-        (self.identities.iter())
-            .chain(&self.policy.edited)
-            .any(|identity| keys.contains(&identity.key))
+        self.identities.iter().any(|identity| {
+            let edited = self.policy.edited.iter().find(|e| e.id == identity.id);
+            keys.contains(&edited.unwrap_or(identity).key)
+        })
     }
 
     /// Give each identity saved without an id one at load: `by_alias`

@@ -278,14 +278,17 @@ impl Record for Document {
             );
         }
         // Forgotten for good (#1527 Decision 16 takes the names merged into
-        // it too): no alias, wording or reply binding of it comes back. A
+        // it too): no alias, wording or reply binding of it comes back. By
+        // the id it has now: one a move gave a new id since keeps it. A
         // review that no longer fits its text is dropped at open anyway.
         let forgotten = mapping.forgotten_ids();
         if review.holds_any_key(&forgotten)
             && let Ok(mut restored) = mdoc_pii::Review::restore(review.clone(), &self.markdown, 0)
         {
             for key in &forgotten {
-                restored.forget_project_identity(key);
+                while let Some(id) = restored.identity_by_key(key) {
+                    restored.forget_identity(id);
+                }
             }
             restored.reserve_aliases(&mapping.reserved_aliases_for(&self.id));
             *review = restored.save();
