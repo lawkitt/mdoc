@@ -4258,3 +4258,73 @@ fn a_new_name_never_takes_an_alias_a_merged_name_holds() {
         "{alias}"
     );
 }
+
+/// Property test seed 4164: a move gave a name its Project's key and took
+/// it back, so it absorbed its own key. It then counted as merged into
+/// itself: a merge's link named it, by hash order, as the name it went
+/// into, and its Undo was never split in an Unfiled document's mapping.
+/// A name never absorbs its own key.
+#[test]
+fn a_name_rekeyed_back_never_absorbs_its_own_key() {
+    let source = "Ann met Bob";
+    let mut review = Review::default();
+    let id = |review: &mut Review, range: Range<usize>| {
+        let group = review.add_manual(source, range, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let (ann, bob) = (id(&mut review, 0..3), id(&mut review, 8..11));
+    let key = review.identity(ann).unwrap().key.clone();
+    let bob_key = review.identity(bob).unwrap().key.clone();
+    review.rekey(ann, "the Project's").unwrap();
+    review.rekey(ann, &key).unwrap();
+    let own = |review: &Review| {
+        (review.export_identities().into_iter())
+            .find(|e| e.id == key)
+            .map(|e| e.absorbed)
+    };
+    assert_eq!(own(&review), Some(vec!["the Project's".to_string()]));
+    let before = review.identity_snapshot();
+    review.merge_identity(ann, bob).unwrap();
+    let ops = review.merge_ops();
+    assert_eq!(ops.len(), 1);
+    assert_eq!(
+        (ops[0].0.id.as_str(), ops[0].1.as_str()),
+        (key.as_str(), bob_key.as_str())
+    );
+    review.restore_identity_snapshot(before);
+    assert!(review.merge_ops().is_empty(), "undone: no merge stands");
+    assert_eq!(review.split_keys(), [key], "undone: the mapping splits it");
+}
+
+/// Review of seed 4164's fix: a review saved, or a name list exported, by an
+/// earlier build may hold a name's own key among its absorbed keys. Restoring
+/// or seeding drops that key alone; a key it truly absorbed stays.
+#[test]
+fn restoring_or_seeding_drops_only_a_names_own_absorbed_key() {
+    let source = "Ann met Bob";
+    let mut review = Review::default();
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = review.variant_identity(group).unwrap();
+    let key = review.identity(ann).unwrap().key.clone();
+    let both = vec![key.clone(), "the Project's".to_string()];
+    let absorbed = |review: &Review| {
+        (review.export_identities().into_iter())
+            .find(|e| e.id == key)
+            .map(|e| e.absorbed)
+    };
+    let kept = Some(vec!["the Project's".to_string()]);
+
+    // As an earlier build stored it.
+    let mut saved = serde_json::to_value(review.save()).unwrap();
+    saved["policy"]["absorbed"] = serde_json::json!([[ann, both]]);
+    let saved = serde_json::from_value(saved).unwrap();
+    let reopened = Review::restore(saved, source, 0).unwrap();
+    assert_eq!(absorbed(&reopened), kept, "restored");
+
+    let mut exported = review.export_identities();
+    let own = exported.iter_mut().find(|e| e.id == key).unwrap();
+    own.absorbed = both;
+    let mut seeded = Review::default();
+    seeded.seed(&exported, source);
+    assert_eq!(absorbed(&seeded), kept, "seeded");
+}
