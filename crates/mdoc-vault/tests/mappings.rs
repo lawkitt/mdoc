@@ -3025,6 +3025,85 @@ fn a_forget_reaches_the_saved_review_of_a_closed_member() {
     assert!(known(&vault).is_empty());
 }
 
+/// A closed member's saved review holding `names` apart, as saved before
+/// anything since; the wordings it knows, read back.
+fn closed_member(vault: &Vault, project: &str, text: &str, names: &[ExportedIdentity]) -> String {
+    let document = new_document(vault, Some(project), "Memo", text);
+    let mut review = mdoc_pii::Review::default();
+    let seeded = review.seed(names, text);
+    review.relink(text, names, &seeded, 0);
+    (vault.update_document(&document, |d| d.review = Some(review.save()))).unwrap();
+    document
+}
+
+fn known_in(vault: &Vault, document: &str) -> Vec<String> {
+    let stored = vault.document(document).unwrap();
+    let review = mdoc_pii::Review::restore(stored.review.unwrap(), &stored.markdown, 0);
+    (review.unwrap().export_identities().into_iter())
+        .flat_map(|e| e.originals.into_iter().map(|o| o.to_string()))
+        .collect()
+}
+
+/// #1547 with #1527 Decision 16: a member closed before a merge reached it
+/// holds the two names apart. Forgetting the name the other was merged
+/// into takes both out of its saved review.
+#[test]
+fn a_forget_takes_a_linked_name_out_of_a_closed_member() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "ORG_1 paid ORG_2.";
+    let project = new_project(
+        &vault,
+        "Case",
+        &[
+            org("ORG_1", &["Northwind Ltd"]),
+            org("ORG_2", &["Elm Row LLP"]),
+        ],
+    )
+    .id;
+    let names = vault.project(&project).unwrap().mapping.exported();
+    let memo = closed_member(&vault, &project, text, &names);
+    merge_named(&vault, &project, "ORG_2", "ORG_1");
+    assert_eq!(known_in(&vault, &memo).len(), 2);
+    let northwind = names
+        .iter()
+        .find(|n| n.alias == "ORG_1")
+        .unwrap()
+        .id
+        .clone();
+    (vault.update_project(&project, |p| assert!(p.forget_identity(&northwind)))).unwrap();
+    assert!(
+        known_in(&vault, &memo).is_empty(),
+        "{:?}",
+        known_in(&vault, &memo)
+    );
+    assert_eq!(vault.document(&memo).unwrap().markdown, text);
+}
+
+/// Review of #1580, finding 2: a member whose Project can't be read fails
+/// to load rather than show its saved review, which may hold a name the
+/// Project forgot.
+#[test]
+fn a_member_whose_project_cannot_be_read_does_not_load() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "PERSON_1 wrote.";
+    let (project, _) = saved(
+        &vault,
+        text,
+        &[person("PERSON_1", &["Anna Petrova"])],
+        "Case",
+    );
+    let names = vault.project(&project).unwrap().mapping.exported();
+    let memo = closed_member(&vault, &project, text, &names);
+    let path = folder.root.join("projects").join(format!("{project}.enc"));
+    std::fs::write(&path, b"damaged").unwrap();
+    assert!(matches!(
+        folder.open().document(&memo),
+        Err(VaultError::Damaged { .. })
+    ));
+}
+
 fn org(alias: &str, originals: &[&str]) -> ExportedIdentity {
     identity(alias, Category::Organization, originals)
 }

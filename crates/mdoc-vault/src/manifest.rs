@@ -159,10 +159,10 @@ pub(crate) trait Record: Clone + Serialize + DeserializeOwned {
     /// build left out.
     fn loaded(&mut self) {}
     /// After [`Self::loaded`]: line a saved review up with its mapping,
-    /// which `project` reads for a Project's id. A review saved before
-    /// identity ids gets the mapping's ids (a Project that can't be read is
-    /// then an error, never an empty mapping), and one holding a name the
-    /// mapping forgot loses it.
+    /// which `project` reads for a Project's id: a review saved before
+    /// identity ids gets the mapping's ids, and one holding a name the
+    /// mapping forgot loses it. A Project that can't be read is an error,
+    /// never an empty mapping.
     fn keyed(
         &mut self,
         _project: &dyn Fn(&str) -> Result<crate::mapping::Mapping, crate::VaultError>,
@@ -251,14 +251,10 @@ impl Record for Document {
             return Ok(());
         };
         let lacks_keys = review.lacks_keys();
+        // A Project that can't be read is an error, never a review read as
+        // saved: it may hold a name the Project forgot.
         let mapping = match &self.project {
-            Some(id) => match project(id) {
-                Ok(mapping) => mapping,
-                Err(error) if lacks_keys => return Err(error),
-                // Read as saved, as before #1547: the app finds no Project
-                // to open it in either.
-                Err(_) => return Ok(()),
-            },
+            Some(id) => project(id)?,
             None => self.mapping.clone(),
         };
         if lacks_keys {
@@ -285,13 +281,18 @@ impl Record for Document {
         if review.holds_any_key(&forgotten)
             && let Ok(mut restored) = mdoc_pii::Review::restore(review.clone(), &self.markdown, 0)
         {
-            for key in &forgotten {
-                while let Some(id) = restored.identity_by_key(key) {
-                    restored.forget_identity(id);
-                }
-            }
+            restored.forget_keys(&forgotten);
             restored.reserve_aliases(&mapping.reserved_aliases_for(&self.id));
             *review = restored.save();
+            // Counted as a save counts them, so the next write keeps them
+            // with the review.
+            if self.counts.is_some() {
+                self.counts = Some(crate::records::ReviewCounts {
+                    proposed: restored.remaining() as u64,
+                    replaced: restored.applied().len() as u64,
+                    kept: restored.kept_mentions().len() as u64,
+                });
+            }
         }
         Ok(())
     }

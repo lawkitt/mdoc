@@ -1022,6 +1022,71 @@ fn a_closed_member_reopens_without_the_forgotten_names(cx: &mut TestAppContext) 
     assert!(m.names().is_empty(), "{:?}", m.names());
 }
 
+/// Review of #1580, finding 1: a closed member opened while the Forget
+/// still waits to be written. The Vault reads the Project as stored, which
+/// still knows the names; the window's Project, which forgot them, takes
+/// them out before anything shows.
+#[gpui::test]
+fn a_closed_member_opened_before_the_forget_is_written_shows_no_name(cx: &mut TestAppContext) {
+    let names = [("Anna Petrova", Person), ("Boris Ivanov", Person)];
+    let mut m = members(
+        cx,
+        [
+            "Anna Petrova paid Boris Ivanov.",
+            "Boris Ivanov paid Anna Petrova.",
+        ],
+        &names,
+    );
+    let first = m.first.clone();
+    let document = first.read_with(m.cx, |view, _| match view.session.document.id() {
+        Some(mdoc_store::document_id::DocumentId::Vault(id)) => id,
+        _ => panic!("a Vault document"),
+    });
+    let before = m.text(&first);
+    let keys = first.read_with(m.cx, |view, _| {
+        [view.key_of("PERSON_1"), view.key_of("PERSON_2")]
+    });
+    let find = |m: &mut Members| {
+        let tabs = m.tabs.clone();
+        (m.cx).update(|_, cx| {
+            let id = mdoc_store::document_id::DocumentId::Vault(document.clone());
+            tabs.read(cx).find_document(&id, None, cx)
+        })
+    };
+    let tab = find(&mut m).unwrap();
+    m.tabs
+        .update_in(m.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+    m.cx.run_until_parked();
+    // The Forget as the window holds it, its write not yet made.
+    let id = m.project.clone();
+    m.tabs.update(m.cx, |tabs, _| {
+        tabs.projects.edit(&id, |project| {
+            for key in &keys {
+                assert!(project.forget_identity(key));
+            }
+            Some(())
+        })
+    });
+    m.tabs.update_in(m.cx, |tabs, window, cx| {
+        tabs.open_vault_document(document.clone(), window, cx)
+    });
+    m.cx.run_until_parked();
+    let tab = find(&mut m).unwrap();
+    let first = view_of(&m.tabs, m.cx, tab);
+    assert_eq!(m.text(&first), before);
+    let known: Vec<String> = first.read_with(m.cx, |view, _| {
+        (view.pii.review().export_identities().into_iter())
+            .flat_map(|e| {
+                e.originals
+                    .iter()
+                    .map(|o| o.to_string())
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    });
+    assert!(known.is_empty(), "the review knows {known:?}");
+}
+
 /// A mark undone and made again takes back its identity and alias, which
 /// no other member was given meanwhile; after Not a name it is a new one.
 #[gpui::test]
