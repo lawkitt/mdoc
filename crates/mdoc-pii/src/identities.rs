@@ -22,6 +22,15 @@ pub struct Identity {
     pub owner: Option<u64>,
     pub custom_alias: bool,
 }
+/// What [`crate::Review::join_arriving`] did: each name that took a
+/// Project name's id with the alias, category and custom flag it takes, and
+/// each merge made, from and into.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Joined {
+    pub changes: Vec<(u64, String, Category, bool)>,
+    pub merges: Vec<(u64, u64)>,
+}
+
 #[derive(Clone, Default)]
 pub struct IdentityPolicy {
     edited: HashMap<u64, Arc<Identity>>,
@@ -1247,6 +1256,139 @@ impl Review {
             self.identities.absorb(id, [old]);
         }
         Ok(())
+    }
+    /// The Project's names (`project`) that hold a name of this review the
+    /// Project has never seen: another open member found the same name and
+    /// saved it first (#1527 Decision 3, #1568). A wording links only when
+    /// exactly one of `project` holds it, and the two share a primary
+    /// wording, one's first wording among the other's: "Penrow", a form "J.
+    /// L. Penrow" and "M. K. Penrow" share, joins no one. A Project name
+    /// this review never met gives the review's name its id, unless its
+    /// alias is another name's here; one it met joins only through a record
+    /// of `linked` (the mapping's records linked into another, id and own
+    /// wordings) it took in, that this review never met, and that holds
+    /// that wording itself: the review's name takes that record's id and is
+    /// merged into the one it knows. As part of the current undo step.
+    /// Returns the alias, category and custom flag each name that took an
+    /// id takes, and the merges made (from, into). A name the user split
+    /// off one this review met never meets that one anew, and a name merged
+    /// with another of this review stays as it is.
+    pub fn join_arriving(
+        &mut self,
+        project: &[super::restore::ExportedIdentity],
+        linked: &[(String, Vec<String>)],
+    ) -> Result<Joined, String> {
+        let mut joined = Joined::default();
+        for (local, at, key) in self.arriving_joins(project, linked) {
+            let holder = &project[at];
+            self.rekey(local, &key)?;
+            match self
+                .identity_by_key(&holder.id)
+                .filter(|into| *into != local)
+            {
+                Some(into) => {
+                    self.follow_merge(local, into)?;
+                    joined.merges.push((local, into));
+                }
+                None => (joined.changes).push((
+                    local,
+                    holder.alias.clone(),
+                    holder.category,
+                    holder.custom,
+                )),
+            }
+        }
+        Ok(joined)
+    }
+    /// Whether [`Self::join_arriving`] would join a name of this review.
+    pub fn joins_arriving(
+        &self,
+        project: &[super::restore::ExportedIdentity],
+        linked: &[(String, Vec<String>)],
+    ) -> bool {
+        !self.arriving_joins(project, linked).is_empty()
+    }
+    /// What [`Self::join_arriving`] joins: this review's name, the index in
+    /// `project` of the name it joins, and the key it takes.
+    fn arriving_joins(
+        &self,
+        project: &[super::restore::ExportedIdentity],
+        linked: &[(String, Vec<String>)],
+    ) -> Vec<(u64, usize, String)> {
+        let names = self.export_identities_with_ids();
+        let met = |key: &String| {
+            self.identity_by_key(key).is_some()
+                || names.iter().any(|(_, name)| name.absorbed.contains(key))
+        };
+        // Project names that hold something this review never met: their
+        // own id, or a linked record they took in.
+        let fresh = |name: &super::restore::ExportedIdentity| {
+            !name.id.is_empty()
+                && (!met(&name.id)
+                    || (name.absorbed.iter())
+                        .any(|key| !met(key) && linked.iter().any(|(id, _)| id == key)))
+        };
+        if !project.iter().any(fresh) {
+            return Vec::new();
+        }
+        let known: HashSet<&str> = (project.iter())
+            .flat_map(|name| std::iter::once(&name.id).chain(&name.absorbed))
+            .map(String::as_str)
+            .collect();
+        let mut joins: Vec<(u64, usize, String)> = Vec::new();
+        for (local, name) in &names {
+            let merged = |key: &String| {
+                known.contains(key.as_str())
+                    || self
+                        .identity_by_key(key)
+                        .is_some_and(|other| other != *local)
+            };
+            if name.id.is_empty()
+                || known.contains(name.id.as_str())
+                || name.absorbed.iter().any(merged)
+            {
+                continue;
+            }
+            let own: Vec<&Arc<str>> = (name.originals.iter())
+                .filter(|o| {
+                    !(names.iter()).any(|(other, d)| other != local && d.originals.contains(o))
+                })
+                .collect();
+            let Some(at) = super::restore::sole_holder(project, &own) else {
+                continue;
+            };
+            let holder = &project[at];
+            let holds = |wordings: &Vec<String>| {
+                own.iter()
+                    .any(|o| wordings.iter().any(|w| w.as_str() == o.as_ref()))
+            };
+            // The key it takes: the Project name's own, never met here, or
+            // a linked record it took in that holds this wording itself. A
+            // name the user split off one met here never meets it anew.
+            let key = if !met(&holder.id) {
+                // Its alias held by another name here: the rejoin's
+                // numbering settles that, not a join.
+                let taken =
+                    (names.iter()).any(|(other, d)| other != local && d.alias == holder.alias);
+                (!taken).then(|| holder.id.clone())
+            } else {
+                (holder.absorbed.iter())
+                    .find(|key| {
+                        !met(key)
+                            && (linked.iter()).any(|(id, wordings)| id == *key && holds(wordings))
+                    })
+                    .cloned()
+            };
+            let Some(key) = key else { continue };
+            let first = |of: &super::restore::ExportedIdentity| of.originals.first().cloned();
+            let shared = first(name)
+                .is_some_and(|p| own.contains(&&p) && holder.originals.contains(&p))
+                || first(holder).is_some_and(|p| own.contains(&&p));
+            if shared && !joins.iter().any(|(_, h, _)| *h == at) {
+                joins.push((*local, at, key));
+            }
+        }
+        joins
     }
     /// Take `aliases` off every identity's earlier aliases: a Project's
     /// reserved ones, which a forgotten name keeps, restore no one here. A

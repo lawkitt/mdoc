@@ -815,13 +815,28 @@ impl ReviewText {
         // A forgotten name's alias stays its own: no identity here keeps it
         // as an earlier one, or each join would number that one again.
         self.review.drop_retired_aliases(reserved);
-        let document = self.review.export_identities_with_ids();
-        // A merge the Project has is made here too, even one this review's
-        // Undo took back: the Project keeps it (#1527 Decision 19).
-        let plan = plan_join_past(project, &document, reserved, given, linking);
         self.review.reserve_aliases(reserved);
         let history = self.history;
         let old = self.review.identity_snapshot();
+        // A Project name met for the first time takes in this review's own
+        // new name of the same wording (#1568), before the plan lines the
+        // rest up by id.
+        let joined = match self.review.join_arriving(project, &[]) {
+            Ok(joined) => joined,
+            Err(error) => {
+                self.review.restore_identity_snapshot(old);
+                return Err(CoreError::review(error));
+            }
+        };
+        let document = self.review.export_identities_with_ids();
+        // A merge the Project has is made here too, even one this review's
+        // Undo took back: the Project keeps it (#1527 Decision 19).
+        let mut plan = plan_join_past(project, &document, reserved, given, linking);
+        for join in joined.changes {
+            if !plan.changes.iter().any(|change| change.0 == join.0) {
+                plan.changes.push(join);
+            }
+        }
         for (from, into) in &plan.merges {
             self.review
                 .follow_merge(*from, *into)
@@ -830,6 +845,7 @@ impl ReviewText {
         for (id, key) in &plan.keys {
             self.review.rekey(*id, key).map_err(CoreError::review)?;
         }
+        plan.merges.extend(joined.merges);
         if !plan.changes.is_empty() || !plan.merges.is_empty() {
             self.follow_since(old.clone(), &plan.changes, &plan.merges, &[])?;
         }
@@ -929,13 +945,49 @@ impl ReviewText {
         self.step(step, |document, _| document.follow_now(renames, identities))
     }
 
+    /// Before a save writes its names: a name of this review new to the
+    /// Project takes in the one name of `project` that holds its wording
+    /// and that this review never met, directly or through a record of
+    /// `linked` it took in, as one step (#1568,
+    /// `mdoc_pii::Review::join_arriving`). Nothing to join, no step.
+    pub fn join_arriving(
+        &mut self,
+        project: &[ExportedIdentity],
+        linked: &[(String, Vec<String>)],
+    ) -> Result<(), CoreError> {
+        if !self.review.joins_arriving(project, linked) {
+            return Ok(());
+        }
+        let step = Step::new(StepKind::JoinProject, String::new(), Focus::default());
+        self.step(step, |document, _| {
+            let old = document.review.identity_snapshot();
+            let joined = match document.review.join_arriving(project, linked) {
+                Ok(joined) => joined,
+                Err(error) => {
+                    document.review.restore_identity_snapshot(old);
+                    return Err(CoreError::review(error));
+                }
+            };
+            document.follow_since(old, &joined.changes, &joined.merges, &[])
+        })
+    }
+
     fn follow_now(
         &mut self,
         renames: &[ExportedIdentity],
         identities: &[ExportedIdentity],
     ) -> Result<(), CoreError> {
         let old = self.review.identity_snapshot();
-        let (mut merged, mut moved) = (Vec::new(), Vec::new());
+        // A Project name met for the first time takes in this review's own
+        // new name of the same wording (#1568).
+        let joined = match self.review.join_arriving(identities, &[]) {
+            Ok(joined) => joined,
+            Err(error) => {
+                self.review.restore_identity_snapshot(old);
+                return Err(CoreError::review(error));
+            }
+        };
+        let (mut merged, mut moved) = (joined.merges, Vec::new());
         for rename in renames {
             let mut into = self.review.identity_by_key(&rename.id);
             for gone in &rename.absorbed {
@@ -985,7 +1037,7 @@ impl ReviewText {
                 }
             }
         }
-        let changes: Vec<_> = (renames.iter())
+        let mut changes: Vec<_> = (renames.iter())
             .filter_map(|new| {
                 let id = self.review.identity_by_key(&new.id)?;
                 let identity = self.review.identity(id)?;
@@ -993,6 +1045,11 @@ impl ReviewText {
                     .then(|| (id, new.alias.clone(), new.category, new.custom))
             })
             .collect();
+        for join in joined.changes {
+            if !changes.iter().any(|change| change.0 == join.0) {
+                changes.push(join);
+            }
+        }
         if !std::sync::Arc::ptr_eq(&old, &self.review.identity_snapshot()) || !changes.is_empty() {
             self.follow_since(old, &changes, &merged, &moved)?;
         }

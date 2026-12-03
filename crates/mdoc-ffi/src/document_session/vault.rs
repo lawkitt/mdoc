@@ -191,6 +191,7 @@ impl DocumentSession {
         let document = guard.as_mut().ok_or_else(no_document)?;
         document.run_owed_rules(self.by_hand.load(Ordering::Relaxed));
         document.vault.get_or_insert_with(Place::default);
+        document.join_arriving_vault(&vault)?;
         let mut follows = 0;
         loop {
             let mut pending = document.vault_pending();
@@ -237,6 +238,7 @@ impl DocumentSession {
         let by_hand = self.by_hand.load(Ordering::Relaxed);
         if let Some(document) = self.lock_document().as_mut() {
             document.run_owed_rules(by_hand);
+            document.join_arriving_vault(&vault)?;
         }
         let mut follows = 0;
         loop {
@@ -631,6 +633,17 @@ impl Document {
         // Only once joined: a join that failed must be tried again.
         place.synced = Some(project.mapping.identities);
         Ok(())
+    }
+
+    /// Before its names are written: a name of its own new to its Project
+    /// takes in the one Project name holding its wording that it never met,
+    /// one another open document saved first (#1568).
+    fn join_arriving_vault(&mut self, vault: &Vault) -> Result<(), CoreError> {
+        let Some(id) = (self.vault.as_ref()).and_then(|place| place.project.clone()) else {
+            return Ok(());
+        };
+        let project = vault.store().project(&id)?;
+        (self.review).join_arriving(&project.mapping.exported(), &project.mapping.linked())
     }
 
     /// The title, in its record too once saved, and the origin it takes

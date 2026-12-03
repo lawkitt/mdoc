@@ -1748,3 +1748,60 @@ fn a_plain_edit_before_a_correction_moves_its_applied_range() {
     let reopened = Review::restore(review.save(), &renamed, 2).expect("the review fits");
     assert_eq!(reopened.applied().len(), 1);
 }
+
+/// #1568: another open member saved the same new name first. This
+/// review's name takes the Project name's id when the review never met it,
+/// or is merged into the one it knows when that one took in a name the
+/// review never met; a Project name the review met (a name split off it
+/// here, say) is never joined again.
+#[test]
+fn a_new_name_joins_the_one_another_member_saved_first() {
+    let source = "Clara Moss met Bob Hart.";
+    let with = |alias: &str, id: &str, originals: &[&str], absorbed: &[&str]| ExportedIdentity {
+        id: id.into(),
+        absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
+        ..identity(alias, Category::Person, originals)
+    };
+    let fresh = || {
+        let mut review = Review::default();
+        review.refresh(source);
+        let clara = review.add_manual(source, 0..10, Category::Person).unwrap();
+        let bob = review.add_manual(source, 15..23, Category::Person).unwrap();
+        let clara = review.variant_identity(clara).unwrap();
+        let bob = review.variant_identity(bob).unwrap();
+        (review, clara, bob)
+    };
+    // Never met: Clara takes its id and alias.
+    let (mut review, clara, _) = fresh();
+    let project = [with("PERSON_7", "p", &["Clara Moss"], &[])];
+    let joined = review.join_arriving(&project, &[]).unwrap();
+    let change = (clara, "PERSON_7".into(), Category::Person, false);
+    assert_eq!(joined.changes, [change]);
+    assert_eq!(review.identity_by_key("p"), Some(clara));
+    // Met, as Bob: Clara stays her own.
+    let (mut review, clara, bob) = fresh();
+    review.rekey(bob, "p").unwrap();
+    assert!(!review.joins_arriving(&project, &[]));
+    assert_eq!(
+        review.join_arriving(&project, &[]).unwrap(),
+        crate::Joined::default()
+    );
+    // Met, and it took in an id never met here that holds no wording of
+    // its own (folded in): Clara, split off it here say, stays her own.
+    let project = [with("PERSON_7", "p", &["Bob Hart", "Clara Moss"], &["q"])];
+    assert!(!review.joins_arriving(&project, &[]));
+    let other = [("q".to_string(), vec!["Bob Hart".to_string()])];
+    assert!(!review.joins_arriving(&project, &other));
+    // Met, and it took in a linked record never met here that holds
+    // Clara: Clara is merged into it.
+    let linked = [("q".to_string(), vec!["Clara Moss".to_string()])];
+    let joined = review.join_arriving(&project, &linked).unwrap();
+    assert_eq!(joined.merges, [(clara, bob)]);
+    assert!(joined.changes.is_empty());
+    // Never met, but its alias is another name's here: no join, the
+    // rejoin's numbering settles it.
+    let (review, _, bob) = fresh();
+    let taken = review.identity(bob).unwrap().alias.clone();
+    let project = [with(&taken, "p", &["Clara Moss"], &[])];
+    assert!(!review.joins_arriving(&project, &[]));
+}

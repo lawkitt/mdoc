@@ -108,6 +108,64 @@ fn an_undo_in_one_member_leaves_the_others_merge(cx: &mut TestAppContext) {
     assert!(elm.merged_into.is_some(), "the Project keeps the merge");
 }
 
+/// Two members mark one new name before either folds: the second joins
+/// the first's, so the Project holds it once and both show one alias, and
+/// no notice calls it a merge (#1568, #1527 Decision 3).
+#[gpui::test]
+fn two_members_marking_one_new_name_save_it_once(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let org = |name| [(name, Organization)];
+    let a = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "a.md",
+        "Northwind Ltd met Clara Moss.",
+        &org("Northwind Ltd"),
+    );
+    let project = new_project(&tabs, cx, a);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let b = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "b.md",
+        "Elm Row LLP paid Clara Moss.",
+        &org("Elm Row LLP"),
+    );
+    move_tab(&tabs, cx, b, Some(&project));
+    settle(cx);
+    tabs.update(cx, |tabs, _| tabs.notices.dismiss());
+    let (a, b) = (view_of(&tabs, cx, a), view_of(&tabs, cx, b));
+    // Both marks before either fold.
+    for view in [&a, &b] {
+        view.update_in(cx, |view, window, cx| {
+            let source = view.editor.read(cx).text().to_owned();
+            let start = source.find("Clara Moss").unwrap();
+            view.pii.set_reviewing(true);
+            (view.pii.review_mut())
+                .add_manual(&source, start..start + "Clara Moss".len(), Person)
+                .unwrap();
+            view.apply_all_pii(&PiiApplyAll, window, cx);
+        });
+    }
+    settle(cx);
+    let claras: Vec<_> = (project_of(&tabs, cx, &project)
+        .mapping
+        .identities
+        .into_iter())
+    .filter(|identity| identity.originals.iter().any(|o| o == "Clara Moss"))
+    .collect();
+    assert_eq!(claras.len(), 1, "one Clara: {claras:?}");
+    let alias = &claras[0].alias;
+    assert_eq!(text(&a, cx), format!("ORG_1 met {alias}."));
+    assert_eq!(text(&b, cx), format!("ORG_2 paid {alias}."));
+    let notice = cx.update(|_, cx| tabs.read(cx).notices.message().map(str::to_owned));
+    assert!(notice.is_none(), "no notice: {notice:?}");
+}
+
 fn project_of(
     tabs: &Entity<Workspace>,
     cx: &mut VisualTestContext,

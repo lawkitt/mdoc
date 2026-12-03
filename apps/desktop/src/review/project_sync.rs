@@ -180,12 +180,40 @@ impl DocumentView {
         cx.notify();
         Ok(summary)
     }
+    /// Before this tab's names are folded into its Project: a name of its
+    /// own new to the Project takes in the one name of `identities` holding
+    /// its wording that this tab never met, one another open member saved
+    /// first, directly or through a record of `linked` it took in (#1568,
+    /// [`mdoc_pii::Review::join_arriving`]).
+    pub(crate) fn join_arriving_names(
+        &mut self,
+        identities: &[ExportedIdentity],
+        linked: &[(String, Vec<String>)],
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if !self.pii.review.joins_arriving(identities, linked) {
+            return Ok(());
+        }
+        let old = self.pii.review.identity_snapshot();
+        let joined = match self.pii.review.join_arriving(identities, linked) {
+            Ok(joined) => joined,
+            Err(error) => {
+                self.pii.review.restore_identity_snapshot(old);
+                return Err(error);
+            }
+        };
+        self.follow_identities_since(old, &joined.changes, &joined.merges, &[], cx)?;
+        cx.notify();
+        Ok(())
+    }
     /// Follow what the Project changed, by id: `renames` are its
     /// identities whose alias or category changed, or that took in others
     /// by a merge, and this tab's identity of each id takes its alias; one
     /// it merged in is merged here too, even after this tab's Undo took it
-    /// back, since the Project keeps it (#1527 Decision 19). Project names
-    /// this tab lacks are added. Returns how many merges it made here.
+    /// back, since the Project keeps it (#1527 Decision 19). A Project name
+    /// this tab meets for the first time takes in its own new name of the
+    /// same wording ([`mdoc_pii::Review::join_arriving`]); the others it
+    /// lacks are added. Returns how many of the Project's merges it made here.
     pub(crate) fn sync_project_identities(
         &mut self,
         renames: &[ExportedIdentity],
@@ -195,7 +223,17 @@ impl DocumentView {
         self.project.set_names(identities.to_vec());
         let source = self.editor.read(cx).text().to_owned();
         let old = self.pii.review.identity_snapshot();
-        let (mut merged, mut moved) = (Vec::new(), Vec::new());
+        let joined = match self.pii.review.join_arriving(identities, &[]) {
+            Ok(joined) => joined,
+            Err(error) => {
+                self.pii.review.restore_identity_snapshot(old.clone());
+                self.pii.error = Some(text::could_not_follow(error));
+                mdoc_pii::Joined::default()
+            }
+        };
+        // A join's merge is no merge the Project made: it is not counted.
+        let joins = joined.merges.len();
+        let (mut merged, mut moved) = (joined.merges, Vec::new());
         for rename in renames {
             let mut into = self.pii.review.identity_by_key(&rename.id);
             for gone in &rename.absorbed {
@@ -250,7 +288,7 @@ impl DocumentView {
             }
         }
         let review = &self.pii.review;
-        let changes: Vec<_> = renames
+        let mut changes: Vec<_> = renames
             .iter()
             .filter_map(|new| {
                 let id = review.identity_by_key(&new.id)?;
@@ -259,6 +297,11 @@ impl DocumentView {
                     .then(|| (id, new.alias.clone(), new.category, new.custom))
             })
             .collect();
+        for join in joined.changes {
+            if !changes.iter().any(|change| change.0 == join.0) {
+                changes.push(join);
+            }
+        }
         let rekeyed = !Arc::ptr_eq(&old, &self.pii.review.identity_snapshot());
         if (rekeyed || !changes.is_empty())
             && let Err(error) = self.follow_identities_since(old, &changes, &merged, &moved, cx)
@@ -276,7 +319,7 @@ impl DocumentView {
             self.review_changed(cx);
         }
         cx.notify();
-        merged.len()
+        merged.len() - joins
     }
 
     /// Enter in the Project-name field: add its name to the Project and empty it.

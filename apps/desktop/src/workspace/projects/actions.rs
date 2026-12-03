@@ -327,6 +327,12 @@ impl Workspace {
                 })
                 .map_err(|error| error.to_string())?;
             }
+            // A name of its own another open member saved first joins that
+            // one before its names are folded (#1568).
+            let (identities, linked) = (project.mapping.exported(), project.mapping.linked());
+            view.update(cx, |view, cx| {
+                view.join_arriving_names(&identities, &linked, cx)
+            })?;
         }
         let (link, identities, not_names, kept, merges) = {
             let v = view.read(cx);
