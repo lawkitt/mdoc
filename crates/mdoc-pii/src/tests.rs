@@ -61,6 +61,36 @@ fn forgetting_a_project_identity_also_scrubs_a_pending_document_rename() {
     assert!(review.identity(id).is_none());
     assert!(review.export_identities().is_empty());
 }
+/// A move rekeys a name whose id the Project it joins forgot (#1569): the
+/// key it was created with is no longer its own in any state, so a Forget
+/// of that key leaves it, after a save and reopen too. One that still
+/// shows the old key in an undo state goes.
+#[test]
+fn forgetting_a_project_identity_follows_its_key_in_every_state() {
+    let mut review = Review::default();
+    let group = review.add_manual("Ann", 0..3, Category::Person).unwrap();
+    let id = review.variant_identity(group).unwrap();
+    let old = review.identity(id).unwrap().key.clone();
+    review.rekey(id, "fresh").unwrap();
+    let mut reopened = Review::restore(review.save(), "Ann", 0).unwrap();
+    review.forget_project_identity(&old);
+    assert!(review.identity(id).is_some(), "rekeyed in every state");
+    reopened.forget_project_identity(&old);
+    assert_eq!(reopened.export_identities().len(), 1, "after a reopen");
+
+    let mut undoable = Review::default();
+    let group = undoable.add_manual("Ann", 0..3, Category::Person).unwrap();
+    let id = undoable.variant_identity(group).unwrap();
+    let old = undoable.identity(id).unwrap().key.clone();
+    let initial = undoable.identity_snapshot();
+    undoable.rekey(id, "fresh").unwrap();
+    undoable.commit_identity_snapshot(0, 1, initial);
+    undoable.forget_project_identity(&old);
+    assert!(
+        undoable.identity(id).is_none(),
+        "an undo state shows the old key"
+    );
+}
 /// Property test seed 431: an alias a name merged away still holds, as its
 /// own or as an earlier one, is never another name's by a rename: one alias
 /// would name two ids.

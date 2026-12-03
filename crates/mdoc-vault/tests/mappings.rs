@@ -3747,3 +3747,507 @@ fn a_nested_merge_comes_apart(seeded_whole: bool) {
     }
     assert_one_holder_each(&mapping);
 }
+
+/// A name forgotten in a Project leaves its alias in a Document's text
+/// (#1550, property test seeds 1954 and 1752). Moved into a Project that
+/// gives that alias to another name, the text never restores that name
+/// there: the forgotten alias is rewritten to one the Project never gave,
+/// which stays reserved and restores nothing.
+#[test]
+fn a_forgotten_alias_a_moved_text_shows_never_names_another_where_it_goes() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (lease_project, lease) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+        ],
+        "Lease",
+    );
+    let boris = (vault.project(&lease_project).unwrap().mapping)
+        .identity_named("PERSON_2")
+        .unwrap()
+        .id
+        .clone();
+    vault
+        .update_project(&lease_project, |p| assert!(p.forget_identity(&boris)))
+        .unwrap();
+    let (memo_project, _) = saved(
+        &vault,
+        "PERSON_2 wrote.",
+        &[
+            person("PERSON_1", &["Dmitry Orlov"]),
+            person("PERSON_2", &["Clara Moss"]),
+        ],
+        "Memo",
+    );
+    vault.move_document(&lease, Some(&memo_project)).unwrap();
+    let moved = text(&vault, &lease);
+    let restored = restored_in(&vault, &memo_project, &moved);
+    assert!(
+        !restored.contains("Clara Moss") && !restored.contains("Dmitry Orlov"),
+        "{moved:?} restores as {restored:?}"
+    );
+    assert!(restored.starts_with("Anna Petrova met "), "{restored:?}");
+    let mapping = vault.project(&memo_project).unwrap().mapping;
+    assert_aliases_unique(&mapping);
+    let stray = moved
+        .strip_prefix("PERSON_3 met ")
+        .or(moved.strip_prefix("PERSON_4 met "));
+    let stray = stray
+        .and_then(|s| s.strip_suffix('.'))
+        .expect(&moved)
+        .to_string();
+    assert!(
+        mapping.reserved_aliases().contains(&stray),
+        "{stray} is reserved there"
+    );
+}
+
+/// The same alias moved into a Project that has not given it: it stays
+/// reserved there, so no name arriving later takes it (#1550).
+#[test]
+fn a_forgotten_alias_a_moved_text_shows_stays_reserved_where_it_goes() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (lease_project, lease) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+        ],
+        "Lease",
+    );
+    let boris = (vault.project(&lease_project).unwrap().mapping)
+        .identity_named("PERSON_2")
+        .unwrap()
+        .id
+        .clone();
+    vault
+        .update_project(&lease_project, |p| assert!(p.forget_identity(&boris)))
+        .unwrap();
+    let empty = new_project(&vault, "Empty", &[]);
+    vault.move_document(&lease, Some(&empty.id)).unwrap();
+    assert_eq!(text(&vault, &lease), "PERSON_1 met PERSON_2.");
+    assert!(
+        (vault.project(&empty.id).unwrap().mapping)
+            .reserved_aliases()
+            .contains(&"PERSON_2".to_string())
+    );
+    let (_, note) = saved(
+        &vault,
+        "PERSON_2 wrote.",
+        &[person("PERSON_2", &["Clara Moss"])],
+        "Note",
+    );
+    vault.move_document(&note, Some(&empty.id)).unwrap();
+    assert_ne!(text(&vault, &note), "PERSON_2 wrote.", "renumbered");
+    assert_eq!(
+        restored_in(&vault, &empty.id, &text(&vault, &lease)),
+        "Anna Petrova met PERSON_2."
+    );
+    assert_aliases_unique(&vault.project(&empty.id).unwrap().mapping);
+}
+
+/// A forgotten Document's name and its Project, as a Forget leaves them:
+/// the text "{text}" in Project "Lease" whose `names` are saved there, the
+/// identity named `forget` forgotten.
+fn forgotten_in(
+    vault: &Vault,
+    text: &str,
+    names: &[ExportedIdentity],
+    forget: &[&str],
+) -> (String, String) {
+    let (project, document) = saved(vault, text, names, "Lease");
+    let ids: Vec<String> = forget
+        .iter()
+        .map(|alias| {
+            (vault.project(&project).unwrap().mapping)
+                .identity_named(alias)
+                .unwrap()
+                .id
+                .clone()
+        })
+        .collect();
+    vault
+        .update_project(&project, |p| {
+            for id in &ids {
+                assert!(p.forget_identity(id));
+            }
+        })
+        .unwrap();
+    (project, document)
+}
+
+/// A forgotten custom alias a restore reads as a generated one
+/// ("PERSON-1" as PERSON_1) is rewritten, though no name holds it as
+/// written: where it goes, PERSON_1 names Clara (#1550, review finding 2).
+#[test]
+fn a_forgotten_custom_alias_read_as_generated_never_names_another() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let mut boris = person("PERSON-1", &["Boris Ivanov"]);
+    boris.custom = true;
+    let (_, lease) = forgotten_in(&vault, "PERSON-1 wrote.", &[boris], &["PERSON-1"]);
+    let (memo, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Clara Moss"])],
+        "Memo",
+    );
+    vault.move_document(&lease, Some(&memo)).unwrap();
+    let moved = text(&vault, &lease);
+    let restored = restored_in(&vault, &memo, &moved);
+    assert!(
+        !restored.contains("Clara Moss"),
+        "{moved:?} restores as {restored:?}"
+    );
+    assert_aliases_unique(&vault.project(&memo).unwrap().mapping);
+}
+
+/// Only the forgotten alias as written is rewritten: a heading "Date 1"
+/// a restore would read as DATE_1 stays (#1550, review finding 3).
+#[test]
+fn a_move_rewrites_a_forgotten_alias_only_as_written() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let date = identity("DATE_1", Category::Date, &["1 May 1990"]);
+    let (_, lease) = forgotten_in(&vault, "Date 1. Born DATE_1.", &[date], &["DATE_1"]);
+    let (memo, _) = saved(
+        &vault,
+        "DATE_1.",
+        &[identity("DATE_1", Category::Date, &["2 June 1991"])],
+        "Memo",
+    );
+    vault.move_document(&lease, Some(&memo)).unwrap();
+    let moved = text(&vault, &lease);
+    assert!(moved.starts_with("Date 1. Born DATE_"), "{moved:?}");
+    assert_ne!(
+        moved, "Date 1. Born DATE_1.",
+        "the alias as written is rewritten"
+    );
+    let rewritten = moved.strip_prefix("Date 1. Born ").unwrap().to_string();
+    let restored = restored_in(&vault, &memo, &moved);
+    assert!(
+        restored.ends_with(&format!("Born {rewritten}")),
+        "{restored:?}"
+    );
+}
+
+/// Two forgotten aliases stay two: one that clashes takes a number the
+/// other, which stays, does not hold (#1550, review finding 6).
+#[test]
+fn two_forgotten_aliases_never_become_one() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, lease) = forgotten_in(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+        ],
+        &["PERSON_1", "PERSON_2"],
+    );
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Clara Moss"])]);
+    vault.move_document(&lease, Some(&memo.id)).unwrap();
+    let moved = text(&vault, &lease);
+    let (first, second) = moved
+        .strip_suffix('.')
+        .and_then(|s| s.split_once(" met "))
+        .expect(&moved);
+    assert_ne!(first, second, "{moved:?}");
+    assert_ne!(first, "PERSON_1", "{moved:?}");
+    assert_eq!(
+        restored_in(&vault, &memo.id, &moved),
+        moved,
+        "restores no one"
+    );
+}
+
+/// Undo of a move that rewrote a forgotten alias brings the alias back:
+/// the Project it returns to forgot that name under the same id (#1550,
+/// review finding 5).
+#[test]
+fn undoing_a_move_gives_a_rewritten_forgotten_alias_back() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, lease) = forgotten_in(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Boris Ivanov"])],
+        &["PERSON_1"],
+    );
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Clara Moss"])]);
+    let moved = vault.move_document(&lease, Some(&memo.id)).unwrap();
+    assert_ne!(text(&vault, &lease), "PERSON_1 wrote.");
+    vault.undo_move(&moved.undo).unwrap();
+    assert_eq!(text(&vault, &lease), "PERSON_1 wrote.");
+}
+
+/// Review of #1576 (Gemini, finding 2): a merged group whose root id the
+/// Project it joins forgot arrives under a new id, and its merged name is
+/// linked into that new id, never into the forgotten one: there the
+/// forgotten alias restores nothing.
+#[test]
+fn a_merged_group_whose_root_the_place_forgot_never_links_into_it() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let first = new_project(
+        &vault,
+        "First",
+        &[
+            with_id(person("PERSON_1", &["Clara Moss"]), "x"),
+            with_id(person("PERSON_2", &["Boris Ivanov"]), "b"),
+        ],
+    );
+    vault
+        .update_project(&first.id, |p| {
+            let own = with_id(person("PERSON_2", &["Boris Ivanov"]), "b");
+            let mut merged = with_id(person("PERSON_1", &["Clara Moss", "Boris Ivanov"]), "x");
+            merged.previous = vec!["PERSON_2".into()];
+            merged.absorbed = vec!["b".into()];
+            p.mapping
+                .fold_document(&[merged], &[(own, "x".into())], None);
+        })
+        .unwrap();
+    let letter = new_document(&vault, Some(&first.id), "Letter", "PERSON_1 met PERSON_1.");
+    let (second, _) = forgotten_in(
+        &vault,
+        "PERSON_1 wrote.",
+        &[with_id(person("PERSON_1", &["Clara Moss"]), "x")],
+        &["PERSON_1"],
+    );
+    vault.move_document(&letter, Some(&second)).unwrap();
+    let mapping = vault.project(&second).unwrap().mapping;
+    assert_eq!(
+        restored(&mapping, "PERSON_1 wrote."),
+        "PERSON_1 wrote.",
+        "{mapping:?}"
+    );
+    let moved = text(&vault, &letter);
+    let restored = restored(&mapping, &moved);
+    assert!(
+        restored.contains("Clara Moss") || restored.contains("Boris Ivanov"),
+        "{moved:?} restores as {restored:?}"
+    );
+    assert_aliases_unique(&mapping);
+}
+
+/// Review of #1576 (Gemini, finding 3A): a merged group whose target's own
+/// wording went as Not a name still shows, so its alias is no forgotten
+/// one: it moves as the group's and restores where it goes.
+#[test]
+fn a_group_whose_target_lost_its_wordings_moves_as_a_live_name() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let first = new_project(
+        &vault,
+        "First",
+        &[
+            with_id(person("PERSON_1", &["Ann Lee"]), "a"),
+            with_id(person("PERSON_2", &["Bob Hart"]), "b"),
+        ],
+    );
+    let letter = new_document(&vault, Some(&first.id), "Letter", "PERSON_2 signed.");
+    vault
+        .update_project(&first.id, |p| {
+            let own = with_id(person("PERSON_1", &["Ann Lee"]), "a");
+            let mut merged = with_id(person("PERSON_2", &["Bob Hart", "Ann Lee"]), "b");
+            merged.previous = vec!["PERSON_1".into()];
+            merged.absorbed = vec!["a".into()];
+            p.mapping
+                .fold_document(&[merged], &[(own, "b".into())], None);
+            p.mapping
+                .drop_wordings(&[("b".into(), "Bob Hart".into())], &letter, |_| false);
+        })
+        .unwrap();
+    assert_eq!(
+        restored_in(&vault, &first.id, "PERSON_2 signed."),
+        "Ann Lee signed."
+    );
+    for held in [&[][..], &[person("PERSON_2", &["Clara Moss"])][..]] {
+        let (to, _) = saved(&vault, "Nothing.", held, "To");
+        vault.move_document(&letter, Some(&to)).unwrap();
+        let moved = text(&vault, &letter);
+        assert_eq!(
+            restored_in(&vault, &to, &moved),
+            "Ann Lee signed.",
+            "{moved:?} in {:?}",
+            vault.project(&to).unwrap().mapping
+        );
+    }
+}
+
+fn custom(alias: &str, originals: &[&str]) -> ExportedIdentity {
+    ExportedIdentity {
+        custom: true,
+        ..person(alias, originals)
+    }
+}
+
+/// `moved`'s first word, the alias it shows: reserved in `mapping`, and a
+/// name `mapping` gives next never restores it.
+fn assert_shown_alias_kept(mapping: &Mapping, moved: &str) {
+    let shown = moved.split(' ').next().unwrap();
+    assert!(
+        mapping.reserved_aliases().iter().any(|a| a == shown),
+        "{shown:?} is reserved in {mapping:?}"
+    );
+    let mut later = mapping.clone();
+    later.merge(&[person(&mapping.next_alias(Category::Person), &["Zoe Kent"])]);
+    let restored = restored(&later, moved);
+    assert!(
+        !restored.contains("Zoe Kent"),
+        "{moved:?} restores as {restored:?}"
+    );
+}
+
+/// Review of #1576 (Gemini, finding 3B): a forgotten alias inside a live
+/// custom one ("WITNESS" in "KEY-WITNESS") is the live one's text, never
+/// rewritten as a stray.
+#[test]
+fn a_forgotten_alias_inside_a_live_one_is_never_rewritten() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, letter) = forgotten_in(
+        &vault,
+        "KEY-WITNESS signed.",
+        &[
+            custom("WITNESS", &["Boris Ivanov"]),
+            custom("KEY-WITNESS", &["Clara Moss"]),
+        ],
+        &["WITNESS"],
+    );
+    let (to, _) = saved(
+        &vault,
+        "Nothing.",
+        &[custom("WITNESS", &["Dmitry Orlov"])],
+        "To",
+    );
+    vault.move_document(&letter, Some(&to)).unwrap();
+    let moved = text(&vault, &letter);
+    assert_eq!(
+        restored_in(&vault, &to, &moved),
+        "Clara Moss signed.",
+        "{moved:?}"
+    );
+}
+
+/// Review of #1576 (Gemini, finding 4A): a forgotten custom alias where
+/// the place forgot a name with that generated reading but holds the
+/// custom alias live never restores as the live name.
+#[test]
+fn a_forgotten_custom_alias_a_live_one_holds_there_is_rewritten() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, letter) = forgotten_in(
+        &vault,
+        "PERSON-1 wrote.",
+        &[custom("PERSON-1", &["Boris Ivanov"])],
+        &["PERSON-1"],
+    );
+    let (to, _) = forgotten_in(
+        &vault,
+        "PERSON_1 and PERSON-1.",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            custom("PERSON-1", &["Clara Moss"]),
+        ],
+        &["PERSON_1"],
+    );
+    vault.move_document(&letter, Some(&to)).unwrap();
+    let moved = text(&vault, &letter);
+    let restored = restored_in(&vault, &to, &moved);
+    assert!(
+        !restored.contains("Clara Moss"),
+        "{moved:?} restores as {restored:?}"
+    );
+}
+
+/// Review of #1576 (Gemini, finding 4B): one where the place forgot only
+/// the generated reading stays reserved as it reads in the text.
+#[test]
+fn a_forgotten_custom_alias_read_as_a_forgotten_one_there_stays_reserved() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, letter) = forgotten_in(
+        &vault,
+        "PERSON-1 wrote.",
+        &[custom("PERSON-1", &["Boris Ivanov"])],
+        &["PERSON-1"],
+    );
+    let (to, _) = forgotten_in(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Anna Petrova"])],
+        &["PERSON_1"],
+    );
+    vault.move_document(&letter, Some(&to)).unwrap();
+    let moved = text(&vault, &letter);
+    assert_shown_alias_kept(&vault.project(&to).unwrap().mapping, &moved);
+}
+
+/// Review of #1576 (Gemini, finding 4C): a forgotten custom alias holding
+/// a generated one ("MR-PERSON_1") or a generated one in another spelling
+/// ("PERSON_01") never restores as a name the place has or gives.
+#[test]
+fn a_forgotten_custom_alias_holding_a_generated_one_never_names_another() {
+    for alias in ["MR-PERSON_1", "PERSON_01"] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let (_, letter) = forgotten_in(
+            &vault,
+            &format!("{alias} wrote."),
+            &[custom(alias, &["Boris Ivanov"])],
+            &[alias],
+        );
+        let (to, _) = saved(&vault, "Nothing.", &[], "To");
+        vault.move_document(&letter, Some(&to)).unwrap();
+        let moved = text(&vault, &letter);
+        assert_shown_alias_kept(&vault.project(&to).unwrap().mapping, &moved);
+        let (held, _) = saved(
+            &vault,
+            "PERSON_1.",
+            &[person("PERSON_1", &["Clara Moss"])],
+            "Held",
+        );
+        vault.move_document(&letter, Some(&held)).unwrap();
+        let moved = text(&vault, &letter);
+        let restored = restored_in(&vault, &held, &moved);
+        assert!(
+            !restored.contains("Clara Moss"),
+            "{alias}: {moved:?} restores as {restored:?}"
+        );
+    }
+}
+
+/// Review of #1576 (Gemini, finding 4D): two forgotten aliases never
+/// become one where the place forgot one of them under another alias.
+#[test]
+fn two_forgotten_aliases_stay_two_where_one_was_forgotten_as_the_other() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (_, letter) = forgotten_in(
+        &vault,
+        "PERSON_2 met PERSON_1.",
+        &[
+            with_id(person("PERSON_1", &["Zara Lane"]), "z"),
+            with_id(person("PERSON_2", &["Xena Holt"]), "x"),
+        ],
+        &["PERSON_1", "PERSON_2"],
+    );
+    let (to, _) = forgotten_in(
+        &vault,
+        "PERSON_1 wrote.",
+        &[with_id(person("PERSON_1", &["Xena Holt"]), "x")],
+        &["PERSON_1"],
+    );
+    vault.move_document(&letter, Some(&to)).unwrap();
+    let moved = text(&vault, &letter);
+    let words: Vec<&str> = moved.trim_end_matches('.').split(" met ").collect();
+    assert_ne!(words[0], words[1], "{moved:?}");
+}

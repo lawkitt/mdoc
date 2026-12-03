@@ -790,22 +790,52 @@ impl Review {
     /// a move does: the review follows the text, at state `history + 1`.
     /// Returns the text.
     pub fn rewrite(&mut self, source: &str, plans: &[ReplacementPlan], history: u64) -> String {
-        let added = self.prepare_replacements(plans);
-        let mut text = source.to_string();
-        let mut plans: Vec<&ReplacementPlan> = plans.iter().collect();
-        plans.sort_by_key(|plan| plan.range.start);
-        for plan in plans.iter().rev() {
-            text.replace_range(plan.range.clone(), &plan.after);
+        self.rewrite_with(source, plans, &[], history)
+    }
+    /// [`Self::rewrite`], in the same edit also replacing each range of
+    /// `plain` with its text: an alias no identity of this review has (a
+    /// forgotten name's, #1550), which no replacement records. No range
+    /// overlaps another or a plan's.
+    pub fn rewrite_with(
+        &mut self,
+        source: &str,
+        plans: &[ReplacementPlan],
+        plain: &[(Range<usize>, String)],
+        history: u64,
+    ) -> String {
+        let mut added = self.prepare_replacements(plans);
+        // Each applied range moves by the plain edits before it too (review
+        // of #1576, finding 1): `plans` come in text order.
+        for (applied, plan) in added.iter_mut().zip(plans) {
+            let shift: isize = (plain.iter())
+                .filter(|(range, _)| range.end <= plan.range.start)
+                .map(|(range, after)| after.len() as isize - range.len() as isize)
+                .sum();
+            applied.range = applied.range.start.saturating_add_signed(shift)
+                ..applied.range.end.saturating_add_signed(shift);
         }
-        let edits = match plans.is_empty() {
+        let mut text = source.to_string();
+        let mut edits: Vec<(Range<usize>, &str)> = (plans.iter())
+            .map(|plan| (plan.range.clone(), plan.after.as_ref()))
+            .chain(
+                plain
+                    .iter()
+                    .map(|(range, after)| (range.clone(), after.as_str())),
+            )
+            .collect();
+        edits.sort_by_key(|(range, _)| range.start);
+        for (range, after) in edits.iter().rev() {
+            text.replace_range(range.clone(), after);
+        }
+        let edits = match edits.is_empty() {
             true => vec![mdoc_history::SourceEdit {
                 range: 0..0,
                 new_len: 0,
             }],
-            false => (plans.iter())
-                .map(|plan| mdoc_history::SourceEdit {
-                    range: plan.range.clone(),
-                    new_len: plan.after.len(),
+            false => (edits.iter())
+                .map(|(range, after)| mdoc_history::SourceEdit {
+                    range: range.clone(),
+                    new_len: after.len(),
                 })
                 .collect(),
         };

@@ -674,9 +674,19 @@ impl Mapping {
     /// forgets it too.
     pub fn forgotten_ids(&self) -> Vec<String> {
         (self.identities.iter())
-            .filter(|identity| identity.originals.is_empty() && identity.not_a_name_by.is_none())
+            .filter(|identity| self.is_forgotten(identity))
             .flat_map(|identity| identity.ids().cloned())
             .collect()
+    }
+
+    /// Whether `identity` is forgotten here: no wording left, not by a Not
+    /// a name, and in no group that still shows. A merge target whose own
+    /// wordings went as Not a name still names its group (review of #1576,
+    /// finding 3).
+    pub fn is_forgotten(&self, identity: &Identity) -> bool {
+        identity.originals.is_empty()
+            && identity.not_a_name_by.is_none()
+            && self.export_of(&self.root(identity).id).is_none()
     }
 
     /// [`Self::reserved_aliases`] but those `document`'s own Not a name
@@ -1427,6 +1437,24 @@ impl Mapping {
                 (id.clone(), n.wording.clone())
             })
             .collect()
+    }
+
+    /// Keep reserved the forgotten names' aliases a moved Document's text
+    /// still shows (#1550): each record, with no wordings, unless an
+    /// identity here has its alias already; one whose id is taken here
+    /// comes under a new id. It restores nothing, and no numbering gives
+    /// its alias again.
+    pub(crate) fn reserve_strays(&mut self, strays: &[Identity]) {
+        for stray in strays {
+            if self.identities.iter().any(|i| i.names(&stray.alias)) {
+                continue;
+            }
+            let mut record = stray.clone();
+            if self.identity(&record.id).is_some() {
+                record.id = identity_id();
+            }
+            self.identities.push(record);
+        }
     }
 
     /// Irreversibly discard the originals of identity `id` and of every
