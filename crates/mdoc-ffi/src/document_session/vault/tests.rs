@@ -2169,6 +2169,43 @@ fn a_rejoin_that_merges_again_what_undo_took_back_says_so() {
     assert!(undone.names_stay_merged);
 }
 
+/// Review of #1578, finding 3: a name merged here and undone before the
+/// save, then merged into another by another member, follows that merge
+/// without the notice: this Undo's names stay apart.
+#[test]
+fn another_members_merge_of_a_name_undone_here_says_nothing() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Mia Fox", "Kim Ray"];
+    let text = "Ann Lee met Mia Fox and Kim Ray. Zed Roe came.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let alias = |session: &DocumentSession, alias: &str| {
+        session.identity_with_alias(alias.into()).unwrap().unwrap()
+    };
+    first
+        .link(alias(&first, "PERSON_2"), alias(&first, "PERSON_1"))
+        .unwrap();
+    first.undo().unwrap();
+    second
+        .link(alias(&second, "PERSON_2"), alias(&second, "PERSON_3"))
+        .unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    propose(&first, &["Zed Roe"]);
+    first.replace_all().unwrap();
+    let saved = first
+        .save_pending_into_vault(vault.clone())
+        .unwrap()
+        .unwrap();
+    assert!(saved.rejoined);
+    assert_eq!(
+        first.snapshot().unwrap().text,
+        "PERSON_1 met PERSON_3 and PERSON_3. PERSON_4 came."
+    );
+    assert!(!saved.names_stay_merged);
+}
+
 /// Two sessions of one Project through one handle share its numbering: a
 /// name each marks takes an alias of its own before either saves.
 #[test]

@@ -254,7 +254,7 @@ final class AppModel {
 
     /// A save that followed taps ended: the lists show the document as
     /// saved, and a document whose Project changed elsewhere shows its review
-    /// as joined again, and says so when names an Undo took apart stay
+    /// as joined again; a toast says when names an Undo took apart stay
     /// merged. A failure shows on the document, or over whatever
     /// shows once it is closed.
     func saved(_ event: SaveEvent) {
@@ -265,10 +265,11 @@ final class AppModel {
             if let model = documents.model(for: id), rejoined || model.snapshot.reply != nil { model.refresh() }
             // Whether it may leave now, as saved (#1209).
             documents.model(for: id)?.checkSaved()
-        case .namesStayMerged(let id):
-            documents.model(for: id)?.say(
-                String(localized: "These names stay merged: Undo can't separate names once the Project has merged them."),
-                symbol: "info.circle")
+        case .namesStayMerged:
+            // Over every screen: the review bar covers a document's notice,
+            // and the save may come once the document has closed.
+            show(ToastMessage(
+                text: String(localized: "These names stay merged: Undo can't separate names once the Project has merged them.")))
         case .failed(let id, let error):
             if let model = documents.model(for: id), navigator.openDocument == id {
                 model.errorMessage = error.localizedDescription

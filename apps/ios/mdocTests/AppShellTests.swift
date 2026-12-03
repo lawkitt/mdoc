@@ -205,7 +205,8 @@ final class AppShellTests: XCTestCase {
 
     /// Undo of a merge its Project has leaves the names merged (#1527
     /// Decision 19): the save after it says so, as the desktop does
-    /// (#1546). An Undo before the merge was saved says nothing.
+    /// (#1546), in a toast over every screen: here the document has closed
+    /// before its save. An Undo before the merge was saved says nothing.
     func testUndoOfASavedMergeSaysTheNamesStayMerged() async throws {
         let app = try app()
         app.open(seeded.letter)
@@ -222,15 +223,17 @@ final class AppShellTests: XCTestCase {
         let reported = expectation(description: "reported")
         DispatchQueue.main.async { reported.fulfill() }
         await fulfillment(of: [reported], timeout: 5)
-        XCTAssertNotEqual(letter.notice, stayMerged, "the Project never had it")
+        XCTAssertNotEqual(app.toast?.text, stayMerged, "the Project never had it")
 
         letter.link(people[1].id, into: people[0].id)
         app.saveChanges()
         letter.undo()
-        app.saveChanges()
+        // Leaving the document saves it.
+        app.open(.documents)
         let told = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { letter.notice == stayMerged } }, object: nil)
+            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { app.toast?.text == stayMerged } }, object: nil)
         await fulfillment(of: [told], timeout: 10)
+        XCTAssertNil(app.documents.model(for: seeded.letter), "said with its document closed")
     }
 
     /// Share from a menu makes a model for a document not open, and lets

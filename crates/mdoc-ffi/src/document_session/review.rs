@@ -97,6 +97,9 @@ pub(crate) struct ReviewText {
     /// Undo took apart, and no save has told the app yet
     /// (`SavedVaultChange::names_stay_merged`).
     stays_merged: bool,
+    /// The merges the Project took from this review, by the key merged
+    /// away: the key of the identity it went into.
+    sent: HashMap<String, String>,
 }
 
 /// A review's counts (`ReviewText::counts`).
@@ -829,7 +832,7 @@ impl ReviewText {
         let split = self.split_here();
         let mut again = false;
         for (from, into) in &plan.merges {
-            again |= self.undone_here(&split, *from);
+            again |= self.undone_here(&split, *from, *into);
             self.review
                 .follow_merge(*from, *into)
                 .map_err(CoreError::review)?;
@@ -968,7 +971,7 @@ impl ReviewText {
                 let same = (self.review.identity(from)).is_some_and(|f| f.alias == rename.alias);
                 match into {
                     Some(target) => {
-                        let undone = self.undone_here(&split, from);
+                        let undone = self.undone_here(&split, from, target);
                         if self.review.follow_merge(from, target).is_ok() {
                             merged.push((from, target));
                             again |= undone;
@@ -990,7 +993,7 @@ impl ReviewText {
                             moved.push(move_out);
                             into = Some(target);
                         } else {
-                            let undone = self.undone_here(&split, from);
+                            let undone = self.undone_here(&split, from, target);
                             if self.review.follow_merge(from, target).is_ok() {
                                 merged.push((from, target));
                                 into = Some(target);
@@ -1030,10 +1033,28 @@ impl ReviewText {
         self.review.split_keys().into_iter().collect()
     }
 
-    /// Identity `from` stands apart because an Undo here took its merge
-    /// back (`split`, as [`Self::split_here`] gave it before the follow).
-    fn undone_here(&self, split: &HashSet<String>, from: u64) -> bool {
-        (self.review.identity(from)).is_some_and(|identity| split.contains(&identity.key))
+    /// Merging `from` into `target` remakes a merge the Project took from
+    /// this review and its Undo took back since (`split`, as
+    /// [`Self::split_here`] gave it before the follow), not a merge of the
+    /// same name into another made elsewhere.
+    fn undone_here(&self, split: &HashSet<String>, from: u64, target: u64) -> bool {
+        let Some(key) = self.review.identity(from).map(|identity| &identity.key) else {
+            return false;
+        };
+        let Some(into) = self.sent.get(key).filter(|_| split.contains(key)) else {
+            return false;
+        };
+        (self.review.identity(target)).is_some_and(|identity| identity.key == *into)
+            || self.review.absorbed_keys(target).contains(into)
+    }
+
+    /// The Project took `merges` from this review (as
+    /// `Review::unsent_merge_ops` gave them).
+    pub(crate) fn merges_sent(&mut self, merges: &[(ExportedIdentity, String)]) {
+        self.review.mark_merges_sent(merges);
+        for (own, into) in merges {
+            self.sent.insert(own.id.clone(), into.clone());
+        }
     }
 
     /// Whether the Project merged again names this review's Undo took

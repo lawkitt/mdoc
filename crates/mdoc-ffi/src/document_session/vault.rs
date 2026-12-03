@@ -536,7 +536,7 @@ impl Document {
     /// The document is saved as it was when `pending` was taken.
     fn vault_saved_as(&mut self, pending: &Pending, written: Written) {
         if written.project.is_some() {
-            (self.review.review).mark_merges_sent(&pending.merges);
+            self.review.merges_sent(&pending.merges);
         }
         self.vault = Some(Place {
             id: Some(written.id),
