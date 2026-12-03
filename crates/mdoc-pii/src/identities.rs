@@ -626,14 +626,17 @@ impl Review {
     /// key now or at any point of undo history.
     pub fn forget_project_identity(&mut self, key: &str) {
         let store = &self.identities;
-        let keyed = |identity: &Identity| identity.key == key;
+        // The key an identity shows in a state: its edit there, else as
+        // created. One rekeyed in every state (a move's new id, #1569) no
+        // longer answers to the key it was created with.
+        let keyed = |policy: &IdentitySnapshot, id: &u64| {
+            (policy.edited.get(id).or_else(|| store.definitions.get(id)))
+                .is_some_and(|identity| identity.key == key)
+        };
         let ids: Vec<u64> = store
             .ids()
             .filter(|id| {
-                store.definitions.get(id).is_some_and(|i| keyed(i))
-                    || store.policy.edited.get(id).is_some_and(|i| keyed(i))
-                    || (store.history.values())
-                        .any(|policy| policy.edited.get(id).is_some_and(|i| keyed(i)))
+                keyed(&store.policy, id) || (store.history.values()).any(|policy| keyed(policy, id))
             })
             .collect();
         for id in ids {
