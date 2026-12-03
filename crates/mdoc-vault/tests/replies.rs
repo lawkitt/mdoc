@@ -1020,6 +1020,55 @@ fn a_reply_restores_each_token_as_its_tab_read_it() {
     assert_eq!(promoted.markdown, both, "promoted");
 }
 
+/// Review of #1577: a token's span gone bad (reversed, empty, past the
+/// text) restores nothing and panics nowhere, and two bindings that
+/// restore as one person count as one value.
+#[test]
+fn a_bad_span_is_left_and_one_person_counts_once() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let note = unfiled(
+        &vault,
+        "PERSON_1 and PERSON_2.",
+        &[person("PERSON_1", &["Anna Petrova"])],
+    );
+    let anna = vault.document(&note).unwrap().mapping.exported()[0]
+        .id
+        .clone();
+    let from = SharedFrom::Document(note.clone());
+    let token = |start, end, binding| mdoc_vault::ReplyToken {
+        start,
+        end,
+        binding,
+    };
+    let mut bound = mdoc_vault::Bound::default();
+    let first = bound.bind("PERSON_1", &anna, false);
+    let second = bound.bind("PERSON_2", &anna, false);
+    bound.tokens = vec![token(0, 8, Some(first)), token(13, 21, Some(second))];
+    let markdown = "PERSON_1 and PERSON_2.";
+    let reply = vault
+        .save_shared_reply_bound(
+            &from,
+            "Reply".into(),
+            None,
+            markdown.into(),
+            Some(bound.clone()),
+        )
+        .unwrap();
+    let both = vault.restore_reply(&reply.id).unwrap();
+    assert_eq!(both.text, "Anna Petrova and Anna Petrova.");
+    assert_eq!(both.values, 1, "one person");
+    bound.tokens = vec![
+        token(8, 0, None),
+        token(13, 13, Some(first)),
+        token(13, 99, None),
+    ];
+    let bad = vault
+        .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bound))
+        .unwrap();
+    assert_eq!(restored(&vault, &bad.id), markdown);
+}
+
 /// A reply saved before 0.5.0 has no tokens: it reads, and restores alias
 /// by alias as it did (at rest an alias names one identity, so that is
 /// exact). One saved without a tab writes none.

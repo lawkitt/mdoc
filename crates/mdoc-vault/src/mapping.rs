@@ -551,12 +551,17 @@ impl Mapping {
                 tokens: None,
             };
         };
+        // One entry per identity it restores as now: two bindings a merge
+        // joined since count as one value, as the reply box counts them.
         let mut used: Vec<ExportedIdentity> = Vec::new();
         let at: Vec<Option<usize>> = (reply.bindings.iter())
             .map(|binding| {
                 let identity = self.export_of(&self.bound(&binding.identity)?.id)?;
-                used.push(single(&identity, &binding.alias, binding.custom));
-                Some(used.len() - 1)
+                let found = used.iter().position(|u| u.id == identity.id);
+                Some(found.unwrap_or_else(|| {
+                    used.push(single(&identity, &binding.alias, binding.custom));
+                    used.len() - 1
+                }))
             })
             .collect();
         let tokens = (tokens.iter())

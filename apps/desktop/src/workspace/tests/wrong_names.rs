@@ -564,6 +564,9 @@ struct Run<'a> {
     world: &'a mut World,
     /// Whether the last step's work is done.
     settled: bool,
+    /// Every pause has ended ([`Self::end`]): saved replies are judged
+    /// whatever still waits.
+    ended: bool,
     /// Each document's place before an Undo of a move: one refused
     /// (#1527 Decision 20) moves nothing.
     undoing: Option<Vec<(String, Option<String>)>>,
@@ -1775,7 +1778,7 @@ impl Run<'_> {
         // What the Vault restores waits for the open documents' writes: a
         // reply box, a text or names still to save are written once their
         // pause ends, and the saved replies are judged then.
-        let writing = self.writing() || self.review_unwritten();
+        let writing = self.writing() || (!self.ended && self.review_unwritten());
         let vault = vault(&self.tabs, self.cx);
         for summary in vault.replies() {
             let reply = vault.reply(&summary.id).expect("the Vault reads");
@@ -1823,7 +1826,12 @@ impl Run<'_> {
         self.settle();
         self.settled = true;
         self.follow_history();
-        self.check()?;
+        // Every pause ended: saved replies are judged here, never skipped as
+        // waiting for a review's autosave.
+        self.ended = true;
+        let checked = self.check();
+        self.ended = false;
+        checked?;
         self.check_stored()?;
         self.check_projects()
     }
@@ -2035,6 +2043,7 @@ fn run_in(
             cx,
             world: &mut world,
             settled: true,
+            ended: false,
             undoing: None,
         };
         this.park();
