@@ -217,9 +217,10 @@ impl Vault {
         if went != undo.names_went {
             return Err(VaultError::ChangedSinceMove);
         }
+        // A Project it cannot read now is not judged unchanged: the move
+        // would read it again, and might find it changed.
         if let (Some(id), Some(names)) = (&undo.project, &undo.names_left)
-            && let Ok(left) = self.load_record::<Project>(id)
-            && Names::of(&left.mapping) != *names
+            && Names::of(&self.load_record::<Project>(id)?.mapping) != *names
         {
             return Err(VaultError::ChangedSinceMove);
         }
