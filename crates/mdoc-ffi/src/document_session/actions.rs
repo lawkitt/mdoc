@@ -54,11 +54,14 @@ pub enum ReviewAction {
         range: TextRange,
         category: Category,
     },
-    /// An alias another identity has fails with `ReviewError::AliasTaken`.
+    /// An alias another identity has fails with `ReviewError::AliasTaken`;
+    /// one another name has or had elsewhere, with `ReviewError::AliasHeld`
+    /// unless `anyway` ("Use it anyway") moves it (#1527 Decision 6b).
     Rename {
         mention: u64,
         scope: Scope,
         alias: String,
+        anyway: bool,
     },
     SetCategory {
         mention: u64,
@@ -330,6 +333,7 @@ impl Document {
                 mention,
                 scope,
                 alias,
+                anyway,
             } => {
                 let range = self.mention(mention)?;
                 let alias = alias.trim();
@@ -347,7 +351,16 @@ impl Document {
                         identity,
                     });
                 }
-                self.review.rename(range, scope, alias)?;
+                match self.review.rename(range, scope, alias, anyway) {
+                    Err(CoreError::Review { message })
+                        if message == mdoc_pii::RenameRefusal::HELD =>
+                    {
+                        return Err(ReviewError::AliasHeld {
+                            alias: alias.to_owned(),
+                        });
+                    }
+                    result => result?,
+                }
             }
             A::SetCategory {
                 mention,
@@ -613,6 +626,7 @@ mod tests {
             mention: id(&start, "Ann Lee", 0),
             scope: Scope::All,
             alias: alias.into(),
+            anyway: false,
         };
         match session.review(rename(" PERSON_2 ")) {
             Err(ReviewError::AliasTaken { alias, identity }) => {
@@ -815,6 +829,7 @@ mod tests {
                 mention: ann,
                 scope: Scope::All,
                 alias: "CLIENT".into(),
+                anyway: false,
             },
             ReviewAction::SetCategory {
                 mention: bob,

@@ -138,6 +138,7 @@ impl ReviewText {
         range: Range<usize>,
         scope: Scope,
         alias: &str,
+        anyway: bool,
     ) -> Result<(), CoreError> {
         let (_, id) = self.selected(&range)?;
         let value = alias.trim().to_owned();
@@ -160,7 +161,9 @@ impl ReviewText {
             category: None,
         };
         let step = self.mention_step(super::StepKind::Rename, value, &range, id);
-        self.step(step, |document, _| document.change_mapping(action))
+        self.step(step, |document, _| {
+            document.change_mapping_moving(action, anyway)
+        })
     }
 
     /// The category menu's rows (`category_choice_alias`): each category
@@ -329,10 +332,20 @@ impl ReviewText {
     /// nothing): the identity policy, applied aliases rewritten to match,
     /// and pending mentions pinned to their new identity.
     pub(super) fn change_mapping(&mut self, action: Mapping) -> Result<(), CoreError> {
+        self.change_mapping_moving(action, false)
+    }
+
+    /// [`Self::change_mapping`]; `moving` renames to a custom alias another
+    /// name has or had by moving it ("Use it anyway", #1532).
+    pub(super) fn change_mapping_moving(
+        &mut self,
+        action: Mapping,
+        moving: bool,
+    ) -> Result<(), CoreError> {
         let source = self.text.clone();
         let old = self.review.identity_snapshot();
         let MappingChange { plans, assignments } =
-            match self.prepare_mapping_change(&action, &source) {
+            match self.prepare_mapping_change(&action, &source, moving) {
                 Ok(change) => change,
                 Err(error) => {
                     self.review.restore_identity_snapshot(old);
@@ -385,6 +398,7 @@ impl ReviewText {
         &mut self,
         action: &Mapping,
         source: &str,
+        moving: bool,
     ) -> Result<MappingChange, String> {
         let review = &mut self.review;
         let mut assignments = Vec::new();
@@ -417,7 +431,10 @@ impl ReviewText {
                     review.recategorize_identity(target, category)?;
                 }
                 if let Some(alias) = alias {
-                    review.rename_identity(target, alias)?;
+                    match moving {
+                        true => review.rename_identity_anyway(target, alias)?,
+                        false => review.rename_identity(target, alias)?,
+                    }
                 }
                 for c in review.candidates() {
                     if ranges.contains(&(c.range.start, c.range.end))
@@ -513,8 +530,11 @@ impl ReviewText {
                         .find(|g| g.original.as_ref() == selected.step.original())
                         .map(|g| g.id)
                         .ok_or("Original variant is no longer available.")?;
-                    return self
-                        .prepare_mapping_change(&Mapping::AssignVariant(group, target), source);
+                    return self.prepare_mapping_change(
+                        &Mapping::AssignVariant(group, target),
+                        source,
+                        false,
+                    );
                 }
                 applied.insert(id, target);
             }

@@ -344,14 +344,14 @@ struct ReviewCard: View {
                     .autocorrectionDisabled()
                     .focused($aliasFocused)
                     .submitLabel(.done)
-                    .onSubmit(commitRename)
+                    .onSubmit { commitRename() }
                     .padding(.horizontal, Space.s)
                     .frame(minHeight: Size.chip)
                     .background(Palette.chipFill, in: Capsule())
                     .accessibilityIdentifier(id("review-rename-field"))
                 Button("Cancel") { renaming = false }
                     .frame(minHeight: Size.target)
-                Button("Rename", action: commitRename)
+                Button("Rename") { commitRename() }
                     .fontWeight(.semibold)
                     .frame(minHeight: Size.target)
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -370,6 +370,21 @@ struct ReviewCard: View {
                     }
                     .buttonStyle(.plain)
                 }
+            case .held(let alias):
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(
+                        "Another name has or had \(alias). Use it anyway to move it to this name: a reply to text sent earlier with \(alias) would then restore as this name."
+                    )
+                    .font(Typography.caption)
+                    .foregroundStyle(.secondary)
+                    Button {
+                        commitRename(anyway: true)
+                    } label: {
+                        Chip("Use it anyway", systemImage: "arrow.right", tint: Palette.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier(id("review-rename-anyway"))
+                }
             case .invalid(let message):
                 Text(message)
                     .font(Typography.caption)
@@ -380,9 +395,9 @@ struct ReviewCard: View {
         }
     }
 
-    private func commitRename() {
+    private func commitRename(anyway: Bool = false) {
         guard isCurrent else { return }
-        let outcome = model.rename(to: draft.trimmingCharacters(in: .whitespaces))
+        let outcome = model.rename(to: draft.trimmingCharacters(in: .whitespaces), anyway: anyway)
         if case .done = outcome {
             renaming = false
             renameProblem = nil

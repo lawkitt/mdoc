@@ -389,6 +389,7 @@ fn a_save_whose_record_failed_saves_next_time() {
             mention,
             scope: Scope::All,
             alias: "CLIENT".into(),
+            anyway: false,
         })
         .unwrap();
     let failed = read_only(&folder(&scratch, &id), || {
@@ -608,6 +609,7 @@ fn a_longer_alias_elsewhere_does_not_keep_a_shorter_ones_wording() {
                 mention,
                 scope: Scope::All,
                 alias: alias.into(),
+                anyway: false,
             })
             .unwrap();
     };
@@ -665,6 +667,7 @@ fn undo_survives_joining_the_project_again() {
         mention,
         scope: Scope::All,
         alias: "Payee".into(),
+        anyway: false,
     })
     .unwrap();
     save(&vault, &b);
@@ -679,4 +682,46 @@ fn undo_survives_joining_the_project_again() {
             .iter()
             .any(|m| m.original == "Ann Lee")
     );
+}
+
+/// #1532 (#1527 Decision 6b): a phone's rename to a custom alias the
+/// Project gives another name is refused with `AliasHeld`; "Use it
+/// anyway" moves it, and the save gives the other name a fresh alias in
+/// the Project.
+#[test]
+fn a_custom_alias_the_project_gives_another_moves_only_by_hand() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let rename = |session: &DocumentSession, wording: &str, alias: &str, anyway: bool| {
+        let mention = mention_of(session, wording);
+        session.review(ReviewAction::Rename {
+            mention,
+            scope: Scope::All,
+            alias: alias.into(),
+            anyway,
+        })
+    };
+    let (ann, _) = saved(&vault, Some(&project.id), "Ann Lee signed.", &[], false);
+    propose(&ann, &["Ann Lee"]);
+    ann.review(ReviewAction::ReplaceAll).unwrap();
+    rename(&ann, "Ann Lee", "Buyer", false).unwrap();
+    save(&vault, &ann);
+
+    let (bob, bob_id) = saved(&vault, Some(&project.id), "Bob Hart paid.", &[], false);
+    propose(&bob, &["Bob Hart"]);
+    bob.review(ReviewAction::ReplaceAll).unwrap();
+    match rename(&bob, "Bob Hart", "Buyer", false) {
+        Err(crate::ReviewError::AliasHeld { alias }) => assert_eq!(alias, "Buyer"),
+        other => panic!("{other:?}"),
+    }
+    rename(&bob, "Bob Hart", "Buyer", true).unwrap();
+    save(&vault, &bob);
+    assert_eq!(on_disk(&vault, &bob_id), "Buyer paid.");
+    assert_eq!(originals(&vault, &bob_id, "Buyer"), ["Bob Hart"]);
+    let ann_now = (mapping(&vault, &bob_id).identities.into_iter())
+        .find(|i| i.originals == ["Ann Lee"])
+        .unwrap();
+    assert!(ann_now.alias.starts_with("PERSON_"), "{}", ann_now.alias);
+    assert!(!ann_now.previous.contains(&"Buyer".to_string()));
 }

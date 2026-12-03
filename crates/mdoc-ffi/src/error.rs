@@ -47,6 +47,11 @@ pub enum ReviewError {
     /// Rename to an alias another identity has: Same as is the way to it.
     #[error("{alias} is another name's alias.")]
     AliasTaken { alias: String, identity: u64 },
+    /// Rename to a custom alias another name has or had, in this document
+    /// or elsewhere in its Project: the app asks, and "Use it anyway"
+    /// sends the rename again with `anyway` (#1527 Decision 6b).
+    #[error("Another name has or had {alias}.")]
+    AliasHeld { alias: String },
     /// The mention or identity named is not in the review now.
     #[error("That name is no longer in the document.")]
     NotFound,

@@ -3459,6 +3459,99 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Merge, 0, 0, true),
         ],
     ),
+    // Found by #1532's sweep: seeds 24 and 159 ran whole once their
+    // #1532 sequences moved to FOUND, 4167 is from the fresh range. Two
+    // members save one wording as two identities, and a merge leaves it
+    // merged and apart (as seed 1833).
+    // #1568.
+    (
+        24,
+        "is merged as",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+    // #1568.
+    (
+        159,
+        "is merged as",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 1, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // #1568.
+    (
+        4167,
+        "is merged as",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+    // Found by #1532's sweep (1096 and 1299 ran whole once their #1532
+    // sequences moved to FOUND): after a Forget, a document moved in shows
+    // an alias its Project cannot restore. Likely #1569, for the hub to
+    // confirm.
+    // #1569.
+    (
+        1096,
+        "unrestored where",
+        &[
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 1, 0, true),
+            op(Forget, 1, 0, true),
+            op(Apply, 2, 0, true),
+            op(Move, 2, 5, true),
+        ],
+    ),
+    // #1569.
+    (
+        1299,
+        "unrestored where",
+        &[
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Move, 0, 0, true),
+            op(Scan, 0, 0, true),
+            op(Forget, 2, 0, true),
+            op(ReplaceAndCopy, 0, 0, true),
+            op(Move, 0, 3, true),
+        ],
+    ),
+    // #1569.
+    (
+        4098,
+        "unrestored where",
+        &[
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 2, 0, true),
+            op(Forget, 2, 0, true),
+            op(Move, 1, 2, true),
+        ],
+    ),
 ];
 
 #[test]

@@ -155,7 +155,11 @@ impl DocumentSession {
                 // mapping's alone.
                 let numbers = vault.numbers(&project_id, &project.mapping);
                 let mut reserved = project.mapping.reserved_aliases();
-                reserved.extend(numbers.aliases());
+                // A custom alias a live name holds is that name's, not
+                // retired: a rename to it is asked about (#1532).
+                reserved.extend((numbers.aliases().into_iter()).filter(|alias| {
+                    mdoc_pii::numbering::Numbering::holder(&*numbers, alias).is_none()
+                }));
                 let given = numbers.given();
                 document.review.set_numbers(numbers);
                 document.review.join_past(
@@ -429,6 +433,10 @@ struct Pending {
     /// (`Review::unsent_merge_ops`), and kept whatever Undo does here
     /// (#1527 Decision 19).
     merges: Vec<(ExportedIdentity, String)>,
+    /// Custom aliases "use it anyway" moved to a name here
+    /// (`Review::unsent_alias_moves`): the mapping's other holder gives
+    /// each up before the fold (#1532).
+    moves: Vec<(String, String)>,
     /// Unfiled: merges an Undo here took back (`Review::split_keys`), which
     /// its own mapping, written by no other document, takes back too.
     split: Vec<String>,
@@ -486,6 +494,7 @@ impl Document {
                 true => self.review.review.unsent_merge_ops(),
                 false => self.review.review.merge_ops(),
             },
+            moves: self.review.review.unsent_alias_moves(),
             split: match in_project {
                 true => Vec::new(),
                 false => self.review.review.split_keys(),
@@ -531,6 +540,7 @@ impl Document {
         if written.project.is_some() {
             (self.review.review).mark_merges_sent(&pending.merges);
         }
+        (self.review.review).mark_alias_moves_sent(&pending.moves);
         self.vault = Some(Place {
             id: Some(written.id),
             synced: written
@@ -811,6 +821,7 @@ impl Pending {
                     let mut probe = stored.mapping.clone();
                     probe.keep_given(&self.given);
                     probe.split(&self.split);
+                    probe.move_aliases(&self.moves, &self.identities);
                     self.follow = probe.fold_document(&self.identities, &self.merges, Some(id));
                     if !self.follow.is_empty() {
                         return Ok(None);
@@ -891,6 +902,7 @@ impl Pending {
                 // Unfiled: no other document shares its names.
                 record.mapping.keep_given(&self.given);
                 record.mapping.split(&self.split);
+                (record.mapping).move_aliases(&self.moves, &self.identities);
                 (record.mapping).fold_document(&self.identities, &self.merges, Some(&id));
                 record.mapping.refill(&self.kept, &id);
                 (record.mapping).leave_off(
@@ -931,6 +943,7 @@ impl Pending {
         }
         let mut changed = project.clone();
         changed.mapping.keep_given(&self.given);
+        (changed.mapping).move_aliases(&self.moves, &self.identities);
         self.follow =
             (changed.mapping).fold_document(&self.identities, &self.merges, Some(document));
         // Followed first: written as it is, it would hold an alias the

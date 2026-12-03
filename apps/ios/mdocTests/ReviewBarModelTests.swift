@@ -131,6 +131,21 @@ final class ReviewBarModelTests: XCTestCase {
         XCTAssertEqual(model.reviewedCandidate?.alias, "CLIENT")
     }
 
+    /// #1532: an alias another name had is asked about, and "Use it
+    /// anyway" moves it.
+    func testRenameToAnAliasAnotherNameHadAsksFirst() throws {
+        let model = try model()
+        let people = model.snapshot.identities.filter { $0.category == .person }
+        model.select(try XCTUnwrap(model.snapshot.mentions(of: people[0].id).first).id)
+        XCTAssertEqual(model.rename(to: "CLIENT"), .done)
+        XCTAssertEqual(model.rename(to: "WITNESS"), .done)
+        model.select(try XCTUnwrap(model.snapshot.mentions(of: people[1].id).first).id)
+        XCTAssertEqual(model.rename(to: "CLIENT"), .held("CLIENT"))
+        XCTAssertNotEqual(model.reviewedCandidate?.alias, "CLIENT")
+        XCTAssertEqual(model.rename(to: "CLIENT", anyway: true), .done)
+        XCTAssertEqual(model.reviewedCandidate?.alias, "CLIENT")
+    }
+
     func testMarkingASelectionOpensTheBarOnAProposal() throws {
         let model = try model()
         let text = model.snapshot.markdown
