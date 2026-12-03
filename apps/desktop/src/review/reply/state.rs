@@ -73,8 +73,8 @@ pub(crate) struct ReplyBox {
     /// again until it changes.
     saved: Option<(Option<String>, u64)>,
     /// The saved text gave one alias to two people (a merge then): its
-    /// bindings, one per alias, hold only one of them, so a rewrite that
-    /// tells them apart again saves anew.
+    /// tokens still restore each, but a rewrite that tells them apart
+    /// again saves anew, so the saved text reads as the box does.
     saved_lossy: bool,
 }
 
@@ -372,24 +372,28 @@ impl ReplyBox {
         true
     }
 
-    /// What each alias of the reply means, by id, as its tokens were read:
-    /// what a save hands the Vault, under the alias as the text spells it.
-    /// One binding per alias, the first token's.
-    pub(crate) fn bindings(&self) -> Vec<mdoc_vault::Binding> {
-        let mut bindings: Vec<mdoc_vault::Binding> = Vec::new();
+    /// What each token of the reply means, by id, as it was read: what a
+    /// save hands the Vault (#1572), one binding per alias as the text
+    /// spells it and identity, and the binding each token reads, so a token
+    /// keeps its person in the saved reply as it does here.
+    pub(crate) fn bound(&self) -> mdoc_vault::Bound {
+        let mut bound = mdoc_vault::Bound::default();
         for read in &self.reads {
-            let Some(key) = &read.key else {
-                continue;
-            };
-            if !bindings.iter().any(|b| b.alias == read.written) {
-                bindings.push(mdoc_vault::Binding {
-                    alias: read.written.clone(),
-                    identity: key.clone(),
-                    custom: read.written_custom,
-                });
-            }
+            let binding =
+                (read.key.as_ref()).map(|key| bound.bind(&read.written, key, read.written_custom));
+            bound.tokens.push(mdoc_vault::ReplyToken {
+                start: read.range.start,
+                end: read.range.end,
+                binding,
+            });
         }
-        bindings
+        bound
+    }
+
+    /// [`Self::bound`]'s bindings.
+    #[cfg(test)]
+    fn bindings(&self) -> Vec<mdoc_vault::Binding> {
+        self.bound().bindings
     }
 
     /// Restore against the review's identities at `review` (its revision)

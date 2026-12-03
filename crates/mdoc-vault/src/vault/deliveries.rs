@@ -107,10 +107,11 @@ impl Vault {
             title: title.chars().take(TITLE_CHARS).collect(),
             source_app: (!app.is_empty()).then(|| app.clone()),
             bindings: mapping.bindings(&delivery.markdown),
+            tokens: None,
             markdown: delivery.markdown,
             created: now(),
         };
-        let restored = (mapping.reply_map(&reply.bindings)).restore_in_place(&reply.markdown);
+        let restored = mapping.saved_reply_map(&reply).restore(&reply.markdown);
         let mut unresolved: Vec<String> = Vec::new();
         for range in restored.unresolved {
             let token = &restored.text[range];

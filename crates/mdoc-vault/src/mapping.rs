@@ -4,10 +4,10 @@
 use mdoc_pii::{
     Category,
     numbering::Numbers,
-    restore::{ExportedIdentity, RestoreMap, parse_alias},
+    restore::{ExportedIdentity, RestoreMap, RestoredText, parse_alias},
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, ops::Range, sync::Arc};
 
 /// One person, organization or other named thing and the aliases it has
 /// had. Its id never changes, so a saved reply can name it whatever its
@@ -112,6 +112,62 @@ pub struct Binding {
     /// The alias was a custom one, matched exactly.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub custom: bool,
+}
+
+/// One alias token of a saved reply as the tab that saved it read it
+/// (#1572): its byte span in the reply's markdown and the binding it reads,
+/// by index into the reply's bindings; `None`: it named no one. Two tokens
+/// of one alias can read two bindings, as after a merge undone since.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplyToken {
+    pub start: usize,
+    pub end: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<usize>,
+}
+
+/// What a tab says a reply's aliases meant (#1572): one binding per alias
+/// and identity, and which binding each token reads. A save keeps it as it
+/// is, never reading the reply again against the stored mapping.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Bound {
+    pub bindings: Vec<Binding>,
+    pub tokens: Vec<ReplyToken>,
+}
+
+/// What a saved reply restores with now ([`Mapping::saved_reply_map`]):
+/// each bound identity's originals, and, for a reply saved by a tab, which
+/// of them each token reads.
+#[derive(Clone, Debug)]
+pub struct ReplyMap {
+    map: RestoreMap,
+    /// Each token's span and its identity in `map`; `None` for a reply
+    /// saved without a tab's reading, which `map` reads by alias.
+    tokens: Option<Vec<(Range<usize>, Option<usize>)>>,
+}
+
+impl ReplyMap {
+    /// Nothing restores: the reply's owner is gone.
+    pub fn empty() -> Self {
+        Self {
+            map: RestoreMap::new(Vec::new()),
+            tokens: None,
+        }
+    }
+
+    /// The identities it restores with.
+    pub fn identities(&self) -> &[ExportedIdentity] {
+        self.map.identities()
+    }
+
+    /// `markdown`, the reply's own, restored in place: token by token as
+    /// its tab read them, else alias by alias.
+    pub fn restore(&self, markdown: &str) -> RestoredText {
+        match &self.tokens {
+            Some(tokens) => self.map.restore_read(markdown, tokens),
+            None => self.map.restore_in_place(markdown),
+        }
+    }
 }
 
 /// A wording a Document took off as Not a name that the mapping keeps for
@@ -224,6 +280,49 @@ pub fn bindings_of(identities: &[ExportedIdentity], reply: &str) -> Vec<Binding>
         }
     }
     bindings
+}
+
+/// [`bindings_of`] token by token (#1572): one binding per alias and
+/// identity, and the binding each alias token of `reply` reads, `None` for
+/// one that names no one among `identities`.
+pub fn bound_of(identities: &[ExportedIdentity], reply: &str) -> Bound {
+    let current = (identities.iter()).map(|e| (e, &e.alias, e.custom));
+    let earlier =
+        (identities.iter()).flat_map(|e| (e.previous.iter()).map(move |alias| (e, alias, false)));
+    let entries: Vec<_> = current.chain(earlier).collect();
+    let map = RestoreMap::new(
+        (entries.iter())
+            .map(|(e, alias, custom)| single(e, alias, *custom))
+            .collect(),
+    );
+    let mut bound = Bound::default();
+    for token in map.tokens(reply) {
+        let read = token.identity.map(|at| entries[at]);
+        let binding = read
+            .filter(|(e, _, _)| !e.id.is_empty())
+            .map(|(e, alias, custom)| bound.bind(alias, &e.id, custom));
+        bound.tokens.push(ReplyToken {
+            start: token.range.start,
+            end: token.range.end,
+            binding,
+        });
+    }
+    bound
+}
+
+impl Bound {
+    /// The index of the binding of `alias` to `identity`, added if new.
+    pub fn bind(&mut self, alias: &str, identity: &str, custom: bool) -> usize {
+        let found = (self.bindings.iter()).position(|b| b.alias == alias && b.identity == identity);
+        found.unwrap_or_else(|| {
+            self.bindings.push(Binding {
+                alias: alias.to_string(),
+                identity: identity.to_string(),
+                custom,
+            });
+            self.bindings.len() - 1
+        })
+    }
 }
 
 /// A new random identity id.
@@ -438,6 +537,38 @@ impl Mapping {
                 })
                 .collect(),
         )
+    }
+
+    /// What saved reply `reply` restores with now: [`Self::reply_map`] of
+    /// its bindings, read token by token when the tab that saved it said
+    /// what each token meant (#1572), so one alias given to two people by
+    /// a merge restores each again once the merge is undone. A token whose
+    /// identity is gone or forgotten names no one.
+    pub fn saved_reply_map(&self, reply: &crate::Reply) -> ReplyMap {
+        let Some(tokens) = &reply.tokens else {
+            return ReplyMap {
+                map: self.reply_map(&reply.bindings),
+                tokens: None,
+            };
+        };
+        let mut used: Vec<ExportedIdentity> = Vec::new();
+        let at: Vec<Option<usize>> = (reply.bindings.iter())
+            .map(|binding| {
+                let identity = self.export_of(&self.bound(&binding.identity)?.id)?;
+                used.push(single(&identity, &binding.alias, binding.custom));
+                Some(used.len() - 1)
+            })
+            .collect();
+        let tokens = (tokens.iter())
+            .map(|token| {
+                let index = token.binding.and_then(|b| at.get(b).copied().flatten());
+                (token.start..token.end, index)
+            })
+            .collect();
+        ReplyMap {
+            map: RestoreMap::new(used),
+            tokens: Some(tokens),
+        }
     }
 
     /// The next generated alias of `category` that no identity has ever used

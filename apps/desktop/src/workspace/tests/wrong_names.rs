@@ -1180,6 +1180,19 @@ impl Run<'_> {
         writing
     }
 
+    /// Whether an open document's review changed with no change of its text
+    /// (an Undo of a merge of names not applied yet): its autosave is due,
+    /// and its names are not written until then.
+    fn review_unwritten(&mut self) -> bool {
+        (0..DOCUMENTS.len()).any(|document| {
+            self.view(document).is_some_and(|view| {
+                view.read_with(self.cx, |view, _| {
+                    view.saved_review() != view.session.document.review
+                })
+            })
+        })
+    }
+
     /// Every Project's names as stored, and each document's place.
     fn held(&mut self) -> Held {
         let vault = vault(&self.tabs, self.cx);
@@ -1762,7 +1775,7 @@ impl Run<'_> {
         // What the Vault restores waits for the open documents' writes: a
         // reply box, a text or names still to save are written once their
         // pause ends, and the saved replies are judged then.
-        let writing = self.writing();
+        let writing = self.writing() || self.review_unwritten();
         let vault = vault(&self.tabs, self.cx);
         for summary in vault.replies() {
             let reply = vault.reply(&summary.id).expect("the Vault reads");
@@ -1774,7 +1787,7 @@ impl Run<'_> {
             self.check_reply("a saved reply", &reply.markdown, &stored.text)?;
             let shown = self.cx.update(|_, cx| {
                 let map = self.tabs.read(cx).reply_restore_map(&reply);
-                map.map(|map| map.restore_in_place(&reply.markdown).text)
+                map.map(|map| map.restore(&reply.markdown).text)
             });
             let shown = shown.expect("the Vault reads");
             self.check_reply("a reply's page", &reply.markdown, &shown)?;
@@ -1840,8 +1853,11 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// The reply `text`, `restored`, names the people of its slots, one
-    /// merged with them then or now, or no one.
+    /// The reply `text`, `restored`, names the people of its slots, each
+    /// one merged with them then or now, or no one. Slot by slot: a reply
+    /// written during a merge gave the merged names one alias, which names
+    /// one of them once the merge is undone (right by then), while a merge
+    /// made since moves its other slots (right by now).
     fn check_reply(&mut self, what: &str, text: &str, restored: &str) -> Result<(), String> {
         let (names, then, _) = self.world.replies[tag_of(text)?].clone();
         // A saved reply lives where it was saved, not where its document is
@@ -1849,10 +1865,13 @@ impl Run<'_> {
         let now = self.same_anywhere();
         // A reply's token may name no one: a Forget since, or an alias the
         // review gave up (#1548), leaves it unrecognized, never wrong.
-        if check_restored(what, text, restored, &names, &now, &BTreeSet::new()).is_ok() {
-            return Ok(());
+        let none = BTreeSet::new();
+        for (at, truth) in names.iter().enumerate() {
+            let slot =
+                |same: &[usize; 6]| check_slot(what, text, restored, at, *truth, same, &none);
+            slot(&now).or_else(|_| slot(&then))?;
         }
-        check_restored(what, text, restored, &names, &then, &BTreeSet::new())
+        Ok(())
     }
 }
 
@@ -1892,20 +1911,37 @@ fn check_restored(
     same: &[usize; 6],
     resolves: &BTreeSet<usize>,
 ) -> Result<(), String> {
-    for ((_, slot), truth) in slots_of(restored)?.into_iter().zip(names) {
-        let name = name_in(slot)?;
-        if name.is_none() && resolves.contains(truth) {
-            return Err(format!(
-                "{what} leaves {slot} unrestored where {} stood: {text:?} restored to {restored:?}",
-                NAMES[*truth].0
-            ));
-        }
-        if name.is_some_and(|name| same[name] != same[*truth]) {
-            return Err(format!(
-                "{what} names {slot} where {} stood: {text:?} restored to {restored:?}",
-                NAMES[*truth].0
-            ));
-        }
+    for (at, truth) in names.iter().enumerate() {
+        check_slot(what, text, restored, at, *truth, same, resolves)?;
+    }
+    Ok(())
+}
+
+/// [`check_restored`] of slot `at` alone, where `truth` stood.
+fn check_slot(
+    what: &str,
+    text: &str,
+    restored: &str,
+    at: usize,
+    truth: usize,
+    same: &[usize; 6],
+    resolves: &BTreeSet<usize>,
+) -> Result<(), String> {
+    let Some((_, slot)) = slots_of(restored)?.into_iter().nth(at) else {
+        return Ok(());
+    };
+    let name = name_in(slot)?;
+    if name.is_none() && resolves.contains(&truth) {
+        return Err(format!(
+            "{what} leaves {slot} unrestored where {} stood: {text:?} restored to {restored:?}",
+            NAMES[truth].0
+        ));
+    }
+    if name.is_some_and(|name| same[name] != same[truth]) {
+        return Err(format!(
+            "{what} names {slot} where {} stood: {text:?} restored to {restored:?}",
+            NAMES[truth].0
+        ));
     }
     Ok(())
 }
@@ -2612,6 +2648,54 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 1, 1, true),
         ],
     ),
+    // #1549, class A, no move: a reply pasted during a merge, the merge
+    // undone, another merge made. Its slots were judged against the merges
+    // then or now as one; each slot is judged on its own now: the merged
+    // alias names one of the two once the merge is undone (right by then),
+    // and the later merge moves the other slots (right by now).
+    (
+        191,
+        &[
+            op(Mark, 2, 0, true),
+            op(Mark, 2, 1, true),
+            op(Mark, 2, 5, true),
+            op(Mark, 2, 2, true),
+            op(Apply, 2, 0, true),
+            op(Merge, 2, 5, true),
+            op(PasteReply, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Merge, 2, 3, true),
+        ],
+    ),
+    // #1549: the same in the reply box. Fixed likewise.
+    (
+        1032,
+        &[
+            op(Scan, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(Merge, 2, 0, true),
+            op(FillBox, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Merge, 2, 5, true),
+        ],
+    ),
+    // #1549: a merge of names not applied yet, undone after it was
+    // written: no text changed, so the step's check read the Vault before
+    // the Undo's autosave wrote the split. A review waiting to be written
+    // now counts as writing, as unsaved text does.
+    (
+        1137,
+        &[
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(FillBox, 1, 0, true),
+            op(Undo, 1, 0, true),
+            op(Save, 1, 0, true),
+            op(Merge, 1, 0, true),
+            op(Save, 0, 0, true),
+            op(Undo, 1, 0, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -3069,55 +3153,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 2, 4, true),
             op(Merge, 2, 4, true),
             op(Forget, 1, 9, true),
-        ],
-    ),
-    // Class A, no move: a reply pasted during a merge, the merge undone,
-    // another merge made, and a reply names one person where another stood.
-    // #1549.
-    (
-        191,
-        "a saved reply names Dmitry Orlov where Anna Petrova stood",
-        &[
-            op(Mark, 2, 0, true),
-            op(Mark, 2, 1, true),
-            op(Mark, 2, 5, true),
-            op(Mark, 2, 2, true),
-            op(Apply, 2, 0, true),
-            op(Merge, 2, 5, true),
-            op(PasteReply, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(Merge, 2, 3, true),
-        ],
-    ),
-    // The same in the reply box.
-    // #1549.
-    (
-        1032,
-        "reply box names Anna Petrova where Boris Ivanov stood",
-        &[
-            op(Scan, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(Merge, 2, 0, true),
-            op(FillBox, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(Merge, 2, 5, true),
-        ],
-    ),
-    // The same for a saved reply, a merge undone after the reply box was
-    // filled and taken back.
-    // #1549.
-    (
-        1137,
-        "a saved reply names Northwind Ltd where Elm Row LLP stood",
-        &[
-            op(Scan, 1, 0, true),
-            op(Apply, 1, 0, true),
-            op(FillBox, 1, 0, true),
-            op(Undo, 1, 0, true),
-            op(Save, 1, 0, true),
-            op(Merge, 1, 0, true),
-            op(Save, 0, 0, true),
-            op(Undo, 1, 0, true),
         ],
     ),
     // Class C, no move: merges in two members, one right after the other,

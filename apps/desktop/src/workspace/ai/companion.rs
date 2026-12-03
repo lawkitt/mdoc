@@ -24,7 +24,7 @@ use crate::workspace::{
 };
 use crate::{document::DocumentView, shelf::ShelfDocument};
 use gpui::{App, Context, Window};
-use mdoc_pii::{Review, restore::RestoreMap};
+use mdoc_pii::Review;
 use mdoc_store::document_id::{DocumentId, VaultId};
 use std::time::Duration;
 
@@ -318,8 +318,8 @@ impl Workspace {
         let reply = self.vault.vault()?.reply(id).ok()?;
         let map = (self.reply_restore_map(&reply))
             // Its owner is gone: nothing restores.
-            .unwrap_or_else(|_| RestoreMap::new(Vec::new()));
-        Some(map.restore_in_place(&reply.markdown).text)
+            .unwrap_or_else(|_| mdoc_vault::ReplyMap::empty());
+        Some(map.restore(&reply.markdown).text)
     }
 
     /// The companion's Stop sharing.

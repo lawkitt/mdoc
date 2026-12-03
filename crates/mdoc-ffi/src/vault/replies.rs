@@ -13,7 +13,7 @@
 //! `Vault::refresh`.
 use super::{DocumentInfo, ProjectInfo, Vault, document_infos, project_infos, vault_key};
 use crate::{CoreError, text::RestoredReply};
-use mdoc_pii::restore::RestoreMap;
+use mdoc_pii::restore::RestoredText;
 use mdoc_vault::{Mapping, Reply, ReplySummary, VaultError};
 use std::sync::Arc;
 
@@ -300,25 +300,23 @@ fn restore_text(
 ) -> Result<RestoredReply, CoreError> {
     let (_, mapping) = store.shared_owner(&from.into())?;
     let map = mapping.reply_map(&mapping.bindings(markdown));
-    Ok(restored(&map, &mapping, markdown))
+    Ok(restored(map.restore_in_place(markdown), &mapping))
 }
 
 fn restore(store: &impl Replies, id: &str) -> Result<RestoredReply, CoreError> {
     let reply = store.reply(id)?;
     let mapping = store.owner_mapping(&reply.owner)?;
-    let map = mapping.reply_map(&reply.bindings);
-    Ok(restored(&map, &mapping, &reply.markdown))
+    // Token by token when a desktop tab saved it (#1572).
+    let map = mapping.saved_reply_map(&reply);
+    Ok(restored(map.restore(&reply.markdown), &mapping))
 }
 
-/// `reply` restored with `map`, the identities it binds. Copy and Share
-/// follow the owner's names (`mapping`), as the library's do: a reply
-/// that names none of them can still be copied.
-fn restored(map: &RestoreMap, mapping: &Mapping, reply: &str) -> RestoredReply {
+/// A reply restored with the identities it binds. Copy and Share follow
+/// the owner's names (`mapping`), as the library's do: a reply that names
+/// none of them can still be copied.
+fn restored(restored: RestoredText, mapping: &Mapping) -> RestoredReply {
     let restorable = (mapping.identities.iter()).any(|i| i.exported().is_some());
-    RestoredReply {
-        restorable,
-        ..RestoredReply::of(map, reply)
-    }
+    RestoredReply::from_restored(restored, restorable)
 }
 
 fn saved(reply: Reply) -> SavedReply {

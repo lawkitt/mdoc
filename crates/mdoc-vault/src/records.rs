@@ -1,7 +1,7 @@
 //! Project, Document and AI Reply records (#1091 Decision 16), stored as
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
-use crate::mapping::{Binding, Mapping};
+use crate::mapping::{Binding, Mapping, ReplyToken};
 use mdoc_pii::{Category, saved::SavedReview};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
@@ -393,7 +393,14 @@ pub struct Reply {
     pub markdown: String,
     /// Seconds since the Unix epoch.
     pub created: u64,
+    /// One per alias and identity: two when its tokens read one alias as
+    /// two people (`tokens`).
     pub bindings: Vec<Binding>,
+    /// Each alias token as the tab that saved it read it, in order (#1572);
+    /// `None` for a reply saved without a tab, or before 0.5.0, which
+    /// restores alias by alias.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<Vec<ReplyToken>>,
 }
 
 /// What a new AI Reply starts with.
