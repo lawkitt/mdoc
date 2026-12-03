@@ -24,6 +24,9 @@ final class AppModel {
     private(set) var toast: ToastMessage?
     /// A Delete whose toast still offers Undo (Q17).
     private var pendingDelete: PendingDelete?
+    /// The toast that shows once toast `after` ends, unless another
+    /// replaces that one first.
+    private var nextToast: (after: ToastMessage.ID, toast: ToastMessage)?
     /// Why the core could not open (the Keychain or storage failed).
     let startupError: String?
 
@@ -319,6 +322,9 @@ final class AppModel {
         if let pending = pendingDelete, pending.toast != toast.id {
             commitPendingDelete()
         }
+        if let next = nextToast, next.after != toast.id, next.toast.id != toast.id {
+            nextToast = nil
+        }
         self.toast = toast
     }
 
@@ -326,6 +332,10 @@ final class AppModel {
     func toastEnded(_ id: ToastMessage.ID) {
         if toast?.id == id { toast = nil }
         if pendingDelete?.toast == id { commitPendingDelete() }
+        if let next = nextToast, next.after == id {
+            nextToast = nil
+            show(next.toast)
+        }
     }
 
     // MARK: Intake
@@ -534,10 +544,12 @@ final class AppModel {
             // Every open document: a Project's replies follow its documents.
             refreshDocuments()
             Haptics.decision()
-            show(ToastMessage(
+            let moved = ToastMessage(
                 text: String(localized: "Moved to \(move.placeName)"),
                 actionTitle: String(localized: "Undo"),
-                action: { [weak self] in self?.undoMove(move) }))
+                action: { [weak self] in self?.undoMove(move) })
+            show(moved)
+            showApart(move, after: moved)
         } catch {
             present(error)
         }
@@ -548,10 +560,21 @@ final class AppModel {
             let back = try library.undoMove(move)
             refreshDocuments()
             Haptics.warning()
-            show(ToastMessage(text: String(localized: "Moved back to \(back.placeName)")))
+            let moved = ToastMessage(text: String(localized: "Moved back to \(back.placeName)"))
+            show(moved)
+            showApart(back, after: moved)
         } catch {
             present(error)
         }
+    }
+
+    /// A move that took apart names merged where the document came from
+    /// says so once its own toast ends (#1527 Decision 21), as the desktop's
+    /// notice does. Its Undo drops it: the document left that place.
+    private func showApart(_ move: ProjectMove, after toast: ToastMessage) {
+        guard move.apart else { return }
+        let text = String(localized: "Names merged where “\(move.title)” came from are apart here. You can merge them again.")
+        nextToast = (toast.id, ToastMessage(text: text))
     }
 
     // MARK: Promote to Document (#1091 Decision 3)

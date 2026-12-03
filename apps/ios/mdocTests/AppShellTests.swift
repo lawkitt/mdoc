@@ -236,6 +236,45 @@ final class AppShellTests: XCTestCase {
         XCTAssertNil(app.documents.model(for: seeded.letter), "said with its document closed")
     }
 
+    /// A move that takes apart names merged where the document came from
+    /// says so, as the desktop does, in the toast after the move's own
+    /// (#1546); its Undo drops it.
+    func testAMoveThatTakesMergedNamesApartSaysSoAfterItsToast() throws {
+        let app = try app()
+        /// An Unfiled note whose two names are merged, saved.
+        func mergedNote(_ title: String) throws -> DocumentID {
+            let note = try seeded.library.importDocument(
+                .text("# \(title)\n\nMaya Ellison met Daniel Okafor."), title: title, into: nil)
+            _ = try note.recognize(observer: TestObserver())
+            _ = try note.propose(Letters.names)
+            let replaced = try note.replaceAllPending()
+            let person = { (wording: String) in replaced.identities.first { $0.primaryWording == wording } }
+            let maya = try XCTUnwrap(person("Maya Ellison")), daniel = try XCTUnwrap(person("Daniel Okafor"))
+            _ = try note.link(daniel.id, into: maya.id)
+            try seeded.library.saveChanges()
+            return note.id
+        }
+
+        app.move(try mergedNote("Note"), to: .existing(seeded.ellison))
+        let moved = try XCTUnwrap(app.toast)
+        XCTAssertEqual(moved.text, "Moved to \(Letters.ellisonProject)")
+        app.toastEnded(moved.id)
+        let apart = try XCTUnwrap(app.toast)
+        XCTAssertEqual(apart.text, "Names merged where “Note” came from are apart here. You can merge them again.")
+        app.toastEnded(apart.id)
+        XCTAssertNil(app.toast)
+
+        app.move(try mergedNote("Memo"), to: .existing(seeded.ellison))
+        let undoable = try XCTUnwrap(app.toast)
+        // Undo, as the toast's button runs it: its action, then its end.
+        undoable.action?()
+        app.toastEnded(undoable.id)
+        let back = try XCTUnwrap(app.toast)
+        XCTAssertEqual(back.text, "Moved back to Unfiled")
+        app.toastEnded(back.id)
+        XCTAssertNil(app.toast, "Undo dropped it")
+    }
+
     /// Share from a menu makes a model for a document not open, and lets
     /// it go again.
     func testShareFromAMenuKeepsNoModel() throws {

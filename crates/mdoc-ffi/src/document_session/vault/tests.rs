@@ -2206,6 +2206,36 @@ fn another_members_merge_of_a_name_undone_here_says_nothing() {
     assert!(!saved.names_stay_merged);
 }
 
+/// #1546, a move: names merged where a document came from, held apart in
+/// the Project it joins, are apart there, and the move says so for the
+/// app's notice (#1527 Decision 21); a move with no merge says nothing.
+#[test]
+fn a_move_that_takes_merged_names_apart_says_so() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob Hart.",
+        &names,
+        "Brief",
+    );
+    let (open, memo) = saved(&vault, None, "Ann Lee and Bob Hart.", &names, "Memo");
+    let alias = |alias: &str| open.identity_with_alias(alias.into()).unwrap().unwrap();
+    open.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
+    open.save_pending_into_vault(vault.clone()).unwrap();
+    let (_, plain) = saved(&vault, None, "Kim Ray signed.", &["Kim Ray"], "Note");
+
+    let moved = (vault.move_document(memo.id.clone(), Some(project.id.clone()))).unwrap();
+    assert!(moved.apart, "taken apart");
+    let back = vault.undo_move(moved.undo).unwrap();
+    assert!(!back.apart, "Unfiled holds no Project's names apart");
+    let moved = (vault.move_document(plain.id.clone(), Some(project.id.clone()))).unwrap();
+    assert!(!moved.apart);
+}
+
 /// Two sessions of one Project through one handle share its numbering: a
 /// name each marks takes an alias of its own before either saves.
 #[test]

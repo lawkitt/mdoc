@@ -182,6 +182,11 @@ struct ProjectMove: Hashable, Sendable {
     var from: ProjectID?
     /// The Vault's handle for Undo, good while the app runs.
     var undo: UInt64
+    /// The document's title, as the notice of names taken apart names it.
+    var title: String = ""
+    /// It took apart names merged where it came from: the place it joined
+    /// holds them apart, and they can be merged again there.
+    var apart = false
 
     /// Where it is now, as the toast names it.
     var placeName: String {

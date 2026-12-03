@@ -511,7 +511,8 @@ final class RealLibrary: Library, @unchecked Sendable {
         }
         return ProjectMove(
             document: document, to: moved.project.map(ProjectSummary.init),
-            from: moved.left.map { ProjectID(rawValue: $0.id) }, undo: moved.undo)
+            from: moved.left.map { ProjectID(rawValue: $0.id) }, undo: moved.undo,
+            title: moved.document.title, apart: moved.apart)
     }
 
     func createProject(named name: String) throws -> ProjectSummary {
