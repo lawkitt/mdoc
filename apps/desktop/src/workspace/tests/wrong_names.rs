@@ -2860,6 +2860,56 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 1, 2, true),
         ],
     ),
+    // From the sweep of 2825-3624 (#1550's lane), pinned for #1547: a
+    // Forget while document 0 was closed; it opened with the forgotten name
+    // in its saved review, and one alias named two ids in it. Fixed with
+    // #1547: the Vault takes a forgotten name out of a saved review when it
+    // reads the document.
+    (
+        2937,
+        &[
+            op(Mark, 0, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Close, 0, 0, true),
+            op(Move, 0, 1, true),
+            op(Forget, 1, 0, true),
+            op(Scan, 1, 0, true),
+            op(Apply, 0, 0, true),
+        ],
+    ),
+    // Pinned for #1532 (class D) in this form: document 2 reloaded by its
+    // move while the Forget waited to be written brought the forgotten name
+    // back, and two renames then gave CLIENT two ids. It passes since
+    // #1547: a reopened member loses the names its window's Project forgot.
+    // Seed 1966 still fails for #1532, shrunk anew, in `OPEN`.
+    (
+        1966,
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, false),
+            op(Forget, 0, 0, true),
+            op(Rename, 0, 1, true),
+            op(Rename, 2, 1, true),
+        ],
+    ),
+    // The same with document 2 closed, from that sweep. Fixed with #1547.
+    (
+        3485,
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Close, 2, 0, true),
+            op(Forget, 0, 0, true),
+            op(Mark, 0, 0, true),
+            op(Undo, 2, 0, true),
+            op(Close, 2, 0, true),
+            op(Mark, 2, 0, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -3388,21 +3438,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     ),
     // #1532.
     (
-        1966,
-        "CLIENT names two ids",
-        &[
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, false),
-            op(Forget, 0, 0, true),
-            op(Rename, 0, 1, true),
-            op(Rename, 2, 1, true),
-        ],
-    ),
-    // #1532.
-    (
         308,
         "CLIENT names two ids",
         &[
@@ -3553,24 +3588,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 2, 1, true),
             op(Rename, 1, 1, true),
             op(Rename, 2, 4, true),
-        ],
-    ),
-    // From the sweep of 2825-3624 (#1550's lane): a Forget while document
-    // 0 is closed, then it opens and one alias names two ids in it. Fails
-    // on main too; likely #1547 (a Forget does not reach a closed
-    // document), for the hub to confirm.
-    // #1547.
-    (
-        2937,
-        "names two ids",
-        &[
-            op(Mark, 0, 0, true),
-            op(MoveNew, 1, 0, true),
-            op(Close, 0, 0, true),
-            op(Move, 0, 1, true),
-            op(Forget, 1, 0, true),
-            op(Scan, 1, 0, true),
-            op(Apply, 0, 0, true),
         ],
     ),
     // Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
@@ -3750,25 +3767,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Merge, 2, 0, true),
         ],
     ),
-    // From the sweep of 2825-3624 (#1550's lane): a Forget while document
-    // 2 is closed, as seed 2937; likely #1547, for the hub to confirm.
-    // Fails on main too.
-    // #1547.
-    (
-        3485,
-        "names two ids",
-        &[
-            op(Mark, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Close, 2, 0, true),
-            op(Forget, 0, 0, true),
-            op(Mark, 0, 0, true),
-            op(Undo, 2, 0, true),
-            op(Close, 2, 0, true),
-            op(Mark, 2, 0, true),
-        ],
-    ),
     // Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
     // #1532.
     (
@@ -3782,6 +3780,113 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Save, 0, 0, true),
             op(Rename, 1, 11, true),
             op(Rename, 2, 5, true),
+        ],
+    ),
+    // From the sweep of 3825-4024 (#1547's lane): merged names meeting a
+    // move and its Undo; the next move renumbers a name its destination
+    // holds (no Forget in it). For the hub to name its issue; likely #1551.
+    (
+        3853,
+        "a move changed",
+        &[
+            op(Mark, 0, 3, true),
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(DeleteProject, 2, 0, true),
+            op(Mark, 2, 1, true),
+            op(Merge, 2, 2, true),
+            op(Apply, 0, 0, true),
+            op(MoveNew, 2, 0, true),
+            op(Merge, 0, 6, true),
+            op(Move, 0, 1, true),
+            op(UndoMove, 0, 0, true),
+            op(Move, 0, 5, true),
+        ],
+    ),
+    // From the sweep of 3825-4024 (#1547's lane), as seed 2025: two
+    // members each mark Northwind, both in one Project, and a merge leaves
+    // it merged and apart.
+    // #1568.
+    (
+        3984,
+        "is merged as ORG_4 and apart as ORG_1 in one Project",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(ReplaceAndCopy, 1, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // The same, from that sweep.
+    // #1568.
+    (
+        3994,
+        "is merged as ORG_3 and apart as ORG_2 in one Project",
+        &[
+            op(Mark, 1, 0, true),
+            op(Mark, 2, 5, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // The same, from that sweep: seed 2085 with Elm Row.
+    // #1568.
+    (
+        4005,
+        "is merged as ORG_4 and apart as ORG_1 in one Project",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+    // Class D from #1547's lane's sweep (from seed 1013 on, past 2024).
+    // #1532.
+    (
+        2365,
+        "CLIENT names two ids",
+        &[
+            op(Mark, 0, 3, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Redo, 1, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(UndoMove, 1, 0, true),
+            op(Undo, 1, 0, true),
+            op(Move, 1, 5, true),
+            op(Rename, 1, 1, true),
+            op(ReplaceAndCopy, 1, 0, true),
+            op(Undo, 2, 0, true),
+            op(Reopen, 2, 0, true),
+            op(Rename, 1, 1, true),
+        ],
+    ),
+    // Class D, seed 1966 shrunk anew by #1547's lane's sweep: its former
+    // form passes since #1547 (in `FOUND`).
+    // #1532.
+    (
+        1966,
+        "CLIENT names two ids",
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Forget, 0, 0, true),
+            op(Mark, 0, 2, true),
+            op(Rename, 0, 1, true),
+            op(Rename, 2, 1, true),
         ],
     ),
 ];
