@@ -1726,3 +1726,25 @@ fn a_token_overlapping_a_tracked_alias_is_not_relinked() {
         .collect();
     assert_eq!(tracked, [(2, 3)]);
 }
+
+/// Review of #1576 (Gemini, finding 1): a plain edit before a correction
+/// that changes the text's length moves the correction's applied range too,
+/// so the saved review still fits the text it reopens with.
+#[test]
+fn a_plain_edit_before_a_correction_moves_its_applied_range() {
+    let text = "WITNESS met Clara Moss.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let clara = review.add_manual(text, 12..22, Category::Person).unwrap();
+    let plans = review.pending_plans(text, &Default::default()).unwrap();
+    let replaced = review.rewrite(text, &plans, 0);
+    assert_eq!(replaced, "WITNESS met PERSON_1.");
+    let id = review.variant_identity(clara).unwrap();
+    review.rename_identity(id, "CLIENT").unwrap();
+    let corrections = review.alias_corrections(&replaced).unwrap();
+    let renamed = review.rewrite_with(&replaced, &corrections, &[(0..7, "PERSON_10".into())], 1);
+    assert_eq!(renamed, "PERSON_10 met CLIENT.");
+    assert_eq!(review.applied()[0].range, 14..20);
+    let reopened = Review::restore(review.save(), &renamed, 2).expect("the review fits");
+    assert_eq!(reopened.applied().len(), 1);
+}

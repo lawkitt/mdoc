@@ -5,7 +5,7 @@ use crate::{
     VaultError,
     clock::now,
     is_id,
-    mapping::Mapping,
+    mapping::{Identity, Mapping},
     records::{Document, NewProject, Project, Reply, ReplyOwner},
 };
 use std::{collections::HashSet, sync::Arc};
@@ -379,14 +379,25 @@ impl Vault {
             review,
             apart,
             linked,
+            strays,
         } = realias(stored, from_mapping, to.mapping(), live, &replying)
             .map_err(VaultError::Names)?;
         let mut links: Vec<(ExportedIdentity, String)> = (from_mapping.links().into_iter())
-            .filter(|(own, _)| {
-                to.mapping().bound(&own.id).is_none()
-                    && (exported.iter()).any(|e| {
-                        e.absorbed.contains(&own.id) && to.mapping().bound(&e.id).is_none()
-                    })
+            .filter_map(|(own, into)| {
+                if to.mapping().bound(&own.id).is_some() {
+                    return None;
+                }
+                let group = (exported.iter()).find(|e| {
+                    e.absorbed.contains(&own.id) && to.mapping().bound(&e.id).is_none()
+                })?;
+                // A root `to` forgot arrives under a new id (#1569): its
+                // names link into that, never into the forgotten one
+                // (review of #1576, finding 2).
+                let into = match to.mapping().bound(&into) {
+                    Some(_) => group.id.clone(),
+                    None => into,
+                };
+                Some((own, into))
             })
             .collect();
         // What the document brings, with each name's wordings as `from`
@@ -419,6 +430,9 @@ impl Vault {
             Landing::Project(project) => {
                 let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
                     let before = joined.mapping.clone();
+                    // The forgotten aliases its text shows first, so no
+                    // name the move adds takes one (#1550).
+                    joined.mapping.reserve_strays(&strays);
                     links.extend(joined.mapping.arriving(&linked, live.0));
                     joined.mapping.fold_document(&exported, &links, None);
                     joined.mapping.adopt(&bound, &before, &brought, live.0);
@@ -428,6 +442,7 @@ impl Vault {
             }
             Landing::Unfiled(mapping) => {
                 let mut local = mapping.clone();
+                local.reserve_strays(&strays);
                 let linked = local.arriving(&linked, live.0);
                 local.fold_document(&exported, &linked, None);
                 local.adopt(&bound, mapping, &brought, live.0);
@@ -635,6 +650,285 @@ struct Realiased {
     /// group there holds: its own record, and the id of that group, which
     /// it arrives linked into (#1527 Decision 21).
     linked: Vec<(ExportedIdentity, String)>,
+    /// Forgotten names' aliases its text shows, each as it reads now, to
+    /// stay reserved where it goes (#1550): records with no wordings.
+    strays: Vec<Identity>,
+}
+
+/// The aliases of names `from` forgot that `text` still shows (a Forget
+/// leaves its alias in the text, #1527 Decision 16): what keeps each from
+/// naming another where the text goes, in `to` with `live` and `given`
+/// (as [`realias`] reads them) and the aliases `taken` there. Read only as
+/// written, never in a looser form. One `to` forgot under the same id takes
+/// the alias it has there; one `to` reads as no one, and has not given,
+/// stays; one `to` reads as another name, or may have given, and a custom
+/// one that reads as a generated alias, is rewritten to one `to` never
+/// gave. The edits to the text, and the records that keep each reserved in
+/// `to`.
+fn stray_aliases(
+    text: &str,
+    from: &Mapping,
+    to: &Mapping,
+    live: &[String],
+    given: &[(Category, u64)],
+    taken: &HashSet<String>,
+    own: (&[String], &[std::ops::Range<usize>]),
+) -> (Vec<(std::ops::Range<usize>, String)>, Vec<Identity>) {
+    let gone: Vec<(&Identity, &String)> = (from.identities.iter())
+        .filter(|i| from.is_forgotten(i))
+        .flat_map(|i| {
+            std::iter::once(&i.alias)
+                .chain(&i.previous)
+                .map(move |a| (i, a))
+        })
+        .collect();
+    if gone.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let category = |token: &str| {
+        (Category::ALL.into_iter())
+            .find(|c| c.token() == token)
+            .unwrap_or(Category::Person)
+    };
+    // A map of aliases alone, each read as a restore reads it.
+    let reader = |aliases: Vec<(String, Category, bool)>| {
+        RestoreMap::new(
+            (aliases.into_iter())
+                .map(|(alias, category, custom)| ExportedIdentity {
+                    id: String::new(),
+                    absorbed: Vec::new(),
+                    originals: vec![Arc::from(alias.as_str())],
+                    alias,
+                    previous: Vec::new(),
+                    category,
+                    custom,
+                })
+                .collect(),
+        )
+    };
+    // The entry of `map` that reads all of `written`, if one does.
+    let reads = |map: &RestoreMap, written: &str| {
+        (map.tokens(written).into_iter())
+            .find(|token| token.range == (0..written.len()))
+            .and_then(|token| token.identity)
+    };
+    // Read with the live names' aliases, of `from` and of the document
+    // (`own`), so a forgotten alias inside a live one ("WITNESS" in
+    // "KEY-WITNESS") is the live one's text (review of #1576, finding 3).
+    let live_here: Vec<(String, Category, bool)> = (from.identities.iter())
+        .filter(|i| !from.is_forgotten(i))
+        .flat_map(|i| {
+            let c = category(&i.category);
+            std::iter::once((i.alias.clone(), c, i.custom))
+                .chain(i.previous.iter().map(move |a| (a.clone(), c, false)))
+        })
+        .chain(own.0.iter().map(|a| {
+            let parsed = mdoc_pii::restore::parse_alias(a);
+            (
+                a.clone(),
+                parsed.map_or(Category::Person, |(c, _)| c),
+                parsed.is_none(),
+            )
+        }))
+        .collect();
+    let map = reader(
+        (gone.iter())
+            .map(|(i, a)| {
+                (
+                    (*a).clone(),
+                    category(&i.category),
+                    i.custom && **a == i.alias,
+                )
+            })
+            .chain(live_here)
+            .collect(),
+    );
+    // Each stray alias as written, and where.
+    let mut strays: Vec<(&Identity, &String, Vec<std::ops::Range<usize>>)> = Vec::new();
+    for token in map.tokens(text) {
+        let Some((identity, alias)) = token.identity.and_then(|at| gone.get(at).copied()) else {
+            continue;
+        };
+        if text[token.range.clone()] != **alias
+            || (own.1.iter()).any(|r| r.start < token.range.end && token.range.start < r.end)
+        {
+            continue;
+        }
+        match strays.iter_mut().find(|(_, a, _)| *a == alias) {
+            Some((_, _, ranges)) => ranges.push(token.range),
+            None => strays.push((identity, alias, vec![token.range])),
+        }
+    }
+    // What `to` reads each alias as: its names' aliases, then those its
+    // open members hold unsaved.
+    let held: Vec<(Option<&Identity>, String, Category, bool)> = (to.identities.iter())
+        .flat_map(|i| {
+            let current = (Some(i), i.alias.clone(), category(&i.category), i.custom);
+            let earlier = (i.previous.iter())
+                .map(move |a| (Some(i), a.clone(), category(&i.category), false));
+            std::iter::once(current).chain(earlier)
+        })
+        .chain(live.iter().map(|a| {
+            let c = mdoc_pii::restore::parse_alias(a).map_or(Category::Person, |(c, _)| c);
+            (
+                None,
+                a.clone(),
+                c,
+                mdoc_pii::restore::parse_alias(a).is_none(),
+            )
+        }))
+        .collect();
+    let destination = reader(
+        held.iter()
+            .map(|(_, a, c, custom)| (a.clone(), *c, *custom))
+            .collect(),
+    );
+    let forgotten = |i: &Identity| to.is_forgotten(i);
+    // Only the names `to` restores: one of them reading any part of an
+    // alias is a clash, whatever a forgotten one reads it as (review of
+    // #1576, finding 4).
+    let live_there: Vec<usize> = (0..held.len())
+        .filter(|at| !held[*at].0.is_some_and(forgotten))
+        .collect();
+    let restoring = reader(
+        (live_there.iter())
+            .map(|at| {
+                let (_, a, c, custom) = &held[*at];
+                (a.clone(), *c, *custom)
+            })
+            .collect(),
+    );
+    let clashes = |written: &str| (restoring.tokens(written).iter()).any(|t| t.identity.is_some());
+    let highest = |category: Category| {
+        (given.iter())
+            .filter(|(c, _)| *c == category)
+            .map(|(_, n)| *n)
+            .max()
+            .unwrap_or(0)
+    };
+    // Whether `written`, a custom alias, may read as a generated one
+    // ("PERSON-1", "Person 1"): such a one is always rewritten.
+    let generated_look = |written: &str| {
+        let mut canonical: String = (written.trim().chars())
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() {
+                    ch.to_ascii_uppercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        if let Some(at) = canonical.find(|ch: char| ch.is_ascii_digit())
+            && at > 0
+            && !canonical[..at].ends_with('_')
+        {
+            canonical.insert(at, '_');
+        }
+        mdoc_pii::restore::parse_alias(&canonical).is_some()
+    };
+    // Whether `written` reads as a generated alias other than as written:
+    // in a looser form ("PERSON-1", "PERSON_01"), or holding one
+    // ("MR-PERSON_1"). Such a one is always rewritten (review of #1576,
+    // finding 4).
+    let bare = RestoreMap::new(Vec::new());
+    let loose = |written: &str| match mdoc_pii::restore::parse_alias(written) {
+        Some((c, n)) => written != format!("{}_{n}", c.token()),
+        None => generated_look(written) || !bare.tokens(written).is_empty(),
+    };
+    // The aliases strays take as those `to` forgot under the same id: no
+    // other stray takes one.
+    let by_id: HashSet<String> = (strays.iter())
+        .filter_map(|(identity, _, _)| to.identity(&identity.id).filter(|i| forgotten(i)))
+        .map(|there| there.alias.clone())
+        .collect();
+    // First what stays, so no replacement takes an alias that stays.
+    enum Fate {
+        /// The alias `to` has for the same forgotten name.
+        Same(String),
+        Stays,
+        Rewritten,
+    }
+    let fates: Vec<Fate> = (strays.iter())
+        .map(|(identity, alias, _)| {
+            if let Some(there) = to.identity(&identity.id).filter(|i| forgotten(i)) {
+                return Fate::Same(there.alias.clone());
+            }
+            if clashes(alias) || loose(alias) {
+                return Fate::Rewritten;
+            }
+            match reads(&destination, alias).map(|at| held[at].0) {
+                Some(Some(holder))
+                    if forgotten(holder) && holder.names(alias) && !by_id.contains(*alias) =>
+                {
+                    Fate::Same((*alias).clone())
+                }
+                Some(_) => Fate::Rewritten,
+                None => match mdoc_pii::restore::parse_alias(alias) {
+                    Some((c, n)) if n <= highest(c) => Fate::Rewritten,
+                    _ => Fate::Stays,
+                },
+            }
+        })
+        .collect();
+    let mut blocked: HashSet<String> = taken.clone();
+    for ((_, alias, _), fate) in strays.iter().zip(&fates) {
+        match fate {
+            Fate::Same(now) => {
+                blocked.insert(now.clone());
+            }
+            Fate::Stays => {
+                blocked.insert((*alias).clone());
+            }
+            Fate::Rewritten => {}
+        }
+    }
+    let mut edits = Vec::new();
+    let mut records: Vec<Identity> = Vec::new();
+    for ((identity, alias, ranges), fate) in strays.iter().zip(&fates) {
+        let now = match fate {
+            Fate::Same(now) => now.clone(),
+            Fate::Stays => (*alias).clone(),
+            Fate::Rewritten => {
+                let c = category(&identity.category);
+                let now = (highest(c) + 1..)
+                    .map(|n| format!("{}_{n}", c.token()))
+                    .find(|a| {
+                        !blocked.contains(a)
+                            && reads(&destination, a).is_none()
+                            && !clashes(a)
+                            && !to.identities.iter().any(|i| i.names(a))
+                    })
+                    .expect("a free number");
+                blocked.insert(now.clone());
+                now
+            }
+        };
+        if !matches!(fate, Fate::Same(_)) {
+            // Its id where `to` has none of it, else a new one.
+            let free =
+                to.identity(&identity.id).is_none() && !records.iter().any(|r| r.id == identity.id);
+            records.push(Identity {
+                id: if free {
+                    identity.id.clone()
+                } else {
+                    crate::mapping::identity_id()
+                },
+                alias: now.clone(),
+                previous: Vec::new(),
+                category: identity.category.clone(),
+                custom: identity.custom && matches!(fate, Fate::Stays) && **alias == identity.alias,
+                originals: Vec::new(),
+                not_a_name_by: None,
+                folded: Vec::new(),
+                merged_into: None,
+            });
+        }
+        if now != **alias {
+            edits.extend(ranges.iter().map(|range| (range.clone(), now.clone())));
+        }
+    }
+    edits.sort_by_key(|(range, _)| range.start);
+    (edits, records)
 }
 
 /// A Document's text, the identities it brings and its review, moving from
@@ -970,6 +1264,15 @@ fn realias(
             None => review.rekey(*local, key)?,
         }
     }
+    // A name whose id `to` forgot is no one's there now: it arrives under a
+    // new id, as a linked one does (seed 882), so the Project takes it in
+    // and restores the alias it shows (#1569; #1527 Decision 21).
+    let forgotten = to.forgotten_ids();
+    for (local, name) in names_now(&review) {
+        if forgotten.contains(&name.id) {
+            review.rekey(local, &crate::mapping::identity_id())?;
+        }
+    }
     review.leave_off(&from.not_names_of(&document.id));
     let mut document = names_now(&review);
     let own: Vec<u64> = document.iter().map(|(id, _)| *id).collect();
@@ -987,6 +1290,29 @@ fn realias(
         };
         document.push((u64::MAX - at as u64, entry));
     }
+    // Forgotten names' aliases the text still shows stay reserved where it
+    // goes, rewritten where `to` gives them another name (#1550). None of
+    // the document's names takes one.
+    let taken: HashSet<String> = (reserved.iter().cloned())
+        .chain(document.iter().map(|(_, d)| d.alias.clone()))
+        .collect();
+    let own_aliases: Vec<String> = (document.iter())
+        .map(|(_, d)| d.alias.clone())
+        .filter(|a| !a.is_empty())
+        .collect();
+    let applied: Vec<std::ops::Range<usize>> =
+        (review.applied().iter()).map(|a| a.range.clone()).collect();
+    let (stray_edits, strays) = stray_aliases(
+        text,
+        from,
+        to,
+        live,
+        &given,
+        &taken,
+        (&own_aliases, &applied),
+    );
+    reserved.extend(strays.iter().map(|r| r.alias.clone()));
+    reserved.extend(stray_edits.iter().map(|(_, now)| now.clone()));
     let mut plan = plan_join_past(
         &to.exported(),
         &document,
@@ -1032,16 +1358,23 @@ fn realias(
     // One edit of disjoint spans, or none: overlapping rewrites would
     // leave part of one alias in the text.
     corrections.sort_by_key(|plan| plan.range.start);
-    if (corrections.windows(2)).any(|pair| pair[0].range.end > pair[1].range.start) {
+    let mut spans: Vec<std::ops::Range<usize>> = (corrections.iter())
+        .map(|plan| plan.range.clone())
+        .chain(stray_edits.iter().map(|(range, _)| range.clone()))
+        .collect();
+    spans.sort_by_key(|range| range.start);
+    if (spans.windows(2)).any(|pair| pair[0].end > pair[1].start) {
         return Err("The document's aliases overlap. Open it and check its names first.".into());
     }
-    let out = review.rewrite(text, &corrections, 0);
+    let out = review.rewrite_with(text, &corrections, &stray_edits, 0);
     // An occurrence pinned to a merged name is pinned to the one it went
     // into, where the rewrite moved it.
     for (range, identity) in pins {
         let shift: isize = (corrections.iter())
-            .filter(|c| c.range.end <= range.start)
-            .map(|c| c.after.len() as isize - c.range.len() as isize)
+            .map(|c| (&c.range, c.after.len()))
+            .chain(stray_edits.iter().map(|(r, now)| (r, now.len())))
+            .filter(|(r, _)| r.end <= range.start)
+            .map(|(r, len)| len as isize - r.len() as isize)
             .sum();
         let range =
             range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift);
@@ -1110,6 +1443,7 @@ fn realias(
         review: kept.then(|| review.save()),
         apart,
         linked,
+        strays,
     })
 }
 

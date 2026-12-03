@@ -78,6 +78,11 @@ in [CONTEXT.md](../../CONTEXT.md).
   that group. One whose names two or more groups hold comes apart in the
   document, with a notice
   ([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 21).
+- A forgotten name's alias that a moving document's text still shows stays
+  reserved where it goes, and restores nothing there; where that place
+  gives the alias to another name, the move rewrites it to one the place
+  never gave ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
+  Decision 22).
 - A merge that has reached the Project stays merged: a document's Undo leaves
   it, with a notice, and no member separates it
   ([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 19).
