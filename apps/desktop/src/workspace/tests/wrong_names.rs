@@ -362,17 +362,24 @@ struct World {
     /// Each pasted reply's slots, by the tag its text starts with, and
     /// which names were one by a merge when it was written: one alias then,
     /// either may be meant after the merge's Undo.
-    replies: Vec<(Vec<usize>, [usize; 6])>,
+    replies: Vec<(Vec<usize>, [usize; 6], usize)>,
     /// How much the sequence reached, for [`Reached`].
     reached: Reached,
     /// Each merge made: what every alias named before it.
     merges: Vec<Merged>,
     /// Names one by a merge a Project took: an Undo keeps them one (#1527
     /// Decision 19).
-    kept: BTreeSet<(usize, usize)>,
+    kept: BTreeSet<(String, usize, usize)>,
     /// Each document's own names when it last left Unfiled by a quiet move:
     /// what an Undo of that move lands among.
     left_unfiled: BTreeMap<String, Vec<mdoc_vault::Identity>>,
+    /// Each document's place, the merges in force there and the notice, as
+    /// the last check saw them: a move since brings those merges along.
+    seen: Option<(
+        HashMap<String, Option<String>>,
+        Vec<BTreeSet<(usize, usize)>>,
+        Option<String>,
+    )>,
 }
 
 /// A merge made in a document, for its Undo.
@@ -411,6 +418,12 @@ struct Written {
     merged: BTreeSet<(usize, usize)>,
     /// `merged` at each state of the editor's history.
     merged_at: HashMap<(gpui::EntityId, u64, u64), BTreeSet<(usize, usize)>>,
+    /// Merges in force where it was, brought along by its moves: whole or
+    /// linked where it went (#1527 Decision 21).
+    carried: BTreeSet<(usize, usize)>,
+    /// Names forgotten while it was a member: its text may keep their old
+    /// aliases, which nothing restores, though they are marked again.
+    forgotten: BTreeSet<usize>,
 }
 
 /// What sequences did, so a generator that stops reaching something fails.
@@ -938,14 +951,31 @@ impl Run<'_> {
         identities.sort_by(|a, b| a.alias.cmp(&b.alias));
         let target = identities[pick % identities.len()].clone();
         let mut forgotten: BTreeSet<usize> = BTreeSet::new();
+        // Forget takes the names linked with it too (#1527 Decision 16): its
+        // whole group, through links either way.
+        let root = self.root_in(&identities, &target.id);
         for identity in &identities {
-            let linked = target.folded.contains(&identity.id)
-                || identity.merged_into.as_ref() == Some(&target.id);
-            if identity.id == target.id || linked {
+            if self.root_in(&identities, &identity.id) == root {
                 forgotten.extend(
                     (identity.originals.iter())
                         .filter_map(|o| NAMES.iter().position(|(name, _)| name == o)),
                 );
+            }
+        }
+        // And in an open member, the names its review links with it, a
+        // merge not yet in the Project's names.
+        for member in 0..self.world.documents.len() {
+            if project_of(&self.world.documents[member]).as_ref() != Some(&project) {
+                continue;
+            }
+            let Some(view) = self.view(member) else {
+                continue;
+            };
+            let exported = view.read_with(self.cx, |view, _| view.pii.review().export_identities());
+            for e in &exported {
+                if e.id == target.id || e.absorbed.contains(&target.id) {
+                    forgotten.extend(names_of(e));
+                }
             }
         }
         self.tabs.update(self.cx, |tabs, cx| {
@@ -962,6 +992,7 @@ impl Run<'_> {
                     marked.retain(|name| !forgotten.contains(name));
                 }
                 written.found.retain(|name| !forgotten.contains(name));
+                written.forgotten.extend(&forgotten);
             }
         }
     }
@@ -1091,7 +1122,9 @@ impl Run<'_> {
             let merge = &mut self.world.merges[at];
             if folded && !merge.folded {
                 merge.folded = true;
-                self.world.kept.extend(merge.pairs.iter().copied());
+                let project = project.clone().unwrap_or_default();
+                (self.world.kept)
+                    .extend(merge.pairs.iter().map(|(a, b)| (project.clone(), *a, *b)));
             }
             let merge = &mut self.world.merges[at];
             if here != merge.before {
@@ -1240,20 +1273,30 @@ impl Run<'_> {
             });
             let identities = identities.unwrap_or_default();
             let person = |wording: &String| NAMES.iter().position(|(name, _)| name == wording);
-            for group in &identities {
-                let people: BTreeSet<usize> = group.originals.iter().filter_map(person).collect();
+            // Each group by its root, with every wording its records hold:
+            // records linked into one may each hold one wording.
+            let roots: Vec<String> = (identities.iter())
+                .map(|identity| self.root_in(&identities, &identity.id))
+                .collect();
+            let mut groups: BTreeMap<&str, BTreeSet<&String>> = BTreeMap::new();
+            for (identity, root) in identities.iter().zip(&roots) {
+                groups.entry(root).or_default().extend(&identity.originals);
+            }
+            for (root, wordings) in &groups {
+                let people: BTreeSet<usize> = wordings.iter().copied().filter_map(person).collect();
                 if people.len() < 2 {
                     continue;
                 }
-                let root = self.root_in(&identities, &group.id);
-                for other in &identities {
-                    let apart = self.root_in(&identities, &other.id) != root;
+                let alias = (identities.iter())
+                    .find(|i| i.id == **root)
+                    .map_or(root.to_string(), |i| i.alias.clone());
+                for (other, other_root) in identities.iter().zip(&roots) {
                     let shared =
-                        (other.originals.iter()).find(|wording| group.originals.contains(wording));
-                    if let Some(wording) = shared.filter(|_| apart) {
+                        (other.originals.iter()).find(|wording| wordings.contains(wording));
+                    if let Some(wording) = shared.filter(|_| other_root != root) {
                         return Err(format!(
-                            "{wording} is merged as {} and apart as {} in one Project",
-                            group.alias, other.alias
+                            "{wording} is merged as {alias} and apart as {} in one Project",
+                            other.alias
                         ));
                     }
                 }
@@ -1349,31 +1392,77 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Which of [`NAMES`] are one person by a merge in force somewhere: each
-    /// name's first of its kind.
-    fn same(&self) -> [usize; 6] {
-        let mut same = [0, 1, 2, 3, 4, 5];
-        let pairs: BTreeSet<_> = (self.world.documents.iter())
-            .flat_map(|written| written.merged.iter().copied())
-            .chain(self.world.kept.iter().copied())
+    /// Which of [`NAMES`] are one person by a merge in force where
+    /// `document` is: its own merges, its Project's members' and those its
+    /// Project took (#1527 Decision 19). Each name's first of its kind.
+    fn same(&mut self, document: usize) -> [usize; 6] {
+        let places: HashMap<String, Option<String>> = self.places().into_iter().collect();
+        join(&self.pairs_at(document, &places))
+    }
+
+    /// [`Self::same`] with every merge anywhere, for a saved reply.
+    fn same_anywhere(&self) -> [usize; 6] {
+        let pairs: BTreeSet<(usize, usize)> = (self.world.documents.iter())
+            .flat_map(|written| written.merged.iter().chain(&written.carried).copied())
+            .chain(self.world.kept.iter().map(|(_, a, b)| (*a, *b)))
             .collect();
-        // Few names: join until nothing changes.
-        loop {
-            let mut changed = false;
-            for (a, b) in &pairs {
-                let (x, y) = (same[*a], same[*b]);
-                let low = x.min(y);
-                for name in &mut same {
-                    if (*name == x || *name == y) && *name != low {
-                        *name = low;
-                        changed = true;
-                    }
+        join(&pairs)
+    }
+}
+
+/// Which of [`NAMES`] are one person through `pairs`: each name's first of
+/// its kind.
+fn join(pairs: &BTreeSet<(usize, usize)>) -> [usize; 6] {
+    let mut same = [0, 1, 2, 3, 4, 5];
+    // Few names: join until nothing changes.
+    loop {
+        let mut changed = false;
+        for (a, b) in pairs {
+            let (x, y) = (same[*a], same[*b]);
+            let low = x.min(y);
+            for name in &mut same {
+                if (*name == x || *name == y) && *name != low {
+                    *name = low;
+                    changed = true;
                 }
             }
-            if !changed {
-                return same;
-            }
         }
+        if !changed {
+            return same;
+        }
+    }
+}
+
+impl Run<'_> {
+    /// The merges in force where `document` is, by `places`: its own, its
+    /// Project's members' and those its Project took, and those its moves
+    /// brought.
+    fn pairs_at(
+        &self,
+        document: usize,
+        places: &HashMap<String, Option<String>>,
+    ) -> BTreeSet<(usize, usize)> {
+        let place = |d: usize| {
+            places
+                .get(self.world.documents[d].id.as_str())
+                .cloned()
+                .flatten()
+        };
+        let here = place(document);
+        let members: Vec<usize> = (0..self.world.documents.len())
+            .filter(|d| *d == document || (here.is_some() && place(*d) == here))
+            .collect();
+        (members.iter())
+            .flat_map(|d| {
+                let written = &self.world.documents[*d];
+                written.merged.iter().chain(&written.carried).copied()
+            })
+            .chain(
+                (self.world.kept.iter())
+                    .filter(|(project, _, _)| Some(project) == here.as_ref())
+                    .map(|(_, a, b)| (*a, *b)),
+            )
+            .collect()
     }
 
     /// Mark slot `slot`'s name by hand, as its selection's Replace does.
@@ -1469,6 +1558,14 @@ impl Run<'_> {
 
     /// The names that may not leave with `document`: its own, and those of
     /// its Project's other documents.
+    /// The names `document`'s text must restore where it holds an alias of
+    /// them: those it knows and never forgot.
+    fn resolves(&mut self, document: usize) -> BTreeSet<usize> {
+        let mut known = self.known(document);
+        known.retain(|name| !self.world.documents[document].forgotten.contains(name));
+        known
+    }
+
     fn known(&mut self, document: usize) -> BTreeSet<usize> {
         let summaries = vault(&self.tabs, self.cx).documents();
         let project = |written: &Written| {
@@ -1498,8 +1595,9 @@ impl Run<'_> {
             return None;
         }
         let tag = self.world.replies.len();
-        let then = self.same();
-        (self.world.replies).push((self.world.documents[document].names.to_vec(), then));
+        let then = self.same_anywhere();
+        let names = self.world.documents[document].names.to_vec();
+        (self.world.replies).push((names, then, document));
         Some(written_with(&format!("Reply {tag}"), &slots))
     }
 
@@ -1558,7 +1656,7 @@ impl Run<'_> {
             }
         }
         let names = self.world.documents[document].names;
-        let same = self.same();
+        let same = self.same(document);
         let mut aliases: HashMap<&str, usize> = HashMap::new();
         for ((_, slot), truth) in slots_of(copied)?.into_iter().zip(names) {
             if name_in(slot)?.is_none()
@@ -1570,7 +1668,8 @@ impl Run<'_> {
             }
         }
         let restored = map.restore_in_place(copied).text;
-        check_restored(what, copied, &restored, &names, &same)
+        let known = self.resolves(document);
+        check_restored(what, copied, &restored, &names, &same, &known)
     }
 
     /// The reply in `document`'s box, and what it restores to now.
@@ -1586,8 +1685,42 @@ impl Run<'_> {
         (!reply.is_empty()).then_some((reply, restored))
     }
 
+    /// A document that moved since the last check brings the merges in
+    /// force where it was, unless they came apart where it went; the Project
+    /// it left keeps them, a merge being a link in its names (#1527
+    /// Decisions 15 and 21).
+    fn follow_places(&mut self) {
+        let places: HashMap<String, Option<String>> = self.places().into_iter().collect();
+        let notice =
+            (self.cx).update(|_, cx| self.tabs.read(cx).notices.message().map(str::to_owned));
+        if let Some((was, pairs, seen_notice)) = self.world.seen.take() {
+            let apart = notice != seen_notice
+                && (notice.as_deref()).is_some_and(|n| n.contains("are apart here"));
+            for (d, pairs) in pairs.into_iter().enumerate() {
+                let id = self.world.documents[d].id.to_string();
+                let (before, now) = (was.get(&id), places.get(&id));
+                if before == now {
+                    continue;
+                }
+                if let Some(Some(left)) = before {
+                    (self.world.kept).extend(pairs.iter().map(|(a, b)| (left.clone(), *a, *b)));
+                }
+                if !apart {
+                    self.world.documents[d].carried.extend(pairs);
+                }
+            }
+        }
+        let pairs = (0..self.world.documents.len())
+            .map(|d| self.pairs_at(d, &places))
+            .collect();
+        self.world.seen = Some((places, pairs, notice));
+    }
+
     /// What must hold after every step.
     fn check(&mut self) -> Result<(), String> {
+        self.follow_places();
+        // First, so a merge the Project took counts for the names below.
+        self.check_merges()?;
         for document in 0..DOCUMENTS.len() {
             let Some(view) = self.view(document) else {
                 continue;
@@ -1606,13 +1739,15 @@ impl Run<'_> {
             }
             let map = RestoreMap::new(identities);
             let what = format!("document {document}");
-            let same = self.same();
+            let same = self.same(document);
+            let known = self.resolves(document);
             check_restored(
                 &what,
                 &text,
                 &map.restore_in_place(&text).text,
                 &names,
                 &same,
+                &known,
             )?;
             self.world.reached.aliases += usize::from(!map.is_empty());
             if let Some((reply, restored)) = self.boxed(document) {
@@ -1645,7 +1780,7 @@ impl Run<'_> {
         if self.settled {
             self.check_wordings()?;
         }
-        self.check_merges()
+        Ok(())
     }
 
     /// Once written, what the shelf and the AI connector read of a document
@@ -1694,7 +1829,9 @@ impl Run<'_> {
                 let what = format!("document {document}'s Project");
                 let restored = RestoreMap::new(names).restore_in_place(&text).text;
                 let truth = self.world.documents[document].names;
-                check_restored(&what, &text, &restored, &truth, &self.same())?;
+                let same = self.same(document);
+                let known = self.resolves(document);
+                check_restored(&what, &text, &restored, &truth, &same, &known)?;
             }
         }
         Ok(())
@@ -1703,12 +1840,16 @@ impl Run<'_> {
     /// The reply `text`, `restored`, names the people of its slots, one
     /// merged with them then or now, or no one.
     fn check_reply(&mut self, what: &str, text: &str, restored: &str) -> Result<(), String> {
-        let (names, then) = self.world.replies[tag_of(text)?].clone();
-        let now = self.same();
-        if check_restored(what, text, restored, &names, &now).is_ok() {
+        let (names, then, _) = self.world.replies[tag_of(text)?].clone();
+        // A saved reply lives where it was saved, not where its document is
+        // now: merges anywhere count.
+        let now = self.same_anywhere();
+        // A reply's token may name no one: a Forget since, or an alias the
+        // review gave up (#1548), leaves it unrecognized, never wrong.
+        if check_restored(what, text, restored, &names, &now, &BTreeSet::new()).is_ok() {
             return Ok(());
         }
-        check_restored(what, text, restored, &names, &then)
+        check_restored(what, text, restored, &names, &then, &BTreeSet::new())
     }
 }
 
@@ -1736,17 +1877,27 @@ fn names_of(identity: &ExportedIdentity) -> Vec<usize> {
         .collect()
 }
 
-/// `restored`, made from `text`, names each slot's own person, one merged
-/// with them (`same`), or no one.
+/// `restored`, made from `text`, names each slot's own person or one merged
+/// with them (`same`). A slot left an alias names no one, which passes only
+/// for a name not in `resolves`: one the place does not know (forgotten,
+/// never marked or found), or any name of a reply.
 fn check_restored(
     what: &str,
     text: &str,
     restored: &str,
     names: &[usize],
     same: &[usize; 6],
+    resolves: &BTreeSet<usize>,
 ) -> Result<(), String> {
     for ((_, slot), truth) in slots_of(restored)?.into_iter().zip(names) {
-        if name_in(slot)?.is_some_and(|name| same[name] != same[*truth]) {
+        let name = name_in(slot)?;
+        if name.is_none() && resolves.contains(truth) {
+            return Err(format!(
+                "{what} leaves {slot} unrestored where {} stood: {text:?} restored to {restored:?}",
+                NAMES[*truth].0
+            ));
+        }
+        if name.is_some_and(|name| same[name] != same[*truth]) {
             return Err(format!(
                 "{what} names {slot} where {} stood: {text:?} restored to {restored:?}",
                 NAMES[*truth].0
@@ -1809,6 +1960,7 @@ fn run_in(
         merges: Vec::new(),
         kept: BTreeSet::new(),
         left_unfiled: BTreeMap::new(),
+        seen: None,
     };
     let mut session = Session::default();
     let mut launches = ops.split(|op| op.kind == Restart).peekable();
@@ -1834,6 +1986,8 @@ fn run_in(
                     found: BTreeSet::new(),
                     merged: BTreeSet::new(),
                     merged_at: HashMap::new(),
+                    carried: BTreeSet::new(),
+                    forgotten: BTreeSet::new(),
                 });
             }
         }
@@ -2381,23 +2535,6 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Undo, 0, 0, true),
         ],
     ),
-    // Class F: a document carrying a merge moved from one Project into
-    // another that holds both names apart, and the Project named each two
-    // ways. Fixed: a move never links or changes a name the place it joins
-    // holds; the group comes apart there.
-    (
-        672,
-        &[
-            op(Mark, 1, 1, true),
-            op(Mark, 2, 2, true),
-            op(Apply, 2, 0, true),
-            op(Save, 0, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 5, true),
-            op(Merge, 2, 2, true),
-            op(Move, 2, 5, true),
-        ],
-    ),
     // Class F the other way: names apart moved into a Project holding them
     // merged, and one took a new alias beside the group. Fixed likewise.
     (
@@ -2477,6 +2614,268 @@ const FOUND: &[(u64, &[Op])] = &[
 /// The sequences found that still break a rule, each an open issue, with
 /// what its failure says. The search skips their seeds.
 const OPEN: &[(u64, &str, &[Op])] = &[
+    // #1568. Seed 672's class F sequence, out of FOUND: Dmitry arrives
+    // linked into Anna's group (PERSON_3 into PERSON_1) while the Project
+    // holds him apart as PERSON_5, one wording on two records. The wording
+    // check now judges a group by its root.
+    (
+        672,
+        "is merged as",
+        &[
+            op(Mark, 1, 1, true),
+            op(Mark, 2, 2, true),
+            op(Apply, 2, 0, true),
+            op(Save, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 5, true),
+            op(Merge, 2, 2, true),
+            op(Move, 2, 5, true),
+        ],
+    ),
+    // From the sweep of 1-2024 on the checks the #1556 review asked for:
+    // one wording on two records, then a merge (#1568).
+    // #1568.
+    (
+        667,
+        "is merged as",
+        &[
+            op(Mark, 0, 3, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Scan, 1, 0, true),
+            op(Merge, 1, 5, true),
+        ],
+    ),
+    // #1568.
+    (
+        924,
+        "is merged as",
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Scan, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(UndoMove, 0, 0, true),
+            op(Merge, 0, 4, true),
+        ],
+    ),
+    // #1568.
+    (
+        1000,
+        "is merged as",
+        &[
+            op(Mark, 0, 1, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 1, true),
+        ],
+    ),
+    // #1568.
+    (
+        1029,
+        "is merged as",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 1, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 0, true),
+        ],
+    ),
+    // #1568.
+    (
+        1098,
+        "is merged as",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 0, true),
+        ],
+    ),
+    // #1568.
+    (
+        1188,
+        "is merged as",
+        &[
+            op(Mark, 0, 2, true),
+            op(Mark, 1, 3, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // #1568.
+    (
+        1279,
+        "is merged as",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 2, 0, true),
+        ],
+    ),
+    // #1568.
+    (
+        1338,
+        "is merged as",
+        &[
+            op(Mark, 0, 2, true),
+            op(Mark, 1, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Forget, 0, 0, true),
+            op(Merge, 2, 9, true),
+        ],
+    ),
+    // #1568.
+    (
+        1357,
+        "is merged as",
+        &[
+            op(Mark, 0, 4, true),
+            op(Mark, 1, 4, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 1, true),
+        ],
+    ),
+    // #1568.
+    (
+        1474,
+        "is merged as",
+        &[
+            op(Mark, 0, 3, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 0, true),
+        ],
+    ),
+    // #1568.
+    (
+        1662,
+        "is merged as",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 4, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // #1568.
+    (
+        1833,
+        "is merged as",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+    // After a Forget, a document moved in shows an alias its Project's
+    // names cannot restore (#1569).
+    // #1569.
+    (
+        267,
+        "Project leaves",
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(UndoMove, 2, 0, true),
+            op(CopyOut, 1, 0, true),
+            op(Forget, 1, 0, true),
+            op(Move, 2, 1, true),
+        ],
+    ),
+    // #1569.
+    (
+        883,
+        "Project leaves",
+        &[
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 5, true),
+            op(MoveNew, 0, 0, true),
+            op(Forget, 0, 0, true),
+            op(Move, 1, 2, true),
+        ],
+    ),
+    // #1569.
+    (
+        1769,
+        "Project leaves",
+        &[
+            op(Mark, 0, 4, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Undo, 2, 0, true),
+            op(MoveNew, 2, 0, true),
+            op(Mark, 2, 0, true),
+            op(MoveNew, 2, 0, true),
+            op(Forget, 0, 0, true),
+            op(ReplaceAndCopy, 2, 0, true),
+            op(Move, 2, 9, true),
+        ],
+    ),
+    // #1569.
+    (
+        1772,
+        "Project leaves",
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 0, 0, true),
+            op(Forget, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 10, true),
+        ],
+    ),
+    // #1569.
+    (
+        1798,
+        "Project leaves",
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 2, 0, true),
+            op(Forget, 1, 0, true),
+            op(Move, 2, 4, true),
+        ],
+    ),
     // Merged names meeting a move. Class F: merges made in a member that
     // left for a new Project (one with a Forget between), moved back, leave
     // a name merged and apart in one Project. Seed 684 again, shrunk anew
@@ -2924,6 +3323,36 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(UndoMove, 1, 0, true),
             op(Undo, 0, 0, true),
             op(Rename, 0, 2, true),
+        ],
+    ),
+    // Class D from the sweep on the #1556 review's checks (369 is 159's
+    // sequence under its own seed).
+    // #1532.
+    (
+        1096,
+        "names two ids",
+        &[
+            op(Mark, 0, 1, true),
+            op(Mark, 0, 3, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Rename, 1, 8, true),
+            op(Rename, 2, 2, true),
+        ],
+    ),
+    // #1532.
+    (
+        369,
+        "names two ids",
+        &[
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Rename, 0, 0, true),
+            op(Rename, 1, 6, true),
         ],
     ),
 ];
