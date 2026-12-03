@@ -832,7 +832,18 @@ impl Mapping {
     /// the document follows.
     pub fn link(&mut self, merges: &[(ExportedIdentity, String)]) -> Vec<String> {
         let mut refused = Vec::new();
-        for (own, into) in merges {
+        // A link into a name another link here brings waits for that one: a
+        // chain links from its root outward, whatever order it comes in
+        // (review of #1587, finding 1).
+        let mut waiting: Vec<&(ExportedIdentity, String)> = merges.iter().collect();
+        let mut ordered = Vec::with_capacity(waiting.len());
+        while !waiting.is_empty() {
+            let at = (0..waiting.len())
+                .find(|&at| !waiting.iter().any(|(own, _)| own.id == waiting[at].1))
+                .unwrap_or(0);
+            ordered.push(waiting.remove(at));
+        }
+        for (own, into) in ordered {
             let Some(target) = self.bound(into).map(|i| i.id.clone()) else {
                 continue;
             };

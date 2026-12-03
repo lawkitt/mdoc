@@ -373,6 +373,35 @@ fn a_merge_is_a_link() {
     assert_eq!(ids, ["a", "b"]);
 }
 
+/// Review of #1587, finding 1: a chain's links (A into B, B into C) folded
+/// into a mapping that has none of them, as a move to Unfiled does, in the
+/// order its records were stored: each name keeps its record and its own
+/// wordings, linked as it was.
+#[test]
+fn a_chain_of_links_folds_in_whatever_order_it_comes() {
+    let mut mapping = mapping(&[]);
+    let a = with_id(person("PERSON_1", &["Anna Petrova"]), "a");
+    let mut b = with_id(person("PERSON_2", &["Boris Ivanov"]), "b");
+    b.absorbed = vec!["a".into()];
+    let mut c = with_id(
+        person("PERSON_3", &["Carl Diaz", "Boris Ivanov", "Anna Petrova"]),
+        "c",
+    );
+    c.absorbed = vec!["a".into(), "b".into()];
+    let links = [(a.clone(), "b".to_string()), (b.clone(), "c".to_string())];
+    mapping.fold_document(&[c], &links, None);
+    assert_aliases_unique(&mapping);
+    let a = mapping.identity("a").expect("A keeps its record");
+    assert_eq!(a.merged_into.as_deref(), Some("b"));
+    assert_eq!(a.originals, ["Anna Petrova"]);
+    let b = mapping.identity("b").expect("B keeps its record");
+    assert_eq!(b.merged_into.as_deref(), Some("c"));
+    assert_eq!(b.originals, ["Boris Ivanov"]);
+    assert_eq!(mapping.identity("c").unwrap().originals, ["Carl Diaz"]);
+    assert_eq!(mapping.bound("a").unwrap().id, "c");
+    assert_eq!(restored(&mapping, "PERSON_1."), "Carl Diaz.");
+}
+
 /// Review of the last step of #1542, finding 1: what the Project holds
 /// wins. A stale member that never saw A merged into B merges A into C;
 /// A stays B's, nothing links B and C, and the document follows: A's

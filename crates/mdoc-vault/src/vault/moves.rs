@@ -981,9 +981,31 @@ fn realias(
         (to.identity(key)).is_some_and(|i| i.originals.is_empty() && i.not_a_name_by.is_none())
             && !(to.identities.iter()).any(|i| i.folded.iter().any(|folded| folded == key))
     };
+    // A record `to` forgot inside a group it still shows, named by its own
+    // id or by one folded into it.
+    let forgot_member = |key: &str| {
+        let record = (to.identity(key))
+            .or_else(|| (to.identities.iter()).find(|i| i.folded.iter().any(|f| f == key)));
+        record.is_some_and(|record| {
+            forgot(&record.id)
+                && to
+                    .bound(&record.id)
+                    .is_some_and(|root| root.id != record.id)
+        })
+    };
+    // The groups of `to` without the ids it forgot inside them: those are
+    // no one's there, so no step of a move (the merges `to` holds, the
+    // join, a seed) gives a name by one to its group (review of #1587, finding 2).
+    let to_live = || {
+        let mut groups = to.exported();
+        for group in &mut groups {
+            group.absorbed.retain(|key| !forgot_member(key));
+        }
+        groups
+    };
     let held_in = |key: &str, own: &[Arc<str>]| {
         (to.bound(key).map(|root| root.id.clone()))
-            .filter(|root| root.as_str() == key || !forgot(key))
+            .filter(|_| !forgot_member(key))
             .filter(|root| to_groups.iter().any(|group| group.id == *root))
             .or_else(|| sole_holder(&to_groups, own).map(|at| to_groups[at].id.clone()))
     };
@@ -1082,7 +1104,7 @@ fn realias(
     // there: what the Project holds wins (review of the last step of
     // #1542, findings 1 and 3).
     let mut moved = Vec::new();
-    for root in to.exported() {
+    for root in to_live() {
         let Some(local) = review.identity_by_key(&root.id) else {
             continue;
         };
@@ -1322,10 +1344,12 @@ fn realias(
     }
     // A name whose id `to` forgot is no one's there now: it arrives under a
     // new id, as a linked one does (seed 882), so the Project takes it in
-    // and restores the alias it shows (#1569; #1527 Decision 21).
+    // and restores the alias it shows (#1569; #1527 Decision 21). So does
+    // one `to` forgot inside a group it still shows: by that id the join
+    // would give its wordings to the group (review of #1587, finding 2).
     let forgotten = to.forgotten_ids();
     for (local, name) in names_now(&review) {
-        if forgotten.contains(&name.id) {
+        if forgotten.contains(&name.id) || forgot_member(&name.id) {
             review.rekey(local, &crate::mapping::identity_id())?;
         }
     }
@@ -1369,13 +1393,7 @@ fn realias(
     );
     reserved.extend(strays.iter().map(|r| r.alias.clone()));
     reserved.extend(stray_edits.iter().map(|(_, now)| now.clone()));
-    let mut plan = plan_join_past(
-        &to.exported(),
-        &document,
-        &reserved,
-        &given,
-        Linking::ByWording,
-    );
+    let mut plan = plan_join_past(&to_live(), &document, &reserved, &given, Linking::ByWording);
     plan.changes.retain(|c| own.contains(&c.0));
     plan.keys.retain(|k| own.contains(&k.0));
     plan.merges
@@ -1457,7 +1475,7 @@ fn realias(
     // The names `to` knows that this document does not are proposed, and
     // the wordings it lacks of a name it matched: seeded together against
     // all of `to`, so a wording two of them hold goes to neither.
-    let to_exported = to.exported();
+    let to_exported = to_live();
     let unknown: Vec<_> = (to_exported.iter())
         .filter_map(|name| {
             if review.identity_by_key(&name.id).is_none() {
@@ -1495,6 +1513,9 @@ fn realias(
     let exported = (review.export_identities().into_iter())
         .map(|mut identity| {
             identity.previous.clear();
+            // An id `to` forgot inside a group is that group's there: a name
+            // bringing it would link into that group.
+            identity.absorbed.retain(|key| !forgot_member(key));
             // The wording the group restores as in `from` stays first, so
             // a reply bound to it restores the same name (round 3,
             // finding 4).

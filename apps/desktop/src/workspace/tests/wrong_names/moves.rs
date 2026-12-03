@@ -649,3 +649,100 @@ fn a_merge_moved_in_out_and_in_again_changes_no_name_held_there(cx: &mut TestApp
     assert_eq!(project_of_tab(&tabs, cx, memo), Some(project.clone()));
     unchanged(&before, &names(&tabs, cx, &project));
 }
+
+/// Review of #1587, finding 2: a Project merged Anna into Clara, forgot
+/// Anna, and marked her again under a new id. A document that took Anna's
+/// old id before, and merged her into Dmitry Unfiled, moves back in: the
+/// old id is no one's there now, so Clara takes none of Anna's wordings.
+#[gpui::test]
+fn a_forgotten_member_moved_back_in_gives_its_group_no_wording(cx: &mut TestAppContext) {
+    const PEOPLE: [(&str, mdoc_pii::Category); 3] = [
+        ("Anna Petrova", Person),
+        ("Clara Moss", Person),
+        ("Dmitry Orlov", Person),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let lease = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Anna Petrova, Clara Moss and Dmitry Orlov signed.",
+        &PEOPLE,
+    );
+    let project = new_project(&tabs, cx, lease);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let memo = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "memo.md",
+        "Anna Petrova met Dmitry Orlov.",
+        &[PEOPLE[0], PEOPLE[2]],
+    );
+    move_tab(&tabs, cx, memo, Some(&project));
+    settle(cx);
+    move_tab(&tabs, cx, memo, None);
+    settle(cx);
+    let shown = text(&tabs, cx, memo);
+    let (anna, rest) = shown.split_once(" met ").expect("two aliases");
+    let dmitry = rest.trim_end_matches('.');
+    let (anna, dmitry) = (anna.to_string(), dmitry.to_string());
+    merge(&tabs, cx, memo, &anna, &dmitry);
+    let shown = text(&tabs, cx, lease);
+    let aliases: Vec<String> = (shown.trim_end_matches(" signed."))
+        .split([',', ' '])
+        .filter(|w| w.contains('_'))
+        .map(str::to_string)
+        .collect();
+    merge(&tabs, cx, lease, &aliases[0], &aliases[1]);
+    let old = (names(&tabs, cx, &project).into_iter())
+        .find(|(_, _, wordings, _)| wordings.iter().any(|w| w == "Anna Petrova"))
+        .expect("the Project holds Anna")
+        .0;
+    tabs.update(cx, |tabs, cx| {
+        tabs.forget_project_identity(&project, &old, cx)
+    });
+    settle(cx);
+    // The lease leaves first: it still shows the merge, and its saves would
+    // write it back.
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(lease, window, cx));
+    settle(cx);
+    // Anna marked again there, under a new id, apart; her group keeps none
+    // of her wordings (written as the Project holds it once #1552 lands:
+    // today a Forget right after a merge leaves the wording on Clara).
+    tabs.update(cx, |tabs, cx| {
+        tabs.projects.edit(&project, |project| {
+            let mapping = &mut project.mapping;
+            for identity in &mut mapping.identities {
+                if identity.merged_into.is_none() {
+                    identity.originals.retain(|o| o != "Anna Petrova");
+                }
+            }
+            let mut again = (mapping.identities.iter())
+                .find(|i| i.originals.iter().any(|o| o == "Dmitry Orlov"))
+                .unwrap()
+                .clone();
+            again.id = "0123456789abcdef0123456789abcdef".into();
+            again.alias = "PERSON_9".into();
+            again.originals = vec!["Anna Petrova".into()];
+            again.folded.clear();
+            again.previous.clear();
+            mapping.identities.push(again);
+            Some(())
+        });
+        tabs.write_project(&project, cx);
+    });
+    settle(cx);
+    let before = names(&tabs, cx, &project);
+    assert!(
+        (before.iter()).any(|(id, _, w, _)| *id != old && w.iter().any(|w| w == "Anna Petrova")),
+        "Anna is held again under a new id: {before:?}"
+    );
+    move_tab(&tabs, cx, memo, Some(&project));
+    settle(cx);
+    assert_eq!(project_of_tab(&tabs, cx, memo), Some(project.clone()));
+    unchanged(&before, &names(&tabs, cx, &project));
+}
