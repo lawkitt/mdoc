@@ -9,6 +9,9 @@
 # keep rule R8 needs and lacks fails here), then the instrumented tests run.
 # MDOC_ANDROID_JOB=always or never overrides the area check (the queue runner
 # sets always: it has already decided).
+# Exit 75 when the trouble is CI's emulator, not the commit: it did not boot,
+# stopped answering adb, or Gradle found no usable device. The queue runner
+# posts that as a runner error, so merge-gate runs the job hosted (#1554).
 # Windows x64, Apple Silicon macOS (an arm64-v8a emulator) or Linux x86_64
 # with KVM.
 source "$(dirname "$0")/../lib.sh"
@@ -63,7 +66,34 @@ stop() {
   fi
 }
 trap stop EXIT
-scripts/android/android-emulator.sh ci >/dev/null
+# CI's emulator, not the commit: exit 75 (the header).
+device_failed() { # why
+  echo "error: CI's emulator $1" >&2
+  exit 75
+}
+# A command ended after $1 seconds (macOS has no timeout(1)). The watcher's
+# output goes nowhere, so a command substitution does not wait for it.
+within_s() { # seconds command...
+  local s=$1 pid watch rc=0
+  shift
+  "$@" &
+  pid=$!
+  (sleep "$s" && kill -TERM "$pid" 2>/dev/null) >/dev/null 2>&1 &
+  watch=$!
+  wait "$pid" || rc=$?
+  kill "$watch" 2>/dev/null || true
+  return "$rc"
+}
+# The device answers adb and its package manager: a booted emulator that
+# stopped answering failed 99d5b00 and a7881fc (#1554).
+device_answers() {
+  local sdk_level
+  sdk_level=$(within_s 30 "${adb[@]}" shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r') || return 1
+  [[ $sdk_level =~ ^[0-9]+$ ]] || return 1
+  within_s 60 "${adb[@]}" shell cmd package path android >/dev/null 2>&1
+}
+scripts/android/android-emulator.sh ci >/dev/null || device_failed "did not boot"
+device_answers || device_failed "booted but does not answer adb"
 
 # The minified app, opened as a person would: Home lists the
 # library only once the core opened through JNA and read a snapshot back,
@@ -80,11 +110,12 @@ minified_opens() {
   "${adb[@]}" install -g "$apk" >/dev/null
   "${adb[@]}" logcat -c >/dev/null 2>&1 || true
   "${adb[@]}" shell am start -W -n "$pkg/io.github.lawkitt.mdoc.MainActivity" >/dev/null
-  local verdict=timeout
+  local verdict=timeout dumped=false
   for _ in $(seq 1 30); do
     rm -f "$screen"
     if "${adb[@]}" shell uiautomator dump /sdcard/mdoc-minified.xml >/dev/null 2>&1; then
       "${adb[@]}" exec-out cat /sdcard/mdoc-minified.xml >"$screen" 2>/dev/null || true
+      dumped=true
     fi
     if grep -q 'text="No documents yet"' "$screen" 2>/dev/null; then
       verdict=ok
@@ -109,6 +140,9 @@ minified_opens() {
     "${adb[@]}" logcat -d -s AndroidRuntime:E 2>/dev/null | tail -n 40 >&2 || true
   fi
   "${adb[@]}" uninstall "$pkg" >/dev/null 2>&1 || true
+  # Not one screen read in a minute: uiautomator could not reach the device
+  # ("Timeout while connecting UiAutomation", a7881fc), whatever the app did.
+  [ "$verdict" != timeout ] || $dumped || device_failed "could not show its screen (uiautomator)"
   case "$verdict" in
     ok) ;;
     refused) die "the minified app could not open its library: an R8 keep rule is missing (apps/android/app/proguard-rules.pro)" ;;
@@ -122,5 +156,17 @@ minified_opens
 skip=$(bash scripts/ci/quarantine.sh android) || die "scripts/ci/quarantine.sh: .config/quarantine.txt does not parse"
 gradle=(--no-daemon --console=plain :app:connectedDebugAndroidTest)
 [ -z "$skip" ] || gradle+=("-Pandroid.testInstrumentationRunnerArguments.notClass=$skip")
+device_answers || device_failed "stopped answering adb before the instrumented tests"
 echo "android-check: instrumented tests on $serial${skip:+ (quarantined: $skip)}"
-(cd apps/android && ANDROID_SERIAL=$serial ./gradlew "${gradle[@]}")
+# Gradle's output also to a file: a run that found no usable device ("No
+# compatible devices connected", "Unknown API Level", 99d5b00) is the
+# device's failure, not the tests'.
+connected=target/android/connected.log
+rc=0
+(cd apps/android && ANDROID_SERIAL=$serial ./gradlew "${gradle[@]}") 2>&1 | tee "$connected" || rc=$?
+if [ "$rc" -ne 0 ]; then
+  if grep -qE "No compatible devices connected|Unknown API Level|ShellCommandUnresponsiveException" "$connected"; then
+    device_failed "had no usable device for Gradle"
+  fi
+  exit "$rc"
+fi
