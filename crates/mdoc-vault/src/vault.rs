@@ -740,6 +740,9 @@ impl Vault {
         let mut record = stored.clone();
         change(&mut record);
         record.settle(&stored, self.next_revision(&stored)?, now());
+        // A review it was given may hold a name forgotten since it was
+        // read (#1547).
+        self.line_up(&mut record)?;
         self.write_record(lock, &record)?;
         Ok(record)
     }
@@ -776,16 +779,25 @@ impl Vault {
         }
         let mut record = record.clone();
         record.settle(&stored, record.revision(), now());
+        // Read before a Forget another handle made, its revision unchanged
+        // by it: it may hold the name (#1547).
+        self.line_up(&mut record)?;
         self.write_record(&lock, &record)?;
         Ok(Saved::Written)
     }
 
     fn load_record<R: Record>(&self, id: &str) -> Result<R, VaultError> {
         let mut record = self.load_sealed::<R>(id)?;
+        self.line_up(&mut record)?;
+        Ok(record)
+    }
+
+    /// Line `record`'s saved review up with its mapping as stored
+    /// ([`Record::keyed`]).
+    fn line_up<R: Record>(&self, record: &mut R) -> Result<(), VaultError> {
         record.keyed(&|project| {
             (self.load_record::<crate::records::Project>(project)).map(|project| project.mapping)
-        })?;
-        Ok(record)
+        })
     }
 
     /// `id` as its file holds it, its review not yet lined up with its

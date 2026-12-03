@@ -3172,42 +3172,117 @@ fn an_unfiled_delete_keeps_a_member_whose_project_cannot_be_read() {
 /// Review of #1580 on aba3ab09, finding 2: a v0.4.0 review holding one
 /// Project name under two aliases (its earlier alias apart, no folded id)
 /// loses both once the Project forgot that name: the one migration gives
-/// the Project's id, and the one it gives a fallback id.
+/// the Project's id, and the one it gives a fallback id. Review of #1580
+/// on 2350dbc2, finding 1: so too when a write of something else kept its
+/// migration before the Forget.
 #[test]
 fn a_v0_4_0_review_loses_a_forgotten_name_under_its_earlier_alias_too() {
+    for migrated in [false, true] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let text = "PERSON_1 met PERSON_3.";
+        let (project, document) = saved(
+            &vault,
+            text,
+            &[with_id(
+                person("PERSON_1", &["Anna Petrova", "A. Petrova"]),
+                "a",
+            )],
+            "Case",
+        );
+        (vault.update_project(&project, |p| {
+            p.mapping.identities[0].previous.push("PERSON_3".into());
+        }))
+        .unwrap();
+        let apart = [
+            with_id(person("PERSON_1", &["Anna Petrova"]), "a"),
+            with_id(person("PERSON_3", &["A. Petrova"]), "c"),
+        ];
+        let mut review = mdoc_pii::Review::default();
+        review.refresh(text);
+        let seeded = review.seed(&apart, text);
+        review.relink(text, &apart, &seeded, 0);
+        let old = as_v0_4_0(&review.save());
+        (vault.update_document(&document, |d| d.review = Some(old))).unwrap();
+        assert_eq!(known_in(&vault, &document).len(), 2, "both read back");
+        if migrated {
+            (vault.update_document(&document, |d| d.title = "Case 2".into())).unwrap();
+            let stored = vault.document(&document).unwrap().review.unwrap();
+            assert!(!stored.lacks_keys());
+        }
+        (vault.update_project(&project, |p| assert!(p.forget_identity("a")))).unwrap();
+        assert!(
+            known_in(&folder.open(), &document).is_empty(),
+            "migrated: {migrated}: {:?}",
+            known_in(&folder.open(), &document)
+        );
+    }
+}
+
+/// Review of #1580 on 2350dbc2, finding 3: a stale copy saved after a
+/// Forget through another handle, or a review put back by an update,
+/// is written without the forgotten name: a Project that knows it again
+/// finds it nowhere.
+#[test]
+fn a_stale_save_after_a_forget_writes_no_forgotten_name() {
+    for by_update in [false, true] {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let text = "PERSON_1 wrote.";
+        let (project, _) = saved(
+            &vault,
+            text,
+            &[person("PERSON_1", &["Anna Petrova"])],
+            "Case",
+        );
+        let names = vault.project(&project).unwrap().mapping.exported();
+        let memo = closed_member(&vault, &project, text, &names);
+        let stale = vault.document(&memo).unwrap();
+        let other = folder.open();
+        (other.update_project(&project, |p| assert!(p.forget_identity(&names[0].id)))).unwrap();
+        if by_update {
+            let review = stale.review.clone();
+            (vault.update_document(&memo, |d| d.review = review)).unwrap();
+        } else {
+            assert!(matches!(
+                vault.save_document(&stale).unwrap(),
+                mdoc_vault::Saved::Written
+            ));
+        }
+        // Known again, as only a test can make it: the file says what was
+        // written.
+        (vault.update_project(&project, |p| {
+            p.mapping.identities[0].originals = vec!["Anna Petrova".into()];
+        }))
+        .unwrap();
+        assert!(
+            known_in(&folder.open(), &memo).is_empty(),
+            "by update: {by_update}"
+        );
+    }
+}
+
+/// Review of #1580 on 2350dbc2, finding 4: a member whose Project is gone
+/// still moves to Unfiled, its text kept: a review with ids comes along
+/// as saved, as before #1547.
+#[test]
+fn a_member_whose_project_is_gone_still_moves_to_unfiled() {
     let folder = Folder::new();
     let vault = folder.open();
-    let text = "PERSON_1 met PERSON_3.";
-    let (project, document) = saved(
+    let text = "PERSON_1 wrote.";
+    let (project, _) = saved(
         &vault,
         text,
-        &[with_id(
-            person("PERSON_1", &["Anna Petrova", "A. Petrova"]),
-            "a",
-        )],
+        &[person("PERSON_1", &["Anna Petrova"])],
         "Case",
     );
-    (vault.update_project(&project, |p| {
-        p.mapping.identities[0].previous.push("PERSON_3".into());
-    }))
-    .unwrap();
-    let apart = [
-        with_id(person("PERSON_1", &["Anna Petrova"]), "a"),
-        with_id(person("PERSON_3", &["A. Petrova"]), "c"),
-    ];
-    let mut review = mdoc_pii::Review::default();
-    review.refresh(text);
-    let seeded = review.seed(&apart, text);
-    review.relink(text, &apart, &seeded, 0);
-    let old = as_v0_4_0(&review.save());
-    (vault.update_document(&document, |d| d.review = Some(old))).unwrap();
-    assert_eq!(known_in(&vault, &document).len(), 2, "both read back");
-    (vault.update_project(&project, |p| assert!(p.forget_identity("a")))).unwrap();
-    assert!(
-        known_in(&folder.open(), &document).is_empty(),
-        "{:?}",
-        known_in(&folder.open(), &document)
-    );
+    let names = vault.project(&project).unwrap().mapping.exported();
+    let memo = closed_member(&vault, &project, text, &names);
+    std::fs::remove_file(folder.root.join("projects").join(format!("{project}.enc"))).unwrap();
+    let vault = folder.open();
+    let moved = vault.move_document(&memo, None).unwrap();
+    assert_eq!(moved.document.project, None);
+    assert_eq!(moved.document.markdown, text);
 }
 
 fn org(alias: &str, originals: &[&str]) -> ExportedIdentity {

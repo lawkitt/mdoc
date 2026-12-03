@@ -257,30 +257,33 @@ impl Record for Document {
             Some(id) => project(id)?,
             None => self.mapping.clone(),
         };
-        let mut forgotten = mapping.forgotten_ids();
+        // A name no mapping knows gets an id from the Document's id and its
+        // number in the review: the same at every read until a save keeps
+        // it, so two reads never disagree.
+        let document = self.id.clone();
+        let fallback = |number: u64| -> String {
+            let digest = sha2::Sha256::digest(format!("mdoc-identity:{document}:{number}"));
+            digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
+        };
         if lacks_keys {
-            // A name no mapping knows gets an id from the Document's id and
-            // its number in the review: the same at every read until a save
-            // keeps it, so two reads never disagree.
-            let document = self.id.clone();
-            let given = review.fill_keys(
+            review.fill_keys(
                 |alias| {
                     (mapping.identity_named(alias))
                         .map(|i| (i.id.clone(), i.alias == alias, i.folded.clone()))
                 },
-                |number| {
-                    let digest = sha2::Sha256::digest(format!("mdoc-identity:{document}:{number}"));
-                    digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
-                },
+                fallback,
             );
-            // One whose alias names a forgotten name goes with it, though
-            // another of its aliases took its id: v0.4.0 could hold one
-            // name apart under its earlier alias, which then gets a
-            // fallback id.
-            for (alias, key) in given {
-                if (mapping.identity_named(&alias)).is_some_and(|i| forgotten.contains(&i.id)) {
-                    forgotten.push(key);
-                }
+        }
+        // One holding a fallback id whose alias names a forgotten name goes
+        // with it: v0.4.0 could hold one name apart under its earlier alias,
+        // which then gets a fallback id, kept by any write since. An id a
+        // move gave is never a fallback.
+        let mut forgotten = mapping.forgotten_ids();
+        for (number, alias, key) in review.current_keys() {
+            if key == fallback(number)
+                && (mapping.identity_named(&alias)).is_some_and(|i| forgotten.contains(&i.id))
+            {
+                forgotten.push(key);
             }
         }
         // Forgotten for good (#1527 Decision 16 takes the names merged into

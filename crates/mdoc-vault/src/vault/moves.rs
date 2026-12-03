@@ -311,7 +311,7 @@ impl Vault {
         if !is_id(document) {
             return Err(VaultError::InvalidId);
         }
-        let stored: Document = self.load_record(document)?;
+        let mut stored: Document = self.load_sealed(document)?;
         self.next_revision(&stored)?;
         let from: Option<Project> = match &stored.project {
             Some(id) => match self.load_record(id) {
@@ -320,6 +320,17 @@ impl Vault {
             },
             None => None,
         };
+        // Its review lined up with the mapping it leaves (#1547). One whose
+        // Project is gone has nothing to line up with: a review with ids
+        // comes along as saved, so a member can still leave a lost
+        // Project; one without them still can't be given any.
+        let gone = stored.project.is_some() && from.is_none();
+        if !gone || (stored.review.as_ref()).is_some_and(|review| review.lacks_keys()) {
+            crate::manifest::Record::keyed(&mut stored, &|id| match &from {
+                Some(project) if project.id == id => Ok(project.mapping.clone()),
+                _ => Err(super::not_found::<Project>(id)),
+            })?;
+        }
         let (live_aliases, live_given) = match &target {
             Target::Project(_, Some(live)) => (live.aliases(), live.given()),
             _ => (Vec::new(), Vec::new()),
@@ -520,7 +531,7 @@ impl Vault {
         lock: &WriteLock<'_>,
         mut document: Document,
     ) -> Result<Document, VaultError> {
-        let stored: Document = self.load_record(&document.id)?;
+        let stored: Document = self.load_sealed(&document.id)?;
         let project = document.project.take();
         let mapping = std::mem::take(&mut document.mapping);
         crate::manifest::Record::settle(

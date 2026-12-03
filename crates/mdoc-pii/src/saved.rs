@@ -83,15 +83,13 @@ impl SavedReview {
     /// identity's number in this review, the same at every load until a
     /// save keeps it. An id goes to one identity only, first to the one
     /// whose alias is that identity's alias now: a merge v0.4.0 stored
-    /// poured the merged alias into the identity it went into. Each id
-    /// given, with the alias that found it.
+    /// poured the merged alias into the identity it went into.
     pub fn fill_keys(
         &mut self,
         by_alias: impl Fn(&str) -> Option<(String, bool, Vec<String>)>,
         fallback: impl Fn(u64) -> String,
-    ) -> Vec<(String, String)> {
+    ) {
         let mut given: Vec<String> = Vec::new();
-        let mut by: Vec<(String, String)> = Vec::new();
         for current in [true, false] {
             for at in 0..self.identities.len() {
                 let identity = &self.identities[at];
@@ -115,7 +113,6 @@ impl SavedReview {
                 }))
                 .unwrap_or_else(|| fallback(identity.id));
                 given.push(key.clone());
-                by.push((alias.clone(), key.clone()));
                 if let Some(e) = edited {
                     self.policy.edited[e].key.clone_from(&key);
                 }
@@ -125,7 +122,19 @@ impl SavedReview {
         if !self.lacks_keys() {
             self.format = self.format.max(FORMAT);
         }
-        by
+    }
+
+    /// Each identity's number here, with the alias and the mapping id it
+    /// has now: its edit's, else those it was created with.
+    pub fn current_keys(&self) -> Vec<(u64, String, String)> {
+        (self.identities.iter())
+            .map(|identity| {
+                let now = (self.policy.edited.iter())
+                    .find(|e| e.id == identity.id)
+                    .unwrap_or(identity);
+                (identity.id, now.alias.clone(), now.key.clone())
+            })
+            .collect()
     }
 
     /// Saved again as `before` was, still finding its names when that one
