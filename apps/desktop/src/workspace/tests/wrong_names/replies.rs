@@ -361,3 +361,58 @@ fn a_reply_saved_during_a_projects_merge_keeps_it_after_an_undo(cx: &mut TestApp
     assert_eq!(saved.bindings.len(), 1);
     assert_eq!(page_text(&tabs, cx), one, "the saved reply's page");
 }
+
+/// #1572, pinned: the box cleared after a save during a merge, then the
+/// merge undone. The saved reply holds one alias for two people and one
+/// binding, so its page restores one person twice. It fails for that
+/// reason until fixed; then `should_panic` comes off.
+#[gpui::test]
+#[should_panic(expected = "#1572: the saved reply restores one person twice")]
+fn a_cleared_box_leaves_its_reply_naming_one_person_twice(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "loan.md",
+        "Anna Petrova lent to Boris Ivanov.",
+        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
+    );
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 owes PERSON_2.", window, cx)
+    });
+    settle(cx);
+    view.update(cx, |view, cx| {
+        let review = view.pii.review();
+        let anna = review.identity_by_alias("PERSON_1").unwrap();
+        let boris = review.identity_by_alias("PERSON_2").unwrap();
+        view.merge_identities(anna, boris, cx);
+    });
+    settle(cx);
+    let merged = view.read_with(cx, |view, _| view.reply.text().to_owned());
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply(&format!("{merged} Today."), window, cx)
+    });
+    settle(cx);
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    view.update_in(cx, |view, window, cx| view.fill_reply("", window, cx));
+    settle(cx);
+    view.update_in(cx, |view, window, cx| {
+        view.editor
+            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+    });
+    settle(cx);
+    let page_id = id.clone();
+    let saved = vault(&tabs, cx).reply(&page_id).unwrap();
+    assert!(saved.markdown.contains("Today."), "the edit was saved");
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        page_text(&tabs, cx),
+        "Anna Petrova owes Boris Ivanov. Today.",
+        "#1572: the saved reply restores one person twice"
+    );
+}
