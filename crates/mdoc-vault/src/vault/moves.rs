@@ -977,14 +977,34 @@ fn realias(
             .filter(|root| to_groups.iter().any(|group| group.id == *root))
             .or_else(|| sole_holder(&to_groups, own).map(|at| to_groups[at].id.clone()))
     };
+    // A name `to` holds in several groups, by its wordings (one wording on
+    // two records, #1568): held there, apart, so no group of `to` is its one
+    // holder. A merged group with such a name comes apart: linking it into
+    // one group, or bringing it merged, would leave it merged and apart
+    // there (#1551).
+    let several_in = |key: &str, own: &[Arc<str>]| {
+        if held_in(key, own).is_some() {
+            return false;
+        }
+        let groups = (to_groups.iter())
+            .filter(|group| (group.originals.iter()).any(|o| own.contains(o)))
+            .count();
+        groups > 1
+    };
+    // A record of this review's own wordings but those of `but`.
+    let own_of = |review: &Review, record: u64, but: &[Arc<str>]| -> Vec<Arc<str>> {
+        (review.variants().iter())
+            .filter(|v| v.identity == record && !but.contains(&v.original))
+            .map(|v| v.original.clone())
+            .collect()
+    };
     // Where `to` holds a record of this review, by its own wordings but
     // those of `but`.
     let place = |review: &Review, record: u64, but: &[Arc<str>]| {
-        let own: Vec<Arc<str>> = (review.variants().iter())
-            .filter(|v| v.identity == record && !but.contains(&v.original))
-            .map(|v| v.original.clone())
-            .collect();
-        held_in(&review.identity(record)?.key, &own)
+        held_in(&review.identity(record)?.key, &own_of(review, record, but))
+    };
+    let several = |review: &Review, record: u64, but: &[Arc<str>]| {
+        (review.identity(record)).is_some_and(|i| several_in(&i.key, &own_of(review, record, but)))
     };
     // The groups of `to` holding names of a merged group (#1527 Decision
     // 21). It comes apart once two or more groups there hold its names; with
@@ -1037,7 +1057,12 @@ fn realias(
                 .filter(|root| root.id != own.id)
                 .and_then(|root| review.identity_by_key(&root.id));
             let pair = |into: u64| [place(&review, local, &[]), place(&review, into, &[])];
-            if let Some(into) = into.filter(|into| *into != local && !comes_apart(&pair(*into))) {
+            let held_apart = |into: u64| {
+                comes_apart(&pair(into))
+                    || several(&review, local, &[])
+                    || several(&review, into, &[])
+            };
+            if let Some(into) = into.filter(|into| *into != local && !held_apart(*into)) {
                 review.follow_merge(local, into)?;
                 merges.push((local, into));
             }
@@ -1108,7 +1133,15 @@ fn realias(
                     (None, None) => None,
                 }),
         );
-        if holders(&places) == 1 {
+        let held_apart = several(&review, local, &whole)
+            || records
+                .iter()
+                .any(|(key, record, own)| match (record, own) {
+                    (Some(record), _) => several(&review, *record, &[]),
+                    (None, Some(own)) => several_in(key, &own.originals),
+                    (None, None) => false,
+                });
+        if holders(&places) == 1 && !held_apart {
             let Some(target) = places.iter().flatten().next().cloned() else {
                 continue;
             };
@@ -1161,10 +1194,24 @@ fn realias(
                 }
             }
             // Its own name arriving too: the group takes the id of the one
-            // there, so it joins that one.
+            // there, so it joins that one. Where this review has that one
+            // already, apart, the group follows it into that one: one id
+            // is one identity (#1551).
             if let Some(own) = own_root {
-                review.rekey(local, &target)?;
-                arriving.push((None, own));
+                match review
+                    .identity_by_key(&target)
+                    .filter(|there| *there != local)
+                {
+                    Some(there) => {
+                        review.follow_merge(local, there)?;
+                        merges.push((local, there));
+                        arriving.push((Some(local), own));
+                    }
+                    None => {
+                        review.rekey(local, &target)?;
+                        arriving.push((None, own));
+                    }
+                }
             }
             for (record, mut own) in arriving {
                 // An id `to` forgot is no one's there now: the name arrives
@@ -1179,7 +1226,7 @@ fn realias(
             }
             continue;
         }
-        if !comes_apart(&places) {
+        if !comes_apart(&places) && !held_apart {
             continue;
         }
         for (key, record, own) in &records {
@@ -1333,6 +1380,24 @@ fn realias(
         review.rekey(*id, key)?;
     }
     review.reassign_aliases(&plan.changes)?;
+    // A name no mention uses here whose id `to` holds, and no name of the
+    // plan has, takes the alias it has there: proposed again below, it
+    // would carry its old one into the Project and rename the name held
+    // there (#1551, property test seed 3853).
+    let planned =
+        |key: &str| (own.iter()).any(|local| review.identity(*local).is_some_and(|i| i.key == key));
+    let idle: Vec<(u64, String, Category, bool)> = (to.exported().into_iter())
+        .filter(|group| !planned(&group.id))
+        .filter_map(|group| {
+            let local = review.identity_by_key(&group.id)?;
+            let identity = review.identity(local)?;
+            (identity.key == group.id && identity.alias != group.alias)
+                .then(|| (local, group.alias.clone(), group.category, group.custom))
+        })
+        .collect();
+    if !idle.is_empty() {
+        review.reassign_aliases(&idle)?;
+    }
     // An earlier alias `to` gives another name is not this one's there
     // (property test seed 692).
     let held: Vec<(String, Vec<String>)> = (to.identities.iter())

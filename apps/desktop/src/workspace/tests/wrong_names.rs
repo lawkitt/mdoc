@@ -2662,7 +2662,7 @@ const FOUND: &[(u64, &[Op])] = &[
     // moved back, left a name merged and apart there. Fixed with #1550 and
     // #1569 (review of #1576, finding 2): a merged group whose root the
     // Project forgot links its names into the id it arrives under, never
-    // into the forgotten one. Pinned for #1551 until then.
+    // into the forgotten one.
     (
         684,
         &[
@@ -2860,18 +2860,12 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 1, 2, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The search skips their seeds.
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // Found by #1572's sweep: after a merge, a Forget and moves, a move
-    // gives a name its destination held (ORG_1, Elm Row) Northwind's
-    // wording, unlinked.
-    // #1551.
+    // #1551: a document learned its Project's merge (Northwind into Elm
+    // Row) for a name it marked itself, and lost the merged name's id; a
+    // move on gave Elm Row, held there, Northwind's wording. Fixed: a group
+    // seeded into a review that knows its root brings its merged ids.
     (
         2098,
-        "a move changed",
         &[
             op(Mark, 1, 2, true),
             op(MoveNew, 0, 0, true),
@@ -2886,6 +2880,92 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 1, true),
         ],
     ),
+    // #1551: the same, by an Undo of a move (Boris took Clara's wording).
+    (
+        1947,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Restart, 2, 0, true),
+            op(CopyOut, 0, 0, true),
+            op(Merge, 0, 9, true),
+            op(Move, 1, 1, true),
+            op(UndoMove, 1, 0, true),
+        ],
+    ),
+    // #1551: a Project held Northwind on two records (#1568's state); a
+    // merge made Unfiled with that name moved in, and left it merged and
+    // apart there. Fixed: a name a Project holds in several groups is held
+    // there, apart, so the group comes apart.
+    (
+        3087,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 2, 0, true),
+            op(Move, 2, 3, true),
+        ],
+    ),
+    // #1551: the same, the merge linked into a group held there.
+    (
+        3379,
+        &[
+            op(Mark, 0, 4, true),
+            op(Mark, 0, 0, true),
+            op(Mark, 0, 0, true),
+            op(Apply, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Mark, 2, 5, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Forget, 0, 0, true),
+            op(Mark, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Rename, 0, 2, true),
+            op(DeleteProject, 0, 3, true),
+            op(Merge, 0, 2, true),
+            op(Move, 0, 5, true),
+        ],
+    ),
+    // #1551, from lane E's sweep: a merged group moved in, out by an Undo
+    // and in again. The Undo gave the group a record's id the review held
+    // already (one id on two identities), and the move in again renamed
+    // Clara there. Fixed: the group follows that identity, and a name no
+    // mention uses takes the alias its id has where it goes.
+    (
+        3853,
+        &[
+            op(Mark, 0, 3, true),
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(DeleteProject, 2, 0, true),
+            op(Mark, 2, 1, true),
+            op(Merge, 2, 2, true),
+            op(Apply, 0, 0, true),
+            op(MoveNew, 2, 0, true),
+            op(Merge, 0, 6, true),
+            op(Move, 0, 1, true),
+            op(UndoMove, 0, 0, true),
+            op(Move, 0, 5, true),
+        ],
+    ),
+];
+
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The search skips their seeds.
+const OPEN: &[(u64, &str, &[Op])] = &[
     // Found by #1572's sweep, on main as well: two members each mark
     // Northwind, both move into one new Project and save it as two
     // identities; a merge then leaves it merged and apart.
@@ -3099,47 +3179,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Merge, 0, 0, true),
         ],
     ),
-    // Merged names meeting a move. The move rule: an Undo of a move takes
-    // a document back into the Project it left, after a merge there, and a
-    // name held there (PERSON_1, Boris) takes Clara's wording, unlinked.
-    // #1551.
-    (
-        1947,
-        "a move changed",
-        &[
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 1, 0, true),
-            op(Restart, 2, 0, true),
-            op(CopyOut, 0, 0, true),
-            op(Merge, 0, 9, true),
-            op(Move, 1, 1, true),
-            op(UndoMove, 1, 0, true),
-        ],
-    ),
-    // Merged names meeting a move, the move rule: after a merge, a Forget
-    // and a Project delete, a move back into the first Project gives a name
-    // held there (ORG_2, Elm Row) Northwind's wording, unlinked.
-    // #1551.
-    (
-        1326,
-        "a move changed",
-        &[
-            op(Scan, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(MoveNew, 1, 0, true),
-            op(Merge, 1, 0, true),
-            op(Forget, 1, 0, true),
-            op(DeleteProject, 1, 1, true),
-            op(Move, 1, 3, true),
-            op(UndoMove, 1, 0, true),
-            op(Redo, 1, 0, true),
-            op(Move, 1, 3, true),
-        ],
-    ),
     // No merge: two members follow a third into a new Project, and one
     // alias names two ids among them. Seed 672 once more, a third sequence
     // (the two above in FOUND are fixed).
@@ -3235,6 +3274,32 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 2, 4, true),
             op(Merge, 2, 4, true),
             op(Forget, 1, 9, true),
+        ],
+    ),
+    // Seed 1326, pinned for #1551 until its sweep: a Forget of Northwind
+    // right after a merge of it into Elm Row, before the merge reached the
+    // Project, left Elm Row holding Northwind's wording there unlinked (a
+    // forgotten name's wording on another record). A move of the document
+    // into a Project holding the two apart then gave Elm Row that wording.
+    // The merge-then-Forget class, not the move's: it passes without the
+    // Forget.
+    // #1552.
+    (
+        1326,
+        "a move changed",
+        &[
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 1, 0, true),
+            op(Merge, 1, 0, true),
+            op(Forget, 1, 0, true),
+            op(DeleteProject, 1, 1, true),
+            op(Move, 1, 3, true),
+            op(UndoMove, 1, 0, true),
+            op(Redo, 1, 0, true),
+            op(Move, 1, 3, true),
         ],
     ),
     // Class C, no move: merges in two members, one right after the other,
@@ -3586,24 +3651,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 0, 6, true),
         ],
     ),
-    // From the sweep of 2825-3624 (#1550's lane): merged names meeting a
-    // move, likely #1551, for the hub to confirm. Fails on main too.
-    // #1551.
-    (
-        3087,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 2, 0, true),
-            op(Move, 2, 3, true),
-        ],
-    ),
     // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
     // #1568.
     (
@@ -3677,33 +3724,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 1, true),
             op(Save, 0, 0, true),
             op(Merge, 0, 0, true),
-        ],
-    ),
-    // From the sweep of 2825-3624 (#1550's lane): merged names meeting a
-    // move, likely #1551, for the hub to confirm. Fails on main too.
-    // #1551.
-    (
-        3379,
-        "is merged as",
-        &[
-            op(Mark, 0, 4, true),
-            op(Mark, 0, 0, true),
-            op(Mark, 0, 0, true),
-            op(Apply, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(Apply, 1, 0, true),
-            op(Mark, 2, 5, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Forget, 0, 0, true),
-            op(Mark, 0, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Rename, 0, 2, true),
-            op(DeleteProject, 0, 3, true),
-            op(Merge, 0, 2, true),
-            op(Move, 0, 5, true),
         ],
     ),
     // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.

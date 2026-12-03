@@ -964,7 +964,24 @@ impl Review {
                 .then(|| self.identity_by_key(&exported.id))
                 .flatten();
             let id = match known {
-                Some(id) => id,
+                Some(id) => {
+                    // The ids merged into it there come too, as a group
+                    // seeded whole keeps them: the wordings it takes may be
+                    // theirs, and a later move asks the mapping by id whose
+                    // they are (#1551).
+                    let absorbed: Vec<String> = (exported.absorbed.iter())
+                        .filter(|key| {
+                            self.identity_by_key(key).is_none()
+                                && !(self.identities.ids())
+                                    .any(|other| self.identities.absorbed(other).contains(key))
+                        })
+                        .cloned()
+                        .collect();
+                    if !absorbed.is_empty() {
+                        self.identities.absorb(id, absorbed);
+                    }
+                    id
+                }
                 None => {
                     self.next_id += 1;
                     let id = self.next_id;

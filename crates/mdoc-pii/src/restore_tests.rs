@@ -1748,3 +1748,34 @@ fn a_plain_edit_before_a_correction_moves_its_applied_range() {
     let reopened = Review::restore(review.save(), &renamed, 2).expect("the review fits");
     assert_eq!(reopened.applied().len(), 1);
 }
+
+/// A group seeded into a review that has its root already, by id, brings
+/// the ids merged into it there: the wordings the root takes may be
+/// theirs, and a later move asks the mapping whose they are by id (#1551,
+/// property test seed 2098).
+#[test]
+fn a_group_seeded_into_its_known_root_keeps_its_merged_ids() {
+    let text = "Elm Row LLP paid Northwind Ltd.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let elm = review
+        .add_manual(text, 0..11, Category::Organization)
+        .unwrap();
+    let elm = review.variant_identity(elm).unwrap();
+    review.rekey(elm, "e").unwrap();
+    let group = ExportedIdentity {
+        id: "e".into(),
+        absorbed: vec!["n".into()],
+        ..identity(
+            "ORG_1",
+            Category::Organization,
+            &["Elm Row LLP", "Northwind Ltd"],
+        )
+    };
+    review.seed(&[group], text);
+    assert!(review.absorbed_keys(elm).contains(&"n".to_string()));
+    let (_, exported) = (review.export_identities_with_ids().into_iter())
+        .find(|(id, _)| *id == elm)
+        .unwrap();
+    assert!(exported.absorbed.contains(&"n".to_string()));
+}
