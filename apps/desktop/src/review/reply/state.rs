@@ -145,6 +145,7 @@ impl ReplyBox {
             // A cleared box keeps the reply it saved and starts a new one,
             // with no reading of the old.
             self.saved = None;
+            self.saved_lossy = false;
             self.reads.clear();
             self.unread = None;
         }
@@ -223,6 +224,8 @@ impl ReplyBox {
             && saved.as_deref() == Some(id)
         {
             *saved = None;
+            // Deleted: a rewrite of the box is no reason to save it again.
+            self.saved_lossy = false;
         }
     }
 
@@ -235,7 +238,16 @@ impl ReplyBox {
             return;
         };
         let map = RestoreMap::new(identities.clone());
-        for token in map.tokens(&self.text) {
+        let tokens = map.tokens(&self.text);
+        // A reading touching what changed holds only while its span is still
+        // a token: text typed onto "WITNESS" that makes "WITNESSES" leaves
+        // none.
+        self.reads.retain(|r| {
+            r.range.end < unread.start
+                || r.range.start > unread.end
+                || tokens.iter().any(|token| token.range == r.range)
+        });
+        for token in tokens {
             let range = token.range;
             // A token touching what changed may be one an edit made longer
             // or shorter ("PERSON_1" typed on to "PERSON_12").
@@ -706,5 +718,51 @@ mod tests {
             (bindings[1].alias.as_str(), bindings[1].identity.as_str()),
             ("CLIENT", "c")
         );
+    }
+
+    /// Text typed right after a custom alias makes a longer word, no token:
+    /// the alias read there is gone, and nothing restores it.
+    #[test]
+    fn typing_onto_a_custom_alias_drops_its_reading() {
+        let mut witness = person("WITNESS", "a", "Anna");
+        witness.custom = true;
+        let anna = || vec![witness.clone()];
+        let mut reply = ReplyBox::default();
+        reply.edited("WITNESS", false);
+        reply.bind(1, anna());
+        reply.refresh(1, anna);
+        assert_eq!(reply.restored().text, "Anna");
+        reply.edited("WITNESSES", false);
+        reply.bind(2, anna());
+        reply.refresh(2, anna);
+        assert_eq!(reply.restored().text, "WITNESSES");
+        assert!(reply.bindings().is_empty());
+    }
+
+    /// A reply saved during a merge, then deleted while the box still holds
+    /// it: the merge's Undo rewrites the box, and nothing saves it again
+    /// until the user changes it.
+    #[test]
+    fn a_deleted_reply_is_not_saved_again_by_an_undone_merge() {
+        let both = || {
+            vec![
+                person("PERSON_1", "a", "Anna"),
+                person("PERSON_2", "b", "Boris"),
+            ]
+        };
+        let mut reply = ReplyBox::default();
+        reply.edited("PERSON_1 owes PERSON_2.", false);
+        reply.bind(1, both());
+        let mut merged = person("PERSON_2", "b", "Boris");
+        merged.absorbed = vec!["a".into()];
+        assert!(reply.follow(2, || vec![merged.clone()]));
+        assert_eq!(reply.text(), "PERSON_2 owes PERSON_2.");
+        let (_, revision) = reply.unsaved().expect("unsaved");
+        reply.mark_saved("r", revision);
+        reply.forget_saved("r");
+        assert!(reply.unsaved().is_none(), "deleted: not saved again as is");
+        assert!(reply.follow(3, both));
+        assert_eq!(reply.text(), "PERSON_1 owes PERSON_2.");
+        assert!(reply.unsaved().is_none(), "the Undo's rewrite is no edit");
     }
 }

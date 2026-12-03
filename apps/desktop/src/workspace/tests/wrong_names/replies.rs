@@ -102,6 +102,44 @@ fn a_pasted_reply_restores_another_members_alias(cx: &mut TestAppContext) {
     );
 }
 
+/// After the mapping panel's Rename of PERSON_1 to WITNESS has reached
+/// the Project, Paste AI Reply of an older answer still restores PERSON_1:
+/// the tab spells only WITNESS for Anna, and the Project keeps PERSON_1 as
+/// her earlier alias.
+#[gpui::test]
+fn a_pasted_reply_in_an_earlier_alias_restores_after_a_rename(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Anna Petrova signed.",
+        &[("Anna Petrova", Person)],
+    );
+    new_project(&tabs, cx, first);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    settle(cx);
+    let view = active(&tabs, cx);
+    view.update(cx, |view, cx| {
+        let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
+        view.rename_identity(anna, "WITNESS", cx).unwrap();
+    });
+    settle(cx);
+    let earlier = view.read_with(cx, |view, _| {
+        (view.project.names().iter()).any(|e| e.previous.iter().any(|a| a == "PERSON_1"))
+    });
+    assert!(earlier, "the Project keeps PERSON_1 as an earlier alias");
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("PERSON_1 was paid.".into()));
+    view.update_in(cx, |view, window, cx| {
+        view.paste_ai_response(&PasteAiResponse, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), "Anna Petrova was paid.");
+}
+
 /// Two members give two names one custom alias before their folds, and a
 /// reply is pasted in the first meanwhile: the fold gives the alias to the
 /// other name, and the reply still names the first's.

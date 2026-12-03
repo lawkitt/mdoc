@@ -68,8 +68,9 @@ impl Workspace {
             let view = view.read(cx);
             let mut identities = view.pii.review().export_identities();
             // The tab's review holds only its own names; a reply may name
-            // another member's, which the Project's names give. An alias the
-            // tab spells for someone else stays the tab's.
+            // another member's, or an alias the Project keeps for one of the
+            // tab's (an earlier one, after a rename), which the Project's
+            // names give. Each alias the tab spells stays the tab's.
             let spelt = |e: &mdoc_pii::restore::ExportedIdentity| {
                 std::iter::once(&e.alias)
                     .chain(&e.previous)
@@ -79,9 +80,17 @@ impl Workspace {
             let taken: std::collections::HashSet<String> =
                 identities.iter().flat_map(spelt).collect();
             let others: Vec<_> = (view.project.names().iter())
-                .filter(|e| !identities.iter().any(|own| own.id == e.id))
-                .filter(|e| spelt(e).iter().all(|alias| !taken.contains(alias)))
-                .cloned()
+                .filter_map(|e| {
+                    let mut free = spelt(e).into_iter().filter(|alias| !taken.contains(alias));
+                    let alias = free.next()?;
+                    let custom = e.custom && alias == e.alias;
+                    Some(mdoc_pii::restore::ExportedIdentity {
+                        alias,
+                        previous: free.collect(),
+                        custom,
+                        ..e.clone()
+                    })
+                })
                 .collect();
             identities.extend(others);
             mdoc_vault::bindings_of(&identities, &markdown)
