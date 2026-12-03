@@ -328,7 +328,11 @@ impl Vault {
         if !gone || (stored.review.as_ref()).is_some_and(|review| review.lacks_keys()) {
             crate::manifest::Record::keyed(&mut stored, &|id| match &from {
                 Some(project) if project.id == id => Ok(project.mapping.clone()),
-                _ => Err(super::not_found::<Project>(id)),
+                // Gone: damaged, as `line_up` says, never not found.
+                _ => Err(VaultError::Damaged {
+                    kind: crate::ObjectKind::Project,
+                    id: id.to_string(),
+                }),
             })?;
         }
         let (live_aliases, live_given) = match &target {
@@ -1512,5 +1516,93 @@ mod tests {
         // A save of text clears it, whoever saves.
         let saved = (vault.update_document(&id, |d| d.markdown = "# Brief".into())).unwrap();
         assert!(!saved.unconverted && !saved.pending_conversion());
+    }
+
+    /// #1547 with #1527 Decision 8, review of #1580 on 0857eeb0: a review
+    /// v0.4.0 sealed, first read after its Project forgot a name it holds
+    /// under two aliases (its earlier one apart, no folded id), loses both.
+    #[test]
+    fn a_v0_4_0_file_read_first_after_a_forget_loses_both_aliases() {
+        use mdoc_pii::{Category, restore::ExportedIdentity};
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("vault");
+        let text = "PERSON_1 met PERSON_3.";
+        let named = |alias: &str, originals: &[&str]| ExportedIdentity {
+            id: "a".into(),
+            absorbed: Vec::new(),
+            alias: alias.into(),
+            previous: Vec::new(),
+            category: Category::Person,
+            custom: false,
+            originals: originals.iter().map(|o| (*o).into()).collect(),
+        };
+        let (project, id) = {
+            let vault = Vault::open(&root, &[7; 32]).unwrap();
+            let project = (vault.create_project(NewProject {
+                name: "Case".into(),
+                ..NewProject::default()
+            }))
+            .unwrap();
+            vault
+                .update_project(&project.id, |p| {
+                    p.mapping
+                        .merge(&[named("PERSON_1", &["Anna Petrova", "A. Petrova"])]);
+                    p.mapping.identities[0].previous.push("PERSON_3".into());
+                })
+                .unwrap();
+            let new = NewDocument {
+                project: Some(project.id.clone()),
+                title: "Memo".into(),
+                source_kind: SourceKind::Markdown,
+                origin: DocumentOrigin::Ordinary,
+                markdown: text.into(),
+            };
+            let mut document = vault.create_document(new).unwrap();
+            let apart = [
+                named("PERSON_1", &["Anna Petrova"]),
+                ExportedIdentity {
+                    id: "c".into(),
+                    ..named("PERSON_3", &["A. Petrova"])
+                },
+            ];
+            let mut review = mdoc_pii::Review::default();
+            review.refresh(text);
+            let seeded = review.seed(&apart, text);
+            review.relink(text, &apart, &seeded, 0);
+            let mut json = serde_json::to_value(review.save()).unwrap();
+            json["format"] = 1.into();
+            fn strip(value: &mut serde_json::Value) {
+                match value {
+                    serde_json::Value::Object(map) => {
+                        map.remove("key");
+                        map.remove("absorbed");
+                        map.values_mut().for_each(strip);
+                    }
+                    serde_json::Value::Array(items) => items.iter_mut().for_each(strip),
+                    _ => {}
+                }
+            }
+            strip(&mut json);
+            let old: mdoc_pii::saved::SavedReview = serde_json::from_value(json).unwrap();
+            assert!(old.lacks_keys());
+            // As v0.4.0 sealed it: no read lines it up before the Forget.
+            document.review = Some(old);
+            let lock = vault.write_lock().unwrap();
+            vault.write_record(&lock, &document).unwrap();
+            drop(lock);
+            let a = vault.project(&project.id).unwrap().mapping.identities[0]
+                .id
+                .clone();
+            (vault.update_project(&project.id, |p| assert!(p.forget_identity(&a)))).unwrap();
+            (project.id, document.id)
+        };
+        let _ = project;
+        let vault = Vault::open(&root, &[7; 32]).unwrap();
+        let stored = vault.document(&id).unwrap();
+        let review = mdoc_pii::Review::restore(stored.review.unwrap(), &stored.markdown, 0);
+        let known: Vec<String> = (review.unwrap().export_identities().into_iter())
+            .flat_map(|e| e.originals.into_iter().map(|o| o.to_string()))
+            .collect();
+        assert!(known.is_empty(), "{known:?}");
     }
 }

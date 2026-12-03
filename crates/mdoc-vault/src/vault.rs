@@ -794,10 +794,20 @@ impl Vault {
 
     /// Line `record`'s saved review up with its mapping as stored
     /// ([`Record::keyed`]).
+    /// A Project that is gone reads as damaged here, never as not found:
+    /// that would say the record itself is gone, and a caller would take
+    /// it for deleted.
     fn line_up<R: Record>(&self, record: &mut R) -> Result<(), VaultError> {
-        record.keyed(&|project| {
-            (self.load_record::<crate::records::Project>(project)).map(|project| project.mapping)
-        })
+        record.keyed(
+            &|project| match self.load_record::<crate::records::Project>(project) {
+                Ok(project) => Ok(project.mapping),
+                Err(VaultError::NotFound { .. }) => Err(VaultError::Damaged {
+                    kind: ObjectKind::Project,
+                    id: project.to_string(),
+                }),
+                Err(error) => Err(error),
+            },
+        )
     }
 
     /// `id` as its file holds it, its review not yet lined up with its

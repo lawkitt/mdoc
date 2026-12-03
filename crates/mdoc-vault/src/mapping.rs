@@ -663,9 +663,16 @@ impl Mapping {
     /// whose alias names a forgotten name though this mapping never gave
     /// that id. v0.4.0 could hold one name apart under its earlier alias,
     /// which migration gives an id of its own; an alias forgotten here is
-    /// reserved, so no other name is given it.
+    /// reserved, so no other name is given it. An id folded into a
+    /// forgotten record that names a live one again (a Not a name undone
+    /// refilled it) is not forgotten.
     pub fn forgotten_keys(&self, held: &[(String, String)]) -> Vec<String> {
-        let mut forgotten = self.forgotten_ids();
+        let mut forgotten: Vec<String> = (self.forgotten_ids().into_iter())
+            .filter(|id| {
+                self.bound(id)
+                    .is_none_or(|record| self.is_forgotten(record))
+            })
+            .collect();
         for (alias, key) in held {
             let given = (self.identities.iter()).any(|i| i.ids().any(|id| id == key));
             if !given

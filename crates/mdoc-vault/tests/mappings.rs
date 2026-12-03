@@ -3298,6 +3298,79 @@ fn a_member_whose_project_is_gone_still_moves_to_unfiled() {
     assert_eq!(moved.document.markdown, text);
 }
 
+/// Review of #1580 on 0857eeb0, finding 1: a member whose Project file is
+/// gone can't be lined up, and says so as its Project damaged, never as a
+/// Document not found, which a writer takes for a deleted one: its notes
+/// are not written, and not taken as saved.
+#[test]
+fn a_member_whose_project_is_gone_reads_as_damaged_never_deleted() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "PERSON_1 wrote.";
+    let (project, _) = saved(
+        &vault,
+        text,
+        &[person("PERSON_1", &["Anna Petrova"])],
+        "Case",
+    );
+    let names = vault.project(&project).unwrap().mapping.exported();
+    let memo = closed_member(&vault, &project, text, &names);
+    std::fs::remove_file(folder.root.join("projects").join(format!("{project}.enc"))).unwrap();
+    let vault = folder.open();
+    let damaged = |result: Result<_, VaultError>| {
+        matches!(
+            result,
+            Err(VaultError::Damaged {
+                kind: mdoc_vault::ObjectKind::Project,
+                ..
+            })
+        )
+    };
+    assert!(damaged(vault.document(&memo).map(|_| ())));
+    assert!(damaged(
+        vault.set_notes(&memo, "Call back.".into()).map(|_| ())
+    ));
+}
+
+/// Review of #1580 on 0857eeb0, finding 2: an id folded into a forgotten
+/// record that names a live record again (a Not a name undone refilled
+/// it) is not forgotten: a closed member keeps that name.
+#[test]
+fn a_forget_keeps_a_folded_name_that_lives_again() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "PERSON_1 met PERSON_2.";
+    let (project, _) = saved(
+        &vault,
+        text,
+        &[
+            with_id(person("PERSON_1", &["Anna Petrova"]), "a"),
+            with_id(person("PERSON_2", &["Boris Ivanov"]), "b"),
+        ],
+        "Case",
+    );
+    let names = vault.project(&project).unwrap().mapping.exported();
+    let memo = closed_member(&vault, &project, text, &names);
+    (vault.update_project(&project, |p| {
+        let b = (p.mapping.identities.iter_mut())
+            .find(|i| i.id == "b")
+            .unwrap();
+        b.folded.push("a".into());
+    }))
+    .unwrap();
+    (vault.update_project(&project, |p| assert!(p.forget_identity("b")))).unwrap();
+    assert!(
+        vault
+            .project(&project)
+            .unwrap()
+            .mapping
+            .identity("a")
+            .is_some_and(|a| !a.originals.is_empty()),
+        "Anna lives"
+    );
+    assert_eq!(known_in(&folder.open(), &memo), ["Anna Petrova"]);
+}
+
 fn org(alias: &str, originals: &[&str]) -> ExportedIdentity {
     identity(alias, Category::Organization, originals)
 }
