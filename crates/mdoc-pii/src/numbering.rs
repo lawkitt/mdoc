@@ -26,9 +26,16 @@ pub trait Numbering: Send + Sync {
     fn learn(&self, aliases: &mut dyn Iterator<Item = String>);
     /// The id that holds custom alias `alias` now, or held it last.
     fn holder(&self, alias: &str) -> Option<String>;
-    /// Id `key` holds custom alias `alias` from now on: a rename took it,
-    /// or "use it anyway" moved it.
-    fn claim(&self, alias: &str, key: &str);
+    /// Id `key` holds custom alias `alias` from now on (a rename took it,
+    /// or "use it anyway" moved it), unless `refuse` says no to the id
+    /// holding it now: then that id, and nothing changes. One step, so
+    /// two members never both take it. `Ok` gives the id it held before.
+    fn claim(
+        &self,
+        alias: &str,
+        key: &str,
+        refuse: &dyn Fn(&str) -> bool,
+    ) -> Result<Option<String>, String>;
     /// Id `key` holds custom alias `alias` unless another is known to:
     /// what a mapping or a review brings when it starts asking.
     fn hold(&self, alias: &str, key: &str);
@@ -146,10 +153,18 @@ impl Numbering for Numbers {
         self.lock().custom.get(alias).cloned()
     }
 
-    fn claim(&self, alias: &str, key: &str) {
+    fn claim(
+        &self,
+        alias: &str,
+        key: &str,
+        refuse: &dyn Fn(&str) -> bool,
+    ) -> Result<Option<String>, String> {
         let mut inner = self.lock();
+        if let Some(holder) = inner.custom.get(alias).filter(|holder| refuse(holder)) {
+            return Err(holder.clone());
+        }
         inner.used.insert(alias.to_string());
-        inner.custom.insert(alias.to_string(), key.to_string());
+        Ok(inner.custom.insert(alias.to_string(), key.to_string()))
     }
 
     fn hold(&self, alias: &str, key: &str) {
@@ -178,5 +193,20 @@ mod tests {
         assert_eq!(numbers.issue(Category::Organization, &none).1, "ORG_5");
         let ranged = Numbers::new(1000, [], []);
         assert_eq!(ranged.issue(Category::Person, &none).1, "PERSON_1001");
+    }
+
+    #[test]
+    fn a_custom_alias_is_claimed_once_unless_moved() {
+        let numbers = Numbers::default();
+        let others = |key: &str| key != "a";
+        assert_eq!(numbers.claim("CLIENT", "a", &others), Ok(None));
+        let not_b = |key: &str| key != "b";
+        assert_eq!(numbers.claim("CLIENT", "b", &not_b), Err("a".to_string()));
+        assert_eq!(numbers.holder("CLIENT").as_deref(), Some("a"));
+        assert_eq!(
+            numbers.claim("CLIENT", "b", &|_| false),
+            Ok(Some("a".to_string()))
+        );
+        assert_eq!(numbers.holder("CLIENT").as_deref(), Some("b"));
     }
 }

@@ -101,10 +101,33 @@ fn refused_then_moved(cx: &mut TestAppContext, folded: bool) {
             if let Some(id) = review.identity_by_alias("CLIENT") {
                 assert_eq!(review.identity(id).unwrap().key, northwind);
             }
+            // Nor as an earlier alias of another name: a reply would
+            // restore as that name.
+            for name in review.export_identities() {
+                if name.previous.iter().any(|p| p == "CLIENT") {
+                    assert_eq!(name.id, northwind, "{:?}", name.originals);
+                }
+            }
         });
         assert_eq!(holders(&tabs, cx, &project, "CLIENT"), [["Northwind Ltd"]]);
     };
     check(cx);
+    settle(cx);
+    check(cx);
+    // Undo in the member that gave it up keeps no name by it.
+    let second_tab = (cx.update(|_, cx| {
+        (tabs.read(cx).tabs.iter())
+            .find(|tab| tab.view() == Some(&second))
+            .map(|tab| tab.id())
+    }))
+    .unwrap();
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(second_tab, window, cx));
+    cx.run_until_parked();
+    second.update_in(cx, |view, window, cx| {
+        view.editor
+            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+    });
+    // Until its fold it shows the alias it had; the fold gives it up again.
     settle(cx);
     check(cx);
     // Now Northwind's: the other member is asked in turn.

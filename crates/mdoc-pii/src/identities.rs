@@ -1220,14 +1220,19 @@ impl Review {
             .filter(|(holder, retired)| **holder != id && retired.iter().any(|a| a == alias))
             .map(|(holder, _)| *holder)
             .collect();
-        let own = |key: &String| *key == identity.key || self.identities.absorbed(id).contains(key);
-        let elsewhere = (self.numbering.0)
-            .holder(alias)
-            .is_some_and(|holder| !own(&holder));
-        let moved = !idle.is_empty() || !retired.is_empty() || elsewhere;
-        if moved && !moving {
+        if (!idle.is_empty() || !retired.is_empty()) && !moving {
             return Err(RenameRefusal::Held);
         }
+        // Its numbering, which a Project's open members share, never gives
+        // the spelling to another name now, and refuses it to another
+        // member's name until the user moves it: checked and taken at once.
+        let absorbed = self.identities.absorbed(id).to_vec();
+        let own = |key: &str| key == identity.key || absorbed.iter().any(|a| a == key);
+        let before = (self.numbering.0)
+            .claim(alias, &identity.key, &|holder| !moving && !own(holder))
+            .map_err(|_| RenameRefusal::Held)?;
+        let elsewhere = before.is_some_and(|holder| !own(&holder));
+        let moved = !idle.is_empty() || !retired.is_empty() || elsewhere;
         for other in idle {
             let mut idle = self.identity(other).unwrap().clone();
             idle.alias = self.allocate_alias(idle.category);
@@ -1247,13 +1252,9 @@ impl Review {
         identity.alias = alias.into();
         identity.custom_alias = true;
         self.occupied_tokens.insert(alias.into());
-        // Its numbering, which a Project's open members share, never gives
-        // the spelling to another name now, and refuses it to another
-        // member's name until the user moves it.
         self.numbering
             .0
             .learn(&mut std::iter::once(alias.to_string()));
-        self.numbering.0.claim(alias, &identity.key);
         if moved {
             self.alias_moves
                 .insert(alias.to_string(), identity.key.clone());

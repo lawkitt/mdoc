@@ -345,6 +345,9 @@ struct ReviewCard: View {
                     .focused($aliasFocused)
                     .submitLabel(.done)
                     .onSubmit { commitRename() }
+                    // A refusal answers the alias it was given, never one
+                    // typed after it.
+                    .onChange(of: draft) { renameProblem = nil }
                     .padding(.horizontal, Space.s)
                     .frame(minHeight: Size.chip)
                     .background(Palette.chipFill, in: Capsule())
@@ -378,7 +381,7 @@ struct ReviewCard: View {
                     .font(Typography.caption)
                     .foregroundStyle(.secondary)
                     Button {
-                        commitRename(anyway: true)
+                        commitRename(alias, anyway: true)
                     } label: {
                         Chip("Use it anyway", systemImage: "arrow.right", tint: Palette.accent)
                     }
@@ -395,9 +398,12 @@ struct ReviewCard: View {
         }
     }
 
-    private func commitRename(anyway: Bool = false) {
+    /// Rename to `alias`, the draft when nil; `anyway` moves an alias
+    /// another name has or had.
+    private func commitRename(_ alias: String? = nil, anyway: Bool = false) {
         guard isCurrent else { return }
-        let outcome = model.rename(to: draft.trimmingCharacters(in: .whitespaces), anyway: anyway)
+        let alias = alias ?? draft.trimmingCharacters(in: .whitespaces)
+        let outcome = model.rename(to: alias, anyway: anyway)
         if case .done = outcome {
             renaming = false
             renameProblem = nil

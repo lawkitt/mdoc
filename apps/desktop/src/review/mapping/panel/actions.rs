@@ -215,6 +215,7 @@ impl DocumentView {
         cx: &mut Context<Self>,
     ) {
         self.pii.mapping.header_edit = None;
+        self.pii.mapping.held = None;
         window.focus(&self.pii.mapping.focus, cx);
         cx.notify();
     }

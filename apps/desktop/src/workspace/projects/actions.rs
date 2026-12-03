@@ -299,6 +299,21 @@ impl Workspace {
             .filter(|tab| tab.view().is_some_and(|v| v.read(cx).project.is(&project)))
             .map(|tab| tab.id())
             .collect();
+        // What it moved: an earlier alias another open member keeps on one
+        // of its names would bring a reply back as that name.
+        let held: Vec<(String, Vec<String>)> = (self.tab_view(id))
+            .map(|view| view.read(cx).pii.review().unsent_alias_moves())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(alias, key)| (alias, vec![key]))
+            .collect();
+        for &other in &others {
+            if let Some(view) = self.tab_view(other) {
+                view.update(cx, |view, _| {
+                    view.pii.review_mut().drop_retired_aliases_held(&held);
+                });
+            }
+        }
         for other in others {
             self.project_changed(other, cx);
         }
