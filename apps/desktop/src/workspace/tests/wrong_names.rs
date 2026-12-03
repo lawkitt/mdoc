@@ -899,6 +899,8 @@ impl Run<'_> {
 
     /// Rename one of `document`'s names to a custom alias as one undo step;
     /// past the sixth pick, a reply written before the rename fills the box.
+    /// An alias another name has or had is refused (#1532); picks 3 to 5
+    /// and 9 to 11 then answer "Use it anyway", the others leave it.
     fn rename(&mut self, document: usize, pick: usize) {
         let Some((_, view)) = self.show(document) else {
             return;
@@ -914,9 +916,14 @@ impl Run<'_> {
         }
         let earlier = self.reply_to(document, &view);
         let alias = target.alias.clone();
+        let anyway = (pick / CUSTOM.len()) % 2 == 1;
         let renamed = view.update(self.cx, |view, cx| {
             let id = view.pii.review().identity_by_alias(&alias)?;
-            view.rename_identity(id, custom, cx).ok()
+            match anyway {
+                true => view.rename_identity_anyway(id, custom, cx),
+                false => view.rename_identity(id, custom, cx),
+            }
+            .ok()
         });
         if renamed.is_none() {
             return;
@@ -2824,6 +2831,209 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Undo, 1, 0, true),
         ],
     ),
+    // #1532 (#1527 Decision 6b): two members renamed two names to one
+    // custom alias before their folds, or a rename took an alias the
+    // Project gave another id. The rename is refused at once now; "Use it
+    // anyway" moves the alias in the Project and every open member.
+    // #1532.
+    (
+        159,
+        &[
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Rename, 1, 4, true),
+            op(Rename, 0, 1, true),
+        ],
+    ),
+    // #1532.
+    (
+        24,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Scan, 1, 0, true),
+            op(CopyOut, 2, 0, true),
+            op(Rename, 2, 11, true),
+            op(Rename, 0, 2, true),
+        ],
+    ),
+    // #1532.
+    (
+        1110,
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(CopyOut, 0, 0, true),
+            op(Rename, 0, 10, true),
+            op(Rename, 1, 4, true),
+        ],
+    ),
+    // #1532.
+    (
+        574,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Scan, 0, 0, true),
+            op(Rename, 0, 0, true),
+            op(UndoMove, 2, 0, true),
+            op(Rename, 2, 5, true),
+            op(Rename, 2, 3, true),
+        ],
+    ),
+    // #1532.
+    (
+        1299,
+        &[
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Rename, 2, 11, true),
+            op(Rename, 0, 2, true),
+        ],
+    ),
+    // #1532.
+    (
+        1323,
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Rename, 1, 1, true),
+            op(Rename, 2, 4, true),
+        ],
+    ),
+    // #1532.
+    (
+        1365,
+        &[
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Rename, 2, 2, true),
+            op(Rename, 0, 8, true),
+        ],
+    ),
+    // #1532.
+    (
+        1348,
+        &[
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Mark, 2, 0, true),
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Rename, 1, 2, true),
+            op(PasteReply, 1, 0, true),
+            op(Undo, 0, 0, true),
+            op(ReplaceAndCopy, 2, 0, true),
+            op(Rename, 2, 2, true),
+        ],
+    ),
+    // #1532.
+    (
+        1932,
+        &[
+            op(Scan, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Rename, 1, 5, true),
+            op(Rename, 2, 2, true),
+        ],
+    ),
+    // #1532.
+    (
+        1966,
+        &[
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, false),
+            op(Forget, 0, 0, true),
+            op(Rename, 0, 1, true),
+            op(Rename, 2, 1, true),
+        ],
+    ),
+    // #1532.
+    (
+        308,
+        &[
+            op(Mark, 1, 0, true),
+            op(Mark, 2, 0, true),
+            op(Mark, 2, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Rename, 0, 1, true),
+            op(CopyOut, 0, 0, true),
+            op(Rename, 0, 0, true),
+            op(Rename, 0, 1, true),
+        ],
+    ),
+    // #1532.
+    (
+        1343,
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Mark, 1, 0, true),
+            op(Rename, 0, 1, true),
+            op(Rename, 1, 4, true),
+        ],
+    ),
+    // #1532.
+    (
+        657,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Scan, 0, 0, true),
+            op(Rename, 0, 8, true),
+            op(UndoMove, 1, 0, true),
+            op(Undo, 0, 0, true),
+            op(Rename, 0, 2, true),
+        ],
+    ),
+    // #1532.
+    (
+        1096,
+        &[
+            op(Mark, 0, 1, true),
+            op(Mark, 0, 3, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Rename, 1, 8, true),
+            op(Rename, 2, 2, true),
+        ],
+    ),
+    // #1532.
+    (
+        369,
+        &[
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Rename, 0, 0, true),
+            op(Rename, 1, 6, true),
+        ],
+    ),
     // Found by #1572's sweep, pinned for #1569 there: after a Forget in
     // another member, a document moved in showed ORG_3, which its Project
     // could not restore. Fixed with #1569: a name whose id the Project
@@ -2858,6 +3068,144 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Merge, 0, 3, true),
             op(Move, 1, 4, true),
             op(Move, 1, 2, true),
+        ],
+    ),
+    // Pinned in OPEN for other classes (#1569 by #1532's sweep, Class D
+    // by #1550's lane for #1532); they pass with #1569's fix and #1532's.
+    // Found by #1532's sweep (1096 and 1299 ran whole once their #1532
+    // sequences moved to FOUND): after a Forget, a document moved in shows
+    // an alias its Project cannot restore. Likely #1569, for the hub to
+    // confirm.
+    // #1569.
+    (
+        1096,
+        &[
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 1, 0, true),
+            op(Forget, 1, 0, true),
+            op(Apply, 2, 0, true),
+            op(Move, 2, 5, true),
+        ],
+    ),
+    // #1569.
+    (
+        1299,
+        &[
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Move, 0, 0, true),
+            op(Scan, 0, 0, true),
+            op(Forget, 2, 0, true),
+            op(ReplaceAndCopy, 0, 0, true),
+            op(Move, 0, 3, true),
+        ],
+    ),
+    // #1569.
+    (
+        4098,
+        &[
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 2, 0, true),
+            op(Forget, 2, 0, true),
+            op(Move, 1, 2, true),
+        ],
+    ),
+    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532: a
+    // rename, a move's Undo and the rename again leave COUNSEL naming two
+    // ids. It fails on main too.
+    // #1532.
+    (
+        2872,
+        &[
+            op(Mark, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Rename, 2, 5, true),
+            op(CopyOut, 1, 0, true),
+            op(Rename, 1, 0, true),
+            op(UndoMove, 1, 0, true),
+            op(Rename, 2, 5, true),
+        ],
+    ),
+    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
+    // #1532.
+    (
+        2904,
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Rename, 1, 11, true),
+            op(Rename, 0, 5, true),
+        ],
+    ),
+    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
+    // #1532.
+    (
+        2931,
+        &[
+            op(Scan, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Rename, 1, 1, true),
+            op(Rename, 2, 4, true),
+        ],
+    ),
+    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
+    // #1532.
+    (
+        3051,
+        &[
+            op(Scan, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Rename, 1, 0, true),
+            op(Rename, 0, 6, true),
+        ],
+    ),
+    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532. Fails
+    // on main too.
+    // #1532.
+    (
+        3168,
+        &[
+            op(Mark, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Rename, 0, 2, true),
+            op(Forget, 2, 0, true),
+            op(Undo, 2, 0, true),
+            op(Rename, 2, 2, true),
+        ],
+    ),
+    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
+    // #1532.
+    (
+        3660,
+        &[
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Rename, 1, 11, true),
+            op(Rename, 2, 5, true),
         ],
     ),
 ];
@@ -3253,247 +3601,47 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Merge, 0, 0, true),
         ],
     ),
-    // Two members rename two names to one custom alias before their folds:
-    // until the fold, the alias names two ids. Stays pinned for item #1532.
-    // #1532.
-    (
-        159,
-        "CLIENT names two ids",
-        &[
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Rename, 1, 4, true),
-            op(Rename, 0, 1, true),
-        ],
-    ),
-    // #1532.
+    // Found by #1532's sweep: seeds 24 and 159 ran whole once their
+    // #1532 sequences moved to FOUND, 4167 is from the fresh range. Two
+    // members save one wording as two identities, and a merge leaves it
+    // merged and apart (as seed 1833).
+    // #1568.
     (
         24,
-        "COUNSEL names two ids",
+        "is merged as",
         &[
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Scan, 1, 0, true),
-            op(CopyOut, 2, 0, true),
-            op(Rename, 2, 11, true),
-            op(Rename, 0, 2, true),
-        ],
-    ),
-    // #1532.
-    (
-        1110,
-        "CLIENT names two ids",
-        &[
-            op(Mark, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(CopyOut, 0, 0, true),
-            op(Rename, 0, 10, true),
-            op(Rename, 1, 4, true),
-        ],
-    ),
-    // #1532.
-    (
-        574,
-        "WITNESS names two ids",
-        &[
-            op(MoveNew, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Scan, 0, 0, true),
-            op(Rename, 0, 0, true),
-            op(UndoMove, 2, 0, true),
-            op(Rename, 2, 5, true),
-            op(Rename, 2, 3, true),
-        ],
-    ),
-    // Class D from the sweep of 1-1620, for #1532.
-    // #1532.
-    (
-        1299,
-        "COUNSEL names two ids",
-        &[
+            op(Mark, 0, 0, true),
             op(Mark, 1, 0, true),
             op(MoveNew, 0, 0, true),
             op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
             op(Save, 0, 0, true),
-            op(Rename, 2, 11, true),
-            op(Rename, 0, 2, true),
+            op(Merge, 0, 0, true),
         ],
     ),
-    // #1532.
+    // #1568.
     (
-        1323,
-        "CLIENT names two ids",
+        159,
+        "is merged as",
         &[
-            op(Mark, 2, 0, true),
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 1, true),
             op(MoveNew, 0, 0, true),
             op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
             op(Save, 0, 0, true),
-            op(Rename, 1, 1, true),
-            op(Rename, 2, 4, true),
+            op(Merge, 1, 0, true),
         ],
     ),
-    // #1532.
+    // #1568.
     (
-        1365,
-        "COUNSEL names two ids",
+        4167,
+        "is merged as",
         &[
-            op(Scan, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Rename, 2, 2, true),
-            op(Rename, 0, 8, true),
-        ],
-    ),
-    // Class D after the fold: the Project already gives COUNSEL to another
-    // member's name, and a rename in this one still takes it.
-    // #1532.
-    (
-        1348,
-        "COUNSEL names two ids",
-        &[
-            op(Scan, 1, 0, true),
-            op(Apply, 1, 0, true),
-            op(Mark, 2, 0, true),
-            op(Mark, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Rename, 1, 2, true),
-            op(PasteReply, 1, 0, true),
-            op(Undo, 0, 0, true),
-            op(ReplaceAndCopy, 2, 0, true),
-            op(Rename, 2, 2, true),
-        ],
-    ),
-    // Class D from the sweep of 1-2024, for #1532.
-    // #1532.
-    (
-        1932,
-        "COUNSEL names two ids",
-        &[
-            op(Scan, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Rename, 1, 5, true),
-            op(Rename, 2, 2, true),
-        ],
-    ),
-    // #1532.
-    (
-        1966,
-        "CLIENT names two ids",
-        &[
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, false),
-            op(Forget, 0, 0, true),
-            op(Rename, 0, 1, true),
-            op(Rename, 2, 1, true),
-        ],
-    ),
-    // #1532.
-    (
-        308,
-        "CLIENT names two ids",
-        &[
+            op(Mark, 0, 0, true),
             op(Mark, 1, 0, true),
-            op(Mark, 2, 0, true),
-            op(Mark, 2, 2, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Rename, 0, 1, true),
-            op(CopyOut, 0, 0, true),
-            op(Rename, 0, 0, true),
-            op(Rename, 0, 1, true),
-        ],
-    ),
-    // #1532.
-    (
-        1343,
-        "CLIENT names two ids",
-        &[
-            op(Mark, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Mark, 1, 0, true),
-            op(Rename, 0, 1, true),
-            op(Rename, 1, 4, true),
-        ],
-    ),
-    // #1532.
-    (
-        657,
-        "COUNSEL names two ids",
-        &[
-            op(MoveNew, 0, 0, true),
-            op(Scan, 0, 0, true),
-            op(Rename, 0, 8, true),
-            op(UndoMove, 1, 0, true),
-            op(Undo, 0, 0, true),
-            op(Rename, 0, 2, true),
-        ],
-    ),
-    // Class D from the sweep on the #1556 review's checks (369 is 159's
-    // sequence under its own seed).
-    // #1532.
-    (
-        1096,
-        "names two ids",
-        &[
-            op(Mark, 0, 1, true),
-            op(Mark, 0, 3, true),
             op(MoveNew, 0, 0, true),
             op(Move, 1, 1, true),
             op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Rename, 1, 8, true),
-            op(Rename, 2, 2, true),
-        ],
-    ),
-    // #1532.
-    (
-        369,
-        "names two ids",
-        &[
-            op(Scan, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Rename, 0, 0, true),
-            op(Rename, 1, 6, true),
-        ],
-    ),
-    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532: a
-    // rename, a move's Undo and the rename again leave COUNSEL naming two
-    // ids. It fails on main too.
-    // #1532.
-    (
-        2872,
-        "COUNSEL names two ids",
-        &[
-            op(Mark, 2, 1, true),
-            op(Mark, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Save, 0, 0, true),
-            op(Rename, 2, 5, true),
-            op(CopyOut, 1, 0, true),
-            op(Rename, 1, 0, true),
-            op(UndoMove, 1, 0, true),
-            op(Rename, 2, 5, true),
+            op(Merge, 0, 0, true),
         ],
     ),
     // From the sweep of 2825-3624 (#1550's lane), for #1568: two members
@@ -3512,21 +3660,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Merge, 1, 2, true),
         ],
     ),
-    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
-    // #1532.
-    (
-        2904,
-        "COUNSEL names two ids",
-        &[
-            op(Mark, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Save, 0, 0, true),
-            op(Rename, 1, 11, true),
-            op(Rename, 0, 5, true),
-        ],
-    ),
     // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
     // #1568.
     (
@@ -3539,20 +3672,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 1, true),
             op(Save, 0, 0, true),
             op(Merge, 0, 0, true),
-        ],
-    ),
-    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
-    // #1532.
-    (
-        2931,
-        "CLIENT names two ids",
-        &[
-            op(Scan, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Rename, 1, 1, true),
-            op(Rename, 2, 4, true),
         ],
     ),
     // From the sweep of 2825-3624 (#1550's lane): a Forget while document
@@ -3571,19 +3690,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Forget, 1, 0, true),
             op(Scan, 1, 0, true),
             op(Apply, 0, 0, true),
-        ],
-    ),
-    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
-    // #1532.
-    (
-        3051,
-        "WITNESS names two ids",
-        &[
-            op(Scan, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Rename, 1, 0, true),
-            op(Rename, 0, 6, true),
         ],
     ),
     // From the sweep of 2825-3624 (#1550's lane): merged names meeting a
@@ -3616,23 +3722,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 1, true),
             op(Save, 0, 0, true),
             op(Merge, 1, 0, true),
-        ],
-    ),
-    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532. Fails
-    // on main too.
-    // #1532.
-    (
-        3168,
-        "names two ids",
-        &[
-            op(Mark, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Save, 0, 0, true),
-            op(Rename, 0, 2, true),
-            op(Forget, 2, 0, true),
-            op(Undo, 2, 0, true),
-            op(Rename, 2, 2, true),
         ],
     ),
     // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
@@ -3769,21 +3858,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Mark, 2, 0, true),
         ],
     ),
-    // Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
-    // #1532.
-    (
-        3660,
-        "COUNSEL names two ids",
-        &[
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Save, 0, 0, true),
-            op(Rename, 1, 11, true),
-            op(Rename, 2, 5, true),
-        ],
-    ),
 ];
 
 #[test]
@@ -3822,6 +3896,7 @@ fn a_search_without_the_outbound_check_finds_a_leak() {
     assert!(leaked);
 }
 
+mod custom_alias;
 mod merges;
 mod replies;
 

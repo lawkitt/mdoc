@@ -102,9 +102,9 @@ fn a_pasted_reply_restores_another_members_alias(cx: &mut TestAppContext) {
     );
 }
 
-/// Two members give two names one custom alias before their folds, and a
-/// reply is pasted in the first meanwhile: the fold gives the alias to the
-/// other name, and the reply still names the first's.
+/// Two members give two names one custom alias before their folds, the
+/// second by "Use it anyway" (#1532), and a reply is pasted in it: the
+/// alias moved to its name at once, and the saved reply names it.
 #[gpui::test]
 fn a_reply_keeps_its_name_when_the_fold_gives_its_alias_away(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Organization;
@@ -135,7 +135,7 @@ fn a_reply_keeps_its_name_when_the_fold_gives_its_alias_away(cx: &mut TestAppCon
     for (view, alias) in [(&second, "ORG_2"), (&first, "ORG_1")] {
         view.update(cx, |view, cx| {
             let id = view.pii.review().identity_by_alias(alias).unwrap();
-            view.rename_identity(id, "CLIENT", cx).unwrap();
+            view.rename_identity_anyway(id, "CLIENT", cx).unwrap();
         });
     }
     let northwind = first.read_with(cx, |view, _| view.key_of("CLIENT"));
@@ -144,28 +144,85 @@ fn a_reply_keeps_its_name_when_the_fold_gives_its_alias_away(cx: &mut TestAppCon
     });
     settle(cx);
     let id = (first.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
-    // The fold gave CLIENT to the other name: the mapping at the save is
-    // not the one at the paste.
+    // The move gave CLIENT to Northwind in the Project at once.
     let holder = (project_names(&tabs, cx, &project).into_iter())
         .find(|(alias, _)| alias == "CLIENT")
         .map(|(_, originals)| originals);
-    assert_eq!(holder, Some(vec!["Elm Row LLP".to_string()]));
-    // The box followed Northwind to its alias now, and the save bound that
-    // alias to it.
+    assert_eq!(holder, Some(vec!["Northwind Ltd".to_string()]));
     let saved = vault(&tabs, cx).reply(&id).unwrap();
-    assert_eq!(saved.markdown, "ORG_1 agrees.");
+    assert_eq!(saved.markdown, "CLIENT agrees.");
     let bound: Vec<_> = (saved.bindings.iter())
         .map(|b| (b.alias.as_str(), b.identity.as_str()))
         .collect();
-    assert_eq!(bound, [("ORG_1", northwind.as_str())]);
+    assert_eq!(bound, [("CLIENT", northwind.as_str())]);
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
     assert_eq!(page_text(&tabs, cx), "Northwind Ltd agrees.");
 }
 
-/// The same through Paste AI Reply, pasted before the folds: the paste
-/// writes its tab's names first, so the fold gives CLIENT to the name the
-/// tab spelt it for, and the reply, bound to that name's id, restores it.
+/// A reply saved under the name that held a custom alias still restores
+/// that name after "Use it anyway" moves the alias away (#1532): it binds
+/// by id (#1577).
+#[gpui::test]
+fn a_reply_saved_before_a_move_keeps_its_name(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Organization;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Northwind Ltd paid.",
+        &[("Northwind Ltd", Organization)],
+    );
+    let project = new_project(&tabs, cx, first);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let second = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "receipt.md",
+        "Elm Row LLP paid.",
+        &[("Elm Row LLP", Organization)],
+    );
+    move_tab(&tabs, cx, second, Some(&project));
+    settle(cx);
+    let (first, second) = (cx_view(&tabs, cx, first), cx_view(&tabs, cx, second));
+    second.update(cx, |view, cx| {
+        let id = view.pii.review().identity_by_alias("ORG_2").unwrap();
+        view.rename_identity(id, "CLIENT", cx).unwrap();
+    });
+    settle(cx);
+    let elm = second.read_with(cx, |view, _| view.key_of("CLIENT"));
+    second.update_in(cx, |view, window, cx| {
+        view.fill_reply("CLIENT agrees.", window, cx)
+    });
+    settle(cx);
+    let id = (second.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    first.update(cx, |view, cx| {
+        let id = view.pii.review().identity_by_alias("ORG_1").unwrap();
+        assert!(view.rename_identity(id, "CLIENT", cx).is_err());
+        view.rename_identity_anyway(id, "CLIENT", cx).unwrap();
+    });
+    settle(cx);
+    let holder = (project_names(&tabs, cx, &project).into_iter())
+        .find(|(alias, _)| alias == "CLIENT")
+        .map(|(_, originals)| originals);
+    assert_eq!(holder, Some(vec!["Northwind Ltd".to_string()]));
+    let saved = vault(&tabs, cx).reply(&id).unwrap();
+    let bound: Vec<_> = (saved.bindings.iter())
+        .map(|b| (b.alias.as_str(), b.identity.as_str()))
+        .collect();
+    assert_eq!(bound, [("CLIENT", elm.as_str())]);
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), "Elm Row LLP agrees.");
+}
+
+/// The same through Paste AI Reply: CLIENT moved to the name the tab
+/// spelt it for, and the reply, bound to that name's id, restores it.
 #[gpui::test]
 fn a_pasted_reply_keeps_its_name_when_the_fold_gives_its_alias_away(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Organization;
@@ -196,7 +253,7 @@ fn a_pasted_reply_keeps_its_name_when_the_fold_gives_its_alias_away(cx: &mut Tes
     for (view, alias) in [(&second_view, "ORG_2"), (&first_view, "ORG_1")] {
         view.update(cx, |view, cx| {
             let id = view.pii.review().identity_by_alias(alias).unwrap();
-            view.rename_identity(id, "CLIENT", cx).unwrap();
+            view.rename_identity_anyway(id, "CLIENT", cx).unwrap();
         });
     }
     let northwind = first_view.read_with(cx, |view, _| view.key_of("CLIENT"));

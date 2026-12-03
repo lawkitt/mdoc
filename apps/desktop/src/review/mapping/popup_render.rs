@@ -697,7 +697,26 @@ impl DocumentView {
                         .text_color(style::markdown_style(theme).alert_warning)
                         .child(error),
                 )
-            });
+            })
+            .when(
+                mapping.held.is_some() && mapping.field_error.is_some(),
+                |v| {
+                    v.child(
+                        div().flex().flex_shrink_0().child(
+                            crate::ui::link_button(
+                                "popup-use-anyway",
+                                text::USE_IT_ANYWAY,
+                                theme,
+                                true,
+                            )
+                            .when(cfg!(test), |v| {
+                                v.debug_selector(|| "popup-use-anyway".into())
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.use_held_alias(cx))),
+                        ),
+                    )
+                },
+            );
         // The editor records geometry during paint, after this popup is
         // rendered. Reconcile once on the next frame so Apply, resize and
         // stepping do not keep a stale anchor.

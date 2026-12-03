@@ -11,6 +11,9 @@ extension DocumentViewModel {
         case done
         /// Another identity has the alias: offer Same as.
         case taken(Identity)
+        /// Another name has or had the alias: offer "Use it anyway", which
+        /// moves it (#1532).
+        case held(String)
         case invalid(String)
     }
 
@@ -284,13 +287,17 @@ extension DocumentViewModel {
         }
     }
 
-    func rename(to alias: String) -> RenameOutcome {
+    func rename(to alias: String, anyway: Bool = false) -> RenameOutcome {
         guard let candidate = reviewedCandidate else { return .done }
         guard !alias.isEmpty, alias != candidate.alias else { return .done }
         let index = reviewOrder.index(of: candidate.id)
         do {
             // Rename shows its own errors: an alias taken offers Same as.
-            try change(rethrowing: true) { try session.rename(candidate.id, scope: reviewScope, to: alias) }
+            try change(rethrowing: true) {
+                try session.rename(candidate.id, scope: reviewScope, to: alias, anyway: anyway)
+            }
+        } catch CoreError.aliasHeld(let alias) {
+            return .held(alias)
         } catch CoreError.aliasTaken(_, let other) {
             if let identity = snapshot.identities.first(where: { $0.id == other }) {
                 return .taken(identity)

@@ -86,6 +86,7 @@ extension CoreError {
         case .io(let message): .fileFailed(message)
         case .pendingProposals(let count): .pendingReview(Int(count))
         case .aliasTaken(let alias, let identity): .aliasTaken(alias: alias, by: IdentityID(rawValue: String(identity)))
+        case .aliasHeld(let alias): .aliasHeld(alias: alias)
         case .nameNotFound: .nameNotFound
         case .refused(let message): .refused(message)
         case .storage(let message): .saveFailed(message)
@@ -1510,8 +1511,8 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         try review(.fixWords(mention: Self.mention(candidate), words: words.textRange))
     }
 
-    func rename(_ candidate: CandidateID, scope: Scope, to alias: String) throws -> DocumentSnapshot {
-        try review(.rename(mention: Self.mention(candidate), scope: scope, alias: alias))
+    func rename(_ candidate: CandidateID, scope: Scope, to alias: String, anyway: Bool) throws -> DocumentSnapshot {
+        try review(.rename(mention: Self.mention(candidate), scope: scope, alias: alias, anyway: anyway))
     }
 
     func categoryChoices(for candidate: Candidate, scope: Scope) throws -> [CategoryChoice] {

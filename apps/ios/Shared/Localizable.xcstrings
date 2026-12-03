@@ -47,6 +47,15 @@
     "%@ is another name's alias." : {
 
     },
+    "Another name has or had %@." : {
+
+    },
+    "Another name has or had %@. Use it anyway to move it to this name: a reply to text sent earlier with %@ would then restore as this name." : {
+
+    },
+    "Use it anyway" : {
+
+    },
     "%@, kept" : {
 
     },

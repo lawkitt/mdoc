@@ -378,6 +378,7 @@ impl Review {
             scanned: Default::default(),
             merged_away: Default::default(),
             merges_sent: Default::default(),
+            alias_moves: Default::default(),
         };
         // Its own numbering, until its document gives one, knows every
         // alias it holds.

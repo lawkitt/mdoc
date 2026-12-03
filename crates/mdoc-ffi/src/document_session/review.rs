@@ -1169,7 +1169,7 @@ mod tests {
             .unwrap();
         let replaced = document.text.clone();
         document
-            .rename(range(&replaced, "PERSON_1", 0), Scope::All, "Seller")
+            .rename(range(&replaced, "PERSON_1", 0), Scope::All, "Seller", false)
             .unwrap();
         assert_eq!(document.text, "Seller signed.");
         document
@@ -1518,7 +1518,9 @@ mod tests {
         // Replacing a replaced mention again changes nothing.
         let applied = range(&document.text.clone(), "PERSON_1", 0);
         document.replace(applied.clone(), Scope::This).unwrap();
-        document.rename(applied, Scope::All, "PERSON_1").unwrap();
+        document
+            .rename(applied, Scope::All, "PERSON_1", false)
+            .unwrap();
         assert!(document.can_redo());
     }
 
@@ -1549,7 +1551,9 @@ mod tests {
             .unwrap();
         let before = shown(&mut document);
         let applied = range(&document.text.clone(), "PERSON_1", 0);
-        document.rename(applied, Scope::All, " CLIENT ").unwrap();
+        document
+            .rename(applied, Scope::All, " CLIENT ", false)
+            .unwrap();
         assert_eq!(document.text, "CLIENT met Ann Lee and Ann Lee.");
         assert_eq!(aliases(&mut document), ["CLIENT", "CLIENT", "CLIENT"]);
         assert_eq!(undo_label(&document), "Rename · CLIENT");
@@ -1560,7 +1564,9 @@ mod tests {
         // This one: a proposed mention splits off under the new alias.
         let renamed = shown(&mut document);
         let last = range(&document.text.clone(), "Ann Lee", 1);
-        document.rename(last, Scope::This, "WITNESS").unwrap();
+        document
+            .rename(last, Scope::This, "WITNESS", false)
+            .unwrap();
         assert_eq!(aliases(&mut document), ["CLIENT", "CLIENT", "WITNESS"]);
         round_trip(&mut document, &renamed);
 
@@ -1571,10 +1577,14 @@ mod tests {
         let steps = document.undo.len();
         assert!(
             document
-                .rename(client.clone(), Scope::All, "WITNESS")
+                .rename(client.clone(), Scope::All, "WITNESS", false)
                 .is_err()
         );
-        assert!(document.rename(client, Scope::All, "not an alias").is_err());
+        assert!(
+            document
+                .rename(client, Scope::All, "not an alias", false)
+                .is_err()
+        );
         assert_eq!(document.undo.len(), steps);
         assert_eq!(undo_label(&document), "Rename · WITNESS");
     }

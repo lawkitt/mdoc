@@ -491,7 +491,7 @@ impl DocumentSession {
         scope: Scope,
         alias: String,
     ) -> Result<ReviewSnapshot, CoreError> {
-        self.with_document(|document| document.review.rename(span(range), scope, &alias))
+        self.with_document(|document| document.review.rename(span(range), scope, &alias, false))
     }
 
     /// The identity already called `alias`, if any: Rename shows "PERSON_2

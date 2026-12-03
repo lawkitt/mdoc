@@ -246,7 +246,9 @@ protocol DocumentSession: AnyObject, Sendable {
     /// Rename…: the alias of this mention (`.this` splits it off under the
     /// alias) or of its identity. Throws `.aliasTaken` with the
     /// identity that has the alias already: Same as is the way to it.
-    func rename(_ candidate: CandidateID, scope: Scope, to alias: String) throws -> DocumentSnapshot
+    /// Throws `.aliasHeld` when another name has or had it elsewhere;
+    /// `anyway` ("Use it anyway") moves it (#1532).
+    func rename(_ candidate: CandidateID, scope: Scope, to alias: String, anyway: Bool) throws -> DocumentSnapshot
     /// The category menu: each category with the alias choosing it gives.
     func categoryChoices(for candidate: Candidate, scope: Scope) throws -> [CategoryChoice]
     /// The category of this mention (split off in it) or of its identity.
@@ -322,6 +324,11 @@ struct Core: Sendable {
 }
 
 extension DocumentSession {
+    /// Rename… with no move: an alias another name has or had is refused.
+    func rename(_ candidate: CandidateID, scope: Scope, to alias: String) throws -> DocumentSnapshot {
+        try rename(candidate, scope: scope, to: alias, anyway: false)
+    }
+
     func takeUnlockedDocx() -> UnlockedDocx? { nil }
 
     func notes() -> String { "" }

@@ -283,6 +283,43 @@ impl Workspace {
         }
     }
 
+    /// Tab `id` moved a custom alias to one of its names by "use it anyway"
+    /// (#1527 Decision 6b): every other open member of its Project folds
+    /// first, so the Project holds whatever name of theirs has the alias,
+    /// then this tab folds with the move. The Project's holder takes a
+    /// fresh alias there, and the members follow it at once.
+    pub(in crate::workspace) fn alias_moved(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(project) = (self.tab_view(id))
+            .and_then(|view| view.read(cx).project.link().map(|link| link.id.clone()))
+        else {
+            return;
+        };
+        let others: Vec<u64> = (self.tabs.iter())
+            .filter(|tab| tab.id() != id)
+            .filter(|tab| tab.view().is_some_and(|v| v.read(cx).project.is(&project)))
+            .map(|tab| tab.id())
+            .collect();
+        // What it moved: an earlier alias another open member keeps on one
+        // of its names would bring a reply back as that name.
+        let held: Vec<(String, Vec<String>)> = (self.tab_view(id))
+            .map(|view| view.read(cx).pii.review().unsent_alias_moves())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(alias, key)| (alias, vec![key]))
+            .collect();
+        for &other in &others {
+            if let Some(view) = self.tab_view(other) {
+                view.update(cx, |view, _| {
+                    view.pii.review_mut().drop_retired_aliases_held(&held);
+                });
+            }
+        }
+        for other in others {
+            self.project_changed(other, cx);
+        }
+        self.project_changed(id, cx);
+    }
+
     /// [`Self::project_changed`]; an error when an alias the Project has
     /// retired could not be reconciled, and nothing was folded.
     pub(in crate::workspace) fn fold_into_project(
@@ -328,7 +365,7 @@ impl Workspace {
                 .map_err(|error| error.to_string())?;
             }
         }
-        let (link, identities, not_names, kept, merges) = {
+        let (link, identities, not_names, kept, merges, moves) = {
             let v = view.read(cx);
             let Some(link) = v.project.link().cloned() else {
                 return Ok(());
@@ -343,6 +380,8 @@ impl Workspace {
                 // takes each merge a single time, and keeps it (#1527
                 // Decision 19).
                 review.unsent_merge_ops(),
+                // Custom aliases "use it anyway" moved here (#1532).
+                review.unsent_alias_moves(),
             )
         };
         // Its Keeps and manual marks since the last save, for the Project's
@@ -387,6 +426,7 @@ impl Workspace {
             sent = true;
             let before = project.mapping.clone();
             let lists_before = project.lists.clone();
+            project.mapping.move_aliases(&moves, &identities);
             follow = fold(
                 &mut project.mapping,
                 &identities,
@@ -428,6 +468,11 @@ impl Workspace {
         if sent && !merges.is_empty() {
             view.update(cx, |view, _| {
                 view.pii.review_mut().mark_merges_sent(&merges)
+            });
+        }
+        if sent && !moves.is_empty() {
+            view.update(cx, |view, _| {
+                view.pii.review_mut().mark_alias_moves_sent(&moves)
             });
         }
         // This tab's own: names renumbered, merged elsewhere or given a new

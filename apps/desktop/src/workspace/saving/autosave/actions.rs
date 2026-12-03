@@ -60,6 +60,7 @@ pub(super) fn vault_save(
             merges: names.merge_ops(),
             split: names.split_keys(),
             given: view.pii.numbers().given(),
+            moves: names.unsent_alias_moves(),
         },
         ready: crate::workspace::shelf_source::ready(view, cx),
         edits_unscanned: names.edits_unscanned(),
@@ -122,6 +123,7 @@ pub(super) fn save_vault(
                 // Its own mapping, which no other document writes: an Undo
                 // here takes a merge back there too.
                 mapping.split(&names.split);
+                mapping.move_aliases(&names.moves, &names.identities);
                 mapping.fold_document(&names.identities, &names.merges, Some(id.as_str()));
                 mapping.refill(&names.kept, id.as_str());
                 mapping.leave_off(

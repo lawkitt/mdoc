@@ -111,6 +111,7 @@ impl Projects {
                 (project.mapping.identities.iter())
                     .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.clone())),
             );
+            project.mapping.hold_custom(&numbers);
             project.mapping.keep_given(&numbers.given());
         }
     }

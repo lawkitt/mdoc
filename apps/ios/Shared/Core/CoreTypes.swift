@@ -662,6 +662,9 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
     case fileFailed(String)
     /// Rename: another identity has this alias. Same as is the way to it.
     case aliasTaken(alias: String, by: IdentityID)
+    /// Rename: another name has or had this alias. "Use it anyway" moves
+    /// it (#1532).
+    case aliasHeld(alias: String)
     /// The mention or identity is no longer in the review.
     case nameNotFound
     /// A change refused, in the core's words or the app's.
@@ -705,6 +708,8 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
             String(localized: "mdoc could not save this change: \(reason)")
         case .aliasTaken(let alias, _):
             String(localized: "\(alias) is another name's alias.")
+        case .aliasHeld(let alias):
+            String(localized: "Another name has or had \(alias).")
         case .nameNotFound:
             String(localized: "That name is no longer in the document.")
         // Sentences of the core's (a blank title, the Project a document is

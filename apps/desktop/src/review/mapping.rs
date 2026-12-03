@@ -142,6 +142,11 @@ pub(super) struct MappingUi {
     pub(super) target_index: Option<usize>,
     pub(super) target_scroll: gpui::UniformListScrollHandle,
     field_error: Option<String>,
+    /// A rename to a custom alias another name has or had, refused until
+    /// "Use it anyway" (#1527 Decision 6b): the change and what it applies.
+    pub(super) held: Option<(MappingAction, Applying)>,
+    /// The change running now moves such an alias.
+    pub(super) moving: bool,
     remembered: std::collections::HashMap<u64, usize>,
     /// The popup's mention as (entity, index among its live and kept
     /// mentions): undo and redo flip kept and live without reordering them.
@@ -289,6 +294,7 @@ impl MappingUi {
     fn draft_changed(&mut self) {
         self.target_index = None;
         self.field_error = None;
+        self.held = None;
     }
     pub(super) fn set_field_error(&mut self, error: Option<String>) {
         self.field_error = error;
@@ -452,6 +458,18 @@ impl MappingUi {
                 )
                 .detach();
             }
+            if placeholder == text::NEW_ALIAS {
+                // The panel header's alias: a refusal answers the alias it
+                // was given, never one typed or a name chosen after it.
+                cx.subscribe(
+                    &input,
+                    |this, _, _: &markdown_search::SearchInputEvent, cx| {
+                        this.pii.mapping.held = None;
+                        cx.notify();
+                    },
+                )
+                .detach();
+            }
             input
         };
         Self {
@@ -463,6 +481,8 @@ impl MappingUi {
             target_index: None,
             target_scroll: gpui::UniformListScrollHandle::new(),
             field_error: None,
+            held: None,
+            moving: false,
             remembered: Default::default(),
             active_place: None,
             bounds: Rc::new(Cell::new(None)),

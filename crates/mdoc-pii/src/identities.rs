@@ -8,6 +8,47 @@ use std::{
     sync::Arc,
 };
 
+/// Why a rename to a custom alias did not happen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RenameRefusal {
+    /// Another name holds or held the alias: "use it anyway"
+    /// ([`super::Review::rename_identity_anyway`]) moves it (#1527 Decision
+    /// 6b).
+    Held,
+    /// Refused outright, with the message to show.
+    Refused(String),
+}
+impl RenameRefusal {
+    pub const HELD: &'static str = "Another name has or had that alias.";
+}
+/// A generated alias, or an earlier alias of another name (which may be
+/// one): it stays with that name.
+const STAYS: &str =
+    "That alias is another name's, given to it or used before. Choose another alias.";
+impl std::fmt::Display for RenameRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Held => f.write_str(Self::HELD),
+            Self::Refused(message) => f.write_str(message),
+        }
+    }
+}
+impl From<String> for RenameRefusal {
+    fn from(message: String) -> Self {
+        Self::Refused(message)
+    }
+}
+impl From<&str> for RenameRefusal {
+    fn from(message: &str) -> Self {
+        Self::Refused(message.to_string())
+    }
+}
+impl From<RenameRefusal> for String {
+    fn from(refusal: RenameRefusal) -> Self {
+        refusal.to_string()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Identity {
     pub id: u64,
@@ -1101,7 +1142,21 @@ impl Review {
             .insert(group, kept);
         self.sync_identity_variants();
     }
-    pub fn rename_identity(&mut self, id: u64, alias: &str) -> Result<(), String> {
+    /// Rename identity `id` to custom alias `alias`. One another name holds
+    /// or held (an idle name here, an earlier alias of one, or a name the
+    /// numbering gives it elsewhere in the Project) is refused with
+    /// [`RenameRefusal::Held`]: [`Self::rename_identity_anyway`] moves it
+    /// (#1527 Decision 6b). A name here using it, or text holding it, is
+    /// refused outright.
+    pub fn rename_identity(&mut self, id: u64, alias: &str) -> Result<(), RenameRefusal> {
+        self.rename(id, alias, false)
+    }
+    /// [`Self::rename_identity`], confirmed: an alias another name holds or
+    /// held moves to `id`, and that name takes a fresh one.
+    pub fn rename_identity_anyway(&mut self, id: u64, alias: &str) -> Result<(), RenameRefusal> {
+        self.rename(id, alias, true)
+    }
+    fn rename(&mut self, id: u64, alias: &str, moving: bool) -> Result<(), RenameRefusal> {
         self.revision.advance();
         if self.reserved_tokens.contains(alias) {
             return Err("That alias was retired by the Project. Choose another alias.".into());
@@ -1135,8 +1190,7 @@ impl Review {
             other != id
                 && self.identity(other).is_some_and(|i| i.alias == alias)
                 && merged_away(other)
-        }) || (self.identities.policy.retired.iter())
-            .any(|(holder, retired)| *holder != id && retired.iter().any(|a| a == alias));
+        });
         if held {
             return Err(
                 "That alias belongs to another identity. Use Assign or Merge instead.".into(),
@@ -1160,13 +1214,38 @@ impl Review {
                 "That alias is already present in the document. Choose a different alias.".into(),
             );
         }
-        // No mention uses the alias any more (checked above): identities left
-        // idle by earlier moves hand it over and take fresh ones.
+        // No mention uses the alias any more (checked above). A generated
+        // alias stays with its id for good (ADR 0133, #1527 Decision 6),
+        // and an earlier alias of another name may be one: nothing records
+        // which, so it is refused outright. A custom alias an idle name
+        // here holds, or that the Project's numbering gives another name,
+        // moves only when the user confirms.
         let idle: Vec<_> = self
             .identities
             .ids()
             .filter(|&other| other != id && self.identity(other).is_some_and(|i| i.alias == alias))
             .collect();
+        if (idle.iter()).any(|&other| self.identity(other).is_some_and(|i| !i.custom_alias)) {
+            return Err(RenameRefusal::Refused(STAYS.into()));
+        }
+        let earlier = (self.identities.policy.retired.iter())
+            .any(|(holder, retired)| *holder != id && retired.iter().any(|a| a == alias));
+        if earlier {
+            return Err(RenameRefusal::Refused(STAYS.into()));
+        }
+        if !idle.is_empty() && !moving {
+            return Err(RenameRefusal::Held);
+        }
+        // Its numbering, which a Project's open members share, never gives
+        // the spelling to another name now, and refuses it to another
+        // member's name until the user moves it: checked and taken at once.
+        let absorbed = self.identities.absorbed(id).to_vec();
+        let own = |key: &str| key == identity.key || absorbed.iter().any(|a| a == key);
+        let before = (self.numbering.0)
+            .claim(alias, &identity.key, &|holder| !moving && !own(holder))
+            .map_err(|_| RenameRefusal::Held)?;
+        let elsewhere = before.is_some_and(|holder| !own(&holder));
+        let moved = !idle.is_empty() || elsewhere;
         for other in idle {
             let mut idle = self.identity(other).unwrap().clone();
             idle.alias = self.allocate_alias(idle.category);
@@ -1178,16 +1257,37 @@ impl Review {
         identity.alias = alias.into();
         identity.custom_alias = true;
         self.occupied_tokens.insert(alias.into());
-        // Its numbering, which a Project's open members share, never gives
-        // the spelling to another name now.
         self.numbering
             .0
             .learn(&mut std::iter::once(alias.to_string()));
+        if moved {
+            self.alias_moves
+                .insert(alias.to_string(), identity.key.clone());
+        }
         Arc::make_mut(&mut self.identities.policy)
             .edited
             .insert(id, Arc::new(identity));
         self.sync_identity_variants();
         Ok(())
+    }
+    /// Custom aliases this review moved to one of its names by "use it
+    /// anyway" that the Project has not taken yet, each with the id it
+    /// moved to: the Project's other holder gives it up at the fold.
+    /// [`Self::mark_alias_moves_sent`] once it has them.
+    pub fn unsent_alias_moves(&self) -> Vec<(String, String)> {
+        let mut moves: Vec<_> = (self.alias_moves.iter())
+            .map(|(alias, key)| (alias.clone(), key.clone()))
+            .collect();
+        moves.sort();
+        moves
+    }
+    /// The Project took `moves` (as [`Self::unsent_alias_moves`] gave them).
+    pub fn mark_alias_moves_sent(&mut self, moves: &[(String, String)]) {
+        for (alias, key) in moves {
+            if self.alias_moves.get(alias) == Some(key) {
+                self.alias_moves.remove(alias);
+            }
+        }
     }
     pub fn recategorize_identity(&mut self, id: u64, category: Category) -> Result<(), String> {
         self.revision.advance();
@@ -1700,6 +1800,14 @@ impl Review {
         self.numbering = super::Source(numbering);
         let aliases: Vec<String> = self.occupied_tokens.iter().cloned().collect();
         self.numbering.0.learn(&mut aliases.into_iter());
+        // The custom aliases its names hold, where the numbering knows no
+        // holder yet. An earlier alias may be generated (nothing records
+        // which), so it is held by no one, and refused.
+        for id in self.identities.ids().collect::<Vec<_>>() {
+            if let Some(identity) = self.identities.get(id).filter(|i| i.custom_alias) {
+                self.numbering.0.hold(&identity.alias, &identity.key);
+            }
+        }
     }
     pub fn new_identity(&mut self, category: Category) -> u64 {
         self.revision.advance();
