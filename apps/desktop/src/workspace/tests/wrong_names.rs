@@ -375,12 +375,15 @@ struct World {
     left_unfiled: BTreeMap<String, Vec<mdoc_vault::Identity>>,
     /// Each document's place, the merges in force there and the notice, as
     /// the last check saw them: a move since brings those merges along.
-    seen: Option<(
-        HashMap<String, Option<String>>,
-        Vec<BTreeSet<(usize, usize)>>,
-        Option<String>,
-    )>,
+    seen: Option<Seen>,
 }
+
+/// Each document's place, the merges in force there and the notice.
+type Seen = (
+    HashMap<String, Option<String>>,
+    Vec<BTreeSet<(usize, usize)>>,
+    Option<String>,
+);
 
 /// A merge made in a document, for its Undo.
 struct Merged {
@@ -1116,9 +1119,9 @@ impl Run<'_> {
             });
             let ids = self.world.merges[at].ids.clone();
             // Whatever made the Project join them, a later step's write
-            // included: the Undo keeps them one.
-            let folded = settled
-                && (project.as_ref()).is_some_and(|project| self.project_links(project, &ids));
+            // included, settled or not: the Undo keeps them one.
+            let folded =
+                (project.as_ref()).is_some_and(|project| self.project_links(project, &ids));
             let merge = &mut self.world.merges[at];
             if folded && !merge.folded {
                 merge.folded = true;
