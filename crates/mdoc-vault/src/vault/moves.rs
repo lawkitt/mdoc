@@ -972,7 +972,8 @@ fn realias(
     // `to` forgot holds no name: its wordings may be another's there now
     // (property test seed 882). Nor does a record `to` forgot inside a
     // group it still shows (a Forget of a name merged into another): its
-    // id is no one's there now (#1551, seed 882 again).
+    // id is no one's there now (#1551, seed 882 again). A forgotten root
+    // still names its group while a member shows a name (seed 1894).
     let to_groups = to.exported();
     // One a new id replaced (it holds the old one folded in) gives way to
     // that one, as `bound` reads it.
@@ -982,7 +983,7 @@ fn realias(
     };
     let held_in = |key: &str, own: &[Arc<str>]| {
         (to.bound(key).map(|root| root.id.clone()))
-            .filter(|_| !forgot(key))
+            .filter(|root| root.as_str() == key || !forgot(key))
             .filter(|root| to_groups.iter().any(|group| group.id == *root))
             .or_else(|| sole_holder(&to_groups, own).map(|at| to_groups[at].id.clone()))
     };

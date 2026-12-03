@@ -3006,6 +3006,76 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 0, 3, true),
         ],
     ),
+    // #1551, from this lane's sweep: the forgotten-record rule above read
+    // a forgotten root (Elm Row, with Northwind merged into it) as holding
+    // nothing, though its group still showed Northwind, so a move took
+    // Northwind apart from it. Fixed: a forgotten root still names its
+    // group.
+    (
+        1894,
+        &[
+            op(Scan, 0, 0, true),
+            op(Apply, 0, 0, true),
+            op(Mark, 1, 5, true),
+            op(Mark, 1, 1, true),
+            op(Apply, 1, 0, true),
+            op(Mark, 2, 5, true),
+            op(Mark, 2, 5, true),
+            op(Mark, 2, 3, true),
+            op(Mark, 2, 2, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Close, 1, 0, true),
+            op(Close, 1, 0, false),
+            op(Move, 1, 4, false),
+            op(UndoMove, 1, 0, false),
+            op(Rename, 1, 11, true),
+            op(Merge, 1, 2, true),
+            op(Undo, 1, 0, true),
+            op(Undo, 1, 0, true),
+            op(Scan, 1, 4, true),
+            op(Reopen, 2, 8, true),
+            op(Rename, 2, 0, true),
+            op(Move, 2, 10, true),
+            op(FillBox, 2, 3, true),
+            op(FillBox, 0, 9, true),
+            op(Forget, 0, 6, true),
+            op(Move, 0, 0, true),
+            op(Merge, 2, 11, true),
+            op(Save, 0, 0, true),
+            op(Move, 0, 6, true),
+            op(Move, 2, 6, false),
+            op(MoveNew, 1, 11, false),
+            op(Forget, 1, 9, true),
+            op(Merge, 1, 5, true),
+            op(Save, 0, 0, true),
+            op(Move, 1, 6, true),
+            op(UndoMove, 1, 0, true),
+            op(Apply, 1, 1, true),
+            op(Merge, 1, 6, false),
+            op(Move, 1, 2, true),
+            op(UndoMove, 1, 0, true),
+            op(Redo, 1, 10, true),
+            op(Rename, 1, 4, true),
+            op(Mark, 1, 9, true),
+            op(Cancel, 1, 0, true),
+            op(Rename, 1, 11, false),
+            op(Scan, 1, 8, true),
+            op(Apply, 1, 6, true),
+            op(Scan, 1, 10, true),
+            op(FillBox, 1, 1, true),
+            op(Forget, 1, 7, true),
+            op(UndoMove, 1, 0, true),
+            op(PasteReply, 1, 2, true),
+            op(UndoMove, 2, 9, true),
+            op(Mark, 0, 9, false),
+            op(PasteReply, 0, 3, false),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -3864,6 +3934,48 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Save, 0, 0, true),
             op(Rename, 1, 11, true),
             op(Rename, 2, 5, true),
+        ],
+    ),
+    // Class D from lane G's sweep of 4225-4424, for #1532: two members
+    // rename one name to one custom alias in turn.
+    // #1532.
+    (
+        4404,
+        "WITNESS names two ids",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Rename, 1, 3, true),
+            op(Rename, 0, 0, true),
+        ],
+    ),
+    // From lane G's sweep (#1551), not this lane's class, so far
+    // unclassified: shrunk from seed 1894, it fails with each of #1551's
+    // move changes taken out. A Forget, a merge and an Undo of the move
+    // that carried the document, then a rename: the renamed alias is left
+    // unrestored. Every step is needed.
+    (
+        1894,
+        "unrestored",
+        &[
+            op(Mark, 1, 0, true),
+            op(Mark, 2, 5, true),
+            op(Mark, 2, 3, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Scan, 1, 0, true),
+            op(Rename, 2, 0, true),
+            op(Forget, 0, 6, true),
+            op(MoveNew, 1, 0, false),
+            op(Forget, 1, 0, true),
+            op(Merge, 1, 5, true),
+            op(UndoMove, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Rename, 1, 4, true),
         ],
     ),
 ];
