@@ -257,12 +257,13 @@ impl Record for Document {
             Some(id) => project(id)?,
             None => self.mapping.clone(),
         };
+        let mut forgotten = mapping.forgotten_ids();
         if lacks_keys {
             // A name no mapping knows gets an id from the Document's id and
             // its number in the review: the same at every read until a save
             // keeps it, so two reads never disagree.
             let document = self.id.clone();
-            review.fill_keys(
+            let given = review.fill_keys(
                 |alias| {
                     (mapping.identity_named(alias))
                         .map(|i| (i.id.clone(), i.alias == alias, i.folded.clone()))
@@ -272,18 +273,27 @@ impl Record for Document {
                     digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
                 },
             );
+            // One whose alias names a forgotten name goes with it, though
+            // another of its aliases took its id: v0.4.0 could hold one
+            // name apart under its earlier alias, which then gets a
+            // fallback id.
+            for (alias, key) in given {
+                if (mapping.identity_named(&alias)).is_some_and(|i| forgotten.contains(&i.id)) {
+                    forgotten.push(key);
+                }
+            }
         }
         // Forgotten for good (#1527 Decision 16 takes the names merged into
         // it too): no alias, wording or reply binding of it comes back. By
         // the id it has now: one a move gave a new id since keeps it. A
         // review that no longer fits its text is dropped at open anyway.
-        let forgotten = mapping.forgotten_ids();
         if review.holds_any_key(&forgotten)
             && let Ok(mut restored) = mdoc_pii::Review::restore(review.clone(), &self.markdown, 0)
         {
             restored.forget_keys(&forgotten);
             restored.reserve_aliases(&mapping.reserved_aliases_for(&self.id));
-            *review = restored.save();
+            let before = std::mem::replace(review, restored.save());
+            review.still_finding_as(&before);
             // Counted as a save counts them, so the next write keeps them
             // with the review.
             if self.counts.is_some() {
