@@ -19,7 +19,7 @@ pub use history::StepKind;
 pub(crate) use history::{Focus, Step};
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
-    Category, Detection, IdentitySnapshot, Review,
+    Category, Detection, IdentitySnapshot, Records, Review,
     merge_hints::MergeHint,
     restore::{ExportedIdentity, Linking, plan_join_past},
     saved::SavedReview,
@@ -781,13 +781,16 @@ impl ReviewText {
     /// Line this document up with a Project (`join_project_identities`):
     /// names the Project knows take its aliases, colliding ones the next free
     /// number, and the Project's other names are proposed wherever they occur.
+    /// `records`: the rest of its mapping a name new to it joins by
+    /// (`mdoc_pii::Review::join_arriving`).
     pub fn join(
         &mut self,
         project: &[ExportedIdentity],
+        records: &Records,
         reserved: &[String],
         linking: Linking,
     ) -> Result<(), CoreError> {
-        self.join_past(project, reserved, &[], linking)
+        self.join_past(project, records, reserved, &[], linking)
     }
 
     /// [`Self::join`] past `given`, the highest number the Project's
@@ -795,19 +798,21 @@ impl ReviewText {
     pub fn join_past(
         &mut self,
         project: &[ExportedIdentity],
+        records: &Records,
         reserved: &[String],
         given: &[(mdoc_pii::Category, u64)],
         linking: Linking,
     ) -> Result<(), CoreError> {
         let step = Step::new(StepKind::JoinProject, String::new(), Focus::default());
         self.step(step, |document, _| {
-            document.join_now(project, reserved, given, linking)
+            document.join_now(project, records, reserved, given, linking)
         })
     }
 
     fn join_now(
         &mut self,
         project: &[ExportedIdentity],
+        records: &Records,
         reserved: &[String],
         given: &[(mdoc_pii::Category, u64)],
         linking: Linking,
@@ -821,7 +826,7 @@ impl ReviewText {
         // A Project name met for the first time takes in this review's own
         // new name of the same wording (#1568), before the plan lines the
         // rest up by id.
-        let joined = match self.review.join_arriving(project, &[]) {
+        let joined = match self.review.join_arriving(project, records) {
             Ok(joined) => joined,
             Err(error) => {
                 self.review.restore_identity_snapshot(old);
@@ -940,28 +945,31 @@ impl ReviewText {
         &mut self,
         renames: &[ExportedIdentity],
         identities: &[ExportedIdentity],
+        records: &Records,
     ) -> Result<(), CoreError> {
         let step = Step::new(StepKind::JoinProject, String::new(), Focus::default());
-        self.step(step, |document, _| document.follow_now(renames, identities))
+        self.step(step, |document, _| {
+            document.follow_now(renames, identities, records)
+        })
     }
 
     /// Before a save writes its names: a name of this review new to the
     /// Project takes in the one name of `project` that holds its wording
-    /// and that this review never met, directly or through a record of
-    /// `linked` it took in, as one step (#1568,
+    /// and that this review never met, directly or through a linked record
+    /// of `records` it took in, as one step (#1568,
     /// `mdoc_pii::Review::join_arriving`). Nothing to join, no step.
     pub fn join_arriving(
         &mut self,
         project: &[ExportedIdentity],
-        linked: &[(String, Vec<String>)],
+        records: &Records,
     ) -> Result<(), CoreError> {
-        if !self.review.joins_arriving(project, linked) {
+        if !self.review.joins_arriving(project, records) {
             return Ok(());
         }
         let step = Step::new(StepKind::JoinProject, String::new(), Focus::default());
         self.step(step, |document, _| {
             let old = document.review.identity_snapshot();
-            let joined = match document.review.join_arriving(project, linked) {
+            let joined = match document.review.join_arriving(project, records) {
                 Ok(joined) => joined,
                 Err(error) => {
                     document.review.restore_identity_snapshot(old);
@@ -976,11 +984,12 @@ impl ReviewText {
         &mut self,
         renames: &[ExportedIdentity],
         identities: &[ExportedIdentity],
+        records: &Records,
     ) -> Result<(), CoreError> {
         let old = self.review.identity_snapshot();
         // A Project name met for the first time takes in this review's own
         // new name of the same wording (#1568).
-        let joined = match self.review.join_arriving(identities, &[]) {
+        let joined = match self.review.join_arriving(identities, records) {
             Ok(joined) => joined,
             Err(error) => {
                 self.review.restore_identity_snapshot(old);
@@ -1416,7 +1425,12 @@ mod tests {
             originals: vec![Arc::from("Ivan Petrov")],
         }];
         document
-            .join(&project, &["PERSON_1".into()], Linking::ByWording)
+            .join(
+                &project,
+                &Records::default(),
+                &["PERSON_1".into()],
+                Linking::ByWording,
+            )
             .unwrap();
         document.replace_all().unwrap();
         assert_eq!(document.text, "PERSON_4 and PERSON_5 signed.");
@@ -1804,7 +1818,9 @@ mod tests {
             custom: false,
             originals: vec![Arc::from("Ivan Petrov")],
         }];
-        document.join(&project, &[], Linking::ByWording).unwrap();
+        document
+            .join(&project, &Records::default(), &[], Linking::ByWording)
+            .unwrap();
         // Anna renumbered and Ivan proposed, in one step.
         assert_eq!(document.text, "Ivan Petrov and PERSON_2 signed.");
         assert_eq!(document.review.remaining(), 1);

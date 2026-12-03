@@ -13,7 +13,7 @@ mod manual;
 pub mod merge_hints;
 pub mod mrz;
 mod propagation;
-pub use identities::{Identity, IdentitySnapshot, Joined};
+pub use identities::{Identity, IdentitySnapshot, Joined, Records};
 pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials};
 pub mod numbering;
 pub mod restore;

@@ -226,6 +226,7 @@ impl Workspace {
         };
         let link = ProjectLink::of(project);
         let identities = project.mapping.exported();
+        let records = project.mapping.records();
         let reserved = project.mapping.reserved_aliases();
         let skip = project.skipped();
         let lists = project.lists.clone();
@@ -245,7 +246,7 @@ impl Workspace {
                 // it lacks.
                 view.pii.review_mut().reserve_aliases(&reserved);
                 view.project.attach(Some(link));
-                view.sync_project_identities(&identities, &identities, cx);
+                view.sync_project_identities(&identities, &identities, &records, cx);
             } else {
                 view.open_project_mapping(link, &identities, &reserved, cx);
                 view.pii.review_mut().leave_off(&not_names);
@@ -329,9 +330,9 @@ impl Workspace {
             }
             // A name of its own another open member saved first joins that
             // one before its names are folded (#1568).
-            let (identities, linked) = (project.mapping.exported(), project.mapping.linked());
+            let (identities, records) = (project.mapping.exported(), project.mapping.records());
             view.update(cx, |view, cx| {
-                view.join_arriving_names(&identities, &linked, cx)
+                view.join_arriving_names(&identities, &records, cx)
             })?;
         }
         let (link, identities, not_names, kept, merges) = {
@@ -440,11 +441,11 @@ impl Workspace {
         // id; no other member has them. A merge it makes again is one its
         // Undo took back, which the Project keeps (#1527 Decision 19).
         if !follow.is_empty() {
-            let exported = (self.projects.project(&link.id))
-                .map(|project| project.mapping.exported())
+            let (exported, records) = (self.projects.project(&link.id))
+                .map(|project| (project.mapping.exported(), project.mapping.records()))
                 .unwrap_or_default();
             let merged = view.update(cx, |view, cx| {
-                view.sync_project_identities(&follow, &exported, cx)
+                view.sync_project_identities(&follow, &exported, &records, cx)
             });
             if merged > 0 {
                 self.notices.post(text::NAMES_STAY_MERGED);
@@ -473,6 +474,9 @@ impl Workspace {
         if renames.is_empty() && !added {
             return Ok(());
         }
+        let records = (self.projects.project(&link.id))
+            .map(|project| project.mapping.records())
+            .unwrap_or_default();
         // Open members follow, each as an edit in its own history.
         for tab in &self.tabs {
             if tab.id() == id && renames.is_empty() {
@@ -482,7 +486,7 @@ impl Workspace {
                 && view.read(cx).project.is(&link.id)
             {
                 view.update(cx, |view, cx| {
-                    view.sync_project_identities(&renames, &exported, cx)
+                    view.sync_project_identities(&renames, &exported, &records, cx)
                 });
             }
         }
@@ -604,12 +608,15 @@ impl Workspace {
         };
         self.projects.numbered(project_id);
         self.write_project(project_id, cx);
+        let records = (self.projects.project(project_id))
+            .map(|project| project.mapping.records())
+            .unwrap_or_default();
         for tab in &self.tabs {
             if let Some(view) = tab.view()
                 && view.read(cx).project.is(project_id)
             {
                 view.update(cx, |view, cx| {
-                    view.sync_project_identities(&[], &exported, cx)
+                    view.sync_project_identities(&[], &exported, &records, cx)
                 });
             }
         }

@@ -183,19 +183,19 @@ impl DocumentView {
     /// Before this tab's names are folded into its Project: a name of its
     /// own new to the Project takes in the one name of `identities` holding
     /// its wording that this tab never met, one another open member saved
-    /// first, directly or through a record of `linked` it took in (#1568,
-    /// [`mdoc_pii::Review::join_arriving`]).
+    /// first, directly or through a linked record of `records` it took in
+    /// (#1568, [`mdoc_pii::Review::join_arriving`]).
     pub(crate) fn join_arriving_names(
         &mut self,
         identities: &[ExportedIdentity],
-        linked: &[(String, Vec<String>)],
+        records: &mdoc_pii::Records,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        if !self.pii.review.joins_arriving(identities, linked) {
+        if !self.pii.review.joins_arriving(identities, records) {
             return Ok(());
         }
         let old = self.pii.review.identity_snapshot();
-        let joined = match self.pii.review.join_arriving(identities, linked) {
+        let joined = match self.pii.review.join_arriving(identities, records) {
             Ok(joined) => joined,
             Err(error) => {
                 self.pii.review.restore_identity_snapshot(old);
@@ -211,19 +211,21 @@ impl DocumentView {
     /// by a merge, and this tab's identity of each id takes its alias; one
     /// it merged in is merged here too, even after this tab's Undo took it
     /// back, since the Project keeps it (#1527 Decision 19). A Project name
-    /// this tab meets for the first time takes in its own new name of the
-    /// same wording ([`mdoc_pii::Review::join_arriving`]); the others it
-    /// lacks are added. Returns how many of the Project's merges it made here.
+    /// this tab meets for the first time, or a linked record of `records`
+    /// it never met, takes in its own new name of the same wording
+    /// ([`mdoc_pii::Review::join_arriving`]); the others it lacks are
+    /// added. Returns how many of the Project's merges it made here.
     pub(crate) fn sync_project_identities(
         &mut self,
         renames: &[ExportedIdentity],
         identities: &[ExportedIdentity],
+        records: &mdoc_pii::Records,
         cx: &mut Context<Self>,
     ) -> usize {
         self.project.set_names(identities.to_vec());
         let source = self.editor.read(cx).text().to_owned();
         let old = self.pii.review.identity_snapshot();
-        let joined = match self.pii.review.join_arriving(identities, &[]) {
+        let joined = match self.pii.review.join_arriving(identities, records) {
             Ok(joined) => joined,
             Err(error) => {
                 self.pii.review.restore_identity_snapshot(old.clone());

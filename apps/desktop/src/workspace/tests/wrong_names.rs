@@ -3233,21 +3233,6 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Merge, 2, 0, true),
         ],
     ),
-    // #1568's join fixes it: from the sweep of 2825-3624, a Forget while
-    // document 0 is closed, then one alias named two ids in it (pinned as
-    // #1547's): two members' one name was two identities.
-    (
-        2937,
-        &[
-            op(Mark, 0, 0, true),
-            op(MoveNew, 1, 0, true),
-            op(Close, 0, 0, true),
-            op(Move, 0, 1, true),
-            op(Forget, 1, 0, true),
-            op(Scan, 1, 0, true),
-            op(Apply, 0, 0, true),
-        ],
-    ),
     // #1568's join fixes it: from the sweep of 2825-3624, merged names
     // meeting a move left Northwind merged and apart (pinned as #1551's).
     (
@@ -3403,6 +3388,25 @@ const FOUND: &[(u64, &[Op])] = &[
 /// The sequences found that still break a rule, each an open issue, with
 /// what its failure says. The search skips their seeds.
 const OPEN: &[(u64, &str, &[Op])] = &[
+    // From the sweep of 2825-3624 (#1550's lane): a Forget while document
+    // 0 is closed, then it opens and one alias names two ids in it: its
+    // saved review still holds the forgotten name (#1547). It passed with
+    // #1568's first join only by giving that stale name the new one's id,
+    // which a join no longer does (review of #1579, round 3, finding 1).
+    // #1547.
+    (
+        2937,
+        "names two ids",
+        &[
+            op(Mark, 0, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Close, 0, 0, true),
+            op(Move, 0, 1, true),
+            op(Forget, 1, 0, true),
+            op(Scan, 1, 0, true),
+            op(Apply, 0, 0, true),
+        ],
+    ),
     // Found by #1572's sweep: after a merge, a Forget and moves, a move
     // gives a name its destination held (ORG_1, Elm Row) Northwind's
     // wording, unlinked.

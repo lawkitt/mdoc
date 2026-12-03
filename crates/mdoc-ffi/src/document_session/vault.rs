@@ -160,6 +160,7 @@ impl DocumentSession {
                 document.review.set_numbers(numbers);
                 document.review.join_past(
                     &project.mapping.exported(),
+                    &project.mapping.records(),
                     &reserved,
                     &given,
                     Linking::ByWording,
@@ -602,12 +603,12 @@ impl Document {
             return Ok(());
         };
         let store = vault.store();
-        let identities = match (&place.project, &place.id) {
-            (Some(project), _) => store.project(project)?.mapping.exported(),
-            (None, Some(document)) => store.document(document)?.mapping.exported(),
-            (None, None) => Vec::new(),
+        let mapping = match (&place.project, &place.id) {
+            (Some(project), _) => store.project(project)?.mapping,
+            (None, Some(document)) => store.document(document)?.mapping,
+            (None, None) => Default::default(),
         };
-        self.review.follow_project(follow, &identities)
+        (self.review).follow_project(follow, &mapping.exported(), &mapping.records())
     }
 
     /// Join its Project as stored now: only when another document changed
@@ -627,8 +628,13 @@ impl Document {
             Some(document) => project.mapping.reserved_aliases_for(document),
             None => project.mapping.reserved_aliases(),
         };
-        self.review
-            .join(&project.mapping.exported(), &reserved, Linking::ById)?;
+        let records = project.mapping.records();
+        (self.review).join(
+            &project.mapping.exported(),
+            &records,
+            &reserved,
+            Linking::ById,
+        )?;
         self.review.dismiss_pairs(&project.dismissed_hints);
         // Only once joined: a join that failed must be tried again.
         place.synced = Some(project.mapping.identities);
@@ -643,7 +649,7 @@ impl Document {
             return Ok(());
         };
         let project = vault.store().project(&id)?;
-        (self.review).join_arriving(&project.mapping.exported(), &project.mapping.linked())
+        (self.review).join_arriving(&project.mapping.exported(), &project.mapping.records())
     }
 
     /// The title, in its record too once saved, and the origin it takes
@@ -753,7 +759,12 @@ fn open_review(
         review.review.reserve_aliases(&reserved);
         if project.is_some() {
             // A join that cannot apply leaves the review as it was saved.
-            let _ = review.join(&mapping.exported(), &reserved, Linking::ById);
+            let _ = review.join(
+                &mapping.exported(),
+                &mapping.records(),
+                &reserved,
+                Linking::ById,
+            );
             review.forget_undo();
         }
     }

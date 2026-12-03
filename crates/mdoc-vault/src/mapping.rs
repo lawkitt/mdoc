@@ -476,14 +476,21 @@ impl Mapping {
         self.identities.iter().find(|i| i.names(alias))
     }
 
-    /// Its records linked into another, each id with its own wordings: a
-    /// review joins a name new to the Project through one it never met
-    /// (`mdoc_pii::Review::join_arriving`, #1568).
-    pub fn linked(&self) -> Vec<(String, Vec<String>)> {
-        (self.identities.iter())
-            .filter(|identity| identity.merged_into.is_some())
-            .map(|identity| (identity.id.clone(), identity.originals.clone()))
-            .collect()
+    /// What a review joining a name new to the Project reads besides its
+    /// names (`mdoc_pii::Review::join_arriving`, #1568): its records linked
+    /// into another, each id with its own wordings, and every id it holds
+    /// a record of or folded in, forgotten ones too.
+    pub fn records(&self) -> mdoc_pii::Records {
+        mdoc_pii::Records {
+            linked: (self.identities.iter())
+                .filter(|identity| identity.merged_into.is_some())
+                .map(|identity| (identity.id.clone(), identity.originals.clone()))
+                .collect(),
+            stored: (self.identities.iter())
+                .flat_map(|identity| std::iter::once(&identity.id).chain(&identity.folded))
+                .cloned()
+                .collect(),
+        }
     }
 
     /// The identities that still restore, as a review takes them: each

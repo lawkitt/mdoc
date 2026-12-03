@@ -523,6 +523,7 @@ impl Workspace {
                 .map(|(_, before)| project.mapping.renames_since(before))
                 .unwrap_or_default();
             let exported = project.mapping.exported();
+            let records = project.mapping.records();
             let reserved = project.mapping.reserved_aliases();
             for tab in self.tabs.iter() {
                 let Some(view) = tab.view() else {
@@ -537,7 +538,7 @@ impl Workspace {
                 if member {
                     view.update(cx, |view, cx| {
                         view.pii.review_mut().reserve_aliases(&reserved);
-                        view.sync_project_identities(&renames, &exported, cx);
+                        view.sync_project_identities(&renames, &exported, &records, cx);
                     });
                 }
             }

@@ -1751,17 +1751,26 @@ fn a_plain_edit_before_a_correction_moves_its_applied_range() {
 
 /// #1568: another open member saved the same new name first. This
 /// review's name takes the Project name's id when the review never met it,
-/// or is merged into the one it knows when that one took in a name the
-/// review never met; a Project name the review met (a name split off it
-/// here, say) is never joined again.
+/// or is merged into the one it knows through a linked record it never met
+/// that holds the name itself; a Project name the review met (a name split
+/// off it here, say) is never joined again, nor is a name whose id the
+/// mapping holds, forgotten or not.
 #[test]
 fn a_new_name_joins_the_one_another_member_saved_first() {
+    use crate::{Joined, Records};
     let source = "Clara Moss met Bob Hart.";
     let with = |alias: &str, id: &str, originals: &[&str], absorbed: &[&str]| ExportedIdentity {
         id: id.into(),
         absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
         ..identity(alias, Category::Person, originals)
     };
+    let records = |linked: &[(&str, &[&str])], stored: &[&str]| Records {
+        linked: (linked.iter())
+            .map(|(id, w)| (id.to_string(), w.iter().map(|w| w.to_string()).collect()))
+            .collect(),
+        stored: stored.iter().map(|id| id.to_string()).collect(),
+    };
+    let none = Records::default();
     let fresh = || {
         let mut review = Review::default();
         review.refresh(source);
@@ -1774,34 +1783,75 @@ fn a_new_name_joins_the_one_another_member_saved_first() {
     // Never met: Clara takes its id and alias.
     let (mut review, clara, _) = fresh();
     let project = [with("PERSON_7", "p", &["Clara Moss"], &[])];
-    let joined = review.join_arriving(&project, &[]).unwrap();
+    let joined = review.join_arriving(&project, &none).unwrap();
     let change = (clara, "PERSON_7".into(), Category::Person, false);
     assert_eq!(joined.changes, [change]);
     assert_eq!(review.identity_by_key("p"), Some(clara));
+    // Clara's id is one the mapping holds (a forgotten name's, say): she is
+    // not new, and never takes another's id.
+    let (review, clara, _) = fresh();
+    let key = review.identity(clara).unwrap().key.clone();
+    assert!(!review.joins_arriving(&project, &records(&[], &[&key])));
     // Met, as Bob: Clara stays her own.
     let (mut review, clara, bob) = fresh();
     review.rekey(bob, "p").unwrap();
-    assert!(!review.joins_arriving(&project, &[]));
+    assert!(!review.joins_arriving(&project, &none));
     assert_eq!(
-        review.join_arriving(&project, &[]).unwrap(),
-        crate::Joined::default()
+        review.join_arriving(&project, &none).unwrap(),
+        Joined::default()
     );
     // Met, and it took in an id never met here that holds no wording of
     // its own (folded in): Clara, split off it here say, stays her own.
     let project = [with("PERSON_7", "p", &["Bob Hart", "Clara Moss"], &["q"])];
-    assert!(!review.joins_arriving(&project, &[]));
-    let other = [("q".to_string(), vec!["Bob Hart".to_string()])];
-    assert!(!review.joins_arriving(&project, &other));
+    assert!(!review.joins_arriving(&project, &none));
+    assert!(!review.joins_arriving(&project, &records(&[("q", &["Bob Hart"])], &[])));
     // Met, and it took in a linked record never met here that holds
     // Clara: Clara is merged into it.
-    let linked = [("q".to_string(), vec!["Clara Moss".to_string()])];
+    let linked = records(&[("q", &["Clara Moss"])], &[]);
     let joined = review.join_arriving(&project, &linked).unwrap();
     assert_eq!(joined.merges, [(clara, bob)]);
     assert!(joined.changes.is_empty());
-    // Never met, but its alias is another name's here: no join, the
-    // rejoin's numbering settles it.
-    let (review, _, bob) = fresh();
+    // Never met, and its alias is another new name's here: that one takes
+    // the next free alias, and Clara the Project's.
+    let (mut review, clara, bob) = fresh();
     let taken = review.identity(bob).unwrap().alias.clone();
     let project = [with(&taken, "p", &["Clara Moss"], &[])];
-    assert!(!review.joins_arriving(&project, &[]));
+    let joined = review.join_arriving(&project, &none).unwrap();
+    assert_eq!(joined.changes.len(), 2, "{:?}", joined.changes);
+    assert_eq!(joined.changes[0].0, bob);
+    assert_ne!(joined.changes[0].1, taken);
+    assert_eq!((joined.changes[1].0, &joined.changes[1].1), (clara, &taken));
+}
+
+/// #1568: two names of this review that the Project linked into one group
+/// it knows, each through a record of its own, both join it in one go.
+#[test]
+fn two_new_names_join_one_group_through_two_linked_records() {
+    use crate::Records;
+    let source = "Clara Moss met Bob Hart and Anna Lee.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let clara = review.add_manual(source, 0..10, Category::Person).unwrap();
+    let bob = review.add_manual(source, 15..23, Category::Person).unwrap();
+    let anna = review.add_manual(source, 28..36, Category::Person).unwrap();
+    let [clara, bob, anna] = [clara, bob, anna].map(|g| review.variant_identity(g).unwrap());
+    review.rekey(bob, "p").unwrap();
+    let project = [ExportedIdentity {
+        id: "p".into(),
+        absorbed: vec!["q".into(), "r".into()],
+        ..identity(
+            "PERSON_7",
+            Category::Person,
+            &["Bob Hart", "Clara Moss", "Anna Lee"],
+        )
+    }];
+    let records = Records {
+        linked: vec![
+            ("q".into(), vec!["Clara Moss".into()]),
+            ("r".into(), vec!["Anna Lee".into()]),
+        ],
+        stored: Vec::new(),
+    };
+    let joined = review.join_arriving(&project, &records).unwrap();
+    assert_eq!(joined.merges, [(clara, bob), (anna, bob)]);
 }
