@@ -253,6 +253,28 @@ impl DocumentView {
     pub(crate) fn alias_held(&self) -> bool {
         self.pii.mapping.held.is_some()
     }
+    /// Rename `id` from the mapping panel's header to `alias` (tests).
+    #[cfg(test)]
+    pub(crate) fn rename_from_header(
+        &mut self,
+        id: u64,
+        alias: &str,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.edit_header_alias(id, alias.to_string(), window, cx);
+        self.commit_header_alias(id, window, cx);
+        self.pii.error.clone().map_or(Ok(()), Err)
+    }
+    /// Type `alias` in the mapping panel header's field (tests).
+    #[cfg(test)]
+    pub(crate) fn type_header_alias(&mut self, alias: &str, cx: &mut Context<Self>) {
+        let input = self.pii.mapping.header_alias.clone();
+        input.update(cx, |input, cx| {
+            input.set_value(alias.to_string(), cx);
+            cx.emit(crate::document::markdown_search::SearchInputEvent::Changed);
+        });
+    }
     /// "Use it anyway": run the rename refused because another name has or
     /// had its alias, moving the alias to this name (#1527 Decision 6b).
     pub(in crate::review) fn use_held_alias(&mut self, cx: &mut Context<Self>) {

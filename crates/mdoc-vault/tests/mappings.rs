@@ -317,7 +317,9 @@ fn a_moved_custom_alias_leaves_the_name_that_held_it() {
         use mdoc_pii::numbering::Numbering;
         let numbers = before.numbers(0);
         assert_eq!(numbers.holder("CLIENT").as_deref(), Some("e"));
-        assert_eq!(numbers.holder("WITNESS").as_deref(), Some("a"));
+        // An earlier alias may be generated (nothing records which): held
+        // by no one, it stays reserved.
+        assert_eq!(numbers.holder("WITNESS"), None);
         assert_eq!(numbers.holder("ORG_1"), None);
     }
     let mut renamed = north;

@@ -175,6 +175,7 @@ impl DocumentView {
         let input = self.pii.mapping.header_alias.clone();
         input.update(cx, |input, cx| input.set_value(alias, cx));
         self.pii.mapping.header_edit = Some(id);
+        self.pii.mapping.held = None;
         window.focus(&input.read(cx).focus_handle(cx), cx);
         cx.notify();
     }

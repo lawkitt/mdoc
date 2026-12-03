@@ -598,22 +598,15 @@ impl Mapping {
         numbers
     }
 
-    /// Tell `numbers` which id holds or held each custom alias here, where
-    /// it knows no holder yet: a custom alias another name holds or held
-    /// is moved only by hand (#1527 Decision 6b).
+    /// Tell `numbers` which id holds each custom alias here, where it knows
+    /// no holder yet: a custom alias another name holds is moved only by
+    /// hand (#1527 Decision 6b).
     pub fn hold_custom(&self, numbers: &Numbers) {
         use mdoc_pii::numbering::Numbering;
-        for identity in &self.identities {
-            let current = identity.custom || parse_alias(&identity.alias).is_none();
-            let custom = (current.then_some(&identity.alias).into_iter()).chain(
-                identity
-                    .previous
-                    .iter()
-                    .filter(|a| parse_alias(a).is_none()),
-            );
-            for alias in custom {
-                numbers.hold(alias, &identity.id);
-            }
+        // Its earlier aliases may be generated (nothing records which):
+        // held by no one, they stay reserved.
+        for identity in self.identities.iter().filter(|i| i.custom) {
+            numbers.hold(&identity.alias, &identity.id);
         }
     }
 

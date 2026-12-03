@@ -149,3 +149,72 @@ fn a_custom_alias_another_member_gave_moves_only_by_hand(cx: &mut TestAppContext
 fn a_custom_alias_the_project_gives_another_moves_only_by_hand(cx: &mut TestAppContext) {
     refused_then_moved(cx, true);
 }
+
+/// A document in no Project: Ann gave CLIENT up for WITNESS, and Bob takes
+/// it by "Use it anyway". Its save moves CLIENT off Ann in its own mapping,
+/// or the saved text's CLIENT would restore as Ann (review of #1583).
+#[gpui::test]
+fn an_unfiled_save_keeps_a_confirmed_move(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Person;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Ann Lee paid. Bob Ray signed.",
+        &[("Ann Lee", Person), ("Bob Ray", Person)],
+    );
+    let view = view_of(&tabs, cx, tab);
+    rename(&view, cx, "PERSON_1", "CLIENT", false).unwrap();
+    settle(cx);
+    rename(&view, cx, "CLIENT", "WITNESS", false).unwrap();
+    settle(cx);
+    let refused = rename(&view, cx, "PERSON_2", "CLIENT", false).unwrap_err();
+    assert!(refused.contains("Use it anyway"), "{refused}");
+    rename(&view, cx, "PERSON_2", "CLIENT", true).unwrap();
+    settle(cx);
+    assert_eq!(text_of(&view, cx), "WITNESS paid. CLIENT signed.");
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
+    let stored = vault(&tabs, cx).document(document.as_str()).unwrap();
+    let holders: Vec<_> = (stored.mapping.identities.iter())
+        .filter(|i| i.alias == "CLIENT" || i.previous.iter().any(|p| p == "CLIENT"))
+        .map(|i| i.originals.clone())
+        .collect();
+    assert_eq!(holders, [["Bob Ray"]]);
+}
+
+/// The panel header after a refusal: typing another alias takes "Use it
+/// anyway" away, so it never moves the alias refused before (review of
+/// #1583).
+#[gpui::test]
+fn the_panel_header_forgets_a_refusal_once_edited(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Person;
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Ann Lee paid. Bob Ray signed.",
+        &[("Ann Lee", Person), ("Bob Ray", Person)],
+    );
+    let view = view_of(&tabs, cx, tab);
+    rename(&view, cx, "PERSON_1", "CLIENT", false).unwrap();
+    rename(&view, cx, "CLIENT", "WITNESS", false).unwrap();
+    let bob = view.read_with(cx, |view, _| {
+        view.pii.review().identity_by_alias("PERSON_2").unwrap()
+    });
+    let refused = view
+        .update_in(cx, |view, window, cx| {
+            view.rename_from_header(bob, "CLIENT", window, cx)
+        })
+        .unwrap_err();
+    assert!(refused.contains("Use it anyway"), "{refused}");
+    view.read_with(cx, |view, _| assert!(view.alias_held()));
+    view.update(cx, |view, cx| view.type_header_alias("DEAL", cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| assert!(!view.alias_held()));
+}

@@ -458,6 +458,18 @@ impl MappingUi {
                 )
                 .detach();
             }
+            if placeholder == text::NEW_ALIAS {
+                // The panel header's alias: a refusal answers the alias it
+                // was given, never one typed or a name chosen after it.
+                cx.subscribe(
+                    &input,
+                    |this, _, _: &markdown_search::SearchInputEvent, cx| {
+                        this.pii.mapping.held = None;
+                        cx.notify();
+                    },
+                )
+                .detach();
+            }
             input
         };
         Self {

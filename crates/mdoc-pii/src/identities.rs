@@ -21,6 +21,10 @@ pub enum RenameRefusal {
 impl RenameRefusal {
     pub const HELD: &'static str = "Another name has or had that alias.";
 }
+/// A generated alias, or an earlier alias of another name (which may be
+/// one): it stays with that name.
+const STAYS: &str =
+    "That alias is another name's, given to it or used before. Choose another alias.";
 impl std::fmt::Display for RenameRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -1210,20 +1214,26 @@ impl Review {
                 "That alias is already present in the document. Choose a different alias.".into(),
             );
         }
-        // No mention uses the alias any more (checked above): names idle
-        // here that hold it, earlier aliases of others, and a name the
-        // Project's numbering gives it to hand it over only when the user
-        // confirms.
+        // No mention uses the alias any more (checked above). A generated
+        // alias stays with its id for good (ADR 0133, #1527 Decision 6),
+        // and an earlier alias of another name may be one: nothing records
+        // which, so it is refused outright. A custom alias an idle name
+        // here holds, or that the Project's numbering gives another name,
+        // moves only when the user confirms.
         let idle: Vec<_> = self
             .identities
             .ids()
             .filter(|&other| other != id && self.identity(other).is_some_and(|i| i.alias == alias))
             .collect();
-        let retired: Vec<u64> = (self.identities.policy.retired.iter())
-            .filter(|(holder, retired)| **holder != id && retired.iter().any(|a| a == alias))
-            .map(|(holder, _)| *holder)
-            .collect();
-        if (!idle.is_empty() || !retired.is_empty()) && !moving {
+        if (idle.iter()).any(|&other| self.identity(other).is_some_and(|i| !i.custom_alias)) {
+            return Err(RenameRefusal::Refused(STAYS.into()));
+        }
+        let earlier = (self.identities.policy.retired.iter())
+            .any(|(holder, retired)| *holder != id && retired.iter().any(|a| a == alias));
+        if earlier {
+            return Err(RenameRefusal::Refused(STAYS.into()));
+        }
+        if !idle.is_empty() && !moving {
             return Err(RenameRefusal::Held);
         }
         // Its numbering, which a Project's open members share, never gives
@@ -1235,7 +1245,7 @@ impl Review {
             .claim(alias, &identity.key, &|holder| !moving && !own(holder))
             .map_err(|_| RenameRefusal::Held)?;
         let elsewhere = before.is_some_and(|holder| !own(&holder));
-        let moved = !idle.is_empty() || !retired.is_empty() || elsewhere;
+        let moved = !idle.is_empty() || elsewhere;
         for other in idle {
             let mut idle = self.identity(other).unwrap().clone();
             idle.alias = self.allocate_alias(idle.category);
@@ -1243,14 +1253,6 @@ impl Review {
             Arc::make_mut(&mut self.identities.policy)
                 .edited
                 .insert(other, Arc::new(idle));
-        }
-        if !retired.is_empty() {
-            let policy = Arc::make_mut(&mut self.identities.policy);
-            for holder in retired {
-                if let Some(aliases) = policy.retired.get_mut(&holder) {
-                    aliases.retain(|a| a != alias);
-                }
-            }
         }
         identity.alias = alias.into();
         identity.custom_alias = true;
@@ -1798,20 +1800,12 @@ impl Review {
         self.numbering = super::Source(numbering);
         let aliases: Vec<String> = self.occupied_tokens.iter().cloned().collect();
         self.numbering.0.learn(&mut aliases.into_iter());
-        // The custom aliases its names hold or held, where the numbering
-        // knows no holder yet.
+        // The custom aliases its names hold, where the numbering knows no
+        // holder yet. An earlier alias may be generated (nothing records
+        // which), so it is held by no one, and refused.
         for id in self.identities.ids().collect::<Vec<_>>() {
-            let Some(identity) = self.identities.get(id) else {
-                continue;
-            };
-            let held = (identity.custom_alias.then_some(&identity.alias).into_iter()).chain(
-                self.identities
-                    .retired_aliases(id)
-                    .iter()
-                    .filter(|a| super::restore::parse_alias(a).is_none()),
-            );
-            for alias in held {
-                self.numbering.0.hold(alias, &identity.key);
+            if let Some(identity) = self.identities.get(id).filter(|i| i.custom_alias) {
+                self.numbering.0.hold(&identity.alias, &identity.key);
             }
         }
     }

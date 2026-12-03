@@ -91,6 +91,13 @@ pub(in crate::workspace) struct Names {
     pub(super) split: Vec<String>,
     /// What its numbering gave, which its mapping keeps while Unfiled.
     pub(super) given: Vec<(mdoc_pii::Category, u64)>,
+    /// Custom aliases "use it anyway" moved to its names
+    /// (`Review::unsent_alias_moves`), every save: its own mapping's other
+    /// holder gives each up before the fold, which keeps a holder's alias
+    /// otherwise (#1532). A move applies only while the names still give
+    /// it, so a second save moves nothing more. A Project takes them at
+    /// its fold.
+    pub(super) moves: Vec<(String, String)>,
 }
 
 /// What a job writes of one tab's document, read at the head of the
