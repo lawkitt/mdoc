@@ -2701,6 +2701,75 @@ const FOUND: &[(u64, &[Op])] = &[
 /// The sequences found that still break a rule, each an open issue, with
 /// what its failure says. The search skips their seeds.
 const OPEN: &[(u64, &str, &[Op])] = &[
+    // Found by #1572's sweep: after a Forget in another member, a document
+    // moved in shows ORG_3, which its Project cannot restore.
+    // #1569.
+    (
+        2127,
+        "document 1's Project leaves ORG_3 unrestored",
+        &[
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 0, true),
+            op(Forget, 2, 0, true),
+            op(Move, 1, 4, true),
+        ],
+    ),
+    // Found by #1572's sweep: after a merge, a Forget and moves, a move
+    // gives a name its destination held (ORG_1, Elm Row) Northwind's
+    // wording, unlinked.
+    // #1551.
+    (
+        2098,
+        "a move changed",
+        &[
+            op(Mark, 1, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Mark, 0, 1, true),
+            op(MoveNew, 0, 0, true),
+            op(Merge, 0, 9, true),
+            op(Forget, 2, 5, true),
+            op(Move, 1, 2, true),
+            op(Move, 1, 1, true),
+        ],
+    ),
+    // Found by #1572's sweep, on main as well: two members each mark
+    // Northwind, both move into one new Project and save it as two
+    // identities; a merge then leaves it merged and apart.
+    // #1568.
+    (
+        2025,
+        "is merged as ORG_2 and apart as ORG_3 in one Project",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // The same, the merge made in the other member.
+    // #1568.
+    (
+        2085,
+        "is merged as ORG_2 and apart as ORG_3 in one Project",
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
     // #1568. Seed 672's class F sequence, out of FOUND: Dmitry arrives
     // linked into Anna's group (PERSON_3 into PERSON_1) while the Project
     // holds him apart as PERSON_5, one wording on two records. The wording
