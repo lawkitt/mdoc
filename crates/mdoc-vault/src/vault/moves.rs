@@ -443,8 +443,8 @@ impl Vault {
             Landing::Unfiled(mapping) => {
                 let mut local = mapping.clone();
                 local.reserve_strays(&strays);
-                let linked = local.arriving(&linked, live.0);
-                local.fold_document(&exported, &linked, None);
+                links.extend(local.arriving(&linked, live.0));
+                local.fold_document(&exported, &links, None);
                 local.adopt(&bound, mapping, &brought, live.0);
                 gather(mapping, &local);
                 (None, local)
@@ -970,10 +970,19 @@ fn realias(
     // id, else the one group alone holding a wording of its own. Records
     // linked into one group are that one holder of their wordings. A group
     // `to` forgot holds no name: its wordings may be another's there now
-    // (property test seed 882).
+    // (property test seed 882). Nor does a record `to` forgot inside a
+    // group it still shows (a Forget of a name merged into another): its
+    // id is no one's there now (#1551, seed 882 again).
     let to_groups = to.exported();
+    // One a new id replaced (it holds the old one folded in) gives way to
+    // that one, as `bound` reads it.
+    let forgot = |key: &str| {
+        (to.identity(key)).is_some_and(|i| i.originals.is_empty() && i.not_a_name_by.is_none())
+            && !(to.identities.iter()).any(|i| i.folded.iter().any(|folded| folded == key))
+    };
     let held_in = |key: &str, own: &[Arc<str>]| {
         (to.bound(key).map(|root| root.id.clone()))
+            .filter(|_| !forgot(key))
             .filter(|root| to_groups.iter().any(|group| group.id == *root))
             .or_else(|| sole_holder(&to_groups, own).map(|at| to_groups[at].id.clone()))
     };
@@ -1195,13 +1204,12 @@ fn realias(
             }
             // Its own name arriving too: the group takes the id of the one
             // there, so it joins that one. Where this review has that one
-            // already, apart, the group follows it into that one: one id
-            // is one identity (#1551).
+            // already, outside the group, the group follows it into that
+            // one: one id is one identity (#1551).
             if let Some(own) = own_root {
-                match review
-                    .identity_by_key(&target)
-                    .filter(|there| *there != local)
-                {
+                let outside =
+                    |there: &u64| *there != local && !review.absorbed_keys(local).contains(&target);
+                match review.identity_by_key(&target).filter(outside) {
                     Some(there) => {
                         review.follow_merge(local, there)?;
                         merges.push((local, there));

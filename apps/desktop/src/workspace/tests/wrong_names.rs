@@ -2961,6 +2961,51 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 0, 5, true),
         ],
     ),
+    // #1551, from this lane's sweep: seed 2098's whole sequence, out of
+    // OPEN. A move to Unfiled flattened a merge the Project held into one
+    // record; moved back where the merged name was forgotten, its wording
+    // went to the held name. Fixed: a move to Unfiled keeps the merge's
+    // links, as a merge made Unfiled is kept.
+    (
+        2098,
+        &[
+            op(Mark, 1, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Mark, 0, 1, true),
+            op(MoveNew, 0, 0, true),
+            op(Merge, 0, 0, true),
+            op(Forget, 2, 0, true),
+            op(Move, 1, 2, true),
+            op(Move, 1, 0, true),
+            op(Move, 1, 1, true),
+        ],
+    ),
+    // #1551, from this lane's sweep (it fails on main too): a name the
+    // Project forgot inside a group it still shows (Anna, merged into
+    // Boris) counted as held there by its id, so Anna's wording went to
+    // Boris. Fixed: a record the Project forgot holds no name.
+    (
+        882,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Mark, 1, 0, true),
+            op(CopyOut, 0, 0, true),
+            op(Move, 0, 0, true),
+            op(Mark, 0, 0, true),
+            op(Merge, 0, 0, true),
+            op(Save, 0, 0, true),
+            op(Move, 0, 5, true),
+            op(UndoMove, 0, 0, true),
+            op(ReplaceAndCopy, 0, 0, true),
+            op(Forget, 1, 8, true),
+            op(Move, 0, 3, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -3300,6 +3345,23 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(UndoMove, 1, 0, true),
             op(Redo, 1, 0, true),
             op(Move, 1, 3, true),
+        ],
+    ),
+    // From this lane's sweep of 4225-4424 (#1551's): two members save one
+    // wording as two identities, and a merge leaves it merged and apart, as
+    // seed 1833.
+    // #1568.
+    (
+        4390,
+        "is merged as",
+        &[
+            op(Mark, 0, 1, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 1, true),
         ],
     ),
     // Class C, no move: merges in two members, one right after the other,
