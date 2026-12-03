@@ -176,8 +176,11 @@ rm -rf "$results"
 rc=0
 (cd apps/android && ANDROID_SERIAL=$serial ./gradlew "${gradle[@]}") 2>&1 | tee "$connected" || rc=$?
 if [ "$rc" -ne 0 ]; then
-  # Only when no test reported: a test's own failure stays the commit's,
-  # whatever adb logged after it.
+  # A device that died under the tests: Gradle reports that as failing
+  # tests, which are not the commit's.
+  device_answers || device_failed "stopped answering during the instrumented tests"
+  # Otherwise only when no test reported: a test's own failure stays the
+  # commit's, whatever adb logged after it.
   if ! grep -rqs "<testcase" "$results" &&
     grep -qE "No compatible devices connected|Unknown API Level|ShellCommandUnresponsiveException" "$connected"; then
     device_failed "had no usable device for Gradle"
