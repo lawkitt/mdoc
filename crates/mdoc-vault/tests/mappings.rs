@@ -1089,6 +1089,166 @@ fn a_project_left_stays_and_moving_back_keeps_names_in_use() {
     ));
 }
 
+/// The Undo offered after a move is refused, writing nothing, once either
+/// mapping changed since: the one it went to, or the one it left (#1527
+/// Decision 20). Names numbered meanwhile and never used change nothing.
+#[test]
+fn a_move_is_not_undone_once_either_mapping_changed() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (letter_project, letter) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Ann Lee"])],
+        "Letter",
+    );
+    let (memo_project, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Bob Hart"])],
+        "Memo",
+    );
+    let refused = |undo: &MoveUndo, place: Option<&str>| {
+        let before = (vault.document(&letter).unwrap(), vault.projects());
+        assert!(
+            matches!(vault.undo_move(undo), Err(VaultError::ChangedSinceMove)),
+            "refused"
+        );
+        let after = (vault.document(&letter).unwrap(), vault.projects());
+        assert_eq!(before, after, "nothing written");
+        assert_eq!(after.0.project.as_deref(), place);
+    };
+    let rename = |project: &str, alias: &str, to: &str| {
+        (vault.update_project(project, |p| {
+            let ann = p.mapping.identity_named(alias).unwrap().id.clone();
+            let identity = p.mapping.identities.iter_mut().find(|i| i.id == ann);
+            identity.unwrap().alias = to.into();
+        }))
+        .unwrap();
+    };
+    // The Project it went to: Ann renamed there.
+    let moved = vault.move_document(&letter, Some(&memo_project)).unwrap();
+    vault
+        .update_project(&memo_project, |p| {
+            p.mapping.given.push(("PERSON".into(), 9))
+        })
+        .unwrap();
+    assert_eq!(text(&vault, &letter), "PERSON_2 wrote.");
+    rename(&memo_project, "PERSON_2", "WITNESS");
+    refused(&moved.undo, Some(&memo_project));
+    // The Project it left: Bob renamed there.
+    let (other_project, _) = saved(&vault, "", &[], "Other");
+    let moved = vault.move_document(&letter, Some(&other_project)).unwrap();
+    rename(&memo_project, "PERSON_1", "CLIENT");
+    refused(&moved.undo, Some(&other_project));
+    // Unfiled, its own mapping: a name added there.
+    let moved = vault.move_document(&letter, None).unwrap();
+    (vault.update_document(&letter, |d| {
+        d.mapping.merge(&[person("PERSON_2", &["Carl Diaz"])]);
+    }))
+    .unwrap();
+    refused(&moved.undo, None);
+    // Untouched, it moves back.
+    let moved = vault.move_document(&letter, Some(&letter_project)).unwrap();
+    let back = vault.undo_move(&moved.undo).unwrap();
+    assert_eq!(back.document.project, None);
+}
+
+/// Project `id`'s names holding `wordings`, each with whether a merge's link
+/// joins it to another.
+fn linked_names(vault: &Vault, id: &str, wordings: &[&str]) -> Vec<(String, bool)> {
+    let mapping = vault.project(id).unwrap().mapping;
+    (mapping.identities.iter())
+        .filter(|i| i.originals.iter().any(|o| wordings.contains(&o.as_str())))
+        .map(|i| {
+            let linked = i.merged_into.is_some()
+                || (mapping.identities.iter()).any(|j| j.merged_into.as_ref() == Some(&i.id));
+            (i.alias.clone(), linked)
+        })
+        .collect()
+}
+
+/// An Unfiled document whose Ann is merged into Bob.
+fn merged_unfiled(vault: &Vault) -> String {
+    let letter = new_document(vault, None, "Letter", "PERSON_2 met PERSON_2.");
+    let names = mapping(&[
+        person("PERSON_1", &["Ann Lee"]),
+        person("PERSON_2", &["Bob Hart"]),
+    ]);
+    (vault.update_document(&letter, |d| {
+        d.mapping = names;
+        let bob = d.mapping.identity_named("PERSON_2").unwrap().id.clone();
+        let ann = d
+            .mapping
+            .identities
+            .iter_mut()
+            .find(|i| i.alias == "PERSON_1");
+        ann.unwrap().merged_into = Some(bob);
+    }))
+    .unwrap();
+    letter
+}
+
+/// A merged group arrives whole where none of its names is held, link and
+/// all; that move's Undo never leaves the two apart there: they go with the
+/// document, or stay linked (#1527 Decision 19).
+#[test]
+fn undoing_a_move_that_brought_a_whole_merge_never_splits_it() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Carl Diaz"])],
+        "Memo",
+    );
+    let letter = merged_unfiled(&vault);
+    let moved = vault.move_document(&letter, Some(&project)).unwrap();
+    assert!(!moved.apart);
+    let arrived = linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]);
+    assert_eq!(arrived.len(), 2, "{arrived:?}");
+    assert!(arrived.iter().all(|(_, linked)| *linked), "{arrived:?}");
+    let back = vault.undo_move(&moved.undo).unwrap();
+    assert_eq!(back.document.project, None);
+    let after = linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]);
+    assert!(
+        after.iter().all(|(_, linked)| *linked),
+        "never apart: {after:?}"
+    );
+}
+
+/// A merged group meets a Project holding its names apart: the move takes
+/// it apart there and links nothing, and neither does its Undo.
+#[test]
+fn undoing_a_move_that_took_a_merge_apart_links_nothing() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["Ann Lee"]),
+            person("PERSON_2", &["Bob Hart"]),
+        ],
+        "Memo",
+    );
+    let letter = merged_unfiled(&vault);
+    let before = linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]);
+    assert!(before.iter().all(|(_, linked)| !linked));
+    let moved = vault.move_document(&letter, Some(&project)).unwrap();
+    assert!(moved.apart, "taken apart");
+    assert_eq!(
+        linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]),
+        before
+    );
+    let back = vault.undo_move(&moved.undo).unwrap();
+    assert_eq!(back.document.project, None);
+    assert_eq!(
+        linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]),
+        before
+    );
+}
+
 #[test]
 fn a_move_into_where_it_is_or_a_missing_project_is_refused() {
     let folder = Folder::new();

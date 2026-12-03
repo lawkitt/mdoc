@@ -221,6 +221,18 @@ impl DocumentView {
     pub(crate) fn merge_identities(&mut self, from: u64, into: u64, cx: &mut Context<Self>) {
         self.change_mapping(MappingAction::Merge(from, into), cx);
     }
+    /// Rename `id` to `alias` as the mapping panel does (tests); `Err` with
+    /// the panel's message when refused.
+    #[cfg(test)]
+    pub(crate) fn rename_identity(
+        &mut self,
+        id: u64,
+        alias: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
+        self.pii.error.take().map_or(Ok(()), Err)
+    }
     pub(super) fn change_mapping(&mut self, action: MappingAction, cx: &mut Context<Self>) {
         self.change_mapping_with_apply(action, Applying::Nothing, cx);
     }

@@ -637,7 +637,9 @@ impl Fixture<'_> {
         let expected = match (way, &other) {
             (Move::New, _) => Place::NotIn(self.project.clone()),
             (Move::Into, Some(other)) => Place::Project(other.clone()),
-            (Move::Undone, _) => Place::Project(self.project.clone()),
+            // Its names found and kept since the move changed the new
+            // Project's: the Undo is refused and it stays (#1527 Decision 20).
+            (Move::Undone, _) => Place::NotIn(self.project.clone()),
             _ => Place::Unfiled,
         };
         let tab = self.change_while_finding();
@@ -657,6 +659,13 @@ impl Fixture<'_> {
             }
         });
         self.cx.run_until_parked();
+        if way == Move::Undone {
+            let notice = self
+                .cx
+                .update(|_, cx| (tabs.read(cx).notices.message()).map(str::to_owned));
+            let refused = notice.is_some_and(|n| n.ends_with("names changed since the move."));
+            assert!(refused, "the Undo was refused with its notice");
+        }
         self.moved(tab, expected);
     }
 

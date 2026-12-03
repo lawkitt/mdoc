@@ -53,6 +53,33 @@ pub struct MoveUndo {
     /// takes out those nothing there uses; a caller clears them when text
     /// shared from there since may name them.
     pub added: Vec<String>,
+    /// The Project the move put it in; `None`: Unfiled.
+    pub went: Option<String>,
+    /// The names where it went, and where it left when that was a
+    /// Project, right after the move: once either differs, the move is no
+    /// longer undone (#1527 Decision 20). An Unfiled source is
+    /// [`Self::mapping`] and cannot change.
+    pub names_went: Names,
+    pub names_left: Option<Names>,
+}
+
+/// A mapping's names, as a move compares them: its identities in id order
+/// and its Not a name notes, not the numbers it gave.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Names(Box<Mapping>);
+
+impl Names {
+    pub fn of(mapping: &Mapping) -> Self {
+        let mut names = Mapping {
+            given: Vec::new(),
+            ..mapping.clone()
+        };
+        names.identities.sort_by(|a, b| a.id.cmp(&b.id));
+        (names.not_names).sort_by(|a, b| {
+            (&a.document, &a.identity, &a.wording).cmp(&(&b.document, &b.identity, &b.wording))
+        });
+        Self(Box::new(names))
+    }
 }
 
 /// What deleting a Project does with its Documents.
@@ -153,13 +180,51 @@ impl Vault {
     /// meanwhile takes a fresh number). From where it leaves now, the
     /// identities the move added go again unless another Document there
     /// still uses their alias.
+    ///
+    /// Refused with [`VaultError::ChangedSinceMove`], writing nothing, once
+    /// the names where it went or where it left differ from right after the
+    /// move (#1527 Decision 20): moving back would line them up with names
+    /// the user has changed since.
     pub fn undo_move(&self, undo: &MoveUndo) -> Result<Moved, VaultError> {
         let lock = self.write_lock()?;
+        self.check_undo(undo)?;
         let target = match &undo.project {
             Some(id) => Target::Project(id, None),
             None => Target::Unfiled(undo.mapping.clone()),
         };
         self.move_locked(&lock, &undo.document, target, &undo.added)
+    }
+
+    /// Whether the names the move left behind still stand (Decision 20),
+    /// under the write lock. A document no longer where the move put it
+    /// counts as changed, unless it is back where it came from: the move
+    /// refuses that, as any move does.
+    fn check_undo(&self, undo: &MoveUndo) -> Result<(), VaultError> {
+        if !is_id(&undo.document) {
+            return Err(VaultError::InvalidId);
+        }
+        let stored: Document = self.load_record(&undo.document)?;
+        if stored.project == undo.project {
+            return Ok(());
+        }
+        if stored.project != undo.went {
+            return Err(VaultError::ChangedSinceMove);
+        }
+        let went = match &stored.project {
+            Some(id) => Names::of(&self.load_record::<Project>(id)?.mapping),
+            None => Names::of(&stored.mapping),
+        };
+        if went != undo.names_went {
+            return Err(VaultError::ChangedSinceMove);
+        }
+        // A Project it cannot read now is not judged unchanged: the move
+        // would read it again, and might find it changed.
+        if let (Some(id), Some(names)) = (&undo.project, &undo.names_left)
+            && Names::of(&self.load_record::<Project>(id)?.mapping) != *names
+        {
+            return Err(VaultError::ChangedSinceMove);
+        }
+        Ok(())
     }
 
     /// Delete a Project, first moving its Documents to Unfiled or deleting
@@ -422,6 +487,9 @@ impl Vault {
                 project: stored.project.clone(),
                 mapping: stored.mapping.clone(),
                 added,
+                went: moved.project.clone(),
+                names_went: Names::of(joined.as_ref().map_or(&moved.mapping, |p| &p.mapping)),
+                names_left: left.as_ref().map(|p| Names::of(&p.mapping)),
             },
             document: moved,
             project: joined,
