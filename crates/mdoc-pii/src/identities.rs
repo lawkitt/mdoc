@@ -128,7 +128,7 @@ impl IdentityStore {
             .into_iter()
             .map(|identity| (identity.id, Arc::new(identity)))
             .collect();
-        Self {
+        let mut restored = Self {
             definitions: definitions
                 .into_iter()
                 .map(|identity| (identity.id, Arc::new(identity)))
@@ -155,7 +155,10 @@ impl IdentityStore {
                 .map(|(category, key, id)| ((category, key), id))
                 .collect(),
             history: HashMap::new(),
-        }
+        };
+        // A review saved before an identity's own key came off.
+        restored.drop_own_keys();
+        restored
     }
     pub(super) fn primary_wording(&self, id: u64) -> Option<&Arc<str>> {
         self.policy.primary.get(&id)
@@ -210,15 +213,37 @@ impl IdentityStore {
         self.policy.absorbed.get(&id).map_or(&[], Vec::as_slice)
     }
     /// Note `keys` as merged into identity `id`, as part of the current
-    /// undo step.
+    /// undo step. Never its own key: an identity absorbing itself would
+    /// count as merged into itself (property test seed 4164).
     pub(super) fn absorb(&mut self, id: u64, keys: impl IntoIterator<Item = String>) {
+        let own = self.get(id).map(|i| i.key.clone());
         let absorbed = Arc::make_mut(&mut self.policy)
             .absorbed
             .entry(id)
             .or_default();
         for key in keys {
-            if !absorbed.contains(&key) {
+            if Some(&key) != own.as_ref() && !absorbed.contains(&key) {
                 absorbed.push(key);
+            }
+        }
+    }
+    /// Take each identity's own key off what it absorbed: a rekey back to
+    /// a key it had, a review saved so, or a mapping that folded an id into
+    /// itself. As part of the current undo step.
+    pub(super) fn drop_own_keys(&mut self) {
+        let own: Vec<(u64, String)> = (self.policy.absorbed.iter())
+            .filter_map(|(id, absorbed)| {
+                let key = &self.get(*id)?.key;
+                absorbed.contains(key).then(|| (*id, key.clone()))
+            })
+            .collect();
+        if own.is_empty() {
+            return;
+        }
+        let policy = Arc::make_mut(&mut self.policy);
+        for (id, key) in own {
+            if let Some(absorbed) = policy.absorbed.get_mut(&id) {
+                absorbed.retain(|k| *k != key);
             }
         }
     }
@@ -239,6 +264,7 @@ impl IdentityStore {
         if let Some(primary) = primary {
             policy.primary.insert(id, primary.clone());
         }
+        self.drop_own_keys();
     }
     pub(crate) fn normalized_identity(&self, value: &str, category: Category) -> Option<u64> {
         self.normalized
@@ -1243,6 +1269,8 @@ impl Review {
         if !old.is_empty() {
             self.identities.absorb(id, [old]);
         }
+        // Given back a key it had: it absorbs it no more.
+        self.identities.drop_own_keys();
         Ok(())
     }
     /// Take `aliases` off every identity's earlier aliases: a Project's

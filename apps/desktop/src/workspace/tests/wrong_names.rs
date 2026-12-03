@@ -2705,6 +2705,49 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Undo, 1, 0, true),
         ],
     ),
+    // A saved reply named Dmitry where Clara stood after a merge's Undo in
+    // an Unfiled document, in some runs only. Moves had given Clara her
+    // Project's key and taken it back, so she absorbed her own key: she
+    // counted as merged into herself, the merge's link named her or Dmitry
+    // by hash order, and its Undo was never split in the document's
+    // mapping. Fixed: a name never absorbs its own key. Refs #1549.
+    (
+        4164,
+        &[
+            op(Scan, 0, 0, true),
+            op(Apply, 0, 0, true),
+            op(Mark, 2, 2, true),
+            op(Mark, 2, 2, true),
+            op(Mark, 2, 1, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, false),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(UndoMove, 1, 10, false),
+            op(FillBox, 1, 9, true),
+            op(Apply, 1, 4, true),
+            op(Mark, 0, 0, true),
+            op(CopyOut, 0, 1, false),
+            op(PasteReply, 0, 11, false),
+            op(MoveNew, 2, 6, false),
+            op(UndoMove, 2, 0, true),
+            op(Redo, 2, 10, true),
+            op(Rename, 2, 11, true),
+            op(Move, 1, 0, true),
+            op(Merge, 2, 5, true),
+            op(Save, 0, 0, true),
+            op(Move, 1, 8, true),
+            op(Merge, 2, 1, true),
+            op(Undo, 1, 0, true),
+            op(Cancel, 2, 4, false),
+            op(Undo, 2, 10, true),
+            op(Undo, 2, 4, true),
+            op(CopyOut, 2, 8, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
