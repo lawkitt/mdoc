@@ -154,6 +154,9 @@ impl Workspace {
         // A reply pasted in its box goes after the names it binds.
         self.queue_box_reply(id, window, cx);
         self.queue_notes(id, window, cx);
+        // A Copy for AI waiting for this save: with nothing to write, no
+        // job ends to let it go on.
+        self.copy_for_ai_after_write(cx);
     }
 
     /// Queue tab `id`'s notes when they differ from what was last written:

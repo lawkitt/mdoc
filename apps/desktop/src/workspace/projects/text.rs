@@ -373,6 +373,12 @@ pub(crate) fn moved(title: &str, place: &str, renumbered: usize) -> String {
         format!("“{title}” moved to {place}.")
     }
 }
+/// A move took apart names merged where the document came from: the place
+/// it joined holds them apart, and a move links no two names there (#1527
+/// Decision 21).
+pub(crate) fn merged_names_apart(title: &str) -> String {
+    format!("Names merged where “{title}” came from are apart here. You can merge them again.")
+}
 /// The toast's undo button.
 pub(crate) const UNDO: &str = "Undo";
 /// Deleting a Project: the question.

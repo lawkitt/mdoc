@@ -701,6 +701,128 @@ impl Review {
         self.revision.advance();
         self.tracking.prepare_corrections(plans)
     }
+    /// A moved document's Keeps of wordings `holders` (the Project it
+    /// joins) knows as a name, with one holder or several, become
+    /// proposals again (#1527 Decision 17): a name the Project knows is not
+    /// kept there just because it was elsewhere. With one holder the
+    /// proposal is that identity's here, by its id; with several it is
+    /// asked as its own name, under none of them. Other Keeps survive the
+    /// move. The review is at history state `history`. Returns how many.
+    pub fn repropose_kept(&mut self, holders: &[restore::ExportedIdentity], history: u64) -> usize {
+        // None: not a name there. Some(None): held by several.
+        let holder = |review: &Self, wording: &Arc<str>| -> Option<Option<u64>> {
+            let held = (holders.iter())
+                .filter(|h| h.originals.iter().any(|o| o == wording))
+                .count();
+            match held {
+                0 => None,
+                1 => {
+                    let at = restore::sole_holder(holders, std::slice::from_ref(wording))?;
+                    Some(review.identity_by_key(&holders[at].id))
+                }
+                _ => Some(None),
+            }
+        };
+        // Kept everywhere: the wording's variant.
+        let groups: Vec<(u64, Option<u64>)> = (self.variants().iter())
+            .filter(|variant| variant.kept && !self.cancelled_mark(variant.id))
+            .filter_map(|variant| Some((variant.id, holder(self, &variant.original)?)))
+            .collect();
+        // Several holders: asked as a name of its own, one per wording,
+        // whatever the Keep was pinned to before (round 3, finding 8).
+        let mut own: Vec<(Arc<str>, u64)> = Vec::new();
+        let mut own_for = |review: &mut Self, wording: &Arc<str>, category: Category| {
+            if let Some((_, id)) = own.iter().find(|(w, _)| w == wording) {
+                return *id;
+            }
+            let id = review.new_identity(category);
+            own.push((wording.clone(), id));
+            id
+        };
+        for (group, identity) in &groups {
+            self.set_kept(*group, false);
+            let target = match identity {
+                Some(identity) => *identity,
+                None => {
+                    let Some(variant) = self.variant(*group).cloned() else {
+                        continue;
+                    };
+                    own_for(self, &variant.original, variant.category)
+                }
+            };
+            let _ = self.assign_variant(*group, target);
+        }
+        // Kept occurrences: each is proposed, for that identity when one
+        // holds it.
+        let mentions: Vec<(Range<usize>, Arc<str>, Option<u64>)> =
+            (self.kept_mentions().into_iter())
+                .filter_map(|(range, wording, _)| {
+                    let identity = holder(self, &wording)?;
+                    Some((range, wording, identity))
+                })
+                .collect();
+        let ranges = mentions.iter().map(|(r, _, _)| (r.start, r.end)).collect();
+        self.tracking.unkeep(&ranges);
+        for (range, wording, identity) in &mentions {
+            let target = match identity {
+                Some(identity) => *identity,
+                None => {
+                    let category = (holders.iter())
+                        .find(|h| h.originals.contains(wording))
+                        .map_or(Category::Person, |h| h.category);
+                    own_for(self, wording, category)
+                }
+            };
+            self.tracking
+                .commit_assignment(history, range.clone(), target);
+        }
+        if !mentions.is_empty() {
+            let source = self.source.clone();
+            self.refresh(&source);
+        }
+        groups.len() + mentions.len()
+    }
+    /// Rewrite `source`, this review's text at history state `history`,
+    /// with `plans` (alias corrections) as one edit outside any editor, as
+    /// a move does: the review follows the text, at state `history + 1`.
+    /// Returns the text.
+    pub fn rewrite(&mut self, source: &str, plans: &[ReplacementPlan], history: u64) -> String {
+        let added = self.prepare_replacements(plans);
+        let mut text = source.to_string();
+        let mut plans: Vec<&ReplacementPlan> = plans.iter().collect();
+        plans.sort_by_key(|plan| plan.range.start);
+        for plan in plans.iter().rev() {
+            text.replace_range(plan.range.clone(), &plan.after);
+        }
+        let edits = match plans.is_empty() {
+            true => vec![mdoc_history::SourceEdit {
+                range: 0..0,
+                new_len: 0,
+            }],
+            false => (plans.iter())
+                .map(|plan| mdoc_history::SourceEdit {
+                    range: plan.range.clone(),
+                    new_len: plan.after.len(),
+                })
+                .collect(),
+        };
+        let transaction = mdoc_history::EditorTransaction {
+            revision: history + 1,
+            changes: vec![mdoc_history::HistoryChange {
+                before: history,
+                after: history + 1,
+                edits,
+            }],
+            retained: vec![history + 1],
+        };
+        self.on_transaction(&transaction, &text);
+        self.commit_replacements(history + 1, added);
+        // Aliases for aliases: no name came or went, so nothing is owed a
+        // scan, and the mentions are found again at once.
+        self.mark_scanned();
+        self.refresh(&text);
+        text
+    }
     /// Record prepared replacements once the editor committed history state `history`.
     pub fn commit_replacements(&mut self, history: u64, added: Vec<Applied>) {
         self.revision.advance();

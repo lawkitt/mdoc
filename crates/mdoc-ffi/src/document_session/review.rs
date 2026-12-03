@@ -831,7 +831,7 @@ impl ReviewText {
             self.review.rekey(*id, key).map_err(CoreError::review)?;
         }
         if !plan.changes.is_empty() || !plan.merges.is_empty() {
-            self.follow_since(old.clone(), &plan.changes, &plan.merges)?;
+            self.follow_since(old.clone(), &plan.changes, &plan.merges, &[])?;
         }
         // Joining again (each save does, against the Project as stored now)
         // seeds only names this review does not know yet, as a Project-wide
@@ -871,14 +871,16 @@ impl ReviewText {
     /// Retag identities and rewrite their applied aliases as one step
     /// (`retag_identities`).
     /// Retag `changes` as one step with what changed since `old`, after
-    /// merges (`merged`, from and into) already made in the policy: their
-    /// applied mentions and pinned occurrences move with them
+    /// merges (`merged`, from and into) and moves out of a group
+    /// (`moved`, from and the group it left) already made in the policy:
+    /// their applied mentions and pinned occurrences move with them
     /// (`follow_identities_since`).
     fn follow_since(
         &mut self,
         old: IdentitySnapshot,
         changes: &[(u64, String, Category, bool)],
         merged: &[(u64, u64)],
+        moved: &[(u64, u64)],
     ) -> Result<(), CoreError> {
         if let Err(error) = self.review.reassign_aliases(changes) {
             self.review.restore_identity_snapshot(old);
@@ -891,8 +893,11 @@ impl ReviewText {
                 return Err(CoreError::review(error));
             }
         };
-        let (moved, pins) = self.review.merged_occurrences(merged);
-        for plan in moved {
+        let (merges, pins) = self.review.merged_occurrences(merged);
+        for plan in merges
+            .into_iter()
+            .chain(self.review.moved_occurrences(moved))
+        {
             plans.retain(|p| p.range != plan.range);
             plans.push(plan);
         }
@@ -930,12 +935,20 @@ impl ReviewText {
         identities: &[ExportedIdentity],
     ) -> Result<(), CoreError> {
         let old = self.review.identity_snapshot();
-        let mut merged = Vec::new();
+        let (mut merged, mut moved) = (Vec::new(), Vec::new());
         for rename in renames {
             let mut into = self.review.identity_by_key(&rename.id);
             for gone in &rename.absorbed {
                 // Merged here already: nothing to follow.
                 if into.is_some_and(|into| self.review.absorbed_keys(into).contains(gone)) {
+                    continue;
+                }
+                // Merged here into another group the Project never joined
+                // it to: it goes where the Project holds it.
+                if let Some(target) = into
+                    && let Some(move_out) = self.review.move_merged(gone, target)
+                {
+                    moved.push(move_out);
                     continue;
                 }
                 let Some(from) = (self.review.identity_by_key(gone)).filter(|f| Some(*f) != into)
@@ -958,9 +971,13 @@ impl ReviewText {
                     None => {
                         let text = self.text.clone();
                         let seeded = self.review.seed(std::slice::from_ref(rename), &text);
-                        if let Some(&target) = seeded.first()
-                            && self.review.follow_merge(from, target).is_ok()
-                        {
+                        let Some(&target) = seeded.first() else {
+                            continue;
+                        };
+                        if let Some(move_out) = self.review.move_merged(gone, target) {
+                            moved.push(move_out);
+                            into = Some(target);
+                        } else if self.review.follow_merge(from, target).is_ok() {
                             merged.push((from, target));
                             into = Some(target);
                         }
@@ -977,7 +994,7 @@ impl ReviewText {
             })
             .collect();
         if !std::sync::Arc::ptr_eq(&old, &self.review.identity_snapshot()) || !changes.is_empty() {
-            self.follow_since(old, &changes, &merged)?;
+            self.follow_since(old, &changes, &merged, &moved)?;
         }
         let missing: Vec<_> = (identities.iter())
             .filter(|c| self.review.lacks(c))

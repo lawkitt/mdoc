@@ -1115,6 +1115,30 @@ impl Review {
                 "That alias belongs to another identity. Use Assign or Merge instead.".into(),
             );
         }
+        // One a name merged into another group still holds, as its own alias
+        // or an earlier one, names that group and restores it: this one
+        // taking it would give one alias two ids (property test seed 431).
+        // One merged into this identity itself hands it back, as below.
+        let merged_away = |other: u64| {
+            (self.identity(other)).is_some_and(|o| {
+                (self.identities.ids()).any(|holder| {
+                    holder != other
+                        && holder != id
+                        && self.identities.absorbed(holder).contains(&o.key)
+                })
+            })
+        };
+        let held = (self.identities.ids()).any(|other| {
+            other != id
+                && self.identity(other).is_some_and(|i| i.alias == alias)
+                && merged_away(other)
+        }) || (self.identities.policy.retired.iter())
+            .any(|(holder, retired)| *holder != id && retired.iter().any(|a| a == alias));
+        if held {
+            return Err(
+                "That alias belongs to another identity. Use Assign or Merge instead.".into(),
+            );
+        }
         let mut identity = self
             .identity(id)
             .ok_or("Identity is no longer available.")?
@@ -1237,6 +1261,69 @@ impl Review {
             retired.retain(|alias| !aliases.contains(alias));
         }
     }
+    /// Take each earlier alias off its identity here where `held` (alias,
+    /// and the ids of the one identity that holds it) gives it to ids none
+    /// of which is that identity's or one merged into it: a mapping it
+    /// joins names another by it (property test seed 692). Kept, one alias
+    /// would name two ids.
+    pub fn drop_retired_aliases_held(&mut self, held: &[(String, Vec<String>)]) {
+        let gone: Vec<(u64, String)> = (self.identities.policy.retired.iter())
+            .flat_map(|(id, retired)| retired.iter().map(move |alias| (*id, alias)))
+            .filter(|(id, alias)| {
+                let own = |key: &String| {
+                    self.identity(*id).is_some_and(|i| i.key == *key)
+                        || self.identities.absorbed(*id).contains(key)
+                };
+                (held.iter()).any(|(a, keys)| a == *alias && !keys.iter().any(own))
+            })
+            .map(|(id, alias)| (id, alias.clone()))
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        self.revision.advance();
+        let policy = Arc::make_mut(&mut self.identities.policy);
+        for (id, alias) in gone {
+            if let Some(retired) = policy.retired.get_mut(&id) {
+                retired.retain(|a| *a != alias);
+            }
+        }
+    }
+    /// Give each identity here that no mention uses (a cancelled mark, a
+    /// name merged away) and whose alias `held` gives another id a fresh
+    /// alias, none of `taken`: marked again, or brought back by an Undo, it
+    /// would stand beside that alias's holder (property test seed 819).
+    pub fn renumber_idle_held(&mut self, held: &[(String, Vec<String>)], taken: &[String]) {
+        let active = self.active_identities();
+        let idle: Vec<u64> = (self.identities.ids())
+            .filter(|id| !active.contains(id))
+            .filter(|id| {
+                self.identity(*id).is_some_and(|identity| {
+                    (held.iter()).any(|(alias, keys)| {
+                        *alias == identity.alias && !keys.contains(&identity.key)
+                    })
+                })
+            })
+            .collect();
+        if idle.is_empty() {
+            return;
+        }
+        self.revision.advance();
+        self.occupied_tokens.extend(taken.iter().cloned());
+        self.occupied_tokens
+            .extend(held.iter().map(|(alias, _)| alias.clone()));
+        for id in idle {
+            let Some(mut identity) = self.identity(id).cloned() else {
+                continue;
+            };
+            identity.alias = self.allocate_alias(identity.category);
+            identity.custom_alias = false;
+            Arc::make_mut(&mut self.identities.policy)
+                .edited
+                .insert(id, Arc::new(identity));
+        }
+        self.sync_identity_variants();
+    }
     /// The merges made here this session that stand: each identity merged
     /// away, as it stood before, and the key of the identity it is in now.
     /// The mapping links the one into the other (#1527 Decision 15).
@@ -1320,6 +1407,149 @@ impl Review {
     /// The keys identity `id` took in by a merge.
     pub fn absorbed_keys(&self, id: u64) -> &[String] {
         self.identities.absorbed(id)
+    }
+    /// Move the identity of key `key`, merged here into one other than
+    /// `target`, out of that one and into `target`, as the mapping holds it:
+    /// what the Project holds wins over a merge this review made that the
+    /// Project never took (review of the last step of #1542, findings 1 and
+    /// 3). Followed, not this review's to send. Returns the identity moved
+    /// and the one it left, for [`Self::moved_occurrences`]; `None` when no
+    /// other identity here took `key` in.
+    pub fn move_merged(&mut self, key: &str, target: u64) -> Option<(u64, u64)> {
+        self.take_merged_out(key, Some(target))
+    }
+    /// Take the identity of key `key` out of the group it was merged into
+    /// here, to stand on its own: the place a document joins holds the two
+    /// apart, and what it holds wins (property test seed 672). Returns it
+    /// and the identity it left, for [`Self::moved_occurrences`]; `None`
+    /// when nothing here took `key` in.
+    pub fn split_merged(&mut self, key: &str) -> Option<(u64, u64)> {
+        self.take_merged_out(key, None)
+    }
+    /// [`Self::split_merged`] for a group this review took in whole, with
+    /// no record of `key` (seeded from a mapping after the merge): the
+    /// wordings of `own`, that name's record there, are its own again,
+    /// under its id and alias. `None` when the group holds none of them.
+    pub fn split_wordings(&mut self, own: &super::restore::ExportedIdentity) -> Option<(u64, u64)> {
+        let key = own.id.as_str();
+        let known =
+            (self.identities.ids()).any(|id| self.identity(id).is_some_and(|i| i.key == key));
+        if !known {
+            // The group showing its wordings: of two that took `key` in (a
+            // group merged into another keeps its list), the outer one.
+            let shown = |held: u64| -> Vec<u64> {
+                (self.variants().iter())
+                    .filter(|v| {
+                        self.variant_identity(v.id) == Some(held)
+                            && own.originals.contains(&v.original)
+                    })
+                    .map(|v| v.id)
+                    .collect()
+            };
+            let (_, groups) = (self.identities.ids())
+                .filter(|id| self.identities.absorbed(*id).iter().any(|k| k == key))
+                .map(|held| (held, shown(held)))
+                .find(|(_, groups)| !groups.is_empty())?;
+            self.revision.advance();
+            self.next_id += 1;
+            let id = self.next_id;
+            self.identities.add(Identity {
+                id,
+                key: key.to_string(),
+                alias: own.alias.clone(),
+                category: own.category,
+                owner: None,
+                custom_alias: own.custom,
+            });
+            let policy = Arc::make_mut(&mut self.identities.policy);
+            for group in &groups {
+                policy.variants.remove(group);
+                policy.automatic.remove(group);
+            }
+            for group in &groups {
+                if let Some(variant) = self.candidates.variant_mut(*group) {
+                    variant.identity = id;
+                }
+            }
+        }
+        self.split_merged(key)
+    }
+    fn take_merged_out(&mut self, key: &str, target: Option<u64>) -> Option<(u64, u64)> {
+        let absorbs = |id: u64, key: &str| self.identities.absorbed(id).iter().any(|k| k == key);
+        // The group it is in here: the identity that took it in and that
+        // no other took in since.
+        let held = (self.identities.ids()).find(|id| {
+            Some(*id) != target
+                && absorbs(*id, key)
+                && (self.identity(*id)).is_some_and(|held| {
+                    !(self.identities.ids()).any(|other| other != *id && absorbs(other, &held.key))
+                })
+        })?;
+        // Its record: of two holding `key` (one left with no mention by an
+        // earlier join), the one whose wordings the group shows, so they
+        // leave with it (property test seed 672).
+        let records: Vec<u64> = (self.identities.ids())
+            .filter(|id| *id != held && self.identity(*id).is_some_and(|i| i.key == key))
+            .collect();
+        let from = (records.iter().copied())
+            .find(|id| {
+                (self.variants().iter())
+                    .any(|v| v.identity == *id && self.variant_identity(v.id) == Some(held))
+            })
+            .or_else(|| records.iter().copied().min())?;
+        let old = self.identity_snapshot();
+        self.revision.advance();
+        let alias = self.identity(from)?.alias.clone();
+        let keys: Vec<String> = std::iter::once(key.to_string())
+            .chain(self.identities.absorbed(from).iter().cloned())
+            .collect();
+        let groups: Vec<u64> = (self.variants().iter())
+            .filter(|v| v.identity == from && self.variant_identity(v.id) == Some(held))
+            .map(|v| v.id)
+            .collect();
+        let policy = Arc::make_mut(&mut self.identities.policy);
+        for group in &groups {
+            policy.variants.remove(group);
+            policy.automatic.remove(group);
+        }
+        if let Some(absorbed) = policy.absorbed.get_mut(&held) {
+            absorbed.retain(|k| !keys.contains(k));
+        }
+        if let Some(retired) = policy.retired.get_mut(&held) {
+            retired.retain(|a| *a != alias);
+        }
+        self.sync_identity_variants();
+        if let Some(target) = target
+            && self.follow_merge(from, target).is_err()
+        {
+            self.restore_identity_snapshot(old);
+            return None;
+        }
+        Some((from, held))
+    }
+    /// After [`Self::move_merged`] of each (from, left) in `moved`: plans
+    /// that give `from`'s own wordings, applied under `left`, the identity
+    /// and alias of the group it is in now.
+    pub fn moved_occurrences(&self, moved: &[(u64, u64)]) -> Vec<super::tracking::ReplacementPlan> {
+        (self.tracking.applied.iter())
+            .filter_map(|applied| {
+                let group = (self.variants().iter()).find(|v| {
+                    v.original.as_ref() == applied.step.original()
+                        && (moved.iter()).any(|(from, left)| {
+                            v.identity == *from && applied.step.identity == *left
+                        })
+                })?;
+                let target = self.variant_identity(group.id)?;
+                let identity = self.identity(target)?;
+                Some(super::tracking::ReplacementPlan {
+                    range: applied.range.clone(),
+                    before: applied.step.after.clone(),
+                    after: identity.alias.as_str().into(),
+                    category: identity.category,
+                    identity: target,
+                })
+            })
+            .collect()
     }
     /// The identity currently called `alias`, preferring one with mentions.
     pub fn identity_by_alias(&self, alias: &str) -> Option<u64> {

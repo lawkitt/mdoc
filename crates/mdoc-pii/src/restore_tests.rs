@@ -1621,3 +1621,108 @@ fn a_join_follows_ids() {
     assert_eq!(plan.changes, [(3, "CLIENT".into(), Category::Person, true)]);
     assert!(plan.keys.is_empty());
 }
+
+/// A rewrite of aliases keeps the proposals still pending, owes no scan,
+/// and moves applied ranges with the text.
+#[test]
+fn a_rewrite_of_aliases_keeps_pending_proposals() {
+    let text = "Anna Petrova met Boris Ivanov.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let anna = review.add_manual(text, 0..12, Category::Person).unwrap();
+    review.add_manual(text, 17..29, Category::Person).unwrap();
+    let plans: Vec<_> = (review
+        .pending_plans(text, &Default::default())
+        .unwrap()
+        .into_iter())
+    .filter(|plan| plan.range.start == 0)
+    .collect();
+    let replaced = review.rewrite(text, &plans, 0);
+    assert_eq!(replaced, "PERSON_1 met Boris Ivanov.");
+    let id = review.variant_identity(anna).unwrap();
+    review.rename_identity(id, "CLIENT").unwrap();
+    let corrections = review.alias_corrections(&replaced).unwrap();
+    let renamed = review.rewrite(&replaced, &corrections, 1);
+    assert_eq!(renamed, "CLIENT met Boris Ivanov.");
+    assert_eq!(review.candidates().len(), 1, "Boris is still proposed");
+    assert_eq!(review.applied()[0].range, 0..6);
+    assert!(!review.edits_unscanned());
+    let saved = review.save();
+    assert!(!saved.awaits_discovery());
+}
+
+/// Review of #1531: a wording two identities of the arriving document hold
+/// links to none of the Project's, though only one there holds it.
+#[test]
+fn a_wording_two_document_identities_hold_links_nowhere() {
+    let with = |alias: &str, id: &str, originals: &[&str]| ExportedIdentity {
+        id: id.into(),
+        ..identity(alias, Category::Person, originals)
+    };
+    let project = [with("PERSON_1", "a", &["J. L. Penrow", "Penrow"])];
+    let document = [
+        (1, with("PERSON_1", "b", &["Penrow"])),
+        (2, with("PERSON_2", "c", &["M. K. Penrow", "Penrow"])),
+    ];
+    let plan = plan_join(&project, &document, &[], Linking::ByWording);
+    assert!(plan.keys.is_empty(), "neither takes J. L. Penrow's id");
+    assert_eq!(plan.unmatched.len(), 1);
+}
+
+/// Review of #1531: a wording two seeded identities hold is proposed as an
+/// identity of its own, for the user to link, not as the first one's.
+#[test]
+fn a_wording_two_seeded_identities_hold_is_its_own_proposal() {
+    let text = "Penrow signed.";
+    let mut review = Review::default();
+    let project = [
+        identity("PERSON_1", Category::Person, &["J. L. Penrow", "Penrow"]),
+        identity("PERSON_2", Category::Person, &["M. K. Penrow", "Penrow"]),
+    ];
+    let ids = review.seed(&project, text);
+    let penrow = (review.variants().iter())
+        .find(|v| &*v.original == "Penrow")
+        .unwrap()
+        .id;
+    let identity = review.variant_identity(penrow).unwrap();
+    assert!(!ids.contains(&identity));
+    let alias = &review.identity(identity).unwrap().alias;
+    assert!(alias != "PERSON_1" && alias != "PERSON_2", "{alias}");
+    assert_eq!(review.candidates().len(), 1, "proposed");
+}
+
+/// Review of #1531, round 2, finding 1: a token that overlaps a tracked
+/// alias is never relinked, though it spells another identity's alias: two
+/// overlapping rewrites would corrupt the text on a move.
+#[test]
+fn a_token_overlapping_a_tracked_alias_is_not_relinked() {
+    let identities = vec![
+        identity("B", Category::Person, &["Bob Hart"]),
+        identity("A-B", Category::Person, &["Ann Lee"]),
+    ];
+    let mut review = Review::default();
+    let ids = review.seed(&identities, "B paid.");
+    assert_eq!(review.relink("B paid.", &identities[..1], &ids[..1], 7), 1);
+    // "A-" typed just before the tracked alias.
+    let text = "A-B paid.";
+    review.on_transaction(
+        &EditorTransaction {
+            revision: 8,
+            changes: vec![HistoryChange {
+                before: 7,
+                after: 8,
+                edits: vec![SourceEdit {
+                    range: 0..0,
+                    new_len: 2,
+                }],
+            }],
+            retained: vec![7, 8],
+        },
+        text,
+    );
+    assert_eq!(review.relink(text, &identities, &ids, 8), 0);
+    let tracked: Vec<_> = (review.applied().iter())
+        .map(|a| (a.range.start, a.range.end))
+        .collect();
+    assert_eq!(tracked, [(2, 3)]);
+}

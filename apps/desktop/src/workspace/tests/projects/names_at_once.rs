@@ -11,6 +11,8 @@ struct Members<'a> {
     project: String,
     first: Entity<DocumentView>,
     second: Entity<DocumentView>,
+    /// The first member's tab.
+    first_tab: u64,
     _dir: tempfile::TempDir,
 }
 
@@ -27,6 +29,7 @@ fn members<'a>(
     let project = new_project(&tabs, cx, first);
     let second = open_applied(&tabs, cx, dir.path(), "second.md", second, names);
     move_tab(&tabs, cx, second, Some(&project));
+    let first_tab = first;
     let first = view_of(&tabs, cx, first);
     let second = view_of(&tabs, cx, second);
     let mut members = Members {
@@ -35,6 +38,7 @@ fn members<'a>(
         project,
         first,
         second,
+        first_tab,
         _dir: dir,
     };
     members.settle();
@@ -319,6 +323,351 @@ fn a_saved_merge_stays_merged_after_its_undo(cx: &mut TestAppContext) {
         [pair("ORG_1", &["Northwind Ltd", "Elm Row LLP"])]
     );
     assert!(m.stays_merged_notice(), "{:?}", m.notice());
+}
+
+/// Review of the last step of #1542, finding 1: two members merge one name
+/// into two different others before either is folded. The first fold
+/// wins; the second merge is not made, nothing joins the two others, and
+/// both members show the name in the group the Project holds it in.
+#[gpui::test]
+fn two_merges_of_one_name_into_different_names_settle_on_the_first(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+        ("Oak Hill Inc", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, Elm Row LLP and Oak Hill Inc paid.",
+            "Oak Hill Inc, Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let (first, second) = (m.first.clone(), m.second.clone());
+    assert_eq!(m.text(&first), "ORG_1, ORG_2 and ORG_3 paid.");
+    assert_eq!(m.text(&second), "ORG_3, ORG_2 and ORG_1 met.");
+    for (view, into) in [(&first, "ORG_2"), (&second, "ORG_3")] {
+        view.update(m.cx, |view, cx| {
+            let review = view.pii.review();
+            let from = review.identity_by_alias("ORG_1").unwrap();
+            let into = review.identity_by_alias(into).unwrap();
+            view.merge_identities(from, into, cx);
+        });
+    }
+    m.settle();
+    let names = m.names();
+    assert_eq!(names.len(), 2, "{names:?}");
+    let holder = |wording: &str| {
+        (names.iter())
+            .find(|(_, originals)| originals.iter().any(|o| o == wording))
+            .map(|(alias, _)| alias.clone())
+            .unwrap()
+    };
+    let northwind = holder("Northwind Ltd");
+    assert_ne!(holder("Elm Row LLP"), holder("Oak Hill Inc"), "{names:?}");
+    assert_eq!(
+        m.text(&first),
+        format!("{northwind}, ORG_2 and ORG_3 paid.")
+    );
+    assert_eq!(
+        m.text(&second),
+        format!("ORG_3, ORG_2 and {northwind} met.")
+    );
+}
+
+/// Review of the last step of #1542, finding 3, under the hub's rule: a
+/// member moved to Unfiled merges two of the Project's names there and is
+/// moved back while that merge still waits for its save. A move never links
+/// names the place it joins holds: the Project keeps them apart, the
+/// document follows, and a notice says they can be merged again.
+#[gpui::test]
+fn a_merge_made_unfiled_comes_apart_back_in_the_project(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, also Elm Row LLP, paid.",
+            "Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let (tab, project_id) = (m.first_tab, m.project.clone());
+    move_tab(&m.tabs, m.cx, tab, None);
+    m.settle();
+    let first = view_of(&m.tabs, m.cx, tab);
+    assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_1").unwrap();
+        let into = review.identity_by_alias("ORG_2").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    move_tab(&m.tabs, m.cx, tab, Some(&project_id));
+    m.settle();
+    let first = view_of(&m.tabs, m.cx, tab);
+    let second = m.second.clone();
+    let texts = (m.text(&first), m.text(&second));
+    let mut names = m.names();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            pair("ORG_1", &["Northwind Ltd"]),
+            pair("ORG_2", &["Elm Row LLP"]),
+        ],
+        "{texts:?}"
+    );
+    assert_eq!(texts.0, "ORG_1, also ORG_2, paid.");
+    assert_eq!(texts.1, "ORG_2 and ORG_1 met.");
+    let notice = m.notice();
+    assert!(
+        notice
+            .as_deref()
+            .is_some_and(|n| n.contains("are apart here")),
+        "{notice:?}"
+    );
+}
+
+/// Finding 3 under the hub's rule: while the member is Unfiled, another
+/// merges the same name into a third. Moved back, the member's merge comes
+/// apart and each name follows the Project: nothing joins the other two.
+#[gpui::test]
+fn a_merge_made_unfiled_follows_the_project_that_merged_the_name_elsewhere(
+    cx: &mut TestAppContext,
+) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+        ("Oak Hill Inc", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, Elm Row LLP and Oak Hill Inc paid.",
+            "Oak Hill Inc, Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let (tab, project_id, second) = (m.first_tab, m.project.clone(), m.second.clone());
+    move_tab(&m.tabs, m.cx, tab, None);
+    m.settle();
+    second.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_1").unwrap();
+        let into = review.identity_by_alias("ORG_3").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    m.settle();
+    let first = view_of(&m.tabs, m.cx, tab);
+    assert_eq!(m.text(&first), "ORG_1, ORG_2 and ORG_3 paid.");
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_1").unwrap();
+        let into = review.identity_by_alias("ORG_2").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    move_tab(&m.tabs, m.cx, tab, Some(&project_id));
+    m.settle();
+    let first = view_of(&m.tabs, m.cx, tab);
+    let texts = (m.text(&first), m.text(&second));
+    let mut names = m.names();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            pair("ORG_2", &["Elm Row LLP"]),
+            pair("ORG_3", &["Oak Hill Inc", "Northwind Ltd"]),
+        ],
+        "{texts:?}"
+    );
+    assert_eq!(texts.0, "ORG_3, ORG_2 and ORG_3 paid.");
+    assert_eq!(texts.1, "ORG_3, ORG_2 and ORG_3 met.");
+}
+
+/// The same, the member saved Unfiled and closed before the move: the
+/// Vault's move alone puts the name in the Project's group.
+#[gpui::test]
+fn a_closed_document_merged_unfiled_follows_the_project_that_merged_the_name_elsewhere(
+    cx: &mut TestAppContext,
+) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+        ("Oak Hill Inc", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, Elm Row LLP and Oak Hill Inc paid.",
+            "Oak Hill Inc, Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let (tab, project_id, second) = (m.first_tab, m.project.clone(), m.second.clone());
+    let document = m
+        .first
+        .read_with(m.cx, |view, _| match view.session.document.id() {
+            Some(mdoc_store::document_id::DocumentId::Vault(id)) => id,
+            _ => panic!("a Vault document"),
+        });
+    move_tab(&m.tabs, m.cx, tab, None);
+    m.settle();
+    second.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_1").unwrap();
+        let into = review.identity_by_alias("ORG_3").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    let first = view_of(&m.tabs, m.cx, tab);
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("ORG_1").unwrap();
+        let into = review.identity_by_alias("ORG_2").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    m.settle();
+    assert_eq!(m.text(&first), "ORG_2, ORG_2 and ORG_3 paid.");
+    (m.tabs).update_in(m.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+    m.settle();
+    let vault = vault(&m.tabs, m.cx);
+    let moved = vault
+        .move_document(document.as_str(), Some(&project_id))
+        .unwrap();
+    assert_eq!(moved.document.markdown, "ORG_3, ORG_2 and ORG_3 paid.");
+    let mapping = vault.project(&project_id).unwrap().mapping;
+    let mut names: Vec<_> = (mapping.exported().into_iter())
+        .map(|e| (e.alias, e.originals.len()))
+        .collect();
+    names.sort();
+    assert_eq!(names, [("ORG_2".into(), 1), ("ORG_3".into(), 2)]);
+}
+
+/// Property test seed 819: an Unfiled document marks a name and cancels the
+/// mark, moves into a Project whose name holds the alias the mark had, and
+/// copies for AI; then Undo. No alias of its review names two ids.
+#[gpui::test]
+fn an_undo_after_a_move_gives_no_alias_two_ids(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let person = mdoc_pii::Category::Person;
+    let text = "Anna Petrova signed.";
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "first.md",
+        text,
+        &[("Anna Petrova", person)],
+    );
+    let project = new_project(&tabs, cx, first);
+    let text = "Clara Moss met Anna Petrova.";
+    let second = open_applied(&tabs, cx, dir.path(), "second.md", text, &[]);
+    let view = view_of(&tabs, cx, second);
+    view.update_in(cx, |view, window, cx| {
+        view.pii.set_reviewing(true);
+        view.editor
+            .update(cx, |editor, cx| editor.set_selection(0..10, cx));
+        view.add_manual_candidate(Some(person), window, cx);
+    });
+    draw(cx);
+    click_toolbar(cx, "direct-cancel-addition");
+    let settle = |cx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(800));
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+    move_tab(&tabs, cx, second, Some(&project));
+    settle(cx);
+    let view = view_of(&tabs, cx, second);
+    let unique = |cx: &mut VisualTestContext, view: &Entity<DocumentView>| {
+        let exported = view.read_with(cx, |view, _| view.pii.review().export_identities());
+        let mut seen: Vec<(String, String)> = Vec::new();
+        for e in exported.iter().filter(|e| !e.id.is_empty()) {
+            for alias in std::iter::once(&e.alias).chain(&e.previous) {
+                let other = seen.iter().find(|(a, id)| a == alias && *id != e.id);
+                assert!(other.is_none(), "{alias}: {exported:?}");
+                seen.push((alias.clone(), e.id.clone()));
+            }
+        }
+    };
+    // Marked again, as a scan finds it: the same identity.
+    view.update_in(cx, |view, window, cx| {
+        view.editor
+            .update(cx, |editor, cx| editor.set_selection(0..10, cx));
+        view.add_manual_candidate(Some(person), window, cx);
+    });
+    unique(cx, &view);
+    settle(cx);
+    unique(cx, &view);
+    view.update_in(cx, |view, window, cx| {
+        view.editor
+            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+    });
+    settle(cx);
+    unique(cx, &view);
+}
+
+/// Property test seed 692: an Unfiled document merges a name into another
+/// and moves into a Project that gives the merged name's alias to someone
+/// else; its review keeps no earlier alias that names that other person.
+#[gpui::test]
+fn a_moved_merge_keeps_no_earlier_alias_the_project_gives_another(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let person = mdoc_pii::Category::Person;
+    let text = "Anna Petrova signed.";
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "first.md",
+        text,
+        &[("Anna Petrova", person)],
+    );
+    let text = "Boris Ivanov met Carl Diaz.";
+    let names = [("Boris Ivanov", person), ("Carl Diaz", person)];
+    let second = open_applied(&tabs, cx, dir.path(), "second.md", text, &names);
+    let project = new_project(&tabs, cx, first);
+    let view = view_of(&tabs, cx, second);
+    let text = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| view.editor.read(cx).text().to_owned())
+    };
+    assert_eq!(text(cx), "PERSON_1 met PERSON_2.");
+    view.update(cx, |view, cx| {
+        let review = view.pii.review();
+        let from = review.identity_by_alias("PERSON_1").unwrap();
+        let into = review.identity_by_alias("PERSON_2").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    cx.run_until_parked();
+    move_tab(&tabs, cx, second, Some(&project));
+    for _ in 0..3 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(800));
+        cx.run_until_parked();
+    }
+    let view = view_of(&tabs, cx, second);
+    let exported = view.read_with(cx, |view, _| view.pii.review().export_identities());
+    let mapping = (cx.update(|_, cx| tabs.read(cx).projects.project(&project).cloned()))
+        .unwrap()
+        .mapping;
+    let anna = mapping.identity_named("PERSON_1").unwrap().id.clone();
+    for e in &exported {
+        let names = std::iter::once(&e.alias).chain(&e.previous);
+        assert!(
+            !names.into_iter().any(|a| a == "PERSON_1") || e.id == anna,
+            "{exported:?}"
+        );
+    }
 }
 
 /// A merge the Project does not have yet is the member's own: its Undo

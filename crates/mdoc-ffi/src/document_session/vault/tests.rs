@@ -323,9 +323,9 @@ fn pending_changes_save_into_the_vault_and_rejoin() {
     assert_eq!((listed.replaced, listed.proposed), (2, 0));
 }
 
-/// Move with undo through the exported object: the text takes the
-/// Project's aliases, the review goes, the counts are taken again, and
-/// undo puts the document back with its own names. A session holding the
+/// Move with undo through the exported object: the text and its review
+/// take the Project's aliases, the counts are taken again, and undo puts
+/// the document back with its own names. A session holding the
 /// document never writes over the move.
 #[test]
 fn a_document_moves_into_a_project_and_back() {
@@ -359,7 +359,8 @@ fn a_document_moves_into_a_project_and_back() {
     );
     let stored = vault.store().document(&memo.id).unwrap();
     assert_eq!(stored.markdown, "PERSON_3 met PERSON_1.");
-    assert_eq!(stored.review, None);
+    let review = mdoc_pii::Review::restore(stored.review.unwrap(), &stored.markdown, 0).unwrap();
+    assert_eq!(review.applied().len(), 2, "the review comes along");
     assert!(
         stored.counts.is_none(),
         "counted from the record until saved"
@@ -606,8 +607,9 @@ fn a_moved_ready_document_lists_not_ready_until_its_next_save() {
 
 /// #1292: a moved document whose save does not come out Ready still
 /// refuses. Moved into a Project that knows a name it kept, that name is
-/// proposed there: the list says so, and neither a save nor the outbound
-/// check lets its text leave until the proposal is decided.
+/// proposed there (#1531: a Keep holds only where it was made): the list
+/// says so, and neither a save nor the outbound check lets its text leave
+/// until the proposal is decided.
 #[test]
 fn a_moved_document_with_a_proposal_left_refuses_after_its_save() {
     let scratch = Scratch::new();
@@ -648,6 +650,58 @@ fn a_moved_document_with_a_proposal_left_refuses_after_its_save() {
         crate::vault::Readiness::Ready
     );
     assert!(vault.text_for_ai(id.clone()).is_err(), "the tap refuses");
+    assert_eq!(vault.document(id).unwrap().phase, DocumentPhase::Reviewing);
+}
+
+/// Review of #1531, round 2, finding 5, and #1527 Decision 17: a Keep of a
+/// wording two identities of the joined Project hold is asked again too,
+/// under neither of them, so the phone never lists as Ready a document the
+/// Vault refuses to share.
+#[test]
+fn a_keep_two_names_of_the_joined_project_hold_is_asked_again() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let holder = |alias: &str, full: &str| mdoc_pii::restore::ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
+        alias: alias.into(),
+        previous: Vec::new(),
+        category: mdoc_pii::Category::Person,
+        custom: false,
+        originals: vec![full.into(), "Penrow".into()],
+    };
+    vault
+        .store()
+        .update_project(&project.id, |p| {
+            p.mapping.merge(&[
+                holder("PERSON_1", "J. L. Penrow"),
+                holder("PERSON_2", "M. K. Penrow"),
+            ])
+        })
+        .unwrap();
+    let session = session("Ann Lee met Penrow.", "Memo");
+    propose(&session, &["Ann Lee", "Penrow"]);
+    let text = session.snapshot().unwrap().text;
+    session
+        .replace(at(&text, "Ann Lee", 0), Scope::All)
+        .unwrap();
+    let text = session.snapshot().unwrap().text;
+    session.keep(at(&text, "Penrow", 0), Scope::All).unwrap();
+    let id = session.save_into_vault(vault.clone()).unwrap().id;
+    drop(session);
+    assert_eq!(
+        vault.readiness(id.clone()).unwrap(),
+        crate::vault::Readiness::Ready
+    );
+    let moved = (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
+    assert_eq!(
+        (moved.document.phase, moved.document.proposed),
+        (DocumentPhase::Reviewing, 1)
+    );
+    let (again, opened) = reopened(&vault, &id);
+    assert_eq!(opened.proposed, 1, "Penrow, two names in the Project");
+    again.save_pending_into_vault(vault.clone()).unwrap();
     assert_eq!(vault.document(id).unwrap().phase, DocumentPhase::Reviewing);
 }
 
@@ -1826,6 +1880,63 @@ fn a_phone_merge_saved_stays_merged_after_its_undo() {
         second.snapshot().unwrap().text,
         "PERSON_1 and PERSON_1 met PERSON_4 and PERSON_3."
     );
+}
+
+/// Review of the last step of #1542, finding 1: a member whose review
+/// never saw Ann merged into Mia merges Ann into Kim and saves. What the
+/// Project holds wins: Ann stays Mia's, nothing joins Mia and Kim, and the
+/// stale member follows, Ann's occurrences taking Mia's alias.
+#[test]
+fn a_stale_phone_merge_never_moves_a_name_the_project_linked() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Mia Fox", "Kim Ray"];
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Mia Fox and Kim Ray.",
+        &names,
+        "One",
+    );
+    let (second, two) = saved(
+        &vault,
+        Some(&project.id),
+        "Kim Ray, Mia Fox and Ann Lee.",
+        &names,
+        "Two",
+    );
+    assert_eq!(
+        second.snapshot().unwrap().text,
+        "PERSON_3, PERSON_2 and PERSON_1."
+    );
+    let alias = |session: &DocumentSession, alias: &str| {
+        session.identity_with_alias(alias.into()).unwrap().unwrap()
+    };
+    first
+        .link(alias(&first, "PERSON_1"), alias(&first, "PERSON_2"))
+        .unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    second
+        .link(alias(&second, "PERSON_1"), alias(&second, "PERSON_3"))
+        .unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    let ann = mapping.identity_named("PERSON_1").unwrap();
+    let mia = mapping.identity_named("PERSON_2").unwrap();
+    let kim = mapping.identity_named("PERSON_3").unwrap();
+    assert_eq!(mapping.bound(&ann.id).unwrap().id, mia.id, "{mapping:?}");
+    assert_eq!(mapping.bound(&kim.id).unwrap().id, kim.id, "{mapping:?}");
+    assert_eq!(
+        second.snapshot().unwrap().text,
+        "PERSON_3, PERSON_2 and PERSON_2."
+    );
+    let restore = |text: &str| {
+        let from = crate::vault::SharedFrom::Document { id: two.id.clone() };
+        vault.restore_text(from, text.into()).unwrap().text
+    };
+    assert_eq!(restore("PERSON_1."), "Mia Fox.");
+    assert_eq!(restore("PERSON_3."), "Kim Ray.");
 }
 
 /// Review of #1542, round 3, finding 3, answered by #1527 Decision 19: a

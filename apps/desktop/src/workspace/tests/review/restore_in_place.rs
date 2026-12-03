@@ -702,11 +702,11 @@ fn a_move_that_swaps_aliases_keeps_the_reply_naming_the_same_people(cx: &mut Tes
     assert_eq!(restored_reply(&view, cx), SWAPPED_RESTORED);
 }
 
-/// A move reloads the tab with its identities numbered anew, where an old
-/// id can be another name's: the reply still names the same ones, after the
-/// move, its Undo and a second move (#1453).
+/// A move reloads the tab with the review it keeps (#1531): the reply
+/// still names the same people, after the move, its Undo and a second move
+/// (#1453).
 #[gpui::test]
-fn a_move_that_renumbers_identity_ids_keeps_the_reply(cx: &mut TestAppContext) {
+fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     use mdoc_pii::Category::{Date, Organization, Person};
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
@@ -750,11 +750,7 @@ fn a_move_that_renumbers_identity_ids_keeps_the_reply(cx: &mut TestAppContext) {
         assert_eq!(restored_reply(&view, cx), restored, "{step}");
     };
     let project = new_project(&tabs, cx, tab);
-    let after = ids(&view, cx);
-    assert!(
-        (before.iter()).any(|(id, alias)| (after.iter()).any(|(now, a)| now == id && a != alias)),
-        "an old id is another name's now: {before:?}, {after:?}"
-    );
+    assert_eq!(ids(&view, cx), before, "the review it keeps");
     check("the move", Some(&project), cx);
     tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
     cx.run_until_parked();

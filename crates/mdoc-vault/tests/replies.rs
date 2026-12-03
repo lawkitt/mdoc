@@ -1004,3 +1004,70 @@ fn a_reply_follows_the_id_that_replaced_its_own() {
         .text;
     assert_eq!(restored, "PERSON_2 agrees.");
 }
+
+/// Review of #1531: two names a reply is bound to that share a wording stay
+/// two people when their document moves, though its text uses neither.
+#[test]
+fn reply_only_homonyms_stay_apart_through_a_move() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let note = unfiled(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["J. L. Penrow", "Penrow"]),
+            person("PERSON_2", &["M. K. Penrow", "Penrow"]),
+        ],
+    );
+    let reply = save(
+        &vault,
+        ReplyOwner::Document(note.clone()),
+        "PERSON_1, PERSON_2.",
+    );
+    vault
+        .update_document(&note, |d| d.markdown = "Nothing here.".into())
+        .unwrap();
+    let empty = new_project(&vault, "Empty", &[]);
+    vault.move_document(&note, Some(&empty.id)).unwrap();
+    assert_eq!(restored(&vault, &reply.id), "J. L. Penrow, M. K. Penrow.");
+}
+
+/// Review of #1531, round 2, finding 3: a reply-only name that shares a
+/// wording with a name the document's text uses stays its own person when
+/// the document moves into an empty Project.
+#[test]
+fn a_reply_only_homonym_of_a_name_in_the_text_stays_apart() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    // J. L. Penrow's full name and Penrow, both replaced in the text.
+    let source = "J. L. Penrow signed. Penrow left.";
+    let mut review = mdoc_pii::Review::default();
+    review.refresh(source);
+    let full = review.add_manual(source, 0..12, Category::Person).unwrap();
+    let plans = review.pending_plans(source, &Default::default()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    review.refresh(&text);
+    assert_eq!(text, "PERSON_1 signed. PERSON_1 left.");
+    let jl = review
+        .identity(review.variant_identity(full).unwrap())
+        .unwrap();
+    assert_eq!(jl.alias, "PERSON_1");
+    let mut exported = review.export_identities();
+    assert_eq!(exported.len(), 1);
+    let mut mk = person("PERSON_2", &["M. K. Penrow", "Penrow"]);
+    mk.id = "1".repeat(32);
+    exported.push(mk);
+    let note = unfiled(&vault, &text, &exported);
+    let saved = review.save();
+    vault
+        .update_document(&note, |d| d.review = Some(saved.clone()))
+        .unwrap();
+    let reply = save(
+        &vault,
+        ReplyOwner::Document(note.clone()),
+        "PERSON_1, PERSON_2.",
+    );
+    let empty = new_project(&vault, "Empty", &[]);
+    vault.move_document(&note, Some(&empty.id)).unwrap();
+    assert_eq!(restored(&vault, &reply.id), "J. L. Penrow, M. K. Penrow.");
+}

@@ -1565,6 +1565,14 @@ fn renaming_an_alias_back_frees_its_old_name(cx: &mut gpui::TestAppContext) {
                 .into_iter()
                 .map(|i| app.pii.review.identity(i).unwrap().alias.clone())
                 .collect();
+            if scope == mapping::Scope::Mention {
+                // The other mention took PERSON_2's identity into PERSON_3:
+                // PERSON_2 is that group's earlier alias, which restores
+                // it, so the one mention split off may not take it (property
+                // test seed 431). Assign is the way back.
+                assert!(!renamed, "{aliases:?}");
+                return;
+            }
             assert!(renamed, "scope {}: {aliases:?}", scope as u8);
             let mut unique = aliases.clone();
             unique.sort();

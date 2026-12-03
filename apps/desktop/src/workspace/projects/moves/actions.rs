@@ -323,8 +323,16 @@ impl Workspace {
                 let renumbered = before.as_ref().map_or(0, |before| {
                     count_renumbered(&before.markdown, &names, &aliases)
                 });
+                // The Projects as the window had them: what their open
+                // members follow is what the move changed since.
+                let before: Vec<(String, mdoc_vault::Mapping)> = (moved.project.iter())
+                    .chain(&moved.left)
+                    .filter_map(|p| {
+                        Some((p.id.clone(), self.projects.project(&p.id)?.mapping.clone()))
+                    })
+                    .collect();
                 self.took_move(&moved, gone.as_deref());
-                self.sync_members(&moved, &document, cx);
+                self.sync_members(&moved, &document, &before, cx);
                 // The Project an Ask waited for: the one made, or the
                 // shared one it moved into (#1312).
                 let (into, shared) = match moving {
@@ -386,6 +394,9 @@ impl Workspace {
                 };
                 let undo = (!matches!(moving, Moving::Undo)).then(|| (moved.undo.clone(), made));
                 self.show_toast(text, undo, window, cx);
+                if moved.apart {
+                    self.notices.post(text::merged_names_apart(&title));
+                }
                 // "Move to a new Project and share" asks now. A move into
                 // the shared Project asks only while it still is: a share
                 // made since the click is never undone (#1312).
@@ -490,17 +501,24 @@ impl Workspace {
 
     /// The other open members of the Projects a move wrote take their names
     /// as they are now: a name the move brought is known, and its alias is
-    /// taken, before any of them can hand that alias to someone else.
+    /// taken, before any of them can hand that alias to someone else; a
+    /// merge it brought (`before`: each Project's mapping before it) is
+    /// followed.
     pub(in crate::workspace::projects) fn sync_members(
         &mut self,
         moved: &Moved,
         document: &VaultId,
+        before: &[(String, mdoc_vault::Mapping)],
         cx: &mut Context<Self>,
     ) {
         for project in moved.project.iter().chain(&moved.left) {
             let Some(project) = self.projects.project(&project.id) else {
                 continue;
             };
+            let renames = (before.iter())
+                .find(|(id, _)| *id == project.id)
+                .map(|(_, before)| project.mapping.renames_since(before))
+                .unwrap_or_default();
             let exported = project.mapping.exported();
             let reserved = project.mapping.reserved_aliases();
             for tab in self.tabs.iter() {
@@ -516,7 +534,7 @@ impl Workspace {
                 if member {
                     view.update(cx, |view, cx| {
                         view.pii.review_mut().reserve_aliases(&reserved);
-                        view.sync_project_identities(&[], &exported, cx);
+                        view.sync_project_identities(&renames, &exported, cx);
                     });
                 }
             }

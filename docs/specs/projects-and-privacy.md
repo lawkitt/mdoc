@@ -70,6 +70,12 @@ in [CONTEXT.md](../../CONTEXT.md).
   go; a document's replies go with the document.
 - There is no project-wide undo: a change reaches other open members as an edit
   in each one's own history.
+- A move adds names to the place the document joins and never links two
+  names held there or changes one. A merged group whose held names lie in
+  one group there joins it: its other names arrive as new names linked into
+  that group. One whose names two or more groups hold comes apart in the
+  document, with a notice
+  ([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 21).
 - A merge that has reached the Project stays merged: a document's Undo leaves
   it, with a notice, and no member separates it
   ([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 19).

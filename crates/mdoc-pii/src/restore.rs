@@ -935,6 +935,25 @@ impl Review {
     ) -> Vec<u64> {
         self.revision.advance();
         let mut ids = Vec::with_capacity(identities.len());
+        // A wording two of them hold names neither: it is proposed as its
+        // own identity, for the user to link.
+        let shared = |original: &Arc<str>| {
+            (identities.iter())
+                .filter(|e| e.originals.contains(original))
+                .nth(1)
+                .is_some()
+        };
+        // Every alias they bring is taken before any is issued here.
+        for exported in identities {
+            for alias in std::iter::once(&exported.alias).chain(&exported.previous) {
+                self.occupied_tokens.insert(alias.clone());
+            }
+            (self.numbering.0).learn(
+                &mut std::iter::once(&exported.alias)
+                    .chain(&exported.previous)
+                    .cloned(),
+            );
+        }
         for exported in identities {
             // An identity this review has by its id already takes the
             // wordings: one id is one identity.
@@ -967,14 +986,6 @@ impl Review {
                 }
             };
             ids.push(id);
-            for alias in std::iter::once(&exported.alias).chain(&exported.previous) {
-                self.occupied_tokens.insert(alias.clone());
-            }
-            (self.numbering.0).learn(
-                &mut std::iter::once(&exported.alias)
-                    .chain(&exported.previous)
-                    .cloned(),
-            );
             for original in &exported.originals {
                 if !on_step
                     && let Some(group) = (self.candidates.by_original(original))
@@ -996,6 +1007,10 @@ impl Review {
                     }
                     continue;
                 }
+                let id = match shared(original) {
+                    true => self.new_identity(exported.category),
+                    false => id,
+                };
                 self.next_id += 1;
                 self.candidates.push(super::Variant {
                     id: self.next_id,
@@ -1056,7 +1071,12 @@ impl Review {
                     }
                 })
             })
-            .filter(|plan| self.tracking.at(&plan.range).is_none())
+            // Not over tracked provenance, at its bounds or across them: a
+            // token reaching into a tracked alias is not one alias.
+            .filter(|plan| {
+                !(self.tracking.applied.iter())
+                    .any(|a| a.range.start < plan.range.end && plan.range.start < a.range.end)
+            })
             .collect();
         let added = self.tracking.prepare(&plans);
         let count = added.len();
@@ -1077,6 +1097,31 @@ pub enum Linking {
     ByWording,
 }
 
+/// The one identity of `identities` that a wording of `originals` belongs
+/// to: a wording links only when exactly one identity holds it exactly, and
+/// such wordings must all point to the same identity. "Penrow" two people
+/// hold joins neither.
+pub fn sole_holder<S: AsRef<str>>(
+    identities: &[ExportedIdentity],
+    originals: &[S],
+) -> Option<usize> {
+    let mut found = None;
+    for original in originals {
+        let mut holders = (identities.iter().enumerate())
+            .filter(|(_, c)| c.originals.iter().any(|o| o.as_ref() == original.as_ref()))
+            .map(|(at, _)| at);
+        let (Some(at), None) = (holders.next(), holders.next()) else {
+            continue;
+        };
+        match found {
+            None => found = Some(at),
+            Some(other) if other != at => return None,
+            Some(_) => {}
+        }
+    }
+    found
+}
+
 /// How a document joining a Project lines up with it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JoinPlan {
@@ -1093,10 +1138,11 @@ pub struct JoinPlan {
     pub unmatched: Vec<ExportedIdentity>,
 }
 
-/// Align a document's identities with a Project's: an identity sharing an
-/// original with one of the Project's takes its alias; any other whose alias
-/// the Project already uses takes the next free number. Aliases are never
-/// reused.
+/// Align a document's identities with a Project's: an identity of the
+/// Project's id, or merged into one, takes its alias; else one with a
+/// wording only one of the Project's identities holds takes that one's
+/// alias and id; any other whose alias the Project already uses takes the
+/// next free number. Aliases are never reused.
 pub fn plan_join(
     project: &[ExportedIdentity],
     document: &[(u64, ExportedIdentity)],
@@ -1175,9 +1221,14 @@ pub fn plan_join_past(
             .flatten()
             .or_else(|| {
                 (linking == Linking::ByWording).then_some(())?;
-                project
-                    .iter()
-                    .position(|c| free(c) && c.originals.iter().any(|o| doc.originals.contains(o)))
+                // A wording another identity of this document holds too
+                // names no one in particular.
+                let own: Vec<&Arc<str>> = (doc.originals.iter())
+                    .filter(|o| {
+                        !(document.iter()).any(|(other, d)| other != id && d.originals.contains(o))
+                    })
+                    .collect();
+                sole_holder(project, &own).filter(|at| free(&project[*at]))
             });
         let target = match found {
             Some(index) => {
