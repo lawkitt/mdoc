@@ -203,6 +203,36 @@ final class AppShellTests: XCTestCase {
         XCTAssertNil(app.documents.model(for: seeded.letter), "seen: let go")
     }
 
+    /// Undo of a merge its Project has leaves the names merged (#1527
+    /// Decision 19): the save after it says so, as the desktop does
+    /// (#1546). An Undo before the merge was saved says nothing.
+    func testUndoOfASavedMergeSaysTheNamesStayMerged() async throws {
+        let app = try app()
+        app.open(seeded.letter)
+        let letter = try XCTUnwrap(app.openModel)
+        letter.replaceAllPending()
+        let people = letter.snapshot.identities.filter { $0.category == .person }
+        XCTAssertGreaterThanOrEqual(people.count, 2)
+        let stayMerged = "These names stay merged: Undo can't separate names once the Project has merged them."
+
+        letter.link(people[1].id, into: people[0].id)
+        letter.undo()
+        app.saveChanges()
+        // What the save reported reaches the app on the main queue first.
+        let reported = expectation(description: "reported")
+        DispatchQueue.main.async { reported.fulfill() }
+        await fulfillment(of: [reported], timeout: 5)
+        XCTAssertNotEqual(letter.notice, stayMerged, "the Project never had it")
+
+        letter.link(people[1].id, into: people[0].id)
+        app.saveChanges()
+        letter.undo()
+        app.saveChanges()
+        let told = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { letter.notice == stayMerged } }, object: nil)
+        await fulfillment(of: [told], timeout: 10)
+    }
+
     /// Share from a menu makes a model for a document not open, and lets
     /// it go again.
     func testShareFromAMenuKeepsNoModel() throws {

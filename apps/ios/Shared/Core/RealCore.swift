@@ -1656,6 +1656,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         }
         guard let saved else { return }
         library.report(.saved(id, rejoined: saved.rejoined))
+        if saved.namesStayMerged { library.report(.namesStayMerged(id)) }
     }
 
     /// The save that ends a job: the first one makes the document in the
@@ -1670,6 +1671,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         ffi.setNoNameFinder(noNameFinder: library.findsNoNames)
         let saved = try core { try ffi.saveIntoVault(vault: library.vault) }
         recordSaved(vaultID: saved.id)
+        if saved.namesStayMerged { library.report(.namesStayMerged(id)) }
     }
 
     /// Runs `body` while no save of this session runs, nor starts.
