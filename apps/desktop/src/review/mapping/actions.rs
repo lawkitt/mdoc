@@ -233,6 +233,43 @@ impl DocumentView {
         self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
         self.pii.error.take().map_or(Ok(()), Err)
     }
+    /// [`Self::rename_identity`], then "Use it anyway" when the alias is
+    /// another name's (tests).
+    #[cfg(test)]
+    pub(crate) fn rename_identity_anyway(
+        &mut self,
+        id: u64,
+        alias: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
+        if self.pii.mapping.held.is_some() {
+            self.use_held_alias(cx);
+        }
+        self.pii.error.take().map_or(Ok(()), Err)
+    }
+    /// A rename waits for "Use it anyway" (tests).
+    #[cfg(test)]
+    pub(crate) fn alias_held(&self) -> bool {
+        self.pii.mapping.held.is_some()
+    }
+    /// "Use it anyway": run the rename refused because another name has or
+    /// had its alias, moving the alias to this name (#1527 Decision 6b).
+    pub(in crate::review) fn use_held_alias(&mut self, cx: &mut Context<Self>) {
+        let Some((action, apply)) = self.pii.mapping.held.take() else {
+            return;
+        };
+        self.pii.mapping.moving = true;
+        self.change_mapping_with_apply(action, apply, cx);
+        if self.pii.error.is_none() {
+            self.pii.mapping.header_edit = None;
+            self.pii.mapping.set_field_error(None);
+        } else if self.pii.popup.is_some() {
+            let error = self.pii.error.take();
+            self.pii.mapping.set_field_error(error);
+        }
+        cx.notify();
+    }
     pub(super) fn change_mapping(&mut self, action: MappingAction, cx: &mut Context<Self>) {
         self.change_mapping_with_apply(action, Applying::Nothing, cx);
     }
@@ -242,6 +279,8 @@ impl DocumentView {
         apply: Applying,
         cx: &mut Context<Self>,
     ) {
+        let moving = std::mem::take(&mut self.pii.mapping.moving);
+        self.pii.mapping.held = None;
         if !self.can_copy_markdown() || self.pii.scanning() {
             return;
         }
@@ -253,7 +292,7 @@ impl DocumentView {
         let decision = self.mapping_decision(&action);
         let mut applying = Vec::new();
         let old = self.pii.review.identity_snapshot();
-        let result = self.prepare_mapping_change(&action, &source);
+        let result = self.prepare_mapping_change(&action, &source, moving);
         let MappingChange {
             mut plans,
             assignments,
@@ -261,6 +300,20 @@ impl DocumentView {
             Ok(result) => result,
             Err(error) => {
                 self.pii.review.restore_identity_snapshot(old);
+                let alias = match &action {
+                    MappingAction::Rename(_, alias)
+                    | MappingAction::Scoped {
+                        alias: Some(alias), ..
+                    } => Some(alias.clone()),
+                    _ => None,
+                };
+                let error = match alias {
+                    Some(alias) if error == mdoc_pii::RenameRefusal::HELD => {
+                        self.pii.mapping.held = Some((action.clone(), apply.clone()));
+                        text::alias_held(alias)
+                    }
+                    _ => error,
+                };
                 self.pii.error = Some(error);
                 cx.notify();
                 return;
@@ -383,6 +436,16 @@ impl DocumentView {
             self.select_occurrence(Selection::Entity(id), cx);
         }
         self.review_changed(cx);
+        // A custom alias moved from another name: the Project and its other
+        // open members give it up at once, so no two of them hold it.
+        if moving
+            && self.project.link().is_some()
+            && !self.pii.review.unsent_alias_moves().is_empty()
+        {
+            cx.emit(crate::workspace::TabEvent::Project(
+                crate::workspace::ProjectEvent::AliasMoved,
+            ));
+        }
         self.restore_active_replacement(active, &edits, cx);
         cx.notify();
     }
@@ -390,6 +453,7 @@ impl DocumentView {
         &mut self,
         action: &MappingAction,
         source: &str,
+        moving: bool,
     ) -> Result<MappingChange, String> {
         let review = &mut self.pii.review;
         let mut assignments = Vec::new();
@@ -422,7 +486,10 @@ impl DocumentView {
                     review.recategorize_identity(target, category)?;
                 }
                 if let Some(alias) = alias {
-                    review.rename_identity(target, alias)?;
+                    match moving {
+                        true => review.rename_identity_anyway(target, alias)?,
+                        false => review.rename_identity(target, alias)?,
+                    }
                 }
                 for c in review.candidates() {
                     if ranges.contains(&(c.range.start, c.range.end))
@@ -444,7 +511,10 @@ impl DocumentView {
                 }
             }
             MappingAction::Rename(id, ref alias) => {
-                review.rename_identity(id, alias)?;
+                match moving {
+                    true => review.rename_identity_anyway(id, alias)?,
+                    false => review.rename_identity(id, alias)?,
+                }
                 changed.insert(id, id);
             }
             MappingAction::Category(id, category) => {
@@ -514,6 +584,7 @@ impl DocumentView {
                     return self.prepare_mapping_change(
                         &MappingAction::AssignVariant(group, target),
                         source,
+                        false,
                     );
                 }
                 changed.insert(id | APPLIED_ID, target);

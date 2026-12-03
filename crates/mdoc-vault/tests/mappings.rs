@@ -294,6 +294,72 @@ fn renames_are_matched_by_id() {
     );
 }
 
+/// #1532 (#1527 Decision 6b): a custom alias moved by "use it anyway"
+/// leaves the name that held it, as its alias and as an earlier one; the
+/// fold then gives it to the name it moved to, and the other members
+/// follow the name that gave it up to a fresh alias. Without the move the
+/// Project's holder keeps it. Numbering knows each custom alias's holder.
+#[test]
+fn a_moved_custom_alias_leaves_the_name_that_held_it() {
+    let mut elm = with_id(
+        identity("CLIENT", Category::Organization, &["Elm Row LLP"]),
+        "e",
+    );
+    elm.custom = true;
+    let mut ann = with_id(person("PERSON_1", &["Anna Petrova"]), "a");
+    ann.previous.push("WITNESS".into());
+    let north = with_id(
+        identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
+        "n",
+    );
+    let before = mapping(&[elm, ann, north.clone()]);
+    {
+        use mdoc_pii::numbering::Numbering;
+        let numbers = before.numbers(0);
+        assert_eq!(numbers.holder("CLIENT").as_deref(), Some("e"));
+        assert_eq!(numbers.holder("WITNESS").as_deref(), Some("a"));
+        assert_eq!(numbers.holder("ORG_1"), None);
+    }
+    let mut renamed = north;
+    renamed.alias = "CLIENT".into();
+    renamed.custom = true;
+    renamed.previous.push("ORG_1".into());
+    // Not moved: the Project's holder keeps it, and the document follows.
+    let mut kept = before.clone();
+    let follow = kept.fold_document(std::slice::from_ref(&renamed), &[], None);
+    assert_eq!(
+        aliases(&kept, &["e".into(), "n".into()]),
+        ["CLIENT", "ORG_1"]
+    );
+    assert_eq!(follow.len(), 1);
+    // Moved: Elm Row takes a fresh alias, Northwind takes CLIENT.
+    let mut moved = before.clone();
+    let moves = [("CLIENT".to_string(), "n".to_string())];
+    moved.move_aliases(&moves, std::slice::from_ref(&renamed));
+    let follow = moved.fold_document(std::slice::from_ref(&renamed), &[], None);
+    assert!(follow.is_empty());
+    let now = aliases(&moved, &["e".into(), "n".into()]);
+    assert_eq!(now[1], "CLIENT");
+    assert!(now[0].starts_with("ORG_") && now[0] != "ORG_1", "{now:?}");
+    let elm = moved.identities.iter().find(|i| i.id == "e").unwrap();
+    assert!(!elm.custom && !elm.previous.contains(&"CLIENT".to_string()));
+    assert_aliases_unique(&moved);
+    let renames = moved.renames_since(&before);
+    assert!(renames.iter().any(|r| r.id == "e"));
+    // An earlier alias moves too; a move the export no longer shows (an
+    // Undo since) moves nothing.
+    let mut earlier = before.clone();
+    let mut witness = with_id(person("WITNESS", &["Boris Ivanov"]), "b");
+    witness.custom = true;
+    earlier.move_aliases(&[("WITNESS".into(), "b".into())], &[witness.clone()]);
+    let ann = earlier.identities.iter().find(|i| i.id == "a").unwrap();
+    assert!(ann.previous.is_empty());
+    let mut undone = before.clone();
+    witness.alias = "PERSON_2".into();
+    undone.move_aliases(&[("WITNESS".into(), "b".into())], &[witness]);
+    assert_eq!(undone, before);
+}
+
 /// #1527 Decision 15: a merge is a link. The merged identity keeps its own
 /// record and shows and restores as the one it went into; a save naming
 /// its id alone follows that one; a stale save neither merges nor splits.

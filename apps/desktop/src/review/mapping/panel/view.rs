@@ -680,6 +680,27 @@ impl DocumentView {
                                 .child(error),
                         )
                     })
+                    .when(
+                        self.pii.mapping.held.is_some() && self.pii.error.is_some(),
+                        |v| {
+                            v.child(
+                                div().flex().child(
+                                    ui::link_button(
+                                        "panel-use-anyway",
+                                        text::USE_IT_ANYWAY,
+                                        theme,
+                                        true,
+                                    )
+                                    .when(cfg!(test), |v| {
+                                        v.debug_selector(|| "panel-use-anyway".into())
+                                    })
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.use_held_alias(cx)),
+                                    ),
+                                ),
+                            )
+                        },
+                    )
                     .children(self.project_names_section(cx))
                     .child(
                         div()

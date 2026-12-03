@@ -593,7 +593,28 @@ impl Mapping {
         });
         let used = (self.identities.iter())
             .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.iter().cloned()));
-        Numbers::new(start, used, given)
+        let numbers = Numbers::new(start, used, given);
+        self.hold_custom(&numbers);
+        numbers
+    }
+
+    /// Tell `numbers` which id holds or held each custom alias here, where
+    /// it knows no holder yet: a custom alias another name holds or held
+    /// is moved only by hand (#1527 Decision 6b).
+    pub fn hold_custom(&self, numbers: &Numbers) {
+        use mdoc_pii::numbering::Numbering;
+        for identity in &self.identities {
+            let current = identity.custom || parse_alias(&identity.alias).is_none();
+            let custom = (current.then_some(&identity.alias).into_iter()).chain(
+                identity
+                    .previous
+                    .iter()
+                    .filter(|a| parse_alias(a).is_none()),
+            );
+            for alias in custom {
+                numbers.hold(alias, &identity.id);
+            }
+        }
     }
 
     /// The highest number given or held per category, read as numbering
@@ -736,6 +757,39 @@ impl Mapping {
             })
             .filter_map(|identity| self.export_of(&identity.id))
             .collect()
+    }
+
+    /// Custom aliases a document moved by "use it anyway" (#1527 Decision
+    /// 6b): each (alias, id) its export still gives that id, now or as an
+    /// earlier alias. Every other identity here gives the alias up before
+    /// the fold: one showing it takes an alias this mapping never gave, and
+    /// none keeps it as an earlier alias, so a reply in it restores as the
+    /// name it moved to. A forgotten name's alias stays reserved: the
+    /// review refuses it outright.
+    pub fn move_aliases(&mut self, moves: &[(String, String)], exported: &[ExportedIdentity]) {
+        for (alias, id) in moves {
+            let still = (exported.iter())
+                .any(|e| e.id == *id && (e.alias == *alias || e.previous.contains(alias)));
+            if !still {
+                continue;
+            }
+            for at in 0..self.identities.len() {
+                let identity = &self.identities[at];
+                if identity.id == *id || identity.originals.is_empty() {
+                    continue;
+                }
+                if identity.alias == *alias {
+                    let category = (Category::ALL.into_iter())
+                        .find(|c| c.token() == identity.category)
+                        .unwrap_or(Category::Person);
+                    let fresh = self.next_alias_past(category, &HashSet::new());
+                    let identity = &mut self.identities[at];
+                    identity.alias = fresh;
+                    identity.custom = false;
+                }
+                self.identities[at].previous.retain(|a| a != alias);
+            }
+        }
     }
 
     /// A document's save: its identities ([`Self::merge_from`]), with the

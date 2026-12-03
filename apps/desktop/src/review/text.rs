@@ -361,6 +361,13 @@ pub(super) fn all_mentions(count: usize) -> String {
 
 // ---- The popup's and the panel's refusals -----------------------------------------------------
 
+/// A rename to a custom alias another name has or had (#1527 Decision 6b).
+pub(super) fn alias_held(alias: impl Display) -> String {
+    format!(
+        "Another name has or had {alias}. Use it anyway to move it to this name: a reply to text sent earlier with {alias} would then restore as this name."
+    )
+}
+pub(super) const USE_IT_ANYWAY: &str = "Use it anyway";
 pub(super) const CHOOSE_EXISTING_ENTITY: &str =
     "Choose the existing entity below to use its alias.";
 pub(super) const REVIEW_THE_REPLACEMENT_AGAIN: &str =

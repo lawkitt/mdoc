@@ -4,6 +4,10 @@
 //! hold one alias for two people, and a generated alias stays with its id
 //! for good: it is never given again, even when the mark that took it is
 //! undone before any save. Numbering has gaps.
+//!
+//! It also keeps who holds, or last held, each custom alias, so a rename
+//! in one member is refused at once when another member's name has it,
+//! and "use it anyway" moves it (#1527 Decision 6b).
 use super::{Category, restore::parse_alias};
 use std::{
     collections::{HashMap, HashSet},
@@ -20,6 +24,14 @@ pub trait Numbering: Send + Sync {
     fn next(&self, category: Category, taken: &dyn Fn(&str) -> bool) -> String;
     /// Aliases a review met (seeded or reserved): never given.
     fn learn(&self, aliases: &mut dyn Iterator<Item = String>);
+    /// The id that holds custom alias `alias` now, or held it last.
+    fn holder(&self, alias: &str) -> Option<String>;
+    /// Id `key` holds custom alias `alias` from now on: a rename took it,
+    /// or "use it anyway" moved it.
+    fn claim(&self, alias: &str, key: &str);
+    /// Id `key` holds custom alias `alias` unless another is known to:
+    /// what a mapping or a review brings when it starts asking.
+    fn hold(&self, alias: &str, key: &str);
 }
 
 /// A numbering of its own: the highest number given per category, and
@@ -37,6 +49,8 @@ struct Inner {
     start: u64,
     given: HashMap<Category, u64>,
     used: HashSet<String>,
+    /// Each custom alias, and the id holding it or that held it last.
+    custom: HashMap<String, String>,
 }
 
 impl Numbers {
@@ -52,6 +66,7 @@ impl Numbers {
                 start,
                 given: given.into_iter().collect(),
                 used: HashSet::new(),
+                custom: HashMap::new(),
             }),
         };
         numbers.learn_all(used);
@@ -125,6 +140,24 @@ impl Numbering for Numbers {
 
     fn learn(&self, aliases: &mut dyn Iterator<Item = String>) {
         self.learn_all(aliases);
+    }
+
+    fn holder(&self, alias: &str) -> Option<String> {
+        self.lock().custom.get(alias).cloned()
+    }
+
+    fn claim(&self, alias: &str, key: &str) {
+        let mut inner = self.lock();
+        inner.used.insert(alias.to_string());
+        inner.custom.insert(alias.to_string(), key.to_string());
+    }
+
+    fn hold(&self, alias: &str, key: &str) {
+        let mut inner = self.lock();
+        inner.used.insert(alias.to_string());
+        (inner.custom)
+            .entry(alias.to_string())
+            .or_insert_with(|| key.to_string());
     }
 }
 

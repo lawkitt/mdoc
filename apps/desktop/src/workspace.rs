@@ -185,6 +185,10 @@ pub(super) enum ProjectEvent {
     OpenPage,
     /// The tab's mapping changed; fold it into the tab's Project.
     Changed,
+    /// "Use it anyway" moved a custom alias to one of the tab's names: the
+    /// Project and its other open members give it up now, not at the next
+    /// fold (#1527 Decision 6b).
+    AliasMoved,
     /// Add a name to the tab's Project before it appears.
     AddTerm(String),
     /// Keep a dismissed merge hint, as its (shorter, fuller) primary

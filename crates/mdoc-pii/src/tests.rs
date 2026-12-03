@@ -4228,3 +4228,68 @@ fn a_new_name_never_takes_an_alias_a_merged_name_holds() {
         "{alias}"
     );
 }
+
+/// #1532 (#1527 Decision 6b): two open members of a Project share its
+/// numbering, so a custom alias one member gave a name is refused to
+/// another member's name at once, before any fold. "Use it anyway" moves
+/// it: the numbering then gives it to the second name.
+#[test]
+fn a_custom_alias_another_member_gave_is_refused_until_moved() {
+    let shared = std::sync::Arc::new(crate::numbering::Numbers::default());
+    let mark = |review: &mut Review, text: &str| {
+        review.set_numbering(shared.clone());
+        let group = review.add_manual(text, 0..3, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let mut first = Review::default();
+    let ann = mark(&mut first, "Ann signed.");
+    first.rename_identity(ann, "CLIENT").unwrap();
+    let mut second = Review::default();
+    let bob = mark(&mut second, "Bob paid.");
+    assert_eq!(
+        second.rename_identity(bob, "CLIENT"),
+        Err(RenameRefusal::Held)
+    );
+    assert_ne!(second.identity(bob).unwrap().alias, "CLIENT");
+    second.rename_identity_anyway(bob, "CLIENT").unwrap();
+    assert_eq!(second.identity(bob).unwrap().alias, "CLIENT");
+    let bob_key = second.identity(bob).unwrap().key.clone();
+    use crate::numbering::Numbering;
+    assert_eq!(shared.holder("CLIENT"), Some(bob_key));
+}
+
+/// #1532: the name that gave up a custom alias takes it back without a
+/// question (a rename undone at once never blocks the user's own word); a
+/// name idle in the same review that held it is asked about, where it once
+/// moved silently.
+#[test]
+fn a_custom_alias_is_its_holders_to_take_back_and_held_for_others() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let ann = {
+        let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let bob = {
+        let group = review.add_manual(source, 8..11, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    review.rename_identity(ann, "CLIENT").unwrap();
+    let alias = review.identity(ann).unwrap().alias.clone();
+    assert_eq!(alias, "CLIENT");
+    review.rename_identity(ann, "WITNESS").unwrap();
+    review.rename_identity(ann, "CLIENT").unwrap();
+    review.rename_identity(ann, "WITNESS").unwrap();
+    assert_eq!(
+        review.rename_identity(bob, "CLIENT"),
+        Err(RenameRefusal::Held)
+    );
+    review.rename_identity_anyway(bob, "CLIENT").unwrap();
+    assert_eq!(review.identity(bob).unwrap().alias, "CLIENT");
+    // Bob uses it now: Ann asks for Assign or Merge, not for a move.
+    assert!(matches!(
+        review.rename_identity(ann, "CLIENT"),
+        Err(RenameRefusal::Refused(_))
+    ));
+}

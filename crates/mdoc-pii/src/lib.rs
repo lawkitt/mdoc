@@ -13,7 +13,7 @@ mod manual;
 pub mod merge_hints;
 pub mod mrz;
 mod propagation;
-pub use identities::{Identity, IdentitySnapshot};
+pub use identities::{Identity, IdentitySnapshot, RenameRefusal};
 pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials};
 pub mod numbering;
 pub mod restore;
@@ -222,6 +222,9 @@ pub struct Review {
     /// a merge is sent once (#1527 Decision 15; [`Self::unsent_merge_ops`]),
     /// and the Project keeps it whatever Undo does here (Decision 19).
     merges_sent: HashSet<String>,
+    /// Custom aliases "use it anyway" moved to a name here that the Project
+    /// has not taken yet: alias, and the id it moved to (#1532).
+    alias_moves: HashMap<String, String>,
 }
 
 /// A review's [`numbering::Numbering`]; a numbering of its own until its
