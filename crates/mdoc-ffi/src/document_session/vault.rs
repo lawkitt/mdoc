@@ -52,6 +52,8 @@ pub(super) struct Place {
 pub(super) struct FromVault {
     pub document: mdoc_vault::Document,
     pub project: Option<Project>,
+    /// Its mapping's numbering, shared by the handle's sessions.
+    pub numbers: Arc<mdoc_pii::numbering::Numbers>,
 }
 
 /// Where `save_into_vault` put the document.
@@ -111,9 +113,17 @@ impl DocumentSession {
             #[cfg(not(target_os = "android"))]
             unlocked_docx: None,
         };
+        let numbers = match &project {
+            Some(project) => vault.numbers(&project.id, &project.mapping),
+            None => vault.numbers(&document.id, &document.mapping),
+        };
         let opened = super::Opened {
             origin: document.origin.into(),
-            vault: Some(FromVault { document, project }),
+            vault: Some(FromVault {
+                document,
+                project,
+                numbers,
+            }),
         };
         self.open(imported, &cancel, Some(opened))
     }
@@ -138,9 +148,20 @@ impl DocumentSession {
                 Err(CoreError::project("This document is in another Project."))
             }
             _ => {
-                document.review.join(
+                // Numbered by the Project from now on; its numbers so far are
+                // taken, gaps included.
+                // What its open members hold unsaved is taken too: the
+                // shared numbering's aliases and numbers, not the stored
+                // mapping's alone.
+                let numbers = vault.numbers(&project_id, &project.mapping);
+                let mut reserved = project.mapping.reserved_aliases();
+                reserved.extend(numbers.aliases());
+                let given = numbers.given();
+                document.review.set_numbers(numbers);
+                document.review.join_past(
                     &project.mapping.exported(),
-                    &project.mapping.reserved_aliases(),
+                    &reserved,
+                    &given,
                     Linking::ByWording,
                 )?;
                 document.review.dismiss_pairs(&project.dismissed_hints);
@@ -396,7 +417,9 @@ struct Pending {
     place: Place,
     text: String,
     identities: Vec<ExportedIdentity>,
-    /// Not a name (alias, wording) pairs the mapping drops on this save,
+    /// What its numbering gave, which its mapping keeps.
+    given: Vec<(mdoc_pii::Category, u64)>,
+    /// Not a name (identity id, wording) pairs the mapping drops on this save,
     /// and the kept ones it may take back from an undone one.
     not_names: Vec<(String, String)>,
     /// Marks taken back, by identity id (`Review::cancelled_pairs`).
@@ -456,6 +479,7 @@ impl Document {
             place: self.vault.clone().unwrap_or_default(),
             text: self.review.text.clone(),
             identities: self.review.review.export_identities(),
+            given: self.review.given(),
             not_names: self.review.review.not_a_name_pairs(),
             cancelled: self.review.review.cancelled_pairs(),
             merges: match in_project {
@@ -655,8 +679,9 @@ impl Document {
         let FromVault {
             document: stored,
             project,
+            numbers,
         } = from;
-        open_review(&mut self.review, &stored, project.as_ref());
+        open_review(&mut self.review, &stored, project.as_ref(), Some(numbers));
         self.scanned = stored.scanned;
         // Saved unscanned and not Ready: it may have been left mid-edit, so
         // none of its text counts as scanned.
@@ -701,8 +726,10 @@ fn open_review(
     review: &mut super::review::ReviewText,
     stored: &mdoc_vault::Document,
     project: Option<&Project>,
+    numbers: Option<Arc<mdoc_pii::numbering::Numbers>>,
 ) {
     let mapping: &Mapping = project.map_or(&stored.mapping, |p| &p.mapping);
+    review.set_numbers(numbers.unwrap_or_else(|| Arc::new(mapping.numbers(0))));
     let restored = (stored.review.clone()).is_some_and(|saved| review.reopen(saved).is_ok());
     // Every retired alias stays retired, this document's own Not a name's
     // too: Undo starts afresh, so nothing here can give it back.
@@ -743,7 +770,7 @@ pub(crate) fn vault_counts(
     project: Option<&Project>,
 ) -> super::Counts {
     let mut review = super::review::ReviewText::new(stored.markdown.clone());
-    open_review(&mut review, stored, project);
+    open_review(&mut review, stored, project, None);
     review.counts()
 }
 
@@ -782,6 +809,7 @@ impl Pending {
                 // before anything is written.
                 if stored.project.is_none() {
                     let mut probe = stored.mapping.clone();
+                    probe.keep_given(&self.given);
                     probe.split(&self.split);
                     self.follow = probe.fold_document(&self.identities, &self.merges, Some(id));
                     if !self.follow.is_empty() {
@@ -861,6 +889,7 @@ impl Pending {
             record.names_checked_by_hand = self.checked;
             if record.project.is_none() {
                 // Unfiled: no other document shares its names.
+                record.mapping.keep_given(&self.given);
                 record.mapping.split(&self.split);
                 (record.mapping).fold_document(&self.identities, &self.merges, Some(&id));
                 record.mapping.refill(&self.kept, &id);
@@ -901,6 +930,7 @@ impl Pending {
             return Ok(None);
         }
         let mut changed = project.clone();
+        changed.mapping.keep_given(&self.given);
         self.follow =
             (changed.mapping).fold_document(&self.identities, &self.merges, Some(document));
         // Followed first: written as it is, it would hold an alias the

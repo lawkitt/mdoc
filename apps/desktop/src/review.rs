@@ -141,6 +141,10 @@ pub(crate) struct ReviewUi {
     popup_controls: std::cell::RefCell<std::collections::HashMap<gpui::ElementId, FocusHandle>>,
     /// What you did: memory only, as long as the tab.
     decisions: mdoc_pii::decisions::DecisionLog,
+    /// Where the review's new identities get their id and alias: its
+    /// Project's numbering, shared by its open members, or its own
+    /// mapping's while Unfiled. A review that replaces this one asks it too.
+    numbers: std::sync::Arc<mdoc_pii::numbering::Numbers>,
     /// Writes an entry's time; renders and tests fix it.
     clock: fn() -> String,
 }
@@ -151,8 +155,11 @@ impl Drop for ReviewUi {
 }
 impl ReviewUi {
     pub fn new(theme: Rc<Cell<crate::ui::style::Theme>>, cx: &mut Context<DocumentView>) -> Self {
+        let numbers: std::sync::Arc<mdoc_pii::numbering::Numbers> = Default::default();
+        let mut review = Review::default();
+        review.set_numbering(numbers.clone());
         Self {
-            review: Review::default(),
+            review,
             reviewing: false,
             popup: None,
             enter_applies: false,
@@ -180,7 +187,22 @@ impl ReviewUi {
             popup_controls: Default::default(),
             decisions: Default::default(),
             clock: decisions::local_time,
+            numbers,
         }
+    }
+    /// The review asks `numbers` for new identities from now on.
+    pub(crate) fn set_numbers(&mut self, numbers: std::sync::Arc<mdoc_pii::numbering::Numbers>) {
+        self.review.set_numbering(numbers.clone());
+        self.numbers = numbers;
+    }
+    /// Its numbering, for its mapping to keep what it gave.
+    pub(crate) fn numbers(&self) -> &mdoc_pii::numbering::Numbers {
+        &self.numbers
+    }
+    /// `review` takes this one's place, asking the same numbering.
+    pub(crate) fn replace_review(&mut self, review: Review) {
+        self.review = review;
+        self.review.set_numbering(self.numbers.clone());
     }
     fn cancel(&mut self) {
         if let Some(job) = &self.discovery_job {

@@ -9,8 +9,9 @@ use crate::{
     records::{Document, NewProject, Project, Reply, ReplyOwner},
 };
 use mdoc_pii::{
-    Review,
-    restore::{ExportedIdentity, Linking, RestoreMap, plan_join},
+    Category, Review,
+    numbering::Numbers,
+    restore::{ExportedIdentity, Linking, RestoreMap, plan_join_past},
     saved::RestoreError,
 };
 
@@ -55,7 +56,9 @@ pub enum ProjectDocuments {
 
 /// Where a move goes.
 enum Target<'a> {
-    Project(&'a str),
+    /// A Project, with the numbering its open members share now, when
+    /// this handle has one: its unsaved aliases are taken too.
+    Project(&'a str, Option<&'a Numbers>),
     /// A new Project, set up before its first write.
     New(NewProject, Box<dyn FnOnce(&mut Project) + 'a>),
     /// Unfiled, starting from this mapping of its own.
@@ -93,10 +96,23 @@ impl Vault {
     pub fn move_document(&self, document: &str, to: Option<&str>) -> Result<Moved, VaultError> {
         let lock = self.write_lock()?;
         let target = match to {
-            Some(id) => Target::Project(id),
+            Some(id) => Target::Project(id, None),
             None => Target::Unfiled(Mapping::default()),
         };
         self.move_locked(&lock, document, target, &[])
+    }
+
+    /// [`Self::move_document`] into Project `to`, whose open members share
+    /// `live`: an alias it gave a member that has not saved yet is taken
+    /// too, by number, so the moved Document never keeps it.
+    pub fn move_document_past(
+        &self,
+        document: &str,
+        to: &str,
+        live: &Numbers,
+    ) -> Result<Moved, VaultError> {
+        let lock = self.write_lock()?;
+        self.move_locked(&lock, document, Target::Project(to, Some(live)), &[])
     }
 
     /// [`Self::move_document`] into a new Project. A move that fails leaves
@@ -131,7 +147,7 @@ impl Vault {
     pub fn undo_move(&self, undo: &MoveUndo) -> Result<Moved, VaultError> {
         let lock = self.write_lock()?;
         let target = match &undo.project {
-            Some(id) => Target::Project(id),
+            Some(id) => Target::Project(id, None),
             None => Target::Unfiled(undo.mapping.clone()),
         };
         self.move_locked(&lock, &undo.document, target, &undo.added)
@@ -230,11 +246,15 @@ impl Vault {
             },
             None => None,
         };
+        let (live_aliases, live_given) = match &target {
+            Target::Project(_, Some(live)) => (live.aliases(), live.given()),
+            _ => (Vec::new(), Vec::new()),
+        };
         let (to, made) = match target {
-            Target::Project(id) if stored.project.as_deref() == Some(id) => {
+            Target::Project(id, _) if stored.project.as_deref() == Some(id) => {
                 return Err(VaultError::AlreadyThere);
             }
-            Target::Project(id) => (Landing::Project(self.load_record(id)?), None),
+            Target::Project(id, _) => (Landing::Project(self.load_record(id)?), None),
             Target::New(new, setup) => {
                 let project = self.create_project_locked(lock, new, setup)?;
                 (Landing::Project(project.clone()), Some(project.id))
@@ -242,7 +262,8 @@ impl Vault {
             Target::Unfiled(_) if stored.project.is_none() => return Err(VaultError::AlreadyThere),
             Target::Unfiled(mapping) => (Landing::Unfiled(mapping), None),
         };
-        let moved = self.move_into(lock, &stored, from, &to, take_back);
+        let live = (live_aliases.as_slice(), live_given.as_slice());
+        let moved = self.move_into(lock, &stored, from, &to, take_back, live);
         if moved.is_err()
             && self.check_alive().is_ok()
             && let Some(made) = made
@@ -261,11 +282,12 @@ impl Vault {
         from: Option<Project>,
         to: &Landing,
         take_back: &[String],
+        live: (&[String], &[(Category, u64)]),
     ) -> Result<Moved, VaultError> {
         let from_mapping = from.as_ref().map_or(&stored.mapping, |p| &p.mapping);
         let still_finding = still_finding(stored).map_err(VaultError::Names)?;
         let (text, exported) =
-            realias(stored, from_mapping, to.mapping()).map_err(VaultError::Names)?;
+            realias(stored, from_mapping, to.mapping(), live).map_err(VaultError::Names)?;
         // Its replies follow it, so the names they are bound to come along
         // even where its text no longer uses them.
         let ids: Vec<Vec<String>> = (exported.iter())
@@ -288,7 +310,7 @@ impl Vault {
                 let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
                     let before = joined.mapping.clone();
                     joined.mapping.merge(&exported);
-                    joined.mapping.adopt(&bound);
+                    joined.mapping.adopt(&bound, live.0);
                     gather(&before, &joined.mapping);
                 })?;
                 (Some(joined), Mapping::default())
@@ -296,7 +318,7 @@ impl Vault {
             Landing::Unfiled(mapping) => {
                 let mut local = mapping.clone();
                 local.merge(&exported);
-                local.adopt(&bound);
+                local.adopt(&bound, live.0);
                 gather(mapping, &local);
                 (None, local)
             }
@@ -460,7 +482,11 @@ impl Vault {
             return Ok(project.clone());
         }
         self.update_locked::<Project>(lock, &project.id, |project| {
+            // The numbers they held stay given, in the same write: none is
+            // given again, after a restart too.
+            let given = project.mapping.high_water();
             (project.mapping.identities).retain(|i| !unused.contains(&i.id.as_str()));
+            project.mapping.keep_given(&given);
         })
     }
 }
@@ -481,7 +507,7 @@ fn still_finding(document: &Document) -> Result<bool, String> {
 /// A Document's text and the identities it brings, moving from mapping
 /// `from` into `to`: opened in `from` as a saved document reopens, its
 /// Not a name wordings `from` keeps for others left off, then
-/// joined to `to` (`plan_join`), so names `to` knows take its aliases and
+/// joined to `to` (`plan_join_past`), so names `to` knows take its aliases and
 /// ids, clashing aliases its next free numbers, and the text is rewritten
 /// with them. The identities carry no earlier aliases: those name `from`'s
 /// history, which can mean other people in `to`. Each keeps its id, and
@@ -490,9 +516,21 @@ fn realias(
     document: &Document,
     from: &Mapping,
     to: &Mapping,
+    (live, live_given): (&[String], &[(Category, u64)]),
 ) -> Result<(String, Vec<ExportedIdentity>), String> {
     let text = document.markdown.as_str();
-    let reserved = to.reserved_aliases();
+    // Retired aliases, those its open members hold unsaved, and every
+    // number given there, gaps included, compared as numbers: an alias the
+    // document brings may keep none of them.
+    let mut reserved = to.reserved_aliases();
+    reserved.extend(live.iter().cloned());
+    let mut given = to.high_water();
+    for &(category, number) in live_given {
+        match given.iter_mut().find(|(c, _)| *c == category) {
+            Some((_, kept)) => *kept = (*kept).max(number),
+            None => given.push((category, number)),
+        }
+    }
     let mut review = Review::default();
     review.refresh(text);
     review.reserve_aliases(&from.reserved_aliases());
@@ -501,7 +539,13 @@ fn realias(
     review.relink(text, &from_exported, &seeded, 0);
     review.leave_off(&from.not_names_of(&document.id));
     let document = review.export_identities_with_ids();
-    let plan = plan_join(&to.exported(), &document, &reserved, Linking::ByWording);
+    let plan = plan_join_past(
+        &to.exported(),
+        &document,
+        &reserved,
+        &given,
+        Linking::ByWording,
+    );
     review.reserve_aliases(&reserved);
     for (from, into) in &plan.merges {
         review.follow_merge(*from, *into)?;

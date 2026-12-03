@@ -3,7 +3,10 @@
 //! names. GPUI-free.
 
 use crate::app::clock;
-use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
+use mdoc_pii::{
+    numbering::Numbers,
+    restore::{ExportedIdentity, RestoreMap},
+};
 use mdoc_vault::{Colour, Mapping, Project, ProjectSummary};
 use std::collections::HashSet;
 
@@ -45,6 +48,9 @@ pub(in crate::workspace) struct Projects {
     /// generation: an older load ending is not the reload.
     pub(in crate::workspace) reloading:
         std::collections::HashMap<mdoc_store::document_id::VaultId, u64>,
+    /// Each Project's numbering, which its open members' reviews ask for
+    /// new identities ([`Mapping::numbers`]).
+    numbers: std::collections::HashMap<String, std::sync::Arc<Numbers>>,
 }
 
 impl Projects {
@@ -84,6 +90,31 @@ impl Projects {
         self.projects.is_empty()
     }
 
+    /// Project `id`'s numbering, made from its mapping the first time.
+    pub(in crate::workspace) fn numbers(&mut self, id: &str) -> Option<std::sync::Arc<Numbers>> {
+        if let Some(numbers) = self.numbers.get(id) {
+            return Some(numbers.clone());
+        }
+        let numbers = std::sync::Arc::new(self.project(id)?.mapping.numbers(0));
+        self.numbers.insert(id.to_string(), numbers.clone());
+        Some(numbers)
+    }
+
+    /// Project `id`'s mapping changed: its numbering learns its aliases,
+    /// and the mapping keeps what the numbering gave.
+    pub(in crate::workspace) fn numbered(&mut self, id: &str) {
+        let Some(numbers) = self.numbers.get(id).cloned() else {
+            return;
+        };
+        if let Some(project) = self.projects.iter_mut().find(|p| p.id == id) {
+            numbers.learn_all(
+                (project.mapping.identities.iter())
+                    .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.clone())),
+            );
+            project.mapping.keep_given(&numbers.given());
+        }
+    }
+
     pub(in crate::workspace) fn link(&self, id: &str) -> Option<ProjectLink> {
         self.project(id).map(ProjectLink::of)
     }
@@ -114,16 +145,24 @@ impl Projects {
 
     /// Keep `project` as the Vault stored it: new, or written by a move.
     pub(in crate::workspace) fn put(&mut self, project: Project) {
+        let id = project.id.clone();
         match self.projects.iter_mut().find(|p| p.id == project.id) {
             Some(kept) => *kept = project,
             None => self.projects.push(project),
         }
+        self.numbered(&id);
         self.counted();
     }
 
     /// A move wrote `project`: take its mapping, keeping what this window
     /// changed in its other fields since it last wrote them.
     pub(in crate::workspace) fn moved(&mut self, project: Project) {
+        let id = project.id.clone();
+        self.moved_mapping(project);
+        self.numbered(&id);
+    }
+
+    fn moved_mapping(&mut self, project: Project) {
         match self.projects.iter_mut().find(|p| p.id == project.id) {
             Some(kept) => {
                 kept.mapping = project.mapping;
@@ -135,6 +174,7 @@ impl Projects {
     }
 
     pub(in crate::workspace) fn remove(&mut self, id: &str) -> bool {
+        self.numbers.remove(id);
         let before = self.projects.len();
         self.projects.retain(|project| project.id != id);
         self.counted();

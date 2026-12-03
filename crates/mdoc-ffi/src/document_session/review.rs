@@ -21,7 +21,7 @@ use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
-    restore::{ExportedIdentity, Linking, plan_join},
+    restore::{ExportedIdentity, Linking, plan_join_past},
     saved::SavedReview,
     tracking::ReplacementPlan,
 };
@@ -89,6 +89,10 @@ pub(crate) struct ReviewText {
     pub text_revision: u64,
     /// The run of typing the next typed edit may join (`typing`).
     typing: typing::Run,
+    /// Where the review's new identities get their id and alias: its
+    /// Project's mapping, or its own while Unfiled. A review that replaces
+    /// this one asks it too.
+    numbers: Arc<mdoc_pii::numbering::Numbers>,
 }
 
 /// A review's counts (`ReviewText::counts`).
@@ -115,6 +119,7 @@ impl ReviewText {
         };
         let text = document.text.clone();
         document.review.refresh(&text);
+        document.set_numbers(Arc::default());
         document
     }
 
@@ -134,10 +139,22 @@ impl ReviewText {
         };
         reopened.review = Review::restore(saved, &reopened.text, reopened.history)
             .map_err(|error| CoreError::review(error.to_string()))?;
+        reopened.set_numbers(self.numbers.clone());
         reopened.dismissed = std::mem::take(&mut self.dismissed);
         *self = reopened;
         self.sync_ids();
         Ok(())
+    }
+
+    /// The review asks `numbers` for new identities from now on.
+    pub(crate) fn set_numbers(&mut self, numbers: Arc<mdoc_pii::numbering::Numbers>) {
+        self.review.set_numbering(numbers.clone());
+        self.numbers = numbers;
+    }
+
+    /// What its numbering gave, for its mapping to keep.
+    pub(crate) fn given(&self) -> Vec<(Category, u64)> {
+        self.numbers.given()
     }
 
     /// Undo and Redo start here, as in a document just opened.
@@ -770,9 +787,21 @@ impl ReviewText {
         reserved: &[String],
         linking: Linking,
     ) -> Result<(), CoreError> {
+        self.join_past(project, reserved, &[], linking)
+    }
+
+    /// [`Self::join`] past `given`, the highest number the Project's
+    /// numbering gave per category (`mdoc_pii::restore::plan_join_past`).
+    pub fn join_past(
+        &mut self,
+        project: &[ExportedIdentity],
+        reserved: &[String],
+        given: &[(mdoc_pii::Category, u64)],
+        linking: Linking,
+    ) -> Result<(), CoreError> {
         let step = Step::new(StepKind::JoinProject, String::new(), Focus::default());
         self.step(step, |document, _| {
-            document.join_now(project, reserved, linking)
+            document.join_now(project, reserved, given, linking)
         })
     }
 
@@ -780,6 +809,7 @@ impl ReviewText {
         &mut self,
         project: &[ExportedIdentity],
         reserved: &[String],
+        given: &[(mdoc_pii::Category, u64)],
         linking: Linking,
     ) -> Result<(), CoreError> {
         // A forgotten name's alias stays its own: no identity here keeps it
@@ -788,7 +818,7 @@ impl ReviewText {
         let document = self.review.export_identities_with_ids();
         // A merge the Project has is made here too, even one this review's
         // Undo took back: the Project keeps it (#1527 Decision 19).
-        let plan = plan_join(project, &document, reserved, linking);
+        let plan = plan_join_past(project, &document, reserved, given, linking);
         self.review.reserve_aliases(reserved);
         let history = self.history;
         let old = self.review.identity_snapshot();

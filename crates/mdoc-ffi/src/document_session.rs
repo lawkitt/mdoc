@@ -1158,6 +1158,35 @@ mod tests {
         session.scan(None, None).unwrap();
     }
 
+    /// A phone's new names take their numbers from the document's mapping
+    /// as stored: an alias given before, even to a mark undone before any
+    /// save, is never given again, and a save keeps what it gave.
+    #[test]
+    fn new_names_are_numbered_by_the_documents_mapping() {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let first = session("Ann Lee wrote to Bob Hart and Cy Day.", "Letter");
+        select(&first, "Ann Lee");
+        first.undo().unwrap();
+        select(&first, "Bob Hart");
+        first.replace_all().unwrap();
+        let saved = first.save_into_vault(vault.clone()).unwrap();
+        let stored = vault.store().document(&saved.id).unwrap();
+        assert_eq!(stored.markdown, "Ann Lee wrote to PERSON_2 and Cy Day.");
+        assert_eq!(stored.mapping.given, [("PERSON".to_string(), 2)]);
+
+        let reopened = DocumentSession::new();
+        reopened
+            .open_from_vault(vault.clone(), saved.id.clone())
+            .unwrap();
+        select(&reopened, "Cy Day");
+        reopened.replace_all().unwrap();
+        assert_eq!(
+            reopened.snapshot().unwrap().text,
+            "Ann Lee wrote to PERSON_2 and PERSON_3."
+        );
+    }
+
     /// Save → reopen from the Vault → share → restore → save: the record
     /// stays the same, and its aliases count as replaced.
     #[test]

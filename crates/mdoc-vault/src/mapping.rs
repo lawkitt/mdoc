@@ -3,7 +3,8 @@
 //! ids, never paths.
 use mdoc_pii::{
     Category,
-    restore::{ExportedIdentity, RestoreMap},
+    numbering::Numbers,
+    restore::{ExportedIdentity, RestoreMap, parse_alias},
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc};
@@ -130,6 +131,10 @@ pub struct Mapping {
     pub identities: Vec<Identity>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_names: Vec<NotName>,
+    /// The highest number its numbering gave per category token: an alias
+    /// given to a mark undone before any save is never given again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<(String, u64)>,
 }
 
 /// A mapping as stored, a v0.4.0 one included, whose notes name their
@@ -140,6 +145,8 @@ struct StoredMapping {
     identities: Vec<Identity>,
     #[serde(default)]
     not_names: Vec<StoredNotName>,
+    #[serde(default)]
+    given: Vec<(String, u64)>,
 }
 
 #[derive(Deserialize)]
@@ -159,6 +166,7 @@ impl From<StoredMapping> for Mapping {
         let mut mapping = Self {
             identities: stored.identities,
             not_names: Vec::new(),
+            given: stored.given,
         };
         mapping.not_names = (stored.not_names.into_iter())
             .filter_map(|note| {
@@ -198,7 +206,7 @@ pub(crate) fn identity_id() -> String {
 
 impl Mapping {
     pub fn is_empty(&self) -> bool {
-        self.identities.is_empty() && self.not_names.is_empty()
+        self.identities.is_empty() && self.not_names.is_empty() && self.given.is_empty()
     }
 
     pub fn identity(&self, id: &str) -> Option<&Identity> {
@@ -394,13 +402,70 @@ impl Mapping {
         )
     }
 
-    /// The next generated alias of `category` that no identity has ever used.
+    /// The next generated alias of `category` that no identity has ever used
+    /// and its numbering never gave.
     pub fn next_alias(&self, category: Category) -> String {
-        let used = |alias: &str| self.identities.iter().any(|i| i.names(alias));
-        (1..)
-            .map(|n| format!("{}_{n}", category.token()))
-            .find(|alias| !used(alias))
-            .unwrap_or_default()
+        self.next_alias_past(category, &HashSet::new())
+    }
+
+    /// This mapping's numbering ([`Numbers`]), from `start` (0: numbers
+    /// begin at 1; #1439 gives each copy of a Project a range): it never
+    /// gives an alias an identity here has or had, nor a number given
+    /// before. One for all of a Project's open members.
+    pub fn numbers(&self, start: u64) -> Numbers {
+        let given = (self.given.iter()).filter_map(|(token, number)| {
+            let category = Category::ALL.into_iter().find(|c| c.token() == token)?;
+            Some((category, *number))
+        });
+        let used = (self.identities.iter())
+            .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.iter().cloned()));
+        Numbers::new(start, used, given)
+    }
+
+    /// The highest number given or held per category, read as numbering
+    /// reads an alias ([`parse_alias`]): what a document arriving here may
+    /// not keep at or below, gaps included (`mdoc_pii::restore::plan_join_past`).
+    pub fn high_water(&self) -> Vec<(Category, u64)> {
+        let mut highest: Vec<(Category, u64)> = (self.given.iter())
+            .filter_map(|(token, number)| {
+                let category = Category::ALL.into_iter().find(|c| c.token() == token)?;
+                Some((category, *number))
+            })
+            .collect();
+        let held = (self.identities.iter())
+            .flat_map(|i| std::iter::once(&i.alias).chain(&i.previous))
+            .filter_map(|alias| parse_alias(alias));
+        for (category, number) in held {
+            match highest.iter_mut().find(|(c, _)| *c == category) {
+                Some((_, kept)) => *kept = (*kept).max(number),
+                None => highest.push((category, number)),
+            }
+        }
+        highest
+    }
+
+    /// Keep what a numbering gave (`given`, [`Numbers::given`]), so one
+    /// made again gives none of it.
+    pub fn keep_given(&mut self, given: &[(Category, u64)]) {
+        for &(category, number) in given {
+            // A number an alias here holds needs no record of its own; read
+            // as numbering reads it, so no other spelling hides one.
+            let held = (self.identities.iter())
+                .flat_map(|i| std::iter::once(&i.alias).chain(&i.previous))
+                .filter_map(|alias| parse_alias(alias))
+                .filter(|(c, _)| *c == category)
+                .map(|(_, n)| n)
+                .max()
+                .unwrap_or(0);
+            if number <= held {
+                continue;
+            }
+            let token = category.token();
+            match self.given.iter_mut().find(|(t, _)| t == token) {
+                Some((_, kept)) => *kept = (*kept).max(number),
+                None => self.given.push((token.to_string(), number)),
+            }
+        }
     }
 
     /// Forgotten identities' aliases. Documents reserve these even though
@@ -439,7 +504,10 @@ impl Mapping {
     /// The next generated alias of `category` that no identity has ever used
     /// and `also` does not hold.
     fn next_alias_past(&self, category: Category, also: &HashSet<String>) -> String {
-        (1..)
+        let given = (self.given.iter())
+            .find(|(token, _)| token == category.token())
+            .map_or(0, |(_, number)| *number);
+        (given + 1..)
             .map(|n| format!("{}_{n}", category.token()))
             .find(|alias| !self.identities.iter().any(|i| i.names(alias)) && !also.contains(alias))
             .unwrap_or_default()
@@ -799,9 +867,13 @@ impl Mapping {
     /// replies are bound to but its text does not use, so the replies still
     /// restore here. Each is folded into the identity here that answers to
     /// one of its ids or shares an original with it, or else comes in with
-    /// its ids, no earlier aliases, and an alias no identity here has used:
-    /// its custom one when free, otherwise the next of its category.
-    pub(crate) fn adopt(&mut self, identities: &[Identity]) {
+    /// its ids, no earlier aliases, and an alias no identity here has used
+    /// and no open member holds unsaved (`live`): its custom one when free,
+    /// otherwise the next of its category.
+    pub(crate) fn adopt(&mut self, identities: &[Identity], live: &[String]) {
+        // Aliases the Project's open members hold unsaved are taken too
+        // (round 3, finding 7).
+        let live: HashSet<String> = live.iter().cloned().collect();
         for identity in identities {
             let free: Vec<String> = (identity.ids())
                 .filter(|id| self.bound(id).is_none())
@@ -822,10 +894,12 @@ impl Mapping {
             else {
                 continue;
             };
-            let custom = identity.custom && self.identity_named(&identity.alias).is_none();
+            let custom = identity.custom
+                && self.identity_named(&identity.alias).is_none()
+                && !live.contains(&identity.alias);
             let alias = match custom {
                 true => identity.alias.clone(),
-                false => self.next_alias(category),
+                false => self.next_alias_past(category, &live),
             };
             let mut adopted = Identity {
                 id: free.first().cloned().unwrap_or_else(identity_id),

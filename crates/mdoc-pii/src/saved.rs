@@ -43,8 +43,6 @@ pub struct SavedReview {
     normalized: Vec<(Category, String, u64)>,
     occupied_tokens: Vec<String>,
     reserved_tokens: Vec<String>,
-    /// The highest alias number per category.
-    alias_counters: Vec<(Category, usize)>,
     next_id: u64,
     manual_priority: u64,
     /// Saved after an edit, before discovery found its mentions again.
@@ -125,6 +123,8 @@ pub(crate) struct SavedPolicy {
     pub every_mention: Vec<u64>,
     #[serde(default)]
     pub absorbed: Vec<(u64, Vec<String>)>,
+    #[serde(default)]
+    pub dropped: Vec<(u64, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -240,12 +240,6 @@ impl Review {
             .map(|(id, next)| (*id, *next))
             .collect();
         annotation_counters.sort_unstable();
-        let mut alias_counters: Vec<_> = self
-            .counters
-            .iter()
-            .map(|(category, count)| (*category, *count))
-            .collect();
-        alias_counters.sort_unstable_by_key(|(category, _)| *category as u8);
         SavedReview {
             format: FORMAT,
             variants: self.variants().iter().map(SavedVariant::of).collect(),
@@ -289,7 +283,6 @@ impl Review {
             normalized,
             occupied_tokens: sorted(&self.occupied_tokens),
             reserved_tokens: sorted(&self.reserved_tokens),
-            alias_counters,
             next_id: self.next_id,
             manual_priority: self.manual_priority,
             awaiting_discovery: self.awaiting_discovery,
@@ -377,7 +370,7 @@ impl Review {
             occupied_tokens: saved.occupied_tokens.into_iter().collect(),
             reserved_tokens: saved.reserved_tokens.into_iter().collect(),
             discovery_version: 0,
-            counters: saved.alias_counters.into_iter().collect(),
+            numbering: Default::default(),
             next_id: saved.next_id,
             manual_priority: saved.manual_priority,
             revision: Default::default(),
@@ -386,6 +379,9 @@ impl Review {
             merged_away: Default::default(),
             merges_sent: Default::default(),
         };
+        // Its own numbering, until its document gives one, knows every
+        // alias it holds.
+        review.set_numbering(std::sync::Arc::new(super::numbering::Numbers::default()));
         // Saved from this text: it counts as scanned, unless the caller
         // knows it may not be (`Review::owe_whole_text`).
         review.mark_scanned();

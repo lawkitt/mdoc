@@ -247,9 +247,9 @@ fn intake_from_a_project_page_joins_it() {
     assert!(memo.join_project(vault.clone(), other.id).is_err());
 }
 
-/// Two documents of one Project reviewed side by side both give PERSON_1
-/// to their own person; the later save moves its person to a free number
-/// instead of merging the two people.
+/// Two documents of one Project reviewed side by side: the Project numbers
+/// both, so their people never share an alias, and the later save merges
+/// no one.
 #[test]
 fn stale_sessions_never_merge_different_people() {
     let scratch = Scratch::new();
@@ -264,7 +264,7 @@ fn stale_sessions_never_merge_different_people() {
         propose(session, &[name]);
         session.replace_all().unwrap();
     }
-    assert_eq!(bob.snapshot().unwrap().text, "PERSON_1 signed.");
+    assert_eq!(bob.snapshot().unwrap().text, "PERSON_2 signed.");
     ann.save_into_vault(vault.clone()).unwrap();
     let saved = bob.save_into_vault(vault.clone()).unwrap();
     assert_eq!(saved.review.text, "PERSON_2 signed.");
@@ -285,7 +285,7 @@ fn stale_sessions_never_merge_different_people() {
 
 /// Save after the tap: actions change the document only, and the next
 /// `save_pending_into_vault` saves them all; another document's names
-/// since make it join again and say so.
+/// since make it join again and say so, with nothing to renumber.
 #[test]
 fn pending_changes_save_into_the_vault_and_rejoin() {
     let scratch = Scratch::new();
@@ -307,9 +307,10 @@ fn pending_changes_save_into_the_vault_and_rejoin() {
         &["Bob Hart"],
         "Bob",
     );
+    // The Project numbers: Carl takes the next number at once.
     propose(&ann, &["Carl Fox"]);
     ann.replace_all().unwrap();
-    assert_eq!(ann.snapshot().unwrap().text, "PERSON_1 met PERSON_2.");
+    assert_eq!(ann.snapshot().unwrap().text, "PERSON_1 met PERSON_3.");
     let change = ann.save_pending_into_vault(vault.clone()).unwrap().unwrap();
     assert_eq!(change.id, first.id);
     assert_eq!(change.project_id.as_deref(), Some(project.id.as_str()));
@@ -1965,4 +1966,91 @@ fn a_phone_merge_undone_before_its_save_never_reaches_the_project() {
     assert_eq!(first.snapshot().unwrap().text, "PERSON_1 met PERSON_2.");
     let mapping = vault.store().project(&project.id).unwrap().mapping;
     assert_eq!(mapping.exported().len(), 2, "{mapping:?}");
+}
+
+/// Two sessions of one Project through one handle share its numbering: a
+/// name each marks takes an alias of its own before either saves.
+#[test]
+fn two_sessions_of_a_project_never_give_one_alias() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, one) = saved(&vault, Some(&project.id), "Ann Lee signed.", &[], "One");
+    let (_, two) = saved(&vault, Some(&project.id), "Bob Hart paid.", &[], "Two");
+    let (first, _) = reopened(&vault, &one.id);
+    let (second, _) = reopened(&vault, &two.id);
+    propose(&first, &["Ann Lee"]);
+    propose(&second, &["Bob Hart"]);
+    let first = first.replace_all().unwrap().text;
+    let second = second.replace_all().unwrap().text;
+    assert_ne!(
+        first.split(' ').next(),
+        second.split(' ').next(),
+        "{first} / {second}"
+    );
+}
+
+/// Review of #1529, round 2, finding 2: a document moved in, or joining
+/// first, through the handle of a member that holds an alias unsaved keeps
+/// none of it.
+#[test]
+fn a_move_or_a_first_join_takes_no_alias_a_member_holds_unsaved() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, one) = saved(&vault, Some(&project.id), "Ann Lee signed.", &[], "One");
+    let (first, _) = reopened(&vault, &one.id);
+    propose(&first, &["Ann Lee"]);
+    assert_eq!(first.replace_all().unwrap().text, "PERSON_1 signed.");
+    let (_, memo) = saved(&vault, None, "Bob Hart paid.", &["Bob Hart"], "Memo");
+    assert_eq!(memo.review.text, "PERSON_1 paid.");
+    vault
+        .move_document(memo.id.clone(), Some(project.id.clone()))
+        .unwrap();
+    let moved = vault.store().document(&memo.id).unwrap().markdown;
+    assert!(!moved.starts_with("PERSON_1 "), "{moved}");
+    let joining = session("Cara Moss wrote.", "Note");
+    propose(&joining, &["Cara Moss"]);
+    assert_eq!(joining.replace_all().unwrap().text, "PERSON_1 wrote.");
+    let joined = joining
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap()
+        .text;
+    assert!(!joined.starts_with("PERSON_1 "), "{joined}");
+    assert_ne!(joined.split(' ').next(), moved.split(' ').next());
+}
+
+/// Review of #1542, round 3, finding 7: a reply-only name a move brings
+/// takes no alias a member of the joined Project holds unsaved.
+#[test]
+fn a_moved_reply_only_name_takes_no_alias_a_member_holds_unsaved() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, one) = saved(&vault, Some(&project.id), "Ann Lee signed.", &[], "One");
+    let (first, _) = reopened(&vault, &one.id);
+    propose(&first, &["Ann Lee"]);
+    assert_eq!(first.replace_all().unwrap().text, "PERSON_1 signed.");
+    let (_, memo) = saved(&vault, None, "Bob Hart paid.", &["Bob Hart"], "Memo");
+    let store = vault.store();
+    store
+        .save_reply(mdoc_vault::NewReply {
+            owner: mdoc_vault::ReplyOwner::Document(memo.id.clone()),
+            title: "Reply".into(),
+            source_app: None,
+            markdown: "PERSON_1 agrees.".into(),
+        })
+        .unwrap();
+    // Its text no longer names Bob: he comes along for the reply only.
+    store
+        .update_document(&memo.id, |d| d.markdown = "Nothing here.".into())
+        .unwrap();
+    vault
+        .move_document(memo.id.clone(), Some(project.id.clone()))
+        .unwrap();
+    let mapping = store.project(&project.id).unwrap().mapping;
+    let bob = (mapping.identities.iter())
+        .find(|i| i.originals.iter().any(|o| o == "Bob Hart"))
+        .expect("Bob comes along");
+    assert_ne!(bob.alias, "PERSON_1");
 }

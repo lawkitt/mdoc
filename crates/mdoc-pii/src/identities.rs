@@ -43,6 +43,9 @@ pub struct IdentityPolicy {
     /// The keys of identities merged into this one: its mapping folds them
     /// in. Follows undo, so an undone merge names none.
     absorbed: HashMap<u64, Vec<String>>,
+    /// Wordings an identity lost to Not a name whose mark was made again
+    /// for someone new: still taken out of that identity on save.
+    dropped: Vec<(u64, Arc<str>)>,
 }
 pub type IdentitySnapshot = Arc<IdentityPolicy>;
 /// A mark's policy while a scan reads as if it was not made.
@@ -101,6 +104,9 @@ impl IdentityStore {
             automatic: sorted(&policy.automatic),
             every_mention: sorted(&policy.every_mention),
             absorbed: sorted_pairs(&policy.absorbed),
+            dropped: (policy.dropped.iter())
+                .map(|(id, wording)| (*id, wording.to_string()))
+                .collect(),
         };
         let mut normalized: Vec<_> = self
             .normalized
@@ -140,6 +146,9 @@ impl IdentityStore {
                 automatic: policy.automatic.into_iter().collect(),
                 every_mention: policy.every_mention.into_iter().collect(),
                 absorbed: policy.absorbed.into_iter().collect(),
+                dropped: (policy.dropped.into_iter())
+                    .map(|(id, wording)| (id, Arc::from(wording)))
+                    .collect(),
             }),
             normalized: normalized
                 .into_iter()
@@ -185,6 +194,17 @@ impl IdentityStore {
     }
     pub(super) fn retired_aliases(&self, id: u64) -> &[String] {
         self.policy.retired.get(&id).map_or(&[], Vec::as_slice)
+    }
+    /// Not a name decisions kept through a mark made again
+    /// ([`super::Review::add_manual`]).
+    pub(super) fn dropped(&self) -> &[(u64, Arc<str>)] {
+        &self.policy.dropped
+    }
+    pub(super) fn drop_wording(&mut self, id: u64, wording: Arc<str>) {
+        let dropped = &mut Arc::make_mut(&mut self.policy).dropped;
+        if !dropped.contains(&(id, wording.clone())) {
+            dropped.push((id, wording));
+        }
     }
     pub(super) fn absorbed(&self, id: u64) -> &[String] {
         self.policy.absorbed.get(&id).map_or(&[], Vec::as_slice)
@@ -677,6 +697,7 @@ impl Review {
             policy.edited.remove(&id);
             policy.retired.remove(&id);
             policy.absorbed.remove(&id);
+            policy.dropped.retain(|(owner, _)| *owner != id);
             policy.primary.remove(&id);
             policy
                 .variants
@@ -1130,6 +1151,11 @@ impl Review {
         identity.alias = alias.into();
         identity.custom_alias = true;
         self.occupied_tokens.insert(alias.into());
+        // Its numbering, which a Project's open members share, never gives
+        // the spelling to another name now.
+        self.numbering
+            .0
+            .learn(&mut std::iter::once(alias.to_string()));
         Arc::make_mut(&mut self.identities.policy)
             .edited
             .insert(id, Arc::new(identity));
@@ -1336,10 +1362,7 @@ impl Review {
             identity.category = *category;
             identity.custom_alias = *custom;
             self.occupied_tokens.insert(alias.clone());
-            if let Some((c, n)) = crate::restore::parse_alias(alias) {
-                let counter = self.counters.entry(c).or_default();
-                *counter = (*counter).max(n as usize);
-            }
+            self.numbering.0.learn(&mut std::iter::once(alias.clone()));
             Arc::make_mut(&mut self.identities.policy)
                 .edited
                 .insert(*id, Arc::new(identity));
@@ -1411,35 +1434,48 @@ impl Review {
             Some(self.next_alias(category))
         }
     }
+    /// Whether `alias` is taken here: a token the text or a proposal uses,
+    /// a reserved one, or one an identity of this review holds now or held
+    /// before, merged into another or not, whatever mapping the numbering
+    /// came from (the property test's seed 277).
+    fn alias_taken(&self, alias: &str) -> bool {
+        self.occupied_tokens.contains(alias)
+            || (self.identities.ids())
+                .filter_map(|id| self.identities.get(id))
+                .any(|identity| identity.alias == alias)
+            || (self.identities.policy.retired.values())
+                .any(|retired| retired.iter().any(|a| a == alias))
+    }
     /// Preview without reserving a token or mutating policy on every render.
     pub fn next_alias(&self, category: Category) -> String {
-        let mut count = self.counters.get(&category).copied().unwrap_or(0);
-        loop {
-            count += 1;
-            let alias = format!("{}_{count}", category.token());
-            if !self.occupied_tokens.contains(&alias) {
-                return alias;
-            }
-        }
+        (self.numbering.0).next(category, &|alias| self.alias_taken(alias))
     }
+    /// A new identity's id and alias, from this review's numbering: the
+    /// alias is its for good.
+    pub(super) fn issue(&mut self, category: Category) -> (String, String) {
+        let (key, alias) = (self.numbering.0).issue(category, &|alias| self.alias_taken(alias));
+        self.occupied_tokens.insert(alias.clone());
+        (key, alias)
+    }
+    /// A fresh alias for an identity that keeps its id.
     pub(super) fn allocate_alias(&mut self, category: Category) -> String {
-        let count = self.counters.entry(category).or_default();
-        loop {
-            *count += 1;
-            let alias = format!("{}_{count}", category.token());
-            if self.occupied_tokens.insert(alias.clone()) {
-                return alias;
-            }
-        }
+        self.issue(category).1
+    }
+    /// Where this review's new identities get their id and alias: its
+    /// document's open Project, or its own mapping while Unfiled.
+    pub fn set_numbering(&mut self, numbering: std::sync::Arc<dyn super::numbering::Numbering>) {
+        self.numbering = super::Source(numbering);
+        let aliases: Vec<String> = self.occupied_tokens.iter().cloned().collect();
+        self.numbering.0.learn(&mut aliases.into_iter());
     }
     pub fn new_identity(&mut self, category: Category) -> u64 {
         self.revision.advance();
-        let alias = self.allocate_alias(category);
+        let (key, alias) = self.issue(category);
         self.next_id += 1;
         let id = self.next_id;
         self.identities.add(Identity {
             id,
-            key: super::new_key(),
+            key,
             alias,
             category,
             owner: None,

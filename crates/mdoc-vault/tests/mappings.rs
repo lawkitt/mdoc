@@ -2158,3 +2158,88 @@ fn two_merges_in_one_save_link_both() {
         assert!(known.is_empty(), "{known:?}");
     }
 }
+
+/// A document moving in keeps no alias the destination ever gave, a gap
+/// left by an undone mark included.
+#[test]
+fn a_move_fills_no_gap_the_destination_gave() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_2 wrote.",
+        &[person("PERSON_2", &["Bob Hart"])],
+        "Lease",
+    );
+    vault
+        .update_project(&project, |p| p.mapping.keep_given(&[(Category::Person, 2)]))
+        .unwrap();
+    let memo = new_document(&vault, None, "Memo", "PERSON_1 wrote.");
+    vault
+        .update_document(&memo, |d| {
+            d.mapping.merge(&[person("PERSON_1", &["Clara Moss"])])
+        })
+        .unwrap();
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert_eq!(moved.document.markdown, "PERSON_3 wrote.");
+}
+
+/// Review of #1529, round 2, finding 1: a custom alias spelled like a huge
+/// generated one lists no numbers on a move, and hides no number a mark
+/// was given: numbering and its record read aliases the same way.
+#[test]
+fn a_huge_custom_alias_hides_no_number_given() {
+    use mdoc_pii::numbering::Numbering;
+    let folder = Folder::new();
+    let vault = folder.open();
+    let mut huge = person("PERSON_1000000000", &["Bob Hart"]);
+    huge.custom = true;
+    let (project, _) = saved(&vault, "PERSON_1000000000 wrote.", &[huge], "Lease");
+    let stored = vault
+        .update_project(&project, |p| p.mapping.keep_given(&[(Category::Person, 1)]))
+        .unwrap();
+    let none = |_: &str| false;
+    assert_ne!(
+        stored.mapping.numbers(0).next(Category::Person, &none),
+        "PERSON_1"
+    );
+    let memo = new_document(&vault, None, "Memo", "PERSON_1 wrote.");
+    vault
+        .update_document(&memo, |d| {
+            d.mapping.merge(&[person("PERSON_1", &["Clara Moss"])])
+        })
+        .unwrap();
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert_eq!(moved.document.markdown, "PERSON_2 wrote.");
+}
+
+/// Review of #1529, round 2, finding 3: a move's Undo that drops the
+/// identity it brought keeps the number the move gave it, after a restart
+/// too.
+#[test]
+fn a_move_undone_keeps_the_number_it_gave() {
+    use mdoc_pii::numbering::Numbering;
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, _) = saved(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Ann Lee"])],
+        "Lease",
+    );
+    let memo = new_document(&vault, None, "Memo", "PERSON_1 paid.");
+    vault
+        .update_document(&memo, |d| {
+            d.mapping.merge(&[person("PERSON_1", &["Bob Hart"])])
+        })
+        .unwrap();
+    let moved = vault.move_document(&memo, Some(&project)).unwrap();
+    assert_eq!(moved.document.markdown, "PERSON_2 paid.");
+    vault.undo_move(&moved.undo).unwrap();
+    drop(vault);
+    let vault = folder.open();
+    let mapping = vault.project(&project).unwrap().mapping;
+    assert!(mapping.identities.iter().all(|i| i.alias != "PERSON_2"));
+    let none = |_: &str| false;
+    assert_eq!(mapping.numbers(0).next(Category::Person, &none), "PERSON_3");
+}
