@@ -9,6 +9,7 @@ use crate::{
     seal::{Sealer, Unseal, read_limited},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sha2::Digest as _;
 use std::{
     collections::BTreeMap,
     io,
@@ -157,6 +158,15 @@ pub(crate) trait Record: Clone + Serialize + DeserializeOwned {
     /// As read from its file, before anyone sees it: fill in what an older
     /// build left out.
     fn loaded(&mut self) {}
+    /// After [`Self::loaded`]: give a review saved before identity ids
+    /// the ids of its mapping, which `project` reads for a Project's id. A
+    /// Project that can't be read is an error, never an empty mapping.
+    fn keyed(
+        &mut self,
+        _project: &dyn Fn(&str) -> Result<crate::mapping::Mapping, crate::VaultError>,
+    ) -> Result<(), crate::VaultError> {
+        Ok(())
+    }
 }
 
 impl Record for Project {
@@ -229,6 +239,33 @@ impl Record for Document {
     }
     /// A Document imported before `unconverted` existed says so here, so a
     /// write that changes something else keeps it waiting.
+    fn keyed(
+        &mut self,
+        project: &dyn Fn(&str) -> Result<crate::mapping::Mapping, crate::VaultError>,
+    ) -> Result<(), crate::VaultError> {
+        let Some(review) = self.review.as_mut().filter(|review| review.lacks_keys()) else {
+            return Ok(());
+        };
+        let mapping = match &self.project {
+            Some(id) => project(id)?,
+            None => self.mapping.clone(),
+        };
+        // A name no mapping knows gets an id from the Document's id and its
+        // number in the review: the same at every read until a save keeps
+        // it, so two reads never disagree.
+        let document = self.id.clone();
+        review.fill_keys(
+            |alias| {
+                (mapping.identity_named(alias))
+                    .map(|i| (i.id.clone(), i.alias == alias, i.folded.clone()))
+            },
+            |number| {
+                let digest = sha2::Sha256::digest(format!("mdoc-identity:{document}:{number}"));
+                digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
+            },
+        );
+        Ok(())
+    }
     fn loaded(&mut self) {
         self.unconverted = self.pending_conversion();
     }

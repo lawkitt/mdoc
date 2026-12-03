@@ -116,19 +116,18 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
         tabs.add_project_name(&id, "Project Bluebird", cx)
     });
     cx.run_until_parked();
-    let alias = (project(&tabs, cx, &id).mapping.identities.iter())
+    let (key, alias) = (project(&tabs, cx, &id).mapping.identities.iter())
         .find(|i| i.originals == ["Project Bluebird"])
-        .unwrap()
-        .alias
-        .clone();
+        .map(|i| (i.id.clone(), i.alias.clone()))
+        .unwrap();
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.confirm_forget_project_identity(&id, &alias, window, cx)
+        tabs.confirm_forget_project_identity(&id, &key, &alias, window, cx)
     });
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
     assert!((project(&tabs, cx, &id).mapping.exported().iter()).any(|i| i.alias == alias));
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.confirm_forget_project_identity(&id, &alias, window, cx)
+        tabs.confirm_forget_project_identity(&id, &key, &alias, window, cx)
     });
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
@@ -486,14 +485,10 @@ fn forgetting_an_unused_seed_cannot_reappear_when_typed_later(cx: &mut TestAppCo
     tabs.update(cx, |tabs, cx| {
         tabs.add_project_name(&id, "Forgotten Bluebird", cx)
     });
-    let alias = (project(&tabs, cx, &id)
-        .mapping
-        .identities
-        .last()
-        .unwrap()
-        .alias)
-        .clone();
-    tabs.update(cx, |tabs, cx| tabs.forget_project_identity(&id, &alias, cx));
+    let (key, alias) = (project(&tabs, cx, &id).mapping.identities.last())
+        .map(|i| (i.id.clone(), i.alias.clone()))
+        .unwrap();
+    tabs.update(cx, |tabs, cx| tabs.forget_project_identity(&id, &key, cx));
     let view = active(&tabs, cx);
     view.update(cx, |view, cx| {
         let source = format!("{} Forgotten Bluebird", view.editor.read(cx).text());
@@ -582,18 +577,12 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
     let (tabs, cx, _, id) = in_project(cx, dir.path());
     tabs.update(cx, |tabs, cx| {
         tabs.add_project_name(&id, "Bob", cx);
-        let alias = (tabs
-            .projects
-            .project(&id)
-            .unwrap()
-            .mapping
-            .identities
+        let bob = (tabs.projects.project(&id).unwrap().mapping.identities)
             .last()
             .unwrap()
-            .alias)
             .clone();
-        assert_eq!(alias, "PERSON_2");
-        tabs.forget_project_identity(&id, "PERSON_2", cx);
+        assert_eq!(bob.alias, "PERSON_2");
+        tabs.forget_project_identity(&id, &bob.id, cx);
     });
     cx.run_until_parked();
     let member = open_applied(

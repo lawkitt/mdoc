@@ -24,6 +24,8 @@ pub(super) fn between_reads() {
 
 fn person(alias: &str, original: &str) -> ExportedIdentity {
     ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: Vec::new(),
         category: Category::Person,
@@ -99,7 +101,11 @@ fn a_write_between_the_connectors_two_reads_waits_for_the_check() {
             }
             let edit = |d: &mut crate::Document| d.markdown = "PERSON_1 met PERSON_2.".into();
             other.update_document(&letter, edit).unwrap();
-            let forget = |p: &mut crate::Project| assert!(p.forget_identity("PERSON_2"));
+            let forget = |p: &mut crate::Project| {
+                assert!(
+                    p.forget_identity(&p.mapping.identity_named("PERSON_2").unwrap().id.clone())
+                )
+            };
             other.update_project(&project, forget).unwrap();
             if free {
                 tried.send(true).unwrap();

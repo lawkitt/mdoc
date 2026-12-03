@@ -11,6 +11,12 @@ use std::{
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Identity {
     pub id: u64,
+    /// The identity's id in its Project or Unfiled mapping: everything that
+    /// crosses between this review and the mapping names the identity by
+    /// it. Empty only in a review saved before ids, until
+    /// [`super::saved::SavedReview::fill_keys`] runs.
+    #[serde(default)]
+    pub key: String,
     pub alias: String,
     pub category: Category,
     pub owner: Option<u64>,
@@ -34,6 +40,9 @@ pub struct IdentityPolicy {
     /// those after its labels (#466), and of an ordinary word, at a
     /// sentence's start too; undone with the mark.
     every_mention: HashSet<u64>,
+    /// The keys of identities merged into this one: its mapping folds them
+    /// in. Follows undo, so an undone merge names none.
+    absorbed: HashMap<u64, Vec<String>>,
 }
 pub type IdentitySnapshot = Arc<IdentityPolicy>;
 /// A mark's policy while a scan reads as if it was not made.
@@ -91,6 +100,7 @@ impl IdentityStore {
                 .collect(),
             automatic: sorted(&policy.automatic),
             every_mention: sorted(&policy.every_mention),
+            absorbed: sorted_pairs(&policy.absorbed),
         };
         let mut normalized: Vec<_> = self
             .normalized
@@ -129,6 +139,7 @@ impl IdentityStore {
                     .collect(),
                 automatic: policy.automatic.into_iter().collect(),
                 every_mention: policy.every_mention.into_iter().collect(),
+                absorbed: policy.absorbed.into_iter().collect(),
             }),
             normalized: normalized
                 .into_iter()
@@ -175,15 +186,35 @@ impl IdentityStore {
     pub(super) fn retired_aliases(&self, id: u64) -> &[String] {
         self.policy.retired.get(&id).map_or(&[], Vec::as_slice)
     }
+    pub(super) fn absorbed(&self, id: u64) -> &[String] {
+        self.policy.absorbed.get(&id).map_or(&[], Vec::as_slice)
+    }
+    /// Note `keys` as merged into identity `id`, as part of the current
+    /// undo step.
+    pub(super) fn absorb(&mut self, id: u64, keys: impl IntoIterator<Item = String>) {
+        let absorbed = Arc::make_mut(&mut self.policy)
+            .absorbed
+            .entry(id)
+            .or_default();
+        for key in keys {
+            if !absorbed.contains(&key) {
+                absorbed.push(key);
+            }
+        }
+    }
     pub(super) fn seed_restoration(
         &mut self,
         id: u64,
         aliases: &[String],
+        absorbed: &[String],
         primary: Option<&Arc<str>>,
     ) {
         let policy = Arc::make_mut(&mut self.policy);
         if !aliases.is_empty() {
             policy.retired.insert(id, aliases.to_vec());
+        }
+        if !absorbed.is_empty() {
+            policy.absorbed.insert(id, absorbed.to_vec());
         }
         if let Some(primary) = primary {
             policy.primary.insert(id, primary.clone());
@@ -571,48 +602,20 @@ fn contained_name(whole: &str, part: &str) -> bool {
             .any(|(start, _)| exact_boundary(whole, &(start..start + part.len()), part))
 }
 impl Review {
-    /// Match the Project's identity by both its aliases and original wording.
-    /// A join may have reassigned a creation alias to a different person.
-    /// Dormant seeds and pending renames still retain their wording ownership.
-    pub fn forget_project_identity(&mut self, aliases: &[&str], originals: &[String]) {
-        let ids: Vec<_> =
-            self.identities
-                .ids()
-                .filter(|id| {
-                    let alias_matches =
-                        self.identity(*id)
-                            .is_some_and(|identity| aliases.contains(&identity.alias.as_str()))
-                            || self
-                                .identities
-                                .definitions
-                                .get(id)
-                                .is_some_and(|identity| aliases.contains(&identity.alias.as_str()))
-                            || self.identities.history.values().any(|policy| {
-                                policy.edited.get(id).is_some_and(|identity| {
-                                    aliases.contains(&identity.alias.as_str())
-                                })
-                            });
-                    alias_matches
-                        && (self.variants().iter().any(|variant| {
-                            originals
-                                .iter()
-                                .any(|original| original.as_str() == variant.original.as_ref())
-                                && (self.variant_identity(variant.id) == Some(*id)
-                                    || self.candidates().iter().any(|candidate| {
-                                        candidate.variant == variant.id
-                                            && self.occurrence_identity(
-                                                candidate.variant,
-                                                &candidate.range,
-                                            ) == Some(*id)
-                                    }))
-                        }) || self.applied().iter().any(|applied| {
-                            applied.step.identity == *id
-                                && originals
-                                    .iter()
-                                    .any(|original| original == applied.step.original())
-                        }))
-                })
-                .collect();
+    /// Forget the Project's identity `key` here: each identity with that
+    /// key now or at any point of undo history.
+    pub fn forget_project_identity(&mut self, key: &str) {
+        let store = &self.identities;
+        let keyed = |identity: &Identity| identity.key == key;
+        let ids: Vec<u64> = store
+            .ids()
+            .filter(|id| {
+                store.definitions.get(id).is_some_and(|i| keyed(i))
+                    || store.policy.edited.get(id).is_some_and(|i| keyed(i))
+                    || (store.history.values())
+                        .any(|policy| policy.edited.get(id).is_some_and(|i| keyed(i)))
+            })
+            .collect();
         for id in ids {
             self.forget_identity(id);
         }
@@ -673,6 +676,7 @@ impl Review {
             let policy = Arc::make_mut(policy);
             policy.edited.remove(&id);
             policy.retired.remove(&id);
+            policy.absorbed.remove(&id);
             policy.primary.remove(&id);
             policy
                 .variants
@@ -839,16 +843,28 @@ impl Review {
             .map(|variant| variant.original.to_string())
             .collect()
     }
-    /// Whether this review knows `name` neither by its alias in use nor by
-    /// its wordings: a Project's name to seed. An identity left by a mark
-    /// taken back may hold the alias, and counts for nothing.
+    /// [`Self::cancelled_wordings`] as (identity key, wording) pairs: the
+    /// identity each mark was taken back from, by its id.
+    pub fn cancelled_pairs(&self) -> Vec<(String, String)> {
+        (self.variants().iter())
+            .filter(|variant| self.cancelled_mark(variant.id))
+            .filter_map(|variant| {
+                let identity = self.identity(self.variant_identity(variant.id)?)?;
+                (!identity.key.is_empty())
+                    .then(|| (identity.key.clone(), variant.original.to_string()))
+            })
+            .collect()
+    }
+    /// Whether this review knows `name` neither by its id in use nor by its
+    /// wordings: a Project's name to seed. An identity left by a mark taken
+    /// back may hold the id, and counts for nothing.
     pub fn lacks(&self, name: &super::restore::ExportedIdentity) -> bool {
-        if self.identity_by_alias(&name.alias).is_none() {
+        if self.identity_by_key(&name.id).is_none() {
             return true;
         }
         let named = |id: Option<u64>| {
             id.and_then(|id| self.identity(id))
-                .is_some_and(|identity| identity.alias == name.alias)
+                .is_some_and(|identity| identity.key == name.id)
         };
         let in_use = self
             .known_variants()
@@ -1149,6 +1165,136 @@ impl Review {
         }
         Ok(())
     }
+    /// The identity whose key is `key`, preferring one with mentions.
+    pub fn identity_by_key(&self, key: &str) -> Option<u64> {
+        let active = self.active_identities();
+        active
+            .iter()
+            .copied()
+            .chain(self.identities.ids())
+            .find(|id| self.identity(*id).is_some_and(|i| i.key == key))
+    }
+    /// Give identity `id` the key `key`, as part of the current undo step:
+    /// a join found it to be the mapping's identity of that key. Its old key
+    /// is noted as absorbed, so replies bound to it follow.
+    pub fn rekey(&mut self, id: u64, key: &str) -> Result<(), String> {
+        self.revision.advance();
+        let mut identity = self
+            .identity(id)
+            .ok_or("Identity is no longer available.")?
+            .clone();
+        if identity.key == key {
+            return Ok(());
+        }
+        let old = std::mem::replace(&mut identity.key, key.to_string());
+        Arc::make_mut(&mut self.identities.policy)
+            .edited
+            .insert(id, Arc::new(identity));
+        if !old.is_empty() {
+            self.identities.absorb(id, [old]);
+        }
+        Ok(())
+    }
+    /// Take `aliases` off every identity's earlier aliases: a Project's
+    /// reserved ones, which a forgotten name keeps, restore no one here. A
+    /// merge may have brought one in from an identity this review still
+    /// had; kept, every join would number its holder again (#1533).
+    pub fn drop_retired_aliases(&mut self, aliases: &[String]) {
+        let held = (self.identities.policy.retired.values())
+            .any(|retired| retired.iter().any(|alias| aliases.contains(alias)));
+        if !held {
+            return;
+        }
+        self.revision.advance();
+        let policy = Arc::make_mut(&mut self.identities.policy);
+        for retired in policy.retired.values_mut() {
+            retired.retain(|alias| !aliases.contains(alias));
+        }
+    }
+    /// The merges made here this session that stand: each identity merged
+    /// away, as it stood before, and the key of the identity it is in now.
+    /// The mapping links the one into the other (#1527 Decision 15).
+    pub fn merge_ops(&self) -> Vec<(super::restore::ExportedIdentity, String)> {
+        let merged = |key: &String| {
+            (self.identities.ids()).any(|id| self.identities.absorbed(id).contains(key))
+        };
+        // Each direct edge, as made: one merged into another that was then
+        // merged on goes into that one, not the end of the chain, so the
+        // mapping links both (round 3, finding 2).
+        let carrier = |key: &String| {
+            (self.merged_away.iter())
+                .find(|(other, own)| *other != key && own.absorbed.contains(key) && merged(other))
+                .map(|(other, _)| other.clone())
+        };
+        let mut ops: Vec<_> = (self.merged_away.iter())
+            .filter(|(key, _)| merged(key))
+            .filter_map(|(key, own)| {
+                let into = match carrier(key) {
+                    Some(other) => other,
+                    None => {
+                        let into = (self.identities.ids())
+                            .find(|id| self.identities.absorbed(*id).contains(key))?;
+                        self.identity(into)?.key.clone()
+                    }
+                };
+                // Its own record only: what a name merged into it before
+                // brought is that one's, sent as its own edge.
+                let mut own = own.clone();
+                for (other, theirs) in &self.merged_away {
+                    if other == key || !own.absorbed.contains(other) || !merged(other) {
+                        continue;
+                    }
+                    own.originals.retain(|o| !theirs.originals.contains(o));
+                    own.previous
+                        .retain(|a| *a != theirs.alias && !theirs.previous.contains(a));
+                    own.absorbed
+                        .retain(|id| id != other && !theirs.absorbed.contains(id));
+                }
+                Some((own, into))
+            })
+            .collect();
+        ops.sort_by(|a, b| a.0.id.cmp(&b.0.id));
+        ops
+    }
+    /// Keys of identities merged away here this session that stand alone
+    /// again: an Undo took the merge back before the mapping had it, or in
+    /// an Unfiled document, whose own mapping no other document writes. A
+    /// Project keeps a merge it has (#1527 Decision 19).
+    pub fn split_keys(&self) -> Vec<String> {
+        let active = self.active_identities();
+        let mut keys: Vec<String> = (self.merged_away.keys())
+            .filter(|key| {
+                let alone = active
+                    .iter()
+                    .any(|id| self.identity(*id).is_some_and(|i| i.key == **key));
+                let absorbed =
+                    (self.identities.ids()).any(|id| self.identities.absorbed(id).contains(key));
+                alone && !absorbed
+            })
+            .cloned()
+            .collect();
+        keys.sort();
+        keys
+    }
+    /// [`Self::merge_ops`] the Project does not have from this review yet:
+    /// a mapping other documents write takes a merge once (#1527 Decision
+    /// 15). [`Self::mark_merges_sent`] once it has them.
+    pub fn unsent_merge_ops(&self) -> Vec<(super::restore::ExportedIdentity, String)> {
+        let mut ops = self.merge_ops();
+        ops.retain(|(own, _)| !self.merges_sent.contains(&own.id));
+        ops
+    }
+    /// The Project took `merges` (as [`Self::unsent_merge_ops`] gave them):
+    /// none is sent again.
+    pub fn mark_merges_sent(&mut self, merges: &[(super::restore::ExportedIdentity, String)]) {
+        for (own, _) in merges {
+            self.merges_sent.insert(own.id.clone());
+        }
+    }
+    /// The keys identity `id` took in by a merge.
+    pub fn absorbed_keys(&self, id: u64) -> &[String] {
+        self.identities.absorbed(id)
+    }
     /// The identity currently called `alias`, preferring one with mentions.
     pub fn identity_by_alias(&self, alias: &str) -> Option<u64> {
         let active = self.active_identities();
@@ -1293,6 +1439,7 @@ impl Review {
         let id = self.next_id;
         self.identities.add(Identity {
             id,
+            key: super::new_key(),
             alias,
             category,
             owner: None,
@@ -1317,18 +1464,43 @@ impl Review {
     /// retires and keeps restoring. All or nothing: an
     /// error leaves the identities as they were.
     pub fn merge_identity(&mut self, from: u64, target: u64) -> Result<(), String> {
+        self.merge_identity_as(from, target, true)
+    }
+    /// [`Self::merge_identity`] made elsewhere and followed here (another
+    /// member's merge, a join, a move): not this review's to send to the
+    /// mapping ([`Self::merge_ops`]).
+    pub fn follow_merge(&mut self, from: u64, target: u64) -> Result<(), String> {
+        self.merge_identity_as(from, target, false)
+    }
+    fn merge_identity_as(&mut self, from: u64, target: u64, authored: bool) -> Result<(), String> {
         self.revision.advance();
         if from == target {
             return Ok(());
         }
         let old = self.identity_snapshot();
-        let merged = self.merge_identity_into(from, target);
+        // Keys `from` carries, its own and those merged into it.
+        let keys: Vec<String> = (self.identity(from).map(|i| i.key.clone()).into_iter())
+            .chain(self.identities.absorbed(from).iter().cloned())
+            .collect();
+        let merged = self.merge_identity_into(from, target, authored);
         if merged.is_err() {
             self.restore_identity_snapshot(old);
+        } else if !authored {
+            // Another's merge now, even one this review made and undid
+            // before: not this review's to send again.
+            for key in &keys {
+                self.merged_away.remove(key);
+                self.merges_sent.remove(key);
+            }
         }
         merged
     }
-    fn merge_identity_into(&mut self, from: u64, target: u64) -> Result<(), String> {
+    fn merge_identity_into(
+        &mut self,
+        from: u64,
+        target: u64,
+        authored: bool,
+    ) -> Result<(), String> {
         self.identity(target)
             .ok_or("Identity is no longer available.")?;
         let alias = self
@@ -1341,11 +1513,11 @@ impl Review {
             .iter()
             .find(|(id, _)| *id == target)
             .map(|(_, e)| e.originals[0].clone());
-        let mut retired = exported
+        let own = exported
             .into_iter()
             .find(|(id, _)| *id == from)
-            .map(|(_, e)| e.previous)
-            .unwrap_or_default();
+            .map(|(_, e)| e);
+        let mut retired = own.as_ref().map(|e| e.previous.clone()).unwrap_or_default();
         retired.push(alias);
         let policy = Arc::make_mut(&mut self.identities.policy);
         if let Some(primary) = primary {
@@ -1360,6 +1532,16 @@ impl Review {
                 previous.push(alias);
             }
         }
+        // Its mapping folds `from` in by its key.
+        let absorbed = (self.identity(from).map(|i| i.key.clone()).into_iter())
+            .chain(self.identities.absorbed(from).iter().cloned())
+            .filter(|key| !key.is_empty())
+            .collect::<Vec<_>>();
+        // Sent to the mapping as one link, `from` as it stood before.
+        if authored && let Some(own) = own.filter(|own| !own.id.is_empty()) {
+            self.merged_away.insert(own.id.clone(), own);
+        }
+        self.identities.absorb(target, absorbed);
         let groups: Vec<_> = self
             .variants()
             .iter()

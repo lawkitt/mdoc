@@ -48,11 +48,11 @@ impl Project {
             .collect()
     }
 
-    /// Irreversibly discard the originals of the identity `alias` names,
-    /// and the merge hints dismissed for them; its aliases stay reserved.
-    /// `false` when there was nothing to forget.
-    pub fn forget_identity(&mut self, alias: &str) -> bool {
-        let Some(originals) = self.mapping.forget(alias) else {
+    /// Irreversibly discard the originals of identity `id`, and the merge
+    /// hints dismissed for them; its aliases stay reserved. `false` when
+    /// there was nothing to forget.
+    pub fn forget_identity(&mut self, id: &str) -> bool {
+        let Some(originals) = self.mapping.forget(id) else {
             return false;
         };
         self.dismissed_hints

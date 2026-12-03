@@ -146,11 +146,12 @@ impl Workspace {
     pub(in crate::workspace) fn confirm_forget_project_identity(
         &mut self,
         id: &str,
+        identity: &str,
         alias: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (id, alias) = (id.to_string(), alias.to_string());
+        let (id, identity, alias) = (id.to_string(), identity.to_string(), alias.to_string());
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
             &text::forget_identity_question(&alias),
@@ -161,7 +162,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             if answer.await.ok() == Some(0) {
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.forget_project_identity(&id, &alias, cx);
+                    this.forget_project_identity(&id, &identity, cx);
                     if let Some(page) = this.project_ui.page.as_ref().filter(|page| page.id == id) {
                         window.focus(&page.add.read(cx).focus_handle(cx), cx);
                     }
@@ -171,32 +172,38 @@ impl Workspace {
         .detach();
     }
 
+    /// Forget identity `identity` of Project `id`, by its id.
     pub(in crate::workspace) fn forget_project_identity(
         &mut self,
         id: &str,
-        alias: &str,
+        identity: &str,
         cx: &mut Context<Self>,
     ) {
+        // The identities merged into it go with it (#1527 Decision 16).
         let Some((forgotten, exported)) = self.projects.edit(id, |project| {
-            let identity = (project.mapping.identities.iter())
-                .find(|identity| identity.names(alias))?
-                .clone();
+            let group: Vec<_> = (project.mapping.linked_ids(identity).iter())
+                .filter_map(|id| project.mapping.identity(id).cloned())
+                .collect();
             project
-                .forget_identity(alias)
-                .then(|| (identity, project.mapping.exported()))
+                .forget_identity(identity)
+                .then(|| (group, project.mapping.exported()))
         }) else {
             return;
         };
         self.write_project(id, cx);
+        let ids: Vec<String> = forgotten.iter().map(|i| i.id.clone()).collect();
+        let aliases: Vec<&str> = (forgotten.iter())
+            .flat_map(|i| {
+                std::iter::once(i.alias.as_str()).chain(i.previous.iter().map(String::as_str))
+            })
+            .collect();
+        let originals: Vec<String> = forgotten.iter().flat_map(|i| i.originals.clone()).collect();
         for view in self.tabs.iter().filter_map(|tab| tab.view()) {
             view.update(cx, |view, cx| {
                 if !view.project.is(id) {
                     return;
                 }
-                let aliases: Vec<_> = std::iter::once(forgotten.alias.as_str())
-                    .chain(forgotten.previous.iter().map(String::as_str))
-                    .collect();
-                view.forget_project_identity(&aliases, &forgotten.originals, &exported, cx);
+                view.forget_project_identity(&ids, &aliases, &originals, &exported, cx);
             });
         }
         cx.notify();

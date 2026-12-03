@@ -84,6 +84,8 @@ fn name_anna(fixture: &Fixture) {
     vault
         .update_project(&fixture.lease, |project| {
             project.mapping.merge(&[ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
                 alias: "PERSON_1".into(),
                 previous: vec![],
                 category: Person,

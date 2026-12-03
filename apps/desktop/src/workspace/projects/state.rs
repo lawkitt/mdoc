@@ -142,32 +142,24 @@ impl Projects {
     }
 }
 
-/// The renames a member that closed before them has not followed: each
-/// earlier alias of an identity, as (old alias, identity now).
-pub(super) fn renames_of(mapping: &Mapping) -> Vec<(String, ExportedIdentity)> {
-    (mapping.identities.iter())
-        .filter_map(|identity| Some((identity, identity.exported()?)))
-        .flat_map(|(identity, exported)| {
-            (identity.previous.iter()).map(move |old| (old.clone(), exported.clone()))
-        })
-        .collect()
-}
-
 /// Fold a document's names into `mapping`, its Project's: its identities,
 /// what an undo of its Not a name gave back, and its Not a name wordings,
 /// which stay where `in_use` finds their alias restored in another
-/// document.
+/// document; `merges` are the merges its user made. Returns the identities
+/// the document must follow ([`Mapping::fold_document`]).
 pub(super) fn fold(
     mapping: &mut Mapping,
     identities: &[ExportedIdentity],
+    merges: &[(ExportedIdentity, String)],
     kept: &[(String, String)],
     not_names: &[(String, String)],
     document: &str,
     in_use: impl Fn(&str) -> bool,
-) {
-    mapping.merge_from(identities, Some(document));
+) -> Vec<ExportedIdentity> {
+    let follow = mapping.fold_document(identities, merges, Some(document));
     mapping.refill(kept, document);
     mapping.drop_wordings(not_names, document, |identity| in_use(&identity.alias));
+    follow
 }
 
 /// Copy what this window keeps of a Project over `stored`: everything a
@@ -257,7 +249,7 @@ mod tests {
         written.revision = 7;
         written.mapping.not_names.push(mdoc_vault::NotName {
             document: "d".repeat(32),
-            alias: "PERSON_1".into(),
+            identity: "a".repeat(32),
             wording: "Anna".into(),
         });
         projects.moved(written.clone());

@@ -9,9 +9,15 @@ use std::{
     sync::Arc,
 };
 
-/// One identity as another document needs it: its aliases and original wordings.
+/// One identity as another document needs it: its id, aliases and original
+/// wordings. The id is how a document and its mapping know it is one person;
+/// they never work that out from an alias or a wording.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportedIdentity {
+    /// The identity's id in its mapping ([`super::Identity::key`]).
+    pub id: String,
+    /// Ids of identities merged into this one, which its mapping folds in.
+    pub absorbed: Vec<String>,
     pub alias: String,
     /// Earlier aliases still present in applied text (e.g. before a rename).
     pub previous: Vec<String>,
@@ -848,6 +854,8 @@ impl Review {
                 Some((
                     id,
                     ExportedIdentity {
+                        id: identity.key.clone(),
+                        absorbed: self.identities.absorbed(id).to_vec(),
                         alias: identity.alias.clone(),
                         previous: entry.aliases,
                         category: identity.category,
@@ -880,18 +888,37 @@ impl Review {
         self.revision.advance();
         let mut ids = Vec::with_capacity(identities.len());
         for exported in identities {
-            self.next_id += 1;
-            let id = self.next_id;
+            // An identity this review has by its id already takes the
+            // wordings: one id is one identity.
+            let known = (!exported.id.is_empty())
+                .then(|| self.identity_by_key(&exported.id))
+                .flatten();
+            let id = match known {
+                Some(id) => id,
+                None => {
+                    self.next_id += 1;
+                    let id = self.next_id;
+                    self.identities.add(super::Identity {
+                        id,
+                        key: match exported.id.is_empty() {
+                            true => super::new_key(),
+                            false => exported.id.clone(),
+                        },
+                        alias: exported.alias.clone(),
+                        category: exported.category,
+                        owner: None,
+                        custom_alias: exported.custom,
+                    });
+                    self.identities.seed_restoration(
+                        id,
+                        &exported.previous,
+                        &exported.absorbed,
+                        exported.originals.first(),
+                    );
+                    id
+                }
+            };
             ids.push(id);
-            self.identities.add(super::Identity {
-                id,
-                alias: exported.alias.clone(),
-                category: exported.category,
-                owner: None,
-                custom_alias: exported.custom,
-            });
-            self.identities
-                .seed_restoration(id, &exported.previous, exported.originals.first());
             for alias in std::iter::once(&exported.alias).chain(&exported.previous) {
                 self.occupied_tokens.insert(alias.clone());
                 if let Some((category, number)) = parse_alias(alias) {
@@ -989,11 +1016,29 @@ impl Review {
     }
 }
 
+/// Whether a join may link a document's identity to one of the Project's
+/// by wording, or only by id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Linking {
+    /// A member already in the Project, or a save retried against it: its
+    /// identities are the Project's by id or are their own.
+    ById,
+    /// A document arriving (a move, or a new document's first join): it
+    /// may also link by wording.
+    ByWording,
+}
+
 /// How a document joining a Project lines up with it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct JoinPlan {
     /// Identity id → alias, category and custom flag it takes.
     pub changes: Vec<(u64, String, Category, bool)>,
+    /// Identity id → the id of the Project's identity it was found to be,
+    /// which it takes ([`Review::rekey`]).
+    pub keys: Vec<(u64, String)>,
+    /// (from, into): identities another document merged in the Project,
+    /// both here, to merge here too ([`Review::merge_identity`]).
+    pub merges: Vec<(u64, u64)>,
     /// The Project's identities the document lacks; seed them so their
     /// originals are proposed with the Project's aliases.
     pub unmatched: Vec<ExportedIdentity>,
@@ -1007,6 +1052,7 @@ pub fn plan_join(
     project: &[ExportedIdentity],
     document: &[(u64, ExportedIdentity)],
     reserved: &[String],
+    linking: Linking,
 ) -> JoinPlan {
     let names = |e: &ExportedIdentity| {
         std::iter::once(e.alias.clone())
@@ -1036,15 +1082,42 @@ pub fn plan_join(
     let mut matched = HashSet::new();
     let mut plan = JoinPlan::default();
     let mut assigned: Vec<(u64, String, Category, bool)> = Vec::new();
+    // An identity the Project merged into another this document has too is
+    // merged here; it takes no alias of its own.
+    for (id, doc) in document.iter().filter(|(_, doc)| !doc.id.is_empty()) {
+        let into = (project.iter())
+            .find(|c| c.absorbed.contains(&doc.id))
+            .and_then(|c| document.iter().find(|(_, d)| d.id == c.id));
+        if let Some((into, _)) = into {
+            plan.merges.push((*id, *into));
+        }
+    }
     for (id, doc) in document {
-        let found = project.iter().position(|c| {
-            !matched.contains(&std::ptr::from_ref(c))
-                && c.originals.iter().any(|o| doc.originals.contains(o))
-        });
+        if plan.merges.iter().any(|(from, _)| from == id) {
+            continue;
+        }
+        // Its own id first, or the identity it was merged into; then a
+        // wording.
+        let free = |c: &ExportedIdentity| !matched.contains(&std::ptr::from_ref(c));
+        let found = (!doc.id.is_empty())
+            .then(|| {
+                (project.iter())
+                    .position(|c| free(c) && (c.id == doc.id || c.absorbed.contains(&doc.id)))
+            })
+            .flatten()
+            .or_else(|| {
+                (linking == Linking::ByWording).then_some(())?;
+                project
+                    .iter()
+                    .position(|c| free(c) && c.originals.iter().any(|o| doc.originals.contains(o)))
+            });
         let target = match found {
             Some(index) => {
                 let c = &project[index];
                 matched.insert(std::ptr::from_ref(c));
+                if !c.id.is_empty() && c.id != doc.id {
+                    plan.keys.push((*id, c.id.clone()));
+                }
                 (c.alias.clone(), c.category, c.custom)
             }
             None if project_names.contains(&doc.alias)

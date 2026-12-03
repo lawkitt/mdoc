@@ -4,6 +4,7 @@
 pub(super) mod export_project;
 pub(super) mod folder_sheet;
 pub(super) mod move_into;
+mod names_at_once;
 pub(super) mod new_project;
 pub(super) mod project_page;
 use super::*;
@@ -1034,6 +1035,8 @@ fn merge_hint_dismissal_survives_project_reopen(cx: &mut TestAppContext) {
     let root = dir.path().join("vault");
     let store = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
     let person = |alias: &str, name: &str| mdoc_pii::restore::ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: vec![],
         category: mdoc_pii::Category::Person,
@@ -1142,7 +1145,7 @@ fn merge_hint_dismissed_before_move_to_new_project_stays_dismissed(cx: &mut Test
 }
 
 #[gpui::test]
-fn merge_hint_does_not_rename_an_absorbed_identity_in_another_member(cx: &mut TestAppContext) {
+fn a_merge_reaches_another_member_and_a_rename_after_it(cx: &mut TestAppContext) {
     use mdoc_pii::Category::{Organization, Person};
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
@@ -1183,13 +1186,10 @@ fn merge_hint_does_not_rename_an_absorbed_identity_in_another_member(cx: &mut Te
     cx.update(|_, cx| {
         let other = second_view.read(cx);
         assert_eq!(other.pii.error(), None);
+        // A merge reaches every open member, its replaced mentions too.
         assert_eq!(
             other.editor.read(cx).text().trim_end(),
-            "PERSON_1 signed. PERSON_2 agreed. ORG_1 witnessed."
-        );
-        assert!(
-            other.pii.review().identity_by_alias("PERSON_2").is_some(),
-            "merges are not propagated"
+            "PERSON_1 signed. PERSON_1 agreed. ORG_1 witnessed."
         );
     });
     // The unrelated trailing identity must still follow an ordinary rename.
@@ -1203,7 +1203,7 @@ fn merge_hint_does_not_rename_an_absorbed_identity_in_another_member(cx: &mut Te
     cx.update(|_, cx| {
         assert_eq!(
             second_view.read(cx).editor.read(cx).text().trim_end(),
-            "PERSON_1 signed. PERSON_2 agreed. COMPANY witnessed."
+            "PERSON_1 signed. PERSON_1 agreed. COMPANY witnessed."
         );
         assert_eq!(
             first_view.read(cx).editor.read(cx).text(),

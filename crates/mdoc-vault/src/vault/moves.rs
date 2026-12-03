@@ -5,12 +5,12 @@ use crate::{
     VaultError,
     clock::now,
     is_id,
-    mapping::{Identity, Mapping},
+    mapping::Mapping,
     records::{Document, NewProject, Project, Reply, ReplyOwner},
 };
 use mdoc_pii::{
     Review,
-    restore::{ExportedIdentity, RestoreMap, plan_join},
+    restore::{ExportedIdentity, Linking, RestoreMap, plan_join},
     saved::RestoreError,
 };
 
@@ -264,10 +264,17 @@ impl Vault {
     ) -> Result<Moved, VaultError> {
         let from_mapping = from.as_ref().map_or(&stored.mapping, |p| &p.mapping);
         let still_finding = still_finding(stored).map_err(VaultError::Names)?;
-        let (text, exported, ids) =
+        let (text, exported) =
             realias(stored, from_mapping, to.mapping()).map_err(VaultError::Names)?;
         // Its replies follow it, so the names they are bound to come along
         // even where its text no longer uses them.
+        let ids: Vec<Vec<String>> = (exported.iter())
+            .map(|e| {
+                std::iter::once(e.id.clone())
+                    .chain(e.absorbed.iter().cloned())
+                    .collect()
+            })
+            .collect();
         let bound = self.reply_identities(&stored.id, from_mapping, &ids)?;
         let mut added = Vec::new();
         let mut gather = |before: &Mapping, after: &Mapping| {
@@ -280,7 +287,7 @@ impl Vault {
             Landing::Project(project) => {
                 let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
                     let before = joined.mapping.clone();
-                    joined.mapping.merge_with_ids(&exported, &ids, None);
+                    joined.mapping.merge(&exported);
                     joined.mapping.adopt(&bound);
                     gather(&before, &joined.mapping);
                 })?;
@@ -288,7 +295,7 @@ impl Vault {
             }
             Landing::Unfiled(mapping) => {
                 let mut local = mapping.clone();
-                local.merge_with_ids(&exported, &ids, None);
+                local.merge(&exported);
                 local.adopt(&bound);
                 gather(mapping, &local);
                 (None, local)
@@ -394,7 +401,7 @@ impl Vault {
     ) -> Result<Project, VaultError> {
         let candidates: Vec<(String, ExportedIdentity)> = (project.mapping.identities.iter())
             .filter(|i| ids.contains(&i.id))
-            .filter_map(|i| Some((i.id.clone(), i.exported()?)))
+            .filter_map(|i| Some((i.id.clone(), project.mapping.export_of(&i.id)?)))
             .collect();
         if candidates.is_empty() {
             return Ok(project.clone());
@@ -474,59 +481,54 @@ fn still_finding(document: &Document) -> Result<bool, String> {
 /// A Document's text and the identities it brings, moving from mapping
 /// `from` into `to`: opened in `from` as a saved document reopens, its
 /// Not a name wordings `from` keeps for others left off, then
-/// joined to `to` (`plan_join`), so names `to` knows take its aliases,
-/// clashing aliases its next free numbers, and the text is rewritten with
-/// them. The identities carry no earlier aliases: those name `from`'s
-/// history, which can mean other people in `to`. Beside each, the ids of the identity it came from, in `from` or in `to`: its own
-/// first, then those folded into it.
-#[allow(clippy::type_complexity)]
+/// joined to `to` (`plan_join`), so names `to` knows take its aliases and
+/// ids, clashing aliases its next free numbers, and the text is rewritten
+/// with them. The identities carry no earlier aliases: those name `from`'s
+/// history, which can mean other people in `to`. Each keeps its id, and
+/// the ids folded into it come as absorbed.
 fn realias(
     document: &Document,
     from: &Mapping,
     to: &Mapping,
-) -> Result<(String, Vec<ExportedIdentity>, Vec<Vec<String>>), String> {
-    let live = |mapping: &Mapping| -> (Vec<Vec<String>>, Vec<ExportedIdentity>) {
-        (mapping.identities.iter())
-            .filter_map(|i: &Identity| Some((i.ids().cloned().collect(), i.exported()?)))
-            .unzip()
-    };
-    let (from_ids, from_exported) = live(from);
-    let (to_ids, to_exported) = live(to);
+) -> Result<(String, Vec<ExportedIdentity>), String> {
     let text = document.markdown.as_str();
     let reserved = to.reserved_aliases();
     let mut review = Review::default();
     review.refresh(text);
     review.reserve_aliases(&from.reserved_aliases());
+    let from_exported = from.exported();
     let seeded = review.seed(&from_exported, text);
     review.relink(text, &from_exported, &seeded, 0);
     review.leave_off(&from.not_names_of(&document.id));
     let document = review.export_identities_with_ids();
-    let plan = plan_join(&to_exported, &document, &reserved);
+    let plan = plan_join(&to.exported(), &document, &reserved, Linking::ByWording);
     review.reserve_aliases(&reserved);
+    for (from, into) in &plan.merges {
+        review.follow_merge(*from, *into)?;
+    }
+    for (id, key) in &plan.keys {
+        review.rekey(*id, key)?;
+    }
     review.reassign_aliases(&plan.changes)?;
     let mut corrections = review.alias_corrections(text)?;
+    // A name `to` merged into another shows that one's alias, every
+    // occurrence of it included.
+    let (merged, _) = review.merged_occurrences(&plan.merges);
+    for plan in merged {
+        corrections.retain(|c| c.range != plan.range);
+        corrections.push(plan);
+    }
     // The names `to` knows that this document does not are proposed.
     let unmatched: Vec<_> = (plan.unmatched.into_iter())
-        .filter(|c| review.identity_by_alias(&c.alias).is_none())
+        .filter(|c| review.identity_by_key(&c.id).is_none())
         .collect();
-    let proposed = review.seed(&unmatched, text);
-    let (ids, exported) = (review.export_identities_with_ids().into_iter())
-        .map(|(id, mut identity)| {
+    review.seed(&unmatched, text);
+    let exported = (review.export_identities().into_iter())
+        .map(|mut identity| {
             identity.previous.clear();
-            let source = match seeded.iter().position(|s| *s == id) {
-                Some(at) => from_ids[at].clone(),
-                None => (proposed.iter().position(|p| *p == id))
-                    .and_then(|at| {
-                        to_exported
-                            .iter()
-                            .position(|e| e.alias == unmatched[at].alias)
-                    })
-                    .map(|at| to_ids[at].clone())
-                    .unwrap_or_default(),
-            };
-            (source, identity)
+            identity
         })
-        .unzip();
+        .collect();
     corrections.sort_by_key(|plan| plan.range.start);
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
@@ -536,7 +538,7 @@ fn realias(
         at = plan.range.end;
     }
     out.push_str(&text[at..]);
-    Ok((out, exported, ids))
+    Ok((out, exported))
 }
 
 #[cfg(test)]

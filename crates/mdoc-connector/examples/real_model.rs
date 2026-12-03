@@ -67,6 +67,8 @@ fn seed() -> Result<bool, String> {
     settings::save(&path, &preferences).map_err(|e| e.to_string())?;
     let people: Vec<ExportedIdentity> = (PEOPLE.iter())
         .map(|(alias, original)| ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: (*alias).into(),
             previous: Vec::new(),
             category: Category::Person,

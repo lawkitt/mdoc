@@ -1741,9 +1741,9 @@ mod tests {
     }
 
     /// Same as saved, then undone and saved again: the document has two
-    /// people again and restores each to its own. Its mapping keeps the
-    /// merge, as on desktop: a save never reverses a merge
-    /// (`unmerged_documents_cannot_reverse_a_merge`).
+    /// people again and restores each to its own, and so does its mapping:
+    /// the merge it saved named what it absorbed, and the undone one names
+    /// nothing.
     #[test]
     fn an_undone_merge_is_two_people_in_the_document_again() {
         let scratch = Scratch::new();
@@ -1777,11 +1777,7 @@ mod tests {
                 .text,
             "Ann Lee and Mia Fox."
         );
-        assert_eq!(
-            stored_names(&vault, &saved.id),
-            1,
-            "the mapping keeps the merge"
-        );
+        assert_eq!(stored_names(&vault, &saved.id), 2, "the mapping splits");
     }
 
     /// × on a merge hint is kept in the Project: the document reopened, or

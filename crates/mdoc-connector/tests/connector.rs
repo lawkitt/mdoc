@@ -27,6 +27,8 @@ struct Fixture {
 
 fn person(alias: &str, original: &str) -> ExportedIdentity {
     ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: Vec::new(),
         category: Category::Person,
@@ -174,7 +176,7 @@ fn each_read_rechecks_the_projects_names() {
     (f.vault)
         .update_project(&project, |p| {
             p.mapping
-                .merge_from(&[person("PERSON_2", "Boris Ivanov")], Some(&memo))
+                .merge_from(&[person("PERSON_2", "Boris Ivanov")], Some(&memo));
         })
         .unwrap();
 

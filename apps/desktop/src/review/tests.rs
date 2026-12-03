@@ -42,7 +42,13 @@ fn forgetting_a_project_identity_rejects_an_older_scan_result(cx: &mut gpui::Tes
             .unwrap();
         let (generation, identity, revision) = install_scan(app, cx);
         let cancel = app.pii.job.as_ref().unwrap().cancel.clone();
-        app.forget_project_identity(&["PERSON_1"], &["Anna".into()], &[], cx);
+        app.forget_project_identity(
+            &[app.key_of("PERSON_1")],
+            &["PERSON_1"],
+            &["Anna".into()],
+            &[],
+            cx,
+        );
         assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
         app.complete_pii_scan(
             generation,
@@ -2398,6 +2404,8 @@ fn merge_hint_retains_target_primary_for_equal_length_wordings(cx: &mut gpui::Te
             .into_iter()
             .enumerate()
             .map(|(i, name)| mdoc_pii::restore::ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
                 alias: format!("PERSON_{}", i + 1),
                 previous: vec![],
                 category: Category::Person,

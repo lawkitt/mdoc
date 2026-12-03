@@ -10,17 +10,25 @@ fn retired_project_aliases_survive_discovery_and_renumber_join_collisions() {
     assert_eq!(review.identity(id).unwrap().alias, "PERSON_8");
     assert!(review.rename_identity(id, "RETIRED").is_err());
     let document = vec![(10, identity("PERSON_2", Category::Person, &["Carol"]))];
-    let plan = plan_join(&[], &document, &["PERSON_2".into(), "PERSON_7".into()]);
+    let plan = plan_join(
+        &[],
+        &document,
+        &["PERSON_2".into(), "PERSON_7".into()],
+        Linking::ByWording,
+    );
     assert_eq!(
         plan.changes,
         [(10, "PERSON_8".into(), Category::Person, false)]
     );
 }
+use super::Linking;
 use crate::{Detection, Recognizer};
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 
 fn identity(alias: &str, category: Category, originals: &[&str]) -> ExportedIdentity {
     ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: Vec::new(),
         category,
@@ -399,7 +407,7 @@ fn joining_takes_project_aliases_and_renumbers_collisions() {
         // EMAIL_1 is free in the Project and keeps its alias.
         (12, identity("EMAIL_1", Category::Email, &["b@x.example"])),
     ];
-    let plan = plan_join(&project, &document, &[]);
+    let plan = plan_join(&project, &document, &[], Linking::ByWording);
     assert_eq!(
         plan.changes,
         [
@@ -469,7 +477,7 @@ fn joining_never_hands_out_an_alias_the_document_used_before() {
             identity("PERSON_1", Category::Person, &["Ivan Sidorov"]),
         ),
     ];
-    let plan = plan_join(&project, &document, &[]);
+    let plan = plan_join(&project, &document, &[], Linking::ByWording);
     assert_eq!(
         plan.changes,
         [(11, "PERSON_4".into(), Category::Person, false)]
@@ -655,6 +663,8 @@ fn captured_identities(json: &str) -> Vec<ExportedIdentity> {
             let originals = strings(entry.get("originals"));
             assert!(!originals.is_empty(), "{alias} has no originals");
             ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
                 custom: parse_alias(&alias).is_none(),
                 previous: strings(entry.get("previous")),
                 originals: originals.iter().map(|o| Arc::from(o.as_str())).collect(),
@@ -1012,6 +1022,8 @@ fn reply_restoration_reads_a_legacy_marked_wording_without_stray_markers() {
         ("Flat 2<sup>nd</sup>", "Flat 2nd"),
     ] {
         let map = RestoreMap::new(vec![ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: "ORG_1".into(),
             previous: Vec::new(),
             category: Category::Organization,
@@ -1072,7 +1084,7 @@ fn saved_raw_originals_survive_reopen_relink_revert_and_join() {
         assert_eq!(restored, source, "{original}");
         let exported = reopened.export_identities_with_ids();
         assert_eq!(exported[0].1.originals, saved[0].originals);
-        let joined = plan_join(&saved, &exported, &[]);
+        let joined = plan_join(&saved, &exported, &[], Linking::ByWording);
         assert!(joined.changes.is_empty(), "{original}: {joined:?}");
         assert!(joined.unmatched.is_empty(), "{original}: {joined:?}");
     }
@@ -1099,7 +1111,7 @@ fn an_old_raw_mapping_keeps_its_alias_on_save() {
         let exported = review.export_identities_with_ids();
         assert_eq!(exported[0].1.originals, old[0].originals, "{original}");
         assert_eq!(exported[0].1.alias, alias, "{original}");
-        let joined = plan_join(&old, &exported, &[]);
+        let joined = plan_join(&old, &exported, &[], Linking::ByWording);
         assert_eq!(joined, JoinPlan::default(), "{original}");
     }
 }
@@ -1261,6 +1273,8 @@ fn a_reopened_mixed_identity_reverts_without_stray_markers() {
 #[test]
 fn a_restored_marked_wording_is_pseudonymized_again() {
     let map = RestoreMap::new(vec![ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: "ORG_1".into(),
         previous: Vec::new(),
         category: Category::Organization,
@@ -1276,6 +1290,8 @@ fn a_restored_marked_wording_is_pseudonymized_again() {
     // The raw spelling still matches, and a URL is matched raw only.
     assert_eq!(map.pseudonymize("Pellam* *Industries Inc").1, 1);
     let urls = RestoreMap::new(vec![ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: "URL_1".into(),
         previous: Vec::new(),
         category: Category::Url,
@@ -1578,4 +1594,30 @@ fn a_td1_composite_in_a_table_or_on_a_line_of_other_length_settles_or_vetoes() {
         second(11, '2')
     );
     assert_eq!(apply(&map, &text), text);
+}
+
+/// A join matches by id before any wording: the Project's identity of an
+/// identity's id gives it its alias, one the Project merged into another
+/// this document has too is merged here, and the same wording under
+/// another id is someone else's.
+#[test]
+fn a_join_follows_ids() {
+    let with = |alias: &str, id: &str, originals: &[&str], absorbed: &[&str]| ExportedIdentity {
+        id: id.into(),
+        absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
+        ..identity(alias, Category::Person, originals)
+    };
+    let project = [
+        with("PERSON_1", "a", &["Anna Petrova", "A. Petrova"], &["b"]),
+        with("CLIENT", "c", &["Clara Moss"], &[]),
+    ];
+    let document = [
+        (1, with("PERSON_1", "a", &["Anna Petrova"], &[])),
+        (2, with("PERSON_2", "b", &["A. Petrova"], &[])),
+        (3, with("PERSON_3", "c", &["C. Moss"], &[])),
+    ];
+    let plan = plan_join(&project, &document, &[], Linking::ByWording);
+    assert_eq!(plan.merges, [(2, 1)]);
+    assert_eq!(plan.changes, [(3, "CLIENT".into(), Category::Person, true)]);
+    assert!(plan.keys.is_empty());
 }

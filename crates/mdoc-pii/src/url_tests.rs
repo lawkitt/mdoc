@@ -184,6 +184,8 @@ fn a_kept_address_still_holds_the_name_inside_it() {
 #[test]
 fn a_web_address_alias_restores_to_its_wording() {
     let map = RestoreMap::new(vec![ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: "URL_1".into(),
         previous: Vec::new(),
         category: Category::Url,

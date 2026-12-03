@@ -551,6 +551,8 @@ impl Fixture<'_> {
                 vault(&tabs, cx)
                     .update_project(&self.project, |project| {
                         project.mapping.merge(&[ExportedIdentity {
+                            id: String::new(),
+                            absorbed: Vec::new(),
                             alias: "PERSON_2".into(),
                             previous: vec![],
                             category: Person,

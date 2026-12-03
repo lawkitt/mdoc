@@ -2,7 +2,7 @@
 //! members' names, the writes, rename, categories and lists, and the Open
 //! Project list's.
 
-use super::state::{fold, keep_fields, renames_of};
+use super::state::{fold, keep_fields};
 use super::text;
 use crate::workspace::{
     Workspace, projects::ProjectLink, saving::autosave::Write, saving::document_writer::Target,
@@ -227,17 +227,17 @@ impl Workspace {
         // What it took off as Not a name that the Project keeps for another
         // member stays off.
         let not_names = project.mapping.not_names_of(document.as_str());
-        let renames = renames_of(&project.mapping);
         view.update(cx, |view, cx| {
             view.project.set_skip(skip);
             view.project.set_lists(lists);
             view.dismiss_project_hints(&dismissed, cx);
             if restored {
-                // Its review came back as saved: it follows what other
-                // members renamed since, and proposes the names it lacks.
+                // Its review came back as saved: each of its identities
+                // follows the Project's of its id, and it proposes the names
+                // it lacks.
                 view.pii.review_mut().reserve_aliases(&reserved);
                 view.project.attach(Some(link));
-                view.sync_project_identities(&renames, &identities, cx);
+                view.sync_project_identities(&identities, &identities, cx);
             } else {
                 view.open_project_mapping(link, &identities, &reserved, cx);
                 view.pii.review_mut().leave_off(&not_names);
@@ -320,7 +320,7 @@ impl Workspace {
                 .map_err(|error| error.to_string())?;
             }
         }
-        let (link, identities, not_names, kept) = {
+        let (link, identities, not_names, kept, merges) = {
             let v = view.read(cx);
             let Some(link) = v.project.link().cloned() else {
                 return Ok(());
@@ -331,6 +331,10 @@ impl Workspace {
                 review.export_identities(),
                 review.not_a_name_pairs(),
                 review.kept_pairs(),
+                // Sent once: the Project's mapping other members write
+                // takes each merge a single time, and keeps it (#1527
+                // Decision 19).
+                review.unsent_merge_ops(),
             )
         };
         // Its Keeps and manual marks since the last save, for the Project's
@@ -357,12 +361,18 @@ impl Workspace {
                 .map(|project| self.restored_in_members(project, &member))
                 .unwrap_or_default()
         };
-        let Some((renames, added, exported, lists)) = self.projects.edit(&link.id, |project| {
+        // What this tab must follow of the fold, even when it changed
+        // nothing in the Project.
+        let mut follow = Vec::new();
+        let mut sent = false;
+        let folded = self.projects.edit(&link.id, |project| {
+            sent = true;
             let before = project.mapping.clone();
             let lists_before = project.lists.clone();
-            fold(
+            follow = fold(
                 &mut project.mapping,
                 &identities,
+                &merges,
                 &kept,
                 &not_names,
                 &member,
@@ -392,11 +402,31 @@ impl Workspace {
             if project.mapping == before && project.lists == lists_before {
                 return None;
             }
-            // Renamed or recategorized identities, by the alias they had.
+            // Renamed, recategorized or merged identities, by id.
             let renames = project.mapping.renames_since(&before);
             let added = project.mapping.identities.len() > before.identities.len();
             Some((renames, added, project.mapping.exported(), lists))
-        }) else {
+        });
+        if sent && !merges.is_empty() {
+            view.update(cx, |view, _| {
+                view.pii.review_mut().mark_merges_sent(&merges)
+            });
+        }
+        // This tab's own: names renumbered, merged elsewhere or given a new
+        // id; no other member has them. A merge it makes again is one its
+        // Undo took back, which the Project keeps (#1527 Decision 19).
+        if !follow.is_empty() {
+            let exported = (self.projects.project(&link.id))
+                .map(|project| project.mapping.exported())
+                .unwrap_or_default();
+            let merged = view.update(cx, |view, cx| {
+                view.sync_project_identities(&follow, &exported, cx)
+            });
+            if merged > 0 {
+                self.notices.post(text::NAMES_STAY_MERGED);
+            }
+        }
+        let Some((renames, added, exported, lists)) = folded else {
             return Ok(());
         };
         view.update(cx, |view, _| view.project.set_names(exported.clone()));
@@ -418,9 +448,9 @@ impl Workspace {
         if renames.is_empty() && !added {
             return Ok(());
         }
-        // Other open members follow, each as an edit in its own history.
+        // Open members follow, each as an edit in its own history.
         for tab in &self.tabs {
-            if tab.id() == id {
+            if tab.id() == id && renames.is_empty() {
                 continue;
             }
             if let Some(view) = tab.view()
@@ -530,6 +560,8 @@ impl Workspace {
             }
             let category = mdoc_detect::guess_category(term, 0..term.len());
             let identity = ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
                 alias: project.mapping.next_alias(category),
                 previous: Vec::new(),
                 category,

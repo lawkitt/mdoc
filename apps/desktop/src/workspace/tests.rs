@@ -585,6 +585,8 @@ fn saved_project(vault: &mdoc_vault::Vault) -> (String, String) {
             project
                 .mapping
                 .merge(&[mdoc_pii::restore::ExportedIdentity {
+                    id: String::new(),
+                    absorbed: Vec::new(),
                     alias: "PERSON_1".into(),
                     previous: vec![],
                     category: mdoc_pii::Category::Person,

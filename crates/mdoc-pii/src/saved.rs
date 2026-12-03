@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, fmt, ops::Range, sync::Arc};
 
 /// The format this build writes. A newer one is refused, never guessed at.
-const FORMAT: u32 = 1;
+/// Format 2 gives each identity its mapping id; a review of format 1 gets
+/// them at load ([`Review::fill_keys`]).
+const FORMAT: u32 = 2;
 
 /// One document's review, saved. Equal reviews save equal values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -55,6 +57,60 @@ impl SavedReview {
     pub fn awaits_discovery(&self) -> bool {
         self.awaiting_discovery
     }
+
+    /// Saved before identities carried their mapping's ids.
+    pub fn lacks_keys(&self) -> bool {
+        self.identities
+            .iter()
+            .any(|identity| identity.key.is_empty())
+    }
+
+    /// Give each identity saved without an id one at load: `by_alias`
+    /// gives the id of the mapping's identity its alias names, and whether
+    /// that is its alias now; else `fallback` gives one from the
+    /// identity's number in this review, the same at every load until a
+    /// save keeps it. An id goes to one identity only, first to the one
+    /// whose alias is that identity's alias now: a merge v0.4.0 stored
+    /// poured the merged alias into the identity it went into.
+    pub fn fill_keys(
+        &mut self,
+        by_alias: impl Fn(&str) -> Option<(String, bool, Vec<String>)>,
+        fallback: impl Fn(u64) -> String,
+    ) {
+        let mut given: Vec<String> = Vec::new();
+        for current in [true, false] {
+            for at in 0..self.identities.len() {
+                let identity = &self.identities[at];
+                if !identity.key.is_empty() {
+                    continue;
+                }
+                // The alias it has now: an edit's, else its own.
+                let edited = self.policy.edited.iter().position(|e| e.id == identity.id);
+                let alias = edited.map_or(&identity.alias, |e| &self.policy.edited[e].alias);
+                let found = by_alias(alias);
+                if current && !found.as_ref().is_some_and(|(_, now, _)| *now) {
+                    continue;
+                }
+                // Its id, or, when the identity whose alias that is now has
+                // taken it (a merge v0.4.0 stored), an id folded into that
+                // one: the name follows the merge on its first save.
+                let key = (found.and_then(|(key, _, folded)| {
+                    std::iter::once(key)
+                        .chain(folded)
+                        .find(|key| !given.contains(key))
+                }))
+                .unwrap_or_else(|| fallback(identity.id));
+                given.push(key.clone());
+                if let Some(e) = edited {
+                    self.policy.edited[e].key.clone_from(&key);
+                }
+                self.identities[at].key = key;
+            }
+        }
+        if !self.lacks_keys() {
+            self.format = self.format.max(FORMAT);
+        }
+    }
 }
 
 /// The identity policy as it stands, without its history.
@@ -67,6 +123,8 @@ pub(crate) struct SavedPolicy {
     pub primary: Vec<(u64, String)>,
     pub automatic: Vec<u64>,
     pub every_mention: Vec<u64>,
+    #[serde(default)]
+    pub absorbed: Vec<(u64, Vec<String>)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -325,6 +383,8 @@ impl Review {
             revision: Default::default(),
             awaiting_discovery: saved.awaiting_discovery,
             scanned: Default::default(),
+            merged_away: Default::default(),
+            merges_sent: Default::default(),
         };
         // Saved from this text: it counts as scanned, unless the caller
         // knows it may not be (`Review::owe_whole_text`).

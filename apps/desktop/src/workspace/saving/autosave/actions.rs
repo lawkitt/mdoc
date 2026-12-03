@@ -56,7 +56,9 @@ pub(super) fn vault_save(
             identities: names.export_identities(),
             kept: names.kept_pairs(),
             not_names: names.not_a_name_pairs(),
-            cancelled: names.cancelled_wordings(),
+            cancelled: names.cancelled_pairs(),
+            merges: names.merge_ops(),
+            split: names.split_keys(),
         },
         ready: crate::workspace::shelf_source::ready(view, cx),
         edits_unscanned: names.edits_unscanned(),
@@ -115,11 +117,15 @@ pub(super) fn save_vault(
             // In a Project its names are the Project's.
             if document.project.is_none() {
                 let (names, mapping) = (&save.names, &mut document.mapping);
-                mapping.merge_from(&names.identities, Some(id.as_str()));
+                // Its own mapping, which no other document writes: an Undo
+                // here takes a merge back there too.
+                mapping.split(&names.split);
+                mapping.fold_document(&names.identities, &names.merges, Some(id.as_str()));
                 mapping.refill(&names.kept, id.as_str());
                 mapping.leave_off(
                     &names.not_names,
                     &names.cancelled,
+                    &names.identities,
                     bound.as_ref(),
                     id.as_str(),
                 );

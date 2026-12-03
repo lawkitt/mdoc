@@ -63,6 +63,8 @@ fn identities(json: &str) -> Vec<ExportedIdentity> {
                 .find(|c| c.token() == token)
                 .unwrap();
             ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
                 custom: !alias.starts_with(&format!("{token}_")),
                 previous: Vec::new(),
                 originals: entry["originals"]

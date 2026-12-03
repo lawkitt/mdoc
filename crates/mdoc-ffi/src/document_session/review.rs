@@ -21,7 +21,7 @@ use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
-    restore::{ExportedIdentity, plan_join},
+    restore::{ExportedIdentity, Linking, plan_join},
     saved::SavedReview,
     tracking::ReplacementPlan,
 };
@@ -768,22 +768,41 @@ impl ReviewText {
         &mut self,
         project: &[ExportedIdentity],
         reserved: &[String],
+        linking: Linking,
     ) -> Result<(), CoreError> {
         let step = Step::new(StepKind::JoinProject, String::new(), Focus::default());
-        self.step(step, |document, _| document.join_now(project, reserved))
+        self.step(step, |document, _| {
+            document.join_now(project, reserved, linking)
+        })
     }
 
     fn join_now(
         &mut self,
         project: &[ExportedIdentity],
         reserved: &[String],
+        linking: Linking,
     ) -> Result<(), CoreError> {
+        // A forgotten name's alias stays its own: no identity here keeps it
+        // as an earlier one, or each join would number that one again.
+        self.review.drop_retired_aliases(reserved);
         let document = self.review.export_identities_with_ids();
-        let plan = plan_join(project, &document, reserved);
+        // A merge the Project has is made here too, even one this review's
+        // Undo took back: the Project keeps it (#1527 Decision 19).
+        let plan = plan_join(project, &document, reserved, linking);
         self.review.reserve_aliases(reserved);
         let history = self.history;
         let old = self.review.identity_snapshot();
-        self.retag(&plan.changes)?;
+        for (from, into) in &plan.merges {
+            self.review
+                .follow_merge(*from, *into)
+                .map_err(CoreError::review)?;
+        }
+        for (id, key) in &plan.keys {
+            self.review.rekey(*id, key).map_err(CoreError::review)?;
+        }
+        if !plan.changes.is_empty() || !plan.merges.is_empty() {
+            self.follow_since(old.clone(), &plan.changes, &plan.merges)?;
+        }
         // Joining again (each save does, against the Project as stored now)
         // seeds only names this review does not know yet, as a Project-wide
         // sync does (`sync_project_identities`).
@@ -821,22 +840,124 @@ impl ReviewText {
 
     /// Retag identities and rewrite their applied aliases as one step
     /// (`retag_identities`).
-    fn retag(&mut self, changes: &[(u64, String, Category, bool)]) -> Result<(), CoreError> {
-        if changes.is_empty() {
-            return Ok(());
-        }
-        let old = self.review.identity_snapshot();
+    /// Retag `changes` as one step with what changed since `old`, after
+    /// merges (`merged`, from and into) already made in the policy: their
+    /// applied mentions and pinned occurrences move with them
+    /// (`follow_identities_since`).
+    fn follow_since(
+        &mut self,
+        old: IdentitySnapshot,
+        changes: &[(u64, String, Category, bool)],
+        merged: &[(u64, u64)],
+    ) -> Result<(), CoreError> {
         if let Err(error) = self.review.reassign_aliases(changes) {
+            self.review.restore_identity_snapshot(old);
             return Err(CoreError::review(error));
         }
-        let plans = match self.review.alias_corrections(&self.text) {
+        let mut plans = match self.review.alias_corrections(&self.text) {
             Ok(plans) => plans,
             Err(error) => {
                 self.review.restore_identity_snapshot(old);
                 return Err(CoreError::review(error));
             }
         };
-        self.commit_plans(&plans, Some(old))
+        let (moved, pins) = self.review.merged_occurrences(merged);
+        for plan in moved {
+            plans.retain(|p| p.range != plan.range);
+            plans.push(plan);
+        }
+        plans.sort_by_key(|p| p.range.start);
+        self.commit_plans(&plans, Some(old))?;
+        for (range, identity) in pins {
+            let shift: isize = (plans.iter())
+                .filter(|p| p.range.end <= range.start)
+                .map(|p| p.after.len() as isize - p.range.len() as isize)
+                .sum();
+            let range =
+                range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift);
+            self.review.commit_assignment(self.history, range, identity);
+        }
+        Ok(())
+    }
+
+    /// Follow what the Project changed, by id, as a desktop tab does
+    /// (`sync_project_identities`): `renames` are its identities whose
+    /// alias or category changed or that took in others by a merge, which
+    /// is made here too, even after this review's Undo took it back (#1527
+    /// Decision 19); the Project names this review lacks are proposed.
+    pub fn follow_project(
+        &mut self,
+        renames: &[ExportedIdentity],
+        identities: &[ExportedIdentity],
+    ) -> Result<(), CoreError> {
+        let step = Step::new(StepKind::JoinProject, String::new(), Focus::default());
+        self.step(step, |document, _| document.follow_now(renames, identities))
+    }
+
+    fn follow_now(
+        &mut self,
+        renames: &[ExportedIdentity],
+        identities: &[ExportedIdentity],
+    ) -> Result<(), CoreError> {
+        let old = self.review.identity_snapshot();
+        let mut merged = Vec::new();
+        for rename in renames {
+            let mut into = self.review.identity_by_key(&rename.id);
+            for gone in &rename.absorbed {
+                // Merged here already: nothing to follow.
+                if into.is_some_and(|into| self.review.absorbed_keys(into).contains(gone)) {
+                    continue;
+                }
+                let Some(from) = (self.review.identity_by_key(gone)).filter(|f| Some(*f) != into)
+                else {
+                    continue;
+                };
+                let same = (self.review.identity(from)).is_some_and(|f| f.alias == rename.alias);
+                match into {
+                    Some(target) => {
+                        if self.review.follow_merge(from, target).is_ok() {
+                            merged.push((from, target));
+                        }
+                    }
+                    // The same name under a new id: it takes the id.
+                    None if same => {
+                        let _ = self.review.rekey(from, &rename.id);
+                    }
+                    // Merged into one this review lacks: that one comes
+                    // in, and this one keeps its own place in it.
+                    None => {
+                        let text = self.text.clone();
+                        let seeded = self.review.seed(std::slice::from_ref(rename), &text);
+                        if let Some(&target) = seeded.first()
+                            && self.review.follow_merge(from, target).is_ok()
+                        {
+                            merged.push((from, target));
+                            into = Some(target);
+                        }
+                    }
+                }
+            }
+        }
+        let changes: Vec<_> = (renames.iter())
+            .filter_map(|new| {
+                let id = self.review.identity_by_key(&new.id)?;
+                let identity = self.review.identity(id)?;
+                (identity.alias != new.alias || identity.category != new.category)
+                    .then(|| (id, new.alias.clone(), new.category, new.custom))
+            })
+            .collect();
+        if !std::sync::Arc::ptr_eq(&old, &self.review.identity_snapshot()) || !changes.is_empty() {
+            self.follow_since(old, &changes, &merged)?;
+        }
+        let missing: Vec<_> = (identities.iter())
+            .filter(|c| self.review.lacks(c))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            let text = self.text.clone();
+            self.review.seed(&missing, &text);
+        }
+        Ok(())
     }
 }
 
@@ -1112,6 +1233,8 @@ mod tests {
     #[test]
     fn a_reopened_member_relinks_its_aliases() {
         let project = [ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: "PERSON_1".into(),
             previous: Vec::new(),
             category: Category::Person,
@@ -1180,13 +1303,17 @@ mod tests {
         let text = "Ivan Petrov and Anna Ivanova signed.";
         let mut document = document(text, &[("Anna Ivanova", Category::Person)]);
         let project = [ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: "PERSON_4".into(),
             previous: Vec::new(),
             category: Category::Person,
             custom: false,
             originals: vec![Arc::from("Ivan Petrov")],
         }];
-        document.join(&project, &["PERSON_1".into()]).unwrap();
+        document
+            .join(&project, &["PERSON_1".into()], Linking::ByWording)
+            .unwrap();
         document.replace_all().unwrap();
         assert_eq!(document.text, "PERSON_4 and PERSON_5 signed.");
     }
@@ -1565,13 +1692,15 @@ mod tests {
         document.replace_all().unwrap();
         let before = shown(&mut document);
         let project = [ExportedIdentity {
+            id: String::new(),
+            absorbed: Vec::new(),
             alias: "PERSON_1".into(),
             previous: Vec::new(),
             category: Category::Person,
             custom: false,
             originals: vec![Arc::from("Ivan Petrov")],
         }];
-        document.join(&project, &[]).unwrap();
+        document.join(&project, &[], Linking::ByWording).unwrap();
         // Anna renumbered and Ivan proposed, in one step.
         assert_eq!(document.text, "Ivan Petrov and PERSON_2 signed.");
         assert_eq!(document.review.remaining(), 1);

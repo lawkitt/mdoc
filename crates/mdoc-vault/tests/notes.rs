@@ -30,6 +30,8 @@ impl Folder {
 
 fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
     ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: Vec::new(),
         category: Category::Person,

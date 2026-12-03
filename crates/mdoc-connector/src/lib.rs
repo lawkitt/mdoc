@@ -680,6 +680,8 @@ mod tests {
         let project = case.clone();
         meanwhile(move |connector| {
             let anna = mdoc_pii::restore::ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
                 alias: "PERSON_1".into(),
                 previous: Vec::new(),
                 category: mdoc_pii::Category::Person,

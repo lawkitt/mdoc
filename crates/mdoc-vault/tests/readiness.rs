@@ -47,6 +47,8 @@ impl Folder {
 
 fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
     ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: Vec::new(),
         category: Category::Person,
@@ -298,7 +300,8 @@ fn a_wording_the_document_took_off_as_not_a_name_does_not_block_it() {
     let memo = document(&vault, Some(&project), "Grace signed.");
     vault
         .update_project(&project, |p| {
-            let pair = [("PERSON_1".to_string(), "Grace".to_string())];
+            let id = p.mapping.identities[0].id.clone();
+            let pair = [(id, "Grace".to_string())];
             p.mapping.drop_wordings(&pair, &letter, |_| true);
         })
         .unwrap();

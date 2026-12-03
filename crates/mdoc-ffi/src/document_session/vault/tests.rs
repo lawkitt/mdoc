@@ -1705,3 +1705,264 @@ fn an_undone_renamed_mark_is_no_known_name() {
     session.save_pending_into_vault(vault.clone()).unwrap();
     assert!(!knows(&vault, &saved.id, "signed"));
 }
+
+/// A save the mapping renumbers is followed before it is written: an alias
+/// the mapping holds for someone else never reaches the record.
+#[test]
+fn a_save_follows_its_mapping_before_it_is_written() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (session, saved) = saved(
+        &vault,
+        None,
+        "Ann Lee met Bob Hart.",
+        &["Ann Lee", "Bob Hart"],
+        "Memo",
+    );
+    let rename = |from: &str, to: &str| {
+        let text = session.snapshot().unwrap().text;
+        let renamed = session.rename(at(&text, from, 0), Scope::All, to.into());
+        session.save_into_vault(vault.clone()).unwrap();
+        renamed.is_ok()
+    };
+    assert!(rename("PERSON_1", "CLIENT"));
+    assert!(rename("CLIENT", "WITNESS"));
+    // CLIENT is Ann's earlier alias: Bob never takes it in the record.
+    if rename("PERSON_2", "CLIENT") {
+        let stored = vault.store().document(&saved.id).unwrap();
+        assert!(!stored.markdown.contains("CLIENT"), "{}", stored.markdown);
+        assert_eq!(session.snapshot().unwrap().text, stored.markdown);
+    }
+    let from = crate::vault::SharedFrom::Document {
+        id: saved.id.clone(),
+    };
+    assert_eq!(
+        vault.restore_text(from, "CLIENT".into()).unwrap().text,
+        "Ann Lee"
+    );
+}
+
+/// Two members mark the same wording for two people before either saves:
+/// the second save, retried against the Project, matches by id only and
+/// stays its own person.
+#[test]
+fn a_retried_save_never_merges_by_wording() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, _) = saved(&vault, Some(&project.id), "Alex Smith signed.", &[], "One");
+    let (second, _) = saved(&vault, Some(&project.id), "Alex Smith paid.", &[], "Two");
+    propose(&first, &["Alex Smith"]);
+    first.replace_all().unwrap();
+    propose(&second, &["Alex Smith"]);
+    second.replace_all().unwrap();
+    first.save_into_vault(vault.clone()).unwrap();
+    second.save_into_vault(vault.clone()).unwrap();
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    let holders: Vec<_> = (mapping.identities.iter())
+        .filter(|i| i.originals.iter().any(|o| o == "Alex Smith"))
+        .collect();
+    assert_eq!(holders.len(), 2, "{:?}", mapping.identities);
+    assert_ne!(holders[0].alias, holders[1].alias);
+}
+
+/// Review of #1528, round 2, finding 4, and #1527 Decision 19: a merge the
+/// Project has stays after an Undo where it was made. That member's save
+/// follows it back, and a phone that followed it keeps it.
+#[test]
+fn a_phone_merge_saved_stays_merged_after_its_undo() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Mia Fox.",
+        &["Ann Lee", "Mia Fox"],
+        "One",
+    );
+    let (second, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Mia Fox and Ann Lee met Zed Roe and Kim Ray.",
+        &["Ann Lee", "Mia Fox"],
+        "Two",
+    );
+    assert_eq!(
+        second.snapshot().unwrap().text,
+        "PERSON_2 and PERSON_1 met Zed Roe and Kim Ray."
+    );
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    // Its next save rejoins and follows the merge.
+    propose(&second, &["Kim Ray"]);
+    second.replace_all().unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        second.snapshot().unwrap().text,
+        "PERSON_1 and PERSON_1 met Zed Roe and PERSON_3."
+    );
+    let shown = |vault: &Arc<Vault>| {
+        vault
+            .store()
+            .project(&project.id)
+            .unwrap()
+            .mapping
+            .exported()
+            .len()
+    };
+    assert_eq!(shown(&vault), 2);
+    first.undo().unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_1 met PERSON_1.");
+    assert_eq!(shown(&vault), 2, "the merge stands");
+    propose(&second, &["Zed Roe"]);
+    second.replace_all().unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(shown(&vault), 3, "still merged, and Zed Roe");
+    assert_eq!(
+        second.snapshot().unwrap().text,
+        "PERSON_1 and PERSON_1 met PERSON_4 and PERSON_3."
+    );
+}
+
+/// Review of #1542, round 3, finding 3, answered by #1527 Decision 19: a
+/// phone member that followed a merge into a name it lacks keeps it when
+/// the member that made it undoes it.
+#[test]
+fn a_phone_follower_keeps_a_merge_into_a_name_it_lacks() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Kim Ray.",
+        &["Ann Lee"],
+        "One",
+    );
+    let (second, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Zed Roe and Mo Li.",
+        &["Ann Lee"],
+        "Two",
+    );
+    assert!(second.snapshot().unwrap().text.starts_with("PERSON_1 met"));
+    propose(&first, &["Kim Ray"]);
+    first.replace_all().unwrap();
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    let (ann, kim) = (alias("PERSON_1"), alias("PERSON_2"));
+    first.link(ann, kim).unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
+    propose(&second, &["Zed Roe"]);
+    second.replace_all().unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    let followed = second.snapshot().unwrap().text;
+    assert!(followed.starts_with("PERSON_2 met"), "{followed}");
+    // Undone where it was made, then both saved again: it stands.
+    first.undo().unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
+    propose(&second, &["Mo Li"]);
+    second.replace_all().unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    let kept = second.snapshot().unwrap().text;
+    assert!(kept.starts_with("PERSON_2 met"), "{kept}");
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    let kim = mapping.identity_named("PERSON_2").unwrap();
+    let ann = mapping.identity_named("PERSON_1").unwrap();
+    assert_eq!(mapping.bound(&ann.id).unwrap().id, kim.id, "{mapping:?}");
+}
+
+/// #1527 Decision 19 on the phone, the case review round 2 found: A is
+/// `PERSON_1`, renamed `WITNESS`, merged into B and saved, then Undo. The
+/// merge stands in both members and the Project, each alias A or B ever
+/// had names one id, and each restores the group's name.
+#[test]
+fn a_phone_renamed_name_merged_and_saved_stays_merged_after_undo() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Anna Petrova", "Boris Ivanov"];
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Anna Petrova met Boris Ivanov.",
+        &names,
+        "One",
+    );
+    let (second, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Boris Ivanov saw Anna Petrova and Kim Ray.",
+        &names,
+        "Two",
+    );
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_1 met PERSON_2.");
+    let text = first.snapshot().unwrap().text;
+    (first.rename(at(&text, "PERSON_1", 0), Scope::All, "WITNESS".into())).unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    first.link(alias("WITNESS"), alias("PERSON_2")).unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    first.undo().unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
+    propose(&second, &["Kim Ray"]);
+    second.replace_all().unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        second.snapshot().unwrap().text,
+        "PERSON_2 saw PERSON_2 and PERSON_3."
+    );
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    let roots: Vec<Vec<String>> = ["PERSON_1", "WITNESS", "PERSON_2"]
+        .iter()
+        .map(|alias| {
+            let mut ids: Vec<String> = (mapping.identities.iter())
+                .filter(|identity| identity.names(alias))
+                .filter_map(|identity| mapping.bound(&identity.id))
+                .map(|root| root.id.clone())
+                .collect();
+            ids.dedup();
+            ids
+        })
+        .collect();
+    assert_eq!(roots[0].len(), 1, "{mapping:?}");
+    assert!(roots.iter().all(|ids| *ids == roots[0]), "{roots:?}");
+    let from = crate::vault::SharedFrom::Project {
+        id: project.id.clone(),
+    };
+    assert_eq!(
+        (vault.restore_text(from, "PERSON_1, WITNESS, PERSON_2.".into()))
+            .unwrap()
+            .text,
+        "Boris Ivanov, Boris Ivanov, Boris Ivanov."
+    );
+}
+
+/// A merge the Project does not have yet is the phone's own: its Undo takes
+/// it back, and the Project never merges the names.
+#[test]
+fn a_phone_merge_undone_before_its_save_never_reaches_the_project() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Mia Fox.",
+        &["Ann Lee", "Mia Fox"],
+        "One",
+    );
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
+    first.undo().unwrap();
+    first.save_into_vault(vault.clone()).unwrap();
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_1 met PERSON_2.");
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    assert_eq!(mapping.exported().len(), 2, "{mapping:?}");
+}

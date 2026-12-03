@@ -97,6 +97,8 @@ impl Render for Stage {
 
 fn identity(alias: &str, category: Category, original: &str) -> ExportedIdentity {
     ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: Vec::new(),
         category,
@@ -295,6 +297,8 @@ fn demos() -> Result<Vec<ShelfDocument>> {
             .iter()
             .map(|identity| {
                 Ok(ExportedIdentity {
+                    id: String::new(),
+                    absorbed: Vec::new(),
                     alias: identity["alias"].as_str().ok_or("demo alias")?.into(),
                     previous: Vec::new(),
                     custom: false,

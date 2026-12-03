@@ -216,6 +216,11 @@ impl DocumentView {
             }
         }
     }
+    /// Merge `from` into `into` as the mapping panel does (tests).
+    #[cfg(test)]
+    pub(crate) fn merge_identities(&mut self, from: u64, into: u64, cx: &mut Context<Self>) {
+        self.change_mapping(MappingAction::Merge(from, into), cx);
+    }
     pub(super) fn change_mapping(&mut self, action: MappingAction, cx: &mut Context<Self>) {
         self.change_mapping_with_apply(action, Applying::Nothing, cx);
     }

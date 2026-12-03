@@ -80,8 +80,15 @@ pub(in crate::workspace) struct Names {
     pub(super) identities: Vec<ExportedIdentity>,
     pub(super) kept: Vec<(String, String)>,
     pub(super) not_names: Vec<(String, String)>,
-    /// Marks taken back (`Review::cancelled_wordings`).
-    pub(super) cancelled: Vec<String>,
+    /// Marks taken back, by identity id (`Review::cancelled_pairs`).
+    pub(super) cancelled: Vec<(String, String)>,
+    /// Merges made here this session (`Review::merge_ops`), and those an
+    /// Undo took back (`Review::split_keys`), all of them every save: only
+    /// an Unfiled document's own mapping takes them here. A Project takes
+    /// each merge once, at its fold (`Review::unsent_merge_ops`), and keeps
+    /// it (#1527 Decision 19).
+    pub(super) merges: Vec<(ExportedIdentity, String)>,
+    pub(super) split: Vec<String>,
 }
 
 /// What a job writes of one tab's document, read at the head of the

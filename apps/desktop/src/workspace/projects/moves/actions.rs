@@ -547,7 +547,7 @@ impl Workspace {
         };
         Some(
             (from.identities.iter())
-                .filter_map(|identity| Some((identity, identity.exported()?)))
+                .filter_map(|identity| Some((identity, from.export_of(&identity.id)?)))
                 .map(|(identity, exported)| {
                     let now = (to.bound(&identity.id))
                         .map(|now| now.alias.clone())

@@ -31,6 +31,8 @@ const ORIGINALS: [&str; 4] = ["Anna", "Petrova", "Boris", "Ivanov"];
 
 fn person(alias: &str, original: &str) -> ExportedIdentity {
     ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: alias.into(),
         previous: Vec::new(),
         category: Category::Person,

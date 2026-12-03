@@ -24,6 +24,8 @@ fn person(wording: &str, nth: usize) -> Detection {
 fn decided() -> Review {
     let mut review = Review::default();
     let known = [ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
         alias: "PERSON_1".into(),
         previous: Vec::new(),
         category: Category::Person,
