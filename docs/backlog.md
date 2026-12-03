@@ -29,7 +29,7 @@ an `item` issue and deletes it ([Roadmap upkeep](development.md#roadmap-upkeep))
 - **Desktop:** a localized UI, Russian first; decide first who words the strings that cross FFI.
 - **Desktop:** the spell checker skips names, mentions and aliases, so "Маришей" gets no underline.
 - **Desktop:** measure the sidebar's hover reveal in a native build; over 16.7 ms a frame, try GPUI Fast.
-- **Desktop:** Word export of a restored reply, a delivered document or any export, with no original file involved.
+- **Desktop:** Word export of a restored reply, a delivered document or any export, with no original file involved; `wordcraft-validate` checks the output.
 - **Desktop:** drag a document row out of the Windows companion ([#1260](https://github.com/lawkitt/mdoc/issues/1260)).
 - **Connector:** a call that waits for review, once every host allows more than a minute per tool call.
 - **Personal:** type values into another app's form, fill PDF forms, watermark copies, expiry reminders ([#1165](https://github.com/lawkitt/mdoc/issues/1165), Later).
@@ -51,6 +51,8 @@ an `item` issue and deletes it ([Roadmap upkeep](development.md#roadmap-upkeep))
 - **Android:** iOS's review bar and UI system with Material conventions, and US spelling.
 - **Tooling:** release runs reuse `main`'s CI, a cheaper release profile, and `smoke-update` against a draft release.
 - **Tooling:** GUI checks by agents: shared helpers, a throwaway keychain, covered windows that keep rendering.
+- **iOS:** the Original's selection menu offers one marked Copy, without Share, Look Up or Translate ([#1557](https://github.com/lawkitt/mdoc/issues/1557)).
+- **Android:** select and copy in the Original, which needs a text layer `PdfRenderer` lacks ([#1557](https://github.com/lawkitt/mdoc/issues/1557)).
 
 ## Deferred
 
@@ -59,7 +61,7 @@ Each waits for what it names.
 - An accessibility pass beyond labels: when a user asks or a buyer needs it, Windows caption buttons included ([its scope](https://github.com/lawkitt/mdoc/blob/fec97fe4/ROADMAP.md#later)).
 - The vision layer and what stands on it (warnings, stand-ins, a redacted original): when a rerun passes [#911](https://github.com/lawkitt/mdoc/issues/911)'s bars.
 - Device transfer across networks (`iroh`): after the local transfer, and only through a relay mdoc runs or pays for.
-- Pseudonymized DOCX and PDF export, and restoring into DOCX: grilled and deferred on 2026-10-31 ([record](https://github.com/lawkitt/mdoc/blob/0aaf8f706e754d8b4c9ad905305b7bac194218a1/docs/design/docx-export-grill-2026-10-31.md)).
+- Pseudonymized DOCX and PDF export, and restoring into DOCX: grilled and deferred on 2026-10-31 ([record](https://github.com/lawkitt/mdoc/blob/0aaf8f706e754d8b4c9ad905305b7bac194218a1/docs/design/docx-export-grill-2026-10-31.md)); pdfcraft's `redact`, with its refusals, is the reference ([#1557](https://github.com/lawkitt/mdoc/issues/1557)).
 - An audit journal, a compliance report of replacements and a re-identification hint: with firm-managed settings.
 - A Vault passphrase on top of the OS keyring, and sharing a key: need their own design.
 - A cross-Project dictionary, forgetting originals on purpose and stronger anonymization claims: need their own design.
@@ -72,3 +74,4 @@ Each waits for what it names.
 - A fresh probe round scored once, then a structure check on unlabelled bank and tax values and petrovich's name rules: when recognition work resumes ([#1470](https://github.com/lawkitt/mdoc/issues/1470)).
 - The address-label spike and the GLiNER2 fine-tune spike: after the fresh probe round's score ([#1470](https://github.com/lawkitt/mdoc/issues/1470)).
 - An "Also check" review tier, ORG as a leaking category and an ADR replacing 0092: after the two recognition spikes report ([#1470](https://github.com/lawkitt/mdoc/issues/1470)).
+- wordcraft's layout in place of docxide-pdf for the Original: when docxide stalls, tracked-change DOCX should show, or `wordcraft-cli render` beats it on the preview fixtures ([#1557](https://github.com/lawkitt/mdoc/issues/1557)).

@@ -102,6 +102,8 @@ in `apps/ios/README.md`.
 - A hand copy not known to be clean is marked as a restored reply's copy is.
 - No Share, Look Up, Translate, Search Web, Writing Tools or drag on a
   selection: they send text on without saying so.
+  Not yet in the iOS Original, which keeps PDFKit's own menu and copies
+  unmarked ([#1557](https://github.com/lawkitt/mdoc/issues/1557)).
 - Copy for AI and Share are always in the title menu; until the document is
   ready they are off, with the reason under the title.
 - With more than one pane, a pinned row under the bar switches Text,

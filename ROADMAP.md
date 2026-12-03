@@ -44,6 +44,11 @@ Beside the redesign,
 **[Recognition 0.5](https://github.com/lawkitt/mdoc/milestone/17)**: two
 name forms an accepted name leaves unreplaced, about two days.
 
+After Identity ids,
+**[Craft & Zorite sync](https://github.com/lawkitt/mdoc/milestone/20)**:
+two editor crash fixes, GPUI 0.3.15, copy from the source pane, and the
+converter forks' fixes.
+
 ## Not planned
 
 - **Realistic fake names as pseudonyms:** harder to restore, and they may
