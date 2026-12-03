@@ -63,6 +63,19 @@ impl SavedReview {
             .any(|identity| identity.key.is_empty())
     }
 
+    /// Whether it holds an identity at all.
+    pub fn has_identities(&self) -> bool {
+        !self.identities.is_empty()
+    }
+
+    /// Whether an identity here, as created or as edited since, has one of
+    /// the mapping ids `keys`.
+    pub fn holds_any_key(&self, keys: &[String]) -> bool {
+        (self.identities.iter())
+            .chain(&self.policy.edited)
+            .any(|identity| keys.contains(&identity.key))
+    }
+
     /// Give each identity saved without an id one at load: `by_alias`
     /// gives the id of the mapping's identity its alias names, and whether
     /// that is its alias now; else `fallback` gives one from the

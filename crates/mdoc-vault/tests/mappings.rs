@@ -2972,6 +2972,59 @@ fn a_keep_survives_a_move_while_its_review_is_still_finding() {
     assert_eq!(review.kept_mentions().len(), 1);
 }
 
+/// #1547: a Forget reaches a member that was closed at the time. Its saved
+/// review, read again, knows neither forgotten name, though the Forget
+/// never wrote the Document; its text keeps the aliases as they stood.
+#[test]
+fn a_forget_reaches_the_saved_review_of_a_closed_member() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "PERSON_2 paid PERSON_1.";
+    let (project, document) = saved(
+        &vault,
+        text,
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+        ],
+        "Case",
+    );
+    let names = vault.project(&project).unwrap().mapping.exported();
+    let mut review = mdoc_pii::Review::default();
+    let seeded = review.seed(&names, text);
+    review.relink(text, &names, &seeded, 0);
+    (vault.update_document(&document, |d| d.review = Some(review.save()))).unwrap();
+    let known = |vault: &Vault| -> Vec<String> {
+        let stored = vault.document(&document).unwrap();
+        let review = mdoc_pii::Review::restore(stored.review.unwrap(), &stored.markdown, 0);
+        (review.unwrap().export_identities().into_iter())
+            .flat_map(|e| e.originals.into_iter().map(|o| o.to_string()))
+            .collect()
+    };
+    assert_eq!(known(&vault).len(), 2, "the review knows both names");
+    let revision = vault.document(&document).unwrap().revision;
+    vault
+        .update_project(&project, |p| {
+            for name in &names {
+                assert!(p.forget_identity(&name.id));
+            }
+        })
+        .unwrap();
+    assert!(known(&vault).is_empty(), "{:?}", known(&vault));
+    assert!(
+        known(&folder.open()).is_empty(),
+        "another handle reads it so"
+    );
+    let stored = vault.document(&document).unwrap();
+    assert_eq!(
+        (stored.markdown.as_str(), stored.revision),
+        (text, revision)
+    );
+    // A write of something else keeps it so.
+    (vault.update_document(&document, |d| d.title = "Case 2".into())).unwrap();
+    assert!(known(&vault).is_empty());
+}
+
 fn org(alias: &str, originals: &[&str]) -> ExportedIdentity {
     identity(alias, Category::Organization, originals)
 }
