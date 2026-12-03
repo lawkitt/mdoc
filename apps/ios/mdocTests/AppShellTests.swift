@@ -258,9 +258,11 @@ final class AppShellTests: XCTestCase {
         app.move(try mergedNote("Note"), to: .existing(seeded.ellison))
         let moved = try XCTUnwrap(app.toast)
         XCTAssertEqual(moved.text, "Moved to \(Letters.ellisonProject)")
+        let ended = Date.now
         app.toastEnded(moved.id)
         let apart = try XCTUnwrap(app.toast)
         XCTAssertEqual(apart.text, "Names merged where “Note” came from are apart here. You can merge them again.")
+        XCTAssertGreaterThanOrEqual(apart.created, ended, "its time starts as it shows")
         app.toastEnded(apart.id)
         XCTAssertNil(app.toast)
 
@@ -273,6 +275,24 @@ final class AppShellTests: XCTestCase {
         XCTAssertEqual(back.text, "Moved back to Unfiled")
         app.toastEnded(back.id)
         XCTAssertNil(app.toast, "Undo dropped it")
+    }
+
+    /// A toast with an Undo keeps its time: one that would replace it
+    /// waits until it ends, then shows on a clock of its own (review of
+    /// #1578, round 2, findings 1 and 2).
+    func testAToastWaitsBehindAnUndoToast() throws {
+        let app = try app()
+        let undoable = ToastMessage(text: "Deleted", actionTitle: "Undo", action: {})
+        app.show(undoable)
+        app.saved(.namesStayMerged(seeded.letter))
+        XCTAssertEqual(app.toast?.id, undoable.id, "the Undo keeps its time")
+        let ended = Date.now
+        app.toastEnded(undoable.id)
+        let said = try XCTUnwrap(app.toast)
+        XCTAssertEqual(said.text, "These names stay merged: Undo can't separate names once the Project has merged them.")
+        XCTAssertGreaterThanOrEqual(said.created, ended)
+        app.toastEnded(said.id)
+        XCTAssertNil(app.toast)
     }
 
     /// Share from a menu makes a model for a document not open, and lets

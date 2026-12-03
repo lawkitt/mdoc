@@ -24,9 +24,10 @@ final class AppModel {
     private(set) var toast: ToastMessage?
     /// A Delete whose toast still offers Undo (Q17).
     private var pendingDelete: PendingDelete?
-    /// The toast that shows once toast `after` ends, unless another
-    /// replaces that one first.
-    private var nextToast: (after: ToastMessage.ID, toast: ToastMessage)?
+    /// What toasts show, in order, once toast `after` ends, unless
+    /// another replaces that one first. Each is made as it shows, so its
+    /// time starts then.
+    private var nextToasts: (after: ToastMessage.ID, texts: [String])?
     /// Why the core could not open (the Keychain or storage failed).
     let startupError: String?
 
@@ -271,8 +272,7 @@ final class AppModel {
         case .namesStayMerged:
             // Over every screen: the review bar covers a document's notice,
             // and the save may come once the document has closed.
-            show(ToastMessage(
-                text: String(localized: "These names stay merged: Undo can't separate names once the Project has merged them.")))
+            say(String(localized: "These names stay merged: Undo can't separate names once the Project has merged them."))
         case .failed(let id, let error):
             if let model = documents.model(for: id), navigator.openDocument == id {
                 model.errorMessage = error.localizedDescription
@@ -322,19 +322,41 @@ final class AppModel {
         if let pending = pendingDelete, pending.toast != toast.id {
             commitPendingDelete()
         }
-        if let next = nextToast, next.after != toast.id, next.toast.id != toast.id {
-            nextToast = nil
+        if let next = nextToasts, next.after != toast.id {
+            nextToasts = nil
         }
         self.toast = toast
+    }
+
+    /// A toast with no action, shown now unless the toast showing offers
+    /// one (a Delete's or a move's Undo): then once that one ends, so its
+    /// Undo keeps its time.
+    func say(_ text: String) {
+        if let toast, toast.action != nil {
+            showNext(text, after: toast)
+        } else {
+            show(ToastMessage(text: text))
+        }
+    }
+
+    /// `text` as a toast once `toast` ends, after any queued before it.
+    private func showNext(_ text: String, after toast: ToastMessage) {
+        if let next = nextToasts, next.after == toast.id {
+            nextToasts = (toast.id, next.texts + [text])
+        } else {
+            nextToasts = (toast.id, [text])
+        }
     }
 
     /// The toast went: its time ran out, or it was put away.
     func toastEnded(_ id: ToastMessage.ID) {
         if toast?.id == id { toast = nil }
         if pendingDelete?.toast == id { commitPendingDelete() }
-        if let next = nextToast, next.after == id {
-            nextToast = nil
-            show(next.toast)
+        if let next = nextToasts, next.after == id, let text = next.texts.first {
+            let shown = ToastMessage(text: text)
+            show(shown)
+            let rest = next.texts.dropFirst()
+            nextToasts = rest.isEmpty ? nil : (shown.id, Array(rest))
         }
     }
 
@@ -574,7 +596,7 @@ final class AppModel {
     private func showApart(_ move: ProjectMove, after toast: ToastMessage) {
         guard move.apart else { return }
         let text = String(localized: "Names merged where “\(move.title)” came from are apart here. You can merge them again.")
-        nextToast = (toast.id, ToastMessage(text: text))
+        showNext(text, after: toast)
     }
 
     // MARK: Promote to Document (#1091 Decision 3)

@@ -436,6 +436,9 @@ struct Pending {
     /// (`Review::unsent_merge_ops`), and kept whatever Undo does here
     /// (#1527 Decision 19).
     merges: Vec<(ExportedIdentity, String)>,
+    /// The Project holds `merges` now: its names were written, whether or
+    /// not the record after them was.
+    merges_written: bool,
     /// Unfiled: merges an Undo here took back (`Review::split_keys`), which
     /// its own mapping, written by no other document, takes back too.
     split: Vec<String>,
@@ -498,6 +501,7 @@ impl Document {
                 false => self.review.review.split_keys(),
             },
             follow: Vec::new(),
+            merges_written: false,
             kept: self.review.review.kept_pairs(),
             dismissed: self.review.dismissed_pairs(),
             counts: self.review.counts(),
@@ -522,6 +526,11 @@ impl Document {
     /// record a first save created, so the next save writes it instead of
     /// making another.
     fn take_vault_written(&mut self, pending: &Pending) {
+        // Sent once the Project has them, so an Undo before the next save
+        // knows the Project keeps them.
+        if pending.merges_written {
+            self.review.merges_sent(&pending.merges);
+        }
         if let Some(place) = &mut self.vault
             && place.id.is_none()
             && pending.place.id.is_some()
@@ -861,7 +870,10 @@ impl Pending {
         };
         let project = match self.place.project.clone() {
             Some(project) => match self.write_names(vault, &project, &id)? {
-                Some(project) => Some(project),
+                Some(project) => {
+                    self.merges_written = true;
+                    Some(project)
+                }
                 None => return Ok(None),
             },
             None => None,

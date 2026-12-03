@@ -830,9 +830,9 @@ impl ReviewText {
         let history = self.history;
         let old = self.review.identity_snapshot();
         let split = self.split_here();
-        let mut again = false;
+        let mut undone = Vec::new();
         for (from, into) in &plan.merges {
-            again |= self.undone_here(&split, *from, *into);
+            undone.extend(self.undone_here(&split, *from));
             self.review
                 .follow_merge(*from, *into)
                 .map_err(CoreError::review)?;
@@ -864,7 +864,7 @@ impl ReviewText {
                     .commit_identity_snapshot(history, self.history, old);
             }
         }
-        self.stays_merged |= again;
+        self.stays_merged |= self.merged_again(&undone);
         Ok(())
     }
 
@@ -947,7 +947,7 @@ impl ReviewText {
     ) -> Result<(), CoreError> {
         let old = self.review.identity_snapshot();
         let split = self.split_here();
-        let mut again = false;
+        let mut undone = Vec::new();
         let (mut merged, mut moved) = (Vec::new(), Vec::new());
         for rename in renames {
             let mut into = self.review.identity_by_key(&rename.id);
@@ -971,10 +971,9 @@ impl ReviewText {
                 let same = (self.review.identity(from)).is_some_and(|f| f.alias == rename.alias);
                 match into {
                     Some(target) => {
-                        let undone = self.undone_here(&split, from, target);
+                        undone.extend(self.undone_here(&split, from));
                         if self.review.follow_merge(from, target).is_ok() {
                             merged.push((from, target));
-                            again |= undone;
                         }
                     }
                     // The same name under a new id: it takes the id.
@@ -993,11 +992,10 @@ impl ReviewText {
                             moved.push(move_out);
                             into = Some(target);
                         } else {
-                            let undone = self.undone_here(&split, from, target);
+                            undone.extend(self.undone_here(&split, from));
                             if self.review.follow_merge(from, target).is_ok() {
                                 merged.push((from, target));
                                 into = Some(target);
-                                again |= undone;
                             }
                         }
                     }
@@ -1023,7 +1021,7 @@ impl ReviewText {
             let text = self.text.clone();
             self.review.seed(&missing, &text);
         }
-        self.stays_merged |= again;
+        self.stays_merged |= self.merged_again(&undone);
         Ok(())
     }
 
@@ -1033,19 +1031,30 @@ impl ReviewText {
         self.review.split_keys().into_iter().collect()
     }
 
-    /// Merging `from` into `target` remakes a merge the Project took from
-    /// this review and its Undo took back since (`split`, as
-    /// [`Self::split_here`] gave it before the follow), not a merge of the
-    /// same name into another made elsewhere.
-    fn undone_here(&self, split: &HashSet<String>, from: u64, target: u64) -> bool {
-        let Some(key) = self.review.identity(from).map(|identity| &identity.key) else {
+    /// Identity `from`, about to be merged, stands apart because an Undo
+    /// here took back a merge the Project took from this review (`split`,
+    /// as [`Self::split_here`] gave it before the follow): its key and the
+    /// key it went into then.
+    fn undone_here(&self, split: &HashSet<String>, from: u64) -> Option<(String, String)> {
+        let key = &self.review.identity(from)?.key;
+        let into = self.sent.get(key).filter(|_| split.contains(key))?;
+        Some((key.clone(), into.clone()))
+    }
+
+    /// Some `undone` pair is one group again, once every merge of the
+    /// follow is made: a merge of the same name into another made
+    /// elsewhere is not, and the order the merges came in does not matter.
+    fn merged_again(&self, undone: &[(String, String)]) -> bool {
+        if undone.is_empty() {
             return false;
-        };
-        let Some(into) = self.sent.get(key).filter(|_| split.contains(key)) else {
-            return false;
-        };
-        (self.review.identity(target)).is_some_and(|identity| identity.key == *into)
-            || self.review.absorbed_keys(target).contains(into)
+        }
+        let groups = self.review.export_identities_with_ids();
+        undone.iter().any(|(key, into)| {
+            groups.iter().any(|(_, group)| {
+                let holds = |k: &str| group.id == k || group.absorbed.iter().any(|a| a == k);
+                holds(key) && holds(into)
+            })
+        })
     }
 
     /// The Project took `merges` from this review (as
