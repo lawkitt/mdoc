@@ -12,8 +12,10 @@
 # line, or renew the date in a PR that says why. Add a line by PR, with its
 # issue; the hub may add one.
 
-# The app UI tests the merge queue dropped PRs on, 2026-11-03.
-android:io.github.lawkitt.mdoc.OriginalTest#aPdfShowsItsOriginalPage  #537  2026-12-03
+# The app UI tests the merge queue dropped PRs on, 2026-11-03. Renewed
+# 2026-12-04 for a week: #537 is open and the PC's Android runner was stopped
+# from 2026-12-03 (#1554), so no run could show it fixed.
+android:io.github.lawkitt.mdoc.OriginalTest#aPdfShowsItsOriginalPage  #537  2026-12-11
 
 # Flaked twice on unrelated changes, 2026-11-05/06 (#640), and on hosted
 # ci/ios in the merge queue, 2026-11-07/08 (#700). Their Find waits are
@@ -43,3 +45,7 @@ android:io.github.lawkitt.mdoc.AskAiTest#theBannerRestoresAPastedReply  #1233  2
 # Failed ci/ios (unit) on two unrelated queue commits, #1483 and #1485,
 # 2026-11-30 (desktop render code only).
 ios:mdocTests/LargeTableEditModeTests/testThePencilLeavesASelectedCellAloneInsideTheUpdate  #1484  2026-12-30
+
+# Dropped #1556 (macOS, 2026-12-03 08:38 UTC) and #1578 (the PC's Windows job,
+# 2026-12-03 18:02 UTC) from the queue; about 3% on main (#1573).
+test(=workspace::tests::ordering::the_interleavings_catch_a_move_that_reads_its_tab_too_late)  #1573  2026-12-31
