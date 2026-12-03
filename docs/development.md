@@ -79,9 +79,9 @@ ideas, and each ticket is an issue
 - Finishing an item: its PR says `fixes #n` and adds a `changes/<slug>.md`
   ([format](../changes/README.md)).
 - Groom after each release and acceptance run: close the milestone, triage
-  issues, pick the next minor's items, merge green patch and minor bumps of
-  crates in use, close superseded ones. Major bumps and new crates go to the
-  maintainer.
+  issues and fork upstreams, pick the next minor's items, merge green patch
+  and minor crate bumps, close superseded ones. Major bumps and new crates go
+  to the maintainer.
 
 ## Code layout
 
