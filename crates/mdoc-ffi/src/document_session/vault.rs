@@ -66,6 +66,9 @@ pub struct SavedVaultDocument {
     /// The review after saving: joining its Project as stored now may have
     /// renumbered aliases another document took meanwhile.
     pub review: ReviewSnapshot,
+    /// Names an Undo here took apart are merged again: the Project has
+    /// their merge and keeps it (#1527 Decision 19). Told once.
+    pub names_stay_merged: bool,
 }
 
 /// What `save_pending_into_vault` saved.
@@ -78,6 +81,8 @@ pub struct SavedVaultChange {
     /// joining it again may have renumbered aliases: the review the app
     /// shows is out of date, `snapshot` has it as saved.
     pub rejoined: bool,
+    /// As `SavedVaultDocument::names_stay_merged`.
+    pub names_stay_merged: bool,
 }
 
 fn changed_elsewhere() -> CoreError {
@@ -207,6 +212,7 @@ impl DocumentSession {
                         id,
                         project,
                         review: document.snapshot(),
+                        names_stay_merged: document.review.take_stays_merged(),
                     });
                 }
                 None if !pending.follow.is_empty() => {
@@ -269,6 +275,7 @@ impl DocumentSession {
                         id: written.id.clone(),
                         project_id: written.project.as_ref().map(|p| p.id.clone()),
                         rejoined: std::mem::take(&mut document.rejoined),
+                        names_stay_merged: document.review.take_stays_merged(),
                     };
                     document.vault_saved_as(&pending, written);
                     return Ok(Some(change));

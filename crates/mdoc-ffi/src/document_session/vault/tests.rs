@@ -2079,6 +2079,96 @@ fn a_phone_merge_undone_before_its_save_never_reaches_the_project() {
     assert_eq!(mapping.exported().len(), 2, "{mapping:?}");
 }
 
+/// #1546: the save after an Undo that the Project's merge outlives tells
+/// the app, once, so it can say the names stay merged; an Undo before the
+/// merge reached the Project tells nothing.
+#[test]
+fn a_save_that_merges_again_what_undo_took_back_says_so_once() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, saved_first) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Mia Fox and Kim Ray.",
+        &["Ann Lee", "Mia Fox"],
+        "One",
+    );
+    assert!(!saved_first.names_stay_merged);
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
+    first.undo().unwrap();
+    let unsent = first.save_into_vault(vault.clone()).unwrap();
+    assert!(!unsent.names_stay_merged, "the Project never had it");
+    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
+    let merged = first
+        .save_pending_into_vault(vault.clone())
+        .unwrap()
+        .unwrap();
+    assert!(!merged.names_stay_merged);
+    first.undo().unwrap();
+    let undone = first
+        .save_pending_into_vault(vault.clone())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        first.snapshot().unwrap().text,
+        "PERSON_1 met PERSON_1 and Kim Ray."
+    );
+    assert!(undone.names_stay_merged);
+    propose(&first, &["Kim Ray"]);
+    first.replace_all().unwrap();
+    let again = first
+        .save_pending_into_vault(vault.clone())
+        .unwrap()
+        .unwrap();
+    assert!(!again.names_stay_merged, "told once");
+}
+
+/// #1546, when another member changed the Project since: the save joins
+/// it again, merging back what this Undo took, and says so; the member
+/// that only followed the merge is never told.
+#[test]
+fn a_rejoin_that_merges_again_what_undo_took_back_says_so() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Mia Fox"];
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Mia Fox.",
+        &names,
+        "One",
+    );
+    let (second, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Mia Fox and Ann Lee met Kim Ray.",
+        &names,
+        "Two",
+    );
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    propose(&second, &["Kim Ray"]);
+    second.replace_all().unwrap();
+    let followed = second
+        .save_pending_into_vault(vault.clone())
+        .unwrap()
+        .unwrap();
+    assert!(followed.rejoined);
+    assert!(!followed.names_stay_merged, "not its merge");
+    first.undo().unwrap();
+    let undone = first
+        .save_pending_into_vault(vault.clone())
+        .unwrap()
+        .unwrap();
+    assert!(undone.rejoined);
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_1 met PERSON_1.");
+    assert!(undone.names_stay_merged);
+}
+
 /// Two sessions of one Project through one handle share its numbering: a
 /// name each marks takes an alias of its own before either saves.
 #[test]

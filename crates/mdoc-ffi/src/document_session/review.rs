@@ -93,6 +93,10 @@ pub(crate) struct ReviewText {
     /// Project's mapping, or its own while Unfiled. A review that replaces
     /// this one asks it too.
     numbers: Arc<mdoc_pii::numbering::Numbers>,
+    /// Following or joining the Project merged again names this review's
+    /// Undo took apart, and no save has told the app yet
+    /// (`SavedVaultChange::names_stay_merged`).
+    stays_merged: bool,
 }
 
 /// A review's counts (`ReviewText::counts`).
@@ -822,7 +826,10 @@ impl ReviewText {
         self.review.reserve_aliases(reserved);
         let history = self.history;
         let old = self.review.identity_snapshot();
+        let split = self.split_here();
+        let mut again = false;
         for (from, into) in &plan.merges {
+            again |= self.undone_here(&split, *from);
             self.review
                 .follow_merge(*from, *into)
                 .map_err(CoreError::review)?;
@@ -854,6 +861,7 @@ impl ReviewText {
                     .commit_identity_snapshot(history, self.history, old);
             }
         }
+        self.stays_merged |= again;
         Ok(())
     }
 
@@ -935,6 +943,8 @@ impl ReviewText {
         identities: &[ExportedIdentity],
     ) -> Result<(), CoreError> {
         let old = self.review.identity_snapshot();
+        let split = self.split_here();
+        let mut again = false;
         let (mut merged, mut moved) = (Vec::new(), Vec::new());
         for rename in renames {
             let mut into = self.review.identity_by_key(&rename.id);
@@ -958,8 +968,10 @@ impl ReviewText {
                 let same = (self.review.identity(from)).is_some_and(|f| f.alias == rename.alias);
                 match into {
                     Some(target) => {
+                        let undone = self.undone_here(&split, from);
                         if self.review.follow_merge(from, target).is_ok() {
                             merged.push((from, target));
+                            again |= undone;
                         }
                     }
                     // The same name under a new id: it takes the id.
@@ -977,9 +989,13 @@ impl ReviewText {
                         if let Some(move_out) = self.review.move_merged(gone, target) {
                             moved.push(move_out);
                             into = Some(target);
-                        } else if self.review.follow_merge(from, target).is_ok() {
-                            merged.push((from, target));
-                            into = Some(target);
+                        } else {
+                            let undone = self.undone_here(&split, from);
+                            if self.review.follow_merge(from, target).is_ok() {
+                                merged.push((from, target));
+                                into = Some(target);
+                                again |= undone;
+                            }
                         }
                     }
                 }
@@ -1004,7 +1020,26 @@ impl ReviewText {
             let text = self.text.clone();
             self.review.seed(&missing, &text);
         }
+        self.stays_merged |= again;
         Ok(())
+    }
+
+    /// Keys of names this review merged and its Undo took apart since
+    /// (`Review::split_keys`).
+    fn split_here(&self) -> HashSet<String> {
+        self.review.split_keys().into_iter().collect()
+    }
+
+    /// Identity `from` stands apart because an Undo here took its merge
+    /// back (`split`, as [`Self::split_here`] gave it before the follow).
+    fn undone_here(&self, split: &HashSet<String>, from: u64) -> bool {
+        (self.review.identity(from)).is_some_and(|identity| split.contains(&identity.key))
+    }
+
+    /// Whether the Project merged again names this review's Undo took
+    /// apart, since the last time this was asked.
+    pub(crate) fn take_stays_merged(&mut self) -> bool {
+        std::mem::take(&mut self.stays_merged)
     }
 }
 
