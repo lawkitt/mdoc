@@ -4265,3 +4265,36 @@ fn a_name_rekeyed_back_never_absorbs_its_own_key() {
     assert!(review.merge_ops().is_empty(), "undone: no merge stands");
     assert_eq!(review.split_keys(), [key], "undone: the mapping splits it");
 }
+
+/// Review of seed 4164's fix: a review saved, or a name list exported, by an
+/// earlier build may hold a name's own key among its absorbed keys. Restoring
+/// or seeding drops that key alone; a key it truly absorbed stays.
+#[test]
+fn restoring_or_seeding_drops_only_a_names_own_absorbed_key() {
+    let source = "Ann met Bob";
+    let mut review = Review::default();
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = review.variant_identity(group).unwrap();
+    let key = review.identity(ann).unwrap().key.clone();
+    let both = vec![key.clone(), "the Project's".to_string()];
+    let absorbed = |review: &Review| {
+        (review.export_identities().into_iter())
+            .find(|e| e.id == key)
+            .map(|e| e.absorbed)
+    };
+    let kept = Some(vec!["the Project's".to_string()]);
+
+    // As an earlier build stored it.
+    let mut saved = serde_json::to_value(review.save()).unwrap();
+    saved["policy"]["absorbed"] = serde_json::json!([[ann, both]]);
+    let saved = serde_json::from_value(saved).unwrap();
+    let reopened = Review::restore(saved, source, 0).unwrap();
+    assert_eq!(absorbed(&reopened), kept, "restored");
+
+    let mut exported = review.export_identities();
+    let own = exported.iter_mut().find(|e| e.id == key).unwrap();
+    own.absorbed = both;
+    let mut seeded = Review::default();
+    seeded.seed(&exported, source);
+    assert_eq!(absorbed(&seeded), kept, "seeded");
+}
