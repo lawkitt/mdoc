@@ -1,4 +1,4 @@
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\ci\queue-runner-setup.ps1 [-Jobs windows,android] [-Uninstall] [-Root E:\ci]
+# Usage: powershell -ExecutionPolicy Bypass -File scripts\ci\queue-runner-setup.ps1 [-Jobs windows,android] [-Stop | -Start | -Uninstall] [-Root E:\ci]
 #
 # The merge-queue runners on the PC. For each job (windows,
 # android) makes its home E:\ci\queue-<job> with its own CI checkout (a clone
@@ -14,8 +14,13 @@
 # this after removing the local one).
 # The installed runner updates itself from main when idle;
 # re-run this from an updated checkout to update it at once.
-# -Uninstall stops and removes the tasks (and this script's web task and
-# tailnet path) and keeps the homes. The CI checkouts start cold: the first
+# A runner task starts at logon and every 5 minutes after (ignored while it
+# runs), so a runner that ended comes back: one that ended on 2026-11-27
+# stayed down for six days, and the merge gate ran its jobs hosted (#1554).
+# -Stop disables the job's task and stops its runner with everything under
+# it (`queue-runner.sh stop`: the job's builds, Gradle, CI's emulator);
+# -Start enables and starts it again. -Uninstall stops and removes the
+# tasks (and this script's web task and tailnet path) and keeps the homes. The CI checkouts start cold: the first
 # Windows build fills a target/ of about 30 GB in each.
 [CmdletBinding()]
 param(
@@ -24,6 +29,8 @@ param(
     [int] $Port = 8787,
     [ValidateSet('windows', 'android')]
     [string[]] $Jobs = @('windows', 'android'),
+    [switch] $Stop,
+    [switch] $Start,
     [switch] $Uninstall
 )
 $ErrorActionPreference = 'Stop'
@@ -59,19 +66,35 @@ function Invoke-Quietly([string] $Exe, [string[]] $Arguments) {
     & $Exe @Arguments 2>&1 | Out-Null
 }
 
-# Stopping a task ends its bash but not the native processes under it (a
-# job's cargo, rustc, test binaries, Gradle and the emulator): end the
-# runner bash's whole tree, found by its installed copy's path.
+# Stopping a task ends only its conhost: the runner's bash goes on, and a
+# taskkill /T on that bash misses what a Git Bash exec orphaned (#1554). So
+# the task is disabled first (its 5-minute trigger would start it again),
+# then the installed runner's own `stop` ends the runner, its job's whole
+# tree and CI's emulator.
 function Stop-Runner([string] $Job) {
     $name = Get-TaskName $Job
     if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
+        Disable-ScheduledTask -TaskName $name | Out-Null
         Stop-ScheduledTask -TaskName $name
     }
-    $copy = "*queue-$Job/runner/scripts/queue-runner.sh*"
-    Get-CimInstance Win32_Process -Filter "Name = 'bash.exe'" |
-        Where-Object { $_.CommandLine -like $copy } |
-        ForEach-Object { Invoke-Quietly taskkill.exe '/F', '/T', '/PID', $_.ProcessId }
-    $lock = Join-Path $Root "queue-$Job\state\lock"
+    $jobHome = Join-Path $Root "queue-$Job"
+    $copy = Join-Path $jobHome 'runner\scripts\queue-runner.sh'
+    $stopped = $false
+    if (Test-Path $copy) {
+        $vars = "LOCAL_CI_HOME=$(ConvertTo-BashWord $bashRoot) QUEUE_CI_HOME=$(ConvertTo-BashWord (ConvertTo-BashPath $jobHome)) QUEUE_CI_JOB=$Job"
+        $ErrorActionPreference = 'Continue'
+        & $bash -c "$vars bash $(ConvertTo-BashWord (ConvertTo-BashPath $copy)) stop" 2>&1 | ForEach-Object { "$_" }
+        $stopped = $LASTEXITCODE -eq 0
+        $ErrorActionPreference = 'Stop'
+    }
+    # A copy from before `stop` (or none): end the runner bash's tree.
+    if (-not $stopped) {
+        $pattern = "*queue-$Job/runner/scripts/queue-runner.sh*"
+        Get-CimInstance Win32_Process -Filter "Name = 'bash.exe'" |
+            Where-Object { $_.CommandLine -like $pattern } |
+            ForEach-Object { Invoke-Quietly taskkill.exe '/F', '/T', '/PID', $_.ProcessId }
+    }
+    $lock = Join-Path $jobHome 'state\lock'
     if (Test-Path $lock) { Remove-Item -Recurse -Force $lock }
 }
 
@@ -85,6 +108,21 @@ function Stop-Web {
     Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" |
         Where-Object { $_.CommandLine -like $web } |
         ForEach-Object { Invoke-Quietly taskkill.exe '/F', '/T', '/PID', $_.ProcessId }
+}
+
+if ($Stop -or $Start) {
+    foreach ($job in $Jobs) {
+        $name = Get-TaskName $job
+        if (-not (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) { throw "no task '$name': install first" }
+        if ($Stop) {
+            Stop-Runner $job
+        } else {
+            Enable-ScheduledTask -TaskName $name | Out-Null
+            Start-ScheduledTask -TaskName $name
+        }
+    }
+    Write-Output "$(if ($Stop) { 'Stopped and disabled' } else { 'Enabled and started' }) the queue CI tasks for $($Jobs -join ', ')."
+    return
 }
 
 if ($Uninstall) {
@@ -127,15 +165,22 @@ if ($LASTEXITCODE -ne 0) { throw 'gh is not logged in' }
 $dns = ((& tailscale status --self --peers=false --json) | ConvertFrom-Json).Self.DNSName.TrimEnd('.')
 if (-not $dns) { throw "could not read this machine's tailnet name" }
 
-# A Git Bash command as a task at logon, this user, restarted if it ends.
+# A Git Bash command as a task at logon, this user, restarted if it ends;
+# with -Repeat (the runners) also every 5 minutes, a start while it runs
+# ignored, so a runner that ended comes back: restart-on-failure never
+# fires, as Task Scheduler sees conhost's exit, not the command's. Not the
+# web task: a server its ended conhost left would answer beside a new one.
 # conhost --headless keeps it from opening a console window, but writes to
 # that console fail (which ends a `set -e` script), so each command sends its
 # output to a file. Priority 4 is normal: Task Scheduler's default, 7, runs
 # every process it starts at below-normal CPU and low I/O priority.
-function Register-CiTask([string] $Name, [string] $Command, [string] $Description) {
+function Register-CiTask([string] $Name, [string] $Command, [string] $Description, [switch] $Repeat) {
     $action = New-ScheduledTaskAction -Execute (Join-Path $env:WINDIR 'System32\conhost.exe') `
         -Argument "--headless `"$bash`" -c `"$Command`""
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    $trigger = @(New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME")
+    if ($Repeat) {
+        $trigger += New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+    }
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
         -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -Priority 4
@@ -184,7 +229,7 @@ foreach ($job in $Jobs) {
     $vars = "LOCAL_CI_HOME=$(ConvertTo-BashWord $bashRoot) QUEUE_CI_HOME=$(ConvertTo-BashWord "$bashRoot/queue-$job") QUEUE_CI_JOB=$job"
     Register-CiTask (Get-TaskName $job) `
         "$vars PATH=`$HOME/.cargo/bin:`$PATH exec bash $runner run >>$taskLog 2>&1" `
-        "mdoc merge-queue runner: scripts/queue-runner.sh run, ci/$job"
+        "mdoc merge-queue runner: scripts/queue-runner.sh run, ci/$job" -Repeat
 }
 
 # The results: the local CI web task serves $out already; else this one.

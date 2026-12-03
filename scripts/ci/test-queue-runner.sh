@@ -214,6 +214,34 @@ XML
   offline_since=''
   write_status
   check "and stops once it can" eval 'grep -q "^queue: empty" "$out/status.txt" && ! grep -q "^offline:" "$out/status.txt"'
+  # A status.txt that cannot be replaced (on the PC, the results server held
+  # it open: #1554) is written in place; one that cannot be written either
+  # is skipped with a warning. Never fatal.
+  # shellcheck disable=SC2034 # read by publish_status
+  tick_s=5 offline_since=1
+  # The output, captured whole: grep -q in a pipe ends it early (pipefail).
+  # shellcheck disable=SC2329 # mv, called by publish_status
+  said=$( (
+    mv() { return 1; }
+    write_status
+    echo "went on"
+  ) 2>&1)
+  check "a status.txt that cannot be replaced is written in place" \
+    eval '[ "$said" = "went on" ] && grep -q "^offline:" "$out/status.txt" && [ ! -e "$out/.status.txt" ]'
+  # shellcheck disable=SC2034 # read by write_status
+  offline_since=''
+  mv "$out/status.txt" "$tmp/status.kept"
+  mkdir -p "$out/status.txt/held"
+  # shellcheck disable=SC2329,SC2034 # mv, called by publish_status; said, in the eval
+  said=$( (
+    mv() { return 1; }
+    write_status
+    echo "went on"
+  ) 2>&1)
+  check "one that cannot be written either does not end the runner, and says so" \
+    eval '[[ $said == *"warning: could not write status.txt"* ]] && [ "${said##*$'"'\\n'"'}" = "went on" ]'
+  rm -rf "$out/status.txt"
+  mv "$tmp/status.kept" "$out/status.txt"
 
   # The tailnet page: a fake tailscale whose serve config has /ci (beside
   # another app's path), or not.
@@ -430,6 +458,11 @@ case "$behavior $cmd" in
     ;;
   # A new runner reaches main while this job runs.
   "bump lint") git --git-dir="$FAKE_ORIGIN" update-ref refs/heads/main "$(cat "$FAKE/next-main")" ;;
+  # CI's emulator does not answer (android-check.sh exit 75).
+  "devicefail android")
+    echo "error: CI's emulator stopped answering"
+    exit 75
+    ;;
   # An emulator test fails: Gradle's log names no test, its XML does.
   "gradlefail android")
     r=apps/android/app/build/outputs/androidTest-results/connected/debug
@@ -545,10 +578,11 @@ flake=$(qc 14 setupflake src/lib.rs)
 unread=$(qc 15 unread src/lib.rs)
 echo 2 >"$FAKE/pr-down-15"
 gradlefail=$(at=apps/android/ci-behavior qc 19 gradlefail apps/android/App.kt)
+devicefail=$(at=apps/android/ci-behavior qc 30 devicefail apps/android/App.kt)
 # The CI machinery alone: ci/scripts runs it, hosted.
 gate=$(at=scripts/ci/merge-gate.sh qc 20 gate .github/workflows/ci.yml)
 {
-  for n in 1 2 3 7 8 9 10 11 12 14 15 19 20; do echo "$n User false"; done
+  for n in 1 2 3 7 8 9 10 11 12 14 15 19 20 30; do echo "$n User false"; done
   echo "4 User true"
   echo "5 Bot false"
 } >"$FAKE/prs.tsv"
@@ -741,6 +775,9 @@ check "with Gradle's XML copied to the job's folder" eval '[ -f "$aout/${gradlef
   [ -f "$aout/${gradlefail:0:7}/test-results/testDebugUnitTest/TEST-parity.xml" ]'
 check "and Gradle's last lines, plain, in the summary" \
   grep -qx "FAILURE: Build failed with an exception." "$aout/${gradlefail:0:7}/summary.txt"
+check "CI's emulator failing is a runner error, so the job runs hosted" \
+  has "$devicefail" "$A" "error	Runner error: CI's emulator did not boot or answer; see the log	*"
+check "and the summary says so" grep -q "^just android: CI's emulator failed (exit 75) after " "$aout/${devicefail:0:7}/summary.txt"
 check "a target/ over its size is deleted before a job" grep -q "^kotlin android .* target=gone" "$FAKE/just.log"
 check "a desktop-only commit leaves ci/android not affected" has "$pass" "$A" "success	Not affected: no core or android change	"
 check "a docs-only one passes it" has "$docs" "$A" "success	Docs only	"
@@ -930,6 +967,10 @@ else
   wait_for eval '[ "$(disk_polls)" -ge $((polls + 3)) ] || exited "$runner"' ||
     missed "the disk-floor runner (disk.log)" "poll three more times" "$tmp/disk.log"
 fi
+# queue-runner.sh stop ends it (queue-runner-setup.ps1 -Stop).
+QUEUE_CI_JOB=windows QUEUE_CI_HOME=$dhome QUEUE_CI_OUT=$LOCAL_CI_HOME/out/queue-disk bash scripts/queue-runner.sh stop >"$tmp/disk-stop.log" 2>&1 || true
+check "stop ends the runner" wait_for exited "$runner"
+check "and says so" grep -qx "ci/windows runner: stopped" "$tmp/disk-stop.log"
 stop_runner "$runner"
 check "below the disk floor no job starts" [ ! -s "$FAKE/just.log" ]
 check "and the oldest commit's status says so, once" \
