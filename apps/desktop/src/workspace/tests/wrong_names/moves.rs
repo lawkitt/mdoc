@@ -217,3 +217,254 @@ fn undoing_a_move_that_took_a_merge_apart_links_nothing(cx: &mut TestAppContext)
     );
     assert_eq!(text(&tabs, cx, second), "ORG_2 and ORG_1 met.");
 }
+
+/// A Project forgot a name; a document then moves in with that same name,
+/// under the same id (#1569, property test seed 1772). The move adds the
+/// name it brings (#1527 Decision 21): the Project restores the alias the
+/// document shows.
+#[gpui::test]
+fn a_name_its_project_forgot_arrives_with_a_move_and_restores(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let clara = [("Clara Moss", Person)];
+    let letter = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        "Clara Moss signed.",
+        &clara,
+    );
+    let first = new_project(&tabs, cx, letter);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    // A second member takes Clara's id there, then leaves for a Project of
+    // its own, which forgets her.
+    let note = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "note.md",
+        "Clara Moss wrote.",
+        &clara,
+    );
+    move_tab(&tabs, cx, note, Some(&first));
+    settle(cx);
+    let second = new_project(&tabs, cx, note);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    settle(cx);
+    let forgotten = (vault(&tabs, cx)
+        .project(&second)
+        .unwrap()
+        .mapping
+        .identities
+        .iter())
+    .find(|i| i.originals.iter().any(|o| o == "Clara Moss"))
+    .expect("the second Project holds Clara")
+    .id
+    .clone();
+    tabs.update(cx, |tabs, cx| {
+        tabs.forget_project_identity(&second, &forgotten, cx)
+    });
+    settle(cx);
+    move_tab(&tabs, cx, letter, Some(&second));
+    settle(cx);
+    assert_eq!(project_of_tab(&tabs, cx, letter), Some(second.clone()));
+    let shown = text(&tabs, cx, letter);
+    let alias = shown
+        .strip_suffix(" signed.")
+        .expect("an alias")
+        .to_string();
+    let mapping = vault(&tabs, cx).project(&second).unwrap().mapping;
+    let restores = (mapping.identities.iter())
+        .find(|i| i.alias == alias)
+        .map(|i| i.originals.clone());
+    assert_eq!(restores, Some(vec!["Clara Moss".to_string()]), "{shown}");
+    // It came under a new id, and keeps it: a move on still knows her, with
+    // the wording she was written with (review finding 4).
+    let third = new_project(&tabs, cx, letter);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    settle(cx);
+    let shown = text(&tabs, cx, letter);
+    let alias = shown
+        .strip_suffix(" signed.")
+        .expect("an alias")
+        .to_string();
+    let mapping = vault(&tabs, cx).project(&third).unwrap().mapping;
+    let restores = (mapping.identities.iter())
+        .find(|i| i.alias == alias)
+        .map(|i| i.originals.clone());
+    assert_eq!(
+        restores,
+        Some(vec!["Clara Moss".to_string()]),
+        "{shown} after a second move"
+    );
+}
+
+/// Review of #1576 (Gemini, finding 5B): a name renamed in the moving
+/// document, whose id the Project it joins forgot, arrives under a new id
+/// without the alias it had: that is the forgotten name's there.
+#[gpui::test]
+fn a_renamed_name_its_project_forgot_arrives_without_its_old_alias(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let clara = [("Clara Moss", Person)];
+    let letter = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        "Clara Moss signed.",
+        &clara,
+    );
+    let first = new_project(&tabs, cx, letter);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let note = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "note.md",
+        "Clara Moss wrote.",
+        &clara,
+    );
+    move_tab(&tabs, cx, note, Some(&first));
+    settle(cx);
+    let second = new_project(&tabs, cx, note);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    settle(cx);
+    let forgotten = (vault(&tabs, cx)
+        .project(&second)
+        .unwrap()
+        .mapping
+        .identities
+        .iter())
+    .find(|i| i.originals.iter().any(|o| o == "Clara Moss"))
+    .expect("the second Project holds Clara")
+    .clone();
+    tabs.update(cx, |tabs, cx| {
+        tabs.forget_project_identity(&second, &forgotten.id, cx)
+    });
+    settle(cx);
+    let view = cx.update(|_, cx| {
+        tabs.read(cx)
+            .tabs
+            .get(letter)
+            .unwrap()
+            .view()
+            .unwrap()
+            .clone()
+    });
+    view.update(cx, |view, cx| {
+        let id = view
+            .pii
+            .review()
+            .identity_by_alias(&forgotten.alias)
+            .unwrap();
+        view.rename_identity(id, "CLARA", cx).unwrap();
+    });
+    settle(cx);
+    move_tab(&tabs, cx, letter, Some(&second));
+    settle(cx);
+    assert_eq!(project_of_tab(&tabs, cx, letter), Some(second.clone()));
+    let mapping = vault(&tabs, cx).project(&second).unwrap().mapping;
+    let mut aliases = std::collections::HashSet::new();
+    for identity in &mapping.identities {
+        for alias in std::iter::once(&identity.alias).chain(&identity.previous) {
+            assert!(
+                aliases.insert(alias.clone()),
+                "{alias} twice in {mapping:?}"
+            );
+        }
+    }
+    let exported = view.read_with(cx, |view, _| view.pii.review().export_identities());
+    assert!(
+        !(exported.iter()).any(|e| e.previous.contains(&forgotten.alias)),
+        "{exported:?}"
+    );
+}
+
+/// Review of #1576 (Gemini, finding 5A): a forgotten alias a move rewrites
+/// never takes the alias of a cancelled mark the document keeps: marked
+/// again, that name would show the forgotten one's alias.
+#[gpui::test]
+fn a_rewritten_forgotten_alias_never_takes_a_cancelled_marks(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let letter = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        "Anna Petrova met Boris Ivanov.",
+        &[("Anna Petrova", Person)],
+    );
+    let first = new_project(&tabs, cx, letter);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    settle(cx);
+    let view = cx.update(|_, cx| {
+        tabs.read(cx)
+            .tabs
+            .get(letter)
+            .unwrap()
+            .view()
+            .unwrap()
+            .clone()
+    });
+    let mark = |cx: &mut VisualTestContext| {
+        let shown = text(&tabs, cx, letter);
+        let at = shown.find("Boris Ivanov").unwrap();
+        view.update_in(cx, |view, window, cx| {
+            view.pii.set_reviewing(true);
+            view.editor
+                .update(cx, |editor, cx| editor.set_selection(at..at + 12, cx));
+            view.add_manual_candidate(Some(Person), window, cx);
+        });
+        cx.run_until_parked();
+    };
+    mark(cx);
+    draw(cx);
+    let button = cx
+        .debug_bounds("direct-cancel-addition")
+        .expect("Cancel offered");
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    settle(cx);
+    assert_eq!(text(&tabs, cx, letter), "PERSON_1 met Boris Ivanov.");
+    let anna = (vault(&tabs, cx)
+        .project(&first)
+        .unwrap()
+        .mapping
+        .identities
+        .iter())
+    .find(|i| i.originals.iter().any(|o| o == "Anna Petrova"))
+    .unwrap()
+    .id
+    .clone();
+    tabs.update(cx, |tabs, cx| {
+        tabs.forget_project_identity(&first, &anna, cx)
+    });
+    settle(cx);
+    let memo = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "memo.md",
+        "Clara Moss wrote.",
+        &[("Clara Moss", Person)],
+    );
+    let second = new_project(&tabs, cx, memo);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    settle(cx);
+    move_tab(&tabs, cx, letter, Some(&second));
+    settle(cx);
+    let moved = text(&tabs, cx, letter);
+    mark(cx);
+    view.update_in(cx, |view, window, cx| {
+        view.apply_all_pii(&crate::review::PiiApplyAll, window, cx)
+    });
+    settle(cx);
+    let marked = text(&tabs, cx, letter);
+    let words: Vec<&str> = marked.trim_end_matches('.').split(" met ").collect();
+    assert_ne!(words[0], words[1], "{moved:?}, then {marked:?}");
+}

@@ -1202,3 +1202,46 @@ fn a_reply_only_homonym_of_a_name_in_the_text_stays_apart() {
     vault.move_document(&note, Some(&empty.id)).unwrap();
     assert_eq!(restored(&vault, &reply.id), "J. L. Penrow, M. K. Penrow.");
 }
+
+/// A name only a reply uses comes along with a move, and never takes a
+/// forgotten alias the moved text still shows (#1550, review finding 1).
+#[test]
+fn a_reply_only_name_never_takes_a_forgotten_alias_a_move_keeps() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let lease = new_project(
+        &vault,
+        "Lease",
+        &[
+            person("PERSON_1", &["Boris Ivanov"]),
+            person("PERSON_2", &["Clara Moss"]),
+        ],
+    );
+    let note = new_document(&vault, Some(&lease.id), "PERSON_1 wrote.");
+    let reply = save(
+        &vault,
+        ReplyOwner::Document(note.clone()),
+        "PERSON_2 thanks.",
+    );
+    let boris = (vault.project(&lease.id).unwrap().mapping)
+        .identity_named("PERSON_1")
+        .unwrap()
+        .id
+        .clone();
+    vault
+        .update_project(&lease.id, |p| assert!(p.forget_identity(&boris)))
+        .unwrap();
+    let empty = new_project(&vault, "Empty", &[]);
+    vault.move_document(&note, Some(&empty.id)).unwrap();
+    let moved = vault.document(&note).unwrap().markdown;
+    let mapping = vault.project(&empty.id).unwrap().mapping;
+    let shown = moved.strip_suffix(" wrote.").expect(&moved);
+    assert!(
+        (mapping.identities.iter())
+            .filter(|i| i.names(shown))
+            .all(|i| i.originals.is_empty()),
+        "{shown} restores no one: {:?}",
+        mapping.identities
+    );
+    assert_eq!(restored(&vault, &reply.id), "Clara Moss thanks.");
+}
