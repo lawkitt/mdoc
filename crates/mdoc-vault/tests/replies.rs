@@ -982,7 +982,7 @@ fn a_reply_restores_each_token_as_its_tab_read_it() {
         ],
     );
     let stored = vault.document(&note).unwrap().mapping.exported();
-    let id = |alias: &str| (stored.iter().find(|e| e.alias == alias).unwrap().id.clone());
+    let id = |alias: &str| stored.iter().find(|e| e.alias == alias).unwrap().id.clone();
     let (anna, boris) = (id("PERSON_1"), id("PERSON_2"));
     let markdown = "PERSON_2 owes PERSON_2. Today.";
     let mut bound = mdoc_vault::Bound::default();
