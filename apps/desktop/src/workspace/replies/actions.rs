@@ -64,11 +64,16 @@ impl Workspace {
             let name = view.read(cx).display_name();
             name.strip_suffix(".md").unwrap_or(&name).to_string()
         });
+        let bindings = self.tab_view(tab).map_or_else(Vec::new, |view| {
+            let identities = view.read(cx).pii.review().export_identities();
+            mdoc_vault::bindings_of(&identities, &markdown)
+        });
         let save = ReplySave::Pasted {
             tab,
             document,
             title: text::reply_to(title),
             markdown,
+            bindings,
         };
         self.document_writer.next_op += 1;
         let target = Target::Op(self.document_writer.next_op);
@@ -151,13 +156,14 @@ impl Workspace {
                 if self.projects.moving.contains(&document) {
                     return;
                 }
-                let (saved, unsaved, title) = view.read_with(cx, |view, _| {
+                let (saved, unsaved, title, bindings) = view.read_with(cx, |view, _| {
                     let name = view.display_name();
                     let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
                     (
                         view.reply.saved_id(),
                         view.reply.unsaved(),
                         text::reply_to(stem),
+                        view.reply.bindings(),
                     )
                 });
                 let unready = unsaved.as_ref().and_then(|_| self.names_unsaved(tab, cx));
@@ -177,15 +183,19 @@ impl Workspace {
                     }
                     Some((markdown, revision)) => {
                         let from = SharedFrom::Document(document.as_str().to_string());
+                        // Each alias means whom the box read it as, not
+                        // whoever the stored names give it.
+                        let bindings = Some(bindings.clone());
                         // One fill of the box makes one reply, its id kept
                         // across edits: a document promoted from it still
                         // finds it. Deleted meanwhile, it is saved anew.
                         let updated = match &saved {
-                            Some(old) => match vault.update_shared_reply(
+                            Some(old) => match vault.update_shared_reply_bound(
                                 old,
                                 &from,
                                 title.clone(),
                                 markdown.clone(),
+                                bindings.clone(),
                             ) {
                                 Err(VaultError::NotFound { .. }) => None,
                                 result => Some(result),
@@ -193,7 +203,7 @@ impl Workspace {
                             None => None,
                         };
                         let result = updated.unwrap_or_else(|| {
-                            vault.save_shared_reply(&from, title, None, markdown)
+                            vault.save_shared_reply_bound(&from, title, None, markdown, bindings)
                         });
                         match result {
                             Ok(reply) => {
@@ -225,6 +235,7 @@ impl Workspace {
                 document,
                 title,
                 markdown,
+                bindings,
             } => {
                 let from = SharedFrom::Document(document.as_str().to_string());
                 let id = match self.names_unsaved(tab, cx) {
@@ -232,7 +243,13 @@ impl Workspace {
                         self.reply_failed(None, text::paste_it_again(why), window, cx);
                         None
                     }
-                    None => match vault.save_shared_reply(&from, title, None, markdown) {
+                    None => match vault.save_shared_reply_bound(
+                        &from,
+                        title,
+                        None,
+                        markdown,
+                        Some(bindings),
+                    ) {
                         Ok(reply) => Some(reply.id),
                         Err(error) => {
                             self.reply_failed(None, error.to_string(), window, cx);

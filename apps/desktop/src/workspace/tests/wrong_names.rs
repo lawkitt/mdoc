@@ -18,8 +18,8 @@
 //! - **A failure** prints its seed and its shortest failing sequence, ready
 //!   to paste into [`FOUND`], where every sequence found stays as a fixed
 //!   test.
-//! - **A rule an open issue breaks** has its sequence in [`OPEN`], and the
-//!   search looks past that kind ([`Gaps`]) to find the next.
+//! - **A rule an open issue breaks** has its sequence in [`OPEN`] while
+//!   the issue is open.
 //! - A reply is always written from the aliases its document shows when it
 //!   is pasted. One answering a copy older than a renumbering names what its
 //!   aliases name by then, which the app cannot know.
@@ -299,11 +299,8 @@ struct Written {
     found: BTreeSet<usize>,
 }
 
-/// What the search looks past while its issue is open, so that it goes on
-/// to what is not known yet: an orphaned alias empties its box.
+/// What a run notes between its checks.
 struct Gaps {
-    /// Look past them: the search, but not [`OPEN`].
-    skip: bool,
     /// Two open members of a Project gave two people one alias, which the
     /// Project's numbering never lets happen (#1505, #1468): a failure at
     /// the step it is seen.
@@ -451,8 +448,6 @@ impl Run<'_> {
         self.tabs
             .update_in(self.cx, |tabs, window, cx| tabs.activate(tab, window, cx));
         self.park();
-        // A box in a state no rule allows fails the check after this step.
-        let _ = self.empty_orphaned_boxes();
         let view = (self.cx).update(|_, cx| self.tabs.read(cx).tabs.get(tab)?.view().cloned())?;
         Some((tab, view))
     }
@@ -837,7 +832,6 @@ impl Run<'_> {
                 self.check_reply(&what, &reply, &restored)?;
             }
         }
-        self.empty_orphaned_boxes()?;
         let vault = vault(&self.tabs, self.cx);
         for summary in vault.replies() {
             let reply = vault.reply(&summary.id).expect("the Vault reads");
@@ -916,25 +910,6 @@ impl Run<'_> {
     fn check_reply(&mut self, what: &str, text: &str, restored: &str) -> Result<(), String> {
         check_restored(what, text, restored, &self.world.replies[tag_of(text)?])
     }
-
-    /// A box whose alias names no one at rest is emptied: a name marked
-    /// later can take that alias (#1506).
-    fn empty_orphaned_boxes(&mut self) -> Result<(), String> {
-        for document in 0..DOCUMENTS.len() {
-            let Some((_, restored)) = self.boxed(document).filter(|_| self.world.gaps.skip) else {
-                continue;
-            };
-            let mut orphaned = false;
-            for (_, slot) in slots_of(&restored)? {
-                orphaned |= name_in(slot)?.is_none();
-            }
-            if let Some(view) = self.view(document).filter(|_| orphaned) {
-                view.update_in(self.cx, |view, window, cx| view.fill_reply("", window, cx));
-                self.cx.run_until_parked();
-            }
-        }
-        Ok(())
-    }
 }
 
 /// The tag a reply's text starts with.
@@ -957,12 +932,8 @@ fn check_restored(what: &str, text: &str, restored: &str, names: &[usize]) -> Re
     Ok(())
 }
 
-/// Run `ops` from three documents just opened, past the known gaps.
+/// Run `ops` from three documents just opened.
 fn run(seed: u64, ops: &[Op]) -> Result<Reached, Failure> {
-    run_past(seed, ops, true)
-}
-
-fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, Failure> {
     /// The finder is the process's: one sequence at a time where tests
     /// share one.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -974,7 +945,7 @@ fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, Failure> {
             seed,
             Box::new(move |dispatcher: gpui::TestDispatcher| {
                 let mut cx = TestAppContext::build(dispatcher.clone(), None);
-                let result = run_in(&mut cx, finder(seed), skip, &ops);
+                let result = run_in(&mut cx, finder(seed), &ops);
                 cx.run_until_parked();
                 cx.update(|cx| {
                     cx.background_executor().forbid_parking();
@@ -1001,17 +972,13 @@ fn run_past(seed: u64, ops: &[Op], skip: bool) -> Result<Reached, Failure> {
 fn run_in(
     app: &mut TestAppContext,
     finder: fn(&str) -> Vec<Detection>,
-    skip: bool,
     ops: &[Op],
 ) -> Result<Reached, String> {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
     let mut world = World {
         finder,
-        gaps: Gaps {
-            skip,
-            collided: None,
-        },
+        gaps: Gaps { collided: None },
         documents: Vec::new(),
         projects: Vec::new(),
         replies: Vec::new(),
@@ -1318,17 +1285,11 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Mark, 2, 0, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The
-/// search looks past their kind ([`Gaps`]).
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // #1506: a name's mark is undone and its document moved: the box's reply still
-    // says PERSON_1, and the next name marked takes it.
+    // #1506: a name's mark is undone and its document moved: the box's reply
+    // still said PERSON_1, and the next name marked took it. Fixed by
+    // binding the box by id.
     (
         2100221,
-        "document 2's reply box names Boris Ivanov where Clara Moss stood",
         &[
             op(Mark, 2, 0, true),
             op(Apply, 2, 0, true),
@@ -1341,21 +1302,24 @@ const OPEN: &[(u64, &str, &[Op])] = &[
     ),
 ];
 
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says.
+const OPEN: &[(u64, &str, &[Op])] = &[];
+
 #[test]
 fn every_sequence_found_stays_fixed() {
     for (seed, ops) in FOUND {
-        if let Err(why) = run_past(*seed, ops, false) {
+        if let Err(why) = run(*seed, ops) {
             panic!("seed {seed}: {why}\n{}", print(ops));
         }
     }
 }
 
-/// An open issue's sequence that passes is fixed: move it to [`FOUND`] and
-/// drop its gap.
+/// An open issue's sequence that passes is fixed: move it to [`FOUND`].
 #[test]
 fn every_open_sequence_still_fails() {
     for (seed, reason, ops) in OPEN {
-        match run_past(*seed, ops, false) {
+        match run(*seed, ops) {
             Ok(_) => panic!("seed {seed} passes: {}", print(ops)),
             Err(Failure::Rule(why)) if why.contains(reason) => {}
             Err(why) => panic!("seed {seed} fails for another reason: {why}"),

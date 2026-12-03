@@ -195,6 +195,37 @@ fn single(identity: &ExportedIdentity, alias: &str, custom: bool) -> ExportedIde
     }
 }
 
+/// What each alias token of `reply` means among `identities` (each with its
+/// id), read as a [`RestoreMap`] of them reads them: current aliases before
+/// earlier ones. One binding per alias, in the order the reply first uses
+/// it: what a tab that knows its reply's identities hands a save.
+pub fn bindings_of(identities: &[ExportedIdentity], reply: &str) -> Vec<Binding> {
+    // One entry per alias, so a token tells which alias it read.
+    let current = (identities.iter()).map(|e| (e, &e.alias, e.custom));
+    let earlier =
+        (identities.iter()).flat_map(|e| (e.previous.iter()).map(move |alias| (e, alias, false)));
+    let entries: Vec<_> = current.chain(earlier).collect();
+    let map = RestoreMap::new(
+        (entries.iter())
+            .map(|(e, alias, custom)| single(e, alias, *custom))
+            .collect(),
+    );
+    let mut bindings: Vec<Binding> = Vec::new();
+    for token in map.tokens(reply) {
+        let Some((e, alias, custom)) = token.identity.map(|at| entries[at]) else {
+            continue;
+        };
+        if !e.id.is_empty() && !bindings.iter().any(|b| b.alias == *alias) {
+            bindings.push(Binding {
+                alias: alias.clone(),
+                identity: e.id.clone(),
+                custom,
+            });
+        }
+    }
+    bindings
+}
+
 /// A new random identity id.
 pub(crate) fn identity_id() -> String {
     use aes_gcm::aead::Generate;
@@ -215,11 +246,17 @@ impl Mapping {
 
     /// The identity a reply bound to `id` restores with: the one with that
     /// id, else the one it was folded into, followed to the identity it
-    /// was merged into.
+    /// was merged into. A record left with no wording that a new id
+    /// replaced (it holds the old id folded in) gives way to that one; a
+    /// forgotten identity, which nothing replaced, stays itself.
     pub fn bound(&self, id: &str) -> Option<&Identity> {
-        let own = self.identity(id).or_else(|| {
-            (self.identities.iter()).find(|i| i.folded.iter().any(|folded| folded == id))
-        })?;
+        let folded_into =
+            || (self.identities.iter()).find(|i| i.folded.iter().any(|folded| folded == id));
+        let own = match self.identity(id) {
+            Some(own) if own.originals.is_empty() => folded_into().unwrap_or(own),
+            Some(own) => own,
+            None => folded_into()?,
+        };
         Some(self.root(own))
     }
 
@@ -351,7 +388,8 @@ impl Mapping {
     /// What each alias token of `reply` means in this mapping, read as a
     /// [`RestoreMap`] of it reads them: current aliases before earlier ones,
     /// forgotten identities left out. One binding per alias, in the order
-    /// the reply first uses it.
+    /// the reply first uses it. For a reply with no tab to say what its
+    /// tokens meant: the Restore extension's and `deliver_reply`'s.
     pub fn bindings(&self, reply: &str) -> Vec<Binding> {
         // Each identity's own aliases, restored as the one it shows as: a
         // merged one's alias still names it.
@@ -517,11 +555,17 @@ impl Mapping {
     /// by id: what the other open members follow. A merge's absorbed ids
     /// come with the identity they went into.
     pub fn renames_since(&self, before: &Self) -> Vec<ExportedIdentity> {
+        // Merged in: linked here, or folded with no record of its own. An
+        // id that still stands alone (one a new id replaced) is no merge to
+        // follow.
+        let merge =
+            |mapping: &Self, id: &String| mapping.identity(id).is_none_or(|i| !mapping.is_root(i));
         let absorbed = |mapping: &Self, id: &str| {
             let mut ids = mapping
                 .export_of(id)
                 .map(|e| e.absorbed)
                 .unwrap_or_default();
+            ids.retain(|id| merge(mapping, id));
             ids.sort();
             ids
         };
@@ -543,7 +587,7 @@ impl Mapping {
                             .map(|e| e.absorbed)
                             .unwrap_or_default())
                         .iter()
-                        .any(|id| before.identity(id).is_some())
+                        .any(|id| before.identity(id).is_some() && merge(self, id))
                 }
             })
             .filter_map(|identity| self.export_of(&identity.id))
@@ -846,6 +890,13 @@ impl Mapping {
                     incoming.fold(&folded);
                     self.identities.push(incoming);
                 }
+            }
+        }
+        // A new id keeps the old one it replaced folded in, so replies and
+        // reply boxes that named the old find the new.
+        for (old, new) in &moved {
+            if let Some(at) = self.position_of(new) {
+                self.identities[at].fold(std::iter::once(old));
             }
         }
         let mut seen = HashSet::new();

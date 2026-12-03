@@ -5,8 +5,6 @@ use super::{ReplyEffect, reply_marks};
 use crate::document::DocumentView;
 use crate::review::{compare::CompareMode, restore::UNRESOLVED_ID, text};
 use gpui::{Context, Entity, Focusable, Window, prelude::*};
-use mdoc_pii::restore::ExportedIdentity;
-use mdoc_pii::restore::RestoreMap;
 
 impl DocumentView {
     /// The box is an editor so a reply keeps its lines; it is made when the
@@ -67,21 +65,6 @@ impl DocumentView {
         self.compare.as_ref().map(|c| c.mode) == Some(CompareMode::Reply)
     }
 
-    /// A move renumbered this document's names (`aliases`, beside `names`
-    /// as they were): its reply's tokens follow. First those of a
-    /// renumbering the move's own write made, whose follow still waits:
-    /// `names` hold the aliases after it.
-    pub(crate) fn realias_reply(
-        &mut self,
-        names: Vec<ExportedIdentity>,
-        aliases: &[Option<String>],
-        cx: &mut Context<Self>,
-    ) {
-        self.follow_reply_aliases(cx);
-        self.reply.realias(names, aliases);
-        self.show_reply_text(cx);
-    }
-
     /// The box shows the reply as it is now.
     fn show_reply_text(&mut self, cx: &mut Context<Self>) {
         let text = self.reply.text().to_owned();
@@ -95,16 +78,14 @@ impl DocumentView {
     fn bind_reply(&mut self) {
         let review = &self.pii.review;
         self.reply
-            .bind(review.revision(), review.export_identities_with_ids());
+            .bind(review.revision(), review.export_identities());
     }
 
-    /// Another review took this one's place and numbers its identities
-    /// anew: the reply's tokens are read against it as they stand, never
-    /// followed from the old review's ids. A move has already renamed them
-    /// ([`Self::realias_reply`]).
-    pub(crate) fn rebind_reply(&mut self) {
+    /// Another review took this one's place, after a move or a reopen: the
+    /// reply's tokens follow their identities into it by id.
+    pub(crate) fn follow_replaced_review(&mut self, cx: &mut Context<Self>) {
         if self.reply.exists() {
-            self.bind_reply();
+            self.follow_reply_aliases(cx);
         }
     }
 
@@ -125,7 +106,7 @@ impl DocumentView {
         let review = &self.pii.review;
         if !self
             .reply
-            .follow(review.revision(), || review.export_identities_with_ids())
+            .follow(review.revision(), || review.export_identities())
         {
             return;
         }
@@ -171,9 +152,8 @@ impl DocumentView {
     /// Bring the reply's restoration up to date with the reply and mapping.
     pub(crate) fn refresh_reply(&mut self) -> bool {
         let review = &self.pii.review;
-        self.reply.refresh(review.revision(), || {
-            RestoreMap::new(review.export_identities())
-        })
+        self.reply
+            .refresh(review.revision(), || review.export_identities())
     }
 
     /// Copy reply: the restored text.

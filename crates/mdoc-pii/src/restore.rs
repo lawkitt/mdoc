@@ -424,6 +424,54 @@ impl RestoreMap {
             unresolved,
         }
     }
+    /// [`Self::restore_in_place`] with each token's reading given: its
+    /// range in `text` and the identity of this map it names, `None` for
+    /// one that names no one. A reply box that read its tokens when they
+    /// were pasted restores them so, whatever this map would read now.
+    pub fn restore_read(
+        &self,
+        text: &str,
+        tokens: &[(Range<usize>, Option<usize>)],
+    ) -> RestoredText {
+        let mut out = String::with_capacity(text.len());
+        let (mut restored, mut unresolved, mut values) = (Vec::new(), Vec::new(), HashSet::new());
+        let mut at = 0;
+        for (range, identity) in tokens {
+            let fits = range.start >= at
+                && range.end <= text.len()
+                && text.is_char_boundary(range.start)
+                && text.is_char_boundary(range.end);
+            if !fits {
+                continue;
+            }
+            out.push_str(&text[at..range.start]);
+            match identity.filter(|index| *index < self.wordings.len()) {
+                Some(index) => {
+                    values.insert(index);
+                    let mut wording = self.wordings[index].as_ref();
+                    if wording.ends_with('.') && text[range.end..].starts_with('.') {
+                        wording = &wording[..wording.len() - 1];
+                    }
+                    let start = out.len();
+                    out.push_str(wording);
+                    restored.push((start..out.len(), index));
+                }
+                None => {
+                    let start = out.len();
+                    out.push_str(&text[range.clone()]);
+                    unresolved.push(start..out.len());
+                }
+            }
+            at = range.end;
+        }
+        out.push_str(&text[at..]);
+        RestoredText {
+            text: out,
+            restored,
+            values: values.len(),
+            unresolved,
+        }
+    }
     /// Rewrite `text`'s alias tokens so they keep naming the same identities
     /// after their aliases change: a token naming identity `i` of
     /// this map takes `aliases[i]` when that is `Some`. All tokens are read

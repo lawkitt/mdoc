@@ -412,10 +412,21 @@ fn a_renamed_name_merged_and_saved_stays_merged_after_undo(cx: &mut TestAppConte
     let group = m.paste(&first, "PERSON_2 signed.");
     let group = m.restored(&group);
     assert_eq!(group, "Boris Ivanov signed.");
-    for (view, alias) in [(&first, "PERSON_1"), (&second, "WITNESS")] {
+    // The reply box knows the aliases the review shows; `PERSON_1`, an
+    // alias a rename gave up, the Project restores.
+    for (view, alias) in [(&first, "WITNESS"), (&second, "WITNESS")] {
         let reply = m.paste(view, &format!("{alias} signed."));
         assert_eq!(m.restored(&reply), group, "{alias}");
     }
+    let saved = vault(&m.tabs, m.cx)
+        .save_reply(mdoc_vault::NewReply {
+            owner: mdoc_vault::ReplyOwner::Project(m.project.clone()),
+            title: "Reply".into(),
+            source_app: None,
+            markdown: "PERSON_1 signed.".into(),
+        })
+        .unwrap();
+    assert_eq!(m.restored(&saved.id), group);
     assert!(m.stays_merged_notice(), "{:?}", m.notice());
 }
 
@@ -725,4 +736,33 @@ fn an_alias_given_to_an_undone_mark_is_written(cx: &mut TestAppContext) {
     m.settle();
     let stored = vault(&m.tabs, m.cx).project(&m.project).unwrap();
     assert_eq!(stored.mapping.given, [("PERSON".to_string(), 1)]);
+}
+
+/// A reply in the box is saved with what its tokens meant in the tab when
+/// it was pasted, by id, not read again against the stored names.
+#[gpui::test]
+fn a_box_reply_is_saved_with_the_ids_it_was_read_with(cx: &mut TestAppContext) {
+    let mut m = members(cx, ["Anna Petrova signed.", "Boris Ivanov paid."], &[]);
+    let second = m.second.clone();
+    m.mark(&second, "Boris Ivanov");
+    m.apply(&second);
+    let alias = m.text(&second).split(' ').next().unwrap().to_string();
+    let key = second.read_with(m.cx, |view, _| view.key_of(&alias));
+    let reply = format!("{alias} agrees.");
+    second.update_in(m.cx, |view, window, cx| view.fill_reply(&reply, window, cx));
+    m.settle();
+    let vault = vault(&m.tabs, m.cx);
+    let saved = (vault.replies().into_iter())
+        .map(|summary| vault.reply(&summary.id).unwrap())
+        .find(|stored| stored.markdown == reply)
+        .expect("the box's reply is saved");
+    assert_eq!(saved.bindings.len(), 1);
+    assert_eq!(
+        (
+            saved.bindings[0].alias.as_str(),
+            saved.bindings[0].identity.as_str()
+        ),
+        (alias.as_str(), key.as_str())
+    );
+    assert_eq!(m.restored(&saved.id), "Boris Ivanov agrees.");
 }

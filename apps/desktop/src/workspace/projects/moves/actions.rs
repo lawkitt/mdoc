@@ -346,13 +346,9 @@ impl Workspace {
                 };
                 let tab = self.find_document(&DocumentId::Vault(document.clone()), None, cx);
                 match tab {
-                    Some(tab) => {
-                        // A reply pasted in the tab names the people it did.
-                        if let Some(view) = self.tab_view(tab) {
-                            view.update(cx, |view, cx| view.realias_reply(names, &aliases, cx));
-                        }
-                        self.reload_tab(tab, document.clone(), window, cx)
-                    }
+                    // A reply pasted in the tab follows its people into the
+                    // reloaded review by id.
+                    Some(tab) => self.reload_tab(tab, document.clone(), window, cx),
                     None => {
                         self.projects.moving.remove(&document);
                     }

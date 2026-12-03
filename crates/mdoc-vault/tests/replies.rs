@@ -925,3 +925,82 @@ fn a_shared_reply_updated_in_place_keeps_its_id() {
     ));
     assert!(vault.replies().is_empty());
 }
+
+/// A reply saved from a tab keeps the bindings the tab gives: each alias
+/// means whom the tab showed, even where the stored names give it someone
+/// else, and an identity gone from them is unrestored, not read as another.
+#[test]
+fn a_reply_from_a_tab_keeps_the_tabs_bindings() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let note = unfiled(
+        &vault,
+        "PERSON_1.",
+        &[person("PERSON_1", &["Anna Petrova"])],
+    );
+    let from = mdoc_vault::SharedFrom::Document(note.clone());
+    let mut boris = person("PERSON_1", &["Boris Ivanov"]);
+    boris.id = "b".repeat(32);
+    let mut gone = person("PERSON_2", &["Clara Moss"]);
+    gone.id = "c".repeat(32);
+    let markdown = "PERSON_1 and PERSON_2.";
+    let bindings = mdoc_vault::bindings_of(&[boris.clone(), gone], markdown);
+    let reply = vault
+        .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bindings))
+        .unwrap();
+    assert_eq!(
+        reply
+            .bindings
+            .iter()
+            .map(|b| b.identity.as_str())
+            .collect::<Vec<_>>(),
+        [boris.id.as_str(), &"c".repeat(32)]
+    );
+    // Boris is in no stored mapping yet: neither token restores, and
+    // neither reads as Anna.
+    assert_eq!(restored(&vault, &reply.id), "PERSON_1 and PERSON_2.");
+    // Without the tab's word, the stored names bind it.
+    let plain = vault
+        .save_shared_reply(&from, "Reply".into(), None, markdown.into())
+        .unwrap();
+    assert_eq!(restored(&vault, &plain.id), "Anna Petrova and PERSON_2.");
+}
+
+/// Review of #1530, round 2, finding 4: a reply bound to an id that a new
+/// one replaced (another document's Not a name emptied it, and this one
+/// still calls the wording a name) restores with the new one; a forgotten
+/// identity, which nothing replaced, still restores nothing.
+#[test]
+fn a_reply_follows_the_id_that_replaced_its_own() {
+    let mut ann = person("PERSON_1", &["Ann Lee"]);
+    ann.id = "a".into();
+    let mut bob = person("PERSON_2", &["Bob Hart"]);
+    bob.id = "b".into();
+    let mut mapping = mapping(&[ann.clone(), bob]);
+    let other = "1".repeat(32);
+    let own = "2".repeat(32);
+    mapping.drop_wordings(&[("a".into(), "Ann Lee".into())], &other, |_| false);
+    // This document took the alias off it and still calls Ann Lee a name.
+    ann.alias = "PERSON_3".into();
+    let follow = mapping.merge_from(&[ann], Some(&own));
+    assert!(follow.iter().any(|f| f.id != "a"), "a new id: {follow:?}");
+    let bound = |alias: &str, identity: &str| Binding {
+        alias: alias.into(),
+        identity: identity.into(),
+        custom: false,
+    };
+    let restored = mapping
+        .reply_map(&[bound("PERSON_1", "a")])
+        .restore_in_place("PERSON_1 agrees.")
+        .text;
+    assert_eq!(restored, "Ann Lee agrees.");
+    // Forgotten: its wordings gone, its record and aliases kept.
+    (mapping.identities.iter_mut())
+        .filter(|i| i.id == "b")
+        .for_each(|i| i.originals.clear());
+    let restored = mapping
+        .reply_map(&[bound("PERSON_2", "b")])
+        .restore_in_place("PERSON_2 agrees.")
+        .text;
+    assert_eq!(restored, "PERSON_2 agrees.");
+}
