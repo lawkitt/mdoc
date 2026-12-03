@@ -59,13 +59,6 @@ echo "android-check: JVM tests and builds"
 serial=emulator-5560
 adb=("$sdk/platform-tools/adb" -s "$serial")
 was=$("${adb[@]}" get-state 2>/dev/null || true)
-stop() {
-  if [ "$was" != device ]; then
-    echo "android-check: stopping the CI emulator"
-    "${adb[@]}" emu kill >/dev/null 2>&1 || true
-  fi
-}
-trap stop EXIT
 # CI's emulator, not the commit: exit 75 (the header).
 device_failed() { # why
   echo "error: CI's emulator $1" >&2
@@ -84,6 +77,15 @@ within_s() { # seconds command...
   kill "$watch" 2>/dev/null || true
   return "$rc"
 }
+# Bounded, so a hung adb does not hold exit 75 back until the runner's
+# timeout, which posts a failure.
+stop() {
+  if [ "$was" != device ]; then
+    echo "android-check: stopping the CI emulator"
+    within_s 30 "${adb[@]}" emu kill >/dev/null 2>&1 || true
+  fi
+}
+trap stop EXIT
 # The device answers adb and its package manager: a booted emulator that
 # stopped answering failed 99d5b00 and a7881fc (#1554).
 device_answers() {
@@ -92,7 +94,8 @@ device_answers() {
   [[ $sdk_level =~ ^[0-9]+$ ]] || return 1
   within_s 60 "${adb[@]}" shell cmd package path android >/dev/null 2>&1
 }
-scripts/android/android-emulator.sh ci >/dev/null || device_failed "did not boot"
+# Its own wait is 6 minutes of boot polls; a hung adb call in it is not.
+within_s 480 scripts/android/android-emulator.sh ci >/dev/null || device_failed "did not boot"
 device_answers || device_failed "booted but does not answer adb"
 
 # The minified app, opened as a person would: Home lists the
@@ -113,9 +116,12 @@ minified_opens() {
   local verdict=timeout dumped=false
   for _ in $(seq 1 30); do
     rm -f "$screen"
-    if "${adb[@]}" shell uiautomator dump /sdcard/mdoc-minified.xml >/dev/null 2>&1; then
-      "${adb[@]}" exec-out cat /sdcard/mdoc-minified.xml >"$screen" 2>/dev/null || true
-      dumped=true
+    # A dump can end well and write nothing (no root node): only a screen
+    # read back counts.
+    "${adb[@]}" shell rm -f /sdcard/mdoc-minified.xml >/dev/null 2>&1 || true
+    if within_s 30 "${adb[@]}" shell uiautomator dump /sdcard/mdoc-minified.xml >/dev/null 2>&1; then
+      within_s 30 "${adb[@]}" exec-out cat /sdcard/mdoc-minified.xml >"$screen" 2>/dev/null || true
+      ! grep -q "<hierarchy" "$screen" 2>/dev/null || dumped=true
     fi
     if grep -q 'text="No documents yet"' "$screen" 2>/dev/null; then
       verdict=ok
@@ -125,8 +131,11 @@ minified_opens() {
       verdict=refused
       break
     fi
-    if [ -n "$("${adb[@]}" shell pidof "$pkg" 2>/dev/null | tr -d '\r')" ]; then
+    if [ -n "$(within_s 30 "${adb[@]}" shell pidof "$pkg" 2>/dev/null | tr -d '\r')" ]; then
       started=true
+    elif [ "$(within_s 30 "${adb[@]}" get-state 2>/dev/null | tr -d '\r')" != device ]; then
+      # No answer is not the app gone: the device went offline.
+      device_failed "went offline while the minified app opened"
     elif $started; then
       verdict=crashed
       break
@@ -137,7 +146,7 @@ minified_opens() {
     echo "android-check: the minified app's screen:" >&2
     grep -oE 'text="[^"]+"' "$screen" 2>/dev/null | sed 's/^/  /' >&2 || true
     echo "android-check: its crash log:" >&2
-    "${adb[@]}" logcat -d -s AndroidRuntime:E 2>/dev/null | tail -n 40 >&2 || true
+    within_s 30 "${adb[@]}" logcat -d -s AndroidRuntime:E 2>/dev/null | tail -n 40 >&2 || true
   fi
   "${adb[@]}" uninstall "$pkg" >/dev/null 2>&1 || true
   # Not one screen read in a minute: uiautomator could not reach the device
@@ -162,10 +171,15 @@ echo "android-check: instrumented tests on $serial${skip:+ (quarantined: $skip)}
 # compatible devices connected", "Unknown API Level", 99d5b00) is the
 # device's failure, not the tests'.
 connected=target/android/connected.log
+results=apps/android/app/build/outputs/androidTest-results/connected
+rm -rf "$results"
 rc=0
 (cd apps/android && ANDROID_SERIAL=$serial ./gradlew "${gradle[@]}") 2>&1 | tee "$connected" || rc=$?
 if [ "$rc" -ne 0 ]; then
-  if grep -qE "No compatible devices connected|Unknown API Level|ShellCommandUnresponsiveException" "$connected"; then
+  # Only when no test reported: a test's own failure stays the commit's,
+  # whatever adb logged after it.
+  if ! grep -rqs "<testcase" "$results" &&
+    grep -qE "No compatible devices connected|Unknown API Level|ShellCommandUnresponsiveException" "$connected"; then
     device_failed "had no usable device for Gradle"
   fi
   exit "$rc"
