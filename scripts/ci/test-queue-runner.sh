@@ -214,6 +214,34 @@ XML
   offline_since=''
   write_status
   check "and stops once it can" eval 'grep -q "^queue: empty" "$out/status.txt" && ! grep -q "^offline:" "$out/status.txt"'
+  # A status.txt that cannot be replaced (on the PC, the results server held
+  # it open: #1554) is written in place; one that cannot be written either
+  # is skipped with a warning. Never fatal.
+  # shellcheck disable=SC2034 # read by publish_status
+  tick_s=5 offline_since=1
+  # The output, captured whole: grep -q in a pipe ends it early (pipefail).
+  # shellcheck disable=SC2329 # mv, called by publish_status
+  said=$( (
+    mv() { return 1; }
+    write_status
+    echo "went on"
+  ) 2>&1)
+  check "a status.txt that cannot be replaced is written in place" \
+    eval '[ "$said" = "went on" ] && grep -q "^offline:" "$out/status.txt" && [ ! -e "$out/.status.txt" ]'
+  # shellcheck disable=SC2034 # read by write_status
+  offline_since=''
+  mv "$out/status.txt" "$tmp/status.kept"
+  mkdir -p "$out/status.txt/held"
+  # shellcheck disable=SC2329,SC2034 # mv, called by publish_status; said, in the eval
+  said=$( (
+    mv() { return 1; }
+    write_status
+    echo "went on"
+  ) 2>&1)
+  check "one that cannot be written either does not end the runner, and says so" \
+    eval '[[ $said == *"warning: could not write status.txt"* ]] && [ "${said##*$'"'\\n'"'}" = "went on" ]'
+  rm -rf "$out/status.txt"
+  mv "$tmp/status.kept" "$out/status.txt"
 
   # The tailnet page: a fake tailscale whose serve config has /ci (beside
   # another app's path), or not.
@@ -930,6 +958,10 @@ else
   wait_for eval '[ "$(disk_polls)" -ge $((polls + 3)) ] || exited "$runner"' ||
     missed "the disk-floor runner (disk.log)" "poll three more times" "$tmp/disk.log"
 fi
+# queue-runner.sh stop ends it (queue-runner-setup.ps1 -Stop).
+QUEUE_CI_JOB=windows QUEUE_CI_HOME=$dhome QUEUE_CI_OUT=$LOCAL_CI_HOME/out/queue-disk bash scripts/queue-runner.sh stop >"$tmp/disk-stop.log" 2>&1 || true
+check "stop ends the runner" wait_for exited "$runner"
+check "and says so" grep -qx "ci/windows runner: stopped" "$tmp/disk-stop.log"
 stop_runner "$runner"
 check "below the disk floor no job starts" [ ! -s "$FAKE/just.log" ]
 check "and the oldest commit's status says so, once" \

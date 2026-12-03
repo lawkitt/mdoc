@@ -85,8 +85,16 @@ header names their tasks, homes and output folders.
   `powershell -ExecutionPolicy Bypass -File scripts\ci\queue-runner-setup.ps1`.
   An idle runner updates itself from `main`'s `queue-runner.sh` and
   `lib.sh`, which is why both stay at the top of `scripts/`.
-- **Stop and start:** `Stop-ScheduledTask 'mdoc queue CI windows'`,
-  `Start-ScheduledTask …`; re-run the setup to also end a job's builds.
+- **Stop and start:** `powershell -ExecutionPolicy Bypass -File
+  scripts\ci\queue-runner-setup.ps1 -Jobs android -Stop` disables the task
+  and ends the runner with its job's whole tree (builds, Gradle, CI's
+  emulator); `-Start` enables and starts it. `Stop-ScheduledTask` alone ends
+  only the task's conhost: the runner goes on, and the task's 5-minute
+  trigger would start it again anyway (#1554).
+- **A runner that ended** comes back within 5 minutes; if one has not,
+  `state\runner.log` in its home says why it ended.
 - **After a restart:** if `status.txt` still says
-  `tailnet: /ci not served`, restart the `mdoc queue CI web` task or run
+  `tailnet: /ci not served`, check `tailscale status` first (a stopped
+  Tailscale serves nothing: `tailscale up`), then restart the
+  `mdoc queue CI web` task or run
   `tailscale serve --bg --set-path /ci http://127.0.0.1:8787`.

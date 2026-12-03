@@ -26,7 +26,9 @@
 #     log folder. A failure names the failing tests: nextest's from the log,
 #     Gradle's from its JUnit XML (android:<class>#<method>); a checkout
 #     error names git's first error.
-# Whole-job limits: 30 minutes (windows), 40 (android); gh calls and fetches
+# Whole-job limits: 30 minutes (windows), 40 (android), and a job stopped for
+# one, or by `stop`, ends with all it started (on Windows, its job object:
+# box_job), CI's emulator included; gh calls and fetches
 # end after a minute, so a stalled one cannot hold the limit or the heartbeat
 # up; setup and the checkout retry once, tests never. Upkeep: a job starts
 # only with 40 GB free (a pending status says so once, so the heartbeat goes
@@ -50,6 +52,7 @@
 #   run     the runner loop (what the scheduled task runs)
 #   once    the loop until nothing is queued or running, then exit
 #   status  the runner's status file and recent log
+#   stop    stop the runner, its job and everything under them
 #
 # Installed by scripts/ci/queue-runner-setup.ps1 as a copy in
 # $QUEUE_CI_HOME/runner/scripts/, which replaces itself with main's
@@ -110,6 +113,17 @@ config() {
     windows) area=desktop steps='setup lint test' limit_s=${QUEUE_CI_TIMEOUT:-1800} ;;
     android) area=android steps='setup android' limit_s=${QUEUE_CI_TIMEOUT:-2400} ;;
   esac
+  # A stopped job's processes found by command line, not by parent: CI's
+  # emulator (scripts/android/android-emulator.sh ci), started in the
+  # background, outlives its parent and a stopped job (#1554).
+  kill_also=''
+  [ "$job" != android ] || kill_also='-avd mdoc-ci '
+  # The job in a Windows job object (box_job); QUEUE_CI_BOX=no runs it
+  # without one.
+  boxed=false
+  if [ "$(platform)" = windows-x64 ] && [ "${QUEUE_CI_BOX:-yes}" != no ] && command -v powershell.exe >/dev/null; then
+    boxed=true
+  fi
   min_free_gb=${QUEUE_CI_MIN_FREE_GB:-40}
   target_max_gb=${QUEUE_CI_TARGET_MAX_GB:-60}
   out_max_kb=$((${QUEUE_CI_OUT_MAX_GB:-20} * 1048576))
@@ -594,11 +608,98 @@ android_running() {
   [ "$age" -le 120 ] && grep -q '^running: .*, just android for ' "$android_status"
 }
 
+# On Windows the job runs in a Windows job object that ends every process in
+# it when the job's holder ends: a PowerShell beside the runner, which holds
+# the job object's only handle and waits for the job's shell. kill_job ends
+# the holder, so the whole job goes, whatever started it and however: a walk
+# by parent ids misses what Git Bash orphans when one bash runs another
+# (android-check.sh, gradlew and three java.exe outlived a taskkill /T on the
+# runner, #1554), and CI's emulator, started in the background, has no parent
+# left once it has booted. A job that ends by itself takes what it left with
+# it too (a Gradle or Kotlin daemon, an emulator its trap did not stop). The
+# job waits until it is inside (job, .boxed), so nothing it starts escapes.
+box_ps1() {
+  cat <<'PS1'
+param([int] $Target, [string] $Ready)
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class QueueJobBox {
+  [StructLayout(LayoutKind.Sequential)] struct Basic { public long A, B; public uint LimitFlags; public UIntPtr C, D; public uint E; public UIntPtr F; public uint G, H; }
+  [StructLayout(LayoutKind.Sequential)] struct Io { public ulong A, B, C, D, E, F; }
+  [StructLayout(LayoutKind.Sequential)] struct Extended { public Basic Basic; public Io Io; public UIntPtr P, J, PP, PJ; }
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr a, string n);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr j, int c, ref Extended i, uint l);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr j, IntPtr p);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint a, bool i, int pid);
+  public static IntPtr Hold(int pid) {
+    IntPtr job = CreateJobObject(IntPtr.Zero, null);
+    if (job == IntPtr.Zero) throw new Exception("CreateJobObject: " + Marshal.GetLastWin32Error());
+    Extended info = new Extended();
+    info.Basic.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if (!SetInformationJobObject(job, 9, ref info, (uint)Marshal.SizeOf(typeof(Extended))))
+      throw new Exception("SetInformationJobObject: " + Marshal.GetLastWin32Error());
+    IntPtr p = OpenProcess(0x0101, false, pid); // PROCESS_TERMINATE | PROCESS_SET_QUOTA
+    if (p == IntPtr.Zero || !AssignProcessToJobObject(job, p))
+      throw new Exception("AssignProcessToJobObject: " + Marshal.GetLastWin32Error());
+    return job;
+  }
+}
+'@
+$job = [QueueJobBox]::Hold($Target)
+[IO.File]::WriteAllText($Ready, "$PID")
+try { (Get-Process -Id $Target -ErrorAction Stop).WaitForExit() } catch {}
+PS1
+}
+
+# Puts the job (its shell's pid) in its box; the holder's Windows pid goes to
+# $state/job.box. Without one in 30 s the job goes on unboxed, logged, and
+# kill_job ends it by its process tree alone.
+box_job() { # pid dir
+  local w holder=''
+  w=$(ps | awk -v p="$1" 'NR > 1 { if ($1 !~ /^[0-9]+$/) $1 = ""; $0 = $0; if ($1 == p) print $4 }')
+  box_ps1 >"$state/box.ps1"
+  if [ -n "$w" ]; then
+    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(native_path "$state/box.ps1")" \
+      -Target "$w" -Ready "$(native_path "$2/.box")" </dev/null >"$state/box.log" 2>&1 &
+    for _ in $(seq 1 150); do
+      [ ! -s "$2/.box" ] || break
+      sleep 0.2
+    done
+    holder=$(tr -dc 0-9 <"$2/.box" 2>/dev/null || true)
+  fi
+  if [ -n "$holder" ]; then
+    echo "$holder" >"$state/job.box"
+  else
+    log "warning: job $1 runs without its Windows job object; $(head -n 1 "$state/box.log" 2>/dev/null | tr -d '\r')"
+  fi
+  : >"$2/.boxed"
+}
+
+# Ends the job's box, if it has one: the holder, then Windows every process
+# in the job object.
+unbox_job() {
+  local holder
+  holder=$(cat "$state/job.box" 2>/dev/null || true)
+  rm -f "$state/job.box"
+  [ -n "$holder" ] || return 0
+  # Still the holder, not a pid reused since.
+  tasklist //FI "PID eq $holder" //FO CSV //NH 2>/dev/null | grep -qi '^"powershell.exe"' || return 0
+  taskkill //F //PID "$holder" >/dev/null 2>&1 || true
+}
+
 # Runs in the background in its own process group; output goes to log.txt.
 # Exit 0 passed, 1 a step failed (named in .step), 3 the checkout failed.
 job() { # sha dir clean-reason
   set +m
   local sha=$1 dir=$2 why=$3 step start rc kb
+  if $boxed; then
+    for _ in $(seq 1 200); do
+      [ ! -e "$dir/.boxed" ] || break
+      sleep 0.2
+    done
+    rm -f "$dir/.boxed" "$dir/.box"
+  fi
   cd "$checkout" || exit 3
   unset CARGO_TARGET_DIR RUSTFLAGS MDOC_HEADLESS_ARTIFACTS
   printf 'checkout %s\n' "${EPOCHSECONDS:-$(date +%s)}" >"$dir/.step"
@@ -695,23 +796,84 @@ EOF
   run_pid=$!
   set +m
   echo "$run_pid" >"$state/job.pid"
+  ! $boxed || box_job "$run_pid" "$run_dir"
   log "started ${sha:0:7} $branch (pid $run_pid)"
 }
 
-# Stops the job's whole process group (cargo, rustc, test binaries).
+# Ends Windows processes and all their descendants, and every process whose
+# command line holds one of the patterns, with its descendants, all found in
+# one snapshot taken before any of them dies. A descendant is a child by
+# Windows' parent id or by Git Bash's (ps): when one bash runs another, the
+# Windows process between them exits, so a walk by Windows' parent ids alone
+# (taskkill /T) stops there. android-check.sh, gradlew and three java.exe
+# outlived a taskkill /T on the runner's bash that way (#1554). The emulator
+# android-emulator.sh starts in the background has no parent left at all
+# once it has booted: a pattern finds it. A live parent's child must have
+# started after it, so a reused id adopts nothing; never this shell or its
+# callers, whose command line may hold a pattern. Prints how many it ended.
+win_kill_tree() { # winpid... [-- pattern...]
+  local ids=0 pats='' edges='' p q="'"
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do
+    ids+=",$1"
+    shift
+  done
+  [ $# -eq 0 ] || shift
+  for p in "$@"; do pats+="${pats:+,}$q${p//$q/$q$q}$q"; done
+  # Git Bash's parent links as Windows ids: "<parent>:<child>,...".
+  edges=$(ps | awk 'NR > 1 { if ($1 !~ /^[0-9]+$/) $1 = ""; $0 = $0; win[$1] = $4; parent[$1] = $2 }
+    END { for (c in parent) if (parent[c] in win) printf "%s:%s,", win[parent[c]], win[c] }')
+  powershell.exe -NoProfile -NonInteractive -Command "
+\$all = @(Get-CimInstance Win32_Process)
+\$by = @{}; \$kids = @{}
+function Add-Kid([int] \$parent, [int] \$child) {
+  if (-not \$kids.ContainsKey(\$parent)) { \$kids[\$parent] = New-Object System.Collections.ArrayList }
+  [void]\$kids[\$parent].Add(\$child)
+}
+foreach (\$p in \$all) { \$by[[int]\$p.ProcessId] = \$p }
+foreach (\$p in \$all) {
+  \$k = [int]\$p.ParentProcessId
+  if (\$by.ContainsKey(\$k) -and \$p.CreationDate -lt \$by[\$k].CreationDate) { continue }
+  Add-Kid \$k \$p.ProcessId
+}
+foreach (\$e in '$edges'.Split(',')) { if (\$e) { \$a, \$b = \$e.Split(':'); Add-Kid \$a \$b } }
+\$mine = New-Object System.Collections.ArrayList
+for (\$id = \$PID; \$by.ContainsKey(\$id) -and -not \$mine.Contains(\$id); \$id = [int]\$by[\$id].ParentProcessId) { [void]\$mine.Add(\$id) }
+\$todo = New-Object System.Collections.Queue
+foreach (\$r in @($ids)) { if (\$r -ne 0) { \$todo.Enqueue([int]\$r) } }
+foreach (\$p in \$all) {
+  if (\$mine.Contains([int]\$p.ProcessId) -or -not \$p.CommandLine) { continue }
+  foreach (\$s in @($pats)) { if (\$p.CommandLine.Contains(\$s)) { \$todo.Enqueue([int]\$p.ProcessId) } }
+}
+\$seen = New-Object System.Collections.ArrayList
+while (\$todo.Count) {
+  \$id = \$todo.Dequeue()
+  if (\$seen.Contains(\$id) -or \$mine.Contains(\$id)) { continue }
+  [void]\$seen.Add(\$id)
+  if (\$kids.ContainsKey(\$id)) { foreach (\$c in \$kids[\$id]) { \$todo.Enqueue([int]\$c) } }
+}
+\$n = 0
+foreach (\$id in \$seen) {
+  if (\$by.ContainsKey(\$id)) { try { Stop-Process -Id \$id -Force -ErrorAction Stop; \$n++ } catch {} }
+}
+\$n" 2>/dev/null | tr -d '\r' || true
+}
+
+# Stops the job's whole process group (cargo, rustc, test binaries) and, on
+# Windows, its box and every process under it, with the CI emulator
+# (kill_also).
 kill_job() {
-  local pid=$1 w
-  if [ "$(platform)" = windows-x64 ] && command -v taskkill >/dev/null; then
+  local pid=$1 members n
+  if [ "$(platform)" = windows-x64 ] && command -v powershell.exe >/dev/null; then
     # Git Bash: native children (cargo.exe, rustc.exe) are not in the MSYS
     # process group, so end each group member's Windows process tree. The
     # job's own shell goes first: a step whose child dies can return 0, and
     # the job would start its next step before its turn came.
-    local members
     members=$(ps | awk -v g="$pid" 'NR > 1 { if ($1 !~ /^[0-9]+$/) $1 = ""; $0 = $0; if ($3 == g) print $4 }')
     kill -KILL "$pid" 2>/dev/null || true
-    for w in $members; do
-      taskkill //F //T //PID "$w" >/dev/null 2>&1 || true
-    done
+    unbox_job
+    # shellcheck disable=SC2086 # one id a word
+    n=$(win_kill_tree $members -- ${kill_also:+"$kill_also"})
+    log "stopped job $pid: ${n:-no} Windows processes ended"
   fi
   kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -727,7 +889,7 @@ finish() { # state description
   echo "result: $1, $2" >>"$run_dir/summary.txt"
   # A failed or timed-out step: where it ended, without opening log.txt.
   [ "$1" != failure ] || log_excerpt "$run_dir" >>"$run_dir/summary.txt"
-  rm -f "$state/job.pid" "$run_dir/.step" "$run_dir/.checkout-err"
+  rm -f "$state/job.pid" "$state/job.box" "$run_dir/.step" "$run_dir/.checkout-err"
   # Never run again, even when GitHub did not take the result: the heartbeat
   # stops, so merge-gate runs it hosted.
   mark_done "$run_sha"
@@ -932,7 +1094,24 @@ write_status() {
     [ -z "${update_failed:-}" ] || echo "outdated: could not update from main@${update_failed:0:7}"
     [ -z "$checkout_failed" ] || echo "checkout: failed on $checkout_failed"
     [ -z "$tailnet" ] || echo "$tailnet"
-  } >"$next" && mv -f "$next" "$out/status.txt"
+  } >"$next" || return 0
+  publish_status "$next"
+}
+
+# status.txt is replaced whole, so no reader sees half of one. On Windows a
+# reader that holds it open without delete sharing (the results server's
+# Python, serving it to the tailnet) makes the rename fail: "Device or
+# resource busy" ended the ci/windows runner (set -e) on 2026-11-27 at 06:24Z,
+# and the merge gate ran its jobs hosted for six days (#1554). So a few
+# tries, then written in place; never fatal.
+publish_status() { # file
+  local _
+  for _ in 1 2 3 4 5; do
+    mv -f "$1" "$out/status.txt" 2>/dev/null && return 0
+    sleep 0.2
+  done
+  { cat "$1" >"$out/status.txt"; } 2>/dev/null || log "warning: could not write status.txt; trying again in ${tick_s}s"
+  rm -f "$1" 2>/dev/null || true
 }
 
 # True when $1 is a live runner or job, not a pid reused after a restart.
@@ -1019,6 +1198,44 @@ cmd_run() { # run|once
 
 file_epoch() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 
+# Stops this job's runner and everything under it (queue-runner-setup.ps1
+# -Stop runs this). TERM lets the runner stop its job itself (on_exit,
+# kill_job); a runner that has not ended in 90 s (a gh call holds it for at
+# most net_s) is ended with its whole tree, then a job a dead runner left
+# and, on Windows, CI's emulator. Stopping the scheduled task alone ends
+# only its conhost: the runner went on and took the next queue commit
+# (2026-12-03, #1554).
+cmd_stop() {
+  local pid w n
+  pid=$(cat "$state/lock/pid" 2>/dev/null || true)
+  if is_runner "$pid"; then
+    echo "$context runner: stopping pid $pid"
+    kill -TERM "$pid" 2>/dev/null || true
+    for _ in $(seq 1 90); do
+      is_runner "$pid" || break
+      sleep 1
+    done
+    if is_runner "$pid"; then
+      echo "$context runner: pid $pid did not end in 90 s; ending its tree"
+      w=$(ps | awk -v p="$pid" 'NR > 1 { if ($1 !~ /^[0-9]+$/) $1 = ""; $0 = $0; if ($1 == p) print $4 }')
+      kill -KILL "$pid" 2>/dev/null || true
+      [ -z "$w" ] || ! command -v powershell.exe >/dev/null || win_kill_tree "$w" >/dev/null
+    fi
+  fi
+  pid=$(cat "$state/job.pid" 2>/dev/null || true)
+  if is_runner "$pid"; then
+    echo "$context runner: stopping job $pid"
+    kill_job "$pid"
+  fi
+  rm -f "$state/job.pid"
+  rm -rf "$state/lock"
+  if [ -n "$kill_also" ] && [ "$(platform)" = windows-x64 ] && command -v powershell.exe >/dev/null; then
+    n=$(win_kill_tree -- "$kill_also")
+    [ "${n:-0}" = 0 ] || echo "$context runner: ended $n processes of CI's emulator"
+  fi
+  echo "$context runner: stopped"
+}
+
 cmd_status() {
   local age served=0 rc=0
   if [ "$(platform)" = windows-x64 ] && command -v schtasks >/dev/null; then
@@ -1075,7 +1292,8 @@ main() {
   case "${1:-run}" in
     run | once) cmd_run "${1:-run}" ;;
     status) cmd_status ;;
-    *) die "unknown command '$1' (run, once, status)" ;;
+    stop) cmd_stop ;;
+    *) die "unknown command '$1' (run, once, status, stop)" ;;
   esac
 }
 
