@@ -9,6 +9,9 @@
 # keep rule R8 needs and lacks fails here), then the instrumented tests run.
 # MDOC_ANDROID_JOB=always or never overrides the area check (the queue runner
 # sets always: it has already decided).
+# Exit 75 when the trouble is CI's emulator, not the commit: it did not boot,
+# stopped answering adb, or Gradle found no usable device. The queue runner
+# posts that as a runner error, so merge-gate runs the job hosted (#1554).
 # Windows x64, Apple Silicon macOS (an arm64-v8a emulator) or Linux x86_64
 # with KVM.
 source "$(dirname "$0")/../lib.sh"
@@ -56,14 +59,44 @@ echo "android-check: JVM tests and builds"
 serial=emulator-5560
 adb=("$sdk/platform-tools/adb" -s "$serial")
 was=$("${adb[@]}" get-state 2>/dev/null || true)
+# CI's emulator, not the commit: exit 75 (the header).
+device_failed() { # why
+  echo "error: CI's emulator $1" >&2
+  exit 75
+}
+# A command ended after $1 seconds (macOS has no timeout(1)). The watcher's
+# output goes nowhere, so a command substitution does not wait for it.
+within_s() { # seconds command...
+  local s=$1 pid watch rc=0
+  shift
+  "$@" &
+  pid=$!
+  (sleep "$s" && kill -TERM "$pid" 2>/dev/null) >/dev/null 2>&1 &
+  watch=$!
+  wait "$pid" || rc=$?
+  kill "$watch" 2>/dev/null || true
+  return "$rc"
+}
+# Bounded, so a hung adb does not hold exit 75 back until the runner's
+# timeout, which posts a failure.
 stop() {
   if [ "$was" != device ]; then
     echo "android-check: stopping the CI emulator"
-    "${adb[@]}" emu kill >/dev/null 2>&1 || true
+    within_s 30 "${adb[@]}" emu kill >/dev/null 2>&1 || true
   fi
 }
 trap stop EXIT
-scripts/android/android-emulator.sh ci >/dev/null
+# The device answers adb and its package manager: a booted emulator that
+# stopped answering failed 99d5b00 and a7881fc (#1554).
+device_answers() {
+  local sdk_level
+  sdk_level=$(within_s 30 "${adb[@]}" shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r') || return 1
+  [[ $sdk_level =~ ^[0-9]+$ ]] || return 1
+  within_s 60 "${adb[@]}" shell cmd package path android >/dev/null 2>&1
+}
+# Its own wait is 6 minutes of boot polls; a hung adb call in it is not.
+within_s 480 scripts/android/android-emulator.sh ci >/dev/null || device_failed "did not boot"
+device_answers || device_failed "booted but does not answer adb"
 
 # The minified app, opened as a person would: Home lists the
 # library only once the core opened through JNA and read a snapshot back,
@@ -80,11 +113,15 @@ minified_opens() {
   "${adb[@]}" install -g "$apk" >/dev/null
   "${adb[@]}" logcat -c >/dev/null 2>&1 || true
   "${adb[@]}" shell am start -W -n "$pkg/io.github.lawkitt.mdoc.MainActivity" >/dev/null
-  local verdict=timeout
+  local verdict=timeout dumped=false
   for _ in $(seq 1 30); do
     rm -f "$screen"
-    if "${adb[@]}" shell uiautomator dump /sdcard/mdoc-minified.xml >/dev/null 2>&1; then
-      "${adb[@]}" exec-out cat /sdcard/mdoc-minified.xml >"$screen" 2>/dev/null || true
+    # A dump can end well and write nothing (no root node): only a screen
+    # read back counts.
+    "${adb[@]}" shell rm -f /sdcard/mdoc-minified.xml >/dev/null 2>&1 || true
+    if within_s 30 "${adb[@]}" shell uiautomator dump /sdcard/mdoc-minified.xml >/dev/null 2>&1; then
+      within_s 30 "${adb[@]}" exec-out cat /sdcard/mdoc-minified.xml >"$screen" 2>/dev/null || true
+      ! grep -q "<hierarchy" "$screen" 2>/dev/null || dumped=true
     fi
     if grep -q 'text="No documents yet"' "$screen" 2>/dev/null; then
       verdict=ok
@@ -94,8 +131,11 @@ minified_opens() {
       verdict=refused
       break
     fi
-    if [ -n "$("${adb[@]}" shell pidof "$pkg" 2>/dev/null | tr -d '\r')" ]; then
+    if [ -n "$(within_s 30 "${adb[@]}" shell pidof "$pkg" 2>/dev/null | tr -d '\r')" ]; then
       started=true
+    elif [ "$(within_s 30 "${adb[@]}" get-state 2>/dev/null | tr -d '\r')" != device ]; then
+      # No answer is not the app gone: the device went offline.
+      device_failed "went offline while the minified app opened"
     elif $started; then
       verdict=crashed
       break
@@ -106,9 +146,12 @@ minified_opens() {
     echo "android-check: the minified app's screen:" >&2
     grep -oE 'text="[^"]+"' "$screen" 2>/dev/null | sed 's/^/  /' >&2 || true
     echo "android-check: its crash log:" >&2
-    "${adb[@]}" logcat -d -s AndroidRuntime:E 2>/dev/null | tail -n 40 >&2 || true
+    within_s 30 "${adb[@]}" logcat -d -s AndroidRuntime:E 2>/dev/null | tail -n 40 >&2 || true
   fi
   "${adb[@]}" uninstall "$pkg" >/dev/null 2>&1 || true
+  # Not one screen read in a minute: uiautomator could not reach the device
+  # ("Timeout while connecting UiAutomation", a7881fc), whatever the app did.
+  [ "$verdict" != timeout ] || $dumped || device_failed "could not show its screen (uiautomator)"
   case "$verdict" in
     ok) ;;
     refused) die "the minified app could not open its library: an R8 keep rule is missing (apps/android/app/proguard-rules.pro)" ;;
@@ -122,5 +165,25 @@ minified_opens
 skip=$(bash scripts/ci/quarantine.sh android) || die "scripts/ci/quarantine.sh: .config/quarantine.txt does not parse"
 gradle=(--no-daemon --console=plain :app:connectedDebugAndroidTest)
 [ -z "$skip" ] || gradle+=("-Pandroid.testInstrumentationRunnerArguments.notClass=$skip")
+device_answers || device_failed "stopped answering adb before the instrumented tests"
 echo "android-check: instrumented tests on $serial${skip:+ (quarantined: $skip)}"
-(cd apps/android && ANDROID_SERIAL=$serial ./gradlew "${gradle[@]}")
+# Gradle's output also to a file: a run that found no usable device ("No
+# compatible devices connected", "Unknown API Level", 99d5b00) is the
+# device's failure, not the tests'.
+connected=target/android/connected.log
+results=apps/android/app/build/outputs/androidTest-results/connected
+rm -rf "$results"
+rc=0
+(cd apps/android && ANDROID_SERIAL=$serial ./gradlew "${gradle[@]}") 2>&1 | tee "$connected" || rc=$?
+if [ "$rc" -ne 0 ]; then
+  # A device that died under the tests: Gradle reports that as failing
+  # tests, which are not the commit's.
+  device_answers || device_failed "stopped answering during the instrumented tests"
+  # Otherwise only when no test reported: a test's own failure stays the
+  # commit's, whatever adb logged after it.
+  if ! grep -rqs "<testcase" "$results" &&
+    grep -qE "No compatible devices connected|Unknown API Level|ShellCommandUnresponsiveException" "$connected"; then
+    device_failed "had no usable device for Gradle"
+  fi
+  exit "$rc"
+fi
