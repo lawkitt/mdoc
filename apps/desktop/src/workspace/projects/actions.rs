@@ -227,7 +227,9 @@ impl Workspace {
         let link = ProjectLink::of(project);
         let identities = project.mapping.exported();
         let reserved = project.mapping.reserved_aliases();
-        let forgotten = project.mapping.forgotten_ids();
+        let forgotten = project
+            .mapping
+            .forgotten_keys(&view.read(cx).pii.review().current_keys());
         let skip = project.skipped();
         let lists = project.lists.clone();
         let dismissed = project.dismissed_hints.clone();

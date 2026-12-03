@@ -257,35 +257,23 @@ impl Record for Document {
             Some(id) => project(id)?,
             None => self.mapping.clone(),
         };
-        // A name no mapping knows gets an id from the Document's id and its
-        // number in the review: the same at every read until a save keeps
-        // it, so two reads never disagree.
-        let document = self.id.clone();
-        let fallback = |number: u64| -> String {
-            let digest = sha2::Sha256::digest(format!("mdoc-identity:{document}:{number}"));
-            digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
-        };
         if lacks_keys {
+            // A name no mapping knows gets an id from the Document's id and
+            // its number in the review: the same at every read until a save
+            // keeps it, so two reads never disagree.
+            let document = self.id.clone();
             review.fill_keys(
                 |alias| {
                     (mapping.identity_named(alias))
                         .map(|i| (i.id.clone(), i.alias == alias, i.folded.clone()))
                 },
-                fallback,
+                |number| {
+                    let digest = sha2::Sha256::digest(format!("mdoc-identity:{document}:{number}"));
+                    digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
+                },
             );
         }
-        // One holding a fallback id whose alias names a forgotten name goes
-        // with it: v0.4.0 could hold one name apart under its earlier alias,
-        // which then gets a fallback id, kept by any write since. An id a
-        // move gave is never a fallback.
-        let mut forgotten = mapping.forgotten_ids();
-        for (number, alias, key) in review.current_keys() {
-            if key == fallback(number)
-                && (mapping.identity_named(&alias)).is_some_and(|i| forgotten.contains(&i.id))
-            {
-                forgotten.push(key);
-            }
-        }
+        let forgotten = mapping.forgotten_keys(&review.current_keys());
         // Forgotten for good (#1527 Decision 16 takes the names merged into
         // it too): no alias, wording or reply binding of it comes back. By
         // the id it has now: one a move gave a new id since keeps it. A

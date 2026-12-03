@@ -273,15 +273,16 @@ impl Workspace {
         };
         // The Vault took out what its stored Project forgot; a Forget may
         // still wait to be written (#1547).
-        review.forget_keys(&self.forgotten_in_project_of(document));
+        review.forget_keys(&self.forgotten_in_project_of(document, &review.current_keys()));
         replaceable(&review)
     }
 
-    /// The ids the window's Project of document `document` forgot.
-    fn forgotten_in_project_of(&self, document: &str) -> Vec<String> {
+    /// The ids the window's Project of document `document` forgot, as a
+    /// review holding `held` takes them out ([`mdoc_vault::Mapping::forgotten_keys`]).
+    fn forgotten_in_project_of(&self, document: &str, held: &[(String, String)]) -> Vec<String> {
         (self.project_of(document))
             .and_then(|project| self.projects.project(&project))
-            .map(|project| project.mapping.forgotten_ids())
+            .map(|project| project.mapping.forgotten_keys(held))
             .unwrap_or_default()
     }
 
@@ -301,7 +302,8 @@ impl Workspace {
             (view.pii.review().remaining(), view.review_settled())
         });
         let ask = self.ai.project.review_ask().map(|ask| ask.document.clone());
-        let forgotten = (ask.as_deref()).map_or(0, |ask| self.forgotten_in_project_of(ask).len());
+        let forgotten =
+            (ask.as_deref()).map_or(0, |ask| self.forgotten_in_project_of(ask, &[]).len());
         (self.ai_shared(), ask, mark, forgotten)
     }
 

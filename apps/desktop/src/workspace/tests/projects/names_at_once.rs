@@ -1087,6 +1087,48 @@ fn a_closed_member_opened_before_the_forget_is_written_shows_no_name(cx: &mut Te
     assert!(known.is_empty(), "the review knows {known:?}");
 }
 
+/// Review of #1580 on 1d867894, finding 2: a member a v0.4.0 Vault kept,
+/// holding one name apart under its earlier alias, reopened while the
+/// Forget of that name waits to be written: neither alias's wording shows.
+#[gpui::test]
+fn a_queued_forget_takes_a_v0_4_0_earlier_alias_out_of_a_reopened_member(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = crate::workspace::tests::ai::project::fixture();
+    let anna = {
+        let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
+        v0_4_0_earlier_alias(
+            &vault,
+            &fixture.lease,
+            &fixture.lease_doc,
+            "Anna Petrova met A. Petrova.",
+        )
+    };
+    let (tabs, cx) = crate::workspace::tests::ai::project::boot_fixture(cx, &fixture);
+    let lease = fixture.lease.clone();
+    tabs.update(cx, |tabs, _| {
+        tabs.projects.edit(&lease, |project| {
+            project.forget_identity(&anna).then_some(())
+        })
+    });
+    let id = mdoc_store::document_id::VaultId::parse(&fixture.lease_doc).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(id, window, cx)
+    });
+    cx.run_until_parked();
+    let known = cx.update(|_, cx| {
+        let tabs = tabs.read(cx);
+        let view = tabs.tab_view(tabs.companion_tab(&fixture.lease_doc, cx)?)?;
+        let review = view.read(cx).pii.review();
+        Some(
+            (review.export_identities().into_iter())
+                .flat_map(|e| e.originals.into_iter().map(|o| o.to_string()))
+                .collect::<Vec<_>>(),
+        )
+    });
+    assert_eq!(known, Some(Vec::new()));
+    crate::document::DocumentView::hold_scans(false);
+}
+
 /// A mark undone and made again takes back its identity and alias, which
 /// no other member was given meanwhile; after Not a name it is a new one.
 #[gpui::test]

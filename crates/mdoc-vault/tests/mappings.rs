@@ -3174,10 +3174,13 @@ fn an_unfiled_delete_keeps_a_member_whose_project_cannot_be_read() {
 /// loses both once the Project forgot that name: the one migration gives
 /// the Project's id, and the one it gives a fallback id. Review of #1580
 /// on 2350dbc2, finding 1: so too when a write of something else kept its
-/// migration before the Forget.
+/// migration before the Forget. Review of #1580 on 1d867894: and when the
+/// Forget comes before the review is first lined up with its mapping (a
+/// write lines it up as a read does, so this is a v0.4.0 file read after
+/// the Forget).
 #[test]
 fn a_v0_4_0_review_loses_a_forgotten_name_under_its_earlier_alias_too() {
-    for migrated in [false, true] {
+    for (migrated, forgotten_first) in [(false, false), (true, false), (false, true)] {
         let folder = Folder::new();
         let vault = folder.open();
         let text = "PERSON_1 met PERSON_3.";
@@ -3203,6 +3206,16 @@ fn a_v0_4_0_review_loses_a_forgotten_name_under_its_earlier_alias_too() {
         let seeded = review.seed(&apart, text);
         review.relink(text, &apart, &seeded, 0);
         let old = as_v0_4_0(&review.save());
+        if forgotten_first {
+            (vault.update_project(&project, |p| assert!(p.forget_identity("a")))).unwrap();
+            (vault.update_document(&document, |d| d.review = Some(old))).unwrap();
+            assert!(
+                known_in(&folder.open(), &document).is_empty(),
+                "{:?}",
+                known_in(&folder.open(), &document)
+            );
+            continue;
+        }
         (vault.update_document(&document, |d| d.review = Some(old))).unwrap();
         assert_eq!(known_in(&vault, &document).len(), 2, "both read back");
         if migrated {

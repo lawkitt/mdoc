@@ -124,15 +124,15 @@ impl SavedReview {
         }
     }
 
-    /// Each identity's number here, with the alias and the mapping id it
-    /// has now: its edit's, else those it was created with.
-    pub fn current_keys(&self) -> Vec<(u64, String, String)> {
+    /// Each identity's alias and mapping id now: its edit's, else those it
+    /// was created with.
+    pub fn current_keys(&self) -> Vec<(String, String)> {
         (self.identities.iter())
             .map(|identity| {
                 let now = (self.policy.edited.iter())
                     .find(|e| e.id == identity.id)
                     .unwrap_or(identity);
-                (identity.id, now.alias.clone(), now.key.clone())
+                (now.alias.clone(), now.key.clone())
             })
             .collect()
     }

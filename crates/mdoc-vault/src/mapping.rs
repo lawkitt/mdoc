@@ -658,6 +658,26 @@ impl Mapping {
             .collect()
     }
 
+    /// The ids a review whose identities have `held` (each one's alias and
+    /// id now) takes out (#1547): [`Self::forgotten_ids`], and the id of one
+    /// whose alias names a forgotten name though this mapping never gave
+    /// that id. v0.4.0 could hold one name apart under its earlier alias,
+    /// which migration gives an id of its own; an alias forgotten here is
+    /// reserved, so no other name is given it.
+    pub fn forgotten_keys(&self, held: &[(String, String)]) -> Vec<String> {
+        let mut forgotten = self.forgotten_ids();
+        for (alias, key) in held {
+            let given = (self.identities.iter()).any(|i| i.ids().any(|id| id == key));
+            if !given
+                && (self.identity_named(alias)).is_some_and(|i| forgotten.contains(&i.id))
+                && !forgotten.contains(key)
+            {
+                forgotten.push(key.clone());
+            }
+        }
+        forgotten
+    }
+
     /// Whether `identity` is forgotten here: no wording left, not by a Not
     /// a name, and in no group that still shows. A merge target whose own
     /// wordings went as Not a name still names its group (review of #1576,

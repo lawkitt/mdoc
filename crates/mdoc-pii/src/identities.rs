@@ -657,6 +657,14 @@ impl Review {
         }
         any
     }
+    /// Each identity's alias and mapping id now, as
+    /// [`super::saved::SavedReview::current_keys`] gives them saved.
+    pub fn current_keys(&self) -> Vec<(String, String)> {
+        (self.identities.ids())
+            .filter_map(|id| self.identity(id))
+            .map(|identity| (identity.alias.clone(), identity.key.clone()))
+            .collect()
+    }
     /// Stop proposing `category`: forget its identities that are
     /// scan proposals only. An identity that replaced text (now or in undo
     /// history), or that has a manual, Project or restored variant, stays.

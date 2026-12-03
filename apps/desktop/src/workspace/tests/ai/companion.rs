@@ -796,6 +796,44 @@ fn a_forgotten_name_leaves_the_companions_proposals(cx: &mut TestAppContext) {
     crate::document::DocumentView::hold_scans(false);
 }
 
+/// Review of #1580 on 1d867894, finding 2: a closed document a v0.4.0
+/// Vault kept, holding one name apart under its earlier alias: a Forget of
+/// that name, not yet written, takes both wordings out of the companion's
+/// proposals.
+#[gpui::test]
+fn a_forgotten_name_leaves_the_companion_under_its_earlier_alias_too(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = fixture();
+    let anna = {
+        let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
+        crate::workspace::tests::v0_4_0_earlier_alias(
+            &vault,
+            &fixture.lease,
+            &fixture.lease_doc,
+            "Anna Petrova met A. Petrova.",
+        )
+    };
+    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
+    install_menu_bar(&tabs, cx);
+    let (open, _) = asked(&tabs, cx, &fixture);
+    let listed = |cx: &mut VisualTestContext| match step(open, cx) {
+        Some(crate::workspace::ReviewStep::Proposals(proposals)) => (proposals.iter())
+            .map(|p| p.original.clone())
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(listed(cx), ["Anna Petrova", "A. Petrova"]);
+    let lease = fixture.lease.clone();
+    tabs.update(cx, |tabs, cx| {
+        tabs.projects.edit(&lease, |project| {
+            project.forget_identity(&anna).then_some(())
+        });
+        cx.notify();
+    });
+    assert!(listed(cx).is_empty(), "{:?}", listed(cx));
+    crate::document::DocumentView::hold_scans(false);
+}
+
 /// Done when: Open in mdoc on a request the companion has not touched
 /// opens its review in front, at its proposals.
 #[gpui::test]
