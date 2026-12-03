@@ -7,14 +7,14 @@ use crate::{
     clock::now,
     is_id,
     manifest::{Entry, Record, reply_path},
-    mapping::{Binding, Identity, Mapping},
+    mapping::{Binding, Bound, Identity, Mapping, ReplyMap, ReplyToken},
     new_id,
     records::{
         Document, DocumentOrigin, DocumentSummary, NewDocument, NewReply, Project, ProjectSummary,
         Reply, ReplyOwner, ReplySummary, SharedFrom, SourceKind,
     },
 };
-use mdoc_pii::restore::{RestoreMap, RestoredText};
+use mdoc_pii::restore::RestoredText;
 use std::{collections::HashSet, io, path::PathBuf};
 
 /// The Restore extension's handle (#1091 Decision 20): it reads the
@@ -158,16 +158,15 @@ impl Vault {
     }
 
     /// [`Self::save_shared_reply`] of a reply whose tab says what each of
-    /// its aliases meant (`bindings`): those are kept as they are, never
-    /// read again against the stored mapping, which may not be what the tab
-    /// showed.
+    /// its tokens meant (`bound`): that is kept as it is, never read again
+    /// against the stored mapping, which may not be what the tab showed.
     pub fn save_shared_reply_bound(
         &self,
         from: &SharedFrom,
         title: String,
         source_app: Option<String>,
         markdown: String,
-        bindings: Option<Vec<Binding>>,
+        bound: Option<Bound>,
     ) -> Result<Reply, VaultError> {
         let lock = self.write_lock()?;
         let (owner, mapping) = self.shared_owner(from)?;
@@ -177,8 +176,8 @@ impl Vault {
             source_app,
             markdown,
         };
-        let bindings = bindings.unwrap_or_else(|| mapping.bindings(&new.markdown));
-        self.save_bound_locked(&lock, new, bindings)
+        let (bindings, tokens) = bound_or(bound, &mapping, &new.markdown);
+        self.save_bound_locked(&lock, new, bindings, tokens)
     }
 
     /// [`Self::save_shared_reply`] in place of AI Reply `id`: the same id,
@@ -195,7 +194,7 @@ impl Vault {
         self.update_shared_reply_bound(id, from, title, markdown, None)
     }
 
-    /// [`Self::update_shared_reply`] with the tab's `bindings`
+    /// [`Self::update_shared_reply`] with the tab's reading (`bound`)
     /// ([`Self::save_shared_reply_bound`]).
     pub fn update_shared_reply_bound(
         &self,
@@ -203,7 +202,7 @@ impl Vault {
         from: &SharedFrom,
         title: String,
         markdown: String,
-        bindings: Option<Vec<Binding>>,
+        bound: Option<Bound>,
     ) -> Result<Reply, VaultError> {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
@@ -211,9 +210,11 @@ impl Vault {
         let lock = self.write_lock()?;
         let stored: Reply = self.load_record(id)?;
         let (owner, mapping) = self.shared_owner(from)?;
+        let (bindings, tokens) = bound_or(bound, &mapping, &markdown);
         let reply = Reply {
             id: stored.id,
-            bindings: bindings.unwrap_or_else(|| mapping.bindings(&markdown)),
+            bindings,
+            tokens,
             owner,
             title,
             source_app: stored.source_app,
@@ -231,7 +232,7 @@ impl Vault {
         mapping: &Mapping,
     ) -> Result<Reply, VaultError> {
         let bindings = mapping.bindings(&new.markdown);
-        self.save_bound_locked(lock, new, bindings)
+        self.save_bound_locked(lock, new, bindings, None)
     }
 
     fn save_bound_locked(
@@ -239,10 +240,12 @@ impl Vault {
         lock: &WriteLock<'_>,
         new: NewReply,
         bindings: Vec<Binding>,
+        tokens: Option<Vec<ReplyToken>>,
     ) -> Result<Reply, VaultError> {
         let reply = Reply {
             id: new_id()?,
             bindings,
+            tokens,
             owner: new.owner,
             title: new.title,
             source_app: new.source_app,
@@ -283,15 +286,15 @@ impl Vault {
     /// What `reply` restores with: each bound identity's originals now,
     /// read in the mapping its owner has now. An identity forgotten or
     /// gone restores nothing, and no alias it did not bind is read.
-    pub fn reply_map(&self, reply: &Reply) -> Result<RestoreMap, VaultError> {
-        Ok(self.owner_mapping(&reply.owner)?.reply_map(&reply.bindings))
+    pub fn reply_map(&self, reply: &Reply) -> Result<ReplyMap, VaultError> {
+        Ok(self.owner_mapping(&reply.owner)?.saved_reply_map(reply))
     }
 
     /// The AI Reply `id` restored for reading: [`Self::reply_map`] applied
     /// to its text.
     pub fn restore_reply(&self, id: &str) -> Result<RestoredText, VaultError> {
         let reply = self.reply(id)?;
-        Ok(self.reply_map(&reply)?.restore_in_place(&reply.markdown))
+        Ok(self.reply_map(&reply)?.restore(&reply.markdown))
     }
 
     /// Promote to Document (#1091 Decision 3): a new Document in the AI
@@ -333,9 +336,7 @@ impl Vault {
                 }
             }
         };
-        let markdown = (mapping.reply_map(&reply.bindings))
-            .restore_in_place(&reply.markdown)
-            .text;
+        let markdown = mapping.saved_reply_map(reply).restore(&reply.markdown).text;
         let new = NewDocument {
             project,
             title: reply.title.clone(),
@@ -546,4 +547,18 @@ fn sort_newest_first(replies: &mut [ReplySummary]) {
             .then_with(|| a.title.cmp(&b.title))
             .then_with(|| a.id.cmp(&b.id))
     });
+}
+
+/// What a save binds: the tab's reading of the reply, token by token, else
+/// the owner's mapping read alias by alias (exact at rest, where an alias
+/// names one identity).
+fn bound_or(
+    bound: Option<Bound>,
+    mapping: &Mapping,
+    markdown: &str,
+) -> (Vec<Binding>, Option<Vec<ReplyToken>>) {
+    match bound {
+        Some(bound) => (bound.bindings, Some(bound.tokens)),
+        None => (mapping.bindings(markdown), None),
+    }
 }

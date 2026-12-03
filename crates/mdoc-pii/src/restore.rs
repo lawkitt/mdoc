@@ -437,7 +437,10 @@ impl RestoreMap {
         let (mut restored, mut unresolved, mut values) = (Vec::new(), Vec::new(), HashSet::new());
         let mut at = 0;
         for (range, identity) in tokens {
+            // A span out of order, empty or past the text (a stored reading
+            // gone bad) is left as it stands.
             let fits = range.start >= at
+                && range.start < range.end
                 && range.end <= text.len()
                 && text.is_char_boundary(range.start)
                 && text.is_char_boundary(range.end);

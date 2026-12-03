@@ -358,16 +358,17 @@ fn a_reply_saved_during_a_projects_merge_keeps_it_after_an_undo(cx: &mut TestApp
     );
     assert!(notice.is_some_and(|n| n.starts_with("These names stay merged")));
     assert_eq!(saved.markdown, "PERSON_2 owes PERSON_2. Today.");
-    assert_eq!(saved.bindings.len(), 1);
+    // Each token keeps whom the box read it as (#1572): one alias, two ids,
+    // both restoring as the one the merge left.
+    assert_eq!(saved.bindings.len(), 2);
     assert_eq!(page_text(&tabs, cx), one, "the saved reply's page");
 }
 
-/// #1572, pinned: the box cleared after a save during a merge, then the
-/// merge undone. The saved reply holds one alias for two people and one
-/// binding, so its page restores one person twice. It fails for that
-/// reason until fixed; then `should_panic` comes off.
+/// #1572: the box cleared after a save during a merge, then the merge
+/// undone. The saved reply holds one alias for two people, but each token
+/// keeps the id the box read it with, so its page restores each person
+/// where they stood, with no box left to repair it.
 #[gpui::test]
-#[should_panic(expected = "#1572: the saved reply restores one person twice")]
 fn a_cleared_box_leaves_its_reply_naming_one_person_twice(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));

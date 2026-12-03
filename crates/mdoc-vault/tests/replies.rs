@@ -944,9 +944,9 @@ fn a_reply_from_a_tab_keeps_the_tabs_bindings() {
     let mut gone = person("PERSON_2", &["Clara Moss"]);
     gone.id = "c".repeat(32);
     let markdown = "PERSON_1 and PERSON_2.";
-    let bindings = mdoc_vault::bindings_of(&[boris.clone(), gone], markdown);
+    let bound = mdoc_vault::bound_of(&[boris.clone(), gone], markdown);
     let reply = vault
-        .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bindings))
+        .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bound))
         .unwrap();
     assert_eq!(
         reply
@@ -964,6 +964,137 @@ fn a_reply_from_a_tab_keeps_the_tabs_bindings() {
         .save_shared_reply(&from, "Reply".into(), None, markdown.into())
         .unwrap();
     assert_eq!(restored(&vault, &plain.id), "Anna Petrova and PERSON_2.");
+}
+
+/// #1572: a tab read one alias as two people (saved during a merge it
+/// undid since): the reply keeps each token's id, so it restores, is
+/// promoted and is delivered by token, each person where they stood.
+#[test]
+fn a_reply_restores_each_token_as_its_tab_read_it() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let note = unfiled(
+        &vault,
+        "PERSON_1 lent to PERSON_2.",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+        ],
+    );
+    let stored = vault.document(&note).unwrap().mapping.exported();
+    let id = |alias: &str| stored.iter().find(|e| e.alias == alias).unwrap().id.clone();
+    let (anna, boris) = (id("PERSON_1"), id("PERSON_2"));
+    let markdown = "PERSON_2 owes PERSON_2. Today.";
+    let mut bound = mdoc_vault::Bound::default();
+    let first = bound.bind("PERSON_2", &anna, false);
+    let second = bound.bind("PERSON_2", &boris, false);
+    bound.tokens = vec![
+        mdoc_vault::ReplyToken {
+            start: 0,
+            end: 8,
+            binding: Some(first),
+        },
+        mdoc_vault::ReplyToken {
+            start: 14,
+            end: 22,
+            binding: Some(second),
+        },
+    ];
+    let from = SharedFrom::Document(note.clone());
+    let reply = vault
+        .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bound))
+        .unwrap();
+    assert_eq!(reply.bindings.len(), 2, "one alias, two people");
+    let both = "Anna Petrova owes Boris Ivanov. Today.";
+    assert_eq!(restored(&vault, &reply.id), both);
+    assert_eq!(
+        Vault::open(&folder.root, &KEY)
+            .unwrap()
+            .restore_reply(&reply.id)
+            .unwrap()
+            .text,
+        both,
+        "as stored"
+    );
+    let promoted = vault.promote_reply(&reply.id).unwrap();
+    assert_eq!(promoted.markdown, both, "promoted");
+}
+
+/// Review of #1577: a token's span gone bad (reversed, empty, past the
+/// text) restores nothing and panics nowhere, and two bindings that
+/// restore as one person count as one value.
+#[test]
+fn a_bad_span_is_left_and_one_person_counts_once() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let note = unfiled(
+        &vault,
+        "PERSON_1 and PERSON_2.",
+        &[person("PERSON_1", &["Anna Petrova"])],
+    );
+    let anna = vault.document(&note).unwrap().mapping.exported()[0]
+        .id
+        .clone();
+    let from = SharedFrom::Document(note.clone());
+    let token = |start, end, binding| mdoc_vault::ReplyToken {
+        start,
+        end,
+        binding,
+    };
+    let mut bound = mdoc_vault::Bound::default();
+    let first = bound.bind("PERSON_1", &anna, false);
+    let second = bound.bind("PERSON_2", &anna, false);
+    bound.tokens = vec![token(0, 8, Some(first)), token(13, 21, Some(second))];
+    let markdown = "PERSON_1 and PERSON_2.";
+    let reply = vault
+        .save_shared_reply_bound(
+            &from,
+            "Reply".into(),
+            None,
+            markdown.into(),
+            Some(bound.clone()),
+        )
+        .unwrap();
+    let both = vault.restore_reply(&reply.id).unwrap();
+    assert_eq!(both.text, "Anna Petrova and Anna Petrova.");
+    assert_eq!(both.values, 1, "one person");
+    bound.tokens = vec![
+        token(8, 0, None),
+        token(13, 13, Some(first)),
+        token(13, 99, None),
+    ];
+    let bad = vault
+        .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bound))
+        .unwrap();
+    assert_eq!(restored(&vault, &bad.id), markdown);
+}
+
+/// A reply saved before 0.5.0 has no tokens: it reads, and restores alias
+/// by alias as it did (at rest an alias names one identity, so that is
+/// exact). One saved without a tab writes none.
+#[test]
+fn a_reply_without_tokens_reads_and_restores_by_alias() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let note = unfiled(
+        &vault,
+        "PERSON_1.",
+        &[person("PERSON_1", &["Anna Petrova"])],
+    );
+    let from = SharedFrom::Document(note.clone());
+    let plain = vault
+        .save_shared_reply(&from, "Reply".into(), None, "PERSON_1 agrees.".into())
+        .unwrap();
+    assert_eq!(plain.tokens, None);
+    let json = serde_json::to_value(&plain).unwrap();
+    assert!(json.get("tokens").is_none(), "nothing new is written");
+    let old: Reply = serde_json::from_value(json).unwrap();
+    assert_eq!(old, plain);
+    let mapping = vault.document(&note).unwrap().mapping;
+    assert_eq!(
+        mapping.saved_reply_map(&old).restore(&old.markdown).text,
+        "Anna Petrova agrees."
+    );
 }
 
 /// Review of #1530, round 2, finding 4: a reply bound to an id that a new

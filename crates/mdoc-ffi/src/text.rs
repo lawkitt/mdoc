@@ -1,6 +1,6 @@
 //! Shared records: a byte range in a document's text, and a reply restored
 //! in place, which the session and the Vault's replies both give.
-use mdoc_pii::restore::RestoreMap;
+use mdoc_pii::restore::{RestoreMap, RestoredText};
 
 /// A byte range in UTF-8 text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
@@ -37,7 +37,11 @@ pub struct RestoredReply {
 
 impl RestoredReply {
     pub(crate) fn of(map: &RestoreMap, reply: &str) -> Self {
-        let restored = map.restore_in_place(reply);
+        Self::from_restored(map.restore_in_place(reply), !map.is_empty())
+    }
+
+    /// A restoration already made; `restorable` as for [`Self::of`].
+    pub(crate) fn from_restored(restored: RestoredText, restorable: bool) -> Self {
         Self {
             restored: restored
                 .restored
@@ -52,7 +56,7 @@ impl RestoredReply {
                 .filter_map(|range| restored.text.get(range.clone()))
                 .collect::<std::collections::HashSet<_>>()
                 .len() as u64,
-            restorable: !map.is_empty(),
+            restorable,
             text: restored.text,
         }
     }

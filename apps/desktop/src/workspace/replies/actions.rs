@@ -9,9 +9,9 @@ use crate::workspace::{
 };
 use crate::{review::SavedReplyRow, ui::style};
 use gpui::{Context, PromptLevel, Window, prelude::*};
-use mdoc_pii::restore::{RestoreMap, RestoredText};
+use mdoc_pii::restore::RestoredText;
 use mdoc_store::document_id::VaultId;
-use mdoc_vault::{Reply, ReplyOwner, SharedFrom, VaultError};
+use mdoc_vault::{Reply, ReplyMap, ReplyOwner, SharedFrom, VaultError};
 
 impl Workspace {
     /// The reply in tab `tab`'s box settled, or Open reply asked for it:
@@ -64,7 +64,7 @@ impl Workspace {
             let name = view.read(cx).display_name();
             name.strip_suffix(".md").unwrap_or(&name).to_string()
         });
-        let bindings = self.tab_view(tab).map_or_else(Vec::new, |view| {
+        let bound = self.tab_view(tab).map_or_else(Default::default, |view| {
             let view = view.read(cx);
             let mut identities = view.pii.review().export_identities();
             // The tab's review holds only its own names; a reply may name
@@ -84,14 +84,14 @@ impl Workspace {
                 .cloned()
                 .collect();
             identities.extend(others);
-            mdoc_vault::bindings_of(&identities, &markdown)
+            mdoc_vault::bound_of(&identities, &markdown)
         });
         let save = ReplySave::Pasted {
             tab,
             document,
             title: text::reply_to(title),
             markdown,
-            bindings,
+            bound,
         };
         self.document_writer.next_op += 1;
         let target = Target::Op(self.document_writer.next_op);
@@ -174,14 +174,14 @@ impl Workspace {
                 if self.projects.moving.contains(&document) {
                     return;
                 }
-                let (saved, unsaved, title, bindings) = view.read_with(cx, |view, _| {
+                let (saved, unsaved, title, bound) = view.read_with(cx, |view, _| {
                     let name = view.display_name();
                     let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
                     (
                         view.reply.saved_id(),
                         view.reply.unsaved(),
                         text::reply_to(stem),
-                        view.reply.bindings(),
+                        view.reply.bound(),
                     )
                 });
                 let unready = unsaved.as_ref().and_then(|_| self.names_unsaved(tab, cx));
@@ -201,9 +201,9 @@ impl Workspace {
                     }
                     Some((markdown, revision)) => {
                         let from = SharedFrom::Document(document.as_str().to_string());
-                        // Each alias means whom the box read it as, not
-                        // whoever the stored names give it.
-                        let bindings = Some(bindings.clone());
+                        // Each token means whom the box read it as, not
+                        // whoever the stored names give its alias.
+                        let bound = Some(bound.clone());
                         // One fill of the box makes one reply, its id kept
                         // across edits: a document promoted from it still
                         // finds it. Deleted meanwhile, it is saved anew.
@@ -213,7 +213,7 @@ impl Workspace {
                                 &from,
                                 title.clone(),
                                 markdown.clone(),
-                                bindings.clone(),
+                                bound.clone(),
                             ) {
                                 Err(VaultError::NotFound { .. }) => None,
                                 result => Some(result),
@@ -221,7 +221,7 @@ impl Workspace {
                             None => None,
                         };
                         let result = updated.unwrap_or_else(|| {
-                            vault.save_shared_reply_bound(&from, title, None, markdown, bindings)
+                            vault.save_shared_reply_bound(&from, title, None, markdown, bound)
                         });
                         match result {
                             Ok(reply) => {
@@ -253,7 +253,7 @@ impl Workspace {
                 document,
                 title,
                 markdown,
-                bindings,
+                bound,
             } => {
                 let from = SharedFrom::Document(document.as_str().to_string());
                 let id = match self.names_unsaved(tab, cx) {
@@ -266,7 +266,7 @@ impl Workspace {
                         title,
                         None,
                         markdown,
-                        Some(bindings),
+                        Some(bound),
                     ) {
                         Ok(reply) => Some(reply.id),
                         Err(error) => {
@@ -375,9 +375,9 @@ impl Workspace {
     pub(in crate::workspace) fn reply_restore_map(
         &self,
         reply: &Reply,
-    ) -> Result<RestoreMap, VaultError> {
+    ) -> Result<ReplyMap, VaultError> {
         let Some(vault) = self.vault.vault() else {
-            return Ok(RestoreMap::new(Vec::new()));
+            return Ok(ReplyMap::empty());
         };
         let project = |id: &str| match self.projects.project(id) {
             Some(project) => Ok(project.mapping.clone()),
@@ -393,7 +393,7 @@ impl Workspace {
                 }
             }
         };
-        Ok(mapping.reply_map(&reply.bindings))
+        Ok(mapping.saved_reply_map(reply))
     }
 
     /// Restore the shown reply again when the names it binds changed.
@@ -407,13 +407,13 @@ impl Workspace {
         let map = match self.reply_restore_map(reply) {
             Ok(map) => map,
             // Its owner is gone: nothing restores.
-            Err(_) => RestoreMap::new(Vec::new()),
+            Err(_) => ReplyMap::empty(),
         };
         let identities = map.identities().to_vec();
         if page.made_from.as_ref() == Some(&identities) {
             return;
         }
-        let restored = map.restore_in_place(&reply.markdown);
+        let restored = map.restore(&reply.markdown);
         let theme = self.window.theme.get();
         let marks = crate::review::reply_marks(&restored, theme);
         let page = self.reply_page.as_mut().unwrap();
