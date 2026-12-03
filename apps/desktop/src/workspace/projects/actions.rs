@@ -227,6 +227,9 @@ impl Workspace {
         let link = ProjectLink::of(project);
         let identities = project.mapping.exported();
         let reserved = project.mapping.reserved_aliases();
+        let forgotten = project
+            .mapping
+            .forgotten_keys(&view.read(cx).pii.review().current_keys());
         let skip = project.skipped();
         let lists = project.lists.clone();
         let dismissed = project.dismissed_hints.clone();
@@ -242,7 +245,10 @@ impl Workspace {
             if restored {
                 // Its review came back as saved: each of its identities
                 // follows the Project's of its id, and it proposes the names
-                // it lacks.
+                // it lacks. A name this window's Project forgot goes first:
+                // the Vault took out what its stored Project forgot, and a
+                // Forget may still wait to be written (#1547).
+                view.pii.review_mut().forget_keys(&forgotten);
                 view.pii.review_mut().reserve_aliases(&reserved);
                 view.project.attach(Some(link));
                 view.sync_project_identities(&identities, &identities, cx);

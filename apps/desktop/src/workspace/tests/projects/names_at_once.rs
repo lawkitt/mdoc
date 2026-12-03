@@ -948,23 +948,20 @@ fn a_merge_never_gives_a_new_name_a_forgotten_alias(cx: &mut TestAppContext) {
     }
 }
 
-/// The property test's hang (#1533): a member closed while Forget takes two
-/// of its names reopens with both in its saved review, and a merge of one
-/// into the other gives the survivor, whose id the Project keeps only as
-/// forgotten, a forgotten alias as an earlier one. Each fold joined again
-/// and numbered the survivor anew, never dropping that alias, for ever.
-/// Bounded: a few folds, and the aliases stop changing.
+/// #1547: a member closed while Forget takes its names reopens without
+/// them. Its text keeps the aliases as they stood, no new alias gives the
+/// names back, its review knows neither, and a reply pasted there restores
+/// none of them. It replaces the test of the property test's hang (#1533),
+/// a merge of the two names such a member brought back, which can no
+/// longer be made.
 #[gpui::test]
-fn a_merge_of_two_forgotten_names_settles(cx: &mut TestAppContext) {
-    let names = [
-        ("Northwind Ltd", Organization),
-        ("Elm Row LLP", Organization),
-    ];
+fn a_closed_member_reopens_without_the_forgotten_names(cx: &mut TestAppContext) {
+    let names = [("Anna Petrova", Person), ("Boris Ivanov", Person)];
     let mut m = members(
         cx,
         [
-            "Northwind Ltd and Elm Row LLP paid.",
-            "Elm Row LLP and Northwind Ltd met.",
+            "Anna Petrova paid Boris Ivanov.",
+            "Boris Ivanov paid Anna Petrova.",
         ],
         &names,
     );
@@ -973,7 +970,10 @@ fn a_merge_of_two_forgotten_names_settles(cx: &mut TestAppContext) {
         Some(mdoc_store::document_id::DocumentId::Vault(id)) => id,
         _ => panic!("a Vault document"),
     });
-    let keys = first.read_with(m.cx, |view, _| [view.key_of("ORG_1"), view.key_of("ORG_2")]);
+    let before = m.text(&first);
+    let keys = first.read_with(m.cx, |view, _| {
+        [view.key_of("PERSON_1"), view.key_of("PERSON_2")]
+    });
     let find = |m: &mut Members| {
         let tabs = m.tabs.clone();
         (m.cx).update(|_, cx| {
@@ -997,37 +997,136 @@ fn a_merge_of_two_forgotten_names_settles(cx: &mut TestAppContext) {
     m.cx.run_until_parked();
     let tab = find(&mut m).unwrap();
     let first = view_of(&m.tabs, m.cx, tab);
-    first.update(m.cx, |view, cx| {
-        let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_2").unwrap();
-        let into = review.identity_by_alias("ORG_1").unwrap();
-        view.merge_identities(from, into, cx);
+    m.settle();
+    assert_eq!(m.text(&first), before, "the aliases stay as they stood");
+    let known: Vec<String> = first.read_with(m.cx, |view, _| {
+        (view.pii.review().export_identities().into_iter())
+            .flat_map(|e| {
+                e.originals
+                    .iter()
+                    .map(|o| o.to_string())
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     });
-    let aliases = |m: &mut Members| {
-        first.read_with(m.cx, |view, _| {
-            let mut aliases: Vec<_> = (view.pii.review().export_identities())
-                .into_iter()
-                .map(|e| (e.alias, e.previous))
-                .collect();
-            aliases.sort();
-            aliases
+    assert!(known.is_empty(), "the review knows {known:?}");
+    // With no name to restore, the reply is refused rather than saved.
+    m.cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+        "PERSON_1 replied to PERSON_2.".into(),
+    ));
+    first.update_in(m.cx, |view, window, cx| {
+        view.paste_ai_response(&PasteAiResponse, window, cx)
+    });
+    m.cx.run_until_parked();
+    assert!(vault(&m.tabs, m.cx).replies().is_empty());
+    assert!(m.names().is_empty(), "{:?}", m.names());
+}
+
+/// Review of #1580, finding 1: a closed member opened while the Forget
+/// still waits to be written. The Vault reads the Project as stored, which
+/// still knows the names; the window's Project, which forgot them, takes
+/// them out before anything shows.
+#[gpui::test]
+fn a_closed_member_opened_before_the_forget_is_written_shows_no_name(cx: &mut TestAppContext) {
+    let names = [("Anna Petrova", Person), ("Boris Ivanov", Person)];
+    let mut m = members(
+        cx,
+        [
+            "Anna Petrova paid Boris Ivanov.",
+            "Boris Ivanov paid Anna Petrova.",
+        ],
+        &names,
+    );
+    let first = m.first.clone();
+    let document = first.read_with(m.cx, |view, _| match view.session.document.id() {
+        Some(mdoc_store::document_id::DocumentId::Vault(id)) => id,
+        _ => panic!("a Vault document"),
+    });
+    let before = m.text(&first);
+    let keys = first.read_with(m.cx, |view, _| {
+        [view.key_of("PERSON_1"), view.key_of("PERSON_2")]
+    });
+    let find = |m: &mut Members| {
+        let tabs = m.tabs.clone();
+        (m.cx).update(|_, cx| {
+            let id = mdoc_store::document_id::DocumentId::Vault(document.clone());
+            tabs.read(cx).find_document(&id, None, cx)
         })
     };
-    m.settle();
-    let settled = aliases(&mut m);
-    for _ in 0..4 {
-        m.cx.executor()
-            .advance_clock(std::time::Duration::from_millis(800));
-        m.cx.run_until_parked();
-        assert_eq!(aliases(&mut m), settled, "each fold numbers it again");
-    }
-    let reserved = project(&m.tabs, m.cx, &id).mapping.reserved_aliases();
-    for (_, previous) in &settled {
-        assert!(
-            !previous.iter().any(|p| reserved.contains(p)),
-            "{settled:?}"
-        );
-    }
+    let tab = find(&mut m).unwrap();
+    m.tabs
+        .update_in(m.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+    m.cx.run_until_parked();
+    // The Forget as the window holds it, its write not yet made.
+    let id = m.project.clone();
+    m.tabs.update(m.cx, |tabs, _| {
+        tabs.projects.edit(&id, |project| {
+            for key in &keys {
+                assert!(project.forget_identity(key));
+            }
+            Some(())
+        })
+    });
+    m.tabs.update_in(m.cx, |tabs, window, cx| {
+        tabs.open_vault_document(document.clone(), window, cx)
+    });
+    m.cx.run_until_parked();
+    let tab = find(&mut m).unwrap();
+    let first = view_of(&m.tabs, m.cx, tab);
+    assert_eq!(m.text(&first), before);
+    let known: Vec<String> = first.read_with(m.cx, |view, _| {
+        (view.pii.review().export_identities().into_iter())
+            .flat_map(|e| {
+                e.originals
+                    .iter()
+                    .map(|o| o.to_string())
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    });
+    assert!(known.is_empty(), "the review knows {known:?}");
+}
+
+/// Review of #1580 on 1d867894, finding 2: a member a v0.4.0 Vault kept,
+/// holding one name apart under its earlier alias, reopened while the
+/// Forget of that name waits to be written: neither alias's wording shows.
+#[gpui::test]
+fn a_queued_forget_takes_a_v0_4_0_earlier_alias_out_of_a_reopened_member(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = crate::workspace::tests::ai::project::fixture();
+    let anna = {
+        let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
+        v0_4_0_earlier_alias(
+            &vault,
+            &fixture.lease,
+            &fixture.lease_doc,
+            "Anna Petrova met A. Petrova.",
+        )
+    };
+    let (tabs, cx) = crate::workspace::tests::ai::project::boot_fixture(cx, &fixture);
+    let lease = fixture.lease.clone();
+    tabs.update(cx, |tabs, _| {
+        tabs.projects.edit(&lease, |project| {
+            project.forget_identity(&anna).then_some(())
+        })
+    });
+    let id = mdoc_store::document_id::VaultId::parse(&fixture.lease_doc).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(id, window, cx)
+    });
+    cx.run_until_parked();
+    let known = cx.update(|_, cx| {
+        let tabs = tabs.read(cx);
+        let view = tabs.tab_view(tabs.companion_tab(&fixture.lease_doc, cx)?)?;
+        let review = view.read(cx).pii.review();
+        Some(
+            (review.export_identities().into_iter())
+                .flat_map(|e| e.originals.into_iter().map(|o| o.to_string()))
+                .collect::<Vec<_>>(),
+        )
+    });
+    assert_eq!(known, Some(Vec::new()));
+    crate::document::DocumentView::hold_scans(false);
 }
 
 /// A mark undone and made again takes back its identity and alias, which

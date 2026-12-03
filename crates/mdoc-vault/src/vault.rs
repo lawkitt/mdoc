@@ -597,7 +597,8 @@ impl Vault {
     /// Document moved into a Project since the user was asked is never
     /// deleted. `Ok(false)` when one was moved, and nothing is deleted.
     /// One that can't be read (another key, damaged) was never moved by
-    /// this Vault and is deleted.
+    /// this Vault and is deleted. Its place is read from its own file, so
+    /// a Project it moved into that can't be read keeps it too.
     pub fn delete_unfiled_documents(&self, ids: &[String]) -> Result<bool, VaultError> {
         if !ids.iter().all(|id| is_id(id)) {
             return Err(VaultError::InvalidId);
@@ -605,7 +606,7 @@ impl Vault {
         let lock = self.write_lock()?;
         self.refresh()?;
         for id in ids {
-            match self.load_record::<Document>(id) {
+            match self.load_sealed::<Document>(id) {
                 Ok(document) if document.project.is_some() => return Ok(false),
                 Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
                 _ => {}
@@ -739,6 +740,9 @@ impl Vault {
         let mut record = stored.clone();
         change(&mut record);
         record.settle(&stored, self.next_revision(&stored)?, now());
+        // A review it was given may hold a name forgotten since it was
+        // read (#1547).
+        self.line_up(&mut record)?;
         self.write_record(lock, &record)?;
         Ok(record)
     }
@@ -775,22 +779,46 @@ impl Vault {
         }
         let mut record = record.clone();
         record.settle(&stored, record.revision(), now());
+        // Read before a Forget another handle made, its revision unchanged
+        // by it: it may hold the name (#1547).
+        self.line_up(&mut record)?;
         self.write_record(&lock, &record)?;
         Ok(Saved::Written)
     }
 
     fn load_record<R: Record>(&self, id: &str) -> Result<R, VaultError> {
+        let mut record = self.load_sealed::<R>(id)?;
+        self.line_up(&mut record)?;
+        Ok(record)
+    }
+
+    /// Line `record`'s saved review up with its mapping as stored
+    /// ([`Record::keyed`]).
+    /// A Project that is gone reads as damaged here, never as not found:
+    /// that would say the record itself is gone, and a caller would take
+    /// it for deleted.
+    fn line_up<R: Record>(&self, record: &mut R) -> Result<(), VaultError> {
+        record.keyed(
+            &|project| match self.load_record::<crate::records::Project>(project) {
+                Ok(project) => Ok(project.mapping),
+                Err(VaultError::NotFound { .. }) => Err(VaultError::Damaged {
+                    kind: ObjectKind::Project,
+                    id: project.to_string(),
+                }),
+                Err(error) => Err(error),
+            },
+        )
+    }
+
+    /// `id` as its file holds it, its review not yet lined up with its
+    /// mapping: what a check of its place reads, which no Project it
+    /// names can fail.
+    fn load_sealed<R: Record>(&self, id: &str) -> Result<R, VaultError> {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
         match load::<R>(&self.sealer, &R::path(&self.root, id), id) {
-            Ok((mut record, _)) => {
-                record.keyed(&|project| {
-                    (self.load_record::<crate::records::Project>(project))
-                        .map(|project| project.mapping)
-                })?;
-                Ok(record)
-            }
+            Ok((record, _)) => Ok(record),
             Err(LoadError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(not_found::<R>(id)),
             Err(LoadError::Io(e)) => Err(e.into()),
             Err(LoadError::Rejected | LoadError::Damaged) => Err(VaultError::Damaged {

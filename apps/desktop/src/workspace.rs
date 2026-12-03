@@ -30,7 +30,7 @@ use std::{
 mod actions;
 use actions::check_ocr;
 mod ai;
-pub(crate) use ai::companion::{CompanionContent, CompanionProposal, ReviewMark, ReviewStep};
+pub(crate) use ai::companion::{CompanionContent, CompanionMarks, CompanionProposal, ReviewStep};
 mod app_actions;
 pub(crate) use app_actions::bind as bind_app_actions;
 #[cfg(all(

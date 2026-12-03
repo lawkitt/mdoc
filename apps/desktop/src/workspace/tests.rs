@@ -678,3 +678,74 @@ fn tab_row_focused(tabs: &Entity<Workspace>, id: u64, cx: &mut VisualTestContext
     let focus = tree_row_focus(tabs, id, cx);
     cx.update(|window, _| focus.is_focused(window))
 }
+
+/// Document `document` of Project `project` as a v0.4.0 Vault kept it
+/// (#1547, review of #1580 on 1d867894): the Project holds one name,
+/// Anna Petrova as `PERSON_1`, with `PERSON_3` its earlier alias; the
+/// review of `text` holds her apart under both aliases, with no ids. Its
+/// write gives the earlier one a fallback id. The id of her record.
+fn v0_4_0_earlier_alias(
+    vault: &mdoc_vault::Vault,
+    project: &str,
+    document: &str,
+    text: &str,
+) -> String {
+    let named = |alias: &str, originals: &[&str]| mdoc_pii::restore::ExportedIdentity {
+        id: String::new(),
+        absorbed: Vec::new(),
+        alias: alias.into(),
+        previous: Vec::new(),
+        category: mdoc_pii::Category::Person,
+        custom: false,
+        originals: originals.iter().map(|o| (*o).into()).collect(),
+    };
+    let stored = vault
+        .update_project(project, |p| {
+            p.mapping
+                .merge(&[named("PERSON_1", &["Anna Petrova", "A. Petrova"])]);
+            let anna = (p.mapping.identities.iter_mut())
+                .find(|i| i.alias == "PERSON_1")
+                .unwrap();
+            anna.previous.push("PERSON_3".into());
+        })
+        .unwrap();
+    let anna = stored
+        .mapping
+        .identity_named("PERSON_1")
+        .unwrap()
+        .id
+        .clone();
+    let apart = [
+        named("PERSON_1", &["Anna Petrova"]),
+        named("PERSON_3", &["A. Petrova"]),
+    ];
+    let mut review = mdoc_pii::Review::default();
+    review.refresh(text);
+    let seeded = review.seed(&apart, text);
+    review.relink(text, &apart, &seeded, 0);
+    let mut json = serde_json::to_value(review.save()).unwrap();
+    json["format"] = 1.into();
+    fn strip(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(map) => {
+                map.remove("key");
+                map.remove("absorbed");
+                map.values_mut().for_each(strip);
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut json);
+    let old: mdoc_pii::saved::SavedReview = serde_json::from_value(json).unwrap();
+    assert!(old.lacks_keys());
+    vault
+        .update_document(document, |d| {
+            d.markdown = text.into();
+            d.scanned = true;
+            d.review = Some(old);
+            d.set_ready(false);
+        })
+        .unwrap();
+    anna
+}

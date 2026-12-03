@@ -63,6 +63,20 @@ impl SavedReview {
             .any(|identity| identity.key.is_empty())
     }
 
+    /// Whether it holds an identity at all.
+    pub fn has_identities(&self) -> bool {
+        !self.identities.is_empty()
+    }
+
+    /// Whether an identity here has one of the mapping ids `keys` now: its
+    /// edit's, else the one it was created with.
+    pub fn holds_any_key(&self, keys: &[String]) -> bool {
+        self.identities.iter().any(|identity| {
+            let edited = self.policy.edited.iter().find(|e| e.id == identity.id);
+            keys.contains(&edited.unwrap_or(identity).key)
+        })
+    }
+
     /// Give each identity saved without an id one at load: `by_alias`
     /// gives the id of the mapping's identity its alias names, and whether
     /// that is its alias now; else `fallback` gives one from the
@@ -108,6 +122,26 @@ impl SavedReview {
         if !self.lacks_keys() {
             self.format = self.format.max(FORMAT);
         }
+    }
+
+    /// Each identity's alias and mapping id now: its edit's, else those it
+    /// was created with.
+    pub fn current_keys(&self) -> Vec<(String, String)> {
+        (self.identities.iter())
+            .map(|identity| {
+                let now = (self.policy.edited.iter())
+                    .find(|e| e.id == identity.id)
+                    .unwrap_or(identity);
+                (now.alias.clone(), now.key.clone())
+            })
+            .collect()
+    }
+
+    /// Saved again as `before` was, still finding its names when that one
+    /// was: a restore over its text that found them again knew no
+    /// detector, so a move still owes it a scan.
+    pub fn still_finding_as(&mut self, before: &SavedReview) {
+        self.awaiting_discovery |= before.awaiting_discovery;
     }
 }
 

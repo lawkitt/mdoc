@@ -158,9 +158,11 @@ pub(crate) trait Record: Clone + Serialize + DeserializeOwned {
     /// As read from its file, before anyone sees it: fill in what an older
     /// build left out.
     fn loaded(&mut self) {}
-    /// After [`Self::loaded`]: give a review saved before identity ids
-    /// the ids of its mapping, which `project` reads for a Project's id. A
-    /// Project that can't be read is an error, never an empty mapping.
+    /// After [`Self::loaded`]: line a saved review up with its mapping,
+    /// which `project` reads for a Project's id: a review saved before
+    /// identity ids gets the mapping's ids, and one holding a name the
+    /// mapping forgot loses it. A Project that can't be read is an error,
+    /// never an empty mapping.
     fn keyed(
         &mut self,
         _project: &dyn Fn(&str) -> Result<crate::mapping::Mapping, crate::VaultError>,
@@ -237,35 +239,66 @@ impl Record for Document {
         self.revision = revision;
         self.updated = now;
     }
-    /// A Document imported before `unconverted` existed says so here, so a
-    /// write that changes something else keeps it waiting.
+    /// A review saved before identity ids gets them here, and one still
+    /// holding a name its mapping forgot loses it (#1547): a Forget reaches
+    /// the members open at that moment, and every other one at its next
+    /// read, before anyone sees it.
     fn keyed(
         &mut self,
         project: &dyn Fn(&str) -> Result<crate::mapping::Mapping, crate::VaultError>,
     ) -> Result<(), crate::VaultError> {
-        let Some(review) = self.review.as_mut().filter(|review| review.lacks_keys()) else {
+        let Some(review) = (self.review.as_mut()).filter(|review| review.has_identities()) else {
             return Ok(());
         };
+        let lacks_keys = review.lacks_keys();
+        // A Project that can't be read is an error, never a review read as
+        // saved: it may hold a name the Project forgot.
         let mapping = match &self.project {
             Some(id) => project(id)?,
             None => self.mapping.clone(),
         };
-        // A name no mapping knows gets an id from the Document's id and its
-        // number in the review: the same at every read until a save keeps
-        // it, so two reads never disagree.
-        let document = self.id.clone();
-        review.fill_keys(
-            |alias| {
-                (mapping.identity_named(alias))
-                    .map(|i| (i.id.clone(), i.alias == alias, i.folded.clone()))
-            },
-            |number| {
-                let digest = sha2::Sha256::digest(format!("mdoc-identity:{document}:{number}"));
-                digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
-            },
-        );
+        if lacks_keys {
+            // A name no mapping knows gets an id from the Document's id and
+            // its number in the review: the same at every read until a save
+            // keeps it, so two reads never disagree.
+            let document = self.id.clone();
+            review.fill_keys(
+                |alias| {
+                    (mapping.identity_named(alias))
+                        .map(|i| (i.id.clone(), i.alias == alias, i.folded.clone()))
+                },
+                |number| {
+                    let digest = sha2::Sha256::digest(format!("mdoc-identity:{document}:{number}"));
+                    digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
+                },
+            );
+        }
+        let forgotten = mapping.forgotten_keys(&review.current_keys());
+        // Forgotten for good (#1527 Decision 16 takes the names merged into
+        // it too): no alias, wording or reply binding of it comes back. By
+        // the id it has now: one a move gave a new id since keeps it. A
+        // review that no longer fits its text is dropped at open anyway.
+        if review.holds_any_key(&forgotten)
+            && let Ok(mut restored) = mdoc_pii::Review::restore(review.clone(), &self.markdown, 0)
+        {
+            restored.forget_keys(&forgotten);
+            restored.reserve_aliases(&mapping.reserved_aliases_for(&self.id));
+            let before = std::mem::replace(review, restored.save());
+            review.still_finding_as(&before);
+            // Counted as a save counts them, so the next write keeps them
+            // with the review.
+            if self.counts.is_some() {
+                self.counts = Some(crate::records::ReviewCounts {
+                    proposed: restored.remaining() as u64,
+                    replaced: restored.applied().len() as u64,
+                    kept: restored.kept_mentions().len() as u64,
+                });
+            }
+        }
         Ok(())
     }
+    /// A Document imported before `unconverted` existed says so here, so a
+    /// write that changes something else keeps it waiting.
     fn loaded(&mut self) {
         self.unconverted = self.pending_conversion();
     }

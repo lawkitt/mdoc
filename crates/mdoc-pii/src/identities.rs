@@ -643,6 +643,28 @@ impl Review {
             self.forget_identity(id);
         }
     }
+    /// Forget each identity whose mapping id is now one of `keys`, the ids
+    /// its mapping forgot (#1547): a review saved, or reopened, before the
+    /// Forget reached it. One a move gave a new id since keeps it. Whether
+    /// any was forgotten.
+    pub fn forget_keys(&mut self, keys: &[String]) -> bool {
+        let mut any = false;
+        for key in keys {
+            while let Some(id) = self.identity_by_key(key) {
+                self.forget_identity(id);
+                any = true;
+            }
+        }
+        any
+    }
+    /// Each identity's alias and mapping id now, as
+    /// [`super::saved::SavedReview::current_keys`] gives them saved.
+    pub fn current_keys(&self) -> Vec<(String, String)> {
+        (self.identities.ids())
+            .filter_map(|id| self.identity(id))
+            .map(|identity| (identity.alias.clone(), identity.key.clone()))
+            .collect()
+    }
     /// Stop proposing `category`: forget its identities that are
     /// scan proposals only. An identity that replaced text (now or in undo
     /// history), or that has a manual, Project or restored variant, stays.
