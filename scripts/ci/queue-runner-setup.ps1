@@ -165,21 +165,22 @@ if ($LASTEXITCODE -ne 0) { throw 'gh is not logged in' }
 $dns = ((& tailscale status --self --peers=false --json) | ConvertFrom-Json).Self.DNSName.TrimEnd('.')
 if (-not $dns) { throw "could not read this machine's tailnet name" }
 
-# A Git Bash command as a task at logon, this user, and every 5 minutes
-# after: a start while it runs is ignored, so one that ended comes back.
-# Restart-on-failure does not: Task Scheduler sees conhost's exit, not the
-# command's.
+# A Git Bash command as a task at logon, this user, restarted if it ends;
+# with -Repeat (the runners) also every 5 minutes, a start while it runs
+# ignored, so a runner that ended comes back: restart-on-failure never
+# fires, as Task Scheduler sees conhost's exit, not the command's. Not the
+# web task: a server its ended conhost left would answer beside a new one.
 # conhost --headless keeps it from opening a console window, but writes to
 # that console fail (which ends a `set -e` script), so each command sends its
 # output to a file. Priority 4 is normal: Task Scheduler's default, 7, runs
 # every process it starts at below-normal CPU and low I/O priority.
-function Register-CiTask([string] $Name, [string] $Command, [string] $Description) {
+function Register-CiTask([string] $Name, [string] $Command, [string] $Description, [switch] $Repeat) {
     $action = New-ScheduledTaskAction -Execute (Join-Path $env:WINDIR 'System32\conhost.exe') `
         -Argument "--headless `"$bash`" -c `"$Command`""
-    $trigger = @(
-        New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-        New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
-    )
+    $trigger = @(New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME")
+    if ($Repeat) {
+        $trigger += New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+    }
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
         -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -Priority 4
@@ -228,7 +229,7 @@ foreach ($job in $Jobs) {
     $vars = "LOCAL_CI_HOME=$(ConvertTo-BashWord $bashRoot) QUEUE_CI_HOME=$(ConvertTo-BashWord "$bashRoot/queue-$job") QUEUE_CI_JOB=$job"
     Register-CiTask (Get-TaskName $job) `
         "$vars PATH=`$HOME/.cargo/bin:`$PATH exec bash $runner run >>$taskLog 2>&1" `
-        "mdoc merge-queue runner: scripts/queue-runner.sh run, ci/$job"
+        "mdoc merge-queue runner: scripts/queue-runner.sh run, ci/$job" -Repeat
 }
 
 # The results: the local CI web task serves $out already; else this one.

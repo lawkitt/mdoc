@@ -621,6 +621,7 @@ android_running() {
 box_ps1() {
   cat <<'PS1'
 param([int] $Target, [string] $Ready)
+$ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -646,15 +647,17 @@ public static class QueueJobBox {
   }
 }
 '@
-$job = [QueueJobBox]::Hold($Target)
+# The ready file only once the job is inside: never for a job left outside.
+try { $job = [QueueJobBox]::Hold($Target) } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 [IO.File]::WriteAllText($Ready, "$PID")
 try { (Get-Process -Id $Target -ErrorAction Stop).WaitForExit() } catch {}
 PS1
 }
 
-# Puts the job (its shell's pid) in its box; the holder's Windows pid goes to
-# $state/job.box. Without one in 30 s the job goes on unboxed, logged, and
-# kill_job ends it by its process tree alone.
+# Puts the job (its shell's pid) in its box and lets it start; the holder's
+# Windows pid goes to $state/job.box. False, the job still waiting, when the
+# job is not inside in 60 s: start_job then stops it as a runner error, so the
+# commit runs hosted rather than as a job a stop could not end whole.
 box_job() { # pid dir
   local w holder=''
   w=$(ps | awk -v p="$1" 'NR > 1 { if ($1 !~ /^[0-9]+$/) $1 = ""; $0 = $0; if ($1 == p) print $4 }')
@@ -662,17 +665,14 @@ box_job() { # pid dir
   if [ -n "$w" ]; then
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(native_path "$state/box.ps1")" \
       -Target "$w" -Ready "$(native_path "$2/.box")" </dev/null >"$state/box.log" 2>&1 &
-    for _ in $(seq 1 150); do
+    for _ in $(seq 1 300); do
       [ ! -s "$2/.box" ] || break
       sleep 0.2
     done
     holder=$(tr -dc 0-9 <"$2/.box" 2>/dev/null || true)
   fi
-  if [ -n "$holder" ]; then
-    echo "$holder" >"$state/job.box"
-  else
-    log "warning: job $1 runs without its Windows job object; $(head -n 1 "$state/box.log" 2>/dev/null | tr -d '\r')"
-  fi
+  [ -n "$holder" ] || return 1
+  echo "$holder" >"$state/job.box"
   : >"$2/.boxed"
 }
 
@@ -694,10 +694,8 @@ job() { # sha dir clean-reason
   set +m
   local sha=$1 dir=$2 why=$3 step start rc kb
   if $boxed; then
-    for _ in $(seq 1 200); do
-      [ ! -e "$dir/.boxed" ] || break
-      sleep 0.2
-    done
+    # start_job stops it if it is not boxed in 60 s.
+    until [ -e "$dir/.boxed" ]; do sleep 0.2; done
     rm -f "$dir/.boxed" "$dir/.box"
   fi
   cd "$checkout" || exit 3
@@ -796,7 +794,13 @@ EOF
   run_pid=$!
   set +m
   echo "$run_pid" >"$state/job.pid"
-  ! $boxed || box_job "$run_pid" "$run_dir"
+  if $boxed && ! box_job "$run_pid" "$run_dir"; then
+    log "${sha:0:7}: could not put its job in a Windows job object: $(head -n 1 "$state/box.log" 2>/dev/null | tr -d '\r')"
+    echo "queue-runner: could not put the job in a Windows job object; see $state/box.log" >>"$run_dir/log.txt"
+    kill_job "$run_pid"
+    finish error "Runner error: could not contain the job; see the log"
+    return 0
+  fi
   log "started ${sha:0:7} $branch (pid $run_pid)"
 }
 
@@ -1035,7 +1039,8 @@ self_update() { # mode
     return 0
   fi
   log "updated this runner's $files from main@${main:0:7}; restarting"
-  rm -rf "$state/lock"
+  # The lock stays: exec keeps the pid, which lock takes as this runner's,
+  # so `stop` never finds the runner unlocked in between (#1571).
   trap - EXIT
   exec bash "$runner_dir/queue-runner.sh" "$1"
 }
@@ -1128,6 +1133,8 @@ lock() {
   local pid
   if ! mkdir "$state/lock" 2>/dev/null; then
     pid=$(cat "$state/lock/pid" 2>/dev/null || true)
+    # This runner's own, held across its self-update's exec.
+    [ "$pid" != $$ ] || return 0
     ! is_runner "$pid" || die "a $context runner is already running (pid $pid)"
     rm -rf "$state/lock"
     mkdir "$state/lock"
