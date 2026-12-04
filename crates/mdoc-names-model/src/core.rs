@@ -108,9 +108,13 @@ pub trait NamesCore {
     fn name_wording(&mut self, doc: DocId, slots: &[usize]) -> Outcome;
     /// Mark unmarked occurrences of one wording as the name at `to`.
     fn add_wording(&mut self, doc: DocId, slots: &[usize], to: At) -> Outcome;
+    /// Rename the row at `name`: its group's shown name (Decision 27).
     fn rename(&mut self, name: At, alias: &str) -> Outcome;
+    /// Merge the row at `name` into the row at `into`, in one Project.
     fn merge(&mut self, name: At, into: At) -> Outcome;
+    /// Unlink the very name the occurrence refers to from its group.
     fn unmerge(&mut self, name: At) -> Outcome;
+    /// Forget the row at `name`, with every name merged into it.
     fn forget(&mut self, name: At) -> Outcome;
     /// "New alias" for some occurrences of one name in one document.
     fn new_alias(&mut self, doc: DocId, slots: &[usize]) -> Outcome;
