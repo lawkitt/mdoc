@@ -16,6 +16,7 @@ pub struct SavedReview {
     pub applied: Vec<SavedApplied>,       // in source order
     pub assignments: Vec<SavedAssignment>,
     pub exclusions: Vec<SavedExclusion>,  // Keep, Not a name
+    pub left_off: Vec<NameRef>,           // named here, then taken back
     pub owners: Vec<(NameId, NameId)>,    // a name, the name it belongs to
     pub annotation_counters: Vec<(u64, u64)>,
     pub provenance_id: u64,
@@ -97,6 +98,20 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   other name's alias, and a reply to it would restore the wrong person.
 - A move rewrites a saved review with `SavedReview::translated`
   ([names-moves.md](names-moves.md)).
+- `left_off` lists the wordings this document named and took back, by
+  Undo of the mark or by Not a name, until it names one again: today's
+  `Mapping::leave_off` and `not_names_of`, as references. A name one of
+  the document's replies names is never left off.
+- Readiness, `check_selection` and a review's proposals of known names
+  read every wording of the owner's table, through `RestoreMap` built
+  from `Names::names()`, less this document's `left_off`.
+- **Open:** Decision 34 keeps a name whose mark was undone, and does not
+  say whether its document must still replace that wording. `left_off`
+  keeps today's answer, not there; without it an Undo would leave its
+  document not Ready until the name is forgotten.
+- An `owners` pair is read while its first name is no Person or
+  Organization and its second is one, as `set_owner` asks today; a merged
+  owner reads as the name it shows as.
 
 ## Wording numbers
 
@@ -145,10 +160,18 @@ pub struct ReplyToken {
   name.
 - A token names the alias's own holder, never the name it shows as:
   links are followed when it restores.
-- A token restores to the primary wording of the group its name shows in;
-  a token of a forgotten or unknown name stays as written.
+- **Open:** text sent while X was merged into Y carries Y's alias, so
+  after an Unmerge its reply restores Y where the text stood for X
+  (#1589, gap 8).
+- A token restores to the primary wording of the group its name shows in,
+  read through `view::wording` unless a URL or an e-mail address, as
+  today; a token of a forgotten or unknown name stays as written.
 - A reply restores from its owner's table as it is at that moment: a
   Project's, or its Document's Project's, or that Document's own.
+- **Open:** a reply to text copied before its document moved is read
+  against the table the document is in at the save, where its aliases may
+  be other names'. Decision 37 translates saved replies only (#1589,
+  gap 7).
 - The reply box, the Reply view, the Reply page, the Restore extension and
   `deliver_reply` read tokens and restore the same way, from the door,
   `reply_names` or `names_table`, a reply and its table as of one moment

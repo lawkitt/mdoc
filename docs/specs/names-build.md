@@ -16,7 +16,7 @@ wording outside `admit`'s Decision 3 rule and a reply's alias tokens.
 | | `fold_document`, `merge`, `merge_from`, `link`, `links`, `split`, `renames_since` | the door's actions |
 | | `arriving`, `adopt`, `reserve_strays`, `flattened` | `admit` |
 | | `bound`, `root`, `export_of`, `exported`, `identity_named`, `linked_ids` | `Names::name`, `shown`, `names`, `alias_holder` |
-| | `drop_wordings`, `leave_off`, `refill`, `drop_or_note`, `holder`, `not_names_of` | none: Not a name is a document's mark |
+| | `drop_wordings`, `leave_off`, `refill`, `drop_or_note`, `holder`, `not_names_of` | `left_off`, a document's mark |
 | | `numbers`, `next_alias`, `high_water`, `keep_given`, `reserved_aliases`, `reserved_aliases_for`, `forgotten_ids`, `is_forgotten` | the table's `given`, `standing` |
 | | `Binding`, `Bound`, `ReplyMap`, `bindings`, `bindings_of`, `bound_of`, `reply_map`, `saved_reply_map` | `ReplyToken::name` |
 | | `forget` | `Names::forget` |
@@ -28,18 +28,19 @@ wording outside `admit`'s Decision 3 rule and a reply's alias tokens.
 | `crates/mdoc-pii/src/numbering.rs` | `Numbering`, `Numbers` | `Names` |
 | `crates/mdoc-pii/src/restore.rs` | `ExportedIdentity` | `NameView` |
 | | `export_identities`, `export_identities_with_ids`, `seed`, `seed_on_step`, `relink`, `reserve_aliases` | reads through the door; `Review::restore` |
-| | `plan_join`, `plan_join_past`, `JoinPlan`, `Linking`, `sole_holder`, `RestoreMap::realias` | `admit`, `translated` |
+| | `plan_join`, `plan_join_past`, `JoinPlan`, `Linking`, `sole_holder`, `RestoreMap::realias`, `restored_aliases` | `admit`, `translated` |
 | `crates/mdoc-pii/src/identities.rs` | `Identity`, `IdentityStore`'s definitions, `edited`, `retired`, `primary`, `absorbed`, `dropped` and `normalized` | reads through the door |
 | | `rekey`, `follow_merge`, `move_merged`, `split_merged`, `split_wordings`, `take_merged_out`, `moved_occurrences`, `merge_ops`, `unsent_merge_ops`, `mark_merges_sent`, `split_keys`, `absorbed_keys`, `absorb`, `drop_own_keys`, `seed_restoration` | `merge`, `unmerge`, `render` |
 | | `drop_retired_aliases`, `drop_retired_aliases_held`, `renumber_idle_held`, `reassign_aliases`, `issue`, `allocate_alias`, `set_numbering`, `alias_taken` | the table's aliases |
-| | `forget_project_identity`, `forget_identity`, `cancelled_pairs`, `cancelled_wordings`, `lacks`, `identity_by_key`, `identity_by_alias` | `forget`, `render` |
-| | `rename_identity`, `recategorize_identity`, `merge_identity`, `new_identity` | calls of `rename`, `set_category`, `merge`, `name_wordings` |
+| | `forget_project_identity`, `forget_identity`, `cancelled_pairs`, `cancelled_wordings`, `lacks`, `identity_by_key`, `identity_by_alias` | `forget`, `render`, `left_off` |
+| | `rename_identity`, `recategorize_identity`, `merge_identity`, `merge_identity_as`, `merge_identity_into`, `new_identity` | calls of `rename`, `set_category`, `merge`, `name_wordings`, `new_name` |
 | `crates/mdoc-pii/src/saved.rs` | format 2, `fill_keys`, `lacks_keys` | format 3; the converter |
-| `crates/mdoc-ffi/src/document_session/` | `join_project`, `rejoin_vault`, `follow_vault`, `open_review`'s join, `vault_pending`'s names, `Pending::write`'s fold, `write_names`, `used_elsewhere`, `Place.synced` | the door |
+| `crates/mdoc-ffi/src/document_session/` | `join_project`'s join, `rejoin_vault`, `follow_vault`, `open_review`'s join, `vault_pending`'s names, `Pending::write`'s fold, `write_names`, `used_elsewhere`, `Place.synced` | the door, `admit_new` |
 | | `ReviewText::join`, `join_past`, `join_now`, `open_mapping`, `follow_project`, `follow_now`, `follow_since`, `split_here`, `undone_here`, `merged_again`, `merges_sent`, `take_stays_merged` | `render`, `NameStep` |
+| | `ReviewText.numbers`, `set_numbers`, `given`, `dismiss_pairs`, `dismissed_pairs`; `FOLLOWS`, `StepKind::JoinProject`, `names_stay_merged`, `SavedVaultChange.rejoined` | the door; hints by id |
 | `crates/mdoc-ffi/src/vault.rs` | `numbers`, `Undo.moves` | `Vault::names`, a move back |
-| `apps/desktop/src/workspace/projects/` | `Projects.numbers`, `numbered`, `fold_into_project`, `project_changed`, `fold`, `restored_in_members`, `ProjectsState.unwritten`, `keep_fields`' mapping | the door |
-| | `fold_members`, `sync_members`, `alias_changes`, `count_renumbered`, `move_not_undone`, `NAMES_STAY_MERGED` | `Moved`, `NameStep` |
+| `apps/desktop/src/workspace/projects/` | `Projects.numbers`, `numbered`, `fold_into_project`, `project_changed`, `fold`, `restored_in_members`, `attach_project`'s numbering and `leave_off`, the mapping in `keep_fields` and `Projects::moved` | the door |
+| | `fold_members`, `sync_members`, `alias_changes`, `count_renumbered`, `move_not_undone`, `NAMES_STAY_MERGED`, `names_not_kept`, `move_names_not_kept` | `Moved`, `NameStep` |
 | | `add_project_name`'s `issue` and `merge`, `Workspace::forget_project_identity` | `name_wordings`, `forget` |
 | `apps/desktop/src/review/project_sync.rs` | `join_project_identities`, `sync_project_identities`, `follow_identities_since`, `DocumentView::forget_project_identity` | `render` |
 | `apps/desktop/src/document/` | `open_project_mapping`, `open_names`, `schedule_project_save`'s 700 ms fold, `ProjectState.names`, `set_names` | `Review::restore` |
@@ -122,8 +123,8 @@ keeps its checks, and its `OPEN` list ends empty: #1547 by 5 and 13,
 
 | Item | Builds | Paths |
 |---|---|---|
-| [#1594](https://github.com/lawkitt/mdoc/issues/1594) | `Names`, `NameView`, `NameStep`, `Translation`; `NamesTable`, `VaultNames`, the transactions and their owner check, `names_in_use`, hints by id; the model's sequences pass | `crates/mdoc-pii/src/names.rs`, `crates/mdoc-vault` |
-| [#1595](https://github.com/lawkitt/mdoc/issues/1595) | `standing`, `Incoming`, `admit`, `move_document` and `MoveTo::Back`, `commit` and its recovery, `reply_names`, `names_table`, `ReadAt::names`, replies as tokens; #1587's classifier tests, #1590's crash test | `crates/mdoc-vault` |
+| [#1594](https://github.com/lawkitt/mdoc/issues/1594) | `Names`, `NameView`, `NameStep`, `Translation`; `NamesTable`, `VaultNames`, `MemoryNames`, the transactions and their owner check, `names_in_use`, hints by id; the model's sequences pass | `crates/mdoc-pii/src/names.rs`, `crates/mdoc-vault` |
+| [#1595](https://github.com/lawkitt/mdoc/issues/1595) | `standing`, `Incoming`, `admit`, `admit_new`, `move_document` and `MoveTo::Back`, `commit` and its recovery, `reply_names`, `names_table`, `ReadAt::names`, replies as tokens; #1587's classifier tests, #1590's crash test | `crates/mdoc-vault` |
 | [#1596](https://github.com/lawkitt/mdoc/issues/1596) | the review through the door, format 3, `restore`, `render`, `translated`, Undo's `NameStep`; #1580's tests as invariants 5 and 13 | `crates/mdoc-pii`, `crates/mdoc-ffi` |
 | [#1597](https://github.com/lawkitt/mdoc/issues/1597) | one `VaultNames` per owner in the window, `render` after each action, `reload`, the Project write without names, Unfiled on the same path | `apps/desktop` but the names list |
 | [#1598](https://github.com/lawkitt/mdoc/issues/1598) | unused, duplicate, Unmerge, `AliasHeld`, Forget's question, against a stand-in `Names`; #1583's refusal tests without "Use it anyway" | `apps/desktop/src/workspace/projects/project_page`, the names list |

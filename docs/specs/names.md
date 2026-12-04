@@ -61,11 +61,15 @@ pub struct Name {
   stored.
 - A name *shows as* the name at the end of its `merged_into` links: its
   occurrences show that name's alias.
-- A group's *primary wording* is the longest wording of the name it shows
-  as, the lowest number winning a tie; when that name has none, the same
-  over the names merged into it. Computed.
+- A group's *primary wording* is the fullest wording of the name it shows
+  as: most characters as read (`view::unwrapped(view::wording(w))`, in
+  NFC); on a tie one with no line-end hyphen, then one already NFC, then
+  the lowest number. When that name has none, the same over the names
+  merged into it. Computed.
 - **Open:** Decision 4 says a reply restores one wording per name, not
-  which; this keeps today's "longest" without a stored copy.
+  which. Today the review takes the fullest of the whole group, a merge
+  target's pinned on a tie, and the Vault the shown name's first; this is
+  one rule with no stored copy.
 - A generated alias is `<TOKEN>_<n>`, `n` the first number above `given`
   whose alias no name holds or held; `given` rises with it and with every
   custom alias of that shape.
@@ -113,8 +117,8 @@ pub trait Names: Send + Sync {
         -> Result<Vec<Named>, NameError>;
     fn add_wording(&self, name: &str, wording: &str)
         -> Result<NameRef, NameError>;
-    fn new_name(&self, category: Category, wording: &str)
-        -> Result<NameRef, NameError>;
+    fn new_name(&self, category: Category, wordings: &[&str],
+        alias: Option<&str>) -> Result<Vec<NameRef>, NameError>;
     fn rename(&self, name: &str, alias: &str) -> Result<(), NameError>;
     fn set_category(&self, name: &str, category: Category)
         -> Result<(), NameError>;
@@ -159,11 +163,16 @@ impl VaultNames {
     proposal under no name until the user picks one or New alias.
 - **Open:** Decisions 3 and 25 keep such a wording apart, Decision 24
   promises every asker one pair; `Several` names nothing, because a new
-  name per asker would add a holder each time.
+  name per asker would add a holder each time. Which holder of one group
+  answers is not decided either: the earliest here (#1589, gap 13).
 - The review, not the table, decides that a wording is a form of a known
   name, and says so with `add_wording`: it gives the number the name holds
   it under, else appends.
-- `new_name` always makes a name: New alias, and a homonym.
+- `new_name` always makes one name, in one transaction, holding
+  `wordings` as numbers 0 on: New alias for some occurrences, a homonym.
+  With `alias` it takes that alias as `rename` would, refused the same
+  way, and no generated one is spent: today's split under a custom alias
+  (`Mapping::Scoped`).
 - `rename`: `InvalidAlias` unless `valid_replacement`; the name's own alias
   changes nothing; its own earlier alias is taken back; another name's
   alias, current or earlier, is `AliasHeld` (Decision 27). The old alias
@@ -175,13 +184,24 @@ impl VaultNames {
   of the table, so it is an action.
 - `merge`: `Merged` unless `name` shows as itself, `SameGroup` when `into`
   shows as `name`, `Forgotten` for either; it sets the link and nothing
-  else (Decision 15).
+  else (Decision 15). The two may differ in category, as today; each
+  keeps its own.
 - `unmerge` clears the link of `name`; names merged into it stay with it.
 - `forget` erases every wording of `name` and of each name whose links
   pass through it (Decision 16); ids, aliases and links stay.
+- Every action takes the name given, linked or not. The names list's row
+  is a group: its Rename, category and Forget pass the name the group
+  shows as, its Unmerge one linked name.
+- **Open:** the Decisions do not say what a row's action targets, nor
+  whether a merge may cross categories (#1589, gap 12).
 - Not a name, Keep, an occurrence's assignment and a name's owner are the
   document's marks, by id, and change no table.
 - **Open:** Decision 6a gives a wording a new name after Not a name;
-  Decision 34 keeps the name, so marking it again finds the same one.
+  Decision 34 keeps the name, so marking it again finds the same one. In
+  other documents the wording stays that name's; today it leaves the
+  mapping when no other document uses it.
+- On the uniffi surface a name is its `NameId`: `IdentityRow.id` and
+  `owner`, `Mention.identity`, `LinkHint`, `HistoryStep.identity` and the
+  `ReviewAction` targets stop being a review's own `u64`.
 - Two names that show apart and hold one wording are a duplicate
   (Decision 25): computed from `names()`.

@@ -56,7 +56,8 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
   add nothing to the table the document left.
 - `translated` maps every reference and gives each applied occurrence the
   alias its name shows where it goes, a forgotten name's included, moving
-  the positions after it.
+  the positions after it. It clears `left_off`, whose wordings do not
+  come.
 - `admit` reads and writes no file, and decides everything before it
   changes `to`.
 - `standing` is the one classification of an incoming id (Decision 28):
@@ -71,6 +72,8 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
   one lacks taking number 0; else as a new name with `slots` erased
   slots, under its id when `Unknown` and a fresh id when that id is
   `Live`.
+- **Open:** Decision 22 gives it a new id "if that id is taken there";
+  taken by a forgotten name, this reuses that one (#1589, gap 14).
 - Any other name whose id is `Live` is that name, which takes each
   wording brought that it lacks, appended.
 - **Open:** Decision 21 says a move never changes the wordings of a name
@@ -93,9 +96,17 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
     alias;
   - several: each new name is linked to its own match, else unlinked,
     and `apart` is set.
+- **Open:** Decision 3 gives a match the holder's alias, Decision 25
+  joins no two names by itself. Here the match arrives linked, a name of
+  its own that Unmerge parts, and a group counts as one holder; today's
+  `plan_join` gives it the holder's id and skips a wording two hold
+  (#1589, gap 2).
 - A new name keeps its alias when no name of `to` holds or held it and it
   is not a generated alias at or below `given`; otherwise it takes a new
   generated one and `custom` is false. It brings no earlier alias.
+- **Open:** Decision 7 renumbers a moved name; this keeps an alias `to`
+  never held or gave, as Decision 22 does for a forgotten one and much as
+  `plan_join` does today (#1589, gap 3).
 - **Open:** a new name that arrives linked shows another's alias and
   still takes its own, shown after an Unmerge. Decision 6 accepts gaps in
   numbering; the alternative gives it none until then (#1589, gap 17).
@@ -122,7 +133,7 @@ pub struct Moved {
     pub from: Owner,
     pub back: Translation, // this move's, inverted
     pub apart: bool,
-    pub renumbered: usize, // names whose alias changed
+    pub renumbered: usize, // names applied in its text whose alias changed
 }
 impl Vault {
     pub fn move_document(&self, document: &str, to: MoveTo<'_>)
@@ -146,6 +157,10 @@ impl Vault {
   names it left stay, unused (Decisions 34 and 37).
 - Leaving Unfiled removes the document's own table in the same commit;
   entering Unfiled starts from an empty one.
+- `MoveTo::NewProject`'s closure sets the new Project's skipped
+  categories and the hints its document dismissed, as
+  `move_document_to_new_project_with` does today; the hints' ids hold,
+  because every name enters an empty table under its own id.
 - **Open:** Decision 37 says the source still holds the names. A table
   kept beside a document in a Project would keep a wording that Project
   forgets (Decision 33), so an Undo back to Unfiled keeps the aliases the

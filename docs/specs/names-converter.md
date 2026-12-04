@@ -39,7 +39,9 @@ impl Vault {
   whose current alias it is, else with the earliest, and the other loses
   it.
 - An id `folded` into an identity reads as that identity's, in reviews
-  and replies; the Not a name notes go.
+  and replies. A Not a name note becomes its document's `left_off`
+  reference ([names-saved.md](names-saved.md)), and goes when its name no
+  longer holds that wording.
 - A Project's dismissed hints become pairs of the ids of the names whose
   primary wordings they were; a pair that names none is dropped, so no
   wording stays in the Project's record.
