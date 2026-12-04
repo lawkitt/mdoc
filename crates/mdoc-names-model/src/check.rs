@@ -1,0 +1,955 @@
+//! The checks, run after every step of a sequence on any core, and the
+//! comparison of a core with the reference model step by step.
+//!
+//! What is right is known from outside the core: each document's text is
+//! a row of occurrences the test wrote, so an occurrence restores to what
+//! was written there or, once its name is forgotten, to nothing.
+use crate::core::{
+    At, DocId, NameView, NamesCore, Occurrence, Outcome, PlaceId, PlaceKind, ReplyId, Restored,
+};
+use crate::generate::{Kind, Op, text};
+use crate::model::Model;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    ops::Range,
+    time::Instant,
+};
+
+/// One step read against the state it met.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    NewProject(PlaceId),
+    AddDocument {
+        doc: DocId,
+        place: PlaceId,
+        new_unfiled: bool,
+        text: Vec<Occurrence>,
+    },
+    DeleteDocument(DocId),
+    Name {
+        doc: DocId,
+        slots: Vec<usize>,
+    },
+    AddWording {
+        doc: DocId,
+        slots: Vec<usize>,
+        to: At,
+    },
+    Rename {
+        name: At,
+        alias: String,
+    },
+    Merge {
+        name: At,
+        into: At,
+    },
+    Unmerge(At),
+    Forget(At),
+    NewAlias {
+        doc: DocId,
+        slots: Vec<usize>,
+    },
+    Move {
+        doc: DocId,
+        to: PlaceId,
+        new_unfiled: bool,
+    },
+    Undo(DocId),
+    Reply {
+        reply: ReplyId,
+        doc: DocId,
+        slots: Vec<usize>,
+    },
+}
+
+impl Action {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Action::NewProject(_) => "new Project",
+            Action::AddDocument { .. } => "add document",
+            Action::DeleteDocument(_) => "delete document",
+            Action::Name { .. } => "name a wording",
+            Action::AddWording { .. } => "add a wording",
+            Action::Rename { .. } => "rename",
+            Action::Merge { .. } => "merge",
+            Action::Unmerge(_) => "unmerge",
+            Action::Forget(_) => "forget",
+            Action::NewAlias { .. } => "new alias",
+            Action::Move { .. } => "move",
+            Action::Undo(_) => "undo",
+            Action::Reply { .. } => "reply",
+        }
+    }
+}
+
+/// A rule broken at a step.
+#[derive(Clone, Debug)]
+pub struct Failure {
+    pub step: usize,
+    pub rule: &'static str,
+    pub detail: String,
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "step {}: {}: {}", self.step, self.rule, self.detail)
+    }
+}
+
+/// The core's state a step may change, to check a refusal changed nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Snapshot<N> {
+    names: BTreeMap<PlaceId, Vec<NameView<N>>>,
+    refs: BTreeMap<DocId, (PlaceId, Vec<Option<N>>)>,
+}
+
+/// What a document shows and gives back, to compare a move and its Undo.
+type Shown = (Vec<Option<String>>, Vec<Restored>);
+
+/// What two cores are compared on after each step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Observation {
+    pub restored: BTreeMap<(DocId, usize), Restored>,
+    pub replies: BTreeMap<ReplyId, Vec<Restored>>,
+    pub shown: BTreeMap<(DocId, usize), Option<String>>,
+}
+
+/// Drives one core through actions and checks the rules after each.
+pub struct Harness<C: NamesCore> {
+    pub core: C,
+    places: Vec<(PlaceId, PlaceKind)>,
+    docs: BTreeMap<DocId, Vec<Occurrence>>,
+    replies: BTreeMap<ReplyId, DocId>,
+    next_handle: u32,
+    /// Every alias seen in a place, and whom it named (Decision 27).
+    seen: BTreeMap<(PlaceId, String), C::Name>,
+    /// Occurrences and reply tokens of forgotten names (Decision 26).
+    forgotten_slots: BTreeSet<(DocId, usize)>,
+    forgotten_tokens: BTreeSet<(ReplyId, usize)>,
+    /// A move just made, and what its document showed before it.
+    before_move: Option<(DocId, Shown)>,
+    /// Actions applied, and refused, by name.
+    pub counts: BTreeMap<(&'static str, bool), usize>,
+}
+
+/// The root of `id`'s group in a table's views.
+fn root<N: Copy + Eq>(views: &[NameView<N>], id: N) -> N {
+    let mut at = id;
+    for _ in 0..=views.len() {
+        match views
+            .iter()
+            .find(|view| view.id == at)
+            .and_then(|view| view.link)
+        {
+            Some(next) => at = next,
+            None => return at,
+        }
+    }
+    at
+}
+
+fn fail<T>(step: usize, rule: &'static str, detail: String) -> Result<T, Failure> {
+    Err(Failure { step, rule, detail })
+}
+
+impl<C: NamesCore> Harness<C> {
+    pub fn new(core: C) -> Self {
+        Harness {
+            core,
+            places: Vec::new(),
+            docs: BTreeMap::new(),
+            replies: BTreeMap::new(),
+            next_handle: 1,
+            seen: BTreeMap::new(),
+            forgotten_slots: BTreeSet::new(),
+            forgotten_tokens: BTreeSet::new(),
+            before_move: None,
+            counts: BTreeMap::new(),
+        }
+    }
+
+    fn docs_list(&self) -> Vec<DocId> {
+        self.docs.keys().copied().collect()
+    }
+
+    fn pick<T: Copy>(items: &[T], n: u32) -> Option<T> {
+        (!items.is_empty()).then(|| items[n as usize % items.len()])
+    }
+
+    fn marked(&self, doc: DocId) -> Vec<usize> {
+        (0..self.docs[&doc].len())
+            .filter(|slot| self.core.reference(doc, *slot).is_some())
+            .collect()
+    }
+
+    /// Marked occurrences in every document, or in one place.
+    fn marked_in(&self, place: Option<PlaceId>) -> Vec<At> {
+        let docs = self
+            .docs_list()
+            .into_iter()
+            .filter(|doc| place.is_none_or(|p| self.core.place_of(*doc) == p));
+        docs.flat_map(|doc| {
+            self.marked(doc)
+                .into_iter()
+                .map(move |slot| At { doc, slot })
+        })
+        .collect()
+    }
+
+    /// The unmarked occurrences of the `n`-th unmarked wording, maybe only
+    /// some of them.
+    fn unmarked_wording(&self, doc: DocId, n: u32, some: u32) -> Option<Vec<usize>> {
+        let text = &self.docs[&doc];
+        let unmarked: Vec<usize> = (0..text.len())
+            .filter(|slot| self.core.reference(doc, *slot).is_none())
+            .collect();
+        let mut wordings: Vec<&Occurrence> = Vec::new();
+        for slot in &unmarked {
+            if !wordings.contains(&&text[*slot]) {
+                wordings.push(&text[*slot]);
+            }
+        }
+        let wording: &Occurrence = Self::pick(&wordings, n)?;
+        let mut slots: Vec<usize> = unmarked
+            .into_iter()
+            .filter(|slot| text[*slot] == *wording)
+            .collect();
+        if some.is_multiple_of(3) && slots.len() > 1 {
+            slots.truncate(1 + (some as usize / 3) % (slots.len() - 1));
+        }
+        Some(slots)
+    }
+
+    fn handle(&mut self) -> u32 {
+        self.next_handle += 1;
+        self.next_handle - 1
+    }
+
+    /// The action `step` means in the current state, if any.
+    pub fn resolve(&mut self, step: &Op) -> Option<Action> {
+        let docs = self.docs_list();
+        let projects: Vec<PlaceId> = self
+            .places
+            .iter()
+            .filter(|(_, kind)| *kind == PlaceKind::Project)
+            .map(|(place, _)| *place)
+            .collect();
+        let doc = Self::pick(&docs, step.a);
+        let action = match step.kind {
+            Kind::NewProject => Action::NewProject(PlaceId(self.handle())),
+            Kind::AddDocument => {
+                let choice = step.a as usize % (projects.len() + 1);
+                let (place, new_unfiled) = match projects.get(choice) {
+                    Some(place) => (*place, false),
+                    None => (PlaceId(self.handle()), true),
+                };
+                Action::AddDocument {
+                    doc: DocId(self.handle()),
+                    place,
+                    new_unfiled,
+                    text: text(step.b),
+                }
+            }
+            Kind::DeleteDocument => Action::DeleteDocument(doc?),
+            Kind::Name => {
+                let doc = doc?;
+                Action::Name {
+                    doc,
+                    slots: self.unmarked_wording(doc, step.b, step.c)?,
+                }
+            }
+            Kind::AddWording => {
+                let doc = doc?;
+                let slots = self.unmarked_wording(doc, step.b, 1)?;
+                let to = Self::pick(&self.marked_in(Some(self.core.place_of(doc))), step.c)?;
+                Action::AddWording { doc, slots, to }
+            }
+            Kind::Rename => {
+                let name = Self::pick(&self.marked_in(None), step.a)?;
+                Action::Rename {
+                    name,
+                    alias: self.alias_choice(name, step.b, step.c),
+                }
+            }
+            Kind::Merge => {
+                let name = Self::pick(&self.marked_in(None), step.a)?;
+                let into = Self::pick(&self.marked_in(Some(self.core.place_of(name.doc))), step.b)?;
+                Action::Merge { name, into }
+            }
+            Kind::Unmerge => {
+                let linked: Vec<At> = (self.marked_in(None).into_iter())
+                    .filter(|at| {
+                        let id = self.core.reference(at.doc, at.slot);
+                        let views = self.core.names(self.core.place_of(at.doc));
+                        views
+                            .iter()
+                            .any(|view| Some(view.id) == id && view.link.is_some())
+                    })
+                    .collect();
+                Action::Unmerge(Self::pick(&linked, step.a)?)
+            }
+            Kind::Forget => Action::Forget(Self::pick(&self.marked_in(None), step.a)?),
+            Kind::NewAlias => {
+                let doc = doc?;
+                let marked = self.marked(doc);
+                let mut names: Vec<C::Name> = Vec::new();
+                for slot in &marked {
+                    let id = self.core.reference(doc, *slot).expect("marked");
+                    if !names.contains(&id) {
+                        names.push(id);
+                    }
+                }
+                let name = Self::pick(&names, step.b)?;
+                let mut slots: Vec<usize> = marked
+                    .into_iter()
+                    .filter(|slot| self.core.reference(doc, *slot) == Some(name))
+                    .collect();
+                slots.truncate(1 + step.c as usize % slots.len());
+                Action::NewAlias { doc, slots }
+            }
+            Kind::MoveToProject => {
+                let doc = doc?;
+                let here = self.core.place_of(doc);
+                let others: Vec<PlaceId> = projects
+                    .into_iter()
+                    .filter(|place| *place != here)
+                    .collect();
+                Action::Move {
+                    doc,
+                    to: Self::pick(&others, step.b)?,
+                    new_unfiled: false,
+                }
+            }
+            Kind::MoveToUnfiled => Action::Move {
+                doc: doc?,
+                to: PlaceId(self.handle()),
+                new_unfiled: true,
+            },
+            Kind::Undo => Action::Undo(doc?),
+            Kind::Reply => {
+                let doc = doc?;
+                let marked = self.marked(doc);
+                let mut slots: Vec<usize> = (marked.iter().enumerate())
+                    .filter(|(i, _)| step.b >> (i % 16) & 1 == 1)
+                    .map(|(_, s)| *s)
+                    .collect();
+                if slots.is_empty() {
+                    slots.push(*marked.first()?);
+                }
+                Action::Reply {
+                    reply: ReplyId(self.handle()),
+                    doc,
+                    slots,
+                }
+            }
+        };
+        Some(action)
+    }
+
+    /// A custom alias that is free, the name's own earlier one, another
+    /// name's current or earlier one, a number the Project may give later,
+    /// or another category's.
+    fn alias_choice(&self, at: At, b: u32, c: u32) -> String {
+        let views = self.core.names(self.core.place_of(at.doc));
+        let id = root(
+            &views,
+            self.core.reference(at.doc, at.slot).expect("marked"),
+        );
+        let own = views.iter().find(|view| view.id == id).expect("a name");
+        let others: Vec<&NameView<C::Name>> = views.iter().filter(|view| view.id != id).collect();
+        let current: Vec<String> = others.iter().map(|view| view.alias.clone()).collect();
+        let earlier: Vec<String> = (others.iter())
+            .flat_map(|view| {
+                view.aliases
+                    .iter()
+                    .filter(|alias| **alias != view.alias)
+                    .cloned()
+            })
+            .collect();
+        let other_category: Vec<String> = (others.iter())
+            .filter(|view| view.category != own.category)
+            .map(|view| view.alias.clone())
+            .collect();
+        let pick = |list: &[String]| {
+            Self::pick(&(0..list.len()).collect::<Vec<_>>(), b).map(|i| list[i].clone())
+        };
+        let choice = match c % 7 {
+            0 => None,
+            1 => Some("CLIENT".to_owned()),
+            2 => own
+                .aliases
+                .iter()
+                .find(|alias| **alias != own.alias)
+                .cloned(),
+            3 => pick(&current),
+            4 => pick(&earlier),
+            5 => Some(format!("{}_{}", own.category.prefix(), 1 + b % 9)),
+            _ => pick(&other_category),
+        };
+        choice.unwrap_or_else(|| "WITNESS".to_owned())
+    }
+
+    fn snapshot(&self) -> Snapshot<C::Name> {
+        let names = self
+            .places
+            .iter()
+            .map(|(place, _)| (*place, self.core.names(*place)))
+            .collect();
+        let refs = (self.docs.iter())
+            .map(|(doc, text)| {
+                let refs = (0..text.len())
+                    .map(|slot| self.core.reference(*doc, slot))
+                    .collect();
+                (*doc, (self.core.place_of(*doc), refs))
+            })
+            .collect();
+        Snapshot { names, refs }
+    }
+
+    fn shown(&self, doc: DocId) -> Shown {
+        let len = self.docs[&doc].len();
+        let aliases = (0..len)
+            .map(|slot| self.core.shown_alias(doc, slot))
+            .collect();
+        let restored = (0..len).map(|slot| self.core.restore(doc, slot)).collect();
+        (aliases, restored)
+    }
+
+    pub fn observe(&self) -> Observation {
+        let mut observation = Observation {
+            restored: BTreeMap::new(),
+            replies: BTreeMap::new(),
+            shown: BTreeMap::new(),
+        };
+        for (doc, text) in &self.docs {
+            for slot in 0..text.len() {
+                observation
+                    .restored
+                    .insert((*doc, slot), self.core.restore(*doc, slot));
+                observation
+                    .shown
+                    .insert((*doc, slot), self.core.shown_alias(*doc, slot));
+            }
+        }
+        for reply in self.replies.keys() {
+            observation
+                .replies
+                .insert(*reply, self.core.restore_reply(*reply));
+        }
+        observation
+    }
+
+    /// Apply `action` and check every rule; the core's outcome, or the rule
+    /// it broke.
+    pub fn apply(&mut self, step: usize, action: &Action) -> Result<Outcome, Failure> {
+        let before = self.snapshot();
+        // A Forget: the occurrences and tokens that must restore nowhere.
+        let mut forgetting = Vec::new();
+        let mut forgetting_tokens = Vec::new();
+        if let Action::Forget(at) = action {
+            let place = self.core.place_of(at.doc);
+            let views = &before.names[&place];
+            let target = root(views, self.core.reference(at.doc, at.slot).expect("marked"));
+            let in_group = |id: Option<C::Name>| id.is_some_and(|id| root(views, id) == target);
+            for (doc, (doc_place, refs)) in &before.refs {
+                for (slot, id) in refs.iter().enumerate() {
+                    if *doc_place == place && in_group(*id) {
+                        forgetting.push((*doc, slot));
+                    }
+                }
+            }
+            for (reply, doc) in &self.replies {
+                if before.refs[doc].0 == place {
+                    for (token, id) in self.core.reply_names(*reply).into_iter().enumerate() {
+                        if in_group(id) {
+                            forgetting_tokens.push((*reply, token));
+                        }
+                    }
+                }
+            }
+        }
+        let shown_before = match action {
+            Action::Move { doc, .. } => Some((*doc, self.shown(*doc))),
+            _ => None,
+        };
+        for handle in [action_handle(action)].into_iter().flatten() {
+            self.next_handle = self.next_handle.max(handle + 1);
+        }
+        let outcome = self.execute(action);
+        *self
+            .counts
+            .entry((action.name(), outcome.is_ok()))
+            .or_default() += 1;
+        if outcome.is_err() {
+            if self.snapshot() != before {
+                return fail(
+                    step,
+                    "a refused action changes nothing",
+                    format!("{action:?}"),
+                );
+            }
+            return self.check(step).map(|()| outcome);
+        }
+        let marked_before: BTreeSet<(DocId, usize)> = (before.refs.iter())
+            .flat_map(|(doc, (_, refs))| {
+                (refs.iter().enumerate())
+                    .filter(|(_, id)| id.is_some())
+                    .map(|(s, _)| (*doc, s))
+            })
+            .collect();
+        let marked_after: BTreeSet<(DocId, usize)> = self
+            .docs_list()
+            .into_iter()
+            .flat_map(|doc| self.marked(doc).into_iter().map(move |s| (doc, s)))
+            .collect();
+        let mut expected = marked_before.clone();
+        match action {
+            Action::Name { doc, slots } | Action::AddWording { doc, slots, .. } => {
+                for slot in slots {
+                    expected.insert((*doc, *slot));
+                    self.forgotten_slots.remove(&(*doc, *slot));
+                }
+            }
+            Action::DeleteDocument(doc) => {
+                expected.retain(|(d, _)| d != doc);
+                self.forgotten_slots.retain(|(d, _)| d != doc);
+                self.forgotten_tokens
+                    .retain(|(reply, _)| self.replies.get(reply) != Some(doc));
+                self.replies.retain(|_, d| d != doc);
+            }
+            Action::Undo(_) => expected = marked_after.clone(),
+            Action::Forget(_) => {
+                self.forgotten_slots.extend(forgetting);
+                self.forgotten_tokens.extend(forgetting_tokens);
+            }
+            _ => {}
+        }
+        if marked_after != expected {
+            let lost: Vec<_> = expected.difference(&marked_after).collect();
+            let gained: Vec<_> = marked_after.difference(&expected).collect();
+            return fail(
+                step,
+                "every document restores each name where it stood",
+                format!(
+                    "{} changed marks: lost {lost:?}, gained {gained:?}",
+                    action.name()
+                ),
+            );
+        }
+        if let Action::Reply { reply, doc, slots } = action {
+            self.check_new_reply(step, *reply, *doc, slots)?;
+        }
+        match (action, self.before_move.take()) {
+            (Action::Undo(doc), Some((moved, shown))) if *doc == moved => {
+                let now = self.shown(*doc);
+                if now != shown {
+                    return fail(
+                        step,
+                        "Undo of a move gives back what the document showed (Decision 37)",
+                        format!("{doc:?}: before the move {shown:?}, after its Undo {now:?}"),
+                    );
+                }
+            }
+            _ => self.before_move = shown_before,
+        }
+        self.check(step).map(|()| outcome)
+    }
+
+    fn execute(&mut self, action: &Action) -> Outcome {
+        let core = &mut self.core;
+        match action {
+            Action::NewProject(place) => {
+                core.create_place(*place, PlaceKind::Project);
+                self.places.push((*place, PlaceKind::Project));
+                Ok(())
+            }
+            Action::AddDocument {
+                doc,
+                place,
+                new_unfiled,
+                text,
+            } => {
+                if *new_unfiled {
+                    core.create_place(*place, PlaceKind::Unfiled);
+                    self.places.push((*place, PlaceKind::Unfiled));
+                }
+                core.add_document(*doc, *place, text.clone());
+                self.docs.insert(*doc, text.clone());
+                Ok(())
+            }
+            Action::DeleteDocument(doc) => {
+                core.delete_document(*doc);
+                self.docs.remove(doc);
+                Ok(())
+            }
+            Action::Name { doc, slots } => core.name_wording(*doc, slots),
+            Action::AddWording { doc, slots, to } => core.add_wording(*doc, slots, *to),
+            Action::Rename { name, alias } => core.rename(*name, alias),
+            Action::Merge { name, into } => core.merge(*name, *into),
+            Action::Unmerge(at) => core.unmerge(*at),
+            Action::Forget(at) => core.forget(*at),
+            Action::NewAlias { doc, slots } => core.new_alias(*doc, slots),
+            Action::Move {
+                doc,
+                to,
+                new_unfiled,
+            } => {
+                if *new_unfiled {
+                    core.create_place(*to, PlaceKind::Unfiled);
+                    self.places.push((*to, PlaceKind::Unfiled));
+                }
+                core.move_document(*doc, *to)
+            }
+            Action::Undo(doc) => core.undo(*doc),
+            Action::Reply { reply, doc, slots } => {
+                let outcome = core.make_reply(*reply, *doc, slots);
+                if outcome.is_ok() {
+                    self.replies.insert(*reply, *doc);
+                }
+                outcome
+            }
+        }
+    }
+
+    /// A reply just made: each token names what its occurrence names.
+    fn check_new_reply(
+        &self,
+        step: usize,
+        reply: ReplyId,
+        doc: DocId,
+        slots: &[usize],
+    ) -> Result<(), Failure> {
+        let views = self.core.names(self.core.place_of(doc));
+        let bound = self.core.reply_names(reply);
+        let restored = self.core.restore_reply(reply);
+        if bound.len() != slots.len() || restored.len() != slots.len() {
+            return fail(
+                step,
+                "a reply restores each name",
+                format!("{reply:?}: {} tokens", bound.len()),
+            );
+        }
+        for (i, slot) in slots.iter().enumerate() {
+            let at = self.core.reference(doc, *slot).expect("marked");
+            let same = bound[i].is_some_and(|id| root(&views, id) == root(&views, at));
+            if !same {
+                return fail(
+                    step,
+                    "a reply restores each name where it stood",
+                    format!(
+                        "{reply:?} token {i} is bound to {:?}, its occurrence names {at:?}",
+                        bound[i]
+                    ),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// The rules that hold after every step.
+    fn check(&mut self, step: usize) -> Result<(), Failure> {
+        let mut tables = BTreeMap::new();
+        for (place, _) in &self.places {
+            let views = self.core.names(*place);
+            let mut holders: BTreeMap<&str, C::Name> = BTreeMap::new();
+            for view in &views {
+                if !view.aliases.contains(&view.alias) {
+                    return fail(
+                        step,
+                        "a name holds the alias it shows",
+                        format!("{place:?} {view:?}"),
+                    );
+                }
+                if view.forgotten && !view.wordings.is_empty() {
+                    return fail(
+                        step,
+                        "no forgotten wording is kept (Decision 26)",
+                        format!("{place:?} {view:?}"),
+                    );
+                }
+                for alias in &view.aliases {
+                    if let Some(other) = holders
+                        .insert(alias, view.id)
+                        .filter(|other| *other != view.id)
+                    {
+                        return fail(
+                            step,
+                            "no alias names two names",
+                            format!("{place:?}: {alias} is held by {other:?} and {:?}", view.id),
+                        );
+                    }
+                }
+            }
+            for view in &views {
+                for alias in &view.aliases {
+                    let first = *self.seen.entry((*place, alias.clone())).or_insert(view.id);
+                    if first != view.id {
+                        return fail(
+                            step,
+                            "an alias never moves to another name",
+                            format!("{place:?}: {alias} named {first:?}, now {:?}", view.id),
+                        );
+                    }
+                }
+            }
+            for ((seen_place, alias), id) in &self.seen {
+                if seen_place == place && !holders.contains_key(alias.as_str()) {
+                    return fail(
+                        step,
+                        "an alias never moves to another name",
+                        format!("{place:?}: {alias} of {id:?} is no longer held"),
+                    );
+                }
+            }
+            tables.insert(*place, views);
+        }
+        for (doc, text) in &self.docs {
+            let views = &tables[&self.core.place_of(*doc)];
+            for (slot, occurrence) in text.iter().enumerate() {
+                let reference = self.core.reference(*doc, slot);
+                let name = reference.and_then(|id| views.iter().find(|view| view.id == id));
+                let restored = self.core.restore(*doc, slot);
+                let right = match (&restored, name) {
+                    (Restored::Unmarked, None) => reference.is_none(),
+                    (Restored::Wording(wording), Some(name)) => {
+                        *wording == occurrence.wording && !name.forgotten
+                    }
+                    (Restored::Nowhere, Some(name)) => name.forgotten,
+                    _ => false,
+                };
+                if !right {
+                    return fail(
+                        step,
+                        "every document restores each name where it stood",
+                        format!(
+                            "{doc:?} slot {slot} ({}) restores {restored:?}, refers to {name:?}",
+                            occurrence.wording
+                        ),
+                    );
+                }
+                if self.forgotten_slots.contains(&(*doc, slot))
+                    && matches!(restored, Restored::Wording(_))
+                {
+                    return fail(
+                        step,
+                        "a forgotten name restores nowhere",
+                        format!("{doc:?} slot {slot} restores {restored:?}"),
+                    );
+                }
+                if let (Some(name), Some(shown)) = (name, self.core.shown_alias(*doc, slot)) {
+                    let holder = views
+                        .iter()
+                        .find(|view| view.aliases.contains(&shown))
+                        .map(|view| view.id);
+                    let agrees = match holder {
+                        Some(holder) if name.forgotten => holder == name.id,
+                        Some(holder) => root(views, holder) == root(views, name.id),
+                        None => false,
+                    };
+                    if !agrees {
+                        return fail(
+                            step,
+                            "a document's text shows its names' aliases",
+                            format!("{doc:?} slot {slot} shows {shown}, refers to {:?}", name.id),
+                        );
+                    }
+                }
+            }
+        }
+        for (reply, doc) in &self.replies {
+            let views = &tables[&self.core.place_of(*doc)];
+            let bound = self.core.reply_names(*reply);
+            for (token, restored) in self.core.restore_reply(*reply).into_iter().enumerate() {
+                let group: Vec<&NameView<C::Name>> = match bound.get(token).copied().flatten() {
+                    Some(id) => views
+                        .iter()
+                        .filter(|view| root(views, view.id) == root(views, id))
+                        .collect(),
+                    None => Vec::new(),
+                };
+                let forgotten = self.forgotten_tokens.contains(&(*reply, token));
+                let right = match &restored {
+                    Restored::Wording(wording) => {
+                        !forgotten
+                            && group
+                                .iter()
+                                .any(|view| !view.forgotten && view.wordings.contains(wording))
+                    }
+                    Restored::Nowhere => group.iter().all(|view| view.forgotten),
+                    Restored::Unmarked => false,
+                };
+                if !right {
+                    return fail(
+                        step,
+                        if forgotten {
+                            "a forgotten name restores nowhere"
+                        } else {
+                            "a reply restores each name"
+                        },
+                        format!(
+                            "{reply:?} token {token} restores {restored:?}, bound to {:?}",
+                            bound.get(token)
+                        ),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn action_handle(action: &Action) -> Option<u32> {
+    match action {
+        Action::NewProject(place) => Some(place.0),
+        Action::AddDocument { doc, place, .. } => Some(doc.0.max(place.0)),
+        Action::Move {
+            to,
+            new_unfiled: true,
+            ..
+        } => Some(to.0),
+        Action::Reply { reply, .. } => Some(reply.0),
+        _ => None,
+    }
+}
+
+/// Run `ops` on `core`, checking every rule after each step.
+pub fn run<C: NamesCore>(core: C, ops: &[Op]) -> Result<Harness<C>, Failure> {
+    let mut harness = Harness::new(core);
+    for (step, op) in ops.iter().enumerate() {
+        if let Some(action) = harness.resolve(op) {
+            let _ = harness.apply(step, &action)?;
+        }
+    }
+    Ok(harness)
+}
+
+/// Run `ops` on `candidate` and on the reference model side by side: the
+/// rules on both, and the same outcome and restorations after every step;
+/// with `aliases`, the same aliases shown too.
+pub fn run_against<C: NamesCore>(candidate: C, ops: &[Op], aliases: bool) -> Result<(), Failure> {
+    let mut reference = Harness::new(Model::new());
+    let mut other = Harness::new(candidate);
+    for (step, op) in ops.iter().enumerate() {
+        let Some(action) = reference.resolve(op) else {
+            continue;
+        };
+        let expected = reference.apply(step, &action).map_err(|failure| Failure {
+            rule: "the reference model keeps the rules",
+            detail: failure.to_string(),
+            ..failure
+        })?;
+        let got = other.apply(step, &action)?;
+        if got != expected {
+            return fail(
+                step,
+                "the same outcome as the model",
+                format!("{action:?}: {got:?}, model {expected:?}"),
+            );
+        }
+        let (mut want, mut have) = (reference.observe(), other.observe());
+        if !aliases {
+            want.shown.clear();
+            have.shown.clear();
+        }
+        if want != have {
+            return fail(
+                step,
+                "the same restorations as the model",
+                first_difference(&want, &have),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn first_difference(want: &Observation, have: &Observation) -> String {
+    for (key, value) in &want.restored {
+        if have.restored.get(key) != Some(value) {
+            return format!(
+                "{key:?}: model {value:?}, core {:?}",
+                have.restored.get(key)
+            );
+        }
+    }
+    for (key, value) in &want.replies {
+        if have.replies.get(key) != Some(value) {
+            return format!("{key:?}: model {value:?}, core {:?}", have.replies.get(key));
+        }
+    }
+    for (key, value) in &want.shown {
+        if have.shown.get(key) != Some(value) {
+            return format!(
+                "{key:?} shows: model {value:?}, core {:?}",
+                have.shown.get(key)
+            );
+        }
+    }
+    "the observations differ".to_owned()
+}
+
+/// Drop steps while `fails` still fails: the shortest sequence found.
+pub fn shrink(ops: &[Op], fails: impl Fn(&[Op]) -> bool) -> Vec<Op> {
+    let mut current = ops.to_vec();
+    let mut chunk = current.len().div_ceil(2);
+    while chunk >= 1 {
+        let mut removed = false;
+        let mut i = 0;
+        while i < current.len() {
+            let mut candidate = current.clone();
+            candidate.drain(i..(i + chunk).min(current.len()));
+            if fails(&candidate) {
+                current = candidate;
+                removed = true;
+            } else {
+                i += chunk;
+            }
+        }
+        if !removed {
+            chunk /= 2;
+        }
+    }
+    current
+}
+
+/// A failing sequence, shrunk.
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub seed: u64,
+    pub ops: Vec<Op>,
+    pub failure: Failure,
+}
+
+impl fmt::Display for Found {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ops = crate::generate::rust(&self.ops);
+        write!(
+            f,
+            "seed {}: {}\nshortest sequence:\n({}, {ops})",
+            self.seed, self.failure, self.seed
+        )
+    }
+}
+
+/// Run the sequences of `seeds` (until `until`, if given) through `check`;
+/// how many ran, or the first failure, shrunk.
+pub fn search(
+    seeds: Range<u64>,
+    until: Option<Instant>,
+    check: impl Fn(&[Op]) -> Result<(), Failure>,
+) -> Result<u64, Box<Found>> {
+    let mut ran = 0;
+    for seed in seeds {
+        if until.is_some_and(|until| Instant::now() >= until) {
+            break;
+        }
+        let ops = crate::generate::sequence(seed);
+        if check(&ops).is_err() {
+            let ops = shrink(&ops, |ops| check(ops).is_err());
+            let failure = check(&ops).expect_err("the shrunk sequence fails");
+            return Err(Box::new(Found { seed, ops, failure }));
+        }
+        ran += 1;
+    }
+    Ok(ran)
+}
