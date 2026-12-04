@@ -3076,6 +3076,32 @@ const FOUND: &[(u64, &[Op])] = &[
             op(PasteReply, 0, 3, false),
         ],
     ),
+    // #1551, from this lane's sweep, shrunk from seed 1894: a Forget, a
+    // merge and an Undo of the move that carried the document, then a
+    // rename, left the renamed alias (Northwind Ltd) unrestored: the fold
+    // linked a name into a group the Project forgot. Fixed: a fold links
+    // nothing by or into a forgotten id (#1527 Decision 28).
+    (
+        1894,
+        &[
+            op(Mark, 1, 0, true),
+            op(Mark, 2, 5, true),
+            op(Mark, 2, 3, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Scan, 1, 0, true),
+            op(Rename, 2, 0, true),
+            op(Forget, 0, 6, true),
+            op(MoveNew, 1, 0, false),
+            op(Forget, 1, 0, true),
+            op(Merge, 1, 5, true),
+            op(UndoMove, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Rename, 1, 4, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -3949,34 +3975,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 1, true),
             op(Rename, 1, 3, true),
             op(Rename, 0, 0, true),
-        ],
-    ),
-    // From lane G's sweep (#1551), not the move class, unclassified:
-    // shrunk from seed 1894. A Forget, a merge and an Undo of the move that
-    // carried the document, then a rename: the renamed alias is left
-    // unrestored. Every step is needed, and the move ids' classification
-    // (#1527 Decision 28) leaves it failing. It needs its Forget, so it is
-    // to run again after Decision 26 (#1547) changes what a Forget writes.
-    (
-        1894,
-        "unrestored",
-        &[
-            op(Mark, 1, 0, true),
-            op(Mark, 2, 5, true),
-            op(Mark, 2, 3, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Scan, 1, 0, true),
-            op(Rename, 2, 0, true),
-            op(Forget, 0, 6, true),
-            op(MoveNew, 1, 0, false),
-            op(Forget, 1, 0, true),
-            op(Merge, 1, 5, true),
-            op(UndoMove, 1, 0, true),
-            op(Apply, 1, 0, true),
-            op(Rename, 1, 4, true),
         ],
     ),
 ];

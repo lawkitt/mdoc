@@ -832,9 +832,19 @@ impl Mapping {
                     .retain(|id| *id != own.id && !own.absorbed.contains(id));
             }
         }
+        // An id forgotten here, either end of a merge, names no one: nothing
+        // links by it or into it (#1527 Decision 28). Read before the fold,
+        // so a group this save makes new, with no wording of its own until
+        // its links are made, is no forgotten one (review of #1587's redo,
+        // round 1, finding 3).
+        let forgotten = |id: &str| matches!(self.standing(id), Standing::Forgotten);
+        let linking: Vec<(ExportedIdentity, String)> = (merges.iter())
+            .filter(|(own, into)| !forgotten(&own.id) && !forgotten(into))
+            .cloned()
+            .collect();
         let mut follow = self.merge_from(&exported, document);
         // A merge the Project kept from: the document follows both groups.
-        for id in self.link(merges) {
+        for id in self.link(&linking) {
             let Some(root) = self.bound(&id).map(|i| i.id.clone()) else {
                 continue;
             };
@@ -895,13 +905,6 @@ impl Mapping {
             ordered.push(waiting.remove(at));
         }
         for (own, into) in ordered {
-            // An id forgotten here names no one: nothing links by it (#1527
-            // Decision 28). A name bringing one came under a new id. (The
-            // group it goes into may show no wording of its own until its
-            // links are made, so that one is read as it stands.)
-            if matches!(self.standing(&own.id), Standing::Forgotten) {
-                continue;
-            }
             let Some(target) = self.bound(into).map(|i| i.id.clone()) else {
                 continue;
             };

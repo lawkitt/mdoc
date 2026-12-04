@@ -790,6 +790,22 @@ fn a_forgotten_folded_id_arriving_linked_keeps_its_wording(cx: &mut TestAppConte
     let shown = text(&tabs, cx, memo);
     let (anna, rest) = shown.split_once(" met ").expect("two aliases");
     let (anna, dmitry) = (anna.to_string(), rest.trim_end_matches('.').to_string());
+    // A reply of the memo's, bound to Anna (review of #1587's redo, round
+    // 1, finding 1): it restores the same name after the move.
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(memo, cx).unwrap());
+    let vault = vault(&tabs, cx);
+    let reply = vault
+        .save_reply(mdoc_vault::NewReply {
+            owner: mdoc_vault::ReplyOwner::Document(document.as_str().into()),
+            title: "Reply".into(),
+            source_app: None,
+            markdown: format!("{anna} agreed."),
+        })
+        .unwrap();
+    assert_eq!(
+        vault.restore_reply(&reply.id).unwrap().text,
+        "Anna Petrova agreed."
+    );
     merge(&tabs, cx, memo, &anna, &dmitry);
     // Anna's record there gives way to a forgotten name merged into Clara,
     // which holds her id folded in.
@@ -819,6 +835,7 @@ fn a_forgotten_folded_id_arriving_linked_keeps_its_wording(cx: &mut TestAppConte
     });
     settle(cx);
     let before = names(&tabs, cx, &project);
+    let restored = vault.restore_reply(&reply.id).unwrap().text;
     move_tab(&tabs, cx, memo, Some(&project));
     settle(cx);
     assert_eq!(project_of_tab(&tabs, cx, memo), Some(project.clone()));
@@ -828,6 +845,13 @@ fn a_forgotten_folded_id_arriving_linked_keeps_its_wording(cx: &mut TestAppConte
         (after.iter()).any(|(_, _, w, _)| w.iter().any(|w| w == "Anna Petrova")),
         "Anna's wording arrives: {after:?}"
     );
+    assert_eq!(vault.restore_reply(&reply.id).unwrap().text, restored);
+    assert!(!restored.contains("Clara"), "{restored}");
+    // And back, by the move's Undo.
+    tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
+    settle(cx);
+    assert_eq!(project_of_tab(&tabs, cx, memo), None, "moved back");
+    assert_eq!(vault.restore_reply(&reply.id).unwrap().text, restored);
 }
 
 /// Review of #1587, round 2, finding 2: a document merges Northwind into
@@ -892,4 +916,77 @@ fn a_merge_joining_its_own_held_member_keeps_one_id_per_name(cx: &mut TestAppCon
     once.sort();
     once.dedup();
     assert_eq!(once.len(), ids.len(), "one id, one name: {ids:?}");
+}
+
+/// Review of #1587's redo, round 1, finding 2: a document merges Anna into
+/// Boris Unfiled and moves into a Project that forgot Anna and holds no
+/// Boris. The group arrives whole: Anna, under a new id, keeps her own
+/// record linked into Boris, and Boris takes none of her wording.
+#[gpui::test]
+fn a_whole_merge_whose_member_was_forgotten_keeps_its_link(cx: &mut TestAppContext) {
+    const PEOPLE: [(&str, mdoc_pii::Category); 2] =
+        [("Anna Petrova", Person), ("Boris Ivanov", Person)];
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let lease = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Anna Petrova signed.",
+        &PEOPLE[..1],
+    );
+    let project = new_project(&tabs, cx, lease);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(lease, window, cx));
+    settle(cx);
+    let memo = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "memo.md",
+        "Anna Petrova met Boris Ivanov.",
+        &PEOPLE,
+    );
+    move_tab(&tabs, cx, memo, Some(&project));
+    settle(cx);
+    move_tab(&tabs, cx, memo, None);
+    settle(cx);
+    // The Project holds no Boris, and forgets Anna.
+    tabs.update(cx, |tabs, cx| {
+        tabs.projects.edit(&project, |project| {
+            let mapping = &mut project.mapping;
+            (mapping.identities).retain(|i| !i.originals.iter().any(|o| o == "Boris Ivanov"));
+            Some(())
+        });
+        tabs.write_project(&project, cx);
+    });
+    settle(cx);
+    let anna = (names(&tabs, cx, &project).into_iter())
+        .find(|(_, _, wordings, _)| wordings.iter().any(|w| w == "Anna Petrova"))
+        .expect("the Project holds Anna")
+        .0;
+    tabs.update(cx, |tabs, cx| {
+        tabs.forget_project_identity(&project, &anna, cx)
+    });
+    settle(cx);
+    let shown = text(&tabs, cx, memo);
+    let (first, rest) = shown.split_once(" met ").expect("two aliases");
+    let (first, second) = (first.to_string(), rest.trim_end_matches('.').to_string());
+    merge(&tabs, cx, memo, &first, &second);
+    let before = names(&tabs, cx, &project);
+    move_tab(&tabs, cx, memo, Some(&project));
+    settle(cx);
+    assert_eq!(project_of_tab(&tabs, cx, memo), Some(project.clone()));
+    let after = names(&tabs, cx, &project);
+    unchanged(&before, &after);
+    let boris = (after.iter())
+        .find(|(_, _, w, _)| w.iter().any(|w| w == "Boris Ivanov"))
+        .expect("Boris arrives");
+    assert_eq!(boris.2, ["Boris Ivanov"], "{after:?}");
+    let linked = (after.iter())
+        .find(|(id, _, w, _)| *id != anna && w.iter().any(|w| w == "Anna Petrova"))
+        .expect("Anna arrives under a new id");
+    assert_eq!(linked.3.as_deref(), Some(boris.0.as_str()), "{after:?}");
 }

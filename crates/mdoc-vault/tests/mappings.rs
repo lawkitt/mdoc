@@ -4262,3 +4262,37 @@ fn an_incoming_id_is_live_forgotten_or_unknown() {
     assert_eq!(live("root").as_deref(), Some("root"));
     assert_eq!(mapping.standing("nobody"), Standing::Unknown);
 }
+
+/// Review of #1587's redo, round 1, finding 3: a stale save merges Anna
+/// into Boris after the Project forgot Boris. Boris's id names no one there
+/// (#1527 Decision 28): Anna links into nothing, and Boris's alias restores
+/// no one. A group the same save makes new still takes its links.
+#[test]
+fn a_fold_links_nothing_into_a_forgotten_name() {
+    let a = with_id(person("PERSON_1", &["Anna Petrova"]), "a");
+    let mut held = mapping(&[
+        a.clone(),
+        with_id(person("PERSON_2", &["Boris Ivanov"]), "b"),
+    ]);
+    for identity in &mut held.identities {
+        if identity.id == "b" {
+            identity.originals.clear();
+        }
+    }
+    assert_eq!(held.standing("b"), Standing::Forgotten);
+    let mut into_b = with_id(person("PERSON_2", &["Boris Ivanov", "Anna Petrova"]), "b");
+    into_b.absorbed = vec!["a".into()];
+    held.fold_document(&[into_b], &[(a.clone(), "b".into())], None);
+    assert_eq!(held.identity("a").unwrap().merged_into, None);
+    assert_eq!(held.identity("a").unwrap().originals, ["Anna Petrova"]);
+    assert_eq!(restored(&held, "PERSON_2."), "PERSON_2.");
+    // A new group, made by the same fold, takes its link.
+    let mut fresh = mapping(&[]);
+    let mut into_c = with_id(person("PERSON_3", &["Carl Diaz", "Anna Petrova"]), "c");
+    into_c.absorbed = vec!["a".into()];
+    fresh.fold_document(&[into_c], &[(a, "c".into())], None);
+    assert_eq!(
+        fresh.identity("a").unwrap().merged_into.as_deref(),
+        Some("c")
+    );
+}

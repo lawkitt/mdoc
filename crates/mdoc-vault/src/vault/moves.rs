@@ -484,9 +484,20 @@ impl Vault {
         moved.counts = None;
         // Its text is still to be made, though the move writes it.
         moved.unconverted = stored.pending_conversion();
+        // Its replies follow its names to the ids they arrive under.
+        let rebound = match self.rebind_replies(lock, &stored.id, &renamed) {
+            Ok(rebound) => rebound,
+            Err(error) => {
+                if let Some(before) = before {
+                    let _ = self.put_back(lock, before);
+                }
+                return Err(error);
+            }
+        };
         let moved = match self.place_document(lock, moved) {
             Ok(moved) => moved,
             Err(error) => {
+                self.put_back_replies(lock, &rebound);
                 if let Some(before) = before {
                     let _ = self.put_back(lock, before);
                 }
@@ -497,6 +508,7 @@ impl Vault {
             Some(from) => match self.drop_unused(lock, &from, &stored.id, take_back) {
                 Ok(left) => Some(left),
                 Err(error) => {
+                    self.put_back_replies(lock, &rebound);
                     let _ = self.place_document(lock, stored.clone());
                     if let Some(before) = before {
                         let _ = self.put_back(lock, before);
@@ -543,6 +555,53 @@ impl Vault {
         document.mapping = mapping;
         self.write_record(lock, &document)?;
         Ok(document)
+    }
+
+    /// Bind `document`'s replies by the ids its names arrive under where
+    /// they go (`renamed`, #1527 Decision 28), so each restores the name it
+    /// meant. Returns the replies as they were, for a later step's failure.
+    fn rebind_replies(
+        &self,
+        lock: &WriteLock<'_>,
+        document: &str,
+        renamed: &[(String, String)],
+    ) -> Result<Vec<Reply>, VaultError> {
+        let mut before = Vec::new();
+        if renamed.is_empty() {
+            return Ok(before);
+        }
+        let (replies, _) = self.current_replies()?;
+        for summary in replies {
+            if !matches!(&summary.owner, ReplyOwner::Document(id) if id == document) {
+                continue;
+            }
+            let mut reply = match self.load_record::<Reply>(&summary.id) {
+                Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
+                Err(_) => continue,
+                Ok(reply) => reply,
+            };
+            let was = reply.clone();
+            for binding in &mut reply.bindings {
+                if let Some((_, new)) = renamed.iter().find(|(old, _)| *old == binding.identity) {
+                    binding.identity = new.clone();
+                }
+            }
+            if reply != was {
+                if let Err(error) = self.write_reply(lock, &reply) {
+                    self.put_back_replies(lock, &before);
+                    return Err(error);
+                }
+                before.push(was);
+            }
+        }
+        Ok(before)
+    }
+
+    /// Write `replies` back as they were: a later step of a move failed.
+    fn put_back_replies(&self, lock: &WriteLock<'_>, replies: &[Reply]) {
+        for reply in replies {
+            let _ = self.write_reply(lock, reply);
+        }
     }
 
     /// Save `before` over its Project as stored now: a later step failed.
@@ -1364,11 +1423,16 @@ fn realias(
             renamed.push((name.id.clone(), new));
         }
         for key in name.absorbed.iter().filter(|key| forgotten(key)) {
-            let Some(record) = review.identity_by_key(key).filter(|r| *r != local) else {
+            if renamed.iter().any(|(old, _)| old == key) {
                 continue;
-            };
+            }
+            // Its record here takes the new id; a group taken in whole has
+            // none, and its link in `from` is made by the new id all the
+            // same (review of #1587's redo, round 1, finding 2).
             let new = crate::mapping::identity_id();
-            review.rekey(record, &new)?;
+            if let Some(record) = review.identity_by_key(key).filter(|r| *r != local) {
+                review.rekey(record, &new)?;
+            }
             renamed.push((key.clone(), new));
         }
     }
@@ -1533,8 +1597,17 @@ fn realias(
         .map(|mut identity| {
             identity.previous.clear();
             // An id `to` forgot names no one there: a name bringing it would
-            // link or fold into the record that keeps it (#1527 Decision 28).
-            identity.absorbed.retain(|key| !forgotten(key));
+            // link or fold into the record that keeps it. The group holds
+            // its name by the new id instead (#1527 Decision 28).
+            for key in &mut identity.absorbed {
+                if let Some((_, new)) = renamed.iter().find(|(old, _)| old == key) {
+                    *key = new.clone();
+                }
+            }
+            let own = identity.id.clone();
+            let mut seen = HashSet::new();
+            (identity.absorbed)
+                .retain(|key| *key != own && !forgotten(key) && seen.insert(key.clone()));
             // The wording the group restores as in `from` stays first, so
             // a reply bound to it restores the same name (round 3,
             // finding 4).

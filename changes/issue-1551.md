@@ -5,4 +5,6 @@
   its wording. A document that learned a Project's merge keeps each merged
   name's own id, a name a Project holds twice makes a merge bringing it
   come apart, and a merge reaching a Project or Unfiled keeps each merged
-  name's record and wordings in whatever order it comes (fixes #1551).
+  name's record and wordings in whatever order it comes. The document's
+  AI Replies follow its names to the ids they arrive under, so a reply
+  never restores a forgotten person (fixes #1551).
