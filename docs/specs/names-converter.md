@@ -1,0 +1,121 @@
+# Names: the converter
+
+The first launch of the new version converts every document once, with
+the move's function ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
+Decision 40). `admit` is in [names-moves.md](names-moves.md), the commit
+in [names-commit.md](names-commit.md), the new formats in
+[names-saved.md](names-saved.md) and [names-replies.md](names-replies.md).
+
+```rust
+// crates/mdoc-convert (the Windows hub's path)
+pub struct Converted { pub failed: Vec<Failed> }
+pub struct Failed { pub document: String, pub title: String, pub reason: String }
+pub fn convert(vault: &Vault) -> Result<Converted, VaultError>;
+
+// crates/mdoc-vault: all it calls, beside `admit`
+impl Vault {
+    /// The owners with a record of an old shape.
+    pub fn unconverted(&self) -> Result<Vec<Owner>, VaultError>;
+    /// A record's JSON, unsealed, whatever its shape.
+    pub fn raw(&self, kind: ObjectKind, id: &str) -> Result<Vec<u8>, VaultError>;
+    pub fn commit_converted(&self, owner: &Owner, table: NamesTable,
+        project: Option<Project>, documents: Vec<Document>,
+        replies: Vec<Reply>) -> Result<(), VaultError>;
+}
+```
+
+## Old shapes
+
+- A record is of an *old shape* when its JSON, read as a value before any
+  record is built from it, has: a `mapping` key (a Project, a Document);
+  a `review` whose `format` is below 3 (a Document); a `bindings` key or
+  no `tokens` list (a Reply).
+- An Unfiled document that named nothing has no `mapping` key, which is
+  not written empty; its review's format finds it, and its replies'
+  shape finds them.
+- Such a record is `VaultError::Unconverted` to every reader but `raw`,
+  never `Damaged`: it does not load as a record with an empty table, and
+  no write drops its `mapping`.
+- `Vault::open`'s check lists it with its owner's records, under its
+  title and Project read from that JSON, with `unconverted: true` in its
+  summary, and not among the damaged. A record of no known shape is
+  `Damaged`, as today.
+- `unconverted` answers from those summaries with each such record's
+  owner: its Project, or the Unfiled Document it is or belongs to.
+
+## The run
+
+- Each app calls `convert` at launch, before any document opens. It
+  converts each owner listed, one commit per owner: `commit_converted`
+  writes the table, the Project's record without its `mapping` and with
+  its hints as ids (`project`), and each document and reply that
+  converted.
+- A document that fails is left as stored, and an Unfiled one keeps its
+  `mapping`. Its owner is listed again at the next launch: what is still
+  old is tried again, against the owner's table as it is then, and named
+  again while it fails. An owner with nothing old left is not listed.
+- `mdoc-convert` holds the only readers of the old formats, as verbatim
+  serde copies: the old `Mapping`, `Identity`, `Reply` and `Binding`, and
+  format 1 and 2 of `SavedReview` with `fill_keys`.
+
+## The table
+
+- An owner's table starts as its old mapping: each identity a name with
+  its id, alias, earlier aliases, category, custom flag, link and
+  wordings in their order; `given` kept.
+- An identity with no wording that the old mapping calls forgotten
+  (`Mapping::is_forgotten`: no Not a name note, and its group restores
+  nothing) is a forgotten name with one erased slot and no link. Any
+  other with no wording is a name with no slot: a merge root that
+  Not a name emptied is not forgotten, and still names its group.
+- An alias two identities of an old mapping held stays with the one
+  whose current alias it is, else with the earliest, and the other loses
+  it.
+- An id `folded` into an identity reads as that identity's, in reviews
+  and replies.
+- A Not a name note of the mapping becomes its document's `left_off`
+  reference, and goes when its name no longer holds that wording; the
+  document's Not a name marks convert with its review, as exclusions.
+- A Project's dismissed hints become pairs of the ids of the names whose
+  primary wordings they were; a pair that names none is dropped, so no
+  wording stays in the Project's record.
+
+## Each document
+
+- Each document, oldest first, is admitted: its saved review's
+  identities, each with the wordings the review holds, forgotten when the
+  table's name of that id is, are an `Incoming` for `admit` into that
+  table, and the review is written in format 3 with `translated`.
+- The converter never guesses what a token of the text stood for. Take a
+  token no occurrence of the review covers that is, as written, an
+  alias, current or earlier, of the owner's table:
+  - under a review that fits its text, the review is the record of what
+    was replaced, and the token stays text;
+  - except a forgotten name's generated alias, which becomes an applied
+    occurrence of that name on its erased slot: Forget leaves it outside
+    the review, today's move reads it as that name's (`reserve_strays`),
+    and it restores nothing;
+  - a forgotten name's custom alias there is Forget's trace or a plain
+    word: the document is `failed`;
+  - a document with no review (a 0.4.0 move cleared it and kept the
+    text) gets one made of its tokens that are generated aliases: only a
+    replacement writes that shape, and `relink` reads it so today. Each
+    is an applied occurrence of that alias's name, under its first
+    wording or a forgotten one's erased slot; a name with no slot fails
+    the document;
+  - a custom alias as a token of such a document is a replacement or a
+    plain word: `failed`;
+  - an alias two identities of the old mapping held: `failed`.
+- Each reply's tokens take their names from its `tokens` and `bindings`;
+  one saved without tokens is read once, alias by alias, against its
+  bindings, and a token no binding names stays unresolved.
+- A document whose review does not fit its text, whose record does not
+  open, or that a rule above fails is `failed`: left as stored, named to
+  the user with the reason, and `Unconverted` to this version.
+- **Open:** Decision 40 says such a document is named; it does not say
+  what remains of it. Left as stored, its old review keeps its wordings
+  as text, which a later Forget in its Project does not reach. And the
+  rules above fail every document with no review that holds a custom
+  alias as a word, which today's `relink` reads as an occurrence.
+- The converter and `raw` go in the version after 0.5.0
+  ([#1603](https://github.com/lawkitt/mdoc/issues/1603)).
