@@ -47,12 +47,16 @@ pub struct Occurrence {
     pub category: Category,
 }
 
-/// The name the user points at: the one the marked occurrence `slot` of
-/// `doc` refers to, as its row in the names list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct At {
-    pub doc: DocId,
-    pub slot: usize,
+/// The name the user points at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum At {
+    /// The name a marked occurrence refers to. The action leaves a step in
+    /// that document's Undo (Decision 39).
+    Occurrence { doc: DocId, slot: usize },
+    /// The name whose own alias is `alias` in the place's names list, so a
+    /// name no document uses can be acted on too (Decision 34). No
+    /// document's Undo holds the action.
+    Row { place: PlaceId, alias: String },
 }
 
 /// Why an action did nothing. Cores are compared on these.
@@ -107,15 +111,15 @@ pub trait NamesCore {
     /// (Decisions 3, 24).
     fn name_wording(&mut self, doc: DocId, slots: &[usize]) -> Outcome;
     /// Mark unmarked occurrences of one wording as the name at `to`.
-    fn add_wording(&mut self, doc: DocId, slots: &[usize], to: At) -> Outcome;
-    /// Rename the row at `name`: its group's shown name (Decision 27).
-    fn rename(&mut self, name: At, alias: &str) -> Outcome;
-    /// Merge the row at `name` into the row at `into`, in one Project.
-    fn merge(&mut self, name: At, into: At) -> Outcome;
-    /// Unlink the very name the occurrence refers to from its group.
-    fn unmerge(&mut self, name: At) -> Outcome;
-    /// Forget the row at `name`, with every name merged into it.
-    fn forget(&mut self, name: At) -> Outcome;
+    fn add_wording(&mut self, doc: DocId, slots: &[usize], to: &At) -> Outcome;
+    /// Rename the group of the name at `name`: its shown name (Decision 27).
+    fn rename(&mut self, name: &At, alias: &str) -> Outcome;
+    /// Merge the group of `name` into the group of `into`, in one place.
+    fn merge(&mut self, name: &At, into: &At) -> Outcome;
+    /// Unlink the very name at `name` from the group it is merged into.
+    fn unmerge(&mut self, name: &At) -> Outcome;
+    /// Forget the group of the name at `name` (Decision 16).
+    fn forget(&mut self, name: &At) -> Outcome;
     /// "New alias" for some occurrences of one name in one document.
     fn new_alias(&mut self, doc: DocId, slots: &[usize]) -> Outcome;
     fn move_document(&mut self, doc: DocId, to: PlaceId) -> Outcome;

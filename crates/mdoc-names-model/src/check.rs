@@ -107,11 +107,15 @@ struct Snapshot<N> {
 /// What a document shows and gives back, to compare a move and its Undo.
 type Shown = (Vec<Option<String>>, Vec<Restored>);
 
-/// What two cores are compared on after each step.
+/// What two cores are compared on after each step. A reply token is
+/// compared by the wordings of the group it restores from, not by the one
+/// wording a core picks (Decision 4 leaves that to the spec); the checks
+/// hold that wording to the group.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observation {
+    pub places: BTreeMap<DocId, PlaceId>,
     pub restored: BTreeMap<(DocId, usize), Restored>,
-    pub replies: BTreeMap<ReplyId, Vec<Restored>>,
+    pub replies: BTreeMap<ReplyId, Vec<Option<BTreeSet<String>>>>,
     pub shown: BTreeMap<(DocId, usize), Option<String>>,
 }
 
@@ -127,8 +131,8 @@ pub struct Harness<C: NamesCore> {
     /// Occurrences and reply tokens of forgotten names (Decision 26).
     forgotten_slots: BTreeSet<(DocId, usize)>,
     forgotten_tokens: BTreeSet<(ReplyId, usize)>,
-    /// A move just made, and what its document showed before it.
-    before_move: Option<(DocId, Shown)>,
+    /// A move just made: its document, where it was and what it showed.
+    before_move: Option<(DocId, PlaceId, Shown)>,
     /// Actions applied, and refused, by name.
     pub counts: BTreeMap<(&'static str, bool), usize>,
 }
@@ -173,8 +177,59 @@ impl<C: NamesCore> Harness<C> {
         self.docs.keys().copied().collect()
     }
 
-    fn pick<T: Copy>(items: &[T], n: u32) -> Option<T> {
-        (!items.is_empty()).then(|| items[n as usize % items.len()])
+    fn pick<T: Clone>(items: &[T], n: u32) -> Option<T> {
+        (!items.is_empty()).then(|| items[n as usize % items.len()].clone())
+    }
+
+    /// One time in four, a step points at a row of the names list rather
+    /// than at an occurrence.
+    fn wants_row(n: u32) -> bool {
+        (n >> 12).is_multiple_of(4)
+    }
+
+    /// The live names' rows, in every place or in one; `linked` keeps those
+    /// merged into another.
+    fn rows(&self, place: Option<PlaceId>, linked: bool) -> Vec<At> {
+        let places = self.places.iter().map(|(place, _)| *place);
+        let places = places.filter(|p| place.is_none_or(|place| place == *p));
+        places
+            .flat_map(|place| {
+                let views = self.core.names(place);
+                let rows = views
+                    .into_iter()
+                    .filter(|view| !view.forgotten && (!linked || view.link.is_some()));
+                rows.map(move |view| At::Row {
+                    place,
+                    alias: view.alias,
+                })
+                .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// The place and the name `at` points at, read from the core.
+    fn target(&self, at: &At) -> Option<(PlaceId, C::Name)> {
+        match at {
+            At::Occurrence { doc, slot } => {
+                Some((self.core.place_of(*doc), self.core.reference(*doc, *slot)?))
+            }
+            At::Row { place, alias } => {
+                let views = self.core.names(*place);
+                views
+                    .iter()
+                    .find(|view| view.alias == *alias)
+                    .map(|view| (*place, view.id))
+            }
+        }
+    }
+
+    /// A row or an occurrence, in every place or in one.
+    fn targets(&self, place: Option<PlaceId>, row: bool) -> Vec<At> {
+        if row {
+            self.rows(place, false)
+        } else {
+            self.marked_in(place)
+        }
     }
 
     fn marked(&self, doc: DocId) -> Vec<usize> {
@@ -192,7 +247,7 @@ impl<C: NamesCore> Harness<C> {
         docs.flat_map(|doc| {
             self.marked(doc)
                 .into_iter()
-                .map(move |slot| At { doc, slot })
+                .map(move |slot| At::Occurrence { doc, slot })
         })
         .collect()
     }
@@ -262,34 +317,43 @@ impl<C: NamesCore> Harness<C> {
             Kind::AddWording => {
                 let doc = doc?;
                 let slots = self.unmarked_wording(doc, step.b, 1)?;
-                let to = Self::pick(&self.marked_in(Some(self.core.place_of(doc))), step.c)?;
+                let place = Some(self.core.place_of(doc));
+                let to = Self::pick(&self.targets(place, Self::wants_row(step.b)), step.c)?;
                 Action::AddWording { doc, slots, to }
             }
             Kind::Rename => {
-                let name = Self::pick(&self.marked_in(None), step.a)?;
-                Action::Rename {
-                    name,
-                    alias: self.alias_choice(name, step.b, step.c),
-                }
+                let name = Self::pick(&self.targets(None, Self::wants_row(step.a)), step.a)?;
+                let alias = self.alias_choice(&name, step.b, step.c);
+                Action::Rename { name, alias }
             }
             Kind::Merge => {
-                let name = Self::pick(&self.marked_in(None), step.a)?;
-                let into = Self::pick(&self.marked_in(Some(self.core.place_of(name.doc))), step.b)?;
+                let name = Self::pick(&self.targets(None, Self::wants_row(step.a)), step.a)?;
+                let place = Some(self.target(&name)?.0);
+                let into = Self::pick(&self.targets(place, Self::wants_row(step.b)), step.b)?;
                 Action::Merge { name, into }
             }
             Kind::Unmerge => {
-                let linked: Vec<At> = (self.marked_in(None).into_iter())
-                    .filter(|at| {
-                        let id = self.core.reference(at.doc, at.slot);
-                        let views = self.core.names(self.core.place_of(at.doc));
-                        views
-                            .iter()
-                            .any(|view| Some(view.id) == id && view.link.is_some())
-                    })
-                    .collect();
+                let linked: Vec<At> = if Self::wants_row(step.a) {
+                    self.rows(None, true)
+                } else {
+                    (self.marked_in(None).into_iter())
+                        .filter(|at| {
+                            let Some((place, id)) = self.target(at) else {
+                                return false;
+                            };
+                            let views = self.core.names(place);
+                            views
+                                .iter()
+                                .any(|view| view.id == id && view.link.is_some())
+                        })
+                        .collect()
+                };
                 Action::Unmerge(Self::pick(&linked, step.a)?)
             }
-            Kind::Forget => Action::Forget(Self::pick(&self.marked_in(None), step.a)?),
+            Kind::Forget => Action::Forget(Self::pick(
+                &self.targets(None, Self::wants_row(step.a)),
+                step.a,
+            )?),
             Kind::NewAlias => {
                 let doc = doc?;
                 let marked = self.marked(doc);
@@ -350,12 +414,10 @@ impl<C: NamesCore> Harness<C> {
     /// A custom alias that is free, the name's own earlier one, another
     /// name's current or earlier one, a number the Project may give later,
     /// or another category's.
-    fn alias_choice(&self, at: At, b: u32, c: u32) -> String {
-        let views = self.core.names(self.core.place_of(at.doc));
-        let id = root(
-            &views,
-            self.core.reference(at.doc, at.slot).expect("marked"),
-        );
+    fn alias_choice(&self, at: &At, b: u32, c: u32) -> String {
+        let (place, name) = self.target(at).expect("a name");
+        let views = self.core.names(place);
+        let id = root(&views, name);
         let own = views.iter().find(|view| view.id == id).expect("a name");
         let others: Vec<&NameView<C::Name>> = views.iter().filter(|view| view.id != id).collect();
         let current: Vec<String> = others.iter().map(|view| view.alias.clone()).collect();
@@ -418,11 +480,13 @@ impl<C: NamesCore> Harness<C> {
 
     pub fn observe(&self) -> Observation {
         let mut observation = Observation {
+            places: BTreeMap::new(),
             restored: BTreeMap::new(),
             replies: BTreeMap::new(),
             shown: BTreeMap::new(),
         };
         for (doc, text) in &self.docs {
+            observation.places.insert(*doc, self.core.place_of(*doc));
             for slot in 0..text.len() {
                 observation
                     .restored
@@ -432,10 +496,22 @@ impl<C: NamesCore> Harness<C> {
                     .insert((*doc, slot), self.core.shown_alias(*doc, slot));
             }
         }
-        for reply in self.replies.keys() {
-            observation
-                .replies
-                .insert(*reply, self.core.restore_reply(*reply));
+        for (reply, doc) in &self.replies {
+            let views = self.core.names(self.core.place_of(*doc));
+            let bound = self.core.reply_names(*reply);
+            let tokens = (self.core.restore_reply(*reply).into_iter().enumerate())
+                .map(|(token, restored)| {
+                    let id = bound.get(token).copied().flatten()?;
+                    let group = views
+                        .iter()
+                        .filter(|view| root(&views, view.id) == root(&views, id));
+                    let wordings = group
+                        .flat_map(|view| view.wordings.iter().cloned())
+                        .collect();
+                    (restored != Restored::Nowhere).then_some(wordings)
+                })
+                .collect();
+            observation.replies.insert(*reply, tokens);
         }
         observation
     }
@@ -447,10 +523,11 @@ impl<C: NamesCore> Harness<C> {
         // A Forget: the occurrences and tokens that must restore nowhere.
         let mut forgetting = Vec::new();
         let mut forgetting_tokens = Vec::new();
-        if let Action::Forget(at) = action {
-            let place = self.core.place_of(at.doc);
+        if let Action::Forget(at) = action
+            && let Some((place, name)) = self.target(at)
+        {
             let views = &before.names[&place];
-            let target = root(views, self.core.reference(at.doc, at.slot).expect("marked"));
+            let target = root(views, name);
             let in_group = |id: Option<C::Name>| id.is_some_and(|id| root(views, id) == target);
             for (doc, (doc_place, refs)) in &before.refs {
                 for (slot, id) in refs.iter().enumerate() {
@@ -470,9 +547,10 @@ impl<C: NamesCore> Harness<C> {
             }
         }
         let shown_before = match action {
-            Action::Move { doc, .. } => Some((*doc, self.shown(*doc))),
+            Action::Move { doc, .. } => Some((*doc, self.core.place_of(*doc), self.shown(*doc))),
             _ => None,
         };
+        let all_shown = self.observe().shown;
         for handle in [action_handle(action)].into_iter().flatten() {
             self.next_handle = self.next_handle.max(handle + 1);
         }
@@ -481,6 +559,19 @@ impl<C: NamesCore> Harness<C> {
             .counts
             .entry((action.name(), outcome.is_ok()))
             .or_default() += 1;
+        let row = match action {
+            Action::Rename { name, .. } | Action::Unmerge(name) | Action::Forget(name) => {
+                Some(name)
+            }
+            Action::Merge { name, into } => [name, into]
+                .into_iter()
+                .find(|at| matches!(at, At::Row { .. })),
+            Action::AddWording { to, .. } => Some(to),
+            _ => None,
+        };
+        if row.is_some_and(|at| matches!(at, At::Row { .. })) {
+            *self.counts.entry(("row", outcome.is_ok())).or_default() += 1;
+        }
         if outcome.is_err() {
             if self.snapshot() != before {
                 return fail(
@@ -540,14 +631,42 @@ impl<C: NamesCore> Harness<C> {
         if let Action::Reply { reply, doc, slots } = action {
             self.check_new_reply(step, *reply, *doc, slots)?;
         }
+        if matches!(action, Action::Forget(_)) && self.observe().shown != all_shown {
+            return fail(
+                step,
+                "a Forget leaves every alias the text shows (Decision 22)",
+                format!("{action:?}"),
+            );
+        }
+        for (doc, (place, _)) in &before.refs {
+            let now = self
+                .docs
+                .contains_key(doc)
+                .then(|| self.core.place_of(*doc));
+            let moves = match action {
+                Action::Move { doc: moved, to, .. } if moved == doc => Some(*to),
+                Action::Undo(undone) if undone == doc => now,
+                Action::DeleteDocument(deleted) if deleted == doc => None,
+                _ => Some(*place),
+            };
+            if now != moves {
+                return fail(
+                    step,
+                    "a document is where its moves put it",
+                    format!("{action:?}: {doc:?} is in {now:?}, not {moves:?}"),
+                );
+            }
+        }
         match (action, self.before_move.take()) {
-            (Action::Undo(doc), Some((moved, shown))) if *doc == moved => {
-                let now = self.shown(*doc);
-                if now != shown {
+            (Action::Undo(doc), Some((moved, from, shown))) if *doc == moved => {
+                let now = (self.core.place_of(*doc), self.shown(*doc));
+                if now != (from, shown.clone()) {
                     return fail(
                         step,
                         "Undo of a move gives back what the document showed (Decision 37)",
-                        format!("{doc:?}: before the move {shown:?}, after its Undo {now:?}"),
+                        format!(
+                            "{doc:?}: before the move {from:?} {shown:?}, after its Undo {now:?}"
+                        ),
                     );
                 }
             }
@@ -584,11 +703,11 @@ impl<C: NamesCore> Harness<C> {
                 Ok(())
             }
             Action::Name { doc, slots } => core.name_wording(*doc, slots),
-            Action::AddWording { doc, slots, to } => core.add_wording(*doc, slots, *to),
-            Action::Rename { name, alias } => core.rename(*name, alias),
-            Action::Merge { name, into } => core.merge(*name, *into),
-            Action::Unmerge(at) => core.unmerge(*at),
-            Action::Forget(at) => core.forget(*at),
+            Action::AddWording { doc, slots, to } => core.add_wording(*doc, slots, to),
+            Action::Rename { name, alias } => core.rename(name, alias),
+            Action::Merge { name, into } => core.merge(name, into),
+            Action::Unmerge(at) => core.unmerge(at),
+            Action::Forget(at) => core.forget(at),
             Action::NewAlias { doc, slots } => core.new_alias(*doc, slots),
             Action::Move {
                 doc,
@@ -742,11 +861,8 @@ impl<C: NamesCore> Harness<C> {
                         .iter()
                         .find(|view| view.aliases.contains(&shown))
                         .map(|view| view.id);
-                    let agrees = match holder {
-                        Some(holder) if name.forgotten => holder == name.id,
-                        Some(holder) => root(views, holder) == root(views, name.id),
-                        None => false,
-                    };
+                    let agrees =
+                        holder.is_some_and(|holder| root(views, holder) == root(views, name.id));
                     if !agrees {
                         return fail(
                             step,
@@ -864,6 +980,14 @@ pub fn run_against<C: NamesCore>(candidate: C, ops: &[Op], aliases: bool) -> Res
 }
 
 fn first_difference(want: &Observation, have: &Observation) -> String {
+    for (key, value) in &want.places {
+        if have.places.get(key) != Some(value) {
+            return format!(
+                "{key:?} is in: model {value:?}, core {:?}",
+                have.places.get(key)
+            );
+        }
+    }
     for (key, value) in &want.restored {
         if have.restored.get(key) != Some(value) {
             return format!(

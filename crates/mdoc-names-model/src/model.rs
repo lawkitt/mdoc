@@ -34,6 +34,9 @@ struct Table {
     names: BTreeMap<Id, Name>,
     /// The next number to try for each category's alias.
     next: BTreeMap<Category, u32>,
+    /// An Unfiled place belongs to the first document it holds, for good:
+    /// no other document moves into it (Gap 5).
+    owner: Option<DocId>,
 }
 
 impl Table {
@@ -42,6 +45,7 @@ impl Table {
             kind,
             names: BTreeMap::new(),
             next: BTreeMap::new(),
+            owner: None,
         }
     }
 
@@ -194,6 +198,9 @@ struct Doc {
     text: Vec<Occurrence>,
     refs: Vec<Option<Ref>>,
     undo: Vec<Step>,
+    /// Decision 6a: the name each wording had when its mark was undone, so
+    /// marking it again gives the same name back. A move forgets them.
+    undone: BTreeMap<(String, Category), Id>,
 }
 
 #[derive(Clone, Debug)]
@@ -214,6 +221,10 @@ pub struct Flaws {
     pub forget_spares_merged: bool,
     /// A move keeps each reference's wording number, not its wording.
     pub move_keeps_wording_numbers: bool,
+    /// A move says it moved and leaves the document where it was.
+    pub move_leaves_document: bool,
+    /// A reply restores each name to its shortest wording.
+    pub reply_restores_shortest: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -295,28 +306,44 @@ impl Model {
         self.places.get_mut(&place).expect("a place")
     }
 
-    /// The name a marked occurrence refers to.
-    fn name_at(&self, at: At) -> Result<Id, Refusal> {
-        let doc = self.docs.get(&at.doc).ok_or(Refusal::NotApplicable)?;
-        let reference = doc
-            .refs
-            .get(at.slot)
-            .copied()
-            .flatten()
-            .ok_or(Refusal::NotApplicable)?;
-        Ok(reference.0)
+    /// The place and the name `at` points at.
+    fn name_at(&self, at: &At) -> Result<(PlaceId, Id), Refusal> {
+        match at {
+            At::Occurrence { doc, slot } => {
+                let doc = self.docs.get(doc).ok_or(Refusal::NotApplicable)?;
+                let reference = doc
+                    .refs
+                    .get(*slot)
+                    .copied()
+                    .flatten()
+                    .ok_or(Refusal::NotApplicable)?;
+                Ok((doc.place, reference.0))
+            }
+            At::Row { place, alias } => {
+                let table = self.places.get(place).ok_or(Refusal::NotApplicable)?;
+                let found = table.names.iter().find(|(_, name)| name.alias == *alias);
+                found
+                    .map(|(id, _)| (*place, *id))
+                    .ok_or(Refusal::NotApplicable)
+            }
+        }
     }
 
-    /// The live root of the row at `at` (Gap 12: rows are groups).
-    fn row_at(&self, at: At) -> Result<Id, Refusal> {
-        let id = self.name_at(at)?;
-        let table = self.table_of(at.doc);
+    /// The place and live root of the group at `at` (Gap 12: rows are
+    /// groups).
+    fn row_at(&self, at: &At) -> Result<(PlaceId, Id), Refusal> {
+        let (place, id) = self.name_at(at)?;
+        let table = &self.places[&place];
         let root = table.root(id);
         if table.live(root) {
-            Ok(root)
+            Ok((place, root))
         } else {
             Err(Refusal::NotApplicable)
         }
+    }
+
+    fn table_mut(&mut self, place: PlaceId) -> &mut Table {
+        self.places.get_mut(&place).expect("a place")
     }
 
     /// The wording and category of unmarked occurrences of one wording.
@@ -354,8 +381,11 @@ impl Model {
         doc.undo.push(Step::Marks(step));
     }
 
-    fn push_step(&mut self, doc: DocId, step: Step) {
-        self.docs.get_mut(&doc).expect("a document").undo.push(step);
+    /// A step in the acting document's Undo; a row has none.
+    fn push_step(&mut self, at: &At, step: Step) {
+        if let At::Occurrence { doc, .. } = at {
+            self.docs.get_mut(doc).expect("a document").undo.push(step);
+        }
     }
 
     /// The move function (Decision 37): admits the document's names into
@@ -373,6 +403,9 @@ impl Model {
     ) -> BTreeMap<Id, Id> {
         let from = self.docs[&doc].place;
         let source = self.places[&from].clone();
+        // Decision 3's wording links read the destination as it stood
+        // before the move, never names this move brought.
+        let before = self.places[&to].clone();
         let mut brought: BTreeSet<Id> = self.docs[&doc]
             .refs
             .iter()
@@ -406,12 +439,29 @@ impl Model {
                 .filter(|id| !translation.contains_key(id))
                 .collect();
             if source.names[&root].forgotten {
-                for member in members {
-                    let id = self.admit_forgotten(&source, member, to);
-                    translation.insert(member, id);
+                let mut inserted = Vec::new();
+                for member in &members {
+                    let (id, new) = self.admit_forgotten(&source, *member, to);
+                    translation.insert(*member, id);
+                    if new {
+                        inserted.push(*member);
+                    }
+                }
+                // The group stays linked, so each occurrence keeps showing
+                // the alias its text shows (Decision 22).
+                let destination = self.table_mut(to);
+                for member in inserted {
+                    let link = source.names[&member]
+                        .link
+                        .and_then(|target| translation.get(&target));
+                    destination
+                        .names
+                        .get_mut(&translation[&member])
+                        .expect("a name")
+                        .link = link.copied();
                 }
             } else {
-                self.admit_live_group(&source, &members, to, &mut translation);
+                self.admit_live_group(&source, &before, &members, to, &mut translation);
             }
         }
         let keep_numbers = self.flaws.move_keeps_wording_numbers;
@@ -437,21 +487,27 @@ impl Model {
                 *token = translation[token];
             }
         }
+        let destination = self.table_mut(to);
+        if destination.kind == PlaceKind::Unfiled {
+            destination.owner.get_or_insert(doc);
+        }
         let doc = self.docs.get_mut(&doc).expect("a document");
         doc.refs = moved;
         doc.place = to;
+        doc.undone.clear();
         translation
     }
 
     /// Decision 22: a forgotten name arrives forgotten: its old id, or a
     /// new one if the destination holds that id live (Gap 14: a forgotten
     /// record of it there is reused); its alias unless the destination gave
-    /// it, else one the destination never gave.
-    fn admit_forgotten(&mut self, source: &Table, member: Id, to: PlaceId) -> Id {
+    /// it, else one the destination never gave. The id, and whether a
+    /// record was added.
+    fn admit_forgotten(&mut self, source: &Table, member: Id, to: PlaceId) -> (Id, bool) {
         let id = match self.places[&to].names.get(&member) {
             Some(name) if name.forgotten => {
                 self.hit("22: forgotten there too, reused");
-                return member;
+                return (member, false);
             }
             Some(_) => {
                 self.hit("22: forgotten, its id live there: a new id");
@@ -474,13 +530,14 @@ impl Model {
             forgotten: true,
         };
         destination.names.insert(id, name);
-        id
+        (id, true)
     }
 
     /// Decisions 21 and 28 for one live merged group (or a single name).
     fn admit_live_group(
         &mut self,
         source: &Table,
+        before: &Table,
         members: &[Id],
         to: PlaceId,
         translation: &mut BTreeMap<Id, Id>,
@@ -531,7 +588,7 @@ impl Model {
                     .iter()
                     .flat_map(|id| source.names[id].wordings.iter().cloned())
                     .collect();
-                let root_link = destination.wording_link(&wordings, category);
+                let root_link = before.wording_link(&wordings, category);
                 linked_by_wording += usize::from(root_link.is_some());
                 for member in &arriving {
                     let link = match source.names[member].link {
@@ -557,7 +614,7 @@ impl Model {
             // Held apart: nothing is merged; each follows its own match.
             _ => {
                 for member in &arriving {
-                    let link = destination.wording_link(&source.names[member].wordings, category);
+                    let link = before.wording_link(&source.names[member].wordings, category);
                     linked_by_wording += usize::from(link.is_some());
                     insert_arrival(destination, source, *member, translation[member], link);
                 }
@@ -592,6 +649,10 @@ impl NamesCore for Model {
     }
 
     fn add_document(&mut self, doc: DocId, place: PlaceId, text: Vec<Occurrence>) {
+        let table = self.table_mut(place);
+        if table.kind == PlaceKind::Unfiled {
+            table.owner.get_or_insert(doc);
+        }
         let refs = vec![None; text.len()];
         self.docs.insert(
             doc,
@@ -600,6 +661,7 @@ impl NamesCore for Model {
                 text,
                 refs,
                 undo: Vec::new(),
+                undone: BTreeMap::new(),
             },
         );
     }
@@ -612,8 +674,14 @@ impl NamesCore for Model {
     fn name_wording(&mut self, doc: DocId, slots: &[usize]) -> Outcome {
         let Occurrence { wording, category } = self.one_unmarked_wording(doc, slots)?;
         let fresh = self.fresh_id();
+        let undone = self.docs[&doc]
+            .undone
+            .get(&(wording.clone(), category))
+            .copied();
         let table = self.table_of_mut(doc);
-        let id = match table.single_holder(&wording, category) {
+        let again =
+            undone.filter(|id| table.live(*id) && table.names[id].wordings.contains(&wording));
+        let id = match again.or_else(|| table.single_holder(&wording, category)) {
             Some(id) => id,
             None => {
                 let alias = table.number(category);
@@ -634,16 +702,12 @@ impl NamesCore for Model {
         Ok(())
     }
 
-    fn add_wording(&mut self, doc: DocId, slots: &[usize], to: At) -> Outcome {
+    fn add_wording(&mut self, doc: DocId, slots: &[usize], to: &At) -> Outcome {
         let Occurrence { wording, category } = self.one_unmarked_wording(doc, slots)?;
-        let same_place = self
-            .docs
-            .get(&to.doc)
-            .is_some_and(|other| other.place == self.docs[&doc].place);
-        if !same_place {
+        let (place, root) = self.row_at(to)?;
+        if place != self.docs[&doc].place {
             return Err(Refusal::NotApplicable);
         }
-        let root = self.row_at(to)?;
         let table = self.table_of_mut(doc);
         if table.names[&root].category != category {
             return Err(Refusal::NotApplicable);
@@ -653,10 +717,10 @@ impl NamesCore for Model {
         Ok(())
     }
 
-    fn rename(&mut self, at: At, alias: &str) -> Outcome {
-        let root = self.row_at(at)?;
+    fn rename(&mut self, at: &At, alias: &str) -> Outcome {
+        let (place, root) = self.row_at(at)?;
         let flaws = self.flaws;
-        let table = self.table_of_mut(at.doc);
+        let table = self.table_mut(place);
         if alias.is_empty() || table.names[&root].alias == alias {
             return Err(Refusal::NotApplicable);
         }
@@ -682,7 +746,7 @@ impl NamesCore for Model {
             name.aliases.push(alias.to_owned());
         }
         self.push_step(
-            at.doc,
+            at,
             Step::Rename {
                 name: root,
                 previous,
@@ -691,38 +755,36 @@ impl NamesCore for Model {
         Ok(())
     }
 
-    fn merge(&mut self, at: At, into: At) -> Outcome {
-        let same_place = (self.docs.get(&at.doc).zip(self.docs.get(&into.doc)))
-            .is_some_and(|(a, b)| a.place == b.place);
-        if !same_place {
-            return Err(Refusal::NotApplicable);
-        }
-        let (name, target) = (self.row_at(at)?, self.row_at(into)?);
-        let table = self.table_of_mut(at.doc);
-        if name == target || table.names[&name].category != table.names[&target].category {
+    fn merge(&mut self, at: &At, into: &At) -> Outcome {
+        let ((place, name), (other, target)) = (self.row_at(at)?, self.row_at(into)?);
+        let table = self.table_mut(place);
+        if place != other
+            || name == target
+            || table.names[&name].category != table.names[&target].category
+        {
             return Err(Refusal::NotApplicable);
         }
         table.names.get_mut(&name).expect("a name").link = Some(target);
-        self.push_step(at.doc, Step::Merge { name, into: target });
+        self.push_step(at, Step::Merge { name, into: target });
         Ok(())
     }
 
-    fn unmerge(&mut self, at: At) -> Outcome {
-        let id = self.name_at(at)?;
-        let table = self.table_of_mut(at.doc);
+    fn unmerge(&mut self, at: &At) -> Outcome {
+        let (place, id) = self.name_at(at)?;
+        let table = self.table_mut(place);
         let name = table.names.get_mut(&id).expect("a name");
         let Some(from) = name.link.filter(|_| !name.forgotten) else {
             return Err(Refusal::NotApplicable);
         };
         name.link = None;
-        self.push_step(at.doc, Step::Unmerge { name: id, from });
+        self.push_step(at, Step::Unmerge { name: id, from });
         Ok(())
     }
 
-    fn forget(&mut self, at: At) -> Outcome {
-        let root = self.row_at(at)?;
+    fn forget(&mut self, at: &At) -> Outcome {
+        let (place, root) = self.row_at(at)?;
         let spare = self.flaws.forget_spares_merged;
-        let table = self.table_of_mut(at.doc);
+        let table = self.table_mut(place);
         // Decision 16: the names merged into it go too.
         let group = if spare { vec![root] } else { table.group(root) };
         for id in group {
@@ -797,10 +859,13 @@ impl NamesCore for Model {
         let Some(destination) = self.places.get(&to) else {
             return Err(Refusal::NotApplicable);
         };
-        let occupied =
-            destination.kind == PlaceKind::Unfiled && self.docs.values().any(|doc| doc.place == to);
-        if from == to || occupied {
+        let taken = destination.kind == PlaceKind::Unfiled
+            && destination.owner.is_some_and(|owner| owner != doc);
+        if from == to || taken {
             return Err(Refusal::NotApplicable);
+        }
+        if self.flaws.move_leaves_document {
+            return Ok(());
         }
         let translation = self.transfer(doc, to, None);
         let back = translation
@@ -825,6 +890,11 @@ impl NamesCore for Model {
                 for (slot, before, set) in slots.into_iter().rev() {
                     if current.refs[slot] == Some(set) && table.live(set.0) {
                         current.refs[slot] = before;
+                        if before.is_none() {
+                            let occurrence = &current.text[slot];
+                            let key = (occurrence.wording.clone(), occurrence.category);
+                            current.undone.insert(key, set.0);
+                        }
                     }
                 }
             }
@@ -884,12 +954,8 @@ impl NamesCore for Model {
     fn shown_alias(&self, doc: DocId, slot: usize) -> Option<String> {
         let (id, _) = self.docs.get(&doc)?.refs.get(slot).copied().flatten()?;
         let table = self.table_of(doc);
-        let name = &table.names[&id];
-        Some(if name.forgotten {
-            name.alias.clone()
-        } else {
-            table.names[&table.root(id)].alias.clone()
-        })
+        // A forgotten group stays linked: the alias the text showed stays.
+        Some(table.names[&table.root(id)].alias.clone())
     }
 
     /// Decision 4: an occurrence restores as it was written, from its own
@@ -917,6 +983,7 @@ impl NamesCore for Model {
     /// Decisions 4 and 15: a token restores to one wording of its name's
     /// group, following the links: the root's longest.
     fn restore_reply(&self, reply: ReplyId) -> Vec<Restored> {
+        let shortest = self.flaws.reply_restores_shortest;
         let reply = &self.replies[&reply];
         let table = self.table_of(reply.doc);
         (reply.tokens.iter())
@@ -925,7 +992,11 @@ impl NamesCore for Model {
                     return Restored::Nowhere;
                 }
                 let root = &table.names[&table.root(*id)];
-                let longest = root.wordings.iter().rev().max_by_key(|w| w.chars().count());
+                let longest = if shortest {
+                    root.wordings.iter().min_by_key(|w| w.chars().count())
+                } else {
+                    root.wordings.iter().rev().max_by_key(|w| w.chars().count())
+                };
                 longest.map_or(Restored::Nowhere, |w| Restored::Wording(w.clone()))
             })
             .collect()

@@ -108,6 +108,27 @@ fn a_move_that_keeps_wording_numbers_is_caught() {
 }
 
 #[test]
+fn a_move_that_leaves_the_document_is_caught() {
+    let flaws = Flaws {
+        move_leaves_document: true,
+        ..Flaws::default()
+    };
+    assert_eq!(caught(flaws), "a document is where its moves put it");
+}
+
+#[test]
+fn a_core_picking_another_wording_of_the_same_name_agrees_with_the_model() {
+    let flaws = Flaws {
+        reply_restores_shortest: true,
+        ..Flaws::default()
+    };
+    let compared = |ops: &[Op]| run_against(Model::with_flaws(flaws), ops, true);
+    if let Err(found) = search(1..301, None, compared) {
+        panic!("{found}");
+    }
+}
+
+#[test]
 fn a_core_compared_with_the_model() {
     // The model agrees with itself, aliases included.
     let same = |ops: &[Op]| run_against(Model::new(), ops, true);
@@ -186,6 +207,7 @@ fn every_action_is_reached() {
         "move",
         "undo",
         "reply",
+        "row",
     ] {
         assert!(
             counts.get(&(action, true)).copied().unwrap_or(0) >= 20,

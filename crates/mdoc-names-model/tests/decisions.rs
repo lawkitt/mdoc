@@ -39,7 +39,7 @@ fn model() -> Model {
 }
 
 fn at(doc: DocId, slot: usize) -> At {
-    At { doc, slot }
+    At::Occurrence { doc, slot }
 }
 
 fn shown(model: &Model, doc: DocId, slot: usize) -> String {
@@ -85,7 +85,7 @@ fn decision_25_a_duplicate_is_shown_never_joined() {
         model.reference(A, 1).unwrap(),
     );
     assert_eq!(model.duplicates(P), [(first, second)]);
-    model.merge(at(A, 1), at(A, 0)).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
     assert!(model.duplicates(P).is_empty());
 }
 
@@ -95,14 +95,17 @@ fn decision_27_an_alias_never_moves_and_stays_spent() {
     model.add_document(A, P, text(&["Peter Jackson", "Boris"]));
     model.name_wording(A, &[0]).unwrap();
     model.name_wording(A, &[1]).unwrap();
-    assert_eq!(model.rename(at(A, 1), "PERSON_1"), Err(Refusal::AliasTaken));
-    model.rename(at(A, 1), "WITNESS").unwrap();
+    assert_eq!(
+        model.rename(&at(A, 1), "PERSON_1"),
+        Err(Refusal::AliasTaken)
+    );
+    model.rename(&at(A, 1), "WITNESS").unwrap();
     model.undo(A).unwrap();
     assert_eq!(shown(&model, A, 1), "PERSON_2");
     // Spent though its rename was undone; the name can take it back.
-    assert_eq!(model.rename(at(A, 0), "WITNESS"), Err(Refusal::AliasTaken));
-    model.rename(at(A, 1), "WITNESS").unwrap();
-    model.rename(at(A, 1), "PERSON_2").unwrap();
+    assert_eq!(model.rename(&at(A, 0), "WITNESS"), Err(Refusal::AliasTaken));
+    model.rename(&at(A, 1), "WITNESS").unwrap();
+    model.rename(&at(A, 1), "PERSON_2").unwrap();
     assert_eq!(shown(&model, A, 1), "PERSON_2");
 }
 
@@ -111,7 +114,7 @@ fn decision_27_the_numbering_skips_an_alias_a_rename_took() {
     let mut model = model();
     model.add_document(A, P, text(&["Peter Jackson", "Boris"]));
     model.name_wording(A, &[0]).unwrap();
-    model.rename(at(A, 0), "PERSON_2").unwrap();
+    model.rename(&at(A, 0), "PERSON_2").unwrap();
     model.name_wording(A, &[1]).unwrap();
     assert_eq!(shown(&model, A, 1), "PERSON_3");
 }
@@ -123,14 +126,14 @@ fn decision_15_a_merge_is_a_link_and_unmerge_gives_back_each_alias() {
     model.add_document(A, P, text(&["Peter Jackson", "Mr Jackson"]));
     model.name_wording(A, &[0]).unwrap();
     model.name_wording(A, &[1]).unwrap();
-    model.rename(at(A, 0), "WITNESS").unwrap();
-    model.merge(at(A, 0), at(A, 1)).unwrap();
+    model.rename(&at(A, 0), "WITNESS").unwrap();
+    model.merge(&at(A, 0), &at(A, 1)).unwrap();
     assert_eq!(shown(&model, A, 0), "PERSON_2");
     assert_eq!(
         (model.restore(A, 0), model.restore(A, 1)),
         (wording("Peter Jackson"), wording("Mr Jackson"))
     );
-    model.unmerge(at(A, 0)).unwrap();
+    model.unmerge(&at(A, 0)).unwrap();
     assert_eq!(
         (shown(&model, A, 0), shown(&model, A, 1)),
         ("WITNESS".to_owned(), "PERSON_2".to_owned())
@@ -145,7 +148,7 @@ fn decision_39_undo_of_a_merge_is_an_unmerge() {
     model.name_wording(A, &[0]).unwrap();
     model.name_wording(A, &[1]).unwrap();
     model.name_wording(B, &[0]).unwrap();
-    model.merge(at(A, 1), at(A, 0)).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
     assert_eq!(shown(&model, B, 0), "PERSON_1");
     model.undo(A).unwrap();
     assert_eq!(shown(&model, B, 0), "PERSON_2");
@@ -158,20 +161,21 @@ fn decision_16_forget_takes_the_merged_names_too() {
     model.add_document(B, P, text(&["Mr Jackson"]));
     model.name_wording(A, &[0]).unwrap();
     model.name_wording(A, &[1]).unwrap();
-    model.merge(at(A, 1), at(A, 0)).unwrap();
-    model.forget(at(A, 0)).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
+    model.forget(&at(A, 0)).unwrap();
     assert_eq!(
         (model.restore(A, 0), model.restore(A, 1)),
         (Restored::Nowhere, Restored::Nowhere)
     );
-    assert_eq!(shown(&model, A, 1), "PERSON_2");
+    // The text keeps the alias it showed (Decision 22).
+    assert_eq!(shown(&model, A, 1), "PERSON_1");
     // No forgotten wording is kept: it is a new name, with a new alias.
     model.name_wording(B, &[0]).unwrap();
     assert_eq!(
         (shown(&model, B, 0), model.restore(B, 0)),
         ("PERSON_3".to_owned(), wording("Mr Jackson"))
     );
-    assert_eq!(model.unmerge(at(A, 1)), Err(Refusal::NotApplicable));
+    assert_eq!(model.unmerge(&at(A, 1)), Err(Refusal::NotApplicable));
 }
 
 #[test]
@@ -183,7 +187,7 @@ fn decision_22_a_forgotten_alias_stays_reserved_where_it_goes() {
         model.name_wording(doc, &[0]).unwrap();
         model.name_wording(doc, &[1]).unwrap();
     }
-    model.forget(at(A, 1)).unwrap();
+    model.forget(&at(A, 1)).unwrap();
     assert_eq!(shown(&model, A, 1), "PERSON_2");
     model.move_document(A, Q).unwrap();
     // Q gave PERSON_2 to Anna: Boris's slot shows one Q never gave (its
@@ -211,7 +215,7 @@ fn decision_21_a_group_none_held_arrives_whole() {
     model.add_document(A, U, text(&["Peter Jackson", "Mr Jackson"]));
     model.name_wording(A, &[0]).unwrap();
     model.name_wording(A, &[1]).unwrap();
-    model.merge(at(A, 1), at(A, 0)).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
     model.move_document(A, P).unwrap();
     assert_eq!(
         (shown(&model, A, 0), shown(&model, A, 1)),
@@ -241,7 +245,7 @@ fn decision_21_a_group_held_in_one_group_brings_the_rest_linked() {
     let mut model = model();
     visited(&mut model, false);
     model.name_wording(A, &[1]).unwrap();
-    model.merge(at(A, 1), at(A, 0)).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
     model.move_document(A, P).unwrap();
     assert_eq!(
         (shown(&model, A, 0), shown(&model, A, 1)),
@@ -260,7 +264,7 @@ fn decision_21_a_group_held_in_one_group_brings_the_rest_linked() {
 fn decision_21_a_group_held_apart_comes_apart() {
     let mut model = model();
     visited(&mut model, true);
-    model.merge(at(A, 1), at(A, 0)).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
     model.move_document(A, P).unwrap();
     assert_eq!(
         (shown(&model, A, 0), shown(&model, A, 1)),
@@ -274,7 +278,7 @@ fn decision_3_a_name_new_to_a_project_links_by_its_one_holder() {
     model.add_document(B, P, text(&["Peter Jackson", "Peter"]));
     model.add_document(A, U, text(&["Peter"]));
     model.name_wording(B, &[0]).unwrap();
-    model.add_wording(B, &[1], at(B, 0)).unwrap();
+    model.add_wording(B, &[1], &at(B, 0)).unwrap();
     model.name_wording(A, &[0]).unwrap();
     model.move_document(A, P).unwrap();
     assert_eq!(
@@ -295,7 +299,7 @@ fn decision_28_a_name_forgotten_here_arrives_under_a_fresh_id() {
     model.add_document(B, Q, text(&["Boris"]));
     model.name_wording(B, &[0]).unwrap();
     assert_eq!(model.reference(B, 0), boris);
-    model.forget(at(B, 0)).unwrap();
+    model.forget(&at(B, 0)).unwrap();
     model.move_document(A, Q).unwrap();
     assert_ne!(model.reference(A, 0), boris);
     assert_eq!(
@@ -335,7 +339,7 @@ fn decision_37_undo_of_a_move_is_a_move_back_to_the_same_names() {
         .map(|slot| (shown(&model, A, slot), model.reference(A, slot)))
         .collect();
     model.move_document(A, Q).unwrap();
-    model.rename(at(B, 0), "CLIENT").unwrap();
+    model.rename(&at(B, 0), "CLIENT").unwrap();
     model.undo(A).unwrap();
     let after: Vec<_> = (0..2)
         .map(|slot| (shown(&model, A, slot), model.reference(A, slot)))
@@ -367,14 +371,107 @@ fn a_reply_restores_from_the_table_by_id() {
     let mut model = model();
     model.add_document(A, P, text(&["Peter Jackson", "Peter"]));
     model.name_wording(A, &[1]).unwrap();
-    model.add_wording(A, &[0], at(A, 1)).unwrap();
+    model.add_wording(A, &[0], &at(A, 1)).unwrap();
     model.make_reply(ReplyId(1), A, &[1]).unwrap();
     // Decision 4: one wording per name, the longest.
     assert_eq!(model.restore_reply(ReplyId(1)), [wording("Peter Jackson")]);
-    model.rename(at(A, 0), "WITNESS").unwrap();
+    model.rename(&at(A, 0), "WITNESS").unwrap();
     assert_eq!(model.restore_reply(ReplyId(1)), [wording("Peter Jackson")]);
     model.move_document(A, Q).unwrap();
     assert_eq!(model.restore_reply(ReplyId(1)), [wording("Peter Jackson")]);
-    model.forget(at(A, 0)).unwrap();
+    model.forget(&at(A, 0)).unwrap();
     assert_eq!(model.restore_reply(ReplyId(1)), [Restored::Nowhere]);
+}
+
+#[test]
+fn decision_22_a_forgotten_group_keeps_its_shown_alias_through_a_move() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Peter Jackson", "Mr Jackson"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
+    model.forget(&at(A, 0)).unwrap();
+    model.move_document(A, Q).unwrap();
+    assert_eq!(
+        (shown(&model, A, 0), shown(&model, A, 1)),
+        ("PERSON_1".to_owned(), "PERSON_1".to_owned())
+    );
+    assert_eq!(
+        (model.restore(A, 0), model.restore(A, 1)),
+        (Restored::Nowhere, Restored::Nowhere)
+    );
+}
+
+#[test]
+fn decision_21_two_arriving_homonyms_held_apart_stay_apart() {
+    let mut model = model();
+    model.add_document(A, U, text(&["Anna", "Boris", "Peter", "Peter"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.move_document(A, P).unwrap();
+    model.undo(A).unwrap();
+    model.name_wording(A, &[2, 3]).unwrap();
+    model.new_alias(A, &[3]).unwrap();
+    for slot in 1..4 {
+        model.merge(&at(A, slot), &at(A, 0)).unwrap();
+    }
+    model.move_document(A, P).unwrap();
+    // P holds Anna and Boris apart: the group comes apart, and the two
+    // Peters, both new to P, are not linked to each other by their wording.
+    let shown: Vec<String> = (0..4).map(|slot| shown(&model, A, slot)).collect();
+    assert_eq!(shown, ["PERSON_1", "PERSON_2", "PERSON_3", "PERSON_4"]);
+}
+
+#[test]
+fn decision_36_an_unfiled_place_belongs_to_its_document() {
+    let mut model = model();
+    model.add_document(A, U, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.move_document(A, P).unwrap();
+    model.create_place(PlaceId(4), PlaceKind::Unfiled);
+    model.add_document(B, PlaceId(4), text(&["Anna"]));
+    assert_eq!(model.move_document(B, U), Err(Refusal::NotApplicable));
+    model.undo(A).unwrap();
+    assert_eq!(
+        (model.place_of(A), shown(&model, A, 0)),
+        (U, "PERSON_1".to_owned())
+    );
+}
+
+#[test]
+fn decision_34_an_unused_name_is_acted_on_by_its_row() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris", "Anna"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.undo(A).unwrap();
+    model.undo(A).unwrap();
+    let row = |alias: &str| At::Row {
+        place: P,
+        alias: alias.to_owned(),
+    };
+    model.rename(&row("PERSON_1"), "WITNESS").unwrap();
+    model.merge(&row("PERSON_2"), &row("WITNESS")).unwrap();
+    model.unmerge(&row("PERSON_2")).unwrap();
+    model.forget(&row("WITNESS")).unwrap();
+    assert_eq!(model.unused(P).len(), 1);
+    // A row action is in no document's Undo.
+    assert_eq!(model.undo(A), Err(Refusal::NotApplicable));
+}
+
+#[test]
+fn decision_6a_marking_again_after_undo_gives_the_same_name_with_two_holders() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Peter"]));
+    model.add_document(B, P, text(&["Peter", "Peter"]));
+    model.name_wording(A, &[0]).unwrap();
+    let peter = model.reference(A, 0);
+    model.name_wording(B, &[0, 1]).unwrap();
+    model.new_alias(B, &[1]).unwrap();
+    model.undo(A).unwrap();
+    model.name_wording(A, &[0]).unwrap();
+    assert_eq!(
+        (model.reference(A, 0), shown(&model, A, 0)),
+        (peter, "PERSON_1".to_owned())
+    );
 }
