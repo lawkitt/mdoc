@@ -1,8 +1,9 @@
-# Names: what a document and a reply store
+# Names: what a document stores
 
-A saved review keeps positions and references; a reply keeps its tokens
-and their names' ids ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
-Decision 33). The table and the door are in [names.md](names.md).
+A saved review keeps positions and references
+([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 33). The
+table and the door are in [names.md](names.md); what a reply stores is in
+[names-replies.md](names-replies.md).
 
 ## The saved review
 
@@ -16,7 +17,7 @@ pub struct SavedReview {
     pub applied: Vec<SavedApplied>,       // in source order
     pub assignments: Vec<SavedAssignment>,
     pub exclusions: Vec<SavedExclusion>,  // Keep, Not a name
-    pub left_off: Vec<NameRef>,           // named here, then taken back
+    pub left_off: Vec<NameRef>,           // a mark here that Undo took back
     pub owners: Vec<(NameId, NameId)>,    // a name, the name it belongs to
     pub annotation_counters: Vec<(u64, u64)>,
     pub provenance_id: u64,
@@ -27,6 +28,7 @@ pub struct SavedReview {
 pub struct SavedWording {
     pub id: u64,
     pub name: Option<NameRef>, // None: `Named::Several`, not picked yet
+    pub category: Option<Category>, // set while `name` is None
     pub mentions: Vec<Range<usize>>,
     pub source: Option<u64>,   // the spelling it came from
     pub keep: Option<bool>,
@@ -48,8 +50,8 @@ pub struct SavedAssignment { pub id: u64, pub range: Range<usize>, pub name: Nam
 pub struct SavedExclusion {
     pub id: u64,
     pub range: Range<usize>,
-    pub name: Option<NameId>,
-    pub silent: bool, // Not a name
+    pub name: Option<NameId>, // the name whose wording it is, if any
+    pub silent: bool,         // Not a name
 }
 
 impl Review {
@@ -65,10 +67,13 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
 - A pending mention's and an exclusion's wording is the text at its range;
   an applied occurrence's alias is the text at its range, and its wording
   is `name.wording` in the table.
+- A wording no name was picked for keeps its category, which neither the
+  table nor the text holds for it; a category is no alias and no wording.
 - Format 2's `identities`, `steps`, `normalized`, `occupied_tokens`,
   `reserved_tokens`, the policy's `edited`, `retired`, `primary`,
-  `absorbed` and `dropped`, and a variant's `original`, `replacement` and
-  `category` are not stored: each is read from the table or the text.
+  `absorbed` and `dropped`, a variant's `original` and `replacement`, and
+  its `category` once it has a name are not stored: each is read from
+  the table or the text.
 - Its fields are public plain data, so the converter builds one.
 - `restore` checks that every range lies on character boundaries, that
   each list is in source order, that applied ranges do not overlap and
@@ -79,14 +84,14 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   document's aliases stand for.
 - Format 1 or 2 is `Unconverted`: only the converter reads it.
 - `render` gives, for each applied occurrence whose text is not the alias
-  of the name it shows as, the edit that makes it so; a forgotten name
-  still has its alias.
+  of the name it shows as, the edit that makes it so. A forgotten name
+  shows as itself, so its occurrences keep its own alias.
 - At open, and after every action on its owner's table, the host applies
   `render`'s edits as one edit outside Undo; a document opened so is saved.
-- A closed document's text therefore takes a rename, a merge or an
-  Unmerge at its next open. Until then it keeps the old alias, which
-  still restores: an occurrence restores by its reference, and the alias
-  stays its name's.
+- A closed document's text therefore takes a rename, a merge, an Unmerge
+  or a Forget of a merged name at its next open. Until then it keeps the
+  old alias, which still restores: an occurrence restores by its
+  reference, and the alias stays its name's.
 - An occurrence restores to `wordings[wording]` of its own name, whatever
   that name is merged into (Decision 4); an erased one shows its alias.
 - `Vault::text_for_ai` and `text_for_ai_in` send the stored text with
@@ -98,20 +103,39 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   other name's alias, and a reply to it would restore the wrong person.
 - A move rewrites a saved review with `SavedReview::translated`
   ([names-moves.md](names-moves.md)).
-- `left_off` lists the wordings this document named and took back, by
-  Undo of the mark or by Not a name, until it names one again: today's
-  `Mapping::leave_off` and `not_names_of`, as references. A name one of
-  the document's replies names is never left off.
-- Readiness, `check_selection` and a review's proposals of known names
-  read every wording of the owner's table, through `RestoreMap` built
-  from `Names::names()`, less this document's `left_off`.
-- **Open:** Decision 34 keeps a name whose mark was undone, and does not
-  say whether its document must still replace that wording. `left_off`
-  keeps today's answer, not there; without it an Undo would leave its
-  document not Ready until the name is forgotten.
 - An `owners` pair is read while its first name is no Person or
   Organization and its second is one, as `set_owner` asks today; a merged
   owner reads as the name it shows as.
+
+## What a document may send written out
+
+- Readiness, `check_selection` and a review's proposals of known names
+  read every wording of the owner's table, through `RestoreMap` built
+  from `Names::names()`. A document that holds one is
+  `NamesNotReplaced`, with two exceptions.
+- Not a name is the document's own mark: a wording inside one of its
+  Not a name exclusions is not counted, also when another document
+  replaces it, as today (`not_names_of`). It is the only wording of its
+  table a document sends written out by the user's word.
+- `left_off` lists the wordings whose mark here Undo took back, until the
+  document names one again: today's `Mapping::leave_off`, as references.
+- A `left_off` wording is not counted only while no other document of the
+  owner refers to a name of its group and no reply of this document names
+  one. That is read at `readiness` and at every outbound read, under the
+  lock that reads the Document and the table, from the manifest's
+  `DocumentSummary.names` and `ReplySummary.names`
+  ([names-actions.md](names-actions.md)); it is never stored.
+- So once another document replaces that wording, or a reply restores
+  it, this one is `NamesNotReplaced` until it replaces the wording or
+  marks it Not a name: Copy for AI, Share and the connector send no
+  wording another document hides.
+- The test: a mark undone in one document, the same wording replaced in
+  another; the first is not Ready, and nothing of it leaves.
+- **Open:** Decision 34 keeps a name whose mark was undone, and does not
+  say whether its document must still replace that wording. Here not
+  while nothing else uses the name, today's answer for an Unfiled
+  document; without `left_off` an Undo would leave its document not
+  Ready until the name is forgotten.
 
 ## Wording numbers
 
@@ -126,61 +150,3 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   its name.
 - Adjust Words names the new text (`name_wordings`, or `add_wording` on
   the same name) and points the occurrence at it.
-
-## Replies
-
-```rust
-// crates/mdoc-vault/src/records.rs
-pub struct Reply {
-    pub id: String,
-    pub owner: ReplyOwner,
-    pub title: String,
-    pub source_app: Option<String>,
-    pub markdown: String,          // as received
-    pub created: u64,
-    pub tokens: Vec<ReplyToken>,   // in order
-}
-pub struct ReplyToken {
-    pub start: usize,
-    pub end: usize,
-    pub name: Option<NameId>,      // None: an unresolved token
-}
-```
-
-- `bindings` and the optional token list go: every reply has its tokens.
-- At a save each alias-shaped token (`RestoreMap::tokens` over every
-  alias, current and earlier, of the owner's table, forgotten names'
-  included) takes the id of the name that holds that alias; no tab hands
-  a save its own reading.
-- A token that is an alias as written names that alias's holder, which
-  is exact, because an alias has one name for good. A looser spelling of
-  a generated alias (`date-1` for `DATE_1`) names its holder only where
-  no alias as written covers that text: today's matcher gives the loose
-  reading first, so a custom `PERSON-1` would be read as `PERSON_1`'s
-  name.
-- A token names the alias's own holder, never the name it shows as:
-  links are followed when it restores.
-- **Open:** text sent while X was merged into Y carries Y's alias, so
-  after an Unmerge its reply restores Y where the text stood for X
-  (#1589, gap 8).
-- A token restores to the primary wording of the group its name shows in,
-  read through `view::wording` unless a URL or an e-mail address, as
-  today; a token of a forgotten or unknown name stays as written.
-- A reply restores from its owner's table as it is at that moment: a
-  Project's, or its Document's Project's, or that Document's own.
-- **Open:** a reply to text copied before its document moved is read
-  against the table the document is in at the save, where its aliases may
-  be other names'. Decision 37 translates saved replies only (#1589,
-  gap 7).
-- The reply box, the Reply view, the Reply page, the Restore extension and
-  `deliver_reply` read tokens and restore the same way, from the door,
-  `reply_names` or `names_table`, a reply and its table as of one moment
-  ([names-commit.md](names-commit.md)); none keeps a binding to rebind.
-- A reply is written once, except that a move translates its tokens'
-  names.
-- **Open:** Decision 37 applies a move's translation to "its saved
-  replies". Here that is the tokens' ids only; `markdown` stays as
-  received.
-- Promote to Document restores the reply as above; promoted into Unfiled,
-  the new document's table starts with the names the reply's tokens
-  restore, admitted with `admit`.

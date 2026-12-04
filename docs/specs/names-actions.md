@@ -1,4 +1,4 @@
-# Names: transactions, unused names, Unfiled and Undo
+# Names: transactions, ordering, unused names, Unfiled and Undo
 
 Every name action is one Vault transaction, and a document's Undo issues
 its opposite ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
@@ -9,9 +9,11 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 
 - Every action takes `.lock`, checks its owner
   ([names-commit.md](names-commit.md)), reads the stored table, applies
-  itself, writes it with `revision + 1`, replaces the handle's table in
-  memory and releases (Decision 35).
+  itself, writes it with `revision + 1` and releases (Decision 35).
 - An action that is refused or changes nothing writes nothing.
+- Before it releases, written or not, the handle's table in memory
+  becomes the stored one it read: a name an action answers with is one
+  the handle's reads know.
 - Reads answer from the handle's table in memory.
 - A handle has one `VaultNames` per owner; every window of a process
   shares it.
@@ -25,24 +27,52 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   no document follows another, and nothing is compared at a save.
 - A save of a document writes its text and references and no name.
 - `reload` reads the stored table when its file changed. A host calls it
-  when its app or window becomes active, then renders; the share
-  extension reads `names_table` afresh for each reply.
-- On `NameError::Gone` the handle drops that `VaultNames`, and the host
-  reloads the document.
+  when its app or window becomes active and before it opens a document,
+  then renders; the share extension reads `names_table` afresh for each
+  reply.
+- A move, `admit_new` and the converter's commit put the table they
+  wrote in the handle's `VaultNames` before they release the lock, and
+  drop the one of an owner they removed
+  ([names-move-undo.md](names-move-undo.md)).
+- On `NameError::Gone` the host reloads the document where it is now,
+  and the handle drops the `VaultNames` of an owner that is gone.
 - A phone session holds the same `VaultNames` as the app's other open
   documents of that owner; its save's follow-and-retry loop goes.
-- The desktop's queued Project write keeps the Project's name, colour,
-  pin, lists, skipped categories and dismissed hints; no fold runs before
-  it, and nothing waits on it to send text.
 - A dismissed hint is a pair of ids, `Project.dismissed_hints:
   Vec<(NameId, NameId)>`, not of wordings: a Forget then leaves no
   wording of the name in its Project's record, with nothing to scrub.
-  The desktop's Project write and a phone's save add them, as today; an
-  Unfiled document's stay in its open review and go into a new Project
-  with `MoveTo::NewProject`.
-- A door action is no job on the window's writer: the lock orders it,
-  and its owner check under the lock is what the writer's head would
-  check (ADR 0130 rule 3).
+  A phone's save adds them, as today; an Unfiled document's stay in its
+  open review and go into a new Project with `MoveTo::NewProject`.
+
+## Ordering
+
+- A door action runs when it is issued, under `.lock`, and is no job on
+  the desktop window's writer. Under the lock it checks its owner as
+  stored, and through `names_of` the acting document's place in it,
+  which is what the writer's head would check (ADR 0130 rule 3).
+- A writer job that reads names (a move, a Project's delete, an export,
+  a save of a document or a reply) reads the stored tables under the
+  lock when it reaches the head: every action that returned before then
+  is in what it reads. No job folds or writes names first, so rule 2's
+  "names fold into the Project first" has nothing left to do, and
+  `fold_members` and `write_now` go.
+- The desktop's queued Project write goes (Decision 35):
+  `write_project`, `ProjectsState.unwritten` and `keep_fields`. The
+  window holds no Project field that waits to be written.
+- What is left of a Project's record (its name, colour, pin, lists,
+  skipped categories and dismissed hints) changes by one
+  `Vault::update_project` job on the writer per change. It sets that
+  field of the stored record and nothing else, and the window shows it
+  after commit (rule 4). A job whose Project is gone is dropped.
+- The tests, beside ADR 0130's interleaving test, whose random steps
+  gain the door's actions:
+  - a mark made while a move of its document waits: the move brings the
+    name;
+  - a mark, a rename and a Forget from a tab whose document has moved to
+    another Project, or was filed, and has not reloaded: `Gone`, and no
+    table changes;
+  - a Forget from a member's tab after its Project's delete ran: `Gone`;
+  - a Project's rename queued behind a move into it: both land.
 - **Open:** [ADR 0130](../adr/0130-one-ordering-rule-for-vault-operations.md)
   rule 1 lets only writer jobs write the Vault; Decision 35 needs the
   name in the table when the action returns. Accepted, the ADR is
@@ -53,8 +83,10 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 
 - A name is *unused* when no document of its owner refers to it
   (Decision 34): `names_in_use` is the union of `DocumentSummary.names`,
-  the ids each saved review refers to, kept in the manifest (format 3) as
-  its other summaries are; the host adds its open reviews' ids.
+  the ids each saved review's wordings, applied occurrences and
+  assignments refer to, kept in the manifest (format 3) as its other
+  summaries are; the host adds its open reviews' ids. An exclusion, a
+  `left_off` reference and an `owners` pair use no name.
 - A reply's tokens do not count: Decision 34 says "no document uses".
 - The Project page's Add a name is `name_wordings` with a guessed
   category: unused until a document names it, and proposed meanwhile.
@@ -108,25 +140,27 @@ pub enum NameStep {
     Merge { name: NameId, into: NameId },
     Unmerge { name: NameId, from: NameId },
 }
-impl NameStep {
-    pub fn undo(&self, names: &dyn Names) -> Result<(), NameError>;
-    pub fn redo(&self, names: &dyn Names) -> Result<(), NameError>;
-}
 ```
 
 - A name action leaves its `NameStep` in the acting document's history
   (Decision 39).
-- `undo` issues the opposite on the table as it is then: `rename` to
-  `from`, `set_category` to `from`, `unmerge(name)`, `merge(name, from)`;
-  `redo` issues the action again.
+- `Names::undo` issues the opposite: `rename` to `from`, `set_category`
+  to `from`, `unmerge(name)`, `merge(name, from)`; `redo` issues the
+  action again.
+- Each checks and acts under one lock. `undo` acts only while the table
+  is as the step left it: the alias is `to`; the category is `to`;
+  `name` is linked to `into`; `name` has no link. `redo` acts only while
+  it is as the step found it. Otherwise `Changed`, and nothing is
+  written: an Undo never takes back another document's later rename or
+  merge.
 - The text a name action changes is made by `render`, in the acting
   document too, and is never replayed from history.
 - Undo and Redo bring back a snapshot of the text (`review/history.rs`;
   the desktop editor's history), which may show an alias its name no
   longer has: the host applies `render` after every one, outside Undo as
   at open.
-- An opposite the table refuses is skipped with a notice, and the step
-  goes.
+- An opposite the table refuses, `Changed` included, is skipped with a
+  notice, and the step goes.
 - A rename undone leaves the alias with its name, spent (Decision 27).
 - Naming a wording, `add_wording` and `new_name` leave no `NameStep`: Undo
   takes back the document's references, and the name stays.
@@ -136,8 +170,9 @@ impl NameStep {
 - A `NameStep` whose name was forgotten since is skipped, and Undo leaves
   an occurrence of a name forgotten since where it is: it points none
   back to a name that still restores.
-- **Open:** the Decisions do not say what Undo does past a Forget or a
-  refused opposite; skipping fails closed (#1589, gap 10).
+- **Open:** the Decisions do not say what Undo does past a Forget, a
+  refused opposite or another document's later change to the same name;
+  skipping fails closed (#1589, gap 10).
 - A move ends the `NameStep`s before it: their ids are the table's the
   document left. The move's own Undo stays.
 - **Open:** the Decisions do not say whether earlier steps cross a move,
