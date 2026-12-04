@@ -836,6 +836,19 @@ fn a_forgotten_folded_id_arriving_linked_keeps_its_wording(cx: &mut TestAppConte
     settle(cx);
     let before = names(&tabs, cx, &project);
     let restored = vault.restore_reply(&reply.id).unwrap().text;
+    // Its Reply page stays open through the move (review of #1587's redo,
+    // round 2, finding 1).
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_reply(&reply.id, window, cx)
+    });
+    settle(cx);
+    let page_text = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let page = tabs.read(cx).reply_page.as_ref().expect("the Reply page");
+            page.restored().text.clone()
+        })
+    };
+    assert_eq!(page_text(cx), restored);
     move_tab(&tabs, cx, memo, Some(&project));
     settle(cx);
     assert_eq!(project_of_tab(&tabs, cx, memo), Some(project.clone()));
@@ -847,6 +860,14 @@ fn a_forgotten_folded_id_arriving_linked_keeps_its_wording(cx: &mut TestAppConte
     );
     assert_eq!(vault.restore_reply(&reply.id).unwrap().text, restored);
     assert!(!restored.contains("Clara"), "{restored}");
+    assert_eq!(page_text(cx), restored, "the open Reply page shows");
+    tabs.update(cx, |tabs, cx| tabs.copy_saved_reply(cx));
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(
+        copied.as_deref(),
+        Some(restored.as_str()),
+        "Copy reply copies"
+    );
     // And back, by the move's Undo.
     tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
     settle(cx);

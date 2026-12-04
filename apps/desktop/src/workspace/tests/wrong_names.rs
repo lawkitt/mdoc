@@ -3977,6 +3977,29 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 0, 0, true),
         ],
     ),
+    // #1547, from lane G's sweep (#1551), shrunk from seed 1506: a Forget
+    // while document 2 is closed leaves the forgotten name in its review.
+    // Reopened, it merges Boris into that name and saves. A fold links
+    // nothing into a forgotten id (#1527 Decision 28), so Boris's slots
+    // show the forgotten group's alias and restore no one: no wrong person,
+    // but Boris is left unrestored. Without the Close it passes. It runs
+    // again after Decision 26 (#1547) changes what a Forget writes.
+    (
+        1506,
+        "unrestored",
+        &[
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Close, 2, 0, true),
+            op(Forget, 1, 3, true),
+            op(Apply, 2, 0, true),
+            op(Merge, 2, 2, true),
+            op(CopyOut, 2, 0, true),
+            op(Merge, 2, 3, true),
+        ],
+    ),
 ];
 
 #[test]

@@ -1210,14 +1210,18 @@ impl Mapping {
     /// one of its ids or is the only one holding a wording of it, or else
     /// comes in with its ids, no earlier aliases, and an alias no identity
     /// here has used and no open member holds unsaved (`live`): its custom
-    /// one when free, otherwise the next of its category.
+    /// one when free, otherwise the next of its category. An id forgotten
+    /// here names no one (#1527 Decision 28): nothing folds by it, and the
+    /// name comes in by another id. Returns those ids with the ids they
+    /// come in by, (old, new), for the replies bound to them.
     pub(crate) fn adopt(
         &mut self,
         identities: &[Identity],
         before: &Mapping,
         brought: &[ExportedIdentity],
         live: &[String],
-    ) {
+    ) -> Vec<(String, String)> {
+        let mut renamed = Vec::new();
         // Aliases the Project's open members hold unsaved are taken too
         // (round 3, finding 7).
         let live: HashSet<String> = live.iter().cloned().collect();
@@ -1242,7 +1246,13 @@ impl Mapping {
                 .filter(|id| self.bound(id).is_none())
                 .cloned()
                 .collect();
-            let answering = (identity.ids()).find_map(|id| self.bound(id).map(|i| i.id.clone()));
+            let forgotten: Vec<String> = (identity.ids())
+                .filter(|id| matches!(self.standing(id), Standing::Forgotten))
+                .cloned()
+                .collect();
+            let answering = (identity.ids())
+                .filter(|id| !forgotten.contains(id))
+                .find_map(|id| self.bound(id).map(|i| i.id.clone()));
             let same = match answering {
                 Some(id) => self.identities.iter().position(|i| i.id == id),
                 // A wording only one identity here holds joins it, unless
@@ -1263,6 +1273,8 @@ impl Mapping {
             };
             if let Some(index) = same {
                 self.identities[index].fold(&free);
+                let id = &self.identities[index].id;
+                renamed.extend(forgotten.iter().map(|old| (old.clone(), id.clone())));
                 continue;
             }
             let Some(category) =
@@ -1288,8 +1300,14 @@ impl Mapping {
                 ..identity.clone()
             };
             adopted.fold(&free);
+            renamed.extend(
+                forgotten
+                    .iter()
+                    .map(|old| (old.clone(), adopted.id.clone())),
+            );
             self.identities.push(adopted);
         }
+        renamed
     }
 
     /// Not a name: each (identity id, wording) leaves that identity, except

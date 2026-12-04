@@ -380,7 +380,7 @@ impl Vault {
             apart,
             linked,
             strays,
-            renamed,
+            mut renamed,
         } = realias(stored, from_mapping, to.mapping(), live, &replying)
             .map_err(VaultError::Names)?;
         // Each link `from` holds, by the ids the names arrive under: one
@@ -436,6 +436,9 @@ impl Vault {
                 .map(|i| i.id.clone())
                 .collect();
         };
+        // The reply-only names that came in by another id than a forgotten
+        // one their replies are bound to (#1527 Decision 28).
+        let mut adopted = Vec::new();
         let (joined, local) = match to {
             Landing::Project(project) => {
                 let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
@@ -445,7 +448,7 @@ impl Vault {
                     joined.mapping.reserve_strays(&strays);
                     links.extend(joined.mapping.arriving(&linked, live.0));
                     joined.mapping.fold_document(&exported, &links, None);
-                    joined.mapping.adopt(&bound, &before, &brought, live.0);
+                    adopted = joined.mapping.adopt(&bound, &before, &brought, live.0);
                     gather(&before, &joined.mapping);
                 })?;
                 (Some(joined), Mapping::default())
@@ -455,7 +458,7 @@ impl Vault {
                 local.reserve_strays(&strays);
                 links.extend(local.arriving(&linked, live.0));
                 local.fold_document(&exported, &links, None);
-                local.adopt(&bound, mapping, &brought, live.0);
+                adopted = local.adopt(&bound, mapping, &brought, live.0);
                 gather(mapping, &local);
                 (None, local)
             }
@@ -485,6 +488,7 @@ impl Vault {
         // Its text is still to be made, though the move writes it.
         moved.unconverted = stored.pending_conversion();
         // Its replies follow its names to the ids they arrive under.
+        renamed.extend(adopted);
         let rebound = match self.rebind_replies(lock, &stored.id, &renamed) {
             Ok(rebound) => rebound,
             Err(error) => {
@@ -570,16 +574,21 @@ impl Vault {
         if renamed.is_empty() {
             return Ok(before);
         }
+        // Every reply is read before any is written, so a read that fails
+        // leaves them all as they were (review of #1587's redo, round 2).
         let (replies, _) = self.current_replies()?;
+        let mut read = Vec::new();
         for summary in replies {
             if !matches!(&summary.owner, ReplyOwner::Document(id) if id == document) {
                 continue;
             }
-            let mut reply = match self.load_record::<Reply>(&summary.id) {
+            match self.load_record::<Reply>(&summary.id) {
                 Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
                 Err(_) => continue,
-                Ok(reply) => reply,
-            };
+                Ok(reply) => read.push(reply),
+            }
+        }
+        for mut reply in read {
             let was = reply.clone();
             for binding in &mut reply.bindings {
                 if let Some((_, new)) = renamed.iter().find(|(old, _)| *old == binding.identity) {

@@ -398,6 +398,20 @@ impl Workspace {
 
     /// Restore the shown reply again when the names it binds changed.
     pub(in crate::workspace) fn refresh_reply_page(&mut self, cx: &mut Context<Self>) {
+        // A move may have bound it by the new ids its names arrived under
+        // (#1527 Decisions 7 and 28): read it again first (review of #1587's
+        // redo, round 2, finding 1).
+        let stored = (self.reply_page.as_ref())
+            .and_then(|page| page.loaded.as_ref().ok())
+            .zip(self.vault.vault())
+            .and_then(|(reply, vault)| vault.reply(&reply.id).ok());
+        if let Some(stored) = stored
+            && let Some(page) = self.reply_page.as_mut()
+            && page.loaded.as_ref().is_ok_and(|reply| *reply != stored)
+        {
+            page.loaded = Ok(stored);
+            page.made_from = None;
+        }
         let Some(page) = self.reply_page.as_ref() else {
             return;
         };
