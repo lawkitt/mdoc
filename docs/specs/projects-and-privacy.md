@@ -75,9 +75,12 @@ in [CONTEXT.md](../../CONTEXT.md).
 - A move adds names to the place the document joins and never links two
   names held there or changes one. A merged group whose held names lie in
   one group there joins it: its other names arrive as new names linked into
-  that group. One whose names two or more groups hold comes apart in the
-  document, with a notice
+  that group. One whose names two groups hold, or whose wording two names
+  there hold, comes apart, with a notice
   ([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 21).
+  Each id it or its replies bring is live, forgotten, or unknown there; a
+  forgotten one arrives as a new id, which its replies take, and nothing
+  links or folds by it (Decision 28). Merged names keep their wordings.
 - A forgotten name's alias that a moving document's text still shows stays
   reserved where it goes, and restores nothing there; where that place
   gives the alias to another name, the move rewrites it to one the place

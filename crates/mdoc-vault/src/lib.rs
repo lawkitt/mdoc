@@ -34,7 +34,8 @@ mod vault;
 #[cfg(all(debug_assertions, feature = "headless-renders"))]
 pub use clock::{pin_clock_for_renders, stamp_for_renders, time_for_renders};
 pub use mapping::{
-    Binding, Bound, Identity, Mapping, NotName, ReplyMap, ReplyToken, bindings_of, bound_of,
+    Binding, Bound, Identity, Mapping, NotName, ReplyMap, ReplyToken, Standing, bindings_of,
+    bound_of,
 };
 pub use original::{OriginalReader, source_sha256};
 pub use records::{

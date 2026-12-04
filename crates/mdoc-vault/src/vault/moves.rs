@@ -5,7 +5,7 @@ use crate::{
     VaultError,
     clock::now,
     is_id,
-    mapping::{Identity, Mapping},
+    mapping::{Identity, Mapping, Standing},
     records::{Document, NewProject, Project, Reply, ReplyOwner},
 };
 use std::{collections::HashSet, sync::Arc};
@@ -380,22 +380,32 @@ impl Vault {
             apart,
             linked,
             strays,
+            mut renamed,
         } = realias(stored, from_mapping, to.mapping(), live, &replying)
             .map_err(VaultError::Names)?;
+        // Each link `from` holds, by the ids the names arrive under: one
+        // `to` knows was given a new id in `realias` (#1527 Decision 28).
+        let now = |id: String| match renamed.iter().find(|(old, _)| *old == id) {
+            Some((_, new)) => new.clone(),
+            None => id,
+        };
+        let unknown = |id: &str| matches!(to.mapping().standing(id), Standing::Unknown);
         let mut links: Vec<(ExportedIdentity, String)> = (from_mapping.links().into_iter())
-            .filter_map(|(own, into)| {
-                if to.mapping().bound(&own.id).is_some() {
+            .filter_map(|(mut own, into)| {
+                own.id = now(std::mem::take(&mut own.id));
+                // A name `to` holds stays as it is held there.
+                if !unknown(&own.id) {
                     return None;
                 }
-                let group = (exported.iter()).find(|e| {
-                    e.absorbed.contains(&own.id) && to.mapping().bound(&e.id).is_none()
-                })?;
-                // A root `to` forgot arrives under a new id (#1569): its
-                // names link into that, never into the forgotten one
+                let group =
+                    (exported.iter()).find(|e| e.absorbed.contains(&own.id) && unknown(&e.id))?;
+                // A root `to` knows arrives under a new id (#1569): its
+                // names link into that, never into the one `to` keeps
                 // (review of #1576, finding 2).
-                let into = match to.mapping().bound(&into) {
-                    Some(_) => group.id.clone(),
-                    None => into,
+                let into = now(into);
+                let into = match unknown(&into) {
+                    true => into,
+                    false => group.id.clone(),
                 };
                 Some((own, into))
             })
@@ -426,6 +436,9 @@ impl Vault {
                 .map(|i| i.id.clone())
                 .collect();
         };
+        // The reply-only names that came in by another id than a forgotten
+        // one their replies are bound to (#1527 Decision 28).
+        let mut adopted = Vec::new();
         let (joined, local) = match to {
             Landing::Project(project) => {
                 let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
@@ -435,7 +448,7 @@ impl Vault {
                     joined.mapping.reserve_strays(&strays);
                     links.extend(joined.mapping.arriving(&linked, live.0));
                     joined.mapping.fold_document(&exported, &links, None);
-                    joined.mapping.adopt(&bound, &before, &brought, live.0);
+                    adopted = joined.mapping.adopt(&bound, &before, &brought, live.0);
                     gather(&before, &joined.mapping);
                 })?;
                 (Some(joined), Mapping::default())
@@ -443,9 +456,9 @@ impl Vault {
             Landing::Unfiled(mapping) => {
                 let mut local = mapping.clone();
                 local.reserve_strays(&strays);
-                let linked = local.arriving(&linked, live.0);
-                local.fold_document(&exported, &linked, None);
-                local.adopt(&bound, mapping, &brought, live.0);
+                links.extend(local.arriving(&linked, live.0));
+                local.fold_document(&exported, &links, None);
+                adopted = local.adopt(&bound, mapping, &brought, live.0);
                 gather(mapping, &local);
                 (None, local)
             }
@@ -474,9 +487,21 @@ impl Vault {
         moved.counts = None;
         // Its text is still to be made, though the move writes it.
         moved.unconverted = stored.pending_conversion();
+        // Its replies follow its names to the ids they arrive under.
+        renamed.extend(adopted);
+        let rebound = match self.rebind_replies(lock, &stored.id, &renamed) {
+            Ok(rebound) => rebound,
+            Err(error) => {
+                if let Some(before) = before {
+                    let _ = self.put_back(lock, before);
+                }
+                return Err(error);
+            }
+        };
         let moved = match self.place_document(lock, moved) {
             Ok(moved) => moved,
             Err(error) => {
+                self.put_back_replies(lock, &rebound);
                 if let Some(before) = before {
                     let _ = self.put_back(lock, before);
                 }
@@ -487,6 +512,7 @@ impl Vault {
             Some(from) => match self.drop_unused(lock, &from, &stored.id, take_back) {
                 Ok(left) => Some(left),
                 Err(error) => {
+                    self.put_back_replies(lock, &rebound);
                     let _ = self.place_document(lock, stored.clone());
                     if let Some(before) = before {
                         let _ = self.put_back(lock, before);
@@ -533,6 +559,58 @@ impl Vault {
         document.mapping = mapping;
         self.write_record(lock, &document)?;
         Ok(document)
+    }
+
+    /// Bind `document`'s replies by the ids its names arrive under where
+    /// they go (`renamed`, #1527 Decision 28), so each restores the name it
+    /// meant. Returns the replies as they were, for a later step's failure.
+    fn rebind_replies(
+        &self,
+        lock: &WriteLock<'_>,
+        document: &str,
+        renamed: &[(String, String)],
+    ) -> Result<Vec<Reply>, VaultError> {
+        let mut before = Vec::new();
+        if renamed.is_empty() {
+            return Ok(before);
+        }
+        // Every reply is read before any is written, so a read that fails
+        // leaves them all as they were (review of #1587's redo, round 2).
+        let (replies, _) = self.current_replies()?;
+        let mut read = Vec::new();
+        for summary in replies {
+            if !matches!(&summary.owner, ReplyOwner::Document(id) if id == document) {
+                continue;
+            }
+            match self.load_record::<Reply>(&summary.id) {
+                Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
+                Err(_) => continue,
+                Ok(reply) => read.push(reply),
+            }
+        }
+        for mut reply in read {
+            let was = reply.clone();
+            for binding in &mut reply.bindings {
+                if let Some((_, new)) = renamed.iter().find(|(old, _)| *old == binding.identity) {
+                    binding.identity = new.clone();
+                }
+            }
+            if reply != was {
+                if let Err(error) = self.write_reply(lock, &reply) {
+                    self.put_back_replies(lock, &before);
+                    return Err(error);
+                }
+                before.push(was);
+            }
+        }
+        Ok(before)
+    }
+
+    /// Write `replies` back as they were: a later step of a move failed.
+    fn put_back_replies(&self, lock: &WriteLock<'_>, replies: &[Reply]) {
+        for reply in replies {
+            let _ = self.write_reply(lock, reply);
+        }
     }
 
     /// Save `before` over its Project as stored now: a later step failed.
@@ -653,6 +731,10 @@ struct Realiased {
     /// Forgotten names' aliases its text shows, each as it reads now, to
     /// stay reserved where it goes (#1550): records with no wordings.
     strays: Vec<Identity>,
+    /// Each id the destination knows (forgotten there) and the new one the
+    /// name arrives under in its place (#1527 Decision 28): a link `from`
+    /// holds by the old one is made by the new.
+    renamed: Vec<(String, String)>,
 }
 
 /// The aliases of names `from` forgot that `text` still shows (a Forget
@@ -905,8 +987,8 @@ fn stray_aliases(
         };
         if !matches!(fate, Fate::Same(_)) {
             // Its id where `to` has none of it, else a new one.
-            let free =
-                to.identity(&identity.id).is_none() && !records.iter().any(|r| r.id == identity.id);
+            let free = matches!(to.standing(&identity.id), Standing::Unknown)
+                && !records.iter().any(|r| r.id == identity.id);
             records.push(Identity {
                 id: if free {
                     identity.id.clone()
@@ -968,23 +1050,60 @@ fn realias(
     // A move adds names to `to`; it never links two names `to` holds or
     // changes one (#1527 Decision 21). The group `to` shows a name in: the one of its
     // id, else the one group alone holding a wording of its own. Records
-    // linked into one group are that one holder of their wordings. A group
-    // `to` forgot holds no name: its wordings may be another's there now
-    // (property test seed 882).
+    // linked into one group are that one holder of their wordings. Every id
+    // the document brings is read once against `to` (#1527 Decision 28):
+    // live there, forgotten there, or unknown. A forgotten id, of a group or
+    // of a name inside one that still shows, holds no name: its wordings may
+    // be another's there now (seeds 882 and 1894), and the name arrives
+    // under a new id.
     let to_groups = to.exported();
+    let forgotten = |key: &str| matches!(to.standing(key), Standing::Forgotten);
+    // The groups of `to` as a move reads them: no forgotten id among the
+    // ids merged into each, so no step (the merges `to` holds, the join, a
+    // seed) gives a name to a group by one (review of #1587, finding 2).
+    let to_live = || {
+        let mut groups = to.exported();
+        for group in &mut groups {
+            group.absorbed.retain(|key| !forgotten(key));
+        }
+        groups
+    };
     let held_in = |key: &str, own: &[Arc<str>]| {
-        (to.bound(key).map(|root| root.id.clone()))
-            .filter(|root| to_groups.iter().any(|group| group.id == *root))
+        let live = match to.standing(key) {
+            Standing::Live(root) => Some(root.id.clone()),
+            Standing::Forgotten | Standing::Unknown => None,
+        };
+        (live.filter(|root| to_groups.iter().any(|group| group.id == *root)))
             .or_else(|| sole_holder(&to_groups, own).map(|at| to_groups[at].id.clone()))
+    };
+    // A name `to` holds in several groups, by its wordings (one wording on
+    // two records, #1568): held there, apart, so no group of `to` is its one
+    // holder. A merged group with such a name comes apart: linking it into
+    // one group, or bringing it merged, would leave it merged and apart
+    // there (#1551).
+    let several_in = |key: &str, own: &[Arc<str>]| {
+        if held_in(key, own).is_some() {
+            return false;
+        }
+        let groups = (to_groups.iter())
+            .filter(|group| (group.originals.iter()).any(|o| own.contains(o)))
+            .count();
+        groups > 1
+    };
+    // A record of this review's own wordings but those of `but`.
+    let own_of = |review: &Review, record: u64, but: &[Arc<str>]| -> Vec<Arc<str>> {
+        (review.variants().iter())
+            .filter(|v| v.identity == record && !but.contains(&v.original))
+            .map(|v| v.original.clone())
+            .collect()
     };
     // Where `to` holds a record of this review, by its own wordings but
     // those of `but`.
     let place = |review: &Review, record: u64, but: &[Arc<str>]| {
-        let own: Vec<Arc<str>> = (review.variants().iter())
-            .filter(|v| v.identity == record && !but.contains(&v.original))
-            .map(|v| v.original.clone())
-            .collect();
-        held_in(&review.identity(record)?.key, &own)
+        held_in(&review.identity(record)?.key, &own_of(review, record, but))
+    };
+    let several = |review: &Review, record: u64, but: &[Arc<str>]| {
+        (review.identity(record)).is_some_and(|i| several_in(&i.key, &own_of(review, record, but)))
     };
     // The groups of `to` holding names of a merged group (#1527 Decision
     // 21). It comes apart once two or more groups there hold its names; with
@@ -1030,6 +1149,8 @@ fn realias(
     // followed here first: the merged name's occurrences go with the name
     // it went into.
     let mut merges: Vec<(u64, u64)> = Vec::new();
+    // Each id `to` knows that a name arrives under a new one in place of.
+    let mut renamed: Vec<(String, String)> = Vec::new();
     if kept {
         for (local, own) in review.export_identities_with_ids() {
             let into = (from.identity(&own.id))
@@ -1037,7 +1158,12 @@ fn realias(
                 .filter(|root| root.id != own.id)
                 .and_then(|root| review.identity_by_key(&root.id));
             let pair = |into: u64| [place(&review, local, &[]), place(&review, into, &[])];
-            if let Some(into) = into.filter(|into| *into != local && !comes_apart(&pair(*into))) {
+            let held_apart = |into: u64| {
+                comes_apart(&pair(into))
+                    || several(&review, local, &[])
+                    || several(&review, into, &[])
+            };
+            if let Some(into) = into.filter(|into| *into != local && !held_apart(*into)) {
                 review.follow_merge(local, into)?;
                 merges.push((local, into));
             }
@@ -1047,7 +1173,7 @@ fn realias(
     // there: what the Project holds wins (review of the last step of
     // #1542, findings 1 and 3).
     let mut moved = Vec::new();
-    for root in to.exported() {
+    for root in to_live() {
         let Some(local) = review.identity_by_key(&root.id) else {
             continue;
         };
@@ -1108,7 +1234,15 @@ fn realias(
                     (None, None) => None,
                 }),
         );
-        if holders(&places) == 1 {
+        let held_apart = several(&review, local, &whole)
+            || records
+                .iter()
+                .any(|(key, record, own)| match (record, own) {
+                    (Some(record), _) => several(&review, *record, &[]),
+                    (None, Some(own)) => several_in(key, &own.originals),
+                    (None, None) => false,
+                });
+        if holders(&places) == 1 && !held_apart {
             let Some(target) = places.iter().flatten().next().cloned() else {
                 continue;
             };
@@ -1161,16 +1295,37 @@ fn realias(
                 }
             }
             // Its own name arriving too: the group takes the id of the one
-            // there, so it joins that one.
+            // there, so it joins that one. Where this review has that one
+            // already, the group follows it into that one: one id is one
+            // identity (#1551). One merged into this group comes out first
+            // and stays that name (review of #1587, round 2, finding 2).
             if let Some(own) = own_root {
-                review.rekey(local, &target)?;
-                arriving.push((None, own));
+                match review
+                    .identity_by_key(&target)
+                    .filter(|there| *there != local)
+                {
+                    Some(there) => {
+                        if review.absorbed_keys(local).contains(&target) {
+                            moved.extend(review.split_merged(&target));
+                        }
+                        review.follow_merge(local, there)?;
+                        merges.push((local, there));
+                        arriving.push((Some(local), own));
+                    }
+                    None => {
+                        review.rekey(local, &target)?;
+                        arriving.push((None, own));
+                    }
+                }
             }
             for (record, mut own) in arriving {
-                // An id `to` forgot is no one's there now: the name arrives
-                // under a new one (property test seed 882).
-                if to.identity(&own.id).is_some() {
-                    own.id = crate::mapping::identity_id();
+                // An id `to` knows (forgotten there, by its own record or
+                // one it was folded into) is no one's there now: the name
+                // arrives under a new one (seed 882; review of #1587,
+                // round 2, finding 1).
+                if !matches!(to.standing(&own.id), Standing::Unknown) {
+                    let new = crate::mapping::identity_id();
+                    renamed.push((std::mem::replace(&mut own.id, new), own.id.clone()));
                     if let Some(record) = record {
                         review.rekey(record, &own.id)?;
                     }
@@ -1179,7 +1334,7 @@ fn realias(
             }
             continue;
         }
-        if !comes_apart(&places) {
+        if !comes_apart(&places) && !held_apart {
             continue;
         }
         for (key, record, own) in &records {
@@ -1232,7 +1387,8 @@ fn realias(
     };
     let names = names_now(&review);
     for (local, name) in &names {
-        if to.bound(&name.id).is_some() || name.absorbed.iter().any(|k| to.bound(k).is_some()) {
+        let known = |key: &str| !matches!(to.standing(key), Standing::Unknown);
+        if known(&name.id) || name.absorbed.iter().any(|k| known(k)) {
             continue;
         }
         let own: Vec<&Arc<str>> = (name.originals.iter())
@@ -1266,11 +1422,27 @@ fn realias(
     }
     // A name whose id `to` forgot is no one's there now: it arrives under a
     // new id, as a linked one does (seed 882), so the Project takes it in
-    // and restores the alias it shows (#1569; #1527 Decision 21).
-    let forgotten = to.forgotten_ids();
+    // and restores the alias it shows (#1569; #1527 Decisions 21 and 28).
+    // So does a name merged into one of its groups, so the link it arrives
+    // with is made under its new id.
     for (local, name) in names_now(&review) {
-        if forgotten.contains(&name.id) {
-            review.rekey(local, &crate::mapping::identity_id())?;
+        if forgotten(&name.id) {
+            let new = crate::mapping::identity_id();
+            review.rekey(local, &new)?;
+            renamed.push((name.id.clone(), new));
+        }
+        for key in name.absorbed.iter().filter(|key| forgotten(key)) {
+            if renamed.iter().any(|(old, _)| old == key) {
+                continue;
+            }
+            // Its record here takes the new id; a group taken in whole has
+            // none, and its link in `from` is made by the new id all the
+            // same (review of #1587's redo, round 1, finding 2).
+            let new = crate::mapping::identity_id();
+            if let Some(record) = review.identity_by_key(key).filter(|r| *r != local) {
+                review.rekey(record, &new)?;
+            }
+            renamed.push((key.clone(), new));
         }
     }
     review.leave_off(&from.not_names_of(&document.id));
@@ -1313,13 +1485,7 @@ fn realias(
     );
     reserved.extend(strays.iter().map(|r| r.alias.clone()));
     reserved.extend(stray_edits.iter().map(|(_, now)| now.clone()));
-    let mut plan = plan_join_past(
-        &to.exported(),
-        &document,
-        &reserved,
-        &given,
-        Linking::ByWording,
-    );
+    let mut plan = plan_join_past(&to_live(), &document, &reserved, &given, Linking::ByWording);
     plan.changes.retain(|c| own.contains(&c.0));
     plan.keys.retain(|k| own.contains(&k.0));
     plan.merges
@@ -1333,6 +1499,24 @@ fn realias(
         review.rekey(*id, key)?;
     }
     review.reassign_aliases(&plan.changes)?;
+    // A name no mention uses here whose id `to` holds, and no name of the
+    // plan has, takes the alias it has there: proposed again below, it
+    // would carry its old one into the Project and rename the name held
+    // there (#1551, property test seed 3853).
+    let planned =
+        |key: &str| (own.iter()).any(|local| review.identity(*local).is_some_and(|i| i.key == key));
+    let idle: Vec<(u64, String, Category, bool)> = (to.exported().into_iter())
+        .filter(|group| !planned(&group.id))
+        .filter_map(|group| {
+            let local = review.identity_by_key(&group.id)?;
+            let identity = review.identity(local)?;
+            (identity.key == group.id && identity.alias != group.alias)
+                .then(|| (local, group.alias.clone(), group.category, group.custom))
+        })
+        .collect();
+    if !idle.is_empty() {
+        review.reassign_aliases(&idle)?;
+    }
     // An earlier alias `to` gives another name is not this one's there
     // (property test seed 692).
     let held: Vec<(String, Vec<String>)> = (to.identities.iter())
@@ -1383,7 +1567,7 @@ fn realias(
     // The names `to` knows that this document does not are proposed, and
     // the wordings it lacks of a name it matched: seeded together against
     // all of `to`, so a wording two of them hold goes to neither.
-    let to_exported = to.exported();
+    let to_exported = to_live();
     let unknown: Vec<_> = (to_exported.iter())
         .filter_map(|name| {
             if review.identity_by_key(&name.id).is_none() {
@@ -1421,6 +1605,18 @@ fn realias(
     let exported = (review.export_identities().into_iter())
         .map(|mut identity| {
             identity.previous.clear();
+            // An id `to` forgot names no one there: a name bringing it would
+            // link or fold into the record that keeps it. The group holds
+            // its name by the new id instead (#1527 Decision 28).
+            for key in &mut identity.absorbed {
+                if let Some((_, new)) = renamed.iter().find(|(old, _)| old == key) {
+                    *key = new.clone();
+                }
+            }
+            let own = identity.id.clone();
+            let mut seen = HashSet::new();
+            (identity.absorbed)
+                .retain(|key| *key != own && !forgotten(key) && seen.insert(key.clone()));
             // The wording the group restores as in `from` stays first, so
             // a reply bound to it restores the same name (round 3,
             // finding 4).
@@ -1444,6 +1640,7 @@ fn realias(
         apart,
         linked,
         strays,
+        renamed,
     })
 }
 

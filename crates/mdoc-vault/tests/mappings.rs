@@ -6,7 +6,8 @@
 use mdoc_pii::{Category, restore::ExportedIdentity, restore::RestoreMap};
 use mdoc_vault::{
     DocumentOrigin, Fault, FaultHook, Identity, Mapping, MoveUndo, NewDocument, NewProject,
-    ObjectKind, Project, ProjectDocuments, Saved, SourceKind, Stage, UserLists, Vault, VaultError,
+    ObjectKind, Project, ProjectDocuments, Saved, SourceKind, Stage, Standing, UserLists, Vault,
+    VaultError,
 };
 use std::{
     collections::HashSet,
@@ -371,6 +372,40 @@ fn a_merge_is_a_link() {
     let mut ids: Vec<_> = follow.iter().map(|f| f.id.as_str()).collect();
     ids.sort();
     assert_eq!(ids, ["a", "b"]);
+}
+
+/// Review of #1587, finding 1, and round 2, finding 3: a chain's links (A
+/// into B, B into C) folded into a mapping that has none of them, as a move
+/// to Unfiled does, in either order: each name keeps its record and its own
+/// wordings, linked as it was, and C takes none of theirs.
+#[test]
+fn a_chain_of_links_folds_in_whatever_order_it_comes() {
+    let a = with_id(person("PERSON_1", &["Anna Petrova"]), "a");
+    let mut b = with_id(person("PERSON_2", &["Boris Ivanov"]), "b");
+    b.absorbed = vec!["a".into()];
+    let mut c = with_id(
+        person("PERSON_3", &["Carl Diaz", "Boris Ivanov", "Anna Petrova"]),
+        "c",
+    );
+    c.absorbed = vec!["a".into(), "b".into()];
+    let forward = [(a.clone(), "b".to_string()), (b.clone(), "c".to_string())];
+    let backward = [(b.clone(), "c".to_string()), (a.clone(), "b".to_string())];
+    for links in [forward, backward] {
+        let order: Vec<&str> = links.iter().map(|(own, _)| own.id.as_str()).collect();
+        let mut mapping = mapping(&[]);
+        mapping.fold_document(std::slice::from_ref(&c), &links, None);
+        assert_aliases_unique(&mapping);
+        let a = mapping.identity("a").expect("A keeps its record");
+        assert_eq!(a.merged_into.as_deref(), Some("b"), "{order:?}");
+        assert_eq!(a.originals, ["Anna Petrova"], "{order:?}");
+        let b = mapping.identity("b").expect("B keeps its record");
+        assert_eq!(b.merged_into.as_deref(), Some("c"), "{order:?}");
+        assert_eq!(b.originals, ["Boris Ivanov"], "{order:?}");
+        let c = mapping.identity("c").unwrap();
+        assert_eq!(c.originals, ["Carl Diaz"], "{order:?}");
+        assert_eq!(mapping.bound("a").unwrap().id, "c");
+        assert_eq!(restored(&mapping, "PERSON_1."), "Carl Diaz.");
+    }
 }
 
 /// Review of the last step of #1542, finding 1: what the Project holds
@@ -4184,4 +4219,80 @@ fn two_forgotten_aliases_stay_two_where_one_was_forgotten_as_the_other() {
     let moved = text(&vault, &letter);
     let words: Vec<&str> = moved.trim_end_matches('.').split(" met ").collect();
     assert_ne!(words[0], words[1], "{moved:?}");
+}
+
+/// #1527 Decision 28: where an incoming id stands. An empty record a new
+/// id replaced gives way to that one, as `bound` reads it, so an old id
+/// whose replacement was merged into Clara and forgotten is forgotten, not
+/// Clara's (review of #1587's redo, finding 2). A root with no wording of
+/// its own whose member still shows a name stays live.
+#[test]
+fn an_incoming_id_is_live_forgotten_or_unknown() {
+    let record = |id: &str, originals: &[&str], merged_into: Option<&str>| Identity {
+        id: id.into(),
+        alias: format!("PERSON_{}", id.len()),
+        previous: Vec::new(),
+        category: "PERSON".into(),
+        custom: false,
+        originals: originals.iter().map(|o| o.to_string()).collect(),
+        not_a_name_by: None,
+        folded: Vec::new(),
+        merged_into: merged_into.map(str::to_string),
+    };
+    let mut mapping = Mapping::default();
+    let clara = record("clara", &["Clara Moss"], None);
+    // K, emptied by a Not a name; M replaced it (K folded in), was merged
+    // into Clara, then forgotten.
+    let mut k = record("k", &[], None);
+    k.not_a_name_by = Some("letter".into());
+    let mut m = record("mm", &[], Some("clara"));
+    m.folded = vec!["k".into()];
+    // A root whose own wording went, with a member still showing.
+    let root = record("root", &[], None);
+    let member = record("member", &["Dmitry Orlov"], Some("root"));
+    mapping.identities = vec![clara, k, m, root, member];
+    let live = |id: &str| match mapping.standing(id) {
+        Standing::Live(root) => Some(root.id.clone()),
+        _ => None,
+    };
+    assert_eq!(mapping.standing("k"), Standing::Forgotten);
+    assert_eq!(mapping.standing("mm"), Standing::Forgotten);
+    assert_eq!(live("clara").as_deref(), Some("clara"));
+    assert_eq!(live("member").as_deref(), Some("root"));
+    assert_eq!(live("root").as_deref(), Some("root"));
+    assert_eq!(mapping.standing("nobody"), Standing::Unknown);
+}
+
+/// Review of #1587's redo, round 1, finding 3: a stale save merges Anna
+/// into Boris after the Project forgot Boris. Boris's id names no one there
+/// (#1527 Decision 28): Anna links into nothing, and Boris's alias restores
+/// no one. A group the same save makes new still takes its links.
+#[test]
+fn a_fold_links_nothing_into_a_forgotten_name() {
+    let a = with_id(person("PERSON_1", &["Anna Petrova"]), "a");
+    let mut held = mapping(&[
+        a.clone(),
+        with_id(person("PERSON_2", &["Boris Ivanov"]), "b"),
+    ]);
+    for identity in &mut held.identities {
+        if identity.id == "b" {
+            identity.originals.clear();
+        }
+    }
+    assert_eq!(held.standing("b"), Standing::Forgotten);
+    let mut into_b = with_id(person("PERSON_2", &["Boris Ivanov", "Anna Petrova"]), "b");
+    into_b.absorbed = vec!["a".into()];
+    held.fold_document(&[into_b], &[(a.clone(), "b".into())], None);
+    assert_eq!(held.identity("a").unwrap().merged_into, None);
+    assert_eq!(held.identity("a").unwrap().originals, ["Anna Petrova"]);
+    assert_eq!(restored(&held, "PERSON_2."), "PERSON_2.");
+    // A new group, made by the same fold, takes its link.
+    let mut fresh = mapping(&[]);
+    let mut into_c = with_id(person("PERSON_3", &["Carl Diaz", "Anna Petrova"]), "c");
+    into_c.absorbed = vec!["a".into()];
+    fresh.fold_document(&[into_c], &[(a, "c".into())], None);
+    assert_eq!(
+        fresh.identity("a").unwrap().merged_into.as_deref(),
+        Some("c")
+    );
 }

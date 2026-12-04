@@ -277,7 +277,8 @@ impl Record for Reply {
     fn id(&self) -> &str {
         &self.id
     }
-    /// A reply is written once.
+    /// A reply is written once, except when a move renumbers it, and keeps
+    /// no revisions.
     fn revision(&self) -> u64 {
         1
     }

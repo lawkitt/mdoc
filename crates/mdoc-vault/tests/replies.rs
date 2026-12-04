@@ -805,7 +805,9 @@ fn a_moved_document_brings_the_names_its_replies_need() {
 }
 
 /// Review 2: an id a forgotten identity still answers to is not folded
-/// into another identity, so a reply bound to it stays unrestored.
+/// into another identity. The document's name arrives under a fresh id
+/// (#1527 Decision 28) and its reply follows it there (Decision 7), so the
+/// reply restores what the document's text does, never by the old id.
 #[test]
 fn an_id_a_forgotten_identity_keeps_is_not_folded_elsewhere() {
     let folder = Folder::new();
@@ -820,6 +822,11 @@ fn an_id_a_forgotten_identity_keeps_is_not_folded_elsewhere() {
     );
     let note = unfiled(&vault, "PERSON_1.", &[person("PERSON_1", &["Ann Lee"])]);
     let reply = save(&vault, ReplyOwner::Document(note.clone()), "PERSON_1.");
+    let own = (vault.document(&note).unwrap().mapping)
+        .identity_named("PERSON_1")
+        .unwrap()
+        .id
+        .clone();
     let moved = vault.move_document(&note, Some(&project.id)).unwrap();
     assert_eq!(moved.document.markdown, "PERSON_2.");
     vault.move_document(&note, None).unwrap();
@@ -829,8 +836,19 @@ fn an_id_a_forgotten_identity_keeps_is_not_folded_elsewhere() {
             p.mapping.identities[0].originals.push("Ann Lee".into());
         })
         .unwrap();
-    vault.move_document(&note, Some(&project.id)).unwrap();
-    assert_eq!(restored(&vault, &reply.id), "PERSON_1.");
+    let moved = vault.move_document(&note, Some(&project.id)).unwrap();
+    let mapping = vault.project(&project.id).unwrap().mapping;
+    assert!(
+        (mapping.bound(&own)).is_none_or(|i| i.originals.is_empty()),
+        "the old id restores no one: {:?}",
+        mapping.identities
+    );
+    let shown = moved.document.markdown.trim_end_matches('.').to_string();
+    let named = mapping.identity_named(&shown).expect(&shown);
+    assert!(named.originals.iter().any(|o| &**o == "Ann Lee"));
+    let bound = vault.reply(&reply.id).unwrap().bindings[0].identity.clone();
+    assert_ne!(bound, own, "the reply is bound by the fresh id");
+    assert_eq!(restored(&vault, &reply.id), "Ann Lee.");
 }
 
 /// Review 3: undoing a move keeps a name it added while a reply saved for
@@ -1244,4 +1262,192 @@ fn a_reply_only_name_never_takes_a_forgotten_alias_a_move_keeps() {
         mapping.identities
     );
     assert_eq!(restored(&vault, &reply.id), "Clara Moss thanks.");
+}
+
+/// A move gives a document's reply the new id a forgotten name arrives
+/// under (#1527 Decisions 7 and 28), in its own write. A crash between
+/// that write and the Document's is a known window (stage 2): the reply
+/// may show its alias for a while, but never restores a wrong or forgotten
+/// person, and moving again restores the right one.
+#[test]
+fn a_crash_during_a_move_never_restores_a_wrong_person_by_its_replies() {
+    let folder = Folder::new();
+    let (lease, note, reply, empty) = {
+        let vault = folder.open();
+        let lease = new_project(&vault, "Lease", &[person("PERSON_1", &["Clara Moss"])]);
+        let note = new_document(&vault, Some(&lease.id), "PERSON_1 wrote.");
+        let reply = save(
+            &vault,
+            ReplyOwner::Document(note.clone()),
+            "PERSON_1 thanks.",
+        );
+        let clara = (vault.project(&lease.id).unwrap().mapping)
+            .identity_named("PERSON_1")
+            .unwrap()
+            .id
+            .clone();
+        // The Project it goes to once knew Clara by that id, and forgot her.
+        // It holds Boris too, whom a wrong binding could restore.
+        let mut known = person("PERSON_1", &["Clara Moss"]);
+        known.id = clara.clone();
+        let empty = new_project(
+            &vault,
+            "Empty",
+            &[known, person("PERSON_2", &["Boris Ivanov"])],
+        );
+        vault
+            .update_project(&empty.id, |p| assert!(p.forget_identity(&clara)))
+            .unwrap();
+        (lease.id, note, reply.id, empty.id)
+    };
+    let steps = [
+        (ObjectKind::Project, empty.clone(), Stage::AfterRename),
+        (ObjectKind::Reply, reply.clone(), Stage::BeforeRename),
+        (ObjectKind::Reply, reply.clone(), Stage::AfterRename),
+        (ObjectKind::Document, note.clone(), Stage::BeforeRename),
+    ];
+    for (kind, id, stage) in steps {
+        let armed = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let hook: FaultHook = Arc::new(move |step| {
+            if (step.kind, step.id, step.stage) == (kind, id.as_str(), stage)
+                && armed.swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                return Fault::Crash;
+            }
+            Fault::Continue
+        });
+        let vault = Vault::open_with_hook(&folder.root, &KEY, hook).unwrap();
+        assert!(matches!(
+            vault.move_document(&note, Some(&empty)),
+            Err(VaultError::Crashed)
+        ));
+        drop(vault);
+        let vault = folder.open();
+        let document = vault.document(&note).unwrap();
+        assert_eq!(document.project.as_deref(), Some(lease.as_str()));
+        let shown = restored(&vault, &reply);
+        eprintln!("after a crash at {kind:?} {stage:?}: {shown}");
+        assert!(
+            ["Clara Moss thanks.", "PERSON_1 thanks."].contains(&shown.as_str()),
+            "after a crash at {kind:?} {stage:?}: {shown}"
+        );
+    }
+    let vault = folder.open();
+    vault.move_document(&note, Some(&empty)).unwrap();
+    assert_eq!(restored(&vault, &reply), "Clara Moss thanks.");
+    // And once more, there and back: still Clara, never Boris.
+    vault.move_document(&note, Some(&lease)).unwrap();
+    vault.move_document(&note, Some(&empty)).unwrap();
+    assert_eq!(restored(&vault, &reply), "Clara Moss thanks.");
+}
+
+/// Review of #1587's redo, round 2, finding 3: a move with a reply that
+/// cannot be read for now rebinds none of them, so each still restores
+/// where the document stays. (The move reads its replies' bindings before
+/// it writes anything, so it is refused there; the rebind reads them all
+/// before it writes one as well.)
+#[test]
+#[cfg(unix)]
+fn a_reply_unreadable_for_now_leaves_every_reply_bound_as_it_was() {
+    use std::os::unix::fs::PermissionsExt;
+    // Each reply unreadable in turn: whichever is read second.
+    for unreadable in 0..2 {
+        let folder = Folder::new();
+        let vault = folder.open();
+        let lease = new_project(&vault, "Lease", &[person("PERSON_1", &["Clara Moss"])]);
+        let note = new_document(&vault, Some(&lease.id), "PERSON_1 wrote.");
+        let replies = [
+            save(
+                &vault,
+                ReplyOwner::Document(note.clone()),
+                "PERSON_1 thanks.",
+            ),
+            save(
+                &vault,
+                ReplyOwner::Document(note.clone()),
+                "PERSON_1 again.",
+            ),
+        ];
+        let clara = (vault.project(&lease.id).unwrap().mapping)
+            .identity_named("PERSON_1")
+            .unwrap()
+            .id
+            .clone();
+        let mut known = person("PERSON_1", &["Clara Moss"]);
+        known.id = clara.clone();
+        let empty = new_project(&vault, "Empty", &[known]);
+        vault
+            .update_project(&empty.id, |p| assert!(p.forget_identity(&clara)))
+            .unwrap();
+        let file = (folder.root.join("replies")).join(format!("{}.enc", replies[unreadable].id));
+        let mode =
+            |mode| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o000);
+        if std::fs::read(&file).is_ok() {
+            mode(0o644);
+            return; // Running as root: permissions do not apply.
+        }
+        let moved = vault.move_document(&note, Some(&empty.id));
+        mode(0o644);
+        assert!(matches!(moved, Err(VaultError::Io(_))), "{moved:?}");
+        assert_eq!(
+            vault.document(&note).unwrap().project.as_deref(),
+            Some(lease.id.as_str())
+        );
+        for reply in &replies {
+            let stored = vault.reply(&reply.id).unwrap();
+            assert_eq!(stored.bindings, reply.bindings, "unreadable {unreadable}");
+        }
+        assert_eq!(restored(&vault, &replies[0].id), "Clara Moss thanks.");
+        assert_eq!(restored(&vault, &replies[1].id), "Clara Moss again.");
+    }
+}
+
+/// Review of #1587's redo, round 2, finding 2: a name only a reply uses
+/// is classified where the document goes as well (#1527 Decision 28).
+/// The Project holds Anna's id folded into a forgotten name merged into
+/// Clara: Anna comes in under a fresh id, the reply is bound by it, and it
+/// never restores Clara, there or back in Unfiled.
+#[test]
+fn a_reply_only_name_forgotten_where_it_goes_never_restores_another() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let note = unfiled(
+        &vault,
+        "PERSON_2 wrote.",
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Dmitry Orlov"]),
+        ],
+    );
+    let reply = save(
+        &vault,
+        ReplyOwner::Document(note.clone()),
+        "PERSON_1 agreed.",
+    );
+    assert_eq!(restored(&vault, &reply.id), "Anna Petrova agreed.");
+    let anna = (vault.document(&note).unwrap().mapping)
+        .identity_named("PERSON_1")
+        .unwrap()
+        .clone();
+    let lease = new_project(&vault, "Lease", &[person("PERSON_1", &["Clara Moss"])]);
+    vault
+        .update_project(&lease.id, |p| {
+            let clara = p.mapping.identity_named("PERSON_1").unwrap().id.clone();
+            let mut stub = anna.clone();
+            stub.id = "0123456789abcdef0123456789abcdef".into();
+            stub.alias = "PERSON_8".into();
+            stub.originals.clear();
+            stub.previous.clear();
+            stub.merged_into = Some(clara);
+            stub.folded = vec![anna.id.clone()];
+            p.mapping.identities.push(stub);
+        })
+        .unwrap();
+    vault.move_document(&note, Some(&lease.id)).unwrap();
+    let bound = vault.reply(&reply.id).unwrap().bindings[0].identity.clone();
+    assert_ne!(bound, anna.id, "the reply is bound by the fresh id");
+    assert_eq!(restored(&vault, &reply.id), "Anna Petrova agreed.");
+    vault.move_document(&note, None).unwrap();
+    assert_eq!(restored(&vault, &reply.id), "Anna Petrova agreed.");
 }

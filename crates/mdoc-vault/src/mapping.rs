@@ -99,6 +99,20 @@ impl Identity {
     }
 }
 
+/// Where an id brought from elsewhere stands in a mapping (#1527 Decision
+/// 28): one answer that every step of a move and a fold takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing<'a> {
+    /// A name here: the root of the group it shows in.
+    Live(&'a Identity),
+    /// A record here that names no one now: a Forget took it, as a group
+    /// or as a name inside one that still shows. A name bringing this id
+    /// arrives under a new one, and nothing links, folds or strips by it.
+    Forgotten,
+    /// No record here holds it.
+    Unknown,
+}
+
 /// An alias a saved reply uses and the identity it meant then (#1091
 /// Decision 18): the reply restores with that identity's originals as they
 /// are now, whatever alias it has since or whoever has the alias.
@@ -357,6 +371,32 @@ impl Mapping {
             None => folded_into()?,
         };
         Some(self.root(own))
+    }
+
+    /// Where an id from elsewhere stands here (#1527 Decision 28), named by
+    /// its own record or by one it was folded into, as [`Self::bound`]
+    /// reads it. A move and a fold take every id they bring through this
+    /// one answer.
+    pub fn standing(&self, id: &str) -> Standing<'_> {
+        let folded_into =
+            || (self.identities.iter()).find(|i| i.folded.iter().any(|folded| folded == id));
+        let record = match self.identity(id) {
+            Some(own) if own.originals.is_empty() => folded_into().unwrap_or(own),
+            Some(own) => own,
+            None => match folded_into() {
+                Some(record) => record,
+                None => return Standing::Unknown,
+            },
+        };
+        let root = self.root(record);
+        // No wording left, and not by a Not a name: a Forget. A group that
+        // still shows a name keeps its root's id live; a name forgotten
+        // inside it is no one's (#1551).
+        let forgotten = record.originals.is_empty() && record.not_a_name_by.is_none();
+        if forgotten && (root.id != record.id || self.export_of(&root.id).is_none()) {
+            return Standing::Forgotten;
+        }
+        Standing::Live(root)
     }
 
     /// The identity `identity` shows as: the end of its merge links.
@@ -762,13 +802,24 @@ impl Mapping {
         document: Option<&str>,
     ) -> Vec<ExportedIdentity> {
         // What a merged identity brought stays its own: the identity it went
-        // into takes none of its wordings, aliases or ids.
+        // into takes none of its wordings, aliases or ids. Which groups each
+        // merge strips is read before any is stripped, so the order merges
+        // come in changes nothing (review of #1587, round 2, finding 3).
         let mut exported = exported.to_vec();
-        for (own, into) in merges {
-            // The identity it went into, or the end of a chain it went
-            // through in the same save.
-            for e in (exported.iter_mut()).filter(|e| e.id == *into || e.absorbed.contains(&own.id))
-            {
+        let strips: Vec<Vec<usize>> = (merges.iter())
+            .map(|(own, into)| {
+                // The identity it went into, or the end of a chain it went
+                // through in the same save.
+                (0..exported.len())
+                    .filter(|&at| {
+                        exported[at].id == *into || exported[at].absorbed.contains(&own.id)
+                    })
+                    .collect()
+            })
+            .collect();
+        for ((own, _), groups) in merges.iter().zip(strips) {
+            for at in groups {
+                let e = &mut exported[at];
                 let held = (self.identities.iter())
                     .find(|i| i.id == e.id)
                     .map(|i| i.originals.clone())
@@ -781,9 +832,19 @@ impl Mapping {
                     .retain(|id| *id != own.id && !own.absorbed.contains(id));
             }
         }
+        // An id forgotten here, either end of a merge, names no one: nothing
+        // links by it or into it (#1527 Decision 28). Read before the fold,
+        // so a group this save makes new, with no wording of its own until
+        // its links are made, is no forgotten one (review of #1587's redo,
+        // round 1, finding 3).
+        let forgotten = |id: &str| matches!(self.standing(id), Standing::Forgotten);
+        let linking: Vec<(ExportedIdentity, String)> = (merges.iter())
+            .filter(|(own, into)| !forgotten(&own.id) && !forgotten(into))
+            .cloned()
+            .collect();
         let mut follow = self.merge_from(&exported, document);
         // A merge the Project kept from: the document follows both groups.
-        for id in self.link(merges) {
+        for id in self.link(&linking) {
             let Some(root) = self.bound(&id).map(|i| i.id.clone()) else {
                 continue;
             };
@@ -832,7 +893,18 @@ impl Mapping {
     /// the document follows.
     pub fn link(&mut self, merges: &[(ExportedIdentity, String)]) -> Vec<String> {
         let mut refused = Vec::new();
-        for (own, into) in merges {
+        // A link into a name another link here brings waits for that one: a
+        // chain links from its root outward, whatever order it comes in
+        // (review of #1587, finding 1).
+        let mut waiting: Vec<&(ExportedIdentity, String)> = merges.iter().collect();
+        let mut ordered = Vec::with_capacity(waiting.len());
+        while !waiting.is_empty() {
+            let at = (0..waiting.len())
+                .find(|&at| !waiting.iter().any(|(own, _)| own.id == waiting[at].1))
+                .unwrap_or(0);
+            ordered.push(waiting.remove(at));
+        }
+        for (own, into) in ordered {
             let Some(target) = self.bound(into).map(|i| i.id.clone()) else {
                 continue;
             };
@@ -1138,14 +1210,18 @@ impl Mapping {
     /// one of its ids or is the only one holding a wording of it, or else
     /// comes in with its ids, no earlier aliases, and an alias no identity
     /// here has used and no open member holds unsaved (`live`): its custom
-    /// one when free, otherwise the next of its category.
+    /// one when free, otherwise the next of its category. An id forgotten
+    /// here names no one (#1527 Decision 28): nothing folds by it, and the
+    /// name comes in by another id. Returns those ids with the ids they
+    /// come in by, (old, new), for the replies bound to them.
     pub(crate) fn adopt(
         &mut self,
         identities: &[Identity],
         before: &Mapping,
         brought: &[ExportedIdentity],
         live: &[String],
-    ) {
+    ) -> Vec<(String, String)> {
+        let mut renamed = Vec::new();
         // Aliases the Project's open members hold unsaved are taken too
         // (round 3, finding 7).
         let live: HashSet<String> = live.iter().cloned().collect();
@@ -1170,7 +1246,13 @@ impl Mapping {
                 .filter(|id| self.bound(id).is_none())
                 .cloned()
                 .collect();
-            let answering = (identity.ids()).find_map(|id| self.bound(id).map(|i| i.id.clone()));
+            let forgotten: Vec<String> = (identity.ids())
+                .filter(|id| matches!(self.standing(id), Standing::Forgotten))
+                .cloned()
+                .collect();
+            let answering = (identity.ids())
+                .filter(|id| !forgotten.contains(id))
+                .find_map(|id| self.bound(id).map(|i| i.id.clone()));
             let same = match answering {
                 Some(id) => self.identities.iter().position(|i| i.id == id),
                 // A wording only one identity here holds joins it, unless
@@ -1191,6 +1273,8 @@ impl Mapping {
             };
             if let Some(index) = same {
                 self.identities[index].fold(&free);
+                let id = &self.identities[index].id;
+                renamed.extend(forgotten.iter().map(|old| (old.clone(), id.clone())));
                 continue;
             }
             let Some(category) =
@@ -1216,8 +1300,14 @@ impl Mapping {
                 ..identity.clone()
             };
             adopted.fold(&free);
+            renamed.extend(
+                forgotten
+                    .iter()
+                    .map(|old| (old.clone(), adopted.id.clone())),
+            );
             self.identities.push(adopted);
         }
+        renamed
     }
 
     /// Not a name: each (identity id, wording) leaves that identity, except

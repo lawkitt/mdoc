@@ -380,7 +380,10 @@ pub enum SharedFrom {
 }
 
 /// An AI Reply (#1091 Decisions 16 and 18): the pseudonymized text as
-/// received and what each alias in it meant when it was saved. Written once.
+/// received and what each alias in it meant when it was saved. Written once,
+/// except when a move renumbers it: a name it is bound to that arrives
+/// under a new id where its document goes is bound by that id then (#1527
+/// Decisions 7 and 28).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reply {
     pub id: String,
