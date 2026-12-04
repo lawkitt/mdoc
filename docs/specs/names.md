@@ -8,7 +8,9 @@ This file has the table and the door. The rest of the spec:
 - [names-actions.md](names-actions.md): transactions, unused names,
   Unfiled and Undo;
 - [names-saved.md](names-saved.md): what a document and a reply store;
-- [names-moves.md](names-moves.md): a move and its commit;
+- [names-moves.md](names-moves.md): a move;
+- [names-commit.md](names-commit.md): its commit, and reads of one
+  moment;
 - [names-converter.md](names-converter.md): the one-time converter;
 - [names-build.md](names-build.md): what is deleted, the invariants and
   the items.
@@ -95,6 +97,7 @@ pub enum NameError {
     Merged(NameId),
     SameGroup,
     NotMerged,
+    Gone,          // the owner was deleted, or its document filed
     Store(String), // the write failed; nothing changed
 }
 
@@ -134,11 +137,10 @@ impl VaultNames {
     pub fn table(&self) -> Arc<NamesTable>;
     pub fn reload(&self) -> Result<bool, VaultError>;
 }
-impl ReplyHandle {
-    pub fn names_table(&self, owner: &Owner)
-        -> Result<NamesTable, VaultError>;
-}
 ```
+
+- `Vault::reply_names` and `ReplyHandle::names_table`, which read a table
+  with what it is read for, are in [names-commit.md](names-commit.md).
 
 - `mdoc-pii` owns the door's types and trait; `mdoc-vault` owns the table,
   `VaultNames` and `admit`; the reference model and the names list's

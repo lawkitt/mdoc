@@ -89,7 +89,9 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
 - An occurrence restores to `wordings[wording]` of its own name, whatever
   that name is merged into (Decision 4); an erased one shows its alias.
 - `Vault::text_for_ai` and `text_for_ai_in` send the stored text with
-  `render`'s edits applied against the table read under the same lock.
+  `render`'s edits applied against the table read under the same lock;
+  the connector's receipt carries that table's revision
+  ([names-commit.md](names-commit.md)).
 - **Open:** the Decisions leave a closed document's text as stored until
   its next open. Sent so after an Unmerge, an occurrence would carry the
   other name's alias, and a reply to it would restore the wrong person.
@@ -132,9 +134,15 @@ pub struct ReplyToken {
 
 - `bindings` and the optional token list go: every reply has its tokens.
 - At a save each alias-shaped token (`RestoreMap::tokens` over every
-  alias, current and earlier, of the owner's table) takes the id of the
-  name that holds that alias. That is exact, because an alias has one
-  name for good; no tab hands a save its own reading.
+  alias, current and earlier, of the owner's table, forgotten names'
+  included) takes the id of the name that holds that alias; no tab hands
+  a save its own reading.
+- A token that is an alias as written names that alias's holder, which
+  is exact, because an alias has one name for good. A looser spelling of
+  a generated alias (`date-1` for `DATE_1`) names its holder only where
+  no alias as written covers that text: today's matcher gives the loose
+  reading first, so a custom `PERSON-1` would be read as `PERSON_1`'s
+  name.
 - A token names the alias's own holder, never the name it shows as:
   links are followed when it restores.
 - A token restores to the primary wording of the group its name shows in;
@@ -142,8 +150,9 @@ pub struct ReplyToken {
 - A reply restores from its owner's table as it is at that moment: a
   Project's, or its Document's Project's, or that Document's own.
 - The reply box, the Reply view, the Reply page, the Restore extension and
-  `deliver_reply` read tokens and restore the same way, from the door or
-  `names_table`; none keeps a binding to rebind.
+  `deliver_reply` read tokens and restore the same way, from the door,
+  `reply_names` or `names_table`, a reply and its table as of one moment
+  ([names-commit.md](names-commit.md)); none keeps a binding to rebind.
 - A reply is written once, except that a move translates its tokens'
   names.
 - **Open:** Decision 37 applies a move's translation to "its saved

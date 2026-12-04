@@ -7,9 +7,10 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 
 ## Transactions
 
-- Every action takes `.lock`, reads the stored table, applies itself,
-  writes it with `revision + 1`, replaces the handle's table in memory
-  and releases (Decision 35).
+- Every action takes `.lock`, checks its owner
+  ([names-commit.md](names-commit.md)), reads the stored table, applies
+  itself, writes it with `revision + 1`, replaces the handle's table in
+  memory and releases (Decision 35).
 - An action that is refused or changes nothing writes nothing.
 - Reads answer from the handle's table in memory.
 - A handle has one `VaultNames` per owner; every window of a process
@@ -26,15 +27,24 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 - `reload` reads the stored table when its file changed. A host calls it
   when its app or window becomes active, then renders; the share
   extension reads `names_table` afresh for each reply.
+- On `NameError::Gone` the handle drops that `VaultNames`, and the host
+  reloads the document.
 - A phone session holds the same `VaultNames` as the app's other open
   documents of that owner; its save's follow-and-retry loop goes.
 - The desktop's queued Project write keeps the Project's name, colour,
   pin, lists, skipped categories and dismissed hints; no fold runs before
   it, and nothing waits on it to send text.
-- A door action is no job on the window's writer: the lock orders it.
+- A dismissed hint is a pair of ids, `Project.dismissed_hints:
+  Vec<(NameId, NameId)>`, not of wordings: a Forget then leaves no
+  wording of the name in its Project's record, with nothing to scrub.
+- A door action is no job on the window's writer: the lock orders it,
+  and its owner check under the lock is what the writer's head would
+  check (ADR 0130 rule 3).
 - **Open:** [ADR 0130](../adr/0130-one-ordering-rule-for-vault-operations.md)
   rule 1 lets only writer jobs write the Vault; Decision 35 needs the
-  name in the table when the action returns.
+  name in the table when the action returns. Accepted, the ADR is
+  amended with the PR that builds it; refused, a door action is a writer
+  job and a mark waits on the writer.
 
 ## Unused names
 

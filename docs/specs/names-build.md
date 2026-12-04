@@ -20,6 +20,7 @@ wording outside `admit`'s Decision 3 rule and a reply's alias tokens.
 | | `numbers`, `next_alias`, `high_water`, `keep_given`, `reserved_aliases`, `reserved_aliases_for`, `forgotten_ids`, `is_forgotten` | the table's `given`, `standing` |
 | | `Binding`, `Bound`, `ReplyMap`, `bindings`, `bindings_of`, `bound_of`, `reply_map`, `saved_reply_map` | `ReplyToken::name` |
 | | `forget` | `Names::forget` |
+| `crates/mdoc-vault/src/records.rs` | `Project::forget_identity`; `dismissed_hints` as wordings | `Names::forget`; pairs of ids |
 | `crates/mdoc-vault/src/vault/moves.rs` | `realias`, `stray_aliases`, `still_finding`, `move_into`, `place_document`, `put_back`, `drop_unused`, `move_document_past`, `Target`, `Landing` | `move_document`, `admit`, `commit` |
 | | `undo_move`, `check_undo`, `MoveUndo`, `Names`, `VaultError::ChangedSinceMove` | a move back |
 | `crates/mdoc-vault/src/vault/replies.rs` | `reply_identities`, `reply_bound`, `bound_or`, `bound_identities`, `save_shared_reply_bound`, `update_shared_reply_bound` | tokens read from the table |
@@ -58,8 +59,9 @@ and Unfiled documents.
    grow.
 4. No name is removed, no id changes, and no wording changes its number
    or its text except by erasure.
-5. After `forget`, the table holds no wording of that name or of a name
-   merged into it, and no action in that owner brings one back.
+5. After `forget`, neither the table nor its Project's record holds a
+   wording of that name or of a name merged into it, and no action in
+   that owner brings one back.
 6. A name whose id the destination forgot arrives under a fresh id, and
    the forgotten name stays forgotten.
 7. `admit` leaves every name the destination held with its alias,
@@ -95,19 +97,33 @@ and Unfiled documents.
 24. A reply's token restores to its group's primary wording, and a
     forgotten name's token stays as written.
 25. Converting twice changes nothing, and a converted document restores
-    as it did.
+    as it did; every alias in its text that its old mapping held is a
+    reference.
+26. `admit` gives no two incoming names one id, and adds no wording to a
+    name of another id.
+27. Undo of a move returns each name to the id it had where it returns,
+    unless either side forgot it since; it undoes no Forget and adds no
+    second forgotten name for one alias.
+28. A move leaves its document not Ready.
+29. A reader paused across a move reads a reply, its owner and the table
+    all as before it or all as after it.
+30. A reply's token that is an alias as written names that alias's
+    holder.
+31. No text leaves through the connector that was checked against a
+    table changed since, and a door action whose owner is gone writes
+    nothing.
 
 The window-level test (`apps/desktop/src/workspace/tests/wrong_names.rs`)
 keeps its checks, and its `OPEN` list ends empty: #1547 by 5 and 13,
 #1551 by 6 to 8, #1552 and #1568 by 15 and 16, #1553 and #1532 by 2 and
-3, #1590 by 12.
+3, #1590 by 12 and 29.
 
 ## Where it lands
 
 | Item | Builds | Paths |
 |---|---|---|
-| [#1594](https://github.com/lawkitt/mdoc/issues/1594) | `Names`, `NameView`, `NameStep`, `Translation`; `NamesTable`, `VaultNames`, the transactions, `names_in_use`, `ReplyHandle::names_table`; the model's sequences pass | `crates/mdoc-pii/src/names.rs`, `crates/mdoc-vault` |
-| [#1595](https://github.com/lawkitt/mdoc/issues/1595) | `standing`, `Incoming`, `admit`, `move_document`, `commit` and its recovery, replies as tokens; #1587's classifier tests, #1590's crash test | `crates/mdoc-vault` |
+| [#1594](https://github.com/lawkitt/mdoc/issues/1594) | `Names`, `NameView`, `NameStep`, `Translation`; `NamesTable`, `VaultNames`, the transactions and their owner check, `names_in_use`, hints by id; the model's sequences pass | `crates/mdoc-pii/src/names.rs`, `crates/mdoc-vault` |
+| [#1595](https://github.com/lawkitt/mdoc/issues/1595) | `standing`, `Incoming`, `admit`, `move_document` and `MoveTo::Back`, `commit` and its recovery, `reply_names`, `names_table`, `ReadAt::names`, replies as tokens; #1587's classifier tests, #1590's crash test | `crates/mdoc-vault` |
 | [#1596](https://github.com/lawkitt/mdoc/issues/1596) | the review through the door, format 3, `restore`, `render`, `translated`, Undo's `NameStep`; #1580's tests as invariants 5 and 13 | `crates/mdoc-pii`, `crates/mdoc-ffi` |
 | [#1597](https://github.com/lawkitt/mdoc/issues/1597) | one `VaultNames` per owner in the window, `render` after each action, `reload`, the Project write without names, Unfiled on the same path | `apps/desktop` but the names list |
 | [#1598](https://github.com/lawkitt/mdoc/issues/1598) | unused, duplicate, Unmerge, `AliasHeld`, Forget's question, against a stand-in `Names`; #1583's refusal tests without "Use it anyway" | `apps/desktop/src/workspace/projects/project_page`, the names list |

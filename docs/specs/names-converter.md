@@ -2,8 +2,8 @@
 
 The first launch of the new version converts every document once, with
 the move's function ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
-Decision 40). `admit` and the commit are in
-[names-moves.md](names-moves.md), the new formats in
+Decision 40). `admit` is in [names-moves.md](names-moves.md), the commit
+in [names-commit.md](names-commit.md), the new formats in
 [names-saved.md](names-saved.md).
 
 ```rust
@@ -33,14 +33,31 @@ impl Vault {
   format 1 and 2 of `SavedReview` with `fill_keys`.
 - An owner's table starts as its old mapping: each identity a name with
   its id, alias, earlier aliases, category, custom flag, link and
-  wordings in their order; one with no wording a forgotten name; `given`
-  kept.
+  wordings in their order; one with no wording a forgotten name with one
+  erased slot; `given` kept.
+- An alias two identities of an old mapping held stays with the one
+  whose current alias it is, else with the earliest, and the other loses
+  it.
 - An id `folded` into an identity reads as that identity's, in reviews
   and replies; the Not a name notes go.
+- A Project's dismissed hints become pairs of the ids of the names whose
+  primary wordings they were; a pair that names none is dropped, so no
+  wording stays in the Project's record.
 - Each document, oldest first, is then admitted: its saved review's
   identities, each with the wordings the review holds, forgotten when the
   table's name of that id is, are an `Incoming` for `admit` into that
   table, and the review is written in format 3 with `translated`.
+- Alias text no review covers is given its reference. A 0.4.0 move
+  cleared the review and kept the text, and a Forget leaves its alias in
+  the text outside the review; in the new format only a reference keeps
+  such an alias from naming someone else after a move. Each token of the
+  text that no occurrence of the review covers and that is, as written,
+  an alias of the old mapping, current or earlier, becomes an applied
+  occurrence of that alias's name: under its first wording, or the
+  erased slot of a forgotten one. A document with no review gets one
+  made of these.
+- A document with such a token whose alias two identities held is
+  `failed`: the converter does not guess.
 - Each reply's tokens take their names from its `tokens` and `bindings`;
   one saved without tokens is read once, alias by alias, against its
   bindings.
