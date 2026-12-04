@@ -6,7 +6,8 @@
 use mdoc_pii::{Category, restore::ExportedIdentity, restore::RestoreMap};
 use mdoc_vault::{
     DocumentOrigin, Fault, FaultHook, Identity, Mapping, MoveUndo, NewDocument, NewProject,
-    ObjectKind, Project, ProjectDocuments, Saved, SourceKind, Stage, UserLists, Vault, VaultError,
+    ObjectKind, Project, ProjectDocuments, Saved, SourceKind, Stage, Standing, UserLists, Vault,
+    VaultError,
 };
 use std::{
     collections::HashSet,
@@ -4218,4 +4219,46 @@ fn two_forgotten_aliases_stay_two_where_one_was_forgotten_as_the_other() {
     let moved = text(&vault, &letter);
     let words: Vec<&str> = moved.trim_end_matches('.').split(" met ").collect();
     assert_ne!(words[0], words[1], "{moved:?}");
+}
+
+/// #1527 Decision 28: where an incoming id stands. An empty record a new
+/// id replaced gives way to that one, as `bound` reads it, so an old id
+/// whose replacement was merged into Clara and forgotten is forgotten, not
+/// Clara's (review of #1587's redo, finding 2). A root with no wording of
+/// its own whose member still shows a name stays live.
+#[test]
+fn an_incoming_id_is_live_forgotten_or_unknown() {
+    let record = |id: &str, originals: &[&str], merged_into: Option<&str>| Identity {
+        id: id.into(),
+        alias: format!("PERSON_{}", id.len()),
+        previous: Vec::new(),
+        category: "PERSON".into(),
+        custom: false,
+        originals: originals.iter().map(|o| o.to_string()).collect(),
+        not_a_name_by: None,
+        folded: Vec::new(),
+        merged_into: merged_into.map(str::to_string),
+    };
+    let mut mapping = Mapping::default();
+    let clara = record("clara", &["Clara Moss"], None);
+    // K, emptied by a Not a name; M replaced it (K folded in), was merged
+    // into Clara, then forgotten.
+    let mut k = record("k", &[], None);
+    k.not_a_name_by = Some("letter".into());
+    let mut m = record("mm", &[], Some("clara"));
+    m.folded = vec!["k".into()];
+    // A root whose own wording went, with a member still showing.
+    let root = record("root", &[], None);
+    let member = record("member", &["Dmitry Orlov"], Some("root"));
+    mapping.identities = vec![clara, k, m, root, member];
+    let live = |id: &str| match mapping.standing(id) {
+        Standing::Live(root) => Some(root.id.clone()),
+        _ => None,
+    };
+    assert_eq!(mapping.standing("k"), Standing::Forgotten);
+    assert_eq!(mapping.standing("mm"), Standing::Forgotten);
+    assert_eq!(live("clara").as_deref(), Some("clara"));
+    assert_eq!(live("member").as_deref(), Some("root"));
+    assert_eq!(live("root").as_deref(), Some("root"));
+    assert_eq!(mapping.standing("nobody"), Standing::Unknown);
 }
