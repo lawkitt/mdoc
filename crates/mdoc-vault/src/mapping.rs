@@ -99,6 +99,20 @@ impl Identity {
     }
 }
 
+/// Where an id brought from elsewhere stands in a mapping (#1527 Decision
+/// 28): one answer that every step of a move and a fold takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing<'a> {
+    /// A name here: the root of the group it shows in.
+    Live(&'a Identity),
+    /// A record here that names no one now: a Forget took it, as a group
+    /// or as a name inside one that still shows. A name bringing this id
+    /// arrives under a new one, and nothing links, folds or strips by it.
+    Forgotten,
+    /// No record here holds it.
+    Unknown,
+}
+
 /// An alias a saved reply uses and the identity it meant then (#1091
 /// Decision 18): the reply restores with that identity's originals as they
 /// are now, whatever alias it has since or whoever has the alias.
@@ -357,6 +371,32 @@ impl Mapping {
             None => folded_into()?,
         };
         Some(self.root(own))
+    }
+
+    /// Where an id from elsewhere stands here (#1527 Decision 28), named by
+    /// its own record or by one it was folded into, as [`Self::bound`]
+    /// reads it. A move and a fold take every id they bring through this
+    /// one answer.
+    pub fn standing(&self, id: &str) -> Standing<'_> {
+        let folded_into =
+            || (self.identities.iter()).find(|i| i.folded.iter().any(|folded| folded == id));
+        let record = match self.identity(id) {
+            Some(own) if own.originals.is_empty() => folded_into().unwrap_or(own),
+            Some(own) => own,
+            None => match folded_into() {
+                Some(record) => record,
+                None => return Standing::Unknown,
+            },
+        };
+        let root = self.root(record);
+        // No wording left, and not by a Not a name: a Forget. A group that
+        // still shows a name keeps its root's id live; a name forgotten
+        // inside it is no one's (#1551).
+        let forgotten = record.originals.is_empty() && record.not_a_name_by.is_none();
+        if forgotten && (root.id != record.id || self.export_of(&root.id).is_none()) {
+            return Standing::Forgotten;
+        }
+        Standing::Live(root)
     }
 
     /// The identity `identity` shows as: the end of its merge links.
@@ -762,13 +802,24 @@ impl Mapping {
         document: Option<&str>,
     ) -> Vec<ExportedIdentity> {
         // What a merged identity brought stays its own: the identity it went
-        // into takes none of its wordings, aliases or ids.
+        // into takes none of its wordings, aliases or ids. Which groups each
+        // merge strips is read before any is stripped, so the order merges
+        // come in changes nothing (review of #1587, round 2, finding 3).
         let mut exported = exported.to_vec();
-        for (own, into) in merges {
-            // The identity it went into, or the end of a chain it went
-            // through in the same save.
-            for e in (exported.iter_mut()).filter(|e| e.id == *into || e.absorbed.contains(&own.id))
-            {
+        let strips: Vec<Vec<usize>> = (merges.iter())
+            .map(|(own, into)| {
+                // The identity it went into, or the end of a chain it went
+                // through in the same save.
+                (0..exported.len())
+                    .filter(|&at| {
+                        exported[at].id == *into || exported[at].absorbed.contains(&own.id)
+                    })
+                    .collect()
+            })
+            .collect();
+        for ((own, _), groups) in merges.iter().zip(strips) {
+            for at in groups {
+                let e = &mut exported[at];
                 let held = (self.identities.iter())
                     .find(|i| i.id == e.id)
                     .map(|i| i.originals.clone())
@@ -844,6 +895,13 @@ impl Mapping {
             ordered.push(waiting.remove(at));
         }
         for (own, into) in ordered {
+            // An id forgotten here names no one: nothing links by it (#1527
+            // Decision 28). A name bringing one came under a new id. (The
+            // group it goes into may show no wording of its own until its
+            // links are made, so that one is read as it stands.)
+            if matches!(self.standing(&own.id), Standing::Forgotten) {
+                continue;
+            }
             let Some(target) = self.bound(into).map(|i| i.id.clone()) else {
                 continue;
             };

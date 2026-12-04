@@ -746,3 +746,150 @@ fn a_forgotten_member_moved_back_in_gives_its_group_no_wording(cx: &mut TestAppC
     assert_eq!(project_of_tab(&tabs, cx, memo), Some(project.clone()));
     unchanged(&before, &names(&tabs, cx, &project));
 }
+
+/// Review of #1587, round 2, finding 1: the Project holds a forgotten name
+/// inside a group (merged into Clara), with Anna's old id folded into it,
+/// and Dmitry apart. A document brings Anna under that old id, merged into
+/// Dmitry. The id is forgotten there (#1527 Decision 28): Anna arrives under
+/// a new id linked into Dmitry, so her wording is kept, and no name held
+/// there changes.
+#[gpui::test]
+fn a_forgotten_folded_id_arriving_linked_keeps_its_wording(cx: &mut TestAppContext) {
+    const PEOPLE: [(&str, mdoc_pii::Category); 3] = [
+        ("Anna Petrova", Person),
+        ("Clara Moss", Person),
+        ("Dmitry Orlov", Person),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let lease = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Clara Moss and Dmitry Orlov signed.",
+        &PEOPLE[1..],
+    );
+    let project = new_project(&tabs, cx, lease);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(lease, window, cx));
+    settle(cx);
+    let memo = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "memo.md",
+        "Anna Petrova met Dmitry Orlov.",
+        &[PEOPLE[0], PEOPLE[2]],
+    );
+    move_tab(&tabs, cx, memo, Some(&project));
+    settle(cx);
+    move_tab(&tabs, cx, memo, None);
+    settle(cx);
+    let shown = text(&tabs, cx, memo);
+    let (anna, rest) = shown.split_once(" met ").expect("two aliases");
+    let (anna, dmitry) = (anna.to_string(), rest.trim_end_matches('.').to_string());
+    merge(&tabs, cx, memo, &anna, &dmitry);
+    // Anna's record there gives way to a forgotten name merged into Clara,
+    // which holds her id folded in.
+    tabs.update(cx, |tabs, cx| {
+        tabs.projects.edit(&project, |project| {
+            let mapping = &mut project.mapping;
+            let at = (mapping.identities.iter())
+                .position(|i| i.originals.iter().any(|o| o == "Anna Petrova"))
+                .unwrap();
+            let old = mapping.identities.remove(at);
+            let clara = (mapping.identities.iter())
+                .find(|i| i.originals.iter().any(|o| o == "Clara Moss"))
+                .unwrap()
+                .id
+                .clone();
+            let mut stub = old.clone();
+            stub.id = "0123456789abcdef0123456789abcdef".into();
+            stub.alias = "PERSON_8".into();
+            stub.originals.clear();
+            stub.previous.clear();
+            stub.merged_into = Some(clara);
+            stub.folded = vec![old.id];
+            mapping.identities.push(stub);
+            Some(())
+        });
+        tabs.write_project(&project, cx);
+    });
+    settle(cx);
+    let before = names(&tabs, cx, &project);
+    move_tab(&tabs, cx, memo, Some(&project));
+    settle(cx);
+    assert_eq!(project_of_tab(&tabs, cx, memo), Some(project.clone()));
+    let after = names(&tabs, cx, &project);
+    unchanged(&before, &after);
+    assert!(
+        (after.iter()).any(|(_, _, w, _)| w.iter().any(|w| w == "Anna Petrova")),
+        "Anna's wording arrives: {after:?}"
+    );
+}
+
+/// Review of #1587, round 2, finding 2: a document merges Northwind into
+/// Elm Row Unfiled, its review keeping Northwind's record under the id the
+/// Project holds it by; the Project holds Northwind, and forgot Elm Row.
+/// Moved in, the group joins that Northwind: one id stays one name in the
+/// review, and no name held there changes.
+#[gpui::test]
+fn a_merge_joining_its_own_held_member_keeps_one_id_per_name(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let lease = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Northwind Ltd paid.",
+        &ORGS[..1],
+    );
+    let project = new_project(&tabs, cx, lease);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(lease, window, cx));
+    settle(cx);
+    let deed = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "deed.md",
+        "Northwind Ltd signed for Elm Row LLP.",
+        &ORGS,
+    );
+    move_tab(&tabs, cx, deed, Some(&project));
+    settle(cx);
+    move_tab(&tabs, cx, deed, None);
+    settle(cx);
+    let elm_row = (names(&tabs, cx, &project).into_iter())
+        .find(|(_, _, wordings, _)| wordings.iter().any(|w| w == "Elm Row LLP"))
+        .expect("the Project learned Elm Row")
+        .0;
+    tabs.update(cx, |tabs, cx| {
+        tabs.forget_project_identity(&project, &elm_row, cx)
+    });
+    settle(cx);
+    let shown = text(&tabs, cx, deed);
+    let northwind = shown.split(' ').next().unwrap().to_string();
+    let elm = (shown.trim_end_matches('.').rsplit(' ').next().unwrap()).to_string();
+    merge(&tabs, cx, deed, &northwind, &elm);
+    let before = names(&tabs, cx, &project);
+    move_tab(&tabs, cx, deed, Some(&project));
+    settle(cx);
+    assert_eq!(project_of_tab(&tabs, cx, deed), Some(project.clone()));
+    unchanged(&before, &names(&tabs, cx, &project));
+    let view = view_of(&tabs, cx, deed);
+    let ids: Vec<String> = cx.update(|_, cx| {
+        let groups = view.read(cx).pii.review().export_identities();
+        (groups.into_iter())
+            .flat_map(|group| std::iter::once(group.id).chain(group.absorbed))
+            .collect()
+    });
+    let mut once = ids.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), ids.len(), "one id, one name: {ids:?}");
+}

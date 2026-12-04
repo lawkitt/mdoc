@@ -3951,11 +3951,12 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Rename, 0, 0, true),
         ],
     ),
-    // From lane G's sweep (#1551), not this lane's class, so far
-    // unclassified: shrunk from seed 1894, it fails with each of #1551's
-    // move changes taken out. A Forget, a merge and an Undo of the move
-    // that carried the document, then a rename: the renamed alias is left
-    // unrestored. Every step is needed.
+    // From lane G's sweep (#1551), not the move class, unclassified:
+    // shrunk from seed 1894. A Forget, a merge and an Undo of the move that
+    // carried the document, then a rename: the renamed alias is left
+    // unrestored. Every step is needed, and the move ids' classification
+    // (#1527 Decision 28) leaves it failing. It needs its Forget, so it is
+    // to run again after Decision 26 (#1547) changes what a Forget writes.
     (
         1894,
         "unrestored",
