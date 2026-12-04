@@ -171,6 +171,10 @@ pub struct DocumentMove {
     pub left: Option<ProjectInfo>,
     /// For `undo_move`, while this handle lives.
     pub undo: u64,
+    /// It took apart names merged where it came from: the place it joined
+    /// holds them apart, and they can be merged again there (#1527
+    /// Decision 21).
+    pub apart: bool,
 }
 
 /// Whether a document may leave for an AI now (#1091 Decision 19).
@@ -544,6 +548,7 @@ impl Vault {
             project: moved.project.as_ref().map(|p| self.project_info(p)),
             left: moved.left.as_ref().map(|p| self.project_info(p)),
             undo: handle,
+            apart: moved.apart,
         })
     }
 }

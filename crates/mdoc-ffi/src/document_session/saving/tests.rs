@@ -408,6 +408,34 @@ fn a_save_whose_record_failed_saves_next_time() {
     assert_eq!(restored(&vault, &id, "CLIENT left."), "Ann Lee left.");
 }
 
+/// Review of #1578, round 2, finding 4: a merge whose save wrote the
+/// Project and then failed on the record has reached the Project, so the
+/// save after its Undo says the names stay merged (#1546).
+#[cfg(unix)]
+#[test]
+fn a_merge_the_project_took_before_its_record_failed_says_so_after_undo() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (session, id) = saved(
+        &vault,
+        Some(&project.id),
+        LETTER,
+        &["Ann Lee", "Bob Hart", "Cy Moss"],
+        true,
+    );
+    let alias = |alias: &str| session.identity_with_alias(alias.into()).unwrap().unwrap();
+    session.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
+    let failed = read_only(&folder(&scratch, &id), || {
+        session.save_pending_into_vault(vault.clone())
+    });
+    assert!(failed.is_err(), "{failed:?}");
+    session.undo().unwrap();
+    let saved = save(&vault, &session);
+    assert_eq!(on_disk(&vault, &id), "PERSON_1 met PERSON_1 and PERSON_3.");
+    assert!(saved.names_stay_merged);
+}
+
 /// `save_pending_into_vault` with no document read yet saves nothing.
 #[test]
 fn nothing_read_is_nothing_to_save() {

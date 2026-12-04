@@ -66,6 +66,9 @@ pub struct SavedVaultDocument {
     /// The review after saving: joining its Project as stored now may have
     /// renumbered aliases another document took meanwhile.
     pub review: ReviewSnapshot,
+    /// Names an Undo here took apart are merged again: the Project has
+    /// their merge and keeps it (#1527 Decision 19). Told once.
+    pub names_stay_merged: bool,
 }
 
 /// What `save_pending_into_vault` saved.
@@ -78,6 +81,8 @@ pub struct SavedVaultChange {
     /// joining it again may have renumbered aliases: the review the app
     /// shows is out of date, `snapshot` has it as saved.
     pub rejoined: bool,
+    /// As `SavedVaultDocument::names_stay_merged`.
+    pub names_stay_merged: bool,
 }
 
 fn changed_elsewhere() -> CoreError {
@@ -207,6 +212,7 @@ impl DocumentSession {
                         id,
                         project,
                         review: document.snapshot(),
+                        names_stay_merged: document.review.take_stays_merged(),
                     });
                 }
                 None if !pending.follow.is_empty() => {
@@ -269,6 +275,7 @@ impl DocumentSession {
                         id: written.id.clone(),
                         project_id: written.project.as_ref().map(|p| p.id.clone()),
                         rejoined: std::mem::take(&mut document.rejoined),
+                        names_stay_merged: document.review.take_stays_merged(),
                     };
                     document.vault_saved_as(&pending, written);
                     return Ok(Some(change));
@@ -429,6 +436,9 @@ struct Pending {
     /// (`Review::unsent_merge_ops`), and kept whatever Undo does here
     /// (#1527 Decision 19).
     merges: Vec<(ExportedIdentity, String)>,
+    /// The Project holds `merges` now: its names were written, whether or
+    /// not the record after them was.
+    merges_written: bool,
     /// Unfiled: merges an Undo here took back (`Review::split_keys`), which
     /// its own mapping, written by no other document, takes back too.
     split: Vec<String>,
@@ -491,6 +501,7 @@ impl Document {
                 false => self.review.review.split_keys(),
             },
             follow: Vec::new(),
+            merges_written: false,
             kept: self.review.review.kept_pairs(),
             dismissed: self.review.dismissed_pairs(),
             counts: self.review.counts(),
@@ -515,6 +526,11 @@ impl Document {
     /// record a first save created, so the next save writes it instead of
     /// making another.
     fn take_vault_written(&mut self, pending: &Pending) {
+        // Sent once the Project has them, so an Undo before the next save
+        // knows the Project keeps them.
+        if pending.merges_written {
+            self.review.merges_sent(&pending.merges);
+        }
         if let Some(place) = &mut self.vault
             && place.id.is_none()
             && pending.place.id.is_some()
@@ -529,7 +545,7 @@ impl Document {
     /// The document is saved as it was when `pending` was taken.
     fn vault_saved_as(&mut self, pending: &Pending, written: Written) {
         if written.project.is_some() {
-            (self.review.review).mark_merges_sent(&pending.merges);
+            self.review.merges_sent(&pending.merges);
         }
         self.vault = Some(Place {
             id: Some(written.id),
@@ -854,7 +870,10 @@ impl Pending {
         };
         let project = match self.place.project.clone() {
             Some(project) => match self.write_names(vault, &project, &id)? {
-                Some(project) => Some(project),
+                Some(project) => {
+                    self.merges_written = true;
+                    Some(project)
+                }
                 None => return Ok(None),
             },
             None => None,

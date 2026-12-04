@@ -391,6 +391,12 @@
     "There is no text to pseudonymize." : {
 
     },
+    "These names stay merged: Undo can't separate names once the Project has merged them." : {
+
+    },
+    "Names merged where “%@” came from are apart here. You can merge them again." : {
+
+    },
     "Turn on AI connector (preview) in Settings" : {
 
     },
