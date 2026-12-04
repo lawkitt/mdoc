@@ -198,9 +198,9 @@ struct Doc {
     text: Vec<Occurrence>,
     refs: Vec<Option<Ref>>,
     undo: Vec<Step>,
-    /// Decision 6a: the name each wording had when its mark was undone, so
-    /// marking it again gives the same name back. A move forgets them.
-    undone: BTreeMap<(String, Category), Id>,
+    /// Decision 6a: the name each occurrence had when its mark was undone,
+    /// so marking it again gives the same name back. A move forgets them.
+    undone: BTreeMap<usize, Id>,
 }
 
 #[derive(Clone, Debug)]
@@ -225,6 +225,10 @@ pub struct Flaws {
     pub move_leaves_document: bool,
     /// A reply restores each name to its shortest wording.
     pub reply_restores_shortest: bool,
+    /// A move into a place holding the group's names apart merges them.
+    pub move_links_held_apart: bool,
+    /// A rename binds the reply tokens of the renamed name to a homonym.
+    pub rename_rebinds_replies: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -503,11 +507,24 @@ impl Model {
     /// record of it there is reused); its alias unless the destination gave
     /// it, else one the destination never gave. The id, and whether a
     /// record was added.
+    ///
+    /// A forgotten record of the id there is reused only when it shows the
+    /// same alias, or the destination gave that alias to another name: the
+    /// text keeps the alias it shows wherever it can (Decision 22).
     fn admit_forgotten(&mut self, source: &Table, member: Id, to: PlaceId) -> (Id, bool) {
-        let id = match self.places[&to].names.get(&member) {
-            Some(name) if name.forgotten => {
+        let alias = &source.names[&member].alias;
+        let destination = &self.places[&to];
+        let id = match destination.names.get(&member) {
+            Some(name)
+                if name.forgotten
+                    && (name.alias == *alias || destination.alias_holder(alias).is_some()) =>
+            {
                 self.hit("22: forgotten there too, reused");
                 return (member, false);
+            }
+            Some(name) if name.forgotten => {
+                self.hit("22: forgotten there too, under another alias: a new id");
+                self.fresh_id()
             }
             Some(_) => {
                 self.hit("22: forgotten, its id live there: a new id");
@@ -579,6 +596,7 @@ impl Model {
         self.hit(rule);
         let mut linked_by_wording = 0;
         let category = source.names[&members[0]].category;
+        let link_held = self.flaws.move_links_held_apart;
         let destination = self.places.get_mut(&to).expect("a place");
         match held_groups.len() {
             // None held: the group arrives whole, still merged, and its root
@@ -613,6 +631,10 @@ impl Model {
             }
             // Held apart: nothing is merged; each follows its own match.
             _ => {
+                if link_held {
+                    let roots: Vec<Id> = held_groups.iter().copied().collect();
+                    destination.names.get_mut(&roots[1]).expect("a name").link = Some(roots[0]);
+                }
                 for member in &arriving {
                     let link = before.wording_link(&source.names[member].wordings, category);
                     linked_by_wording += usize::from(link.is_some());
@@ -674,10 +696,8 @@ impl NamesCore for Model {
     fn name_wording(&mut self, doc: DocId, slots: &[usize]) -> Outcome {
         let Occurrence { wording, category } = self.one_unmarked_wording(doc, slots)?;
         let fresh = self.fresh_id();
-        let undone = self.docs[&doc]
-            .undone
-            .get(&(wording.clone(), category))
-            .copied();
+        let memory = &self.docs[&doc].undone;
+        let undone = slots.iter().find_map(|slot| memory.get(slot).copied());
         let table = self.table_of_mut(doc);
         let again =
             undone.filter(|id| table.live(*id) && table.names[id].wordings.contains(&wording));
@@ -740,10 +760,39 @@ impl NamesCore for Model {
                 return Err(Refusal::AliasTaken);
             }
         }
+        let homonym = flaws.rename_rebinds_replies.then(|| {
+            let own = &table.names[&root];
+            let shares = |name: &Name| {
+                name.category == own.category
+                    && name.wordings.iter().any(|w| own.wordings.contains(w))
+            };
+            table
+                .names
+                .iter()
+                .find(|(id, name)| **id != root && !name.forgotten && shares(name))
+                .map(|(id, _)| *id)
+        });
         let name = table.names.get_mut(&root).expect("a name");
         let previous = std::mem::replace(&mut name.alias, alias.to_owned());
         if !name.aliases.iter().any(|held| held == alias) {
             name.aliases.push(alias.to_owned());
+        }
+        if let Some(other) = homonym.flatten() {
+            let docs: BTreeSet<DocId> = self
+                .docs
+                .iter()
+                .filter(|(_, doc)| doc.place == place)
+                .map(|(id, _)| *id)
+                .collect();
+            for reply in self
+                .replies
+                .values_mut()
+                .filter(|reply| docs.contains(&reply.doc))
+            {
+                for token in reply.tokens.iter_mut().filter(|token| **token == root) {
+                    *token = other;
+                }
+            }
         }
         self.push_step(
             at,
@@ -891,9 +940,7 @@ impl NamesCore for Model {
                     if current.refs[slot] == Some(set) && table.live(set.0) {
                         current.refs[slot] = before;
                         if before.is_none() {
-                            let occurrence = &current.text[slot];
-                            let key = (occurrence.wording.clone(), occurrence.category);
-                            current.undone.insert(key, set.0);
+                            current.undone.insert(slot, set.0);
                         }
                     }
                 }

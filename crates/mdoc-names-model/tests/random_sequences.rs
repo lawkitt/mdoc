@@ -108,6 +108,27 @@ fn a_move_that_keeps_wording_numbers_is_caught() {
 }
 
 #[test]
+fn a_move_that_merges_names_held_apart_is_caught() {
+    let flaws = Flaws {
+        move_links_held_apart: true,
+        ..Flaws::default()
+    };
+    assert_eq!(
+        caught(flaws),
+        "a move never changes a name the destination holds (Decision 21)"
+    );
+}
+
+#[test]
+fn a_rename_that_rebinds_a_reply_to_a_homonym_is_caught() {
+    let flaws = Flaws {
+        rename_rebinds_replies: true,
+        ..Flaws::default()
+    };
+    assert_eq!(caught(flaws), "a reply's token stays bound to its name");
+}
+
+#[test]
 fn a_move_that_leaves_the_document_is_caught() {
     let flaws = Flaws {
         move_leaves_document: true,

@@ -108,16 +108,23 @@ struct Snapshot<N> {
 type Shown = (Vec<Option<String>>, Vec<Restored>);
 
 /// What two cores are compared on after each step. A reply token is
-/// compared by the wordings of the group it restores from, not by the one
-/// wording a core picks (Decision 4 leaves that to the spec); the checks
-/// hold that wording to the group.
+/// compared by the group it restores from (the occurrences that refer to
+/// it and its wordings), not by the one wording a core picks (Decision 4
+/// leaves that to the spec); the checks hold that wording to the group.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observation {
     pub places: BTreeMap<DocId, PlaceId>,
     pub restored: BTreeMap<(DocId, usize), Restored>,
-    pub replies: BTreeMap<ReplyId, Vec<Option<BTreeSet<String>>>>,
+    pub replies: BTreeMap<ReplyId, Vec<Option<Group>>>,
     pub shown: BTreeMap<(DocId, usize), Option<String>>,
 }
+
+/// A group of names as two cores can compare it: the occurrences that refer
+/// to it, and its wordings.
+pub type Group = (BTreeSet<(DocId, usize)>, BTreeSet<String>);
+
+/// A reply's place and the name each token is bound to.
+type Binding<N> = (PlaceId, Vec<Option<N>>);
 
 /// Drives one core through actions and checks the rules after each.
 pub struct Harness<C: NamesCore> {
@@ -133,6 +140,12 @@ pub struct Harness<C: NamesCore> {
     forgotten_tokens: BTreeSet<(ReplyId, usize)>,
     /// A move just made: its document, where it was and what it showed.
     before_move: Option<(DocId, PlaceId, Shown)>,
+    /// Each reply's place and bound names when last checked.
+    bindings: BTreeMap<ReplyId, Binding<C::Name>>,
+    /// Whether the core numbers aliases as the model does. When it does
+    /// not, no step points at a row by alias or renames to another name's
+    /// alias, which mean other names in each core.
+    pub same_aliases: bool,
     /// Actions applied, and refused, by name.
     pub counts: BTreeMap<(&'static str, bool), usize>,
 }
@@ -169,6 +182,8 @@ impl<C: NamesCore> Harness<C> {
             forgotten_slots: BTreeSet::new(),
             forgotten_tokens: BTreeSet::new(),
             before_move: None,
+            bindings: BTreeMap::new(),
+            same_aliases: true,
             counts: BTreeMap::new(),
         }
     }
@@ -183,8 +198,8 @@ impl<C: NamesCore> Harness<C> {
 
     /// One time in four, a step points at a row of the names list rather
     /// than at an occurrence.
-    fn wants_row(n: u32) -> bool {
-        (n >> 12).is_multiple_of(4)
+    fn wants_row(&self, n: u32) -> bool {
+        self.same_aliases && (n >> 12).is_multiple_of(4)
     }
 
     /// The live names' rows, in every place or in one; `linked` keeps those
@@ -318,22 +333,22 @@ impl<C: NamesCore> Harness<C> {
                 let doc = doc?;
                 let slots = self.unmarked_wording(doc, step.b, 1)?;
                 let place = Some(self.core.place_of(doc));
-                let to = Self::pick(&self.targets(place, Self::wants_row(step.b)), step.c)?;
+                let to = Self::pick(&self.targets(place, self.wants_row(step.b)), step.c)?;
                 Action::AddWording { doc, slots, to }
             }
             Kind::Rename => {
-                let name = Self::pick(&self.targets(None, Self::wants_row(step.a)), step.a)?;
+                let name = Self::pick(&self.targets(None, self.wants_row(step.a)), step.a)?;
                 let alias = self.alias_choice(&name, step.b, step.c);
                 Action::Rename { name, alias }
             }
             Kind::Merge => {
-                let name = Self::pick(&self.targets(None, Self::wants_row(step.a)), step.a)?;
+                let name = Self::pick(&self.targets(None, self.wants_row(step.a)), step.a)?;
                 let place = Some(self.target(&name)?.0);
-                let into = Self::pick(&self.targets(place, Self::wants_row(step.b)), step.b)?;
+                let into = Self::pick(&self.targets(place, self.wants_row(step.b)), step.b)?;
                 Action::Merge { name, into }
             }
             Kind::Unmerge => {
-                let linked: Vec<At> = if Self::wants_row(step.a) {
+                let linked: Vec<At> = if self.wants_row(step.a) {
                     self.rows(None, true)
                 } else {
                     (self.marked_in(None).into_iter())
@@ -351,7 +366,7 @@ impl<C: NamesCore> Harness<C> {
                 Action::Unmerge(Self::pick(&linked, step.a)?)
             }
             Kind::Forget => Action::Forget(Self::pick(
-                &self.targets(None, Self::wants_row(step.a)),
+                &self.targets(None, self.wants_row(step.a)),
                 step.a,
             )?),
             Kind::NewAlias => {
@@ -436,6 +451,9 @@ impl<C: NamesCore> Harness<C> {
         let pick = |list: &[String]| {
             Self::pick(&(0..list.len()).collect::<Vec<_>>(), b).map(|i| list[i].clone())
         };
+        if !self.same_aliases {
+            return ["WITNESS", "CLIENT", "SELLER"][c as usize % 3].to_owned();
+        }
         let choice = match c % 7 {
             0 => None,
             1 => Some("CLIENT".to_owned()),
@@ -497,7 +515,16 @@ impl<C: NamesCore> Harness<C> {
             }
         }
         for (reply, doc) in &self.replies {
-            let views = self.core.names(self.core.place_of(*doc));
+            let place = self.core.place_of(*doc);
+            let views = self.core.names(place);
+            let occurrences: Vec<((DocId, usize), C::Name)> = (self.docs.iter())
+                .filter(|(doc, _)| self.core.place_of(**doc) == place)
+                .flat_map(|(doc, text)| {
+                    (0..text.len()).filter_map(move |slot| {
+                        Some(((*doc, slot), self.core.reference(*doc, slot)?))
+                    })
+                })
+                .collect();
             let bound = self.core.reply_names(*reply);
             let tokens = (self.core.restore_reply(*reply).into_iter().enumerate())
                 .map(|(token, restored)| {
@@ -508,7 +535,11 @@ impl<C: NamesCore> Harness<C> {
                     let wordings = group
                         .flat_map(|view| view.wordings.iter().cloned())
                         .collect();
-                    (restored != Restored::Nowhere).then_some(wordings)
+                    let referring = (occurrences.iter())
+                        .filter(|(_, name)| root(&views, *name) == root(&views, id))
+                        .map(|(at, _)| *at)
+                        .collect();
+                    (restored != Restored::Nowhere).then_some((referring, wordings))
                 })
                 .collect();
             observation.replies.insert(*reply, tokens);
@@ -631,6 +662,16 @@ impl<C: NamesCore> Harness<C> {
         if let Action::Reply { reply, doc, slots } = action {
             self.check_new_reply(step, *reply, *doc, slots)?;
         }
+        let moved_to = match action {
+            Action::Move { doc, to, .. } => Some((*doc, *to)),
+            Action::Undo(doc) if before.refs[doc].0 != self.core.place_of(*doc) => {
+                Some((*doc, self.core.place_of(*doc)))
+            }
+            _ => None,
+        };
+        if let Some((doc, to)) = moved_to {
+            self.check_move_keeps_names(step, &before, doc, to)?;
+        }
         if matches!(action, Action::Forget(_)) && self.observe().shown != all_shown {
             return fail(
                 step,
@@ -729,6 +770,60 @@ impl<C: NamesCore> Harness<C> {
                 outcome
             }
         }
+    }
+
+    /// Decision 21: a move adds names to its destination and never changes
+    /// one it holds (its alias, link or forgetting; wordings may only grow,
+    /// Gap 1); no other place changes at all.
+    fn check_move_keeps_names(
+        &self,
+        step: usize,
+        before: &Snapshot<C::Name>,
+        doc: DocId,
+        to: PlaceId,
+    ) -> Result<(), Failure> {
+        for (place, views) in &before.names {
+            let now = self.core.names(*place);
+            if *place != to {
+                if now != *views {
+                    return fail(
+                        step,
+                        "a move changes only its destination",
+                        format!("{doc:?} into {to:?} changed {place:?}"),
+                    );
+                }
+                continue;
+            }
+            for view in views {
+                let kept = now
+                    .iter()
+                    .find(|other| other.id == view.id)
+                    .is_some_and(|other| {
+                        other.alias == view.alias
+                            && other.link == view.link
+                            && other.forgotten == view.forgotten
+                            && view
+                                .aliases
+                                .iter()
+                                .all(|alias| other.aliases.contains(alias))
+                            && view
+                                .wordings
+                                .iter()
+                                .all(|wording| other.wordings.contains(wording))
+                    });
+                if !kept {
+                    return fail(
+                        step,
+                        "a move never changes a name the destination holds (Decision 21)",
+                        format!(
+                            "{doc:?} into {to:?}: {view:?} became {:?}",
+                            now.iter().find(|other| other.id == view.id)
+                        ),
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 
     /// A reply just made: each token names what its occurrence names.
@@ -874,8 +969,20 @@ impl<C: NamesCore> Harness<C> {
             }
         }
         for (reply, doc) in &self.replies {
-            let views = &tables[&self.core.place_of(*doc)];
+            let place = self.core.place_of(*doc);
+            let views = &tables[&place];
             let bound = self.core.reply_names(*reply);
+            // Only a move translates a token's name; nothing else rebinds it.
+            if let Some((last_place, last)) = self.bindings.insert(*reply, (place, bound.clone()))
+                && last_place == place
+                && last != bound
+            {
+                return fail(
+                    step,
+                    "a reply's token stays bound to its name",
+                    format!("{reply:?} was bound to {last:?}, now {bound:?}"),
+                );
+            }
             for (token, restored) in self.core.restore_reply(*reply).into_iter().enumerate() {
                 let group: Vec<&NameView<C::Name>> = match bound.get(token).copied().flatten() {
                     Some(id) => views
@@ -945,6 +1052,7 @@ pub fn run<C: NamesCore>(core: C, ops: &[Op]) -> Result<Harness<C>, Failure> {
 /// with `aliases`, the same aliases shown too.
 pub fn run_against<C: NamesCore>(candidate: C, ops: &[Op], aliases: bool) -> Result<(), Failure> {
     let mut reference = Harness::new(Model::new());
+    reference.same_aliases = aliases;
     let mut other = Harness::new(candidate);
     for (step, op) in ops.iter().enumerate() {
         let Some(action) = reference.resolve(op) else {

@@ -475,3 +475,41 @@ fn decision_6a_marking_again_after_undo_gives_the_same_name_with_two_holders() {
         (peter, "PERSON_1".to_owned())
     );
 }
+
+#[test]
+fn decision_22_a_reused_forgotten_record_keeps_the_alias_the_text_shows() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.move_document(A, Q).unwrap();
+    model.undo(A).unwrap();
+    model.add_document(B, Q, text(&["Boris"]));
+    model.name_wording(B, &[0]).unwrap();
+    assert_eq!(model.reference(B, 0), model.reference(A, 0));
+    model.rename(&at(A, 0), "CLIENT").unwrap();
+    model.forget(&at(A, 0)).unwrap();
+    model.forget(&at(B, 0)).unwrap();
+    model.move_document(A, Q).unwrap();
+    assert_eq!(
+        (shown(&model, A, 0), model.restore(A, 0)),
+        ("CLIENT".to_owned(), Restored::Nowhere)
+    );
+    assert_eq!(shown(&model, B, 0), "PERSON_1");
+}
+
+#[test]
+fn decision_6a_each_occurrence_gets_its_own_name_back() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Peter", "Peter"]));
+    model.add_document(B, P, text(&["Peter"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(B, &[0]).unwrap();
+    model.new_alias(B, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    let second = model.reference(A, 1);
+    assert_ne!(second, model.reference(A, 0));
+    model.undo(A).unwrap();
+    model.undo(A).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    assert_eq!(model.reference(A, 1), second);
+}
