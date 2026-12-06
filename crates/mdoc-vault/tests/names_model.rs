@@ -860,6 +860,39 @@ fn an_undo_does_not_hide_another_rename_of_a_name_its_step_checks() {
     assert_eq!(outcomes, undo_after_another_rename(Model::new()));
 }
 
+/// A name that holds "Peter" and "Peter Jackson": a reply made from the
+/// short occurrence restores the fullest wording, the group's primary
+/// one (names-replies.md). The gate compares a token by its group's
+/// wordings only, so the very wording is compared here.
+fn restore_a_two_wording_reply<C: NamesCore>(mut core: C) -> Vec<Restored> {
+    let person = |wording: &str| Occurrence {
+        wording: wording.to_string(),
+        category: model::Category::Person,
+    };
+    core.create_place(PlaceId(1), PlaceKind::Project);
+    core.add_document(
+        DocId(1),
+        PlaceId(1),
+        vec![person("Peter"), person("Peter Jackson")],
+    );
+    assert_eq!(core.name_wording(DocId(1), &[0]), Ok(()));
+    let peter = At::Occurrence {
+        doc: DocId(1),
+        slot: 0,
+    };
+    assert_eq!(core.add_wording(DocId(1), &[1], &peter), Ok(()));
+    assert_eq!(core.make_reply(ReplyId(1), DocId(1), &[0, 1]), Ok(()));
+    core.restore_reply(ReplyId(1))
+}
+
+#[test]
+fn a_reply_restores_a_name_s_fullest_wording_as_the_model_does() {
+    let restored = restore_a_two_wording_reply(VaultCore::new());
+    let full = Restored::Wording("Peter Jackson".to_string());
+    assert_eq!(restored, vec![full.clone(), full]);
+    assert_eq!(restored, restore_a_two_wording_reply(Model::new()));
+}
+
 /// Seed 189 of the survey, shrunk: a name renamed back to a generated
 /// alias of another category keeps it when its category turns to that
 /// one, as the model does (Decision 87).
