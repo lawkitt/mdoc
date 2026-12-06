@@ -43,7 +43,7 @@ pub struct Vault {
     /// Each mapping's numbering, by its owner (a Project's id, or an
     /// Unfiled Document's), shared by every session of this handle that
     /// has it open, so two never give one alias.
-    numbers: Mutex<HashMap<String, Arc<mdoc_pii::numbering::Numbers>>>,
+    numbers: Mutex<HashMap<String, Arc<mdoc_pii::local_names::LocalNames>>>,
     /// Run once by a document's save once it holds the write lock, before
     /// it writes.
     #[cfg(test)]
@@ -385,7 +385,9 @@ impl Vault {
             // yet is taken too.
             Some(project) => {
                 let live = self.numbers(project, &self.store.project(project)?.mapping);
-                let moved = self.store.move_document_past(&id, project, &live)?;
+                let moved = self
+                    .store
+                    .move_document_past(&id, project, &live.numbers())?;
                 if let Some(joined) = &moved.project {
                     // What the move brought is never given again.
                     self.numbers(project, &joined.mapping);
@@ -726,29 +728,28 @@ impl From<DocumentSourceKind> for mdoc_vault::SourceKind {
 }
 
 impl Vault {
-    /// The numbering of the mapping `owner` holds (a Project's id, or an
-    /// Unfiled Document's), made from `mapping` the first time and taught
-    /// what it holds every time after.
+    /// The door to the names of the mapping `owner` holds (a Project's id,
+    /// or an Unfiled Document's), made from `mapping` the first time and
+    /// taught what it holds every time after: a stand-in for the Vault's
+    /// table until #1597.
     pub(crate) fn numbers(
         &self,
         owner: &str,
         mapping: &mdoc_vault::Mapping,
-    ) -> Arc<mdoc_pii::numbering::Numbers> {
+    ) -> Arc<mdoc_pii::local_names::LocalNames> {
         let mut all = self.numbers.lock().unwrap_or_else(|e| e.into_inner());
-        let numbers = (all.entry(owner.to_string()))
-            .or_insert_with(|| Arc::new(mapping.numbers(0)))
+        let exported = mapping.exported();
+        let names = (all.entry(owner.to_string()))
+            .or_insert_with(|| {
+                mdoc_pii::local_names::LocalNames::seeded(&mapping.numbers(0), &exported)
+            })
             .clone();
-        numbers.learn_all(
+        names.adopt(&exported);
+        names.learn(
             (mapping.identities.iter())
                 .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.iter().cloned())),
         );
-        let given = (mapping.given.iter()).filter_map(|(token, number)| {
-            let category = mdoc_pii::Category::ALL
-                .into_iter()
-                .find(|c| c.token() == token)?;
-            Some(format!("{}_{number}", category.token()))
-        });
-        numbers.learn_all(given);
-        numbers
+        names.learn_given(mapping.numbers(0).given());
+        names
     }
 }

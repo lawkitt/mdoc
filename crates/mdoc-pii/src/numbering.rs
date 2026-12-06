@@ -1,4 +1,9 @@
-//! Where a review's new identities get their id and alias: the open
+//! A mapping's numbering, which mdoc-vault's move still numbers past
+//! (`Mapping::numbers`, `move_document_past`); a review takes it as a door
+//! of its own ([`crate::local_names::LocalNames::from_numbers`]). It goes
+//! with the old move path (#1595, #1624).
+//!
+//! Where a review's new identities got their id and alias: the open
 //! Project its document belongs to, or an Unfiled document's own mapping.
 //! One call gives both, at once, so two open members of a Project never
 //! hold one alias for two people, and a generated alias stays with its id

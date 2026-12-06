@@ -281,8 +281,11 @@ impl Review {
             identities,
             policy,
             normalized,
-            occupied_tokens: sorted(&self.occupied_tokens),
-            reserved_tokens: sorted(&self.reserved_tokens),
+            // Its door holds every alias it took; those retired stay with it.
+            occupied_tokens: sorted(&self.text_tokens),
+            reserved_tokens: (self.names.local.as_ref())
+                .map(|local| local.reserved())
+                .unwrap_or_default(),
             next_id: self.next_id,
             manual_priority: self.manual_priority,
             awaiting_discovery: self.awaiting_discovery,
@@ -367,10 +370,9 @@ impl Review {
                 history,
             ),
             identities: IdentityStore::restored(saved.identities, saved.policy, saved.normalized),
-            occupied_tokens: saved.occupied_tokens.into_iter().collect(),
-            reserved_tokens: saved.reserved_tokens.into_iter().collect(),
+            text_tokens: super::discovery::alias_tokens(source),
             discovery_version: 0,
-            numbering: Default::default(),
+            names: Default::default(),
             next_id: saved.next_id,
             manual_priority: saved.manual_priority,
             revision: Default::default(),
@@ -379,9 +381,12 @@ impl Review {
             merged_away: Default::default(),
             merges_sent: Default::default(),
         };
-        // Its own numbering, until its document gives one, knows every
-        // alias it holds.
-        review.set_numbering(std::sync::Arc::new(super::numbering::Numbers::default()));
+        // Its own door, until its document's owner gives one, holds every
+        // alias it holds or was given to keep.
+        let names = super::local_names::LocalNames::new();
+        names.attach(&mut review);
+        names.learn(saved.occupied_tokens);
+        names.reserve(saved.reserved_tokens);
         // Saved from this text: it counts as scanned, unless the caller
         // knows it may not be (`Review::owe_whole_text`).
         review.mark_scanned();

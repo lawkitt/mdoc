@@ -782,16 +782,13 @@ fn zone_number_reading<'w>(
 }
 
 impl Review {
-    /// Reserve retired Project aliases without retaining any original wording;
-    /// the numbering never gives them, and custom reservations survive
-    /// discovery.
+    /// Reserve retired Project aliases without retaining any original wording:
+    /// its door holds them, so none is given and a rename to one is refused.
     pub fn reserve_aliases(&mut self, aliases: &[String]) {
         self.revision.advance();
-        for alias in aliases {
-            self.reserved_tokens.insert(alias.clone());
-            self.occupied_tokens.insert(alias.clone());
+        if let Some(local) = &self.names.local {
+            local.reserve(aliases.iter().cloned());
         }
-        self.numbering.0.learn(&mut aliases.iter().cloned());
     }
     /// This document's identities with the aliases its text contains, for
     /// restoring AI output and seeding another document's review.
@@ -950,14 +947,15 @@ impl Review {
                 .nth(1)
                 .is_some()
         };
-        // Every alias they bring is taken before any is issued here.
-        for exported in identities {
-            for alias in std::iter::once(&exported.alias).chain(&exported.previous) {
-                self.occupied_tokens.insert(alias.clone());
-            }
-            (self.numbering.0).learn(
-                &mut std::iter::once(&exported.alias)
-                    .chain(&exported.previous)
+        // Every name they bring is in the door, under its id, before any
+        // alias is issued here.
+        if let Some(local) = &self.names.local {
+            local.adopt(identities);
+            // One with no id yet holds its aliases all the same.
+            local.learn(
+                identities
+                    .iter()
+                    .flat_map(|e| std::iter::once(&e.alias).chain(&e.previous))
                     .cloned(),
             );
         }
@@ -1015,7 +1013,7 @@ impl Review {
                     continue;
                 }
                 let id = match shared(original) {
-                    true => self.new_identity(exported.category),
+                    true => self.new_identity_for(exported.category, original),
                     false => id,
                 };
                 self.next_id += 1;
@@ -1041,8 +1039,7 @@ impl Review {
                 if on_step {
                     self.set_kept(self.next_id, false);
                 }
-                self.identities
-                    .remember_normalized(original, exported.category, id);
+                self.remember_normalized(original, exported.category, id);
             }
         }
         self.refresh(source);

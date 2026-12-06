@@ -9,7 +9,6 @@ use crate::workspace::{
 };
 use crate::{document::DocumentView, document::markdown_search};
 use gpui::{App, Context, Entity, Focusable, Window, prelude::*};
-use mdoc_pii::numbering::Numbering;
 use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
 use mdoc_store::{document_id::VaultId, lists::Lists};
 use mdoc_vault::{Project, Vault, VaultError};
@@ -581,7 +580,7 @@ impl Workspace {
                 return None;
             }
             let category = mdoc_detect::guess_category(term, 0..term.len());
-            let (id, alias) = numbers.issue(category, &|_| false);
+            let (id, alias) = numbers.issue(category)?;
             let identity = ExportedIdentity {
                 id,
                 absorbed: Vec::new(),
