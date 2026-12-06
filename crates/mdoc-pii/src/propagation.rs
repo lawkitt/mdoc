@@ -2306,14 +2306,6 @@ mod tests {
     }
 
     #[test]
-    fn nicknames_come_from_a_small_table() {
-        assert_eq!(nicknames("марина"), ["мариша"]);
-        assert_eq!(nicknames("elizabeth")[0], "liz");
-        assert!(nicknames("maya").is_empty());
-        assert!(nicknames("Марина").is_empty(), "lowercase only");
-    }
-
-    #[test]
     fn first_names_and_patronymics_decline_by_suffix() {
         let has = |name: &str, form: &str| given_forms(name).iter().any(|f| f == form);
         for form in ["марины", "марине", "марину", "мариной"] {

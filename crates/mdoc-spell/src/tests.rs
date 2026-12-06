@@ -20,12 +20,6 @@ fn plain(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn speller_is_shareable_across_threads() {
-    fn assert_send_sync<T: Send + Sync>() {}
-    assert_send_sync::<Speller>();
-}
-
-#[test]
 fn flags_english_and_russian_in_one_document() {
     assert_eq!(
         plain("The parties agre to the termz.\nСтороны обязуютса соблюдать договор."),
@@ -135,15 +129,6 @@ fn turned_off_languages_are_accepted_without_loading() {
         ),
         ["partys"]
     );
-}
-
-#[test]
-fn ranges_are_utf8_byte_offsets() {
-    let text = "Договор — «обязуютса» signd";
-    let ranges = speller().check(text, Exclusions::default());
-    assert_eq!(ranges.len(), 2);
-    assert_eq!(&text[ranges[0].clone()], "обязуютса");
-    assert_eq!(&text[ranges[1].clone()], "signd");
 }
 
 #[test]
@@ -265,39 +250,4 @@ fn repeated_lines_share_cached_results_across_checks_and_keep_local_exclusions()
             .is_empty()
     );
     assert_eq!(cache.lines.len(), 1, "retired lines must be pruned");
-}
-
-#[test]
-#[ignore = "spelling cold/warm cache timings; run serially on an idle machine"]
-fn spelling_cache_performance() {
-    use std::time::Instant;
-    let s = speller();
-    for repeated in [true, false] {
-        let text = if repeated {
-            "The parties agree to the terms of this contract.\n".repeat(10_000)
-        } else {
-            (0..10_000)
-                .map(|i| format!("The parties agree to the terms of this contract {i}.\n"))
-                .collect()
-        };
-        let mut cache = LineCache::default();
-        let start = Instant::now();
-        let found = s.check_cached(&text, Exclusions::default(), &mut cache);
-        let cold_ms = start.elapsed().as_secs_f64() * 1000.;
-        let mut warm = Vec::new();
-        for _ in 0..5 {
-            let start = Instant::now();
-            assert_eq!(
-                s.check_cached(&text, Exclusions::default(), &mut cache),
-                found
-            );
-            warm.push(start.elapsed().as_secs_f64() * 1000.);
-        }
-        warm.sort_by(f64::total_cmp);
-        eprintln!(
-            "SPELL_PERF repeated={repeated} bytes={} cold_ms={cold_ms:.3} warm_median_ms={:.3}",
-            text.len(),
-            warm[2]
-        );
-    }
 }

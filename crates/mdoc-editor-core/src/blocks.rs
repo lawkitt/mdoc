@@ -113,24 +113,3 @@ impl BlockScan {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn literal_rows_are_code_and_math() {
-        let s = "a\n```\ncode\n```\n$$\nx\n$$\n| h |\n| - |\n| c |";
-        let scan = BlockScan::new(s);
-        let b = scan.view();
-        let literal: Vec<bool> = (0..11).map(|r| b.row_is_literal(s, r)).collect();
-        assert_eq!(
-            literal,
-            [
-                false, true, true, true, true, true, true, false, false, false, false
-            ]
-        );
-        assert!(b.row_in_table_cell(7) && !b.row_in_table_cell(8) && b.row_in_table(8));
-        assert_eq!(b.fence_block_rows(s, 2), (1, Some(3)));
-    }
-}

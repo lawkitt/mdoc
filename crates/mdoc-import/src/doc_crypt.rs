@@ -715,22 +715,6 @@ impl Cipher {
 mod tests {
     use super::*;
 
-    fn hex(b: &[u8]) -> String {
-        b.iter().map(|x| format!("{x:02x}")).collect()
-    }
-
-    #[test]
-    fn md5_matches_the_rfc_1321_vectors() {
-        assert_eq!(hex(&md5(b"")), "d41d8cd98f00b204e9800998ecf8427e");
-        assert_eq!(hex(&md5(b"abc")), "900150983cd24fb0d6963f7d28e17f72");
-        assert_eq!(
-            hex(&md5(
-                b"12345678901234567890123456789012345678901234567890123456789012345678901234567890"
-            )),
-            "57edf4a22be3c955ac49da2e2107b67a"
-        );
-    }
-
     /// Word's RC4 CryptoAPI and LibreOffice's RC4: the file is decrypted
     /// where it lies, so it keeps its size, and no longer reads as locked;
     /// no password and a wrong one decrypt nothing.

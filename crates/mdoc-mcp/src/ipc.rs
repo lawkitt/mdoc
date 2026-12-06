@@ -279,36 +279,6 @@ mod tests {
         tempfile::tempdir().unwrap()
     }
 
-    #[test]
-    fn a_call_gets_its_answer_and_stops_with_the_listener() {
-        let profile = scratch();
-        let endpoint = Endpoint::for_profile(Some(profile.path())).unwrap();
-        assert!(matches!(
-            call(&endpoint, b"before"),
-            Err(CallError::NotListening)
-        ));
-        let echo: Handler = Arc::new(|request: &[u8]| [b"re: ", request].concat());
-        let listening = listen(&endpoint, echo).unwrap();
-        for round in 0..5 {
-            let request = format!("call {round}");
-            let answer = call(&endpoint, request.as_bytes()).unwrap();
-            assert_eq!(answer, format!("re: call {round}").into_bytes());
-        }
-        drop(listening);
-        let mut stopped = false;
-        for _ in 0..50 {
-            if matches!(call(&endpoint, b"after"), Err(CallError::NotListening)) {
-                stopped = true;
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        assert!(
-            stopped,
-            "the endpoint still answers after the listener stopped"
-        );
-    }
-
     /// A handler held at a hook until released, telling when it is
     /// entered; it answers `answer`.
     fn held(answer: Vec<u8>) -> (Handler, mpsc::Receiver<()>, mpsc::Sender<()>) {

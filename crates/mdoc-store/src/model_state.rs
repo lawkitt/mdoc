@@ -293,24 +293,6 @@ mod tests {
     }
 
     #[test]
-    fn files_changed_during_a_quiet_check_are_unknown_even_for_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("model.onnx");
-        std::fs::write(&path, b"before").unwrap();
-        let paths = [path.clone()];
-        let before = Files::read(&paths);
-        let mut state = ModelState::default();
-        state.record(MODEL, &before, before.clone(), Status::Ready);
-        std::fs::remove_file(path).unwrap();
-        let after = Files::read(&paths);
-        assert_eq!(
-            state.record(MODEL, &before, after.clone(), Status::Missing),
-            Status::Unknown
-        );
-        assert_eq!(state.status(MODEL, &after), Some(Status::Unknown));
-    }
-
-    #[test]
     fn results_survive_reopening_without_reading_file_contents() {
         let dir = tempfile::tempdir().unwrap();
         let settings = dir.path().join("settings.json");

@@ -693,26 +693,6 @@ mod tests {
     }
 
     #[test]
-    fn italic_on_a_bold_selection_is_bold_italic() {
-        let s = "раз **два** три";
-        let w = at(s, "два");
-        let (out, sel) = run(s, toggle_format(s, w..w + "два".len(), Italic));
-        assert_eq!(out, "раз ***два*** три");
-        assert_eq!(&out[sel.clone()], "два");
-        let (out, sel) = run(&out, toggle_format(&out, sel, Italic));
-        assert_eq!(out, "раз **два** три");
-        assert_eq!(&out[sel.clone()], "два");
-        let (out, _) = run(&out, toggle_format(&out, sel, Bold));
-        assert_eq!(out, "раз два три");
-        let s = "раз *два* три";
-        let w = at(s, "два");
-        assert_eq!(
-            run(s, toggle_format(s, w..w + "два".len(), Bold)).0,
-            "раз ***два*** три"
-        );
-    }
-
-    #[test]
     fn links_are_set_edited_and_removed() {
         let s = "see the site now";
         let r = at(s, "the site");

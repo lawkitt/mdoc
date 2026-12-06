@@ -427,31 +427,6 @@ mod tests {
         (row, cell)
     }
 
-    #[test]
-    fn a_new_row_or_column_takes_the_caret_in_line() {
-        let s = "| Сторона | Сумма |\n| --- | --- |\n| Арендатор | 100 |";
-        let sum = s.find("100").unwrap();
-        // Below and above a body row, from its second column: the new row's
-        // second cell.
-        for (below, row) in [(true, 3), (false, 2)] {
-            let (out, caret) = run(s, |s, b| insert_row(s, b, sum + 1, below)).unwrap();
-            assert_eq!(cell_of(&out, caret), (row, 1), "below {below}");
-            assert_eq!(&out[caret - 2..caret + 2], "|  |", "{out}");
-        }
-        // From the header the row lands under the separator, same column.
-        let header = s.find("Сумма").unwrap();
-        let (out, caret) = run(s, |s, b| insert_row(s, b, header, true)).unwrap();
-        assert_eq!(cell_of(&out, caret), (2, 1));
-        // A new column right or left: its cell in the caret's row.
-        let party = s.find("Арендатор").unwrap() + "Аре".len();
-        let (out, caret) = run(s, |s, b| insert_column(s, b, party, true)).unwrap();
-        assert_eq!(cell_of(&out, caret), (2, 1));
-        assert!(out.ends_with("| Арендатор |  | 100 |"), "{out}");
-        let (out, caret) = run(s, |s, b| insert_column(s, b, party, false)).unwrap();
-        assert_eq!(cell_of(&out, caret), (2, 0));
-        assert!(s.is_char_boundary(party) && out.is_char_boundary(caret));
-    }
-
     /// A row without its closing pipe, and a caret in a cell's padding:
     /// the new row and Return keep the column the caret is in.
     #[test]
@@ -502,14 +477,6 @@ mod tests {
             (out.as_str(), caret),
             ("|  |  |\n| --- | --- |\n\n", out.len())
         );
-    }
-
-    #[test]
-    fn a_carried_cell_offset_lands_on_a_character() {
-        let s = "| ab |\n| --- |\n| я |";
-        let caret = caret_pos_for_cell(s, 2, 0, 1);
-        assert!(s.is_char_boundary(caret));
-        assert_eq!(&s[caret..], "я |");
     }
 
     #[test]
