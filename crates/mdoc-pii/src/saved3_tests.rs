@@ -834,3 +834,98 @@ fn a_proposal_with_two_spellings_comes_back_holding_both() {
     }
     assert_eq!(reverted, source);
 }
+
+/// A review, its text, its door, and Ann's and Bob's identities and keys.
+type AnnAndBob = (Review, String, Arc<dyn Names>, [(u64, NameId); 2]);
+
+/// "Ann met Bob.", each a name, both applied.
+fn ann_and_bob() -> AnnAndBob {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mut mark = |range| {
+        let group = review.add_manual(source, range, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let (ann, bob) = (mark(0..3), mark(8..11));
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    let key = |id: u64| (id, review.identity(id).unwrap().key.clone());
+    let named = [key(ann), key(bob)];
+    let door = door(&review);
+    (review, text, door, named)
+}
+
+/// The wordings name `key` holds.
+fn held(door: &dyn Names, key: &str) -> Vec<String> {
+    (door.name(key).unwrap().wordings.iter())
+        .map(|(_, wording)| wording.to_string())
+        .collect()
+}
+
+/// #1657's review, round 2, finding 1: a merge a host stages under the
+/// policy before it, as the desktop and FFI hosts do, keeps the moved
+/// occurrence's own name and writes its wording into no other.
+#[test]
+fn a_staged_merge_keeps_each_moved_occurrence_s_own_name() {
+    let (mut review, _, door, [(ann, ann_key), (bob, bob_key)]) = ann_and_bob();
+    let before = review.identity_snapshot();
+    review.merge_identity(bob, ann).unwrap();
+    let (plans, _) = review.merged_occurrences(&[(bob, ann)]);
+    review.stage_identity_snapshot(before);
+    let added = review.prepare_replacements(&plans);
+    let names: Vec<_> = (added.iter())
+        .map(|a| a.step.name.as_ref().map(|name| name.name.clone()))
+        .collect();
+    assert_eq!(names, [Some(bob_key)]);
+    assert_eq!(held(door.as_ref(), &ann_key), ["Ann"]);
+}
+
+/// #1657's review, round 2, finding 2: an alias edit of an occurrence of a
+/// name merged then forgotten keeps that name, and writes its wording into
+/// no other.
+#[test]
+fn an_alias_edit_keeps_a_forgotten_name_s_occurrence() {
+    let (mut review, text, door, [(ann, ann_key), (bob, bob_key)]) = ann_and_bob();
+    review.merge_identity(bob, ann).unwrap();
+    let (plans, _) = review.merged_occurrences(&[(bob, ann)]);
+    let text = review.rewrite(&text, &plans, 1);
+    door.forget(&bob_key).unwrap();
+    review.rename_identity(ann, "CLIENT").unwrap();
+    let plans = review.alias_corrections(&text).unwrap();
+    assert_eq!(plans.len(), 2);
+    let text = review.rewrite(&text, &plans, 2);
+    assert_eq!(text, "CLIENT met CLIENT.");
+    assert_eq!(held(door.as_ref(), &ann_key), ["Ann"]);
+    let saved = review.save_names().unwrap();
+    let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();
+    assert_eq!(names, [&ann_key, &bob_key]);
+}
+
+/// #1657's review, round 2, finding 3: a nameless proposal reopened twice
+/// against one table joins the name the first reopening gave it.
+#[test]
+fn a_proposal_reopened_twice_has_one_name() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let mut saved = review.save_names().unwrap();
+    saved.wordings[0].name = None;
+    saved.wordings[0].category = Some(Category::Person);
+    let door = crate::local_names::LocalNames::new();
+    let key = |restored: &Review| {
+        let variant = restored.candidates()[0].variant;
+        let id = restored.variant_identity(variant).unwrap();
+        restored.identity(id).unwrap().clone()
+    };
+    let first = Review::restore_names(round_trip(&saved), source, door.clone(), 0).unwrap();
+    let second = Review::restore_names(round_trip(&saved), source, door.clone(), 0).unwrap();
+    let (first, second) = (key(&first), key(&second));
+    assert_eq!(second.key, first.key);
+    assert_eq!(second.alias, first.alias);
+    let holders = (door.names().into_iter())
+        .filter(|name| name.wordings.iter().any(|(_, w)| w.as_ref() == "Ann"))
+        .count();
+    assert_eq!(holders, 1);
+}
