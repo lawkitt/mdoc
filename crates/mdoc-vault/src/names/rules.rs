@@ -55,12 +55,12 @@ impl NamesTable {
     }
 
     /// A new generated alias of `category`, and `given` raised to it.
-    fn give_alias(&mut self, category: Category) -> String {
-        let alias = self.next_alias(category);
+    fn give_alias(&mut self, category: Category) -> Result<String, NameError> {
+        let alias = (self.next_alias(category)).ok_or(NameError::NoAlias(category))?;
         if let Some((_, number)) = parse_alias(&alias) {
             self.raise_given(category, number);
         }
-        alias
+        Ok(alias)
     }
 
     fn raise_given(&mut self, category: Category, number: u64) {
@@ -90,7 +90,7 @@ impl NamesTable {
                 self.note_alias(&alias);
                 (alias, true)
             }
-            None => (self.give_alias(category), false),
+            None => (self.give_alias(category)?, false),
         };
         let changed = self.next();
         self.names.push(Name {
@@ -222,12 +222,13 @@ impl NamesTable {
         }
     }
 
-    /// `rename`. An alias `name` held before is taken back.
-    pub(crate) fn rename(&mut self, name: &str, alias: &str) -> Result<(), NameError> {
+    /// `rename`. An alias `name` held before is taken back. Answers the
+    /// alias it had.
+    pub(crate) fn rename(&mut self, name: &str, alias: &str) -> Result<String, NameError> {
         let at = self.live(name)?;
         self.check_new_alias(alias, Some(name))?;
         if self.names[at].alias == alias {
-            return Ok(());
+            return Ok(alias.to_string());
         }
         self.note_alias(alias);
         let changed = self.next();
@@ -239,11 +240,11 @@ impl NamesTable {
             }
             None => false,
         };
-        let old = std::mem::replace(&mut name.alias, alias.to_string());
-        name.earlier.push(old);
+        let old_alias = std::mem::replace(&mut name.alias, alias.to_string());
+        name.earlier.push(old_alias.clone());
         name.custom = !(taken_back && parse_alias(alias).is_some());
         name.changed = changed;
-        Ok(())
+        Ok(old_alias)
     }
 
     /// `set_category`: the name `name` shows as and every name whose links
@@ -258,18 +259,20 @@ impl NamesTable {
         let root = self.shown_id(name).unwrap_or(name).to_string();
         let mut from = Vec::new();
         for at in self.reached(&root) {
-            if self.names[at].category == category {
+            // A member already forgotten keeps its category and alias, and
+            // is no part of the step (Decision 83).
+            if self.names[at].category == category || self.names[at].forgotten() {
                 continue;
             }
             from.push((self.names[at].id.clone(), self.names[at].category));
-            self.recategorize(at, category);
+            self.recategorize(at, category)?;
         }
         Ok(from)
     }
 
     /// One name to `category`: a generated alias becomes its latest
     /// earlier generated alias of that category, else a new one.
-    fn recategorize(&mut self, at: usize, category: Category) {
+    fn recategorize(&mut self, at: usize, category: Category) -> Result<(), NameError> {
         let changed = self.next();
         if !self.names[at].custom {
             let earlier = &self.names[at].earlier;
@@ -279,7 +282,7 @@ impl NamesTable {
             .map(|index| self.names[at].earlier.remove(index));
             let alias = match taken_back {
                 Some(alias) => alias,
-                None => self.give_alias(category),
+                None => self.give_alias(category)?,
             };
             let name = &mut self.names[at];
             let old = std::mem::replace(&mut name.alias, alias);
@@ -288,6 +291,7 @@ impl NamesTable {
         let name = &mut self.names[at];
         name.category = category;
         name.changed = changed;
+        Ok(())
     }
 
     /// `merge`: sets the link and nothing else.
@@ -341,13 +345,13 @@ impl NamesTable {
         match &step.kind {
             NameStepKind::Rename { name, from, to } => {
                 self.alias_is(name, to)?;
-                self.rename(name, from)
+                self.rename(name, from).map(drop)
             }
             NameStepKind::Category { name, from, to } => {
                 self.group_is(name, from.iter().map(|(id, _)| (id, *to)))?;
                 for (id, category) in from {
                     let at = self.live(id)?;
-                    self.recategorize(at, *category);
+                    self.recategorize(at, *category)?;
                 }
                 Ok(())
             }
@@ -368,7 +372,7 @@ impl NamesTable {
         match &step.kind {
             NameStepKind::Rename { name, from, to } => {
                 self.alias_is(name, from)?;
-                self.rename(name, to)
+                self.rename(name, to).map(drop)
             }
             NameStepKind::Category { name, from, to } => {
                 self.group_is(name, from.iter().map(|(id, category)| (id, *category)))?;
@@ -430,8 +434,8 @@ impl NamesTable {
         }
     }
 
-    /// The names a `set_category` of `name` reaches are exactly `group`,
-    /// each of its category.
+    /// The names a `set_category` of `name` reaches, leaving out those
+    /// forgotten, are exactly `group`, each of its category (Decision 83).
     fn group_is<'a>(
         &self,
         name: &str,
@@ -440,6 +444,7 @@ impl NamesTable {
         self.live(name)?;
         let root = self.shown_id(name).unwrap_or(name);
         let mut reached: Vec<&str> = (self.reached(root).into_iter())
+            .filter(|&at| !self.names[at].forgotten())
             .map(|at| self.names[at].id.as_str())
             .collect();
         let mut expected = Vec::new();

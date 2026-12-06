@@ -66,6 +66,9 @@ pub enum NameError {
     Changed,
     /// The owner, or the acting document's place in it, is gone.
     Gone,
+    /// Every generated alias of the category, up to
+    /// [`crate::restore::MAX_ALIAS_NUMBER`], is held or was.
+    NoAlias(Category),
     /// The write failed; nothing changed.
     Store(String),
 }
@@ -83,6 +86,7 @@ impl std::fmt::Display for NameError {
             Self::OtherCategory => f.write_str("the names differ in category"),
             Self::Changed => f.write_str("the names changed since"),
             Self::Gone => f.write_str("the names' owner is gone"),
+            Self::NoAlias(category) => write!(f, "no {} alias is left", category.token()),
             Self::Store(message) => write!(f, "the names were not saved: {message}"),
         }
     }
@@ -140,7 +144,8 @@ pub trait Names: Send + Sync {
     /// The name that holds `alias`, current or earlier.
     fn alias_holder(&self, alias: &str) -> Option<NameId>;
     /// The alias a new name of `category` would get now: gives nothing.
-    fn next_alias(&self, category: Category) -> String;
+    /// `None` when every number is spent.
+    fn next_alias(&self, category: Category) -> Option<String>;
 
     /// One answer per ask, in order, in one transaction.
     fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError>;
@@ -153,10 +158,13 @@ pub trait Names: Send + Sync {
         wordings: &[&str],
         alias: Option<&str>,
     ) -> Result<Vec<NameRef>, NameError>;
-    fn rename(&self, name: &str, alias: &str) -> Result<(), NameError>;
-    fn set_category(&self, name: &str, category: Category) -> Result<(), NameError>;
-    fn merge(&self, name: &str, into: &str) -> Result<(), NameError>;
-    fn unmerge(&self, name: &str) -> Result<(), NameError>;
+    /// `rename`, `set_category`, `merge` and `unmerge` answer the step
+    /// their transaction leaves, built from the table as stored and the
+    /// revision it wrote, for the acting document's history.
+    fn rename(&self, name: &str, alias: &str) -> Result<NameStep, NameError>;
+    fn set_category(&self, name: &str, category: Category) -> Result<NameStep, NameError>;
+    fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError>;
+    fn unmerge(&self, name: &str) -> Result<NameStep, NameError>;
     fn forget(&self, name: &str) -> Result<(), NameError>;
     /// Issues the step's opposite while the table is as the step left it,
     /// and sets `step.at` to the revision it wrote.

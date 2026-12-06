@@ -21,7 +21,10 @@ use crate::{
 };
 use mdoc_pii::{
     Category,
-    names::{NameError, NameId, NameRef, NameStep, NameView, Named, Names, WordingNo},
+    names::{
+        NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names, WordingNo,
+    },
+    restore::MAX_ALIAS_NUMBER,
 };
 use rules::NewId;
 use serde::{Deserialize, Serialize};
@@ -134,15 +137,16 @@ impl NamesTable {
     }
 
     /// The alias a new name of `category` would get: `<TOKEN>_<n>`, the
-    /// first number above `given` whose alias no name holds or held.
-    pub fn next_alias(&self, category: Category) -> String {
+    /// first number above `given` whose alias no name holds or held;
+    /// `None` past [`MAX_ALIAS_NUMBER`], the most
+    /// [`mdoc_pii::restore::parse_alias`] reads.
+    pub fn next_alias(&self, category: Category) -> Option<String> {
         let given = (self.given.iter())
             .find(|(of, _)| *of == category)
             .map_or(0, |(_, number)| *number);
-        (given + 1..)
+        (given + 1..=MAX_ALIAS_NUMBER)
             .map(|number| format!("{}_{number}", category.token()))
             .find(|alias| self.alias_holder(alias).is_none())
-            .expect("an unused number")
     }
 
     fn view_of(&self, id: &str) -> Option<NameView> {
@@ -160,6 +164,16 @@ trait Door {
         &self,
         rule: impl FnOnce(&mut NamesTable, NewId<'_>) -> Result<T, NameError>,
     ) -> Result<(T, u64), NameError>;
+
+    /// An action that leaves a [`NameStep`]: built in its transaction,
+    /// from the table as stored and the revision it wrote.
+    fn step(
+        &self,
+        rule: impl FnOnce(&mut NamesTable) -> Result<NameStepKind, NameError>,
+    ) -> Result<NameStep, NameError> {
+        let (kind, at) = self.act(|table, _| rule(table))?;
+        Ok(NameStep { at, kind })
+    }
 }
 
 /// `Names` for a [`Door`]: the orphan rule allows no blanket impl.
@@ -182,7 +196,7 @@ macro_rules! door {
             fn alias_holder(&self, alias: &str) -> Option<NameId> {
                 self.current().alias_holder(alias).map(str::to_string)
             }
-            fn next_alias(&self, category: Category) -> String {
+            fn next_alias(&self, category: Category) -> Option<String> {
                 self.current().next_alias(category)
             }
             fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError> {
@@ -202,18 +216,43 @@ macro_rules! door {
                 self.act(|table, new_id| table.new_name(category, wordings, alias, new_id))
                     .map(|(answer, _)| answer)
             }
-            fn rename(&self, name: &str, alias: &str) -> Result<(), NameError> {
-                self.act(|table, _| table.rename(name, alias)).map(drop)
+            fn rename(&self, name: &str, alias: &str) -> Result<NameStep, NameError> {
+                self.step(|table| {
+                    let from = table.rename(name, alias)?;
+                    Ok(NameStepKind::Rename {
+                        name: name.to_string(),
+                        from,
+                        to: alias.to_string(),
+                    })
+                })
             }
-            fn set_category(&self, name: &str, category: Category) -> Result<(), NameError> {
-                self.act(|table, _| table.set_category(name, category))
-                    .map(drop)
+            fn set_category(&self, name: &str, category: Category) -> Result<NameStep, NameError> {
+                self.step(|table| {
+                    let from = table.set_category(name, category)?;
+                    Ok(NameStepKind::Category {
+                        name: name.to_string(),
+                        from,
+                        to: category,
+                    })
+                })
             }
-            fn merge(&self, name: &str, into: &str) -> Result<(), NameError> {
-                self.act(|table, _| table.merge(name, into)).map(drop)
+            fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError> {
+                self.step(|table| {
+                    table.merge(name, into)?;
+                    Ok(NameStepKind::Merge {
+                        name: name.to_string(),
+                        into: into.to_string(),
+                    })
+                })
             }
-            fn unmerge(&self, name: &str) -> Result<(), NameError> {
-                self.act(|table, _| table.unmerge(name)).map(drop)
+            fn unmerge(&self, name: &str) -> Result<NameStep, NameError> {
+                self.step(|table| {
+                    let from = table.unmerge(name)?;
+                    Ok(NameStepKind::Unmerge {
+                        name: name.to_string(),
+                        from,
+                    })
+                })
             }
             fn forget(&self, name: &str) -> Result<(), NameError> {
                 self.act(|table, _| table.forget(name)).map(drop)
@@ -279,12 +318,11 @@ impl VaultNames {
     }
 
     /// Reads the table as stored; `true` when its revision differs from
-    /// the one in memory.
+    /// the one in memory. Publishes it under `.lock`, as an action does,
+    /// so an older table never replaces a newer one.
     pub fn reload(&self) -> Result<bool, VaultError> {
-        let stored = {
-            let _lock = self.access.held_lock()?;
-            read_table(&self.access, &self.owner)?
-        };
+        let _lock = self.access.held_lock()?;
+        let stored = read_table(&self.access, &self.owner)?;
         let mut memory = self.memory();
         let changed = memory.revision != stored.revision;
         *memory = Arc::new(stored);

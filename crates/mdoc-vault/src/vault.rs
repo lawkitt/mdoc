@@ -24,7 +24,7 @@ use crate::{
     is_id,
     manifest::{
         Entry, LoadError, MANIFEST_ID, Manifest, Record, Stamp, document_dir, document_path, load,
-        names_path, original_path, write_dirs,
+        names_path, original_path, project_path, write_dirs,
     },
     mapping::Mapping,
     names::{self, DocumentNames, Owner, VaultNames},
@@ -222,6 +222,7 @@ impl Vault {
             if writes_manifest {
                 sweep_temp_files(&vault.root);
                 sweep_orphans(&vault.root);
+                sweep_orphan_names(&vault.root);
                 staging::sweep_staging(&vault.root);
             }
             let (mut manifest, mut opened) =
@@ -647,10 +648,11 @@ impl Vault {
     fn delete_document_locked(&self, lock: &WriteLock<'_>, id: &str) -> Result<(), VaultError> {
         self.check_alive()?;
         // Replies first: a delete stopped part way is finished by deleting
-        // again.
+        // again. Its table of names after its record, so no live Document
+        // is left without one; open sweeps a table a stop left.
         self.delete_replies_of(lock, &ReplyOwner::Document(id.to_string()))?;
-        self.delete_names_locked(lock, &Owner::Document(id.to_string()))?;
         remove_sealed(&document_path(&self.root, id))?;
+        self.delete_names_locked(lock, &Owner::Document(id.to_string()))?;
         match std::fs::remove_dir_all(document_dir(&self.root, id)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
             _ => {}
@@ -672,8 +674,8 @@ impl Vault {
 
     /// `owner`'s table of names, for the names list, which acts for no
     /// document. One door per owner in this handle, which every window
-    /// shares. `NotFound` when the owner is gone, or an Unfiled owner was
-    /// filed; the handle drops its door then.
+    /// shares, kept while an Unfiled owner is filed so that unfiling it
+    /// finds the same door. `NotFound` when the owner is gone or filed.
     pub fn names(&self, owner: &Owner) -> Result<Arc<VaultNames>, VaultError> {
         self.names_for(owner, None)
     }
@@ -724,12 +726,8 @@ impl Vault {
         }
         let _lock = self.held_lock()?;
         let mut doors = self.name_doors();
-        if let Err(error) = names::check_owner(&self.access, owner, None) {
-            if matches!(error, VaultError::NotFound { .. }) {
-                doors.remove(owner);
-            }
-            return Err(error);
-        }
+        // A door stays while its owner cannot act, filed or not: one per
+        // owner for as long as this handle is open. A delete drops it.
         names::check_owner(&self.access, owner, document)?;
         if let Some(names) = doors.get(owner) {
             return Ok(Arc::clone(names));
@@ -740,11 +738,15 @@ impl Vault {
         Ok(names)
     }
 
-    /// Remove `owner`'s table, with its Project or Document; its records
-    /// go after it, so a delete stopped part way is finished by deleting
-    /// again.
+    /// Remove `owner`'s table, after its Project or Document record: a
+    /// delete stopped between them leaves a table with no owner, which
+    /// nothing reads and the next open removes ([`sweep_orphan_names`]).
     fn delete_names_locked(&self, _lock: &WriteLock<'_>, owner: &Owner) -> Result<(), VaultError> {
         self.check_alive()?;
+        // A test stops a delete here, its record gone and its table kept.
+        if self.access.fault(ObjectKind::Names, owner.id(), Stage::BeforeRename) {
+            return Err(VaultError::Crashed);
+        }
         remove_sealed(&names_path(&self.root, owner.id()))?;
         self.name_doors().remove(owner);
         Ok(())
@@ -1169,6 +1171,29 @@ fn sweep_orphans(root: &Path) {
             last_change(&dir).is_some_and(|at| at.elapsed().is_ok_and(|age| age > ORPHAN_AGE));
         if old && !in_use(&dir) {
             let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// Remove the tables of names whose owner has neither a Project nor a
+/// Document record: what a delete stopped after its owner's record left.
+/// A table is written only under the lock, after its owner's check, so
+/// none is ever written ahead of its record.
+fn sweep_orphan_names(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root.join("names")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = (name.to_str())
+            .and_then(|name| name.strip_suffix(".enc"))
+            .filter(|id| is_id(id))
+        else {
+            continue;
+        };
+        let gone = |path: PathBuf| matches!(path.try_exists(), Ok(false));
+        if gone(project_path(root, id)) && gone(document_path(root, id)) {
+            let _ = remove_sealed(&names_path(root, id));
         }
     }
 }

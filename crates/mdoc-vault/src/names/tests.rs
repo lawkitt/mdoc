@@ -142,7 +142,7 @@ fn new_name_numbers_repeated_wordings_once_and_takes_a_given_alias() {
     assert!(view.custom);
     assert_eq!(view.alias, "PERSON_7");
     // `given` rises past an alias of the generated shape.
-    assert_eq!(door.next_alias(Category::Person), "PERSON_8");
+    assert_eq!(door.next_alias(Category::Person).as_deref(), Some("PERSON_8"));
     assert_eq!(
         door.new_name(Category::Person, &[], None),
         Err(NameError::NoWording)
@@ -177,7 +177,7 @@ fn rename_keeps_earlier_aliases_and_takes_one_back() {
     let revision = door.revision();
     door.rename(&a, "PERSON_1").unwrap();
     assert_eq!(door.revision(), revision);
-    assert_eq!(door.next_alias(Category::Person), "PERSON_3");
+    assert_eq!(door.next_alias(Category::Person).as_deref(), Some("PERSON_3"));
 }
 
 #[test]
@@ -203,6 +203,39 @@ fn set_category_moves_the_whole_group_and_back() {
     assert_eq!(alias(&*door, &a), "PERSON_1");
     assert_eq!(alias(&*door, &b), "PERSON_2");
     assert_eq!(alias(&*door, &c), "Carrier");
+}
+
+/// A member forgotten before a category change keeps its category and
+/// alias, and is no part of the step: Undo and Redo both act
+/// (Decision 83).
+#[test]
+fn a_forgotten_member_stays_out_of_a_category_change() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Ann");
+    let b = named(&*door, Category::Person, "Bo");
+    door.merge(&b, &a).unwrap();
+    door.forget(&b).unwrap();
+    let b_was = |door: &MemoryNames| {
+        let view = door.name(&b).unwrap();
+        assert_eq!((view.category, view.alias.as_str()), (Category::Person, "PERSON_2"));
+    };
+    let mut step = door.set_category(&a, Category::Organization).unwrap();
+    assert_eq!(
+        step.kind,
+        NameStepKind::Category {
+            name: a.clone(),
+            from: vec![(a.clone(), Category::Person)],
+            to: Category::Organization
+        }
+    );
+    assert_eq!(door.name(&a).unwrap().category, Category::Organization);
+    b_was(&door);
+    door.undo(&mut step).unwrap();
+    assert_eq!(alias(&*door, &a), "PERSON_1");
+    b_was(&door);
+    door.redo(&mut step).unwrap();
+    assert_eq!(alias(&*door, &a), "ORG_1");
+    b_was(&door);
 }
 
 #[test]
@@ -278,19 +311,19 @@ fn forget_erases_the_group_and_keeps_its_aliases() {
 fn undo_and_redo_walk_a_chain_of_renames() {
     let door = MemoryNames::new();
     let a = named(&*door, Category::Person, "Ann");
-    let rename = |from: &str, to: &str| {
-        door.rename(&a, to).unwrap();
-        NameStep {
-            at: door.revision(),
-            kind: NameStepKind::Rename {
+    let mut first = door.rename(&a, "B").unwrap();
+    let mut second = door.rename(&a, "C").unwrap();
+    assert_eq!(
+        (first.kind.clone(), second.at),
+        (
+            NameStepKind::Rename {
                 name: a.clone(),
-                from: from.into(),
-                to: to.into(),
+                from: "PERSON_1".into(),
+                to: "B".into(),
             },
-        }
-    };
-    let mut first = rename("PERSON_1", "B");
-    let mut second = rename("B", "C");
+            door.revision()
+        )
+    );
     // The earlier step is older than the name's last change.
     assert_eq!(door.undo(&mut first.clone()), Err(NameError::Changed));
     door.undo(&mut second).unwrap();
@@ -308,14 +341,7 @@ fn undo_refuses_after_another_change_and_after_forget() {
     let door = MemoryNames::new();
     let a = named(&*door, Category::Person, "Ann");
     let b = named(&*door, Category::Person, "Bo");
-    door.merge(&b, &a).unwrap();
-    let mut merged = NameStep {
-        at: door.revision(),
-        kind: NameStepKind::Merge {
-            name: b.clone(),
-            into: a.clone(),
-        },
-    };
+    let mut merged = door.merge(&b, &a).unwrap();
     // A wording added changes no alias, category or link.
     door.add_wording(&b, "Bob").unwrap();
     door.undo(&mut merged).unwrap();
@@ -334,30 +360,30 @@ fn undo_of_unmerge_and_category_puts_them_back() {
     let a = named(&*door, Category::Person, "Ann");
     let b = named(&*door, Category::Person, "Bo");
     door.merge(&b, &a).unwrap();
-    let from = door.unmerge(&b).map(|()| a.clone()).unwrap();
-    let mut unmerged = NameStep {
-        at: door.revision(),
-        kind: NameStepKind::Unmerge {
+    let mut unmerged = door.unmerge(&b).unwrap();
+    assert_eq!(
+        unmerged.kind,
+        NameStepKind::Unmerge {
             name: b.clone(),
-            from,
-        },
-    };
+            from: a.clone()
+        }
+    );
     door.undo(&mut unmerged).unwrap();
     assert_eq!(door.shown(&b).unwrap().id, a);
-    let before = door
+    let before: Vec<_> = door
         .names()
         .into_iter()
         .map(|view| (view.id, view.category))
         .collect();
-    door.set_category(&a, Category::Organization).unwrap();
-    let mut recategorized = NameStep {
-        at: door.revision(),
-        kind: NameStepKind::Category {
+    let mut recategorized = door.set_category(&a, Category::Organization).unwrap();
+    assert_eq!(
+        recategorized.kind,
+        NameStepKind::Category {
             name: a.clone(),
             from: before,
             to: Category::Organization,
-        },
-    };
+        }
+    );
     door.undo(&mut recategorized).unwrap();
     assert_eq!(
         (alias(&*door, &a), alias(&*door, &b)),
@@ -405,7 +431,7 @@ fn a_projects_table_is_empty_until_written_and_reads_again() {
     assert!(!theirs.reload().unwrap());
     // An action through a stale handle reads the stored table first.
     theirs.rename(&a, "Claimant").unwrap();
-    assert_eq!(names.rename(&a, "Client"), Ok(()));
+    assert_eq!(names.rename(&a, "Client").map(drop), Ok(()));
     assert_eq!(names.revision(), 4);
 }
 
@@ -538,4 +564,168 @@ fn a_dismissed_hint_is_a_pair_of_ids_either_way_round() {
     json.as_object_mut().unwrap().remove("dismissed_hint_ids");
     let read: Project = serde_json::from_value(json).unwrap();
     assert!(read.dismissed_hint_ids.is_empty());
+}
+
+/// A delete stopped after its owner's record and before its table: the
+/// table is no live owner's, and the next open removes it.
+#[test]
+fn a_delete_stopped_before_its_table_leaves_no_owner() {
+    use crate::Fault;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for project_owned in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("vault");
+        let armed = Arc::new(AtomicBool::new(false));
+        let stop = armed.clone();
+        let hook = Arc::new(move |step: &crate::WriteStep<'_>| {
+            let names = step.kind == crate::ObjectKind::Names;
+            if names && stop.load(Ordering::SeqCst) {
+                Fault::Crash
+            } else {
+                Fault::Continue
+            }
+        });
+        let vault = Vault::open_with_hook(&root, &KEY, hook).unwrap();
+        let owner = if project_owned {
+            Owner::Project((vault.create_project(NewProject::default()).unwrap()).id)
+        } else {
+            Owner::Document(document(&vault, None))
+        };
+        named(&*vault.names(&owner).unwrap(), Category::Person, "Ann");
+        armed.store(true, Ordering::SeqCst);
+        let deleted = match &owner {
+            Owner::Project(id) => vault
+                .delete_project(id, ProjectDocuments::Delete)
+                .map(drop),
+            Owner::Document(id) => vault.delete_document(id),
+        };
+        assert!(matches!(deleted, Err(VaultError::Crashed)), "{deleted:?}");
+        drop(vault);
+        let table = names_path(&root, owner.id());
+        assert!(table.exists(), "the stop kept the table");
+        // Another handle on the folder reads no owner, never an empty table.
+        let reader = Vault::open_inner(root.clone(), &KEY, None, false).unwrap();
+        assert!(matches!(
+            reader.names(&owner),
+            Err(VaultError::NotFound { .. })
+        ));
+        drop(reader);
+        let vault = Vault::open(&root, &KEY).unwrap();
+        assert!(!table.exists(), "open swept the orphan");
+        assert!(matches!(
+            vault.names(&owner),
+            Err(VaultError::NotFound { .. })
+        ));
+    }
+}
+
+/// Two tabs on one Project: A read PERSON_1, B renamed it Client, A
+/// renamed it Witness. A's step holds what A's write replaced, so its Undo
+/// puts back Client.
+#[test]
+fn a_step_holds_the_alias_its_write_replaced() {
+    let (temp, a_vault, project, _) = vault();
+    let owner = Owner::Project(project);
+    let tab_a = a_vault.names(&owner).unwrap();
+    let ann = named(&*tab_a, Category::Person, "Ann");
+    assert_eq!(alias(&*tab_a, &ann), "PERSON_1");
+    let b_vault = Vault::open(temp.path().join("vault"), &KEY).unwrap();
+    let tab_b = b_vault.names(&owner).unwrap();
+    tab_b.rename(&ann, "Client").unwrap();
+    let mut step = tab_a.rename(&ann, "Witness").unwrap();
+    assert_eq!(
+        step.kind,
+        NameStepKind::Rename {
+            name: ann.clone(),
+            from: "Client".into(),
+            to: "Witness".into()
+        }
+    );
+    tab_a.undo(&mut step).unwrap();
+    assert_eq!(alias(&*tab_a, &ann), "Client");
+    tab_b.reload().unwrap();
+    assert_eq!(alias(&*tab_b, &ann), "Client");
+}
+
+/// An Unfiled document filed and unfiled again finds the door it had: one
+/// table in memory per owner, never two.
+#[test]
+fn an_owner_keeps_one_door_while_it_cannot_act() {
+    let (_temp, vault, project, _) = vault();
+    let unfiled = document(&vault, None);
+    let owner = Owner::Document(unfiled.clone());
+    let first = vault.names(&owner).unwrap();
+    let ann = named(&*first, Category::Person, "Ann");
+    vault.move_document(&unfiled, Some(&project)).unwrap();
+    assert!(matches!(
+        vault.names(&owner),
+        Err(VaultError::NotFound { .. })
+    ));
+    assert_eq!(first.rename(&ann, "Client"), Err(NameError::Gone));
+    vault.move_document(&unfiled, None).unwrap();
+    let again = vault.names(&owner).unwrap();
+    assert!(Arc::ptr_eq(&first, &again));
+    first.rename(&ann, "Client").unwrap();
+    assert_eq!(alias(&*again, &ann), "Client");
+    let review = vault.names_of(&unfiled, &owner).unwrap();
+    assert_eq!(alias(&*review, &ann), "Client");
+}
+
+/// Allocation stops where parsing does: past the last number a category
+/// has no generated alias left, and a new name needs one of its own.
+#[test]
+fn the_last_alias_number_is_the_last_given() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Ann");
+    let last = format!("PERSON_{}", mdoc_pii::restore::MAX_ALIAS_NUMBER);
+    door.rename(&a, &last).unwrap();
+    assert_eq!(door.next_alias(Category::Person), None);
+    assert_eq!(
+        door.new_name(Category::Person, &["Bo"], None),
+        Err(NameError::NoAlias(Category::Person))
+    );
+    assert_eq!(
+        door.name_wordings(&[(Category::Person, "Bo")]),
+        Err(NameError::NoAlias(Category::Person))
+    );
+    door.new_name(Category::Person, &["Bo"], Some("Client")).unwrap();
+    assert_eq!(door.next_alias(Category::Organization).as_deref(), Some("ORG_1"));
+}
+
+fn stored(root: &std::path::Path, ids: &[&str]) -> Vec<Option<Vec<u8>>> {
+    ids.iter()
+        .map(|id| std::fs::read(names_path(root, id)).ok())
+        .collect()
+}
+
+/// A review door whose document moved to another Project, or whose Unfiled
+/// document was filed: mark, rename, Forget and Undo are `Gone`, and no
+/// table changes (docs/specs/names-commit.md, The owner check).
+#[test]
+fn a_stale_review_door_changes_no_table() {
+    let (temp, vault, project, document) = vault();
+    let root = temp.path().join("vault");
+    let other = (vault.create_project(NewProject::default()).unwrap()).id;
+    let unfiled = self::document(&vault, None);
+    vault.names(&Owner::Project(other.clone())).unwrap();
+    for (doc, owner, to) in [
+        (&document, Owner::Project(project.clone()), Some(&other)),
+        (&unfiled, Owner::Document(unfiled.clone()), Some(&project)),
+    ] {
+        let review = vault.names_of(doc, &owner).unwrap();
+        let ann = named(&*review, Category::Person, "Ann");
+        named(&*vault.names(&Owner::Project(other.clone())).unwrap(), Category::Person, "Cy");
+        let mut step = review.rename(&ann, "Client").unwrap();
+        vault.move_document(doc, to.map(String::as_str)).unwrap();
+        let ids = [project.as_str(), other.as_str(), unfiled.as_str()];
+        let before = stored(&root, &ids);
+        assert_eq!(
+            review.name_wordings(&[(Category::Person, "Bo")]),
+            Err(NameError::Gone)
+        );
+        assert_eq!(review.rename(&ann, "Witness"), Err(NameError::Gone));
+        assert_eq!(review.forget(&ann), Err(NameError::Gone));
+        assert_eq!(review.undo(&mut step), Err(NameError::Gone));
+        assert_eq!(stored(&root, &ids), before);
+    }
 }

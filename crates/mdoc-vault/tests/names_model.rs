@@ -414,19 +414,8 @@ impl NamesCore for VaultCore {
         if alias.is_empty() || previous == alias {
             return Err(Refusal::NotApplicable);
         }
-        let door = self.door_for(at, place)?;
-        door.rename(&root, alias).map_err(refused)?;
-        self.push_step(
-            at,
-            NameStep {
-                at: door.revision(),
-                kind: NameStepKind::Rename {
-                    name: root,
-                    from: previous,
-                    to: alias.to_string(),
-                },
-            },
-        );
+        let step = self.door_for(at, place)?.rename(&root, alias);
+        self.push_step(at, step.map_err(refused)?);
         Ok(())
     }
 
@@ -435,15 +424,8 @@ impl NamesCore for VaultCore {
         if place != other {
             return Err(Refusal::NotApplicable);
         }
-        let door = self.door_for(at, place)?;
-        door.merge(&name, &target).map_err(refused)?;
-        self.push_step(
-            at,
-            NameStep {
-                at: door.revision(),
-                kind: NameStepKind::Merge { name, into: target },
-            },
-        );
+        let step = self.door_for(at, place)?.merge(&name, &target);
+        self.push_step(at, step.map_err(refused)?);
         Ok(())
     }
 
@@ -451,18 +433,11 @@ impl NamesCore for VaultCore {
         let (place, id) = self.name_at(at)?;
         let views = self.views(place);
         let named = view(&views, &id);
-        let Some(from) = named.merged_into.clone().filter(|_| !named.forgotten) else {
+        if named.merged_into.is_none() || named.forgotten {
             return Err(Refusal::NotApplicable);
-        };
-        let door = self.door_for(at, place)?;
-        door.unmerge(&id).map_err(refused)?;
-        self.push_step(
-            at,
-            NameStep {
-                at: door.revision(),
-                kind: NameStepKind::Unmerge { name: id, from },
-            },
-        );
+        }
+        let step = self.door_for(at, place)?.unmerge(&id);
+        self.push_step(at, step.map_err(refused)?);
         Ok(())
     }
 
