@@ -124,10 +124,12 @@ impl std::error::Error for Unrecorded {}
 /// that was forgotten; one no name holds keeps its category instead.
 fn by_name(saved: &Saved2, names: &dyn Names) -> Result<SavedReview, Unrecorded> {
     let identities: HashMap<u64, &Identity> = saved.identities.iter().map(|i| (i.id, i)).collect();
+    // An identity's key, if the table knows it: a key the door refused to
+    // number stays the review's own, and the review is written without it.
     let key = |id: u64| {
         (identities.get(&id))
             .map(|i| i.key.as_str())
-            .filter(|key| !key.is_empty())
+            .filter(|key| !key.is_empty() && names.name(key).is_some())
     };
     let links: HashMap<u64, u64> = saved.policy.variants.iter().copied().collect();
     let absorbed: HashMap<u64, &[String]> = (saved.policy.absorbed.iter())
@@ -162,11 +164,11 @@ fn by_name(saved: &Saved2, names: &dyn Names) -> Result<SavedReview, Unrecorded>
             )
             .collect()
     };
-    // A live name that holds `text` first: a forgotten one later in the
-    // keys must not take it from the right one.
+    // A live name that holds `text` first: a forgotten one in the keys
+    // must not take it from the right one.
     let refer = |keys: &[&str], text: &str| -> Option<NameRef> {
         (keys.iter().find_map(|key| number(names, key, text)))
-            .or_else(|| forgotten(names, keys.first()?))
+            .or_else(|| keys.iter().find_map(|key| forgotten(names, key)))
     };
     let wordings = (saved.variants.iter())
         .map(|variant| {
@@ -218,8 +220,12 @@ fn by_name(saved: &Saved2, names: &dyn Names) -> Result<SavedReview, Unrecorded>
             0 => first.identity,
             id => id,
         };
-        let name = refer(&keys_of(identity), &first.before)
-            .ok_or_else(|| Unrecorded(occurrence.range.clone()))?;
+        // A merge's step names the group; the name it replaced first may
+        // be one merged into it, forgotten on its own since.
+        let mut keys = keys_of(identity);
+        keys.extend(key(first.identity));
+        let name =
+            refer(&keys, &first.before).ok_or_else(|| Unrecorded(occurrence.range.clone()))?;
         applied.push(SavedApplied {
             id: occurrence.id,
             range: occurrence.range.clone(),
@@ -569,12 +575,17 @@ impl SavedReview {
                 silent: e.silent,
             })
             .collect();
-        // An owner reads as the name it shows as.
+        // An owner reads as the name it shows as, while the pair is one
+        // `set_owner` allows: no Person or Organization, owned by one.
+        let party = |c: Category| matches!(c, Category::Person | Category::Organization);
         let mut owners: HashMap<u64, u64> = HashMap::new();
         for (name, owner) in &self.owners {
             if live(name) && live(owner) {
+                let (shown, root) = (store.root(name), store.root(owner));
+                if party(store.view(&shown).category) || !party(store.view(&root).category) {
+                    continue;
+                }
                 let id = store.identity(name);
-                let root = store.root(owner);
                 owners.insert(id, store.identity(&root));
             }
         }

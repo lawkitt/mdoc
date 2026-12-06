@@ -405,3 +405,80 @@ fn a_forgotten_merged_occurrence_shows_its_own_alias() {
     let edits = (restored.reversion_edits(&text, &[id].into())).unwrap();
     assert_eq!(edits, [(0.."WITNESS".len(), own)]);
 }
+
+/// #1648's review, round 2, P1: an occurrence a merge moved to its group,
+/// whose own name was then forgotten alone, saves under that forgotten name.
+#[test]
+fn an_occurrence_merged_then_forgotten_alone_saves_under_its_own_name() {
+    let mut review = decided();
+    let door = door(&review);
+    let (person, witness) = (key(&review, "PERSON_1"), key(&review, "WITNESS"));
+    let from = review.identity_by_key(&person).unwrap();
+    let target = review.identity_by_key(&witness).unwrap();
+    review.merge_identity(from, target).unwrap();
+    door.forget(&person).unwrap();
+    // The merge's edit: a step after the first, naming the group.
+    let mut own = review.save();
+    let mut step = own.steps[own.applied[0].step].clone();
+    (step.predecessor, step.identity) = (Some(own.applied[0].step), target);
+    own.steps.push(step);
+    own.applied[0].step = own.steps.len() - 1;
+    let saved = by_name(&own, door.as_ref()).unwrap();
+    assert_eq!(saved.applied[0].name.name, person);
+}
+
+/// #1648's review, round 2, P2: a key the door never numbered is no name of
+/// the table, so the review is written without it and still opens.
+#[test]
+fn a_key_the_table_lacks_is_written_as_no_name() {
+    let review = decided();
+    let mut own = review.save();
+    let kept = (own.exclusions.iter())
+        .find_map(|e| e.identity)
+        .expect("a Keep of a name");
+    let identity = own.identities.iter_mut().find(|i| i.id == kept).unwrap();
+    identity.key = "not-in-the-table".into();
+    let saved = by_name(&own, door(&review).as_ref()).unwrap();
+    for (exclusion, written) in own.exclusions.iter().zip(&saved.exclusions) {
+        if exclusion.identity == Some(kept) {
+            assert_eq!(written.name, None);
+        }
+    }
+    Review::restore_names(saved, SOURCE, door(&review), 0).unwrap();
+}
+
+/// #1648's review, round 2, P2: an owner pair reads only while its name is
+/// no Person or Organization and its owner is one (names-saved.md).
+#[test]
+fn an_owner_pair_the_table_no_longer_allows_is_dropped() {
+    let source = "Ann holds X-1.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mark = |review: &mut Review, range, category| {
+        let group = review.add_manual(source, range, category).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let ann = mark(&mut review, 0..3, Category::Person);
+    let item = mark(&mut review, 10..13, Category::Other);
+    review.set_owner(item, Some(ann)).unwrap();
+    let saved = review.save_names().unwrap();
+    assert_eq!(saved.owners.len(), 1);
+    let owners = |saved: &SavedReview| {
+        let restored = Review::restore_names(saved.clone(), source, door(&review), 0).unwrap();
+        let own = restored.save();
+        own.identities.iter().filter(|i| i.owner.is_some()).count()
+    };
+    assert_eq!(owners(&saved), 1);
+    let (name, owner) = saved.owners[0].clone();
+    door(&review)
+        .set_category(&owner, Category::Address)
+        .unwrap();
+    assert_eq!(owners(&saved), 0, "its owner is no Person now");
+    door(&review)
+        .set_category(&owner, Category::Person)
+        .unwrap();
+    door(&review)
+        .set_category(&name, Category::Organization)
+        .unwrap();
+    assert_eq!(owners(&saved), 0, "it is an Organization now");
+}
