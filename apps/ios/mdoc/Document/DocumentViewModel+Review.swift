@@ -295,7 +295,8 @@ extension DocumentViewModel {
             if let identity = snapshot.identities.first(where: { $0.id == other }) {
                 return .taken(identity)
             }
-            return .invalid(String(localized: "\(alias) is another name's alias."))
+            // Held now or before (Decision 27): Same as can't take it.
+            return .invalid(NameRefusal.aliasHeld(alias: alias, by: other.rawValue).message)
         } catch {
             return .invalid(error.localizedDescription)
         }

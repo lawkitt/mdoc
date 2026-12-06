@@ -708,8 +708,8 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
             String(localized: "mdoc could not read or write a file: \(reason)")
         case .saveFailed(let reason):
             String(localized: "mdoc could not save this change: \(reason)")
-        case .aliasTaken(let alias, _):
-            String(localized: "\(alias) is another name's alias.")
+        case .aliasTaken(let alias, let by):
+            NameRefusal.aliasHeld(alias: alias, by: by.rawValue).message
         case .nameNotFound:
             String(localized: "That name is no longer in the document.")
         // Sentences of the core's (a blank title, the Project a document is

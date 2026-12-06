@@ -70,6 +70,17 @@ enum UITestSeed {
         }
     }
 
+    static let namesProject = "Names check"
+
+    /// A Project whose page lists the stand-in names (#1599): its list's
+    /// actions on a table the real core can't change before #1642.
+    static func seedStandInNames(in app: AppModel) {
+        guard let library = app.core.library as? RealLibrary,
+              let project = try? library.vault.createProject(name: namesProject) else { return }
+        app.library.standInNames[ProjectID(rawValue: project.id)] = StandInNames.sample()
+        app.library.refresh()
+    }
+
     private static func source(_ file: URL, storage: MdocStorage) -> ImportSource? {
         var isFolder: ObjCBool = false
         if FileManager.default.fileExists(atPath: file.path, isDirectory: &isFolder), isFolder.boolValue {

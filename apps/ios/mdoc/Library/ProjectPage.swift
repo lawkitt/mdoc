@@ -29,6 +29,14 @@ struct ProjectPage: View {
     @State private var shownReply: SavedReply?
     /// Promote to Document from that sheet, once it has closed.
     @State private var promoting: ReplyID?
+    /// The names list's refusals and its Rename and Forget asked.
+    @State private var namesList: NamesListModel
+
+    init(app: AppModel, projectID: ProjectID) {
+        _app = Bindable(app)
+        self.projectID = projectID
+        _namesList = State(initialValue: NamesListModel(library: app.library, projectID: projectID))
+    }
 
     private var library: LibraryModel { app.library }
     private var project: ProjectSummary? { library.project(projectID) }
@@ -58,6 +66,7 @@ struct ProjectPage: View {
             }
         }
         .modifier(NamesSearch(shown: segment == .names, query: $query))
+        .modifier(NamesListDialogs(names: namesList))
         .navigationTitle(project?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -188,15 +197,16 @@ struct ProjectPage: View {
         }
     }
 
-    // MARK: Names (#1091 Decision 29)
+    // MARK: Names (#1091 Decision 29, #1599)
 
     @ViewBuilder
     private var names: some View {
         let details = library.details(of: projectID)
-        let groups = LibraryModel.names(details.names, matching: query)
+        let (projectNames, rows) = namesList.read()
+        let groups = NameRow.grouped(rows, matching: query)
         let always = details.always.filter { !LibraryModel.wordings([$0.wording], matching: query).isEmpty }
         let never = LibraryModel.wordings(details.never, matching: query)
-        if details.names.isEmpty && query.isEmpty {
+        if rows.isEmpty && query.isEmpty {
             ContentUnavailableView(
                 "No names yet",
                 systemImage: "person.text.rectangle",
@@ -206,13 +216,7 @@ struct ProjectPage: View {
             ContentUnavailableView.search(text: query)
                 .listRowBackground(Color.clear)
         }
-        ForEach(groups, id: \.0) { category, rows in
-            Section(category.label) {
-                ForEach(rows) { name in
-                    ProjectNameView(name: name)
-                }
-            }
-        }
+        ProjectNamesList(names: namesList, groups: groups, changes: projectNames.canChange)
         if query.isEmpty || !always.isEmpty {
             Section("Always replace") {
                 if always.isEmpty {
@@ -270,24 +274,6 @@ struct ProjectPage: View {
             Button("Remove", role: .destructive, action: remove)
         }
         .accessibilityIdentifier(always ? "always-row" : "never-row")
-    }
-}
-
-/// One of a Project's names: its alias as the text shows it, then the
-/// wordings it stands for.
-private struct ProjectNameView: View {
-    let name: ProjectNameRow
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.xxs) {
-            AliasTag(alias: name.alias, category: name.category)
-            if !name.originals.isEmpty {
-                UnhyphenatedText(name.originals.joined(separator: " · "), style: .caption1, color: .secondaryLabel)
-            }
-        }
-        .padding(.vertical, Space.xxs)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("project-name-row")
     }
 }
 

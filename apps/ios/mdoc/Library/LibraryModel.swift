@@ -163,18 +163,45 @@ final class LibraryModel {
         return (try? library.projectDetails(project)) ?? .empty
     }
 
-    /// A Project's names matching `query` (by alias or wording), grouped by
-    /// category in the categories' order, each group by alias.
-    static func names(_ names: [ProjectNameRow], matching query: String) -> [(Category, [ProjectNameRow])] {
-        let needle = query.trimmingCharacters(in: .whitespaces)
-        let found = names.filter { name in
-            needle.isEmpty || name.alias.localizedStandardContains(needle)
-                || name.originals.contains { $0.localizedStandardContains(needle) }
+    // MARK: A Project's names (#1599)
+
+    #if DEBUG
+    /// The UI suite's stand-in tables, by Project (`MDOC_STAND_IN_NAMES=1`),
+    /// in place of the real core's read-only names.
+    var standInNames: [ProjectID: StandInNames] = [:]
+    #endif
+    /// Moved by each name action, so the list reads its names again.
+    private var namesChanged = 0
+
+    /// A Project's names, through the door.
+    func names(of project: ProjectID) -> any ProjectNames {
+        _ = snapshot
+        _ = namesChanged
+        #if DEBUG
+        if let standIn = standInNames[project] {
+            return standIn
         }
-        return Category.allCases.compactMap { category in
-            let group = found.filter { $0.category == category }
-                .sorted { $0.alias.localizedStandardCompare($1.alias) == .orderedAscending }
-            return group.isEmpty ? nil : (category, group)
+        #endif
+        return library.projectNames(project)
+    }
+
+    /// The names list's rows: one per group, with its unused marker,
+    /// merged names and duplicates.
+    func nameRows(of project: ProjectID) -> [NameRow] {
+        let names = names(of: project)
+        return NameRow.rows(names.names(), inUse: names.namesInUse())
+    }
+
+    /// One name action on a Project's names: its refusal, else nil.
+    func changeNames(of project: ProjectID, _ action: (any ProjectNames) throws -> Void) -> NameRefusal? {
+        defer { namesChanged += 1 }
+        do {
+            try action(names(of: project))
+            return nil
+        } catch let refusal as NameRefusal {
+            return refusal
+        } catch {
+            return .changed
         }
     }
 
