@@ -4,14 +4,14 @@
 //!
 //! The host's part of each action (which occurrences are marked, a
 //! document's Undo, a reply's tokens) is written here as the specs give
-//! it; the table's part is the door's. Moves are #1595's and are left out
-//! of the sequences.
+//! it; the table's part is the door's. A move admits the document's
+//! names with `Vault::admit_names` (#1595), then the Vault moves it.
 //!
 //! Where the model and the spec differ, the core follows the spec unless a
 //! bridge says otherwise; each bridge names its difference, reported on
 //! #1589.
 use mdoc_names_model::{
-    check::{self, Failure},
+    check::{self, Action, Failure},
     core::{
         self as model, At, DocId, NamesCore, Occurrence, Outcome, PlaceId, PlaceKind, Refusal,
         ReplyId, Restored,
@@ -21,9 +21,9 @@ use mdoc_names_model::{
 };
 use mdoc_pii::{
     Category,
-    names::{NameCheck, NameError, NameId, NameRef, NameStep, NameView, Named, Names},
+    names::{NameCheck, NameError, NameId, NameRef, NameStep, NameView, Named, Names, Translation},
 };
-use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
+use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault, names::Uses};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -46,6 +46,11 @@ enum Step {
     /// Each slot: the reference before, and the one set.
     Marks(Vec<(usize, Option<NameRef>, NameRef)>),
     Table(NameStep),
+    /// A move: the place it left, and its translation inverted.
+    Move {
+        from: PlaceId,
+        back: Translation,
+    },
 }
 
 struct Doc {
@@ -59,6 +64,9 @@ struct Doc {
     /// Per slot whose mark an Undo took back, the name it had (Decision 71).
     undone: BTreeMap<usize, NameId>,
     door: Arc<dyn Names>,
+    /// Its own table's names when it last left Unfiled: that table stays
+    /// for good (Decision 66) and takes it in again.
+    own: Vec<NameView>,
 }
 
 struct VaultCore {
@@ -273,6 +281,163 @@ impl VaultCore {
         }
     }
 
+    /// The table `doc` would join at `to`: a Project's, or its own.
+    /// A place not made yet is a new Unfiled one.
+    fn target(&self, doc: DocId, to: PlaceId) -> Owner {
+        match self.places.get(&to) {
+            Some(place) if place.kind == PlaceKind::Project => {
+                place.owner.clone().expect("a Project")
+            }
+            _ => Owner::Document(self.docs[&doc].id.clone()),
+        }
+    }
+
+    /// What `doc` refers to and what its replies' tokens name.
+    fn uses(&self, doc: DocId) -> (Vec<NameRef>, Vec<NameId>) {
+        let refs = self.docs[&doc].refs.iter().flatten().cloned().collect();
+        let replies = (self.replies.values())
+            .filter(|(of, _)| *of == doc)
+            .flat_map(|(_, tokens)| tokens.iter().map(|(_, id)| id.clone()))
+            .collect();
+        (refs, replies)
+    }
+
+    /// `doc` moves to `to`: its names come through `Vault::admit_names`
+    /// (`back` for the Undo of a move), then the Vault moves it, and its
+    /// references and replies' tokens follow the translation. A move
+    /// between two Unfiled places keeps its own table, and every id.
+    fn transfer(&mut self, doc: DocId, to: PlaceId, back: Option<&Translation>) -> Translation {
+        let from = self.docs[&doc].place;
+        let source = self.places[&from]
+            .owner
+            .clone()
+            .expect("the place it is in");
+        let target = self.target(doc, to);
+        let id = self.docs[&doc].id.clone();
+        if self.places[&from].kind == PlaceKind::Unfiled {
+            let views = self.views(from);
+            self.docs.get_mut(&doc).expect("a document").own = views.clone();
+            self.places.get_mut(&from).expect("a place").frozen = Some(views);
+        }
+        let translation = if source == target {
+            Translation::default()
+        } else {
+            let (refs, replies) = self.uses(doc);
+            let uses = Uses {
+                refs: &refs,
+                assigned: &[],
+                replies: &replies,
+            };
+            (self.vault)
+                .admit_names(&id, &source, &target, &uses, back)
+                .expect("admitted")
+        };
+        if self.places[&from].kind == PlaceKind::Project
+            || self.places[&to].kind == PlaceKind::Project
+        {
+            let project = match &target {
+                Owner::Project(project) => Some(project.as_str()),
+                Owner::Document(_) => None,
+            };
+            self.vault.move_document(&id, project).expect("moved");
+        }
+        let place = self.places.get_mut(&to).expect("a place");
+        if place.kind == PlaceKind::Unfiled {
+            place.owner = Some(target.clone());
+            place.frozen = None;
+        }
+        let name = |id: &NameId| translation.names.get(id).unwrap_or(id).clone();
+        let door = self.vault.names_of(&id, &target).expect("a door");
+        let entry = self.docs.get_mut(&doc).expect("a document");
+        for reference in entry.refs.iter_mut().flatten() {
+            *reference = match translation.wordings.get(reference) {
+                Some(moved) => moved.clone(),
+                None => NameRef {
+                    name: name(&reference.name),
+                    wording: reference.wording,
+                },
+            };
+        }
+        entry.place = to;
+        entry.door = door;
+        entry.undone.clear();
+        entry.redo.clear();
+        for (of, tokens) in self.replies.values_mut() {
+            if *of == doc {
+                for token in tokens {
+                    token.1 = name(&token.1);
+                }
+            }
+        }
+        translation
+    }
+
+    /// Where moving `doc` to `to` (back with `back`) would bring what
+    /// names-moves.md and the model's transfer bring apart (#1589 note,
+    /// points 1–3), read from the tables before it:
+    /// 1. a name it brings holds a wording the document does not refer to,
+    ///    which the model brings and the spec leaves;
+    /// 2. a live member of a group it brings is neither referred to nor on
+    ///    a link it needs, which the model brings and the spec leaves;
+    /// 3. a wording it brings is held where it goes, which the model's
+    ///    `wording_link` reads over the group and the spec name by name.
+    fn differs(&self, doc: DocId, to: PlaceId, back: Option<&Translation>) -> BTreeSet<Point> {
+        let mut points = BTreeSet::new();
+        let entry = &self.docs[&doc];
+        let from = entry.place;
+        if self.places[&from].owner.as_ref() == Some(&self.target(doc, to)) {
+            return points;
+        }
+        let views = self.views(from);
+        let (refs, replies) = self.uses(doc);
+        let comes = |id: &str| back.is_none_or(|back| !back.names.contains_key(id));
+        let used: BTreeSet<NameId> = (refs.iter().map(|r| r.name.clone()))
+            .chain(replies)
+            .filter(|id| comes(id))
+            .collect();
+        let mut chains = BTreeSet::new();
+        for id in used.iter().filter(|id| !view(&views, id).forgotten) {
+            let mut at = view(&views, id).merged_into.clone();
+            while let Some(next) = at {
+                at = view(&views, &next).merged_into.clone();
+                chains.insert(next);
+            }
+        }
+        let brought: BTreeSet<&NameId> = used.iter().chain(&chains).collect();
+        let roots: BTreeSet<NameId> = (brought.iter())
+            .filter(|id| !view(&views, id).forgotten)
+            .map(|id| root(&views, id))
+            .collect();
+        for name in views.iter().filter(|name| !name.forgotten) {
+            let referred: BTreeSet<_> = (refs.iter())
+                .filter(|r| r.name == name.id)
+                .map(|r| r.wording)
+                .collect();
+            let held = name.wordings.iter().map(|(number, _)| number);
+            if brought.contains(&name.id) && !held.clone().all(|n| referred.contains(n)) {
+                points.insert(Point::Wordings);
+            }
+            if roots.contains(&root(&views, &name.id)) && !brought.contains(&name.id) {
+                points.insert(Point::Names);
+            }
+        }
+        let there: Vec<NameView> = match self.places.get(&to) {
+            Some(place) if place.kind == PlaceKind::Project => self.views(to),
+            _ => entry.own.clone(),
+        };
+        let held: BTreeSet<&str> = (there.iter())
+            .filter(|name| !name.forgotten)
+            .flat_map(|name| name.wordings.iter().map(|(_, w)| &**w))
+            .collect();
+        let carried = (views.iter())
+            .filter(|name| !name.forgotten && roots.contains(&root(&views, &name.id)))
+            .flat_map(|name| name.wordings.iter().map(|(_, w)| &**w));
+        if carried.into_iter().any(|wording| held.contains(wording)) {
+            points.insert(Point::Matching);
+        }
+        points
+    }
+
     fn live(views: &[NameView], id: &str) -> bool {
         views.iter().any(|view| view.id == id && !view.forgotten)
     }
@@ -352,6 +517,7 @@ impl NamesCore for VaultCore {
                 redo: Vec::new(),
                 undone: BTreeMap::new(),
                 door,
+                own: Vec::new(),
             },
         );
     }
@@ -533,8 +699,27 @@ impl NamesCore for VaultCore {
         Ok(())
     }
 
-    fn move_document(&mut self, _doc: DocId, _to: PlaceId) -> Outcome {
-        unreachable!("moves are #1595's; the sequences here have none")
+    fn move_document(&mut self, doc: DocId, to: PlaceId) -> Outcome {
+        let entry = self.docs.get(&doc).ok_or(Refusal::NotApplicable)?;
+        let destination = self.places.get(&to).ok_or(Refusal::NotApplicable)?;
+        let own = Owner::Document(entry.id.clone());
+        let taken = destination.kind == PlaceKind::Unfiled
+            && destination
+                .owner
+                .as_ref()
+                .is_some_and(|owner| *owner != own);
+        if entry.place == to || taken {
+            return Err(Refusal::NotApplicable);
+        }
+        let from = entry.place;
+        let translation = self.transfer(doc, to, None);
+        let entry = self.docs.get_mut(&doc).expect("a document");
+        // Gap 11: the move's own Undo is the only step left.
+        entry.undo = vec![Step::Move {
+            from,
+            back: inverse(&translation),
+        }];
+        Ok(())
     }
 
     fn undo(&mut self, doc: DocId) -> Outcome {
@@ -543,6 +728,12 @@ impl NamesCore for VaultCore {
         let entry = self.docs.get_mut(&doc).expect("a document");
         let step = entry.undo.pop().ok_or(Refusal::NotApplicable)?;
         match step {
+            // Decision 37: a move back, never refused; the move cleared the
+            // document's Redo.
+            Step::Move { from, back } => {
+                self.transfer(doc, from, Some(&back));
+                self.docs.get_mut(&doc).expect("a document").undo.clear();
+            }
             // An occurrence of a name forgotten since stays (Decision 52).
             Step::Marks(slots) => {
                 let mut taken = Vec::new();
@@ -595,6 +786,7 @@ impl NamesCore for VaultCore {
                     entry.undo.push(Step::Marks(again));
                 }
             }
+            Step::Move { .. } => unreachable!("an Undo never puts a move in Redo"),
             // The action again, only while the table is as the step found
             // it; refused, the step goes (docs/specs/names-actions.md).
             Step::Table(mut step) => {
@@ -734,6 +926,129 @@ impl NamesCore for VaultCore {
     }
 }
 
+/// `translation` the other way: for the Undo of the move it made.
+fn inverse(translation: &Translation) -> Translation {
+    Translation {
+        names: (translation.names.iter())
+            .map(|(from, to)| (to.clone(), from.clone()))
+            .collect(),
+        wordings: (translation.wordings.iter())
+            .map(|(from, to)| (to.clone(), from.clone()))
+            .collect(),
+    }
+}
+
+/// The points where the model's transfer and names-moves.md bring a move's
+/// names apart (#1589 note); `VaultCore::differs` reads them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Point {
+    Wordings = 1,
+    Names = 2,
+    Matching = 3,
+}
+
+/// `ops`, moves and all, side by side with the model as
+/// `check::run_against` runs them, aliases aside, to the first step the two
+/// part at. With it, the points of the first move (or its Undo) where the
+/// two bring names apart, before that step: empty, no such move explains it.
+fn with_moves(ops: &[Op]) -> (BTreeSet<Point>, Result<(), Failure>) {
+    let mut points = BTreeSet::new();
+    let result = compare_moving(ops, &mut points);
+    (points, result)
+}
+
+fn compare_moving(ops: &[Op], points: &mut BTreeSet<Point>) -> Result<(), Failure> {
+    let mut reference = check::Harness::new(Model::new());
+    reference.same_aliases = false;
+    let mut other = check::Harness::new(VaultCore::new());
+    for (step, op) in ops.iter().enumerate() {
+        let Some(action) = reference.resolve(op) else {
+            continue;
+        };
+        let core = &other.core;
+        let moving = match &action {
+            Action::Move { doc, to, .. } if core.place_of(*doc) != *to => Some((*doc, *to, None)),
+            Action::Undo(doc) => match core.docs.get(doc).and_then(|entry| entry.undo.last()) {
+                Some(Step::Move { from, back }) => Some((*doc, *from, Some(back))),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((doc, to, back)) = moving
+            && points.is_empty()
+        {
+            *points = core.differs(doc, to, back);
+        }
+        let expected = reference.apply(step, &action).map_err(|failure| Failure {
+            rule: "the reference model keeps the rules",
+            detail: failure.to_string(),
+            ..failure
+        })?;
+        let got = other.apply(step, &action)?;
+        if got != expected {
+            let detail = format!("{action:?}: {got:?}, model {expected:?}");
+            return Err(Failure {
+                step,
+                rule: "the same outcome as the model",
+                detail,
+            });
+        }
+        let (mut want, mut have) = (reference.observe(), other.observe());
+        want.shown.clear();
+        have.shown.clear();
+        if want != have {
+            return Err(Failure {
+                step,
+                rule: "the same restorations as the model",
+                detail: format!("model {want:?}\ncore {have:?}"),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Whether `ops` part from the model where no move brought names apart
+/// before.
+fn unexplained(ops: &[Op]) -> bool {
+    matches!(with_moves(ops), (points, Err(_)) if points.is_empty())
+}
+
+/// The model's sequences from `seeds`, moves and all, against the model:
+/// every step after a move the two bring apart is compared too, and only
+/// a parting no such move explains fails. Shrinks the first that does.
+fn keeps_the_model_rules_moving(seeds: Range<u64>) {
+    for seed in seeds {
+        let ops = generate::sequence(seed);
+        if unexplained(&ops) {
+            let ops = check::shrink(&ops, unexplained);
+            let failure = with_moves(&ops).1.expect_err("still fails");
+            panic!("seed {seed}: {failure}\n{}", generate::rust(&ops));
+        }
+    }
+}
+
+/// The first 150 sequences whose first move brought apart differs at
+/// `point` alone and that part from the model: their seeds and why.
+fn differences(point: Point) -> Vec<(u64, Failure)> {
+    let alone = BTreeSet::from([point]);
+    (1..=150)
+        .filter_map(|seed| match with_moves(&generate::sequence(seed)) {
+            (points, Err(failure)) if points == alone => Some((seed, failure)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn the_model_follows(point: Point) {
+    let failed = differences(point);
+    let seeds: Vec<u64> = failed.iter().map(|(seed, _)| *seed).collect();
+    assert!(
+        failed.is_empty(),
+        "{point:?}: seeds {seeds:?}; first: {}",
+        failed[0].1
+    );
+}
+
 /// The model's sequence for `seed`, its moves left out.
 fn without_moves(seed: u64) -> Vec<Op> {
     let ops = generate::sequence(seed).into_iter();
@@ -798,6 +1113,45 @@ fn the_door_keeps_the_model_rules_3() {
 #[test]
 fn the_door_keeps_the_model_rules_4() {
     keeps_the_model_rules(226..301);
+}
+
+// The same sequences with their moves, in four tests.
+#[test]
+fn the_door_moves_as_the_model_1() {
+    keeps_the_model_rules_moving(1..76);
+}
+
+#[test]
+fn the_door_moves_as_the_model_2() {
+    keeps_the_model_rules_moving(76..151);
+}
+
+#[test]
+fn the_door_moves_as_the_model_3() {
+    keeps_the_model_rules_moving(151..226);
+}
+
+#[test]
+fn the_door_moves_as_the_model_4() {
+    keeps_the_model_rules_moving(226..301);
+}
+
+#[test]
+#[ignore = "model transfer differs from names-moves.md (points 1–3, #1589 note) — enable when the model follows"]
+fn a_move_brings_only_the_wordings_referred_to_as_the_model_does() {
+    the_model_follows(Point::Wordings);
+}
+
+#[test]
+#[ignore = "model transfer differs from names-moves.md (points 1–3, #1589 note) — enable when the model follows"]
+fn a_move_brings_only_the_names_referred_to_as_the_model_does() {
+    the_model_follows(Point::Names);
+}
+
+#[test]
+#[ignore = "model transfer differs from names-moves.md (points 1–3, #1589 note) — enable when the model follows"]
+fn a_move_matches_name_by_name_as_the_model_does() {
+    the_model_follows(Point::Matching);
 }
 
 /// A Project with one document of two Person wordings, each named, the
