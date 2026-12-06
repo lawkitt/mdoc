@@ -8,6 +8,7 @@
 //! stored, applies one rule ([`rules`]) and writes the table only when it
 //! changed. [`MemoryNames`] applies the same rules to a table in memory,
 //! for a review begun before the Vault.
+mod admit;
 mod rules;
 #[cfg(test)]
 mod tests;
@@ -19,6 +20,7 @@ use crate::{
     seal::{Unseal, read_limited},
     vault::Access,
 };
+pub use admit::{Incoming, IncomingName, Standing, Uses, admit};
 use mdoc_pii::{
     Category,
     names::{
@@ -32,7 +34,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
     io,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 /// Whose table: a Project's, or an Unfiled Document's.
@@ -334,6 +339,8 @@ pub struct VaultNames {
     access: Access,
     owner: Owner,
     table: Mutex<Arc<NamesTable>>,
+    /// A commit another handle left changed the table since `reload`.
+    took: AtomicBool,
 }
 
 impl VaultNames {
@@ -342,6 +349,7 @@ impl VaultNames {
             access,
             owner,
             table: Mutex::new(Arc::new(table)),
+            took: AtomicBool::new(false),
         }
     }
 
@@ -365,11 +373,23 @@ impl VaultNames {
         let mut memory = self.memory();
         let changed = memory.revision != stored.revision;
         *memory = Arc::new(stored);
-        Ok(changed)
+        Ok(changed | self.took.swap(false, Ordering::SeqCst))
+    }
+
+    /// Takes `table`, which a commit just wrote under `.lock`; `found`: one
+    /// another handle left, which `reload` then reports.
+    pub(crate) fn took(&self, table: NamesTable, found: bool) {
+        *self.memory() = Arc::new(table);
+        self.took.fetch_or(found, Ordering::SeqCst);
     }
 
     fn memory(&self) -> MutexGuard<'_, Arc<NamesTable>> {
         self.table.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Shows `table`, which a Vault transaction wrote under `.lock`.
+    pub(crate) fn publish(&self, table: NamesTable) {
+        *self.memory() = Arc::new(table);
     }
 
     /// One transaction for `document` (`None`: for no document).
@@ -522,6 +542,7 @@ fn place_of(access: &Access, id: &str) -> Result<Option<String>, VaultError> {
 
 /// Record `id`, opened and authenticated under this Vault's key.
 fn loaded<R: Record>(access: &Access, id: &str) -> Result<R, VaultError> {
+    access.before_read()?;
     match load::<R>(&access.sealer, &R::path(&access.root, id), id) {
         Ok((record, _)) => Ok(record),
         Err(LoadError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(VaultError::NotFound {
@@ -553,6 +574,7 @@ pub(crate) fn read_table(access: &Access, owner: &Owner) -> Result<NamesTable, V
         kind: ObjectKind::Names,
         id: id.to_string(),
     };
+    access.before_read()?;
     let mut file = match File::open(names_path(&access.root, id)) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(NamesTable::default()),
