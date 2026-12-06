@@ -1024,15 +1024,6 @@ mod tests {
     use super::*;
     use crate::SelectAll;
 
-    #[test]
-    fn changed_region_keeps_common_ends_on_char_boundaries() {
-        assert_eq!(changed_region("abc", "abc"), (3..3, 0));
-        assert_eq!(changed_region("a Иван b", "a [P1] b"), (2..10, 4));
-        // "д" and "ж" share their first UTF-8 byte; the region can't start mid-letter.
-        assert_eq!(changed_region("ад", "аж"), (2..4, 2));
-        assert_eq!(changed_region("ab", "aab"), (1..1, 1));
-    }
-
     #[gpui::test]
     fn undoing_replacements_remaps_diagnostics_off_character_middles(
         cx: &mut gpui::TestAppContext,

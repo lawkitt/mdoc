@@ -47,7 +47,7 @@ jobs:
     with:
       os: windows
 
-  # With the timing tests, which the queue skips (ADR 0112), and Xcode 27 on
+  # With the timing test, which the queue skips (ADR 0112), and Xcode 27 on
   # iOS 27, which the queue does not test (ADR 0124); on main its core job
   # saves the core the archive restores (ios-release.yml).
   ios:

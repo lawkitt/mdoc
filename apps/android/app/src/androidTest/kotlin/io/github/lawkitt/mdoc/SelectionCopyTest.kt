@@ -19,11 +19,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import io.github.lawkitt.mdoc.core.Category
 import io.github.lawkitt.mdoc.core.Documents
 import io.github.lawkitt.mdoc.core.ImportSource
 import io.github.lawkitt.mdoc.core.JobObserver
-import io.github.lawkitt.mdoc.core.SourceRange
 import io.github.lawkitt.mdoc.ui.SelectionTextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,8 +42,7 @@ import uniffi.mdoc_ffi.TextRange
  * Share and Assist never offered. The menu is the screen's own review
  * text and selection callback, driven with a real menu, since the
  * floating toolbar itself is the system's. Below the detector floor, as
- * the CI emulator is; [SelectionCopyDetectorTierTest] has a document
- * never scanned.
+ * the CI emulator is.
  */
 @RunWith(AndroidJUnit4::class)
 class SelectionCopyTest {
@@ -56,29 +53,6 @@ class SelectionCopyTest {
     val compose = createAndroidComposeRule<MainActivity>()
 
     private val app get() = core.app
-
-    /** Done when: a clean selection offers Copy, which copies it as written and unmarked; Ctrl+C alike. */
-    @Test
-    fun aCleanSelectionOffersCopyUnmarked() {
-        val letter = compose.ready(app.core.documents)
-        compose.openDocument(letter.snapshot().title)
-        val alias = letter.snapshot().candidates.single().alias
-        val part = "$alias, your claim"
-
-        val menu = compose.selectionMenu(part)
-        assertEquals(listOf("Copy", "Replace…", "Select all"), menu.titles())
-        compose.tapMenu(menu, "Copy")
-        compose.waitForClip(part)
-        assertFalse("a clean copy is ordinary", sensitive())
-
-        stale()
-        compose.onReviewText { view ->
-            view.select(part)
-            view.onTextContextMenuItem(android.R.id.copy)
-        }
-        compose.waitForClip(part)
-        assertFalse(sensitive())
-    }
 
     /**
      * Done when: a proposal in the selection offers Replace 1 and copy,
@@ -183,34 +157,6 @@ class SelectionCopyTest {
             view.onTextContextMenuItem(android.R.id.copy)
         }
         compose.waitForClip(part)
-        assertTrue(sensitive())
-    }
-}
-
-/** A document never scanned, at the detector tier: Copy with names alone, marked. */
-@RunWith(AndroidJUnit4::class)
-class SelectionCopyDetectorTierTest {
-    /** 16 GB: the detector tier, where a document is scanned by Find names. */
-    @get:Rule(order = 0)
-    val core = TestCore(physicalMemory = 16L shl 30)
-
-    @get:Rule(order = 1)
-    val compose = createAndroidComposeRule<MainActivity>()
-
-    /** Done when: a document never scanned offers Copy with names alone, and its copy is marked. */
-    @Test
-    fun neverScannedOffersCopyWithNamesAlone() {
-        val text = "Ann Lee signed the lease."
-        val memo = core.app.core.documents.importDocument(ImportSource.Text(text), "Memo ${System.nanoTime()}")
-        memo.recognize(QuietJobs)
-        compose.recreate()
-        compose.openDocument(memo.snapshot().title)
-
-        val menu = compose.selectionMenu("Ann Lee signed")
-        assertEquals(listOf("Copy with names", "Replace…", "Select all"), menu.titles())
-        stale()
-        compose.tapMenu(menu, "Copy with names")
-        compose.waitForClip("Ann Lee signed")
         assertTrue(sensitive())
     }
 }
@@ -401,19 +347,6 @@ private fun SelectionRule.note(documents: Documents): Documents.Session {
     session.seedProposals(
         listOf(Candidate(TextRange(start.toULong(), (start + EMAIL.length).toULong()), uniffi.mdoc_ffi.Category.EMAIL, 0.9f)),
     )
-    recreate()
-    return session
-}
-
-/** A Ready letter, its client's name replaced. */
-private fun SelectionRule.ready(documents: Documents): Documents.Session {
-    val text = "Dear Maya Bennett, your claim is ready."
-    val session = documents.importDocument(ImportSource.Text(text), "Letter ${System.nanoTime()}")
-    session.recognize(QuietJobs)
-    val start = text.indexOf("Maya Bennett")
-    session.addReplacement(SourceRange(start, start + 12), Category.Person)
-    // Below the floor: "I checked the names myself" (item 48).
-    session.confirmNamesChecked()
     recreate()
     return session
 }

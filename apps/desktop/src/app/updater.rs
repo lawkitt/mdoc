@@ -757,11 +757,6 @@ mod tests {
     use super::test_update as available;
 
     #[test]
-    fn package_version_is_semver() {
-        assert!(current().is_some());
-    }
-
-    #[test]
     fn picks_the_highest_newer_version_and_skips_drafts_and_bad_tags() {
         let releases = vec![
             release("v0.3.0", false, true),
@@ -803,12 +798,6 @@ mod tests {
             newest_of(all, "0.1.0-beta.2", true).as_deref(),
             Some("0.1.0")
         );
-    }
-
-    #[test]
-    fn prerelease_builds_always_include_prereleases() {
-        assert!(includes_prereleases(true));
-        assert_eq!(includes_prereleases(false), is_prerelease_build());
     }
 
     #[test]

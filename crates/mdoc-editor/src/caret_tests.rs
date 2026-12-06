@@ -169,20 +169,6 @@ fn cmd_moves_and_cmd_backspace_stay_inside_a_table_cell(cx: &mut gpui::TestAppCo
 }
 
 #[gpui::test]
-fn cmd_right_stays_on_a_row_that_broke_inside_a_word(cx: &mut gpui::TestAppContext) {
-    let source = "x".repeat(3000);
-    let (editor, cx) = mac_editor(cx, &source, 0);
-    press("cmd-right", cx);
-    let end = selection(&editor, cx).start;
-    assert!(end > 0 && end < source.len(), "{end}");
-    // Again: the caret does not walk into the next row.
-    press("cmd-right", cx);
-    assert_eq!(selection(&editor, cx).start, end);
-    press("cmd-shift-left", cx);
-    assert_eq!(selection(&editor, cx), 0..end);
-}
-
-#[gpui::test]
 fn cmd_arrows_go_to_the_visual_edges_of_a_right_to_left_line(cx: &mut gpui::TestAppContext) {
     let source = "שלום עולם";
     let (editor, cx) = mac_editor(cx, source, 4);

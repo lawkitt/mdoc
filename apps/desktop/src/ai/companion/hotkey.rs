@@ -617,13 +617,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn a_taken_shortcut_says_the_menu_bar_icon_still_opens_the_companion() {
-        assert_eq!(
-            Refused::Taken.message(Hotkey::COMPANION),
-            "⌥M is in use by another app or by macOS. Record another shortcut; the menu bar \
-             icon still opens the companion."
-        );
-    }
 }

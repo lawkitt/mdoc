@@ -14,7 +14,7 @@
 # Builds the core (scripts/android/build-android-core.sh), the debug app and both
 # test APKs (they carry arm64), copies each phone's JUnit results to
 # target/android-device-test/<time>/ and fails when a phone fails or leaves
-# no results. CellularTest skips on a phone with no SIM, as Test Lab's are.
+# no results.
 # Test Lab needs gcloud signed in with the project set (the Android grill's
 # Maintainer actions); `gcloud firebase test android models list
 # --filter=form=PHYSICAL` lists the phones. A USB phone with a release mdoc

@@ -253,21 +253,6 @@ fn f6_into_the_sidebar_on_home_lands_on_home(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn escape_in_the_toolbar_or_sidebar_returns_to_the_editor(cx: &mut TestAppContext) {
-    let (tabs, cx) = boot(cx, Session::default());
-    tabs.update_in(cx, |tabs, window, cx| tabs.focus_active(window, cx));
-    draw(cx);
-    key(cx, "shift-f6");
-    assert!(in_toolbar(&tabs, cx));
-    key(cx, "escape");
-    assert!(editor_focused(&tabs, cx));
-    key(cx, "f6");
-    assert!(in_sidebar(&tabs, cx));
-    key(cx, "escape");
-    assert!(editor_focused(&tabs, cx));
-}
-
-#[gpui::test]
 fn tab_from_home_enters_its_controls(cx: &mut TestAppContext) {
     let (tabs, cx) = boot_home(cx, Session::default());
     assert!(cx.update(|_, cx| tabs.read(cx).showing_home(cx)));

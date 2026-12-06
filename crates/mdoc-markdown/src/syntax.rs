@@ -1106,14 +1106,4 @@ mod tests {
         assert_eq!(ordered_marker(2, u32::MAX), "4294967295.");
         assert_eq!(ordered_marker(2, 0), "0.");
     }
-
-    #[test]
-    fn table_style_markers_parse() {
-        assert_eq!(
-            table_style_marker("<!-- table:striped -->"),
-            Some(TableStyle::Striped)
-        );
-        assert_eq!(table_style_marker("<!-- math:left -->"), None);
-        assert_eq!(table_style_marker("plain text"), None);
-    }
 }

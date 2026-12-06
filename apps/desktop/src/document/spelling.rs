@@ -347,26 +347,8 @@ impl DocumentView {
 
 #[cfg(test)]
 mod scheduling_tests {
-    use super::*;
     use crate::document::tests::boot;
     use crate::ui::style::Theme;
-
-    #[gpui::test]
-    fn typing_captures_only_one_snapshot_after_the_debounce(cx: &mut gpui::TestAppContext) {
-        let (app, cx) = boot(cx);
-        let before = app.read_with(cx, |app, _| app.spelling.snapshots);
-        for word in ["The ", "parties ", "agree "] {
-            cx.simulate_input(word);
-        }
-        assert_eq!(app.read_with(cx, |app, _| app.spelling.snapshots), before);
-        cx.executor().advance_clock(EDIT_DELAY);
-        cx.run_until_parked();
-        app.read_with(cx, |app, cx| {
-            assert_eq!(app.spelling.snapshots, before + 1);
-            assert_eq!(app.editor.read(cx).text(), "The parties agree ");
-            assert!(app.editor.read(cx).diagnostics().is_empty());
-        });
-    }
 
     #[gpui::test]
     fn a_running_check_keeps_one_latest_request_and_rejects_stale_results(

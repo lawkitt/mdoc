@@ -1,8 +1,6 @@
 //! How a document tab draws: its header, the find bar with its controls,
 //! the Markdown and Original panes side by side, the notices, and the
 //! keys and menu commands the tab answers.
-#[cfg(test)]
-use super::RENDERS;
 use super::{
     ClosePdf, DismissImportWarning, DocumentView, ExportMarkdown, ExtractNative, Inspector,
     OcrState, OpenSourceReply, RunOcr, Save, ShowEditView, ShowNotes, ShowOriginalView,
@@ -34,8 +32,6 @@ const READING_WIDTH: f32 = 760.;
 
 impl Render for DocumentView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(test)]
-        RENDERS.with(|renders| renders.set(renders.get() + 1));
         // The before/after view follows the applied replacements.
         self.refresh_compare(window, cx);
         // The Share panel's reply box restores against the live mapping.

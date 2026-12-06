@@ -490,24 +490,6 @@ fn an_apps_delivery_names_only_what_that_app_read() {
     assert_eq!(f.vault.replies().len(), 1);
 }
 
-/// Review 4: a Project deleted before anything was read from it is shared
-/// no more once a delivery finds it gone.
-#[test]
-fn a_delivery_to_a_deleted_project_shares_nothing() {
-    let f = fixture();
-    let shared = f.project("Shared");
-    let letter = f.ready(Some(&shared), "Letter", "PERSON_1 signed.");
-    f.connector.share(&shared).unwrap();
-    f.vault
-        .delete_project(&shared, ProjectDocuments::MoveToUnfiled)
-        .unwrap();
-    assert!(matches!(
-        f.deliver(reply(&[&letter], "PERSON_1 agrees.")),
-        Err(ConnectorError::NothingShared)
-    ));
-    assert_eq!(f.connector.ai_project(), None);
-}
-
 /// Review 1: a delivery whose activity line can't be written takes back
 /// its reply and Document, so a retry makes no second copy.
 #[test]

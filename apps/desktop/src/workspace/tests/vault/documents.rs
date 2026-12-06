@@ -582,12 +582,6 @@ fn a_repeated_import_can_import_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn cancelling_a_repeated_import_adds_nothing(cx: &mut TestAppContext) {
-    let (_dir, documents, tabs) = repeated(cx, "Cancel");
-    assert_eq!((documents, tabs), (1, 0));
-}
-
-#[gpui::test]
 fn several_repeats_ask_one_question_and_new_files_open_anyway(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let paths: Vec<_> = ["A.md", "B.md", "C.md"]

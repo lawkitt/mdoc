@@ -1,11 +1,11 @@
 import UIKit
 import XCTest
 
-/// "I checked the names myself": below the
-/// floor, where the UI tests run, a pasted document's Copy for AI, Share,
-/// Ask AI and the title menu's Share each ask first. Cancel hands out nothing;
-/// confirming goes on with the same exit. It asks again after an edit, and
-/// never for unchanged text, relaunched too.
+/// "I checked the names myself": below the floor, where the UI tests run,
+/// a pasted document's Copy for AI and Ask AI each ask first. Cancel hands
+/// out nothing; confirming goes on with the same exit. It never asks again
+/// for unchanged text, relaunched too. Share, the title menu's Share and
+/// asking again after an edit are NamesCheckedTests'.
 final class NamesCheckedUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -128,42 +128,6 @@ final class NamesCheckedUITests: XCTestCase {
         expectCopied(true)
     }
 
-    /// Checked, then a sentence typed in edit mode: the next Copy asks
-    /// again.
-    @MainActor
-    func testAnEditAsksAgain() throws {
-        let app = pasted()
-        tapCopy(app)
-        question(app).buttons["I checked the names myself"].tap()
-        expectCopied(true)
-
-        let edit = app.buttons["edit-button"]
-        XCTAssertTrue(edit.waitForExistence(timeout: MdocUITest.timeout))
-        edit.tap()
-        let done = app.buttons["done-editing"]
-        XCTAssertTrue(done.waitForExistence(timeout: MdocUITest.timeout))
-        MdocUITest.tapIntoText(app)
-        MdocUITest.caretToTheEnd(app)
-        app.typeText(" Bring a coat.")
-        let text = app.textViews["document-text"]
-        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS 'Bring a coat.'"), timeout: MdocUITest.timeout))
-        done.tap()
-        XCTAssertTrue(edit.waitForExistence(timeout: MdocUITest.timeout))
-
-        tapCopy(app)
-        question(app).buttons["Cancel"].tap()
-        expectCopied(false)
-    }
-
-    /// The bar's Share asks, and confirming opens the share sheet.
-    @MainActor
-    func testShareAsksThenShares() throws {
-        let app = pasted()
-        app.buttons["primary-action"].tap()
-        question(app).buttons["I checked the names myself"].tap()
-        expectShareSheet(app)
-    }
-
     /// Ask AI asks, and confirming opens the share sheet for the AI app.
     @MainActor
     func testAskAIAsksThenShares() throws {
@@ -185,21 +149,6 @@ final class NamesCheckedUITests: XCTestCase {
         question(app).buttons["Cancel"].tap()
         XCTAssertFalse(app.otherElements["ActivityListView"].firstMatch.exists, "shared on Cancel")
         ask.tap()
-        question(app).buttons["I checked the names myself"].tap()
-        expectShareSheet(app)
-    }
-
-    /// The title menu's Share, which a row's Share shares its path with,
-    /// asks, and confirming shares from there. (A row lists Share only for
-    /// a scanned document, which never asks.)
-    @MainActor
-    func testTheMenusShareAsksThenShares() throws {
-        let app = pasted()
-        app.buttons["title-menu"].tap()
-        let share = MdocUITest.menuItem("Share", app)
-        XCTAssertTrue(share.waitForExistence(timeout: MdocUITest.timeout), "no Share in the menu")
-        XCTAssertTrue(share.isEnabled)
-        share.tap()
         question(app).buttons["I checked the names myself"].tap()
         expectShareSheet(app)
     }

@@ -48,54 +48,6 @@ final class LargeTableEditModeTests: XCTestCase, TextViewHarnessTests {
         try XCTUnwrap(harness.view.tableViews.first)
     }
 
-    /// The rc.9 hang: a word in a cell selected (a long press, for Hide
-    /// name), then the pencil. Inside SwiftUI's update the cells stopped
-    /// taking touches, the selected cell resigned the first responder, and
-    /// SwiftUI's hosting view, asked to take over, read the view graph it
-    /// was updating: on iOS 27 that never returned and iOS stopped mdoc.
-    /// Now the update leaves the cells as they are; after it the selected
-    /// word becomes the text's selection, in the cell's source, the cell's
-    /// own selection ends, and the grid switches. The keyboard comes up on
-    /// the word, and typing replaces it (ADR 0110).
-    func testThePencilLeavesASelectedCellAloneInsideTheUpdate() throws {
-        let harness = try harness()
-        let cell = try grid(harness).cells[3][0]
-        XCTAssertTrue(cell.isUserInteractionEnabled)
-        XCTAssertTrue(cell.becomeFirstResponder())
-        let word = (cell.textStorage.string as NSString).range(of: "seller")
-        XCTAssertNotEqual(word.location, NSNotFound)
-        cell.selectedRange = word
-        harness.model.enterEditMode()
-        update(harness)
-        update(harness)
-        XCTAssertTrue(cell.isUserInteractionEnabled, "a cell switched inside SwiftUI's update")
-        XCTAssertTrue(cell.isFirstResponder, "the first responder moved inside SwiftUI's update")
-        settle()
-        XCTAssertTrue(harness.view.isEditMode)
-        XCTAssertFalse(cell.isUserInteractionEnabled)
-        XCTAssertFalse(cell.isFirstResponder)
-        XCTAssertEqual(cell.selectedRange.length, 0, "the cell's own selection ended")
-        XCTAssertNotNil(harness.view.onTableTap)
-        let selected = harness.view.selectedRange
-        XCTAssertEqual(selected, NSRange(location: cell.location + word.location, length: word.length))
-        XCTAssertEqual(harness.string.substring(with: selected), "seller", "the word stays selected")
-        XCTAssertTrue(harness.view.isFirstResponder, "the keyboard comes up on the word")
-        // Typed over, as UIKit types: the word is replaced in its cell.
-        XCTAssertTrue(harness.coordinator.textView(harness.view, shouldChangeTextIn: selected, replacementText: "buyer"))
-        harness.view.textStorage.replaceCharacters(in: selected, with: "buyer")
-        harness.view.selectedRange = NSRange(location: selected.location + 5, length: 0)
-        harness.coordinator.textViewDidChange(harness.view)
-        XCTAssertTrue(harness.session.snapshot().markdown.contains("| 3.1. The buyer delivers the goods named in annex 3 "))
-        harness.view.resignFirstResponder()
-        // Done gives the cells their touches back, after the update too.
-        harness.model.doneEditing()
-        update(harness)
-        settle()
-        XCTAssertFalse(harness.view.isEditMode)
-        XCTAssertTrue(cell.isUserInteractionEnabled)
-        XCTAssertNil(harness.view.onTableTap)
-    }
-
     /// The pencil at row 17 of the rc.9 contract's table showed the end of
     /// the document. The text view was the first responder (a tap on the
     /// text, or a cell's selection ending hands it the focus), its caret

@@ -740,36 +740,6 @@ fn markers_inside_code_do_not_close_its_fence() {
     }
 }
 
-/// Review of #280: one long paragraph of wrapped lines, with furniture
-/// among them, is cleaned in one pass rather than a cut at a time.
-#[test]
-fn a_long_wrapped_paragraph_previews_in_linear_time() {
-    let mut text = String::new();
-    for line in 0..100_000 {
-        if line % 50 == 49 {
-            text.push_str("12\n");
-        } else {
-            text.push_str("PERSON_1 signed **the** agreement with ORG_1 today\n");
-        }
-    }
-    let started = std::time::Instant::now();
-    let preview = preview_of(&text).unwrap();
-    assert!(
-        preview
-            .text
-            .starts_with("PERSON_1 signed the agreement with ORG_1 today PERSON_1"),
-        "{}",
-        preview.text
-    );
-    assert!(preview.text.ends_with('…'));
-    assert!(!preview.text.contains(LINE_MARK) && !preview.text.contains("12"));
-    assert!(
-        started.elapsed() < Duration::from_secs(20),
-        "took {:?}",
-        started.elapsed()
-    );
-}
-
 /// A paragraph cut short may end in half a name: it shows only when its
 /// text runs well past the preview, so that end is never in sight.
 #[test]

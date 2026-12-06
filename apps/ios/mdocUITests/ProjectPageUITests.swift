@@ -1,10 +1,10 @@
 import XCTest
 
 /// The Vault sidebar and a Project's page (#1091 Decisions 9, 33, 34):
-/// New Project opens its page, titled with its name, with Documents,
-/// Replies and Names; its + adds into it; Delete Project asks what becomes
-/// of the documents, and either answer does what it says. Unfiled deletes
-/// documents selected together.
+/// New Project opens its page, titled with its name; its + adds into it;
+/// Delete Project asks what becomes of the documents, and moving them to
+/// Unfiled keeps them. Unfiled deletes the documents selected together and
+/// no other. The page's sections and Delete them are ProjectPageTests'.
 final class ProjectPageUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -41,8 +41,7 @@ final class ProjectPageUITests: XCTestCase {
         app.buttons["done-editing"].tap()
     }
 
-    /// New Project from the sidebar: its page opens on Documents, titled
-    /// with its name; Replies and Names show their empty states.
+    /// New Project from the sidebar: its page opens, titled with its name.
     @MainActor
     private func newProject(_ app: XCUIApplication, named name: String) {
         MdocUITest.revealSidebar(app)
@@ -99,25 +98,6 @@ final class ProjectPageUITests: XCTestCase {
         section.tap()
     }
 
-    /// The page's three segments, Documents first.
-    @MainActor
-    func testAProjectsPageHasDocumentsRepliesAndNames() throws {
-        let app = launch()
-        projectWithADocument(app)
-        let segments = app.segmentedControls["project-segments"]
-        XCTAssertTrue(segments.waitForExistence(timeout: MdocUITest.timeout))
-        XCTAssertEqual(segments.buttons.count, 3)
-        XCTAssertTrue(segments.buttons["Documents"].isSelected)
-        segments.buttons["Replies"].tap()
-        XCTAssertTrue(app.staticTexts["No replies yet"].waitForExistence(timeout: MdocUITest.timeout))
-        segments.buttons["Names"].tap()
-        XCTAssertTrue(app.staticTexts["No names yet"].waitForExistence(timeout: MdocUITest.timeout))
-        XCTAssertTrue(app.staticTexts["Always replace"].exists)
-        XCTAssertTrue(app.staticTexts["Never replace"].exists)
-        segments.buttons["Documents"].tap()
-        XCTAssertTrue(row(app, "Inventory of the flat").waitForExistence(timeout: MdocUITest.timeout))
-    }
-
     /// "Move its documents to Unfiled": the document is in Unfiled after.
     @MainActor
     func testDeletingAProjectCanMoveItsDocumentsToUnfiled() throws {
@@ -126,17 +106,6 @@ final class ProjectPageUITests: XCTestCase {
         deleteProject(app, answering: "Move its documents to Unfiled")
         openSection(app, "sidebar-unfiled")
         XCTAssertTrue(row(app, "Inventory of the flat").waitForExistence(timeout: MdocUITest.timeout), "moved to Unfiled")
-    }
-
-    /// "Delete them": the document goes with the Project.
-    @MainActor
-    func testDeletingAProjectCanDeleteItsDocuments() throws {
-        let app = launch()
-        projectWithADocument(app)
-        deleteProject(app, answering: "Delete them")
-        openSection(app, "sidebar-documents")
-        XCTAssertTrue(app.navigationBars["All Documents"].waitForExistence(timeout: MdocUITest.timeout))
-        XCTAssertTrue(row(app, "Inventory of the flat").waitForNonExistence(timeout: 5), "deleted with it")
     }
 
     /// Unfiled's Select: two of three documents deleted at once, under one

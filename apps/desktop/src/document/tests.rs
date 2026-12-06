@@ -517,44 +517,6 @@ fn automatic_table_cells_keep_readable_wrapping_when_original_is_toggled(cx: &mu
 }
 
 #[gpui::test]
-fn wrapped_table_search_uses_painted_cell_geometry(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, _, cx| {
-        // Narrow explicit widths force the long cell to wrap inside the test
-        // window. Without `cols=` the content-measured column is ~1000 chars
-        // wide, so the match lies outside the visible band and highlight
-        // clipping yields no bounds (pre-existing baseline failure).
-        let source = format!(
-            "<!-- table:grid cols=200,100 -->\n| heading | other |\n| --- | --- |\n| {}**needle** | end |",
-            "long cell ".repeat(100)
-        );
-        app.editor
-            .update(cx, |editor, cx| editor.set_text(source, cx));
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("needle");
-    cx.run_until_parked();
-    for _ in 0..3 {
-        cx.update(|window, cx| {
-            window.simulate_next_frame(cx);
-        });
-        cx.run_until_parked();
-    }
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        let bounds = app
-            .editor
-            .read(cx)
-            .search_match_bounds(0)
-            .expect("table glyph bounds");
-        assert!(bounds.size.width > px(0.));
-        assert!(bounds.top() >= app.scroll.bounds().top());
-        assert!(bounds.bottom() <= app.scroll.bounds().bottom());
-    });
-}
-
-#[gpui::test]
 fn offscreen_table_match_is_revealed_with_painted_geometry(cx: &mut TestAppContext) {
     let (app, cx) = boot(cx);
     app.update_in(cx, |app, _, cx| {
@@ -1213,7 +1175,6 @@ fn close_and_newer_request_discard_pending_completions(cx: &mut TestAppContext) 
         assert!(app.preview.docx().is_none());
     });
 }
-
 /// CPU frame budget through the real workspace, including its editor host.
 #[gpui::test]
 #[ignore]

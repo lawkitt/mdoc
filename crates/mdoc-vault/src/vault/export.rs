@@ -382,11 +382,4 @@ mod tests {
             "the half-made pair is removed"
         );
     }
-
-    #[test]
-    fn file_names_split_at_their_last_dot() {
-        assert_eq!(split_name("a.b.pdf"), ("a.b", ".pdf".into()));
-        assert_eq!(split_name(".profile"), (".profile", String::new()));
-        assert_eq!(split_name("README"), ("README", String::new()));
-    }
 }

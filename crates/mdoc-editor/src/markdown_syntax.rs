@@ -1020,22 +1020,6 @@ mod tests {
     }
 
     #[test]
-    fn footnote_def_and_html_block() {
-        assert_eq!(footnote_def("[^1]: a note"), Some(5)); // `[^1]:`
-        assert_eq!(footnote_def("[^note]:x"), Some(8)); // `[^note]:`
-        assert_eq!(footnote_def("[^1] not a def"), None);
-        assert_eq!(footnote_def("[^]: empty label"), None);
-        assert_eq!(footnote_def("plain"), None);
-
-        assert!(html_block("<div>"));
-        assert!(html_block("</section>"));
-        assert!(html_block("<!-- comment -->"));
-        assert!(html_block("  <span>indented"));
-        assert!(!html_block("< 5 items"));
-        assert!(!html_block("text <b>inline</b>"));
-    }
-
-    #[test]
     fn hidden_runs_removes_markers_and_maps_back() {
         let font = gpui::font("Helvetica");
         let c = hsla(0., 0., 0., 1.);

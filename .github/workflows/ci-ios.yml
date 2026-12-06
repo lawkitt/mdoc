@@ -13,8 +13,8 @@ name: CI iOS
 #                   unsigned and without tests.
 #   ci/ios (ui 1)   a third of the UI test classes
 #   ci/ios (ui 2)   (mdocUITests) each, by time, as scripts/ios/ios-ui-shards.sh
-#   ci/ios (ui 3)   packs them (ADR 0113); the timing tests run only with
-#                   `timing` (the nightly). A failed UI test retries once
+#   ci/ios (ui 3)   packs them (ADR 0113); the unit part's timing test runs
+#                   only with `timing` (the nightly). A failed UI test retries once
 #                   (ADR 0113): a pass on the retry keeps the part green and
 #                   is named. A UI part warms its Simulator up first, and
 #                   one whose test runner failed to start or hung before
@@ -40,7 +40,7 @@ on:
         type: boolean
         default: false
       timing:
-        description: Run the timing tests too (LivePreviewUITests' typing and Return times, CoreWiringTests' review tap), as the nightly does.
+        description: Run the timing test too (CoreWiringTests' review tap), as the nightly does.
         type: boolean
         default: false
       xcode:
@@ -58,7 +58,7 @@ on:
         type: boolean
         default: false
       timing:
-        description: Run the timing tests too.
+        description: Run the timing test too.
         type: boolean
         default: false
       xcode:
@@ -278,10 +278,9 @@ jobs:
       ui3_retried: ${{ steps.failed.outputs.ui3_retried }}
     env:
       PART: ${{ matrix.part }}
-      # The timing tests (LivePreviewUITests' typing and Return times, in
-      # ui 1, and CoreWiringTests' review tap, in unit) skip unless set:
-      # they only measure speed, about 4 minutes, so only the nightly runs
-      # them. xcodebuild passes TEST_RUNNER_<name> to the tests as <name>.
+      # The timing test (CoreWiringTests' review tap, in unit) skips unless
+      # set: it only measures speed, so only the nightly runs it. xcodebuild
+      # passes TEST_RUNNER_<name> to the tests as <name>.
       TEST_RUNNER_MDOC_TIMING_TESTS: ${{ inputs.timing && '1' || '' }}
       # A failed UI test retries once (ADR 0113): the Simulator's timing
       # noise. Unit, Rust, Android and script tests never retry.

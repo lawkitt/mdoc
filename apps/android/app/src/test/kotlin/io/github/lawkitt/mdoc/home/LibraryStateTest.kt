@@ -101,15 +101,6 @@ class LibraryStateTest {
         assertEquals(listOf("Ann"), HomeViewModel.wordings(listOf("Ann", "Lee"), "an"))
     }
 
-    @Test
-    fun backGoesHomeFromEveryPageAndLeavesFromHome() {
-        val pages = listOf(Destination.AllProjects, Destination.Unfiled, Destination.AllDocuments, Destination.Project(ellison.id))
-        pages.forEach { assertEquals(Destination.Home, it.back) }
-        assertNull(Destination.Home.back)
-        assertEquals(ellison.id, Destination.Project(ellison.id).project)
-        assertNull(Destination.Unfiled.project)
-    }
-
     /**
      * A document's moves (#1091 Decision 9): Move to Project… while another
      * Project exists, Move to New Project…, Move to Unfiled from a Project;

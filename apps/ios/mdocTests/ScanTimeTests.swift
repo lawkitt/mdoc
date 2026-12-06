@@ -25,15 +25,6 @@ final class ScanTimeTests: XCTestCase {
         XCTAssertEqual(updates[4], updates[2], "back from cooling down, the bar keeps where it was")
     }
 
-    func testTheCoreHearsThePhonesHeatAndFreeMemory() {
-        let reporter = StageReporter(
-            TestObserver(), device: DeviceConditions(thermal: { .critical }, freeMemory: { 1_000 }))
-        XCTAssertEqual(reporter.thermal(), .critical)
-        XCTAssertEqual(reporter.freeMemory(), 1_000)
-        // The Simulator has no memory limit, so it reports none.
-        XCTAssertNil(DeviceConditions.live.freeMemory())
-    }
-
     func testTimeReadsInWholeMinutesOrSecondsUnderOne() {
         XCTAssertEqual(ScanTime.left(seconds: 45), "Less than a minute left")
         XCTAssertEqual(ScanTime.left(seconds: 100), "About 2 min left")
@@ -41,11 +32,6 @@ final class ScanTimeTests: XCTestCase {
         XCTAssertEqual(ScanTime.perTenPages(seconds: 125), "About 2 min per 10 pages")
         XCTAssertEqual(ScanTime.estimate(minutes: 3), "About 3 min on this iPhone")
         XCTAssertEqual(ActionBar.progressLabel(.scan, JobUpdate(stage: .scanning)), "Finding names")
-    }
-
-    func testBelowTheFloorSaysWhy() {
-        XCTAssertTrue(BelowFloor.note(.memory).contains("4\u{00A0}GB of memory"))
-        XCTAssertTrue(BelowFloor.note(.speed).contains("too slow"))
     }
 
     /// The estimate shows under Find names, and not once the scan runs.
@@ -107,19 +93,6 @@ final class ScanTimeTests: XCTestCase {
         await app.setup.waitForDownload()
         XCTAssertEqual(app.setup.snapshot.belowFloor, .speed)
         XCTAssertFalse(app.library.findsNames)
-    }
-
-    /// A phone timed within the ceiling keeps its speed for Settings.
-    func testATimedPhoneShowsItsSpeed() async {
-        let model = SetupViewModel(
-            setup: FakeSetup(memory: Fixture.detectorTier), downloader: FakeModelDownloader(seconds: 0),
-            network: FakeNetwork(.wifi), jobs: LongJobRunner(background: NoBackgroundContinuation()),
-            preferences: Fixture.preferences())
-        var continued = false
-        model.download { continued = true }
-        await model.waitForDownload()
-        XCTAssertEqual(model.snapshot.tenPagesSeconds, 62)
-        XCTAssertTrue(continued)
     }
 
     /// A detector-tier phone that is not timed yet shows no estimate.

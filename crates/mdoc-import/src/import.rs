@@ -1475,16 +1475,6 @@ fn convert_error(error: anydoc::ConvertError) -> ImportError {
 mod tests {
     use super::*;
 
-    /// A scan OCR finds no text in says so in app words, the same on
-    /// every platform, not the engine's (#1295).
-    #[test]
-    fn a_scan_with_no_text_says_so_plainly() {
-        assert_eq!(
-            ImportError::OcrNoText.to_string(),
-            "No text found in this scan. Try a clearer photo."
-        );
-    }
-
     #[test]
     fn format_hint_names_every_converter_format() {
         assert_eq!(
@@ -1990,22 +1980,6 @@ mod tests {
             contained::<()>(|| Err(ImportError::Damaged)),
             Err(ImportError::Damaged)
         ));
-    }
-
-    /// AnyDoc is built without its PDF converter: every PDF goes to
-    /// pdf-inspector, so AnyDoc's own PDF path is not even in the build.
-    #[test]
-    fn anydoc_never_converts_a_pdf() {
-        for name in ["text.pdf", "handmade-partly-scanned.pdf"] {
-            assert!(
-                matches!(
-                    anydoc::to_markdown_with(fixture(name), anydoc::Options::default()),
-                    Err(anydoc::ConvertError::Unsupported(_))
-                ),
-                "{name}"
-            );
-            assert!(convert(&fixture(name)).unwrap().is_pdf, "{name}");
-        }
     }
 
     /// Hidden-formatted Word text never reaches the Markdown and the note

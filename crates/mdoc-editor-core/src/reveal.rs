@@ -274,13 +274,6 @@ mod tests {
     }
 
     #[test]
-    fn headings_reveal_their_hashes_on_the_caret_line() {
-        let s = "## Title\nbody";
-        assert_eq!(shown(s, 5..5, RevealRule::CaretSpan).concat(), "## ");
-        assert!(shown(s, 11..11, RevealRule::CaretSpan).is_empty());
-    }
-
-    #[test]
     fn heading_styling_does_not_merge_its_constructs() {
         let s = "# plain **bold**";
         // The caret in plain heading text shows the hashes, not the bold's

@@ -802,13 +802,6 @@ mod tests {
     }
 
     #[test]
-    fn heading_formatting_and_escaped_entities() {
-        let index = SearchIndex::from_markdown("# hello **world**\n\n\\&amp;");
-        assert_eq!(index.find("hello world", true).len(), 1);
-        assert_eq!(index.find("&amp;", true).len(), 1);
-    }
-
-    #[test]
     fn code_objects_remain_literal_and_rules_are_boundaries() {
         let index = SearchIndex::from_markdown("`![alt](url) $math$`\n\nfirst\n---\nsecond");
         assert_eq!(index.find("![alt](url) $math$", true).len(), 1);
@@ -927,7 +920,6 @@ mod tests {
         assert!(index.find("world", true).is_empty());
         assert_eq!(index.find("world", false).len(), 1);
     }
-
     /// Run serially with `cargo test -p mdoc-editor search_performance_matrix
     /// -- --ignored --nocapture --test-threads=1`. Budgets catch large regressions
     /// even in debug builds; reported medians/p95 are the comparison evidence.

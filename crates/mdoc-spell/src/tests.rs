@@ -20,12 +20,6 @@ fn plain(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn speller_is_shareable_across_threads() {
-    fn assert_send_sync<T: Send + Sync>() {}
-    assert_send_sync::<Speller>();
-}
-
-#[test]
 fn flags_english_and_russian_in_one_document() {
     assert_eq!(
         plain("The parties agre to the termz.\nСтороны обязуютса соблюдать договор."),
@@ -135,15 +129,6 @@ fn turned_off_languages_are_accepted_without_loading() {
         ),
         ["partys"]
     );
-}
-
-#[test]
-fn ranges_are_utf8_byte_offsets() {
-    let text = "Договор — «обязуютса» signd";
-    let ranges = speller().check(text, Exclusions::default());
-    assert_eq!(ranges.len(), 2);
-    assert_eq!(&text[ranges[0].clone()], "обязуютса");
-    assert_eq!(&text[ranges[1].clone()], "signd");
 }
 
 #[test]

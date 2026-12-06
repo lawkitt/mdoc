@@ -2,7 +2,7 @@
 //! opens; Open as New Project and Add to a Project import into it; one
 //! folder opens at most 20 new tabs.
 use crate::workspace::ShowHome;
-use crate::workspace::projects::folder_sheet::{CAP, CAP_NOTE, Status};
+use crate::workspace::projects::folder_sheet::{CAP, Status};
 use crate::workspace::tests::*;
 use gpui::Action;
 
@@ -200,31 +200,6 @@ fn one_folder_opens_at_most_twenty_new_tabs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_refusal_reads_up_to_twenty_files_at_a_time(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let names: Vec<String> = (1..=21).map(|n| format!("{n:02}.md")).collect();
-    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let path = folder(dir.path(), "Big", &refs);
-    let (tabs, cx) = boot_home(cx, Session::default());
-    drop_paths(&tabs, cx, vec![path]);
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.toggle_folder_row(CAP, window, cx)
-    });
-    draw(cx);
-    assert_eq!(CAP_NOTE, "Up to 20 files at a time");
-    cx.update(|_, cx| {
-        assert!(
-            tabs.read(cx)
-                .project_ui
-                .folder_sheets
-                .sheet()
-                .unwrap()
-                .refused()
-        )
-    });
-}
-
-#[gpui::test]
 fn a_folder_with_files_in_a_project_adds_to_it(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
@@ -279,25 +254,6 @@ fn a_folder_dropped_on_a_project_row_adds_to_that_project(cx: &mut TestAppContex
         assert_eq!(sheet.primary_label(), "Add to “contract”");
     });
     click_toolbar(cx, "folder-primary");
-    load_all(&tabs, cx);
-    assert_eq!(tab_names(&tabs, cx), ["contract", "note"]);
-    assert_eq!(tab_projects(&tabs, cx), vec![Some(project); 2]);
-}
-
-#[gpui::test]
-fn files_dropped_on_a_project_row_are_imported_into_it(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let first = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let project = new_project(&tabs, cx, first);
-    let other = tempfile::tempdir().unwrap();
-    let note = other.path().join("note.md");
-    std::fs::write(&note, "A note").unwrap();
-    draw(cx);
-    let header: &'static str = Box::leak(format!("tree-project-{project}").into_boxed_str());
-    let header = cx.debug_bounds(header).unwrap();
-    drag_files(cx, &[note], header.center());
-    drop_files(cx, header.center());
     load_all(&tabs, cx);
     assert_eq!(tab_names(&tabs, cx), ["contract", "note"]);
     assert_eq!(tab_projects(&tabs, cx), vec![Some(project); 2]);

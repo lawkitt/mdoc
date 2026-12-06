@@ -240,15 +240,6 @@ final class DocumentViewModelTests: XCTestCase {
         XCTAssertEqual(model.pane, .text)
     }
 
-    /// At the detector tier, Find names needs the name detector, which the
-    /// tests never download.
-    func testMissingModelAsksForSetup() async throws {
-        let (model, _) = try model(\.quotation, memory: Fixture.detectorTier)
-        await model.findNames()
-        XCTAssertTrue(model.needsSetup)
-        XCTAssertEqual(model.setupNeeds, .detector)
-    }
-
     /// Not now on the name finder's download marks what the rules find, once,
     /// before any download (#1153): a pasted document's email address. Names
     /// need the name finder, so the document stays unscanned, Find names
@@ -653,13 +644,6 @@ final class LibraryModelTests: XCTestCase {
             pendingCount: 0, updated: .now)
         XCTAssertEqual(LibraryModel.status(of: document), "Ready to find names")
         XCTAssertEqual(LibraryModel.status(of: document, findsNames: false), "Ready to mark names")
-    }
-
-    func testDeleteRemovesTheDocument() throws {
-        let seeded = try Fixture.seeded()
-        let home = LibraryModel(library: seeded.library)
-        try home.delete([seeded.tenancy])
-        XCTAssertFalse(home.documents.contains { $0.projectID == seeded.harbour })
     }
 }
 

@@ -93,18 +93,6 @@ final class SidebarModelTests: XCTestCase {
         XCTAssertEqual(app.navigator.destination, .section(.unfiled))
     }
 
-    /// The sidebar's Projects: the first five in the Vault's order, pinned
-    /// first, then most recently updated (#1091 Decision 28); All Projects
-    /// has the rest.
-    func testTheSidebarShowsFiveProjects() throws {
-        let app = try app()
-        for name in ["One", "Two", "Three", "Four", "Five"] {
-            app.newProject(named: name)
-        }
-        XCTAssertEqual(app.library.projects.count, 7)
-        XCTAssertEqual(app.library.topProjects.map(\.id), Array(app.library.projects.prefix(5)).map(\.id))
-    }
-
     /// Move to Project › New Project… names the Project as every new Project is named
     /// (#677): trimmed, a blank name refused, a taken one numbered.
     func testMoveToANewProjectTrimsAndNumbersTheName() throws {

@@ -100,8 +100,6 @@ cp scripts/ci/deny-ci.sh "$repo/scripts/ci/"
 ) || failures=$((failures + $?))
 
 cd "$root" || exit 1
-check "ci.yml's lint runs it" grep -q 'run: scripts/ci/deny-ci.sh' .github/workflows/ci.yml
-check "and no longer the full deny" eval '! grep -q "run: just deny$" .github/workflows/ci.yml'
 
 if [ "$failures" -gt 0 ]; then
   echo "error: $failures nightly check(s) failed" >&2

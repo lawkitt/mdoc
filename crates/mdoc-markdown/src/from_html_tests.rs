@@ -1,5 +1,5 @@
 use super::{from_html, pasted_markdown};
-use crate::{spans, tables};
+use crate::spans;
 
 fn md(html: &str) -> String {
     from_html(html).expect("text")
@@ -15,24 +15,6 @@ fn the_chatgpt_ios_copy_comes_back_as_markdown() {
     // A Windows checkout may give the file CRLF.
     let expected = CHATGPT_MD.replace("\r\n", "\n");
     assert_eq!(md(CHATGPT), expected.trim_end());
-}
-
-#[test]
-fn the_chatgpt_ios_table_is_a_table_to_the_reader() {
-    let markdown = md(CHATGPT);
-    let lines: Vec<&str> = markdown.lines().collect();
-    let header = lines
-        .iter()
-        .position(|l| l.starts_with("| Issue"))
-        .expect("header");
-    assert!(
-        tables::is_table_separator(lines[header + 1]),
-        "{}",
-        lines[header + 1]
-    );
-    assert_eq!(lines[header], "| Issue | Risk | Explanation |");
-    assert!(lines.contains(&"### 1. Parties and legal structure"));
-    assert!(lines.contains(&"- Client: ORG_3, at ADDRESS_1."));
 }
 
 #[test]

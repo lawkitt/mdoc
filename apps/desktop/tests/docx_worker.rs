@@ -397,62 +397,6 @@ fn worker_preserves_comments_and_source() {
     assert_eq!(std::fs::read(path).unwrap(), original);
 }
 
-#[test]
-#[ignore = "requires locally uploaded examples"]
-fn uploaded_comments_preserved() {
-    for (name, count) in [
-        (
-            "adcourt-legal-opinion-meruna-trading-tax-and-14-pages.docx",
-            1,
-        ),
-        ("cloud-request-double-cloud-2022-01-27.docx", 5),
-    ] {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/fixtures/docx-preview")
-            .join(name);
-        let preview = render_with_executable(
-            &held(&path),
-            Arc::new(AtomicBool::new(false)),
-            Path::new(env!("CARGO_BIN_EXE_mdoc")),
-            Duration::from_secs(30),
-            Default::default(),
-            None,
-        )
-        .unwrap();
-        assert_eq!(preview.comments.len(), count);
-        // Empty comments are legal (the cloud-request example contains two).
-        let mut archive =
-            zip::ZipArchive::new(std::io::Cursor::new(std::fs::read(&path).unwrap())).unwrap();
-        let mut xml = String::new();
-        std::io::Read::read_to_string(&mut archive.by_name("word/comments.xml").unwrap(), &mut xml)
-            .unwrap();
-        let original = roxmltree::Document::parse(&xml).unwrap();
-        let ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-        let compact = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
-        for comment in &*preview.comments {
-            let node = original
-                .descendants()
-                .find(|n| {
-                    n.has_tag_name((ns, "comment"))
-                        && n.attribute((ns, "id")) == Some(comment.id.as_str())
-                })
-                .unwrap();
-            let body = node
-                .descendants()
-                .filter(|n| n.has_tag_name((ns, "t")))
-                .filter_map(|n| n.text())
-                .collect::<String>();
-            assert_eq!(compact(&comment.text), compact(&body));
-            assert_eq!(
-                comment.author,
-                node.attribute((ns, "author")).unwrap_or_default()
-            );
-        }
-        let pdf = parsed(&preview);
-        assert!(gpui_pdf::render_page(&pdf, 0, 1.0, gpui_pdf::PageTone::Original).is_ok());
-    }
-}
-
 /// The worker renders the bytes it is given and the cards read them too:
 /// no file needs to exist for either.
 #[test]

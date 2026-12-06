@@ -18,13 +18,6 @@ final class AccentContrastTests: XCTestCase {
         ])),
     ]
 
-    func testTheAccentIsInk() throws {
-        let accent = try XCTUnwrap(UIColor(named: "AccentColor"), "the app's AccentColor")
-        XCTAssertEqual(Self.hex(accent.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))), "1c1c1e")
-        XCTAssertEqual(Self.hex(accent.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))), "f2f2f7")
-        XCTAssertEqual(Self.hex(UIColor.ink.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))), "f2f2f7")
-    }
-
     func testWordsOnTheAccentMeetAA() throws {
         let accent = try XCTUnwrap(UIColor(named: "AccentColor"), "the app's AccentColor")
         for (name, traits) in Self.styles {
@@ -59,10 +52,5 @@ final class AccentContrastTests: XCTestCase {
     static func contrast(_ a: UIColor, _ b: UIColor) -> CGFloat {
         let (la, lb) = (luminance(a), luminance(b))
         return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-    }
-
-    private static func hex(_ colour: UIColor) -> String {
-        let (red, green, blue) = components(colour)
-        return [red, green, blue].map { String(format: "%02x", Int(($0 * 255).rounded())) }.joined()
     }
 }

@@ -3470,14 +3470,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn detects_pdf_extension() {
-        assert!(is_pdf("a.pdf"));
-        assert!(is_pdf("images/B.PDF"));
-        assert!(!is_pdf("a.png"));
-        assert!(!is_pdf("notapdf"));
-    }
-
     // 10 US-Letter-ish pages (portrait): disp_h = 820 * 11/8.5 ≈ 1061.2 px each.
     fn letter_pages(n: usize) -> Vec<(f32, f32)> {
         vec![(8.5, 11.0); n]

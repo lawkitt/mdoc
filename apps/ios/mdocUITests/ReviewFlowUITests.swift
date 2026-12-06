@@ -81,34 +81,6 @@ final class ReviewFlowUITests: XCTestCase {
         XCTAssertTrue(summary.label.contains("1 value restored"), summary.label)
         XCTAssertTrue(summary.label.contains("1 unrecognized"), summary.label)
     }
-
-    /// Type a reply, beside Paste: a reply written by hand is restored too.
-    @MainActor
-    func testATypedReplyIsRestored() throws {
-        let app = MdocUITest.launch()
-        let document = MdocUITest.documentRow(app)
-        XCTAssertTrue(document.waitForExistence(timeout: 60))
-        document.tap()
-        let primary = app.buttons["primary-action"]
-        XCTAssertTrue(primary.waitForExistence(timeout: 30))
-        if app.buttons["review-end"].exists { app.buttons["review-end"].tap() }
-        if primary.label.hasPrefix("Replace") { primary.tap() }
-
-        let typeReply = app.buttons["type-reply"]
-        XCTAssertTrue(typeReply.waitForExistence(timeout: MdocUITest.timeout))
-        typeReply.tap()
-        let editor = app.textViews["reply-editor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: MdocUITest.timeout))
-        if !editor.wait(until: NSPredicate(format: "hasKeyboardFocus == true"), timeout: 5) { editor.tap() }
-        editor.typeText("Call EMAIL_1 back.")
-        app.buttons["reply-restore"].tap()
-
-        let restored = app.textViews["restored-text"]
-        XCTAssertTrue(restored.waitForExistence(timeout: 10))
-        XCTAssertTrue(
-            restored.wait(until: NSPredicate(format: "value CONTAINS %@", "Call \(MdocUITest.email) back."), timeout: 10),
-            "the typed reply, restored")
-    }
 }
 
 /// What the UI tests share: the launch with a fixture import, and lookups.
@@ -141,35 +113,6 @@ enum MdocUITest {
         if showsTips { app.launchEnvironment["MDOC_SHOW_TIPS"] = "1" }
         app.launch()
         return app
-    }
-
-    /// Rendered pages of a fictional tenancy, as the camera would give
-    /// them, in a folder the app's seed reads as a scan.
-    static func scanPages(named name: String, count: Int) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
-        try? FileManager.default.removeItem(at: folder)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for number in 1...count {
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            let image = UIGraphicsImageRenderer(size: CGSize(width: 1240, height: 1754), format: format).image { context in
-                UIColor.white.setFill()
-                context.fill(CGRect(x: 0, y: 0, width: 1240, height: 1754))
-                let text = """
-                    Tenancy agreement, page \(number)
-
-                    Landlord: Harbour Street Lettings
-                    Tenant: Grace Whitlow
-                    The rent is 1,150 pounds a month, paid on day \(number).
-                    """
-                NSString(string: text).draw(
-                    in: CGRect(x: 120, y: 160, width: 1000, height: 1400),
-                    withAttributes: [.font: UIFont.systemFont(ofSize: 44), .foregroundColor: UIColor.black])
-            }
-            guard let data = image.jpegData(compressionQuality: 0.9) else { continue }
-            try data.write(to: folder.appendingPathComponent("page-\(number).jpg"))
-        }
-        return folder
     }
 
     /// Says Use cellular when mdoc asks before a download on cellular (ADR

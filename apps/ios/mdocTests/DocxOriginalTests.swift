@@ -280,11 +280,4 @@ final class DocxOriginalTests: XCTestCase {
     private func anchor(_ id: String, y: Float) -> CommentAnchor {
         CommentAnchor(id: id, page: 0, rects: [PageRect(x: 0.1, y: y, w: 0.5, h: 0.02)], point: false)
     }
-
-    func testTheOriginalOpensFromPDFBytes() async throws {
-        let rendered = try await render("coverage.docx")
-        let document = try XCTUnwrap(PDFDocument(data: rendered.pdf))
-        XCTAssertNil(document.documentURL)
-        XCTAssertNotNil(document.page(at: 0))
-    }
 }

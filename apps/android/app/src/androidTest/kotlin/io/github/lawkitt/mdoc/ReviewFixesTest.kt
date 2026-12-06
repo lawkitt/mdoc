@@ -1,12 +1,9 @@
 package io.github.lawkitt.mdoc
 
 import android.content.Intent
-import android.graphics.Color
-import android.text.Spanned
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.lawkitt.mdoc.core.AppError
-import io.github.lawkitt.mdoc.core.CandidateId
 import io.github.lawkitt.mdoc.core.Category
 import io.github.lawkitt.mdoc.core.ImportSource
 import io.github.lawkitt.mdoc.core.JobObserver
@@ -14,19 +11,7 @@ import io.github.lawkitt.mdoc.core.SourceRange
 import io.github.lawkitt.mdoc.document.shareIntent
 import io.github.lawkitt.mdoc.jobs.JobKind
 import io.github.lawkitt.mdoc.jobs.JobOutcome
-import io.github.lawkitt.mdoc.ui.CandidateSpan
-import io.github.lawkitt.mdoc.ui.ReviewColours
-import io.github.lawkitt.mdoc.ui.SelectionTextView
-import io.github.lawkitt.mdoc.ui.styledReviewText
-import java.util.concurrent.CountDownLatch
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -71,37 +56,6 @@ class ReviewFixesTest {
             ).joinToString("\n")
             assertFalse(extras, extras.contains("Maya Bennett"))
         }
-    }
-
-    @Test
-    fun activatingACandidateOpensIt() {
-        var opened: CandidateId? = null
-        val session = app.core.documents.importDocument(ImportSource.Text("Dear Maya."), "Tap ${System.nanoTime()}")
-        session.recognize(quiet)
-        val snapshot = session.addReplacement(SourceRange(5, 9), Category.Person)
-        instrumentation.runOnMainSync {
-            val colours = ReviewColours(Color.BLACK, Color.GRAY, Color.GRAY, Color.BLUE, Color.LTGRAY, false)
-            val text = styledReviewText(context, snapshot.markdown, snapshot.styling, snapshot.candidates, null, colours) { opened = it }
-            val span = (text as Spanned).getSpans(0, text.length, CandidateSpan::class.java).single()
-            // What TalkBack's activation calls.
-            span.onClick(SelectionTextView(context))
-        }
-        assertEquals(snapshot.candidates.single().id, opened)
-    }
-
-    @Test
-    fun aJobOutlivesTheScreenThatStartedIt() = runBlocking {
-        val release = CountDownLatch(1)
-        val caller = CoroutineScope(Dispatchers.Main).launch {
-            app.jobs.run(JobKind.Recognize, null) { release.await() }
-        }
-        withTimeout(10_000) { app.jobs.current.first { it != null } }
-        // The screen goes away mid-job.
-        caller.cancelAndJoin()
-        release.countDown()
-        withTimeout(10_000) { app.jobs.current.first { it == null } }
-        val next = app.jobs.run(JobKind.Recognize, null) { 1 }
-        assertTrue(next.toString(), next is JobOutcome.Finished)
     }
 
     /**

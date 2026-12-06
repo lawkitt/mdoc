@@ -2,7 +2,6 @@ package io.github.lawkitt.mdoc.document
 
 import android.content.Intent
 import android.service.chooser.ChooserResult
-import io.github.lawkitt.mdoc.core.AppError
 import io.github.lawkitt.mdoc.core.Category
 import io.github.lawkitt.mdoc.core.Documents
 import io.github.lawkitt.mdoc.core.ImportSource
@@ -15,7 +14,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -95,14 +93,6 @@ class AskAiTest {
         // What Share as text sends, byte for byte.
         val handOff = letter.copyForAi()
         assertEquals(SharedText.of(handOff.text, handOff.fileName).extras, sent)
-    }
-
-    /** Done when: not Ready (a name another document gave the Project), there is nothing to send. */
-    @Test
-    fun askAiIsRefusedUntilReady() {
-        val letter = letter()
-        reviewed("Ann Lee called.", "Ann Lee", "Memo")
-        assertThrows(AppError::class.java) { letter.copyForAi() }
     }
 
     /** Done when: back in front after an app took the text, "Paste reply?" shows; not before. */

@@ -147,7 +147,7 @@ private struct ForwardedEnvironment: ViewModifier {
 /// The panels under the screen and the screen over them, moved by one pan.
 final class DrawerController: UIViewController, UIGestureRecognizerDelegate {
     /// A drag and the slide after it, as an animation interval whose
-    /// hitches a device test measures (DeviceTapTimingUITests).
+    /// hitches Instruments shows.
     private static let signposter = OSSignposter(subsystem: "io.github.lawkitt.mdoc", category: "Drawer")
 
     /// One side's panel and what SwiftUI said about it.
