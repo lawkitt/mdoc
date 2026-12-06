@@ -756,10 +756,15 @@ fn decision_76_within_one_reply_an_alias_names_one_name() {
     let mut model = model();
     replied_and_moved(&mut model);
     // An edit that adds a second PERSON_1 token, then one that deletes the
-    // first: both name Boris.
-    model.edit_reply(ReplyId(1), A, &[0, 1]).unwrap();
+    // first: both copies, and the one left, name Boris, never Anna who
+    // shows PERSON_1 here.
+    model.edit_reply(ReplyId(1), A, &[1, 1]).unwrap();
     let boris = model.reference(A, 0);
     assert_eq!(model.reply_names(ReplyId(1)), [boris, boris]);
+    assert_eq!(
+        model.restore_reply(ReplyId(1)),
+        [wording("Boris"), wording("Boris")]
+    );
     model.edit_reply(ReplyId(1), A, &[1]).unwrap();
     assert_eq!(model.reply_names(ReplyId(1)), [boris]);
     assert_eq!(model.restore_reply(ReplyId(1)), [wording("Boris")]);
@@ -1251,4 +1256,43 @@ fn decision_88_a_category_undone_gives_back_the_alias_shown_last() {
     assert_eq!(shown(&model, A, 0), "ORG_1");
     model.undo(A).unwrap();
     assert_eq!(shown(&model, A, 0), "PERSON_1");
+}
+
+#[test]
+fn an_arriving_generated_alias_raises_the_numbering() {
+    // names-moves.md: `given` rises over every alias a move adds, so no
+    // new name is numbered below a generated alias kept on arrival.
+    let mut model = model();
+    model.add_document(A, P, text(&["Anna", "Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.add_document(B, P, text(&["Boris"]));
+    model.name_wording(B, &[0]).unwrap();
+    model.move_document(B, Q).unwrap();
+    assert_eq!(shown(&model, B, 0), "PERSON_2");
+    let c = DocId(3);
+    model.add_document(c, Q, text(&["Peter"]));
+    model.name_wording(c, &[0]).unwrap();
+    assert_eq!(shown(&model, c, 0), "PERSON_3");
+}
+
+#[test]
+fn decision_89_an_undo_refreshes_no_check_of_a_name_changed_since() {
+    // #1618's regression on the model: the category step checks Anna and
+    // Boris; the names list renames Anna; undoing the unmerge writes Boris
+    // alone, so the category's Undo still sees Anna's rename.
+    let mut model = model();
+    model.add_document(A, P, text(&["Anna", "Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
+    model
+        .set_category(&at(A, 1), Category::Organization)
+        .unwrap();
+    let anna = shown(&model, A, 0);
+    model.rename(&row(P, &anna), "CLIENT").unwrap();
+    model.unmerge(&at(A, 1)).unwrap();
+    model.undo(A).unwrap();
+    assert_eq!(model.undo(A), Err(Refusal::Changed));
+    assert_eq!(shown(&model, A, 0), "CLIENT");
 }

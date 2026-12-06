@@ -260,8 +260,9 @@ impl Table {
     /// Gap 3: an arriving name keeps its alias where this table never gave
     /// it, else it gets a fresh one.
     /// names.md: the numbering rises with every custom alias of a
-    /// generated one's shape, so it never gives a number below one taken.
-    fn take_custom(&mut self, alias: &str) {
+    /// generated one's shape, and names-moves.md with every alias a move
+    /// adds, so it never gives a number below one taken.
+    fn rise_over(&mut self, alias: &str) {
         let Some(category) = generated(alias) else {
             return;
         };
@@ -947,9 +948,7 @@ fn insert_arrival(destination: &mut Table, from: &Name, id: Id, link: Option<Id>
     };
     let mut name = Name::new(from.category, alias.clone(), wordings, destination.revision);
     name.custom = from.custom && alias == from.alias;
-    if name.custom {
-        destination.take_custom(&alias);
-    }
+    destination.rise_over(&alias);
     name.link = link;
     name.forgotten = forgotten;
     destination.names.insert(id, name);
@@ -1095,7 +1094,7 @@ impl NamesCore for Model {
         name.custom = !(earlier && generated(alias).is_some());
         let to_custom = name.custom;
         if name.custom {
-            table.take_custom(alias);
+            table.rise_over(alias);
         }
         let checks = table.write(&[root]);
         if let Some(other) = homonym.flatten() {
