@@ -542,19 +542,22 @@ fn place_of(access: &Access, id: &str) -> Result<Option<String>, VaultError> {
 
 /// Record `id`, opened and authenticated under this Vault's key.
 fn loaded<R: Record>(access: &Access, id: &str) -> Result<R, VaultError> {
-    access.before_read()?;
-    match load::<R>(&access.sealer, &R::path(&access.root, id), id) {
-        Ok((record, _)) => Ok(record),
-        Err(LoadError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(VaultError::NotFound {
-            kind: R::KIND,
-            id: id.to_string(),
-        }),
-        Err(LoadError::Io(e)) => Err(e.into()),
-        Err(LoadError::Rejected | LoadError::Damaged) => Err(VaultError::Damaged {
-            kind: R::KIND,
-            id: id.to_string(),
-        }),
-    }
+    access.settled(
+        || match load::<R>(&access.sealer, &R::path(&access.root, id), id) {
+            Ok((record, _)) => Ok(record),
+            Err(LoadError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+                Err(VaultError::NotFound {
+                    kind: R::KIND,
+                    id: id.to_string(),
+                })
+            }
+            Err(LoadError::Io(e)) => Err(e.into()),
+            Err(LoadError::Rejected | LoadError::Damaged) => Err(VaultError::Damaged {
+                kind: R::KIND,
+                id: id.to_string(),
+            }),
+        },
+    )
 }
 
 /// A Vault error as the door answers it: a missing owner or document is
@@ -569,12 +572,14 @@ fn door_error(error: VaultError) -> NameError {
 /// `owner`'s table as stored: empty when there is none, `Damaged` when it
 /// does not open.
 pub(crate) fn read_table(access: &Access, owner: &Owner) -> Result<NamesTable, VaultError> {
-    let id = owner.id();
+    access.settled(|| stored_table(access, owner.id()))
+}
+
+fn stored_table(access: &Access, id: &str) -> Result<NamesTable, VaultError> {
     let damaged = || VaultError::Damaged {
         kind: ObjectKind::Names,
         id: id.to_string(),
     };
-    access.before_read()?;
     let mut file = match File::open(names_path(&access.root, id)) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(NamesTable::default()),

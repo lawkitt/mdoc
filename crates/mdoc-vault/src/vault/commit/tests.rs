@@ -15,6 +15,7 @@ const KEY: [u8; 32] = [7; 32];
 
 /// The ids of a Vault with a Project, its Document, two replies of that
 /// Document and the Project's table of names.
+#[derive(Clone)]
 struct Ids {
     project: String,
     document: String,
@@ -272,6 +273,32 @@ fn the_next_commit_makes_the_last_removal_durable_before_it_stages() {
     assert_eq!(*synced_first.lock().unwrap(), Some(true));
     assert_eq!(vault.project(&ids.project).unwrap().name, "Lease 3");
     assert_clean(&root);
+}
+
+/// A read paused once it found no `commit.enc`, while another handle
+/// commits and stops after replacing the Project, before its Document:
+/// the read finishes the commit before it answers, so the Project it
+/// returns comes with the rest of the commit.
+#[test]
+fn a_read_that_found_no_commit_finishes_one_made_before_it_reads() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let (at, then) = (root.clone(), ids.clone());
+    crate::vault::AFTER_PROBE.set(Some(Box::new(move || {
+        let rename = (
+            ObjectKind::Project,
+            then.project.clone(),
+            Stage::AfterRename,
+        );
+        drop(crash_at(&at, &then, &rename));
+        assert!(commit_path(&at).exists());
+    })));
+    assert_eq!(reader.project(&ids.project).unwrap().name, "Lease 2");
+    assert!(crate::vault::AFTER_PROBE.take().is_none(), "never paused");
+    assert_clean(&root);
+    assert_eq!(seen_by(&reader, &ids), seen(AFTER));
 }
 
 /// A handle open before another stopped after the commit point finishes
