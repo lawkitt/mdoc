@@ -90,8 +90,9 @@ impl Vault {
         }
         let list = serde_json::to_vec(&listed).map_err(io::Error::from)?;
         let list = (self.access).seal_within(ObjectKind::Commit, COMMIT_ID, &list)?;
-        // Taking `.lock` finished any commit before, so `commit/` holds
-        // nothing that will be published.
+        // One a failed commit left under this same lock is finished first,
+        // so `commit/` then holds nothing that will be published.
+        finish_found(&self.access, lock)?;
         sweep_unlisted(&self.root);
         for (kind, id, bytes) in &staged {
             self.check_alive()?;
@@ -100,9 +101,12 @@ impl Vault {
                 return Err(VaultError::Crashed);
             }
         }
+        // Each step's renames are durable before the next begins.
+        sync_dir(&self.root.join(STAGED))?;
         let path = commit_path(&self.root);
         (self.access).write_sealed(ObjectKind::Commit, COMMIT_ID, &path, &list)?;
-        finish(&self.access, lock, &listed)?;
+        sync_dir(&self.root)?;
+        finish(&self.access, lock, &listed, false)?;
         self.write_manifest_debounced(&mut self.state())
     }
 }
@@ -131,7 +135,9 @@ pub(super) fn finish_found(access: &Access, lock: &WriteLock<'_>) -> Result<(), 
     {
         return Err(damaged());
     }
-    finish(access, lock, &listed)
+    finish(access, lock, &listed, true)?;
+    access.state().finished = true;
+    Ok(())
 }
 
 /// `commit.enc` that does not open: what every read and write answers
@@ -143,10 +149,16 @@ pub(super) fn damaged() -> VaultError {
     }
 }
 
-/// Publish each listed entry, remove `commit.enc`, and note them in the
-/// handle. A staged file already gone was published, so finishing twice
-/// gives the same files.
-fn finish(access: &Access, _lock: &WriteLock<'_>, listed: &[Listed]) -> Result<(), VaultError> {
+/// Publish each listed entry, note them in the handle, and remove
+/// `commit.enc`; `found`: a commit another handle left. A staged file
+/// already gone was published, so finishing twice gives the same files.
+fn finish(
+    access: &Access,
+    _lock: &WriteLock<'_>,
+    listed: &[Listed],
+    found: bool,
+) -> Result<(), VaultError> {
+    let mut dirs = HashSet::from([access.root.join(STAGED)]);
     for item in listed {
         access.check_alive()?;
         let to = destination(&access.root, item.kind, &item.id).ok_or_else(damaged)?;
@@ -159,8 +171,10 @@ fn finish(access: &Access, _lock: &WriteLock<'_>, listed: &[Listed]) -> Result<(
                 std::fs::create_dir_all(dir)?;
             }
             std::fs::rename(&from, &to)?;
+            dirs.extend(to.parent().map(Path::to_path_buf));
             Stage::AfterRename
         } else {
+            dirs.extend(to.parent().map(Path::to_path_buf));
             remove_sealed(&to)?;
             Stage::Removed
         };
@@ -169,18 +183,22 @@ fn finish(access: &Access, _lock: &WriteLock<'_>, listed: &[Listed]) -> Result<(
         }
     }
     access.check_alive()?;
+    for dir in &dirs {
+        sync_dir(dir)?;
+    }
+    // Noted before `commit.enc` goes: a failed removal finishes it again.
+    note(access, listed, found);
     remove_sealed(&commit_path(&access.root))?;
     if access.fault(ObjectKind::Commit, COMMIT_ID, Stage::Removed) {
         return Err(VaultError::Crashed);
     }
-    note(access, listed);
     Ok(())
 }
 
 /// Note each entry in the handle's summaries, written revisions and tables
 /// of names, as an ordinary write and removal do. A record that does not
 /// read back now is left to the next check.
-fn note(access: &Access, listed: &[Listed]) {
+fn note(access: &Access, listed: &[Listed], found: bool) {
     let mut state = access.state();
     for item in listed {
         let id = item.id.as_str();
@@ -202,7 +220,7 @@ fn note(access: &Access, listed: &[Listed]) {
                 } else if let (Some(door), Ok(table)) =
                     (doors.get(&owner), read_table(access, &owner))
                 {
-                    door.took(table);
+                    door.took(table, found);
                 }
             }
             _ => {}
@@ -258,6 +276,20 @@ fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = File::create(path)?;
     file.write_all(bytes)?;
     file.sync_all()
+}
+
+/// Make the renames and removals in `dir` durable. Windows offers no
+/// sync of a folder: NTFS journals them.
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    match File::open(dir) {
+        Ok(dir) => dir.sync_all()?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
 }
 
 fn commit_path(root: &Path) -> PathBuf {

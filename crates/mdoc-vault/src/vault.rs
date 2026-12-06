@@ -142,6 +142,8 @@ struct State {
     /// A summary changed since the manifest was last written.
     dirty: bool,
     manifest_written: Option<Instant>,
+    /// A commit another handle left was finished since the last refresh.
+    finished: bool,
 }
 
 /// What writes an object: shared by the handle and its tables of names,
@@ -242,12 +244,10 @@ impl Vault {
             // A ReplyHandle removes nothing: the app sweeps.
             if writes_manifest {
                 sweep_temp_files(&vault.root);
-                sweep_orphans(&vault.root);
-                sweep_orphan_names(&vault.root);
-                staging::sweep_staging(&vault.root);
-                commit::sweep_unlisted(&vault.root);
             }
-            // Finished before the check, which then reads what it published.
+            // Finished before the sweeps, which would take a record it
+            // publishes for an orphan, and before the check, which then
+            // reads what it published.
             let unopened = match commit::finish_found(&vault.access, &lock) {
                 Err(VaultError::Damaged {
                     kind: ObjectKind::Commit,
@@ -258,6 +258,12 @@ impl Vault {
                     false
                 }
             };
+            if writes_manifest && !unopened {
+                sweep_orphans(&vault.root);
+                sweep_orphan_names(&vault.root);
+                staging::sweep_staging(&vault.root);
+                commit::sweep_unlisted(&vault.root);
+            }
             let (mut manifest, mut opened) =
                 match Manifest::read(&vault.access.sealer, &vault.manifest_path()) {
                     Ok(Some(manifest)) => (manifest, ManifestCheck::Current),
@@ -365,10 +371,10 @@ impl Vault {
     /// object files again, under `.lock` and after finishing a commit, so
     /// it never lists half of one. `true` when anything changed.
     pub fn refresh(&self) -> Result<bool, VaultError> {
-        // A commit finished on taking the lock is noted, not found again.
-        let pending = commit::pending(&self.root)?;
         let _lock = self.held_lock()?;
-        Ok(self.rescan()? | pending)
+        // A commit finished on taking a lock is noted, not found again.
+        let finished = std::mem::take(&mut self.state().finished);
+        Ok(self.rescan()? | finished)
     }
 
     /// [`Self::refresh`] without taking `.lock`.

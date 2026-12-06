@@ -32,7 +32,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
     io,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 /// Whose table: a Project's, or an Unfiled Document's.
@@ -334,6 +337,8 @@ pub struct VaultNames {
     access: Access,
     owner: Owner,
     table: Mutex<Arc<NamesTable>>,
+    /// A commit another handle left changed the table since `reload`.
+    took: AtomicBool,
 }
 
 impl VaultNames {
@@ -342,6 +347,7 @@ impl VaultNames {
             access,
             owner,
             table: Mutex::new(Arc::new(table)),
+            took: AtomicBool::new(false),
         }
     }
 
@@ -365,12 +371,14 @@ impl VaultNames {
         let mut memory = self.memory();
         let changed = memory.revision != stored.revision;
         *memory = Arc::new(stored);
-        Ok(changed)
+        Ok(changed | self.took.swap(false, Ordering::SeqCst))
     }
 
-    /// Takes `table`, which a commit just wrote under `.lock`.
-    pub(crate) fn took(&self, table: NamesTable) {
+    /// Takes `table`, which a commit just wrote under `.lock`; `found`: one
+    /// another handle left, which `reload` then reports.
+    pub(crate) fn took(&self, table: NamesTable, found: bool) {
         *self.memory() = Arc::new(table);
+        self.took.fetch_or(found, Ordering::SeqCst);
     }
 
     fn memory(&self) -> MutexGuard<'_, Arc<NamesTable>> {

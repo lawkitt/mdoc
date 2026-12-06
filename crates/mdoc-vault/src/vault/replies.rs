@@ -438,6 +438,8 @@ impl Vault {
     /// The ids of the identities that Document `document`'s replies are
     /// bound to; `None` when one of them may be a reply that does not open.
     pub fn reply_bound(&self, document: &str) -> Option<HashSet<String>> {
+        // Held through the reads, so no commit is half seen.
+        let _lock = self.held_lock().ok()?;
         let (replies, unopened) = self.current_replies().ok()?;
         if unopened {
             return None;

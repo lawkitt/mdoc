@@ -3,7 +3,7 @@
 use super::{Entry, STAGED, commit_path};
 use crate::{
     DocumentOrigin, Fault, FaultHook, NamesTable, NewDocument, NewProject, NewReply, ObjectKind,
-    Owner, ReplyHandle, ReplyOwner, Saved, SourceKind, Stage, Vault, VaultError, WriteStep,
+    Owner, ReplyHandle, ReplyOwner, Saved, SourceKind, Stage, Vault, VaultError, WriteStep, new_id,
     seal::MAX_FILE,
 };
 use std::{
@@ -266,7 +266,9 @@ fn a_door_finishes_a_commit_and_the_handle_notes_it() {
     let door = reader.names(&Owner::Project(ids.project.clone())).unwrap();
     let staged = (ObjectKind::Commit, "commit".to_string(), Stage::AfterRename);
     drop(crash_at(&root, &ids, &staged));
-    assert!(!door.reload().unwrap(), "took the table on finishing");
+    // Taken on finishing, and still reported once to whoever reloads.
+    assert!(door.reload().unwrap());
+    assert!(!door.reload().unwrap());
     assert_eq!(door.table().revision, 5);
     let summary = (reader.documents().into_iter())
         .find(|summary| summary.id == ids.document)
@@ -391,4 +393,80 @@ fn only_one_record_over_the_limit_refuses_a_commit() {
         reply.markdown.len()
     );
     assert_clean(&root);
+}
+
+/// A Project and its table committed together: open finishes the commit
+/// before its sweeps, which would take the table published first for one
+/// whose Project is gone.
+#[test]
+fn open_finishes_a_commit_before_it_sweeps() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let vault = Vault::open(&root, &KEY).unwrap();
+    let mut project = vault.project(&ids.project).unwrap();
+    project.id = new_id().unwrap();
+    project.name = "New".into();
+    let table = NamesTable {
+        revision: 3,
+        ..NamesTable::default()
+    };
+    let entries = vec![
+        put(ObjectKind::Names, &project.id, &table),
+        put(ObjectKind::Project, &project.id, &project),
+    ];
+    drop(vault);
+    let at = (ObjectKind::Names, project.id.clone(), Stage::AfterRename);
+    let hook: FaultHook = Arc::new(move |step: &WriteStep<'_>| {
+        if (step.kind, step.id, step.stage) == (at.0, at.1.as_str(), at.2) {
+            Fault::Crash
+        } else {
+            Fault::Continue
+        }
+    });
+    let crashing = Vault::open_with_hook(&root, &KEY, hook).unwrap();
+    let lock = crashing.write_lock().unwrap();
+    assert!(matches!(
+        crashing.commit(&lock, entries),
+        Err(VaultError::Crashed)
+    ));
+    drop(lock);
+    drop(crashing);
+    let vault = Vault::open(&root, &KEY).unwrap();
+    assert_eq!(vault.project(&project.id).unwrap().name, "New");
+    let names = vault.names(&Owner::Project(project.id.clone())).unwrap();
+    assert_eq!(names.table().revision, 3);
+    assert_clean(&root);
+}
+
+/// A handle that finishes a commit removing a Document notes the removal:
+/// its old copy of it saves as `Skipped`, as after its own delete.
+#[test]
+fn a_finished_removal_skips_an_old_copy() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let old = reader.document(&ids.document).unwrap();
+    let hook: FaultHook = Arc::new(|step: &WriteStep<'_>| {
+        if (step.kind, step.stage) == (ObjectKind::Commit, Stage::AfterRename) {
+            Fault::Crash
+        } else {
+            Fault::Continue
+        }
+    });
+    let crashing = Vault::open_with_hook(&root, &KEY, hook).unwrap();
+    let lock = crashing.write_lock().unwrap();
+    let remove = Entry::Remove {
+        kind: ObjectKind::Document,
+        id: ids.document.clone(),
+    };
+    assert!(matches!(
+        crashing.commit(&lock, vec![remove]),
+        Err(VaultError::Crashed)
+    ));
+    drop(lock);
+    drop(crashing);
+    assert_eq!(reader.save_document(&old).unwrap(), Saved::Skipped);
+    assert!(!crate::manifest::document_path(&root, &ids.document).exists());
 }
