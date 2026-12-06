@@ -24,8 +24,9 @@ use std::fmt;
 /// `mdoc_vault::OwnerRecords` will hand the converter (#1595 part c).
 #[derive(Clone, Debug, Default)]
 pub struct OwnerJson {
-    /// Empty when none is stored.
-    pub table: NamesTable,
+    /// `None` when none is stored; one stored with no names (only
+    /// `given`) is kept as it is.
+    pub table: Option<NamesTable>,
     /// The Project's record; `None` for an Unfiled Document's owner.
     pub project: Option<Vec<u8>>,
     /// Each document's record; `None`: it does not open.
@@ -71,6 +72,9 @@ pub enum Reason {
     Newer(u32),
     /// Its saved review does not fit its text.
     DoesNotFit,
+    /// Its v0.4.0 review names one of several who held an alias, and its
+    /// wordings do not tell which (Decision 80).
+    AliasHeldTwice(String),
     /// Its owner's names have a category this version does not know.
     UnknownCategory(String),
     /// Its names cannot be admitted into its owner's table.
@@ -84,6 +88,9 @@ impl fmt::Display for Reason {
             Self::ProjectDoesNotOpen => f.write_str("Its Project's record could not be read."),
             Self::Newer(_) => f.write_str("Its review was saved by a newer mdoc."),
             Self::DoesNotFit => f.write_str("Its saved review does not match its text."),
+            Self::AliasHeldTwice(alias) => {
+                write!(f, "Its {alias} was held by more than one name.")
+            }
             Self::UnknownCategory(token) => {
                 write!(f, "Its names include an unknown kind, {token}.")
             }
@@ -102,7 +109,7 @@ pub fn admit_owner(
     new_id: &mut dyn FnMut() -> Result<NameId, NameError>,
 ) -> OwnerNames {
     let mut answer = OwnerNames {
-        table: owner.table.clone(),
+        table: owner.table.clone().unwrap_or_default(),
         ..OwnerNames::default()
     };
     let mut documents: Vec<(u64, String, String, Result<old::Document, Reason>)> = (owner
@@ -154,7 +161,7 @@ pub fn admit_owner(
             .unwrap_or_default(),
     };
     let ids = table::Ids::of(&mapping);
-    if answer.table.names.is_empty() {
+    if owner.table.is_none() {
         match table::table_of(&mapping) {
             Ok(table) => answer.table = table,
             Err(reason) => {
@@ -217,15 +224,14 @@ fn admit_document(
         return Err(Reason::Newer(review.format));
     }
     if review.lacks_keys() {
-        review
-            .fill_keys(
-                |alias| {
-                    (mapping.identity_named(alias))
-                        .map(|i| (i.id.clone(), i.alias == alias, i.folded.clone()))
-                },
-                &mut |_| new_id(),
-            )
-            .map_err(Reason::Names)?;
+        review.fill_keys(
+            |alias, wordings| {
+                let holder = (mapping.holder(alias, wordings))
+                    .map_err(|()| Reason::AliasHeldTwice(alias.to_string()))?;
+                Ok(holder.map(|i| (i.id.clone(), i.alias == alias, i.folded.clone())))
+            },
+            &mut |_| new_id().map_err(Reason::Names),
+        )?;
     }
     if !review.fits(&record.markdown) {
         return Err(Reason::DoesNotFit);

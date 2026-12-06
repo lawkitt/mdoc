@@ -121,6 +121,29 @@ impl Mapping {
         self.identities.iter().find(|i| i.names(alias))
     }
 
+    /// The identity a review's `alias` names, its identity holding
+    /// `wordings`: the one identity that held the alias; of several (an
+    /// alias Decision 80 gives to one), the one that holds any of
+    /// `wordings`, else, when it holds none, the one Decision 80 keeps it
+    /// for. `Err` when the wordings name none of them, or more than one.
+    pub fn holder(&self, alias: &str, wordings: &[&str]) -> Result<Option<&Identity>, ()> {
+        let holders: Vec<&Identity> = self.identities.iter().filter(|i| i.names(alias)).collect();
+        if holders.len() < 2 {
+            return Ok(holders.first().copied());
+        }
+        if wordings.is_empty() {
+            let current = holders.iter().find(|i| i.alias == alias);
+            return Ok(current.or(holders.first()).copied());
+        }
+        let holding: Vec<&Identity> = (holders.into_iter())
+            .filter(|i| i.originals.iter().any(|o| wordings.contains(&o.as_str())))
+            .collect();
+        match holding.as_slice() {
+            [one] => Ok(Some(one)),
+            _ => Err(()),
+        }
+    }
+
     /// The identity `identity` shows as: the end of its merge links.
     pub fn root<'a>(&'a self, mut identity: &'a Identity) -> &'a Identity {
         // At most one step per identity: a cycle stops.
@@ -196,6 +219,14 @@ pub(crate) struct ReplyToken {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub(crate) struct Reply {
     pub id: String,
+    // Read so that a record the Vault's reader refuses does not open
+    // (`mdoc_vault::Reply`'s required fields).
+    #[serde(rename = "owner")]
+    _owner: mdoc_vault::ReplyOwner,
+    #[serde(rename = "title")]
+    _title: String,
+    #[serde(rename = "created")]
+    _created: u64,
     pub markdown: String,
     pub bindings: Vec<Binding>,
     /// `None` for a reply saved without a tab, or before 0.5.0.
@@ -206,12 +237,18 @@ pub(crate) struct Reply {
 /// What the converter reads of an old Project record.
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Project {
-    // Read so that a record of no Project's shape, such as `{}`, does
-    // not open.
+    // Read so that a record the Vault's reader refuses, such as `{}`, does
+    // not open (`mdoc_vault::Project`'s required fields).
     #[serde(rename = "id")]
     _id: String,
     #[serde(rename = "name")]
     _name: String,
+    #[serde(rename = "created")]
+    _created: u64,
+    #[serde(rename = "updated")]
+    _updated: u64,
+    #[serde(rename = "revision")]
+    _revision: u64,
     #[serde(default)]
     pub mapping: Mapping,
     /// Dismissed merge hints, as the identities' primary wordings.
@@ -224,6 +261,22 @@ pub(crate) struct Project {
 /// What the converter reads of an old Document record.
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Document {
+    // Read so that a record the Vault's reader refuses does not open
+    // (`mdoc_vault::Document`'s required fields).
+    #[serde(rename = "id")]
+    _id: String,
+    #[serde(rename = "project")]
+    _project: Option<String>,
+    #[serde(rename = "title")]
+    _title: String,
+    #[serde(rename = "source_kind")]
+    _source_kind: mdoc_vault::SourceKind,
+    #[serde(rename = "created")]
+    _created: u64,
+    #[serde(rename = "updated")]
+    _updated: u64,
+    #[serde(rename = "revision")]
+    _revision: u64,
     pub markdown: String,
     /// An Unfiled Document's own names.
     #[serde(default)]
@@ -370,17 +423,21 @@ impl SavedReview {
     }
 
     /// Give each identity saved without an id one, as the Vault did at
-    /// read: `by_alias` gives the id of the mapping's identity its alias
-    /// names, whether that is its alias now, and the ids folded into it;
+    /// read: `by_alias` gives, for an alias and the wordings the identity
+    /// holds, the id of the mapping's identity it names, whether that is its
+    /// alias now, and the ids folded into it, or fails;
     /// else `fallback` gives one. An id goes to one identity only, first to
     /// the one whose alias is that identity's alias now. Unlike the
     /// original, `fallback` may fail: the converter gives a fresh id.
     pub fn fill_keys<E>(
         &mut self,
-        by_alias: impl Fn(&str) -> Option<(String, bool, Vec<String>)>,
+        by_alias: impl Fn(&str, &[&str]) -> Result<Option<(String, bool, Vec<String>)>, E>,
         fallback: &mut dyn FnMut(u64) -> Result<String, E>,
     ) -> Result<(), E> {
         let mut given: Vec<String> = Vec::new();
+        let held: Vec<(u64, Vec<String>)> = (self.wordings().into_iter())
+            .map(|(number, held)| (number, held.into_iter().map(String::from).collect()))
+            .collect();
         for current in [true, false] {
             for at in 0..self.identities.len() {
                 let identity = &self.identities[at];
@@ -390,7 +447,11 @@ impl SavedReview {
                 // The alias it has now: an edit's, else its own.
                 let edited = self.policy.edited.iter().position(|e| e.id == identity.id);
                 let alias = edited.map_or(&identity.alias, |e| &self.policy.edited[e].alias);
-                let found = by_alias(alias);
+                let wordings: Vec<&str> = (held.iter())
+                    .find(|(number, _)| *number == identity.id)
+                    .map(|(_, held)| held.iter().map(String::as_str).collect())
+                    .unwrap_or_default();
+                let found = by_alias(alias, &wordings)?;
                 if current && !found.as_ref().is_some_and(|(_, now, _)| *now) {
                     continue;
                 }

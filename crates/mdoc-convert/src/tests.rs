@@ -138,7 +138,7 @@ fn owner(project: Option<Value>, documents: &[Value], replies: &[Value]) -> Owne
             .collect()
     };
     OwnerJson {
-        table: NamesTable::default(),
+        table: None,
         project: project.as_ref().and_then(bytes),
         documents: records(documents),
         replies: records(replies),
@@ -701,8 +701,15 @@ fn a_stored_table_is_kept() {
         changed: 3,
     });
     stored.revision = 3;
-    owner.table = stored.clone();
+    owner.table = Some(stored.clone());
     assert_eq!(admitted(&owner).table, stored);
+    // One stored with no names, only `given`, is kept too.
+    let given = NamesTable {
+        given: vec![(Category::Person, 7)],
+        ..NamesTable::default()
+    };
+    owner.table = Some(given.clone());
+    assert_eq!(admitted(&owner).table, given);
 }
 
 #[test]
@@ -970,4 +977,145 @@ fn an_unused_identity_does_not_come() {
     assert_eq!(answer.failed, []);
     assert_eq!(answer.documents[0].1.incoming.names.len(), 1);
     assert_eq!(answer.table.names.len(), 1);
+}
+
+/// A v0.4.0 reply saved without tokens whose passport zone names a
+/// forgotten identity, or one by an id since folded: it reads, the folded
+/// one as its survivor and its check digit cut off by the wording.
+#[test]
+fn a_tokenless_reply_reads_a_zone_of_a_forgotten_or_folded_identity() {
+    let mut forgotten = person("f", "IDENTITY_1", &[]);
+    forgotten.category = "IDENTITY".into();
+    let mut survivor = person("n", "IDENTITY_2", &["760531842"]);
+    survivor.category = "IDENTITY".into();
+    survivor.folded = vec!["o".into()];
+    let names = mapping(vec![forgotten, survivor]);
+    let zone = "2RUS9104123F3102154<<<<<<<<<<<<<<06";
+    let reply = |id: &str, alias: &str, identity: &str| {
+        json!({
+            "id": id,
+            "owner": {"project": "p"},
+            "title": "Answer",
+            "markdown": format!("{alias}{zone}"),
+            "created": 5,
+            "bindings": [{"alias": alias, "identity": identity}],
+        })
+    };
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[],
+        &[
+            reply("r1", "IDENTITY_1", "f"),
+            reply("r2", "IDENTITY_2", "o"),
+        ],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(answer.unread_replies, Vec::<String>::new());
+    assert!(
+        answer.replies[0]
+            .tokens
+            .iter()
+            .all(|(_, id)| id.is_none() || id.as_deref() == Some("f"))
+    );
+    assert_eq!(answer.replies[1].tokens, [(0..10, Some("n".to_string()))]);
+}
+
+/// A v0.4.0 review's alias that several identities held (Decision 80)
+/// names the one whose wordings it holds; when they tell nothing, its
+/// document fails.
+#[test]
+fn a_v0_4_0_alias_held_twice_names_by_its_wordings() {
+    let mut x = person("x", "PERSON_1", &["Xenia"]);
+    x.previous = vec!["PERSON_5".into()];
+    let y = person("y", "PERSON_5", &["Yuri"]);
+    let names = mapping(vec![x, y]);
+    let text = "PERSON_5 met PERSON_1.";
+    let yuri = as_v0_4_0(review(
+        text,
+        &[
+            seen("", "PERSON_5", Category::Person, &["Yuri"]),
+            seen("", "PERSON_1", Category::Person, &["Xenia"]),
+        ],
+    ));
+    let unknown = as_v0_4_0(review(
+        text,
+        &[
+            seen("", "PERSON_5", Category::Person, &["Xavier"]),
+            seen("", "PERSON_1", Category::Person, &["Xenia"]),
+        ],
+    ));
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[
+            document("d1", Some("p"), 1, text, yuri.clone()),
+            document("d2", Some("p"), 2, text, unknown),
+        ],
+        &[],
+    );
+    let answer = admitted(&owner);
+    let (_, d1) = &answer.documents[0];
+    assert_eq!(d1.name(local(&yuri, "PERSON_5")), Some(&"y".to_string()));
+    assert_eq!(wordings(&answer.table, "x"), some(&["Xenia"]));
+    assert_eq!(
+        answer.failed,
+        [Failed {
+            document: "d2".into(),
+            title: "Title d2".into(),
+            reason: Reason::AliasHeldTwice("PERSON_5".into()),
+        }]
+    );
+}
+
+/// A record the Vault's reader refuses (a required field missing or of
+/// the wrong kind) does not open, and brings no name.
+#[test]
+fn a_record_missing_a_required_field_does_not_open() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let text = "PERSON_1 met PERSON_2.";
+    let saved = review(
+        text,
+        &[
+            seen("a", "PERSON_1", Category::Person, &["Anna Petrova"]),
+            seen("", "PERSON_2", Category::Person, &["Clara Moss"]),
+        ],
+    );
+    let mut record = document("d1", Some("p"), 1, text, saved);
+    record.as_object_mut().unwrap().remove("source_kind");
+    let reply = json!({
+        "id": "r1",
+        "owner": {"project": "p"},
+        "markdown": "PERSON_1.",
+        "created": 5,
+        "bindings": [{"alias": "PERSON_1", "identity": "a"}],
+    });
+    let answer = admitted(&owner(Some(project(&names, &[])), &[record], &[reply]));
+    assert_eq!(answer.failed[0].reason, Reason::DoesNotOpen);
+    assert_eq!(answer.table.names.len(), 1);
+    assert_eq!(answer.unread_replies, ["r1"]);
+    let mut malformed = project(&names, &[]);
+    malformed["revision"] = json!("two");
+    let doc = document("d2", Some("p"), 1, "x", Value::Null);
+    let answer = admitted(&owner(Some(malformed), &[doc], &[]));
+    assert_eq!(answer.failed[0].reason, Reason::ProjectDoesNotOpen);
+}
+
+/// Tried again after the Project lost its mapping, a dev reply's binding
+/// still reads the stored table's name of that id.
+#[test]
+fn a_retried_reply_reads_the_stored_tables_ids() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let first = admitted(&owner(Some(project(&names, &[])), &[], &[]));
+    let reply = json!({
+        "id": "r1",
+        "owner": {"project": "p"},
+        "title": "Answer",
+        "markdown": "PERSON_1 wrote.",
+        "created": 5,
+        "bindings": [{"alias": "PERSON_1", "identity": "a"}],
+        "tokens": [{"start": 0, "end": 8, "binding": 0}],
+    });
+    let mut retry = owner(Some(project(&mapping(vec![]), &[])), &[], &[reply]);
+    retry.table = Some(first.table);
+    let answer = admitted(&retry);
+    assert_eq!(answer.replies[0].tokens, [(0..8, Some("a".to_string()))]);
 }

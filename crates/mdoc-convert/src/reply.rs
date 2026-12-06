@@ -21,9 +21,10 @@ pub struct ReplyNames {
 }
 
 /// The name a binding's identity id is in `table`: the identity of that
-/// id, else the one it is folded into; `None` when the table has none.
+/// id, else the one it is folded into, else (the mapping gone, on a retry)
+/// the id itself; `None` when the table has none.
 fn bound(id: &str, ids: &Ids, table: &NamesTable) -> Option<NameId> {
-    ids.known(id).filter(|id| table.name(id).is_some())
+    Some(ids.read(id)).filter(|id| table.name(id).is_some())
 }
 
 /// `reply`'s tokens with their names: those it saved, through their
@@ -44,30 +45,47 @@ pub(crate) fn reply_names(
             .map(|token| (token.start..token.end, named(token.binding)))
             .collect(),
         None => {
-            // One entry per binding, its alias its only one.
-            let entries = (reply.bindings.iter())
-                .map(|binding| {
-                    let identity = mapping.identity(&binding.identity);
+            // One entry per binding whose name holds a wording, its alias
+            // its only one. A binding to a forgotten or emptied name gives
+            // the matcher no wording to read a zone's check digit by: its
+            // alias is matched as written.
+            let mut entered: Vec<usize> = Vec::new();
+            let entries = (reply.bindings.iter().enumerate())
+                .filter_map(|(at, binding)| {
+                    let identity =
+                        (ids.known(&binding.identity)).and_then(|id| mapping.identity(&id));
+                    let originals: Vec<Arc<str>> = (identity.into_iter())
+                        .flat_map(|i| i.originals.iter())
+                        .map(|o| Arc::from(o.as_str()))
+                        .collect();
+                    if originals.is_empty() {
+                        return None;
+                    }
                     let category = identity
                         .and_then(|i| Category::ALL.into_iter().find(|c| c.token() == i.category))
                         .unwrap_or(Category::Person);
-                    ExportedIdentity {
+                    entered.push(at);
+                    Some(ExportedIdentity {
                         id: binding.identity.clone(),
                         absorbed: Vec::new(),
                         alias: binding.alias.clone(),
                         previous: Vec::new(),
                         category,
                         custom: binding.custom,
-                        originals: (identity.into_iter())
-                            .flat_map(|i| i.originals.iter())
-                            .map(|o| Arc::from(o.as_str()))
-                            .collect(),
-                    }
+                        originals,
+                    })
                 })
                 .collect();
             let map = RestoreMap::new(entries);
             (map.tokens(&reply.markdown).into_iter())
-                .map(|token| (token.range, named(token.identity)))
+                .map(|token| {
+                    let binding = match token.identity {
+                        Some(entry) => entered.get(entry).copied(),
+                        None => (reply.bindings.iter())
+                            .position(|b| b.alias == reply.markdown[token.range.clone()]),
+                    };
+                    (token.range, named(binding))
+                })
                 .collect()
         }
     };
