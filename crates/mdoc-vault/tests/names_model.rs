@@ -1010,8 +1010,9 @@ fn compare_faulty(
     let mut reference = check::Harness::new(Model::new());
     reference.same_aliases = false;
     let mut other = check::Harness::new(VaultCore::new());
-    // The wordings of the groups each move that parted brought.
-    let mut apart = BTreeSet::new();
+    // The wordings of the groups each move that parted brought, by the
+    // places they part in.
+    let mut apart: BTreeSet<(PlaceId, String)> = BTreeSet::new();
     // The documents a waived outcome left with different Undo histories,
     // until a move both apply starts them again.
     let mut unsynced = BTreeSet::new();
@@ -1051,10 +1052,25 @@ fn compare_faulty(
             _ => None,
         };
         if let Some((doc, to, back)) = moving {
+            let from = core.place_of(doc);
             let (at, wordings) = core.differs(doc, to, back);
             if !at.is_empty() {
                 points.extend(at);
-                apart.extend(wordings);
+                apart.extend(wordings.iter().map(|w| (from, w.clone())));
+                apart.extend(wordings.into_iter().map(|w| (to, w)));
+            }
+            // A document with such a name takes them where it goes.
+            let tied = Tied {
+                wordings: &apart,
+                core,
+                model: &reference.core,
+            };
+            if tied.document(doc) {
+                let taken: Vec<_> = (apart.iter())
+                    .filter(|(place, _)| *place == from)
+                    .map(|(_, w)| (to, w.clone()))
+                    .collect();
+                apart.extend(taken);
             }
         }
         let expected = reference.apply(step, &action).map_err(|failure| Failure {
@@ -1131,12 +1147,10 @@ fn compared(
     want.shown.clear();
     have.shown.clear();
     // A name a move brought apart takes a generated number in the table it
-    // joins, so every later number there differs: the own aliases are then
-    // compared by which occurrences share one, not by their text.
-    if !tied.wordings.is_empty() {
-        sharing(&mut want);
-        sharing(&mut have);
-    }
+    // joins, so every later number there differs: a generated own alias
+    // there is compared by which occurrences share it, not by its text.
+    sharing(&mut want, tied);
+    sharing(&mut have, tied);
     let mut untied = Vec::new();
     let mut waived = None;
     if got != expected {
@@ -1164,17 +1178,7 @@ fn compared(
                 ));
             }
         }
-        for (reply, tokens) in &want.replies {
-            let theirs = have.replies.get(reply).map_or(&[][..], Vec::as_slice);
-            let token_tied =
-                |token: &Option<check::Group>| token.as_ref().is_some_and(|g| tied.group(g));
-            let apart = tokens.len() != theirs.len()
-                || (tokens.iter().zip(theirs))
-                    .any(|(a, b)| a != b && !token_tied(a) && !token_tied(b));
-            if apart {
-                untied.push(format!("{reply:?}: model {tokens:?}, core {theirs:?}"));
-            }
-        }
+        untied.extend(untied_replies(&want, &have, tied));
         waived.get_or_insert((RESTORATIONS, format!("model {want:?}\ncore {have:?}")));
     }
     if !untied.is_empty() {
@@ -1191,14 +1195,56 @@ fn compared(
     }
 }
 
-/// Each occurrence's own alias as the first occurrence of its place that
-/// shares it.
-fn sharing(observation: &mut check::Observation) {
+/// The replies that differ where no name a move brought apart explains it.
+fn untied_replies(
+    want: &check::Observation,
+    have: &check::Observation,
+    tied: &Tied<'_>,
+) -> Vec<String> {
+    let mut untied = Vec::new();
+    let replies: BTreeSet<&ReplyId> = want.replies.keys().chain(have.replies.keys()).collect();
+    for reply in replies {
+        let read = |o: &check::Observation| o.replies.get(reply).cloned().unwrap_or_default();
+        let (tokens, theirs) = (read(want), read(have));
+        // A token is read in its reply's document, wherever that went.
+        let place = (tied.core.replies.get(reply))
+            .and_then(|(doc, _)| tied.core.docs.get(doc))
+            .map(|entry| entry.place);
+        let token_tied = |token: &Option<check::Group>| {
+            token.as_ref().is_some_and(|group| {
+                place.is_some_and(|place| group.1.iter().any(|w| tied.holds(place, w)))
+                    || tied.group(group)
+            })
+        };
+        // A reply one side made and the other refused, or made shorter,
+        // is tied when a name it reads is.
+        let apart = match tokens.len() == theirs.len() {
+            true => (tokens.iter().zip(&theirs))
+                .any(|(a, b)| a != b && !token_tied(a) && !token_tied(b)),
+            false => !tokens.iter().chain(&theirs).any(token_tied),
+        };
+        if apart {
+            untied.push(format!("{reply:?}: model {tokens:?}, core {theirs:?}"));
+        }
+    }
+    untied
+}
+
+/// Each generated own alias in a place where a move brought names apart,
+/// as the first occurrence there that shares it.
+fn sharing(observation: &mut check::Observation, tied: &Tied<'_>) {
+    let generated = |alias: &str| {
+        alias.rsplit_once('_').is_some_and(|(prefix, n)| {
+            !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && !prefix.is_empty()
+        })
+    };
     let mut first: BTreeMap<(PlaceId, String), String> = BTreeMap::new();
     for ((doc, slot), alias) in &mut observation.own_alias {
         let place = observation.places[doc];
-        let at = format!("{doc:?} {slot}");
-        *alias = first.entry((place, alias.clone())).or_insert(at).clone();
+        if generated(alias) && tied.wordings.iter().any(|(at, _)| *at == place) {
+            let at = format!("{doc:?} {slot}");
+            *alias = first.entry((place, alias.clone())).or_insert(at).clone();
+        }
     }
 }
 
@@ -1209,14 +1255,20 @@ const UNTIED: &str = "the same as the model, for the names no move brought apart
 
 /// What a difference after a move that brought names apart may come from:
 /// a name whose group, in either core, holds a wording one such move
-/// brought. Read anew at each step, so it follows a later merge or move.
+/// brought, in a place it parted in or a document with it went to. Read
+/// anew at each step, so it follows a later merge.
 struct Tied<'a> {
-    wordings: &'a BTreeSet<String>,
+    wordings: &'a BTreeSet<(PlaceId, String)>,
     core: &'a VaultCore,
     model: &'a Model,
 }
 
 impl Tied<'_> {
+    /// Whether `wording` was brought apart in `place`.
+    fn holds(&self, place: PlaceId, wording: &str) -> bool {
+        self.wordings.contains(&(place, wording.to_owned()))
+    }
+
     /// Whether the group of `name` in `place` holds a wording brought apart.
     fn name<C: NamesCore>(&self, core: &C, place: PlaceId, name: C::Name) -> bool {
         let views = core.names(place);
@@ -1232,7 +1284,7 @@ impl Tied<'_> {
         let group = root(name);
         (views.iter())
             .filter(|view| root(view.id) == group)
-            .any(|view| view.wordings.iter().any(|w| self.wordings.contains(w)))
+            .any(|view| view.wordings.iter().any(|w| self.holds(place, w)))
     }
 
     /// An occurrence whose text is such a wording, or that refers to such a
@@ -1245,7 +1297,7 @@ impl Tied<'_> {
             return false;
         };
         let place = entry.place;
-        self.wordings.contains(&text.wording)
+        self.holds(place, &text.wording)
             || (self.core.reference(doc, slot)).is_some_and(|n| self.name(self.core, place, n))
             || (self.model.reference(doc, slot)).is_some_and(|n| self.name(self.model, place, n))
     }
@@ -1276,8 +1328,11 @@ impl Tied<'_> {
     }
 
     fn group(&self, (occurrences, wordings): &check::Group) -> bool {
-        wordings.iter().any(|w| self.wordings.contains(w))
-            || (occurrences.iter()).any(|(doc, slot)| self.occurrence(*doc, *slot))
+        (occurrences.iter()).any(|(doc, slot)| {
+            let place = self.core.docs.get(doc).map(|entry| entry.place);
+            place.is_some_and(|place| wordings.iter().any(|w| self.holds(place, w)))
+                || self.occurrence(*doc, *slot)
+        })
     }
 
     /// An action on such a name, or on a document that has one.
@@ -1690,6 +1745,89 @@ fn a_parting_keeps_every_later_move_compared() {
 fn a_parting_keeps_the_names_it_did_not_bring_compared() {
     let failure = parted_then_refusing(Fault::Rename);
     assert_eq!((failure.step, failure.rule), (52, UNTIED), "{failure}");
+}
+
+/// Two Projects, each with a document that says Penrow.
+fn two_penrows<C: NamesCore>(core: &mut C) {
+    let penrow = Occurrence {
+        wording: "Penrow".to_owned(),
+        category: model::Category::Person,
+    };
+    for (doc, place) in [(DocId(3), PlaceId(1)), (DocId(4), PlaceId(2))] {
+        core.create_place(place, PlaceKind::Project);
+        core.add_document(doc, place, vec![penrow.clone()]);
+    }
+}
+
+/// A wording a move brought apart in Project 1 ties nothing in Project 2,
+/// where the same spelling is another person (#1652 review).
+#[test]
+fn a_wording_brought_apart_ties_only_its_own_places() {
+    let (mut core, mut model) = (VaultCore::new(), Model::new());
+    two_penrows(&mut core);
+    two_penrows(&mut model);
+    let wordings = BTreeSet::from([(PlaceId(1), "Penrow".to_owned())]);
+    let tied = Tied {
+        wordings: &wordings,
+        core: &core,
+        model: &model,
+    };
+    assert!(tied.occurrence(DocId(3), 0));
+    assert!(!tied.occurrence(DocId(4), 0));
+    assert!(!tied.document(DocId(4)));
+
+    // A reply one side made and the other has not is tied by the names it
+    // reads, and only by them.
+    let reply = |doc: DocId| check::Observation {
+        places: BTreeMap::from([(DocId(3), PlaceId(1)), (DocId(4), PlaceId(2))]),
+        restored: BTreeMap::new(),
+        replies: BTreeMap::from([(
+            ReplyId(9),
+            vec![Some((
+                BTreeSet::from([(doc, 0)]),
+                BTreeSet::from(["Penrow".to_owned()]),
+            ))],
+        )]),
+        shown: BTreeMap::new(),
+        own_alias: BTreeMap::new(),
+    };
+    let mut none = reply(DocId(3));
+    none.replies.clear();
+    assert!(untied_replies(&reply(DocId(3)), &none, &tied).is_empty());
+    assert_eq!(untied_replies(&none, &reply(DocId(4)), &tied).len(), 1);
+
+    // Only a generated own alias, and only in a place where names parted,
+    // is compared by sharing: a rename that did nothing stays found.
+    let mut aliases = reply(DocId(3));
+    aliases.own_alias = BTreeMap::from([
+        ((DocId(3), 0), "PERSON_2".to_owned()),
+        ((DocId(3), 1), "CLIENT".to_owned()),
+        ((DocId(4), 0), "PERSON_2".to_owned()),
+    ]);
+    sharing(&mut aliases, &tied);
+    let shared: Vec<&str> = aliases.own_alias.values().map(String::as_str).collect();
+    assert_eq!(shared, ["DocId(3) 0", "CLIENT", "PERSON_2"]);
+}
+
+/// Seed 1000064 shrunk: a reply moves with its document, and a token
+/// whose name no occurrence refers to is tied by the reply's place.
+#[test]
+fn a_reply_token_is_tied_where_its_reply_went() {
+    use generate::op;
+    let ops = [
+        op(Kind::NewProject, 0, 0, 0),
+        op(Kind::NewProject, 0, 0, 0),
+        op(Kind::AddDocument, 0, 37335, 0),
+        op(Kind::AddDocument, 1, 548, 0),
+        op(Kind::AddDocument, 2, 5208, 0),
+        op(Kind::Name, 40843, 21337, 45796),
+        op(Kind::AddDocument, 45473, 29712, 39938),
+        op(Kind::AddWording, 2041, 43906, 34611),
+        op(Kind::Reply, 7269, 64464, 44595),
+        op(Kind::NewAlias, 24341, 62117, 19063),
+        op(Kind::MoveToUnfiled, 63133, 7562, 51074),
+    ];
+    assert!(!unexplained(&ops), "{:?}", with_moves(&ops));
 }
 
 /// Seed 66 shrunk: an Unfiled document moved to a new Unfiled place, a
