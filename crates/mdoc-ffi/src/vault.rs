@@ -727,6 +727,23 @@ impl From<DocumentSourceKind> for mdoc_vault::SourceKind {
     }
 }
 
+/// A mapping's names for its door: each with its own aliases and
+/// wordings, and the ids linked or folded into it, so a fresh door holds
+/// each name as the mapping does (#1632's review, round 3, finding 3).
+pub(crate) fn door_names(
+    mapping: &mdoc_vault::Mapping,
+) -> Vec<mdoc_pii::restore::ExportedIdentity> {
+    (mapping.identities.iter())
+        .filter_map(|identity| {
+            let mut name = identity.exported()?;
+            let linked = (mapping.identities.iter())
+                .filter(|other| other.merged_into.as_deref() == Some(identity.id.as_str()));
+            name.absorbed.extend(linked.map(|other| other.id.clone()));
+            Some(name)
+        })
+        .collect()
+}
+
 impl Vault {
     /// The door to the names of the mapping `owner` holds (a Project's id,
     /// or an Unfiled Document's), made from `mapping` the first time and
@@ -738,7 +755,7 @@ impl Vault {
         mapping: &mdoc_vault::Mapping,
     ) -> Arc<mdoc_pii::local_names::LocalNames> {
         let mut all = self.numbers.lock().unwrap_or_else(|e| e.into_inner());
-        let exported = mapping.exported();
+        let exported = door_names(mapping);
         let names = (all.entry(owner.to_string()))
             .or_insert_with(|| {
                 mdoc_pii::local_names::LocalNames::seeded(&mapping.numbers(0), &exported)

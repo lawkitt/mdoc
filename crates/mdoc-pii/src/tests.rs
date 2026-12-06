@@ -4812,3 +4812,96 @@ fn a_fresh_door_keeps_the_mappings_links() {
     names.set_category("mia", Category::Organization).unwrap();
     assert_eq!(names.name("ann").unwrap().category, Category::Organization);
 }
+
+/// #1632's review, round 3, finding 1: a merge its door refuses as one
+/// group already (another member merged the other way) changes nothing.
+#[test]
+fn a_reverse_merge_its_door_refuses_changes_nothing() {
+    let (mut review, ann, bob) = ann_and_bob();
+    let key = |id| review.identity(id).unwrap().key.clone();
+    review.names().merge(&key(bob), &key(ann)).unwrap();
+    let before = review.identity_snapshot();
+    assert_eq!(
+        review.merge_identity(ann, bob),
+        Err("These names are one already.".into())
+    );
+    assert!(
+        Arc::ptr_eq(&review.identity_snapshot(), &before),
+        "unchanged"
+    );
+}
+
+/// #1632's review, round 3, finding 2: adopting a mapping again leaves a
+/// name it holds as its own links have it: an unmerge since stands.
+#[test]
+fn adopting_again_keeps_an_unmerge() {
+    use crate::{local_names::LocalNames, restore::ExportedIdentity};
+    let name = |id: &str, alias: &str, absorbed: &[&str], wording: &str| ExportedIdentity {
+        id: id.into(),
+        absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
+        alias: alias.into(),
+        previous: Vec::new(),
+        category: Category::Person,
+        custom: false,
+        originals: vec![Arc::from(wording)],
+    };
+    let mapping = [
+        name("mia", "PERSON_2", &["ann"], "Mia Fox"),
+        name("ann", "PERSON_1", &[], "Ann Lee"),
+    ];
+    let names = LocalNames::new();
+    names.adopt(&mapping);
+    assert_eq!(names.name("ann").unwrap().alias, "PERSON_1");
+    assert_eq!(names.shown("ann").unwrap().id, "mia");
+    names.unmerge("ann").unwrap();
+    names.adopt(&mapping);
+    assert_eq!(names.name("ann").unwrap().merged_into, None);
+}
+
+/// #1632's review, round 3, finding 4: an alias its door took is read
+/// from the door, so another member's rename since shows.
+#[test]
+fn a_reassigned_alias_follows_the_door() {
+    let (mut review, ann, _) = ann_and_bob();
+    review
+        .reassign_aliases(&[(ann, "CLIENT".into(), Category::Person, true)])
+        .unwrap();
+    let key = review.identity(ann).unwrap().key.clone();
+    review.names().rename(&key, "COUNSEL").unwrap();
+    review.refresh("Ann met Bob.");
+    assert_eq!(review.identity(ann).unwrap().alias, "COUNSEL");
+}
+
+/// #1632's review, round 3, finding 5: Unmerge leaves a wording the
+/// remaining names hold too where it is: which homonym is not known.
+#[test]
+fn an_unmerge_leaves_a_shared_wording() {
+    let source = "Ann met Ann.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = review.variant_identity(group).unwrap();
+    let other = review
+        .split_identity(Category::Person, "Ann", None)
+        .unwrap();
+    review.commit_assignment(0, 8..11, other);
+    review.merge_identity(other, ann).unwrap();
+    review.unmerge_identity(other).unwrap();
+    assert_eq!(review.variant_identity(group), Some(ann));
+}
+
+/// #1632's review, round 3, finding 6: a split's alias skips a word of
+/// the text and stays generated, so a category change re-aliases it.
+#[test]
+fn a_split_alias_past_a_word_of_the_text_stays_generated() {
+    let source = "Ann met PERSON_2.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let split = review
+        .split_identity(Category::Person, "Ann", None)
+        .unwrap();
+    let key = review.identity(split).unwrap().key.clone();
+    let name = review.names().name(&key).unwrap();
+    assert!(!name.custom && name.alias != "PERSON_2", "{name:?}");
+}

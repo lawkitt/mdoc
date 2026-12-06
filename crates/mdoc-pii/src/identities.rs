@@ -1955,6 +1955,8 @@ impl Review {
                     self.name_action(*id, |door, key| door.set_category(key, *category), |_| {});
             }
             let named = self.name_action(*id, |door, key| door.rename(key, alias), |_| {});
+            // What its door holds now decides (round 3, finding 4).
+            self.show_names();
             let now = self.identity(*id).unwrap();
             if named.is_err()
                 || now.alias != *alias
@@ -2119,6 +2121,9 @@ impl Review {
                 .new_name(category, &[wording], Some(alias))?;
             return Ok((made[0].name.clone(), alias.to_string()));
         }
+        // A word of the text is no alias its door gives: it skips them,
+        // and the alias it gives stays generated (round 3, finding 6).
+        self.learn_aliases(self.text_tokens.iter().cloned().collect::<Vec<_>>());
         loop {
             let alias = self.next_alias(category);
             // The door's own next alias is a generated one, not custom.
@@ -2380,9 +2385,20 @@ impl Review {
                 let name = door.name(k).map(|n| n.wordings).unwrap_or_default();
                 wordings.extend(name.into_iter().map(|(_, w)| w));
             }
+            // A wording the names left with `root` hold too stays: which
+            // homonym its mentions meant is not known (round 3, finding 5).
+            let root_key = self
+                .identity(root)
+                .map(|i| i.key.clone())
+                .unwrap_or_default();
+            let mut kept: Vec<Arc<str>> = Vec::new();
+            for k in std::iter::once(&root_key).chain(self.identities.absorbed(root)) {
+                let name = door.name(k).map(|n| n.wordings).unwrap_or_default();
+                kept.extend(name.into_iter().map(|(_, w)| w));
+            }
             let groups: Vec<u64> = (self.variants().iter())
                 .filter(|g| self.variant_identity(g.id) == Some(root))
-                .filter(|g| wordings.contains(&g.original))
+                .filter(|g| wordings.contains(&g.original) && !kept.contains(&g.original))
                 .map(|g| g.id)
                 .collect();
             for group in groups {
@@ -2459,10 +2475,15 @@ impl Review {
                 Err(NameError::Merged(_)) => {
                     return Err("That name is merged into another already.".into());
                 }
-                Err(refused @ (NameError::Store(_) | NameError::Gone)) => {
-                    return Err(refused.to_string());
+                // Linked here only: two categories, or a name its door
+                // does not hold or forgot.
+                Err(NameError::OtherCategory | NameError::Unknown(_) | NameError::Forgotten(_)) => {
                 }
-                Err(_) => {}
+                // Any other refusal changes nothing (round 3, finding 1).
+                Err(NameError::SameGroup) => {
+                    return Err("These names are one already.".into());
+                }
+                Err(refused) => return Err(refused.to_string()),
             }
         }
         let exported = self.export_identities_with_ids();

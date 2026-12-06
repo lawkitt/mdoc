@@ -17,7 +17,7 @@ use super::{
     restore::{ExportedIdentity, MAX_ALIAS_NUMBER, parse_alias},
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -90,18 +90,22 @@ impl LocalNames {
     /// merged into one are linked into it.
     pub fn adopt(&self, names: &[ExportedIdentity]) {
         let mut table = self.lock();
+        let mut new = HashSet::new();
         for name in names.iter().filter(|name| !name.id.is_empty()) {
             let at = match table.at.get(&name.id) {
                 Some(&at) => at,
-                None => table.push(Name {
-                    id: name.id.clone(),
-                    alias: name.alias.clone(),
-                    custom: name.custom,
-                    earlier: Vec::new(),
-                    category: name.category,
-                    wordings: Vec::new(),
-                    merged_into: None,
-                }),
+                None => table.push_new(
+                    &mut new,
+                    Name {
+                        id: name.id.clone(),
+                        alias: name.alias.clone(),
+                        custom: name.custom,
+                        earlier: Vec::new(),
+                        category: name.category,
+                        wordings: Vec::new(),
+                        merged_into: None,
+                    },
+                ),
             };
             for alias in std::iter::once(&name.alias).chain(&name.previous) {
                 table.hold(at, alias);
@@ -112,9 +116,10 @@ impl LocalNames {
                 }
             }
         }
-        // The names merged into each: linked into it, as its mapping
-        // links them, a fresh table too (#1632's review, round 2,
-        // finding 4).
+        // A name new to it is linked as its mapping links it, a fresh
+        // table's every name (#1632's review, round 2, finding 4). A name
+        // it held keeps its links: its own merges and unmerges are newer
+        // than the mapping's (round 3, finding 2).
         for name in names.iter().filter(|name| !name.id.is_empty()) {
             let Some(&root) = table.at.get(&name.id) else {
                 continue;
@@ -131,10 +136,12 @@ impl LocalNames {
                         wordings: Vec::new(),
                         merged_into: None,
                     };
-                    table.push(linked);
+                    table.push_new(&mut new, linked);
                 }
-                // One it shows apart in another group or category stays.
-                let _ = table.link(absorbed, &name.id);
+                if new.contains(absorbed) {
+                    // One it shows apart in another category stays.
+                    let _ = table.link(absorbed, &name.id);
+                }
             }
         }
     }
@@ -374,6 +381,11 @@ impl Name {
 }
 
 impl Table {
+    /// [`Self::push`], noting `name` as new.
+    fn push_new(&mut self, new: &mut HashSet<NameId>, name: Name) -> usize {
+        new.insert(name.id.clone());
+        self.push(name)
+    }
     fn push(&mut self, name: Name) -> usize {
         let at = self.names.len();
         self.at.insert(name.id.clone(), at);

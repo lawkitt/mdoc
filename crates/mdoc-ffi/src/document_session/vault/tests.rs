@@ -1993,6 +1993,15 @@ fn a_fresh_handle_keeps_the_projects_links() {
     use mdoc_pii::names::{NameError, Names};
     assert_eq!(door.shown(&ann).unwrap().id, mia);
     assert!(matches!(door.merge(&ann, &kim), Err(NameError::Merged(_))));
+    // Each name as the mapping holds it: Ann her own alias and wording,
+    // so an Unmerge leaves two names apart (round 3, finding 3).
+    let held = door.name(&ann).unwrap();
+    assert_eq!(held.alias, "PERSON_1");
+    assert!(held.wordings.iter().any(|(_, w)| w.as_ref() == "Ann Lee"));
+    door.unmerge(&ann).unwrap();
+    assert_eq!(door.shown(&ann).unwrap().alias, "PERSON_1");
+    assert_eq!(door.shown(&mia).unwrap().alias, "PERSON_2");
+    door.merge(&ann, &mia).unwrap();
     door.set_category(&mia, mdoc_pii::Category::Organization)
         .unwrap();
     let category = door.name(&ann).unwrap().category;
