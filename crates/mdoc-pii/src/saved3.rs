@@ -408,12 +408,36 @@ impl Review {
             .map(|applied| (applied.id, applied.name.clone()))
             .collect();
         let saved = saved.format_2(text, names.as_ref())?;
+        // The proposals, which have no name yet, with their wordings.
+        let proposals: Vec<(u64, Category, String)> = (saved.identities.iter())
+            .filter(|identity| identity.key.is_empty())
+            .filter_map(|identity| {
+                let variant = (saved.variants.iter()).find(|v| v.identity == identity.id)?;
+                Some((identity.id, identity.category, variant.original.clone()))
+            })
+            .collect();
         let mut review = Self::restore_over(saved, text, Some(names), history)?;
         // Each step is its occurrence's own.
         for applied in &mut review.tracking.applied {
             let mut step = applied.step.as_ref().clone();
             step.name = taken.get(&applied.id).cloned();
             applied.step = Arc::new(step);
+        }
+        // Each proposal takes a name, as discovery names a wording it
+        // finds (#1653, item 6).
+        for (id, category, original) in &proposals {
+            let (key, alias) = review.issue(*category, Some(original));
+            review.identities.add(Identity {
+                id: *id,
+                key,
+                alias,
+                category: *category,
+                owner: None,
+                custom_alias: false,
+            });
+        }
+        if !proposals.is_empty() {
+            review.sync_identity_variants();
         }
         Ok(review)
     }
@@ -524,24 +548,25 @@ impl SavedReview {
             read: HashMap::new(),
             roots: HashMap::new(),
             ids: BTreeMap::new(),
+            proposals: Vec::new(),
             next_id: self.next_id,
         };
         let mut awaiting_discovery = self.awaiting_discovery;
         // The wordings it keeps, with their text: the text at their first
-        // mention, else their name's. One of a forgotten name is dropped;
-        // one with no name is found again by discovery.
+        // mention, else their name's. One of a forgotten name is dropped.
+        // One with no name is a proposal, rebuilt from its mentions and
+        // category (#1653, item 6); with neither, discovery looks again.
         let mut kept: Vec<(&SavedWording, String)> = Vec::new();
         for wording in &self.wordings {
-            let Some(name) = &wording.name else {
-                awaiting_discovery |= !wording.mentions.is_empty();
-                continue;
-            };
-            if !live(&name.name) {
-                continue;
-            }
-            let original = match wording.mentions.first() {
-                Some(range) => at(range),
-                None => wording_of(name)?,
+            let original = match (&wording.name, wording.mentions.first()) {
+                (Some(name), _) if !live(&name.name) => continue,
+                (Some(_), Some(range)) => at(range),
+                (Some(name), None) => wording_of(name)?,
+                (None, Some(range)) if wording.category.is_some() => at(range),
+                (None, _) => {
+                    awaiting_discovery |= !wording.mentions.is_empty();
+                    continue;
+                }
             };
             if !(wording.mentions.iter()).all(|range| text[range.clone()] == original) {
                 return Err(RestoreError::Mismatch);
@@ -578,24 +603,33 @@ impl SavedReview {
         let mut targets: HashMap<u64, (u64, u64)> = HashMap::new();
         let mut absorbed: BTreeMap<u64, Vec<String>> = BTreeMap::new();
         for (wording, original) in &kept {
-            let name = wording.name.as_ref().expect("kept wordings have a name");
-            let own = store.identity(&name.name);
-            let root = store.root(&name.name);
-            let target = store.identity(&root);
-            if target != own {
-                let keys = absorbed.entry(target).or_default();
-                if !keys.contains(&name.name) {
-                    keys.push(name.name.clone());
+            let (own, target, category, replacement) = match &wording.name {
+                Some(name) => {
+                    let own = store.identity(&name.name);
+                    let root = store.root(&name.name);
+                    let target = store.identity(&root);
+                    if target != own {
+                        let keys = absorbed.entry(target).or_default();
+                        if !keys.contains(&name.name) {
+                            keys.push(name.name.clone());
+                        }
+                    }
+                    let shown = store.view(&root);
+                    (own, target, shown.category, shown.alias)
                 }
-            }
+                None => {
+                    let category = wording.category.expect("a proposal keeps its category");
+                    let own = store.proposal(category, original);
+                    (own, own, category, String::new())
+                }
+            };
             targets.insert(wording.id, (own, target));
-            let shown = store.view(&root);
             variants.push(SavedVariant {
                 id: wording.id,
                 original: original.clone(),
                 identity: own,
-                category: shown.category,
-                replacement: shown.alias.clone(),
+                category,
+                replacement,
                 mentions: wording.mentions.clone(),
                 source_variant: wording.source,
                 kept: wording.keep.unwrap_or(wording.keep_default),
@@ -695,7 +729,7 @@ impl SavedReview {
         normalized.sort_by(|a, b| (a.0 as u8, &a.1, a.2).cmp(&(b.0 as u8, &b.1, b.2)));
         normalized.dedup();
         let ids = std::mem::take(&mut store.ids);
-        let identities = (ids.into_iter())
+        let mut identities: Vec<Identity> = (ids.into_iter())
             .map(|(id, key)| {
                 let view = store.view(&key);
                 Identity {
@@ -708,6 +742,16 @@ impl SavedReview {
                 }
             })
             .collect();
+        // A proposal's identity has no name yet: `restore_names` gives it
+        // one, as discovery gives a wording it finds.
+        identities.extend(store.proposals.iter().map(|&(id, category, _)| Identity {
+            id,
+            alias: String::new(),
+            category,
+            owner: None,
+            key: String::new(),
+            custom_alias: false,
+        }));
         Ok(Saved2 {
             format: FORMAT_2,
             variants,
@@ -859,6 +903,9 @@ struct Store<'a> {
     /// A name → the name it shows as.
     roots: HashMap<NameId, NameId>,
     ids: BTreeMap<u64, NameId>,
+    /// The identities of proposals, which have no name yet, by their
+    /// wordings' normalized text.
+    proposals: Vec<(u64, Category, String)>,
     next_id: u64,
 }
 
@@ -870,6 +917,21 @@ impl Store<'_> {
         let id = self.next_id;
         self.next_id += 1;
         self.ids.insert(id, name.clone());
+        id
+    }
+
+    /// The identity of a proposal of `wording` in `category`: one for
+    /// each normalized wording, as discovery gives them.
+    fn proposal(&mut self, category: Category, wording: &str) -> u64 {
+        let normalized = normalization_key(wording, category);
+        if let Some((id, ..)) =
+            (self.proposals.iter()).find(|(_, c, n)| *c == category && *n == normalized)
+        {
+            return *id;
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.proposals.push((id, category, normalized));
         id
     }
 
