@@ -1,0 +1,236 @@
+//! The one-time converter (#1601, docs/specs/names-converter.md): at the
+//! first launch of 0.5.0 each owner's documents are admitted, Project by
+//! Project, into the owner's table with the move's function (#1527,
+//! Decision 40). It goes in the version after 0.5.0 (#1603).
+//!
+//! This part reads the old formats and admits names; it writes nothing.
+//! Writing the reviews in format 3 waits for #1622, and `convert` over a
+//! Vault for #1595's `convert_owner`.
+#![forbid(unsafe_code)]
+
+mod old;
+mod reply;
+mod review;
+mod table;
+
+pub use reply::ReplyNames;
+pub use review::Admitted;
+
+use mdoc_pii::names::{NameError, NameId};
+use mdoc_vault::{NamesTable, names::admit};
+use std::fmt;
+
+/// One owner's records as stored, of whatever shape: what
+/// `mdoc_vault::OwnerRecords` will hand the converter (#1595 part c).
+#[derive(Clone, Debug, Default)]
+pub struct OwnerJson {
+    /// Empty when none is stored.
+    pub table: NamesTable,
+    /// The Project's record; `None` for an Unfiled Document's owner.
+    pub project: Option<Vec<u8>>,
+    /// Each document's record; `None`: it does not open.
+    pub documents: Vec<(String, Option<Vec<u8>>)>,
+    pub replies: Vec<(String, Option<Vec<u8>>)>,
+}
+
+/// What admitting an owner's names gave.
+#[derive(Clone, Debug, Default)]
+pub struct OwnerNames {
+    /// Its table, every admitted document's names in.
+    pub table: NamesTable,
+    /// Each document admitted, oldest first.
+    pub documents: Vec<(String, Admitted)>,
+    /// The documents with no saved review, oldest first: their tokens are
+    /// read with format 3 (#1622).
+    pub unreviewed: Vec<String>,
+    pub failed: Vec<Failed>,
+    pub replies: Vec<ReplyNames>,
+    /// The replies whose record does not open.
+    pub unread_replies: Vec<String>,
+    /// The Project's dismissed hints, as pairs of ids.
+    pub hints: Vec<(NameId, NameId)>,
+}
+
+/// A document that cannot be converted: left as stored and named to the
+/// user with its reason (Decision 70).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failed {
+    pub document: String,
+    pub title: String,
+    pub reason: Reason,
+}
+
+/// Why a document cannot be converted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// Its record does not open.
+    DoesNotOpen,
+    /// Its Project's record does not open.
+    ProjectDoesNotOpen,
+    /// Its saved review is of a format newer than the old ones.
+    Newer(u32),
+    /// Its saved review does not fit its text.
+    DoesNotFit,
+    /// Its owner's names have a category this version does not know.
+    UnknownCategory(String),
+    /// Its names cannot be admitted into its owner's table.
+    Names(NameError),
+}
+
+impl fmt::Display for Reason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DoesNotOpen => f.write_str("Its record could not be read."),
+            Self::ProjectDoesNotOpen => f.write_str("Its Project's record could not be read."),
+            Self::Newer(_) => f.write_str("Its review was saved by a newer mdoc."),
+            Self::DoesNotFit => f.write_str("Its saved review does not match its text."),
+            Self::UnknownCategory(token) => {
+                write!(f, "Its names include an unknown kind, {token}.")
+            }
+            Self::Names(error) => write!(f, "Its names could not be added: {error}."),
+        }
+    }
+}
+
+/// Admits `owner`'s documents, oldest first, into its table: the table
+/// starts as the owner's old mapping when none is stored, and each
+/// document's saved review is read in format 1 or 2 and admitted with
+/// [`admit`]. A document that fails leaves the table as it was. `new_id`
+/// gives a fresh name id.
+pub fn admit_owner(
+    owner: &OwnerJson,
+    new_id: &mut dyn FnMut() -> Result<NameId, NameError>,
+) -> OwnerNames {
+    let mut answer = OwnerNames {
+        table: owner.table.clone(),
+        ..OwnerNames::default()
+    };
+    let mut documents: Vec<(String, String, Result<old::Document, Reason>)> = (owner.documents)
+        .iter()
+        .map(|(id, bytes)| {
+            let title = bytes.as_deref().map(title_of).unwrap_or_default();
+            let record = (bytes.as_deref())
+                .and_then(|bytes| serde_json::from_slice::<old::Document>(bytes).ok())
+                .ok_or(Reason::DoesNotOpen);
+            (id.clone(), title, record)
+        })
+        .collect();
+    documents.sort_by_key(|(id, _, record)| {
+        (record.as_ref().map_or(u64::MAX, |d| d.created), id.clone())
+    });
+    let project = match &owner.project {
+        Some(bytes) => match serde_json::from_slice::<old::Project>(bytes) {
+            Ok(project) => Some(project),
+            Err(_) => {
+                answer.failed = (documents.into_iter())
+                    .map(|(document, title, _)| Failed {
+                        document,
+                        title,
+                        reason: Reason::ProjectDoesNotOpen,
+                    })
+                    .collect();
+                return answer;
+            }
+        },
+        None => None,
+    };
+    let mapping = match &project {
+        Some(project) => project.mapping.clone(),
+        // An Unfiled Document's owner: its one document's own names.
+        None => (documents.iter())
+            .find_map(|(_, _, record)| record.as_ref().ok().map(|d| d.mapping.clone()))
+            .unwrap_or_default(),
+    };
+    let ids = table::Ids::of(&mapping);
+    if answer.table.names.is_empty() {
+        match table::table_of(&mapping) {
+            Ok(table) => answer.table = table,
+            Err(reason) => {
+                answer.failed = (documents.into_iter())
+                    .map(|(document, title, _)| Failed {
+                        document,
+                        title,
+                        reason: reason.clone(),
+                    })
+                    .collect();
+                return answer;
+            }
+        }
+    }
+    for (document, title, record) in documents {
+        let admitted = record
+            .and_then(|record| admit_document(record, &mapping, &ids, &mut answer.table, new_id));
+        match admitted {
+            Ok(Some(admitted)) => answer.documents.push((document, admitted)),
+            Ok(None) => answer.unreviewed.push(document),
+            Err(reason) => answer.failed.push(Failed {
+                document,
+                title,
+                reason,
+            }),
+        }
+    }
+    for (id, bytes) in &owner.replies {
+        match (bytes.as_deref()).and_then(|bytes| serde_json::from_slice::<old::Reply>(bytes).ok())
+        {
+            Some(reply) => {
+                (answer.replies).push(reply::reply_names(&reply, &mapping, &ids, &answer.table))
+            }
+            None => answer.unread_replies.push(id.clone()),
+        }
+    }
+    if let Some(project) = &project {
+        answer.hints = reply::hint_ids(
+            &project.dismissed_hints,
+            &project.dismissed_hint_ids,
+            &mapping,
+            &answer.table,
+        );
+    }
+    answer
+}
+
+/// `record`'s review admitted into `table`; `None` when it has none.
+fn admit_document(
+    record: old::Document,
+    mapping: &old::Mapping,
+    ids: &table::Ids,
+    table: &mut NamesTable,
+    new_id: &mut dyn FnMut() -> Result<NameId, NameError>,
+) -> Result<Option<Admitted>, Reason> {
+    let Some(mut review) = record.review else {
+        return Ok(None);
+    };
+    if review.format > old::FORMAT {
+        return Err(Reason::Newer(review.format));
+    }
+    if review.lacks_keys() {
+        review
+            .fill_keys(
+                |alias| {
+                    (mapping.identity_named(alias))
+                        .map(|i| (i.id.clone(), i.alias == alias, i.folded.clone()))
+                },
+                &mut |_| new_id(),
+            )
+            .map_err(Reason::Names)?;
+    }
+    if !review.fits(&record.markdown) {
+        return Err(Reason::DoesNotFit);
+    }
+    let mut admitted = review::incoming(&review, ids, table);
+    admitted.translation = admit(&admitted.incoming, table, None, new_id).map_err(Reason::Names)?;
+    Ok(Some(admitted))
+}
+
+/// A record's title, read from its JSON whatever its shape.
+fn title_of(bytes: &[u8]) -> String {
+    let value: Option<serde_json::Value> = serde_json::from_slice(bytes).ok();
+    (value.as_ref())
+        .and_then(|value| value.get("title")?.as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests;

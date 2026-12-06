@@ -1,0 +1,721 @@
+//! A v0.4.0 owner and a current dev owner, built here as their versions
+//! wrote them: mapping and review JSON from the writers still in the tree,
+//! v0.4.0's shapes made from them as `mdoc-vault`'s own tests make them.
+use super::{Failed, OwnerJson, OwnerNames, Reason, admit_owner, old};
+use mdoc_pii::{
+    Category,
+    names::{NameError, NameRef},
+    restore::ExportedIdentity,
+};
+use mdoc_vault::{Identity, Mapping, NamesTable, names::Name};
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+fn identity(id: &str, alias: &str, category: Category, originals: &[&str]) -> Identity {
+    Identity {
+        id: id.into(),
+        alias: alias.into(),
+        previous: Vec::new(),
+        category: category.token().into(),
+        custom: false,
+        originals: originals.iter().map(|o| o.to_string()).collect(),
+        not_a_name_by: None,
+        folded: Vec::new(),
+        merged_into: None,
+    }
+}
+
+fn person(id: &str, alias: &str, originals: &[&str]) -> Identity {
+    identity(id, alias, Category::Person, originals)
+}
+
+fn linked(mut identity: Identity, into: &str) -> Identity {
+    identity.merged_into = Some(into.into());
+    identity
+}
+
+fn mapping(identities: Vec<Identity>) -> Mapping {
+    Mapping {
+        identities,
+        ..Mapping::default()
+    }
+}
+
+/// A review's view of a name: its id (the mapping's key) and wordings.
+fn seen(id: &str, alias: &str, category: Category, originals: &[&str]) -> ExportedIdentity {
+    ExportedIdentity {
+        id: id.into(),
+        absorbed: Vec::new(),
+        alias: alias.into(),
+        previous: Vec::new(),
+        category,
+        custom: false,
+        originals: originals.iter().map(|o| Arc::from(*o)).collect(),
+    }
+}
+
+/// A review a save leaves over `text`, in aliases: its names seeded and
+/// linked as the app does at open.
+fn review(text: &str, names: &[ExportedIdentity]) -> Value {
+    let mut review = mdoc_pii::Review::default();
+    review.refresh(text);
+    let seeded = review.seed(names, text);
+    review.relink(text, names, &seeded, 0);
+    serde_json::to_value(review.save()).unwrap()
+}
+
+/// What v0.4.0 saved of `review`: format 1, no ids, no `absorbed`.
+fn as_v0_4_0(mut review: Value) -> Value {
+    review["format"] = 1.into();
+    fn strip(value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                map.remove("key");
+                map.remove("absorbed");
+                map.values_mut().for_each(strip);
+            }
+            Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut review);
+    review
+}
+
+fn document(id: &str, project: Option<&str>, created: u64, text: &str, review: Value) -> Value {
+    json!({
+        "id": id,
+        "project": project,
+        "title": format!("Title {id}"),
+        "source_kind": "text",
+        "created": created,
+        "updated": created,
+        "revision": 2,
+        "markdown": text,
+        "review": review,
+    })
+}
+
+fn project(mapping: &Mapping, hints: &[(&str, &str)]) -> Value {
+    let project = mdoc_vault::Project {
+        id: "p".into(),
+        name: "Lease".into(),
+        colour: None,
+        pinned: false,
+        created: 1,
+        updated: 1,
+        revision: 1,
+        mapping: mapping.clone(),
+        lists: Default::default(),
+        skip: Vec::new(),
+        dismissed_hints: (hints.iter())
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect(),
+        dismissed_hint_ids: Vec::new(),
+    };
+    serde_json::to_value(project).unwrap()
+}
+
+fn bytes(value: &Value) -> Option<Vec<u8>> {
+    Some(serde_json::to_vec(value).unwrap())
+}
+
+fn owner(project: Option<Value>, documents: &[Value], replies: &[Value]) -> OwnerJson {
+    let records = |values: &[Value]| {
+        (values.iter())
+            .map(|v| (v["id"].as_str().unwrap().to_string(), bytes(v)))
+            .collect()
+    };
+    OwnerJson {
+        table: NamesTable::default(),
+        project: project.as_ref().and_then(bytes),
+        documents: records(documents),
+        replies: records(replies),
+    }
+}
+
+/// Fresh ids, in order: `00…01`, `00…02`, …
+fn admitted(owner: &OwnerJson) -> OwnerNames {
+    let mut next = 0u32;
+    admit_owner(owner, &mut || {
+        next += 1;
+        Ok(format!("{next:032x}"))
+    })
+}
+
+fn name<'a>(table: &'a NamesTable, id: &str) -> &'a Name {
+    table
+        .name(id)
+        .unwrap_or_else(|| panic!("no name {id}: {table:?}"))
+}
+
+fn wordings(table: &NamesTable, id: &str) -> Vec<Option<String>> {
+    name(table, id).wordings.clone()
+}
+
+fn some(wordings: &[&str]) -> Vec<Option<String>> {
+    wordings.iter().map(|w| Some(w.to_string())).collect()
+}
+
+/// The review identity of `review` whose alias is `alias`.
+fn local(review: &Value, alias: &str) -> u64 {
+    let identities = review["identities"].as_array().unwrap();
+    let found = identities.iter().find(|i| i["alias"] == alias);
+    found.unwrap_or_else(|| panic!("no {alias}"))["id"]
+        .as_u64()
+        .unwrap()
+}
+
+#[test]
+fn a_dev_projects_documents_are_admitted_oldest_first() {
+    let names = mapping(vec![
+        person("a", "PERSON_1", &["Anna Petrova"]),
+        person("b", "PERSON_2", &["Boris Ivanov"]),
+    ]);
+    let first_text = "PERSON_2 wrote.";
+    let first = review(
+        first_text,
+        &[seen(
+            "b",
+            "PERSON_2",
+            Category::Person,
+            &["Boris Ivanov", "B. Ivanov"],
+        )],
+    );
+    let later_text = "PERSON_1 met PERSON_2.";
+    let later = review(
+        later_text,
+        &[
+            seen("a", "PERSON_1", Category::Person, &["Anna Petrova"]),
+            seen("b", "PERSON_2", Category::Person, &["Boris Ivanov"]),
+        ],
+    );
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[
+            document("d2", Some("p"), 20, later_text, later.clone()),
+            document("d1", Some("p"), 10, first_text, first.clone()),
+        ],
+        &[],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    let order: Vec<&str> = answer.documents.iter().map(|(d, _)| d.as_str()).collect();
+    assert_eq!(order, ["d1", "d2"]);
+    // A wording a review holds and the table lacks is appended.
+    assert_eq!(wordings(&answer.table, "a"), some(&["Anna Petrova"]));
+    assert_eq!(
+        wordings(&answer.table, "b"),
+        some(&["Boris Ivanov", "B. Ivanov"])
+    );
+    assert_eq!(answer.table.names.len(), 2);
+    let (_, d2) = &answer.documents[1];
+    let at = |name: &str, wording: u32| NameRef {
+        name: name.into(),
+        wording,
+    };
+    assert_eq!(d2.name(local(&later, "PERSON_1")), Some(&"a".to_string()));
+    let anna = d2.wording(local(&later, "PERSON_1"), "Anna Petrova");
+    assert_eq!(anna, Some(&at("a", 0)));
+    let (_, d1) = &answer.documents[0];
+    let short = d1.wording(local(&first, "PERSON_2"), "B. Ivanov");
+    assert_eq!(short, Some(&at("b", 1)));
+}
+
+/// Decision 74: a member of another category than its root's loses its
+/// link; Decision 79: one of the root's category whose links passed
+/// through it is linked to the root.
+#[test]
+fn a_group_of_several_categories_is_split() {
+    let names = mapping(vec![
+        person("p1", "PERSON_1", &["Anna Petrova"]),
+        linked(
+            identity(
+                "o",
+                "ORGANIZATION_1",
+                Category::Organization,
+                &["Petrova LLC"],
+            ),
+            "p1",
+        ),
+        linked(person("p2", "PERSON_2", &["A. Petrova"]), "o"),
+        // Of the split member's category, but not of its root's: it loses
+        // its link too.
+        linked(
+            identity("o2", "ORGANIZATION_2", Category::Organization, &["Petrova"]),
+            "o",
+        ),
+        linked(person("p3", "PERSON_3", &["Anya"]), "p2"),
+    ]);
+    let owner = owner(Some(project(&names, &[])), &[], &[]);
+    let table = admitted(&owner).table;
+    let link = |id: &str| name(&table, id).merged_into.clone();
+    assert_eq!(link("p1"), None);
+    assert_eq!(link("o"), None);
+    assert_eq!(link("o2"), None);
+    assert_eq!(link("p2"), Some("p1".into()));
+    assert_eq!(link("p3"), Some("p1".into()));
+    // Each still restores its own wording (Decision 4).
+    assert_eq!(wordings(&table, "o"), some(&["Petrova LLC"]));
+}
+
+/// A link within one category stays as it was.
+#[test]
+fn a_group_of_one_category_keeps_its_links() {
+    let names = mapping(vec![
+        person("p1", "PERSON_1", &["Anna Petrova"]),
+        linked(person("p2", "PERSON_2", &["A. Petrova"]), "p1"),
+        linked(person("p3", "PERSON_3", &["Anya"]), "p2"),
+    ]);
+    let table = admitted(&owner(Some(project(&names, &[])), &[], &[])).table;
+    assert_eq!(name(&table, "p3").merged_into, Some("p2".into()));
+    assert_eq!(name(&table, "p2").merged_into, Some("p1".into()));
+}
+
+/// Decision 80: an alias two identities held stays with the one whose
+/// current alias it is, else with the earliest.
+#[test]
+fn an_alias_held_twice_stays_with_one() {
+    let mut x = person("x", "PERSON_1", &["Xenia"]);
+    x.previous = vec!["PERSON_5".into(), "PERSON_6".into()];
+    let y = person("y", "PERSON_5", &["Yuri"]);
+    let mut z = person("z", "PERSON_2", &["Zoe"]);
+    z.previous = vec!["PERSON_6".into()];
+    let u = person("u", "PERSON_8", &["Ulla"]);
+    let v = person("v", "PERSON_8", &["Vera"]);
+    let names = mapping(vec![x, y, z, u, v]);
+    let table = admitted(&owner(Some(project(&names, &[])), &[], &[])).table;
+    assert_eq!(name(&table, "x").earlier, ["PERSON_6"]);
+    assert_eq!(name(&table, "y").alias, "PERSON_5");
+    assert_eq!(name(&table, "z").earlier, Vec::<String>::new());
+    assert_eq!(name(&table, "u").alias, "PERSON_8");
+    // Two current holders: the later takes the next generated alias.
+    let later = name(&table, "v");
+    assert_eq!((later.alias.as_str(), later.custom), ("PERSON_3", false));
+    let holders = |alias: &str| {
+        (table.names.iter())
+            .filter(|n| n.alias == alias || n.earlier.iter().any(|e| e == alias))
+            .count()
+    };
+    for alias in [
+        "PERSON_1", "PERSON_2", "PERSON_3", "PERSON_5", "PERSON_6", "PERSON_8",
+    ] {
+        assert_eq!(holders(alias), 1, "{alias}");
+    }
+}
+
+/// A forgotten identity is a forgotten name with one erased slot and no
+/// link; a member with no wording of its own whose group still restores is
+/// not forgotten, one Not a name emptied has no slot, and a root Not a name
+/// emptied still names its group.
+#[test]
+fn forgotten_and_emptied_identities() {
+    let forgotten = person("f", "PERSON_3", &[]);
+    let bare = linked(person("g", "PERSON_7", &[]), "a");
+    let mut emptied = person("e", "PERSON_4", &[]);
+    emptied.not_a_name_by = Some("d1".into());
+    let root = person("r", "PERSON_5", &[]);
+    let member = linked(person("m", "PERSON_6", &["Mira"]), "r");
+    let names = mapping(vec![
+        person("a", "PERSON_1", &["Anna Petrova"]),
+        forgotten,
+        bare,
+        emptied,
+        root,
+        member,
+    ]);
+    let table = admitted(&owner(Some(project(&names, &[])), &[], &[])).table;
+    let f = name(&table, "f");
+    assert_eq!(
+        (f.wordings.clone(), f.merged_into.clone()),
+        (vec![None], None)
+    );
+    assert!(f.forgotten());
+    let g = name(&table, "g");
+    assert_eq!(
+        (g.wordings.clone(), g.merged_into.clone()),
+        (vec![], Some("a".into()))
+    );
+    assert_eq!(wordings(&table, "e"), Vec::<Option<String>>::new());
+    assert_eq!(wordings(&table, "r"), Vec::<Option<String>>::new());
+    assert_eq!(name(&table, "m").merged_into, Some("r".into()));
+}
+
+/// A review that still holds a forgotten name's wordings admits them as
+/// erased slots of that name.
+#[test]
+fn a_forgotten_names_wordings_come_as_erased_slots() {
+    let names = mapping(vec![person("f", "PERSON_3", &[])]);
+    let text = "PERSON_3 signed.";
+    let saved = review(
+        text,
+        &[seen(
+            "f",
+            "PERSON_3",
+            Category::Person,
+            &["Fyodor", "F. Orlov"],
+        )],
+    );
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[document("d1", Some("p"), 1, text, saved.clone())],
+        &[],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    let f = name(&answer.table, "f");
+    assert!(f.forgotten(), "{f:?}");
+    assert_eq!(f.wordings, vec![None, None]);
+    let (_, d1) = &answer.documents[0];
+    let slot = d1.wording(local(&saved, "PERSON_3"), "F. Orlov");
+    assert_eq!(slot.map(|at| at.name.as_str()), Some("f"));
+}
+
+/// Hub answer b (#1601): a review's name that the mapping never held comes
+/// with no link, so the only link it can take is Decision 3's match by
+/// wording. Changing how `Incoming` is made shows here.
+#[test]
+fn a_name_the_mapping_never_held_comes_unlinked() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let text = "PERSON_7 and PERSON_8 met.";
+    let saved = review(
+        text,
+        &[
+            // Holds a wording of `a`: matched to it.
+            seen(
+                "n1",
+                "PERSON_7",
+                Category::Person,
+                &["Anna Petrova", "Anna"],
+            ),
+            // Holds none: a name of its own.
+            seen("n2", "PERSON_8", Category::Person, &["Clara Moss"]),
+        ],
+    );
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[document("d1", Some("p"), 1, text, saved)],
+        &[],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    let (_, d1) = &answer.documents[0];
+    assert!(d1.incoming.names.iter().all(|n| n.merged_into.is_none()));
+    assert_eq!(name(&answer.table, "n1").merged_into, Some("a".into()));
+    assert_eq!(name(&answer.table, "n2").merged_into, None);
+    assert_eq!(name(&answer.table, "n2").alias, "PERSON_8");
+}
+
+/// v0.4.0: reviews of format 1 take their mapping's ids by alias, a merge
+/// v0.4.0 stored (its alias and wordings poured into the survivor, its id
+/// folded) reads as the survivor, notes name their identity by alias, and
+/// replies saved without tokens are read alias by alias.
+#[test]
+fn a_v0_4_0_project_is_admitted() {
+    let mut survivor = person("b", "PERSON_2", &["Boris Ivanov", "Anna Petrova"]);
+    survivor.previous = vec!["PERSON_1".into()];
+    survivor.folded = vec!["a".into()];
+    let names = mapping(vec![survivor]);
+    let mut project_json = project(&names, &[]);
+    project_json["mapping"]["not_names"] =
+        json!([{"document": "d1", "alias": "PERSON_2", "wording": "B."}]);
+    let text = "PERSON_1 met PERSON_2 and PERSON_4.";
+    let saved = as_v0_4_0(review(
+        text,
+        &[
+            seen("", "PERSON_1", Category::Person, &["Anna Petrova"]),
+            seen("", "PERSON_2", Category::Person, &["Boris Ivanov"]),
+            // A name no mapping knew.
+            seen("", "PERSON_4", Category::Person, &["Clara Moss"]),
+        ],
+    ));
+    assert_eq!(saved["format"], 1);
+    let reply = json!({
+        "id": "r1",
+        "owner": {"project": "p"},
+        "title": "Answer",
+        "markdown": "PERSON_2 thanked PERSON_1 and PERSON_9.",
+        "created": 5,
+        "bindings": [
+            {"alias": "PERSON_2", "identity": "b"},
+            {"alias": "PERSON_1", "identity": "a"},
+        ],
+    });
+    let owner = owner(
+        Some(project_json.clone()),
+        &[document("d1", Some("p"), 1, text, saved.clone())],
+        &[reply],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    let (_, d1) = &answer.documents[0];
+    // Both of the merge's names read as the survivor.
+    assert_eq!(d1.name(local(&saved, "PERSON_1")), Some(&"b".to_string()));
+    assert_eq!(d1.name(local(&saved, "PERSON_2")), Some(&"b".to_string()));
+    assert_eq!(
+        wordings(&answer.table, "b"),
+        some(&["Boris Ivanov", "Anna Petrova"])
+    );
+    // The name no mapping knew takes a fresh id and keeps its alias.
+    let fresh = d1.name(local(&saved, "PERSON_4")).unwrap().clone();
+    assert_eq!(fresh, format!("{:032x}", 1));
+    assert_eq!(name(&answer.table, &fresh).alias, "PERSON_4");
+    assert_eq!(wordings(&answer.table, &fresh), some(&["Clara Moss"]));
+    // The reply: each alias as its binding reads it, an unbound one none.
+    let [reply] = answer.replies.as_slice() else {
+        panic!("{:?}", answer.replies)
+    };
+    let read: Vec<(&str, Option<&str>)> = (reply.tokens.iter())
+        .map(|(range, id)| (&owner_reply_text()[range.clone()], id.as_deref()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("PERSON_2", Some("b")),
+            ("PERSON_1", Some("b")),
+            ("PERSON_9", None)
+        ]
+    );
+    // The note's alias names its identity.
+    let mapping: old::Project = serde_json::from_value(project_json).unwrap();
+    let notes = mapping.mapping.not_names;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].identity, "b");
+}
+
+fn owner_reply_text() -> &'static str {
+    "PERSON_2 thanked PERSON_1 and PERSON_9."
+}
+
+/// A reply a tab saved reads each token as the binding it names.
+#[test]
+fn a_dev_reply_reads_its_tokens() {
+    let names = mapping(vec![
+        person("a", "PERSON_1", &["Anna Petrova"]),
+        person("b", "PERSON_2", &["Boris Ivanov"]),
+    ]);
+    let reply = json!({
+        "id": "r1",
+        "owner": {"project": "p"},
+        "title": "Answer",
+        "markdown": "PERSON_1 and PERSON_1.",
+        "created": 5,
+        "bindings": [
+            {"alias": "PERSON_1", "identity": "a"},
+            {"alias": "PERSON_1", "identity": "b"},
+            {"alias": "PERSON_1", "identity": "gone"},
+        ],
+        "tokens": [
+            {"start": 0, "end": 8, "binding": 1},
+            {"start": 13, "end": 21, "binding": 2},
+        ],
+    });
+    let answer = admitted(&owner(Some(project(&names, &[])), &[], &[reply]));
+    let tokens = &answer.replies[0].tokens;
+    assert_eq!(
+        *tokens,
+        [(0..8, Some("b".to_string())), (13..21, None)],
+        "an id the table lacks names no one"
+    );
+}
+
+/// A Project's dismissed hints become pairs of ids; a pair whose
+/// wordings name no two names is dropped.
+#[test]
+fn dismissed_hints_become_id_pairs() {
+    let names = mapping(vec![
+        person("a", "PERSON_1", &["Anna Petrova", "Anna"]),
+        person("b", "PERSON_2", &["Boris Ivanov"]),
+        linked(person("c", "PERSON_3", &["A. P."]), "a"),
+    ]);
+    let hints = [
+        ("Anna", "Anna Petrova"),
+        ("Boris Ivanov", "Anna Petrova"),
+        ("Nobody", "Boris Ivanov"),
+    ];
+    let mut project_json = project(&names, &hints);
+    project_json["dismissed_hint_ids"] = json!([["a", "b"]]);
+    let answer = admitted(&owner(Some(project_json), &[], &[]));
+    assert_eq!(answer.hints, [("a".into(), "b".into())]);
+}
+
+/// An Unfiled Document's owner starts its table from that document's own
+/// mapping.
+#[test]
+fn an_unfiled_document_admits_into_its_own_names() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let text = "PERSON_1 called.";
+    let saved = review(
+        text,
+        &[seen(
+            "a",
+            "PERSON_1",
+            Category::Person,
+            &["Anna Petrova", "Anna"],
+        )],
+    );
+    let mut record = document("u1", None, 1, text, saved);
+    record["mapping"] = serde_json::to_value(&names).unwrap();
+    let answer = admitted(&owner(None, &[record], &[]));
+    assert_eq!(answer.failed, []);
+    assert_eq!(
+        wordings(&answer.table, "a"),
+        some(&["Anna Petrova", "Anna"])
+    );
+}
+
+/// A document with no review waits for format 3's rules.
+#[test]
+fn a_document_with_no_review_is_listed() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let mut record = document("d1", Some("p"), 1, "PERSON_1 called.", Value::Null);
+    record.as_object_mut().unwrap().remove("review");
+    let answer = admitted(&owner(Some(project(&names, &[])), &[record], &[]));
+    assert_eq!((answer.failed.len(), answer.documents.len()), (0, 0));
+    assert_eq!(answer.unreviewed, ["d1"]);
+}
+
+/// A document that cannot be read, whose review is newer or does not fit
+/// its text, fails with its title and reason; the others still convert,
+/// and the table holds nothing of a failed one.
+#[test]
+fn a_document_that_cannot_convert_fails_alone() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let text = "PERSON_1 called.";
+    let holds = |wording: &str| {
+        review(
+            text,
+            &[seen(
+                "a",
+                "PERSON_1",
+                Category::Person,
+                &["Anna Petrova", wording],
+            )],
+        )
+    };
+    let mut newer = holds("Newer");
+    newer["format"] = 9.into();
+    let records = [
+        document("ok", Some("p"), 1, text, holds("Anna")),
+        document(
+            "edited",
+            Some("p"),
+            2,
+            "Then PERSON_1 called.",
+            holds("Edited"),
+        ),
+        document("newer", Some("p"), 3, text, newer),
+    ];
+    let mut owner = owner(Some(project(&names, &[])), &records, &[]);
+    owner.documents.push(("lost".into(), None));
+    owner
+        .documents
+        .push(("garbled".into(), Some(b"{\"title\": \"G\"".to_vec())));
+    let answer = admitted(&owner);
+    let failed: Vec<(&str, &str, &Reason)> = (answer.failed.iter())
+        .map(|f| (f.document.as_str(), f.title.as_str(), &f.reason))
+        .collect();
+    assert_eq!(
+        failed,
+        [
+            ("edited", "Title edited", &Reason::DoesNotFit),
+            ("newer", "Title newer", &Reason::Newer(9)),
+            ("garbled", "", &Reason::DoesNotOpen),
+            ("lost", "", &Reason::DoesNotOpen),
+        ]
+    );
+    assert_eq!(answer.documents.len(), 1);
+    assert_eq!(
+        wordings(&answer.table, "a"),
+        some(&["Anna Petrova", "Anna"])
+    );
+}
+
+/// A Project whose record does not open fails each of its documents.
+#[test]
+fn a_project_that_does_not_open_fails_its_documents() {
+    let text = "PERSON_1 called.";
+    let saved = review(text, &[seen("a", "PERSON_1", Category::Person, &["A"])]);
+    let mut owner = owner(None, &[document("d1", Some("p"), 1, text, saved)], &[]);
+    owner.project = Some(b"not json".to_vec());
+    let answer = admitted(&owner);
+    assert_eq!(
+        answer.failed,
+        [Failed {
+            document: "d1".into(),
+            title: "Title d1".into(),
+            reason: Reason::ProjectDoesNotOpen,
+        }]
+    );
+    assert!(answer.table.names.is_empty());
+}
+
+/// A refused admit fails its document and leaves the table as it was.
+#[test]
+fn a_refused_admit_leaves_the_table() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let text = "PERSON_7 called.";
+    let saved = as_v0_4_0(review(
+        text,
+        &[seen("", "PERSON_7", Category::Person, &["Clara Moss"])],
+    ));
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[document("d1", Some("p"), 1, text, saved)],
+        &[],
+    );
+    let answer = admit_owner(&owner, &mut || Err(NameError::Store("no id".into())));
+    assert_eq!(
+        answer.failed[0].reason,
+        Reason::Names(NameError::Store("no id".into()))
+    );
+    assert_eq!(answer.table.names.len(), 1);
+}
+
+/// A table already stored (an owner tried before) is kept; the mapping
+/// still reads old ids.
+#[test]
+fn a_stored_table_is_kept() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let mut owner = owner(Some(project(&names, &[])), &[], &[]);
+    let mut stored = NamesTable::default();
+    stored.names.push(Name {
+        id: "a".into(),
+        alias: "PERSON_1".into(),
+        custom: false,
+        earlier: Vec::new(),
+        category: Category::Person,
+        wordings: some(&["Anna Petrova", "Anna"]),
+        merged_into: None,
+        changed: 3,
+    });
+    stored.revision = 3;
+    owner.table = stored.clone();
+    assert_eq!(admitted(&owner).table, stored);
+}
+
+#[test]
+fn an_unknown_category_fails_the_owner() {
+    let mut odd = person("a", "PERSON_1", &["Anna"]);
+    odd.category = "SPACESHIP".into();
+    let text = "PERSON_1 called.";
+    let saved = review(text, &[seen("a", "PERSON_1", Category::Person, &["Anna"])]);
+    let owner = owner(
+        Some(project(&mapping(vec![odd]), &[])),
+        &[document("d1", Some("p"), 1, text, saved)],
+        &[],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(
+        answer.failed[0].reason,
+        Reason::UnknownCategory("SPACESHIP".into())
+    );
+}
+
+#[test]
+fn given_numbers_are_kept() {
+    let mut names = mapping(vec![person("a", "PERSON_1", &["Anna"])]);
+    names.given = vec![("PERSON".into(), 7), ("NOPE".into(), 3)];
+    let table = admitted(&owner(Some(project(&names, &[])), &[], &[])).table;
+    assert_eq!(table.given, [(Category::Person, 7)]);
+}
