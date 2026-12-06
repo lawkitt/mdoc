@@ -1651,12 +1651,25 @@ impl Review {
                 Ok(ReplacementPlan {
                     range: range.clone(),
                     before: group.original.clone(),
-                    after: identity.alias.as_str().into(),
+                    after: self.shown_alias(identity),
                     category: identity.category,
                     identity: identity.id,
                 })
             })
             .collect()
+    }
+    /// The alias `identity` shows as: its group's, its name merged into
+    /// another in the table, so a mention pinned to a name merged since
+    /// takes the group's alias while it keeps its own name (#1653, item 3).
+    fn shown_alias(&self, identity: &Identity) -> Arc<str> {
+        let group = (!identity.key.is_empty())
+            .then(|| self.names.names.shown(&identity.key))
+            .flatten()
+            .filter(|group| group.id != identity.key);
+        group.map_or_else(
+            || identity.alias.as_str().into(),
+            |group| group.alias.into(),
+        )
     }
     /// Re-alias applied mentions whose identity alias changed since application.
     pub fn alias_corrections(&self, source: &str) -> Result<Vec<ReplacementPlan>, String> {
@@ -1666,12 +1679,12 @@ impl Review {
                 return Err("Replacement changed. Review it again.".into());
             }
             if let Some(identity) = self.identity(applied.step.identity)
-                && applied.step.after.as_ref() != identity.alias
+                && applied.step.after != self.shown_alias(identity)
             {
                 plans.push(ReplacementPlan {
                     range: applied.range.clone(),
                     before: applied.step.after.clone(),
-                    after: identity.alias.as_str().into(),
+                    after: self.shown_alias(identity),
                     category: identity.category,
                     identity: identity.id,
                 });
