@@ -482,3 +482,82 @@ fn an_owner_pair_the_table_no_longer_allows_is_dropped() {
         .unwrap();
     assert_eq!(owners(&saved), 0, "it is an Organization now");
 }
+
+/// #1653 item 8: an empty review is one of this format, every list empty
+/// and every counter 0.
+#[test]
+fn an_empty_saved_review_is_format_3() {
+    let empty = SavedReview {
+        format: FORMAT,
+        wordings: Vec::new(),
+        pending: Vec::new(),
+        applied: Vec::new(),
+        assignments: Vec::new(),
+        exclusions: Vec::new(),
+        left_off: Vec::new(),
+        owners: Vec::new(),
+        annotation_counters: Vec::new(),
+        provenance_id: 0,
+        next_id: 0,
+        manual_priority: 0,
+        awaiting_discovery: false,
+    };
+    assert_eq!(SavedReview::default(), empty);
+}
+
+/// #1653 item 9: a spelling's own name is written with the number it holds
+/// the spelling under, else one it holds, else none.
+#[test]
+fn a_spelling_s_own_name_is_written_with_a_number_it_holds() {
+    let review = decided();
+    let door = door(&review);
+    let mut own = review.save();
+    let spelling = own.variants[0].original.clone();
+    let mut own_name_of = |key: NameId| {
+        let mut identity = own.identities[0].clone();
+        identity.id = own.identities.iter().map(|i| i.id).max().unwrap() + 1;
+        identity.key = key;
+        identity.owner = None;
+        own.variants[0].own = Some(identity.id);
+        own.identities.push(identity);
+        let saved = by_name(&own, door.as_ref()).unwrap();
+        saved.wordings[0].own.clone()
+    };
+    let new = |alias: &str, wordings: &[&str]| {
+        let named = door.new_name(Category::Person, wordings, Some(alias));
+        named.unwrap()[0].name.clone()
+    };
+    let holds = new("HOLDS", &["Zed", &spelling]);
+    let expected = NameRef {
+        name: holds.clone(),
+        wording: 1,
+    };
+    assert_eq!(own_name_of(holds), Some(expected), "it holds the spelling");
+    let other = new("OTHER", &["Zed", "Zee"]);
+    let written = own_name_of(other.clone()).expect("a number it holds");
+    let view = door.name(&other).unwrap();
+    assert!(view.wordings.iter().any(|(n, _)| *n == written.wording));
+    let forgotten = new("FORGOTTEN", &["Zed"]);
+    door.forget(&forgotten).unwrap();
+    assert_eq!(own_name_of(forgotten), None, "a forgotten name holds none");
+    // A live name with an alias and no wording (names.md).
+    review
+        .names
+        .local
+        .as_ref()
+        .unwrap()
+        .adopt(&[crate::restore::ExportedIdentity {
+            id: "alias-only".into(),
+            absorbed: Vec::new(),
+            alias: "ALIAS_ONLY".into(),
+            previous: Vec::new(),
+            category: Category::Person,
+            custom: true,
+            originals: Vec::new(),
+        }]);
+    assert!(
+        door.name("alias-only")
+            .is_some_and(|v| v.wordings.is_empty())
+    );
+    assert_eq!(own_name_of("alias-only".into()), None, "it holds none");
+}

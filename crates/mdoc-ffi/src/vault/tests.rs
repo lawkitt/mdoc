@@ -117,3 +117,66 @@ fn removing_a_wording_not_listed_writes_nothing() {
         "a Project that is not there is refused"
     );
 }
+
+/// A Project page reads its names in time linear in the mapping
+/// (#1653 item 10): each root found once and each group gathered once,
+/// not a scan of the mapping per name or per member. Three shapes: one in
+/// five names merged into the name before it, one chain of merges, one
+/// group of every name. Each page is timed against loading its Project,
+/// which it includes, so the bound holds on a slow runner: 1.2-1.6 times
+/// the load here, against 46 (the group) and 200 (the chain) when each
+/// walk and each member scanned again.
+#[test]
+fn a_project_page_reads_a_large_mapping_linearly() {
+    const GROUP: usize = 40_000;
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let id = |n: usize| format!("{n:032x}");
+    let page = |shape: &str, names: usize, into: &dyn Fn(usize) -> Option<usize>| {
+        let project = vault.create_project(shape.into()).unwrap();
+        vault
+            .store()
+            .update_project(&project.id, |project| {
+                project.mapping.identities = (0..names)
+                    .map(|n| mdoc_vault::Identity {
+                        id: id(n),
+                        alias: format!("PERSON_{}", n + 1),
+                        previous: Vec::new(),
+                        category: "PERSON".into(),
+                        custom: false,
+                        originals: vec![format!("Name {n}")],
+                        not_a_name_by: None,
+                        folded: Vec::new(),
+                        merged_into: into(n).map(id),
+                    })
+                    .collect();
+            })
+            .unwrap();
+        let started = std::time::Instant::now();
+        vault.store().project(&project.id).unwrap();
+        let load = started.elapsed();
+        let started = std::time::Instant::now();
+        let page = vault.project_page(project.id).unwrap();
+        let took = started.elapsed();
+        let bound = load * 4 + std::time::Duration::from_millis(50);
+        assert!(
+            took < bound,
+            "{shape}: {names} names read in {took:?}, loaded in {load:?}"
+        );
+        page.names
+    };
+
+    let fifths = page("fifths", 10_000, &|n| (n % 5 == 4).then(|| n - 1));
+    assert_eq!(fifths.len(), 8_000, "one row per group");
+    let merged = fifths.iter().find(|name| name.alias == "PERSON_4").unwrap();
+    assert_eq!(merged.originals, ["Name 3", "Name 4"]);
+
+    let chain = page("chain", 10_000, &|n| (n + 1 < 10_000).then_some(n + 1));
+    assert_eq!(chain.len(), 1);
+    assert_eq!(chain[0].alias, "PERSON_10000");
+    assert_eq!(chain[0].originals.len(), 10_000);
+
+    let group = page("group", GROUP, &|n| (n > 0).then_some(0));
+    assert_eq!(group.len(), 1);
+    assert_eq!(group[0].originals.len(), GROUP);
+}

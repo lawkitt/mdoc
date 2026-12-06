@@ -1,0 +1,666 @@
+//! The Project page's names list: one row per group of names, from the
+//! names table (a stand-in until #1597 gives each Project its stored
+//! table; see `project_names`). A row shows
+//! Unused when no document refers to it (Decision 34), its linked names
+//! with Unmerge, the names apart from it that hold one of its wordings with
+//! Merge (Decisions 25 and 75), Rename, refused for an alias another name
+//! holds or held (Decision 27), and Forget, which asks first (Decision 39).
+
+use super::view::empty_line;
+use crate::document::{DocumentView, markdown_search::SearchInput};
+use crate::names::{NameError, NameId, Names, StandInNames, list};
+use crate::workspace::Workspace;
+use crate::workspace::projects::{AddProjectName, ClearProjectName, text};
+use crate::{ui, ui::style};
+use gpui::{AnyElement, Context, Entity, Focusable, SharedString, Window, div, prelude::*, px};
+use mdoc_pii::Category;
+use mdoc_vault::Project;
+use std::{collections::HashSet, sync::Arc};
+
+/// What the last action on a row refused, shown under that row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum Refusal {
+    Rename(NameError),
+    /// Merging the row's name into `into`.
+    Merge {
+        into: NameId,
+        error: NameError,
+    },
+}
+
+/// A member open in a tab, with its title.
+pub(super) type OpenMember = (Entity<DocumentView>, String);
+
+impl Workspace {
+    /// Project `id`'s names, up to date with its mapping.
+    ///
+    /// The one place that moves to the Vault's door,
+    /// `vault.names(&Owner::Project(id))` and `vault.names_in_use(..)`, once
+    /// #1601 converts mappings into tables and #1597's documents read them.
+    pub(in crate::workspace) fn project_names(&self, id: &str) -> Option<Arc<StandInNames>> {
+        let project = self.projects.project(id)?;
+        Some(self.project_ui.names.of(id, &project.mapping))
+    }
+
+    /// The names a document of Project `id` refers to: what the table
+    /// knows, and what the open members' reviews count.
+    fn names_in_use(
+        &self,
+        names: &StandInNames,
+        open: &[Entity<DocumentView>],
+        cx: &gpui::App,
+    ) -> HashSet<NameId> {
+        let mut in_use = names.names_in_use();
+        for name in names.names() {
+            if open.iter().any(|view| count(view, &name.id, cx) > 0) {
+                in_use.insert(name.id);
+            }
+        }
+        in_use
+    }
+
+    /// Member `view` saved into Project `id`: the names it refers to stay
+    /// used once its tab closes.
+    pub(in crate::workspace) fn note_names_used(
+        &self,
+        id: &str,
+        view: &Entity<DocumentView>,
+        cx: &gpui::App,
+    ) {
+        let Some(names) = self.project_names(id) else {
+            return;
+        };
+        let used: Vec<NameId> = (names.names().into_iter())
+            .filter(|name| count(view, &name.id, cx) > 0)
+            .map(|name| name.id)
+            .collect();
+        names.mark_used(used.iter().map(String::as_str));
+    }
+
+    /// The ids of Project `id`'s names in unused groups.
+    pub(in crate::workspace) fn unused_project_names(
+        &self,
+        id: &str,
+        cx: &gpui::App,
+    ) -> HashSet<NameId> {
+        let Some(names) = self.project_names(id) else {
+            return HashSet::new();
+        };
+        let open = self.open_members_of(id, cx);
+        let in_use = self.names_in_use(&names, &open, cx);
+        (list::rows(&names.names(), &in_use).iter())
+            .filter(|row| row.unused)
+            .flat_map(|row| row.ids().cloned().collect::<Vec<_>>())
+            .collect()
+    }
+
+    /// Project `id`'s members open in a tab.
+    pub(in crate::workspace) fn open_members_of(
+        &self,
+        id: &str,
+        cx: &gpui::App,
+    ) -> Vec<Entity<DocumentView>> {
+        (self.tabs.iter())
+            .filter_map(|tab| tab.view())
+            .filter(|view| view.read(cx).project.is(id))
+            .cloned()
+            .collect()
+    }
+
+    /// Project `id`'s names changed: its open members' panels mark the
+    /// unused ones again, and the page redraws.
+    pub(in crate::workspace) fn project_names_changed(&mut self, id: &str, cx: &mut Context<Self>) {
+        let unused = self.unused_project_names(id, cx);
+        for view in self.open_members_of(id, cx) {
+            view.update(cx, |view, cx| {
+                view.project.set_unused(unused.clone());
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
+    /// The names list's rows that match `filter`, by category, and how many
+    /// rows it shows.
+    pub(super) fn name_rows(
+        &self,
+        project: &Project,
+        open: &[OpenMember],
+        filter: &str,
+        cx: &mut Context<Self>,
+    ) -> (Vec<AnyElement>, usize) {
+        let Some(names) = self.project_names(&project.id) else {
+            return (Vec::new(), 0);
+        };
+        let p = self.window.theme.get().pdf_style();
+        let views: Vec<_> = open.iter().map(|(view, _)| view.clone()).collect();
+        let in_use = self.names_in_use(&names, &views, cx);
+        let rows: Vec<_> = list::rows(&names.names(), &in_use)
+            .into_iter()
+            .filter(|row| row.wordings().next().is_some())
+            .filter(|row| {
+                filter.is_empty() || {
+                    let words = std::iter::once(&row.name)
+                        .chain(&row.members)
+                        .flat_map(|n| {
+                            std::iter::once(n.alias.clone())
+                                .chain(n.wordings.iter().map(|(_, w)| w.to_string()))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    format!("{words} {}", row.name.category.label())
+                        .to_lowercase()
+                        .contains(filter)
+                }
+            })
+            .collect();
+        let mut elements = Vec::new();
+        for category in Category::ALL {
+            let rows: Vec<_> = rows
+                .iter()
+                .filter(|r| r.name.category == category)
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            elements.push(
+                div()
+                    .pt_2()
+                    .text_size(px(12.))
+                    .text_color(p.header_muted)
+                    .child(category.label())
+                    .into_any_element(),
+            );
+            for row in rows {
+                elements.push(self.name_row(&project.id, row, open, cx));
+            }
+        }
+        let shown = rows.len();
+        (elements, shown)
+    }
+
+    fn name_row(
+        &self,
+        project: &str,
+        row: &list::Row,
+        open: &[OpenMember],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let page = self.project_ui.page.as_ref().unwrap();
+        let theme = self.window.theme.get();
+        let p = theme.pdf_style();
+        let warning = style::markdown_style(theme).alert_warning;
+        let name = &row.name;
+        let alias = name.alias.clone();
+        let first = row.wordings().next().map_or("", |w| w);
+        let wordings = row.wordings().collect::<HashSet<_>>().len();
+        let counts = (open.iter())
+            .map(|(view, title)| {
+                let n = row.ids().map(|id| count(view, id, cx)).sum();
+                text::open_count(title, n)
+            })
+            .collect::<Vec<_>>()
+            .join(text::DOT);
+        let selector = |id: String| {
+            move |v: gpui::Stateful<gpui::Div>| {
+                v.when(cfg!(test), move |v| v.debug_selector(move || id.clone()))
+            }
+        };
+        let mut line = div().flex().items_center().gap_2().child(
+            div()
+                .text_size(px(13.))
+                .child(text::identity_line(&alias, first)),
+        );
+        if row.unused {
+            line = line.child(
+                div()
+                    .id(SharedString::from(format!("project-unused-{alias}")))
+                    .map(selector(format!("project-unused-{alias}")))
+                    .px_1()
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(p.border)
+                    .text_size(px(11.))
+                    .text_color(p.header_muted)
+                    .child(text::UNUSED),
+            );
+        }
+        let (forget_id, forget_alias, project_id) =
+            (name.id.clone(), alias.clone(), project.to_string());
+        let (rename_id, rename_alias, rename_project) =
+            (name.id.clone(), alias.clone(), project.to_string());
+        let mut body = div().flex().flex_col().gap_1().child(
+            div()
+                .flex()
+                .items_start()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(line)
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(p.header_muted)
+                                .child(text::variants(wordings, &counts)),
+                        ),
+                )
+                .child(
+                    self.page_control(
+                        SharedString::from(format!("project-rename-{alias}")),
+                        text::RENAME_NAME,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.start_name_rename(
+                            &rename_project,
+                            &rename_id,
+                            &rename_alias,
+                            window,
+                            cx,
+                        )
+                    })),
+                )
+                .child(
+                    self.page_control(
+                        SharedString::from(format!("project-forget-{alias}")),
+                        text::FORGET_IDENTITY_MENU,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.confirm_forget_project_identity(
+                            &project_id,
+                            &forget_id,
+                            &forget_alias,
+                            window,
+                            cx,
+                        )
+                    })),
+                ),
+        );
+        if let Some((_, input)) = page.renaming.as_ref().filter(|(id, _)| *id == name.id) {
+            let project = project.to_string();
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .on_action(cx.listener({
+                        let project = project.clone();
+                        move |this, _: &AddProjectName, window, cx| {
+                            this.commit_name_rename(&project, window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &ClearProjectName, window, cx| {
+                        this.cancel_name_rename(window, cx);
+                        cx.stop_propagation();
+                    }))
+                    .child(ui::reveal_focus(
+                        div()
+                            .flex_1()
+                            .border_1()
+                            .border_color(p.border)
+                            .rounded_sm()
+                            .p_1()
+                            .child(input.clone()),
+                        input.read(cx).focus_handle(cx),
+                        page.scroll.clone(),
+                    ))
+                    .child(
+                        self.page_control("project-rename-save", text::SAVE_ALIAS, cx)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.commit_name_rename(&project, window, cx)
+                            })),
+                    ),
+            );
+        }
+        let names = self.project_names(project);
+        for member in &row.members {
+            let wording = member.wordings.first().map_or("", |(_, w)| w);
+            let (project, id) = (project.to_string(), member.id.clone());
+            // A merge the Project's mapping holds stays (#1527 Decision 19):
+            // no Unmerge until the names table is the Vault's.
+            let saved = names.as_ref().is_some_and(|n| n.saved_link(&id));
+            let unmerge = (!saved).then(|| {
+                self.page_control(
+                    SharedString::from(format!("project-unmerge-{}", member.alias)),
+                    text::UNMERGE,
+                    cx,
+                )
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.unmerge_project_name(&project, &id, cx)),
+                )
+            });
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .pl_4()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.))
+                            .text_color(p.header_muted)
+                            .child(text::merged_name(&member.alias, wording)),
+                    )
+                    .children(unmerge),
+            );
+        }
+        for duplicate in &row.duplicates {
+            let other = &duplicate.other;
+            let category = (other.category != name.category).then(|| other.category.label());
+            let (project, id, into) = (project.to_string(), name.id.clone(), other.id.clone());
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .pl_4()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.))
+                            .child(text::same_name_as(&other.alias, category)),
+                    )
+                    .child(
+                        self.page_control(
+                            SharedString::from(format!("project-merge-{alias}-{}", other.alias)),
+                            text::MERGE,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.merge_project_name(&project, &id, &into, cx)
+                        })),
+                    ),
+            );
+        }
+        if let Some((_, refusal)) = page.refusal.as_ref().filter(|(id, _)| *id == name.id) {
+            let (reason, offer) = match refusal {
+                Refusal::Rename(NameError::AliasHeld { alias, .. }) => {
+                    (text::alias_held(alias), None)
+                }
+                Refusal::Rename(NameError::InvalidAlias) => (text::INVALID_ALIAS.into(), None),
+                Refusal::Merge {
+                    into,
+                    error: NameError::OtherCategory,
+                } => {
+                    let theirs = self
+                        .project_names(project)
+                        .and_then(|names| names.shown(into))
+                        .map(|n| n.category);
+                    match theirs {
+                        Some(theirs) => (text::other_category(theirs.label()), Some(theirs)),
+                        None => (text::NAME_CHANGED.into(), None),
+                    }
+                }
+                _ => (text::NAME_CHANGED.into(), None),
+            };
+            let mut refused = div().flex().items_center().gap_2().child(
+                div()
+                    .id("project-name-error")
+                    .map(selector("project-name-error".into()))
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.))
+                    .text_color(warning)
+                    .child(reason),
+            );
+            if let Some(category) = offer {
+                let (project, id) = (project.to_string(), name.id.clone());
+                refused = refused.child(
+                    self.page_control(
+                        SharedString::from(format!("project-make-{alias}-{}", category.token())),
+                        text::make_it(category.label()),
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.recategorize_project_name(&project, &id, category, cx)
+                    })),
+                );
+            }
+            body = body.child(refused);
+        }
+        div()
+            .id(SharedString::from(format!("project-identity-{alias}")))
+            .map(selector(format!("project-identity-{alias}")))
+            .py_1()
+            .child(body)
+            .into_any_element()
+    }
+
+    /// The row's Rename: a field with its alias, focused.
+    pub(in crate::workspace) fn start_name_rename(
+        &mut self,
+        project: &str,
+        id: &str,
+        alias: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let theme = self.window.theme.clone();
+        let Some(page) = self
+            .project_ui
+            .page
+            .as_mut()
+            .filter(|page| page.id == project)
+        else {
+            return;
+        };
+        let input = cx.new(|cx| {
+            let mut input = SearchInput::new(cx)
+                .with_theme(theme)
+                .with_placeholder(text::NEW_ALIAS)
+                .with_key_context("ProjectTerm");
+            input.set_value(alias.to_string(), cx);
+            input
+        });
+        window.focus(&input.read(cx).focus_handle(cx), cx);
+        page.renaming = Some((id.to_string(), input));
+        page.refusal = None;
+        cx.notify();
+    }
+
+    /// Save the alias typed; a refusal stays under the row, with the field.
+    pub(in crate::workspace) fn commit_name_rename(
+        &mut self,
+        project: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((id, input)) = (self.project_ui.page.as_ref())
+            .filter(|page| page.id == project)
+            .and_then(|page| page.renaming.clone())
+        else {
+            return;
+        };
+        let Some(names) = self.project_names(project) else {
+            return;
+        };
+        let alias = input.read(cx).value().trim().to_string();
+        let result = names.rename(&id, &alias);
+        let Some(page) = self.project_ui.page.as_mut() else {
+            return;
+        };
+        match result {
+            Ok(_) => {
+                page.renaming = None;
+                page.refusal = None;
+                let focus = self.page_focus(&format!("project-rename-{alias}"), cx);
+                window.focus(&focus, cx);
+            }
+            Err(error) => {
+                // The field stays, with the focus, to choose another.
+                page.refusal = Some((id, Refusal::Rename(error)));
+                window.focus(&input.read(cx).focus_handle(cx), cx);
+            }
+        }
+        self.project_names_changed(project, cx);
+    }
+
+    pub(in crate::workspace) fn cancel_name_rename(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(page) = self.project_ui.page.as_mut() else {
+            return;
+        };
+        let Some((id, _)) = page.renaming.take() else {
+            return;
+        };
+        page.refusal = None;
+        let project = page.id.clone();
+        let alias = (self.project_names(&project))
+            .and_then(|names| names.name(&id))
+            .map(|n| n.alias)
+            .unwrap_or_default();
+        let focus = self.page_focus(&format!("project-rename-{alias}"), cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// The row's Merge: name `id` joins the group `into` shows as.
+    pub(in crate::workspace) fn merge_project_name(
+        &mut self,
+        project: &str,
+        id: &str,
+        into: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(names) = self.project_names(project) else {
+            return;
+        };
+        let result = names.merge(id, into);
+        self.answer(
+            project,
+            id,
+            result.map(drop).map_err(|error| Refusal::Merge {
+                into: into.to_string(),
+                error,
+            }),
+            cx,
+        );
+    }
+
+    /// A linked name's Unmerge: it shows apart again.
+    pub(in crate::workspace) fn unmerge_project_name(
+        &mut self,
+        project: &str,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(names) = self.project_names(project) else {
+            return;
+        };
+        let result = names.unmerge(id).map(drop).map_err(Refusal::Rename);
+        self.answer(project, id, result, cx);
+    }
+
+    /// Give the group of `id` `category`, as Merge across categories asks.
+    pub(in crate::workspace) fn recategorize_project_name(
+        &mut self,
+        project: &str,
+        id: &str,
+        category: Category,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(names) = self.project_names(project) else {
+            return;
+        };
+        let result = names
+            .set_category(id, category)
+            .map(drop)
+            .map_err(Refusal::Rename);
+        self.answer(project, id, result, cx);
+    }
+
+    /// Forget's group as the names table links it: the name and each name
+    /// shown as it, so a merge made in the list goes with it.
+    pub(in crate::workspace) fn name_group(&self, project: &str, id: &str) -> Vec<NameId> {
+        let Some(names) = self.project_names(project) else {
+            return vec![id.to_string()];
+        };
+        let mut group = vec![id.to_string()];
+        group.extend(
+            (names.names().into_iter())
+                .filter(|n| n.id != id && !n.forgotten)
+                .filter(|n| names.shown(&n.id).is_some_and(|shown| shown.id == id))
+                .map(|n| n.id),
+        );
+        group
+    }
+
+    /// After forgetting `id` in the mapping: the table forgets its group.
+    pub(in crate::workspace) fn forget_project_name(
+        &mut self,
+        project: &str,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(names) = self.project_names(project) {
+            let _ = names.forget(id);
+        }
+        if let Some(page) = self.project_ui.page.as_mut() {
+            page.refusal = None;
+            page.renaming = page.renaming.take().filter(|(renaming, _)| renaming != id);
+        }
+        self.project_names_changed(project, cx);
+    }
+
+    fn answer(
+        &mut self,
+        project: &str,
+        id: &str,
+        result: Result<(), Refusal>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(page) = self
+            .project_ui
+            .page
+            .as_mut()
+            .filter(|page| page.id == project)
+        {
+            page.refusal = result.err().map(|refusal| (id.to_string(), refusal));
+        }
+        self.project_names_changed(project, cx);
+    }
+
+    /// The focus of the page's control `id`, made now if it is not drawn yet.
+    fn page_focus(&self, id: &str, cx: &mut Context<Self>) -> gpui::FocusHandle {
+        let page = self.project_ui.page.as_ref().unwrap();
+        page.controls
+            .borrow_mut()
+            .entry(id.to_string())
+            .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
+            .clone()
+    }
+
+    /// Nothing at all in the list, or nothing matching.
+    pub(super) fn no_names(&self, filter: &str) -> gpui::Div {
+        let p = self.window.theme.get().pdf_style();
+        empty_line(
+            if filter.is_empty() {
+                text::NO_NAMES
+            } else {
+                text::NO_NAMES_MATCH
+            },
+            p,
+        )
+    }
+}
+
+/// How many mentions of name `id` the open member's review counts.
+fn count(view: &Entity<DocumentView>, id: &str, cx: &gpui::App) -> usize {
+    let review = view.read(cx).pii.review();
+    review
+        .identity_by_key(id)
+        .map_or(0, |id| review.identity_count(id))
+}

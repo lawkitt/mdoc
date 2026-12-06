@@ -629,103 +629,10 @@ impl Workspace {
                 Some((self.tabs.get(tab)?.view()?.clone(), summary.title.clone()))
             })
             .collect();
-        let mut shown = 0;
-        for category in mdoc_pii::Category::ALL {
-            let identities: Vec<_> = (project.mapping.identities.iter())
-                .filter(|identity| {
-                    !identity.originals.is_empty()
-                        && identity.category == category.token()
-                        && (filter.is_empty()
-                            || format!(
-                                "{} {} {}",
-                                identity.alias,
-                                identity.originals.join(" "),
-                                category.label()
-                            )
-                            .to_lowercase()
-                            .contains(&filter))
-                })
-                .collect();
-            if identities.is_empty() {
-                continue;
-            }
-            shown += identities.len();
-            names = names.child(
-                div()
-                    .pt_2()
-                    .text_size(px(12.))
-                    .text_color(p.header_muted)
-                    .child(category.label()),
-            );
-            for identity in identities {
-                let alias = identity.alias.clone();
-                let key = identity.id.clone();
-                let id = id.clone();
-                let counts = (open_members.iter())
-                    .map(|(view, title)| {
-                        let review = view.read(cx).pii.review();
-                        let count = review
-                            .identity_by_key(&identity.id)
-                            .map_or(0, |id| review.identity_count(id));
-                        text::open_count(title, count)
-                    })
-                    .collect::<Vec<_>>()
-                    .join(text::DOT);
-                names = names.child(
-                    div()
-                        .id(SharedString::from(format!("project-identity-{alias}")))
-                        .when(cfg!(test), {
-                            let alias = alias.clone();
-                            move |v| v.debug_selector(move || format!("project-identity-{alias}"))
-                        })
-                        .flex()
-                        .items_start()
-                        .gap_2()
-                        .py_1()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(div().text_size(px(13.)).child(text::identity_line(
-                                    &identity.alias,
-                                    identity.originals.first().map_or("", String::as_str),
-                                )))
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(p.header_muted)
-                                        .child(text::variants(identity.originals.len(), &counts)),
-                                ),
-                        )
-                        .child(
-                            self.page_control(
-                                SharedString::from(format!("project-forget-{alias}")),
-                                text::FORGET_IDENTITY_MENU,
-                                cx,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    this.confirm_forget_project_identity(
-                                        &id, &key, &alias, window, cx,
-                                    )
-                                },
-                            )),
-                        ),
-                );
-            }
-        }
+        let (rows, shown) = self.name_rows(project, &open_members, &filter, cx);
+        names = names.children(rows);
         if shown == 0 {
-            names = names.child(empty_line(
-                if filter.is_empty() {
-                    text::NO_NAMES
-                } else {
-                    text::NO_NAMES_MATCH
-                },
-                p,
-            ));
+            names = names.child(self.no_names(&filter));
         }
         names = names.child(
             div()

@@ -50,6 +50,27 @@ pub struct SavedReview {
     pub awaiting_discovery: bool,
 }
 
+/// An empty review of this format, for the converter to fill.
+impl Default for SavedReview {
+    fn default() -> Self {
+        Self {
+            format: FORMAT,
+            wordings: Vec::new(),
+            pending: Vec::new(),
+            applied: Vec::new(),
+            assignments: Vec::new(),
+            exclusions: Vec::new(),
+            left_off: Vec::new(),
+            owners: Vec::new(),
+            annotation_counters: Vec::new(),
+            provenance_id: 0,
+            next_id: 0,
+            manual_priority: 0,
+            awaiting_discovery: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedWording {
     pub id: u64,
@@ -175,10 +196,16 @@ fn by_name(saved: &Saved2, names: &dyn Names) -> Result<SavedReview, Unrecorded>
             let mut keys = keys_of(named(variant));
             keys.extend(key(variant.identity));
             let name = refer(&keys, &variant.original);
-            let own = variant.own.and_then(key).map(|own| {
-                number(names, own, &variant.original).unwrap_or(NameRef {
-                    name: own.to_owned(),
-                    wording: 0,
+            // The number its own name holds it under, else one the name
+            // holds; a forgotten name holds none, and none is written.
+            let own = variant.own.and_then(key).and_then(|own| {
+                number(names, own, &variant.original).or_else(|| {
+                    let view = names.name(own).filter(|view| !view.forgotten)?;
+                    let wording = view.wordings.first()?.0;
+                    Some(NameRef {
+                        name: own.to_owned(),
+                        wording,
+                    })
                 })
             });
             SavedWording {

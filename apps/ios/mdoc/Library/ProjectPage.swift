@@ -202,7 +202,7 @@ struct ProjectPage: View {
     @ViewBuilder
     private var names: some View {
         let details = library.details(of: projectID)
-        let (projectNames, rows) = namesList.read()
+        let (projectNames, rows) = namesList.read(details)
         let groups = NameRow.grouped(rows, matching: query)
         let always = details.always.filter { !LibraryModel.wordings([$0.wording], matching: query).isEmpty }
         let never = LibraryModel.wordings(details.never, matching: query)

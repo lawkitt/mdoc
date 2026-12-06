@@ -31,6 +31,9 @@ enum NameRefusal: Error, Equatable, Sendable {
     /// The name changed under the action: merged, forgotten, gone or in
     /// one group already.
     case changed
+    /// Every generated alias of the category is held or was, up to the
+    /// core's last number.
+    case noAlias(Category)
     /// The app's names can't change here until #1642.
     case readOnly
 
@@ -44,6 +47,8 @@ enum NameRefusal: Error, Equatable, Sendable {
             String(localized: "That name's category is \(theirs.label). Give this one the same category first, then merge.")
         case .changed:
             String(localized: "That name changed meanwhile. Try again.")
+        case .noAlias(let category):
+            String(localized: "No \(category.label) alias is left. Give the name an alias of your own first.")
         case .readOnly:
             String(localized: "A Project's names change in its documents for now.")
         }
@@ -162,17 +167,21 @@ struct NameRow: Identifiable, Hashable, Sendable {
 
 /// The real core's names until #1642: the Project page's names as the
 /// mapping exports them, one per alias, each counted as used, with no
-/// action.
+/// action. Linear in the names and their wordings.
 final class ReadOnlyNames: ProjectNames {
     private let rows: [NameView]
 
     init(_ names: [ProjectNameRow]) {
         var rows: [NameView] = []
+        var byAlias: [String: (row: Int, wordings: Set<String>)] = [:]
         for name in names {
-            if let at = rows.firstIndex(where: { $0.alias == name.alias }) {
-                rows[at].wordings += name.originals.filter { !rows[at].wordings.contains($0) }
-            } else {
-                rows.append(NameView(id: name.alias, alias: name.alias, category: name.category, wordings: name.originals))
+            let at = byAlias[name.alias]?.row ?? rows.count
+            if at == rows.count {
+                rows.append(NameView(id: name.alias, alias: name.alias, category: name.category, wordings: []))
+                byAlias[name.alias] = (at, [])
+            }
+            for wording in name.originals where byAlias[name.alias]!.wordings.insert(wording).inserted {
+                rows[at].wordings.append(wording)
             }
         }
         self.rows = rows

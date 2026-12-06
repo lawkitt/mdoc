@@ -41,14 +41,29 @@ final class StandInNames: ProjectNames {
     func setCategory(_ name: String, to category: Category) throws {
         let root = shown(try live(name))
         let group = table.indices.filter { !table[$0].view.forgotten && shown($0) == root }
-        for at in group where table[at].view.category != category {
-            table[at].view.category = category
-            if !table[at].custom {
-                // The alias it showed last in that category, else a new one.
-                let back = table[at].earlier.last { Self.number(of: $0, in: category) != nil && holder(of: $0) == table[at].view.id }
-                give(back ?? nextAlias(category), to: at, custom: false)
+        // Staged: a refusal changes no name of the group.
+        let before = table
+        do {
+            for at in group where table[at].view.category != category {
+                try recategorize(at, category)
             }
+        } catch {
+            table = before
+            throw error
         }
+    }
+
+    /// One name to `category`: a generated alias stays when it is of that
+    /// category already (Decision 87), else becomes its latest earlier
+    /// generated alias of that category, else a new one (the Vault's
+    /// `recategorize`).
+    private func recategorize(_ at: Int, _ category: Category) throws {
+        if !table[at].custom && Self.number(of: table[at].view.alias, in: category) == nil {
+            let back = table[at].earlier.last { Self.number(of: $0, in: category) != nil }
+            guard let alias = back ?? nextAlias(category) else { throw NameRefusal.noAlias(category) }
+            give(alias, to: at, custom: false)
+        }
+        table[at].view.category = category
     }
 
     func merge(_ name: String, into: String) throws {
@@ -123,10 +138,11 @@ final class StandInNames: ProjectNames {
     }
 
     /// The next generated alias of `category`: one past the highest held
-    /// or held before.
-    private func nextAlias(_ category: Category) -> String {
+    /// or held before, none past `lastNumber`.
+    private func nextAlias(_ category: Category) -> String? {
         let held = table.flatMap { [$0.view.alias] + $0.earlier }.compactMap { Self.number(of: $0, in: category) }
-        return "\(Self.token(category))_\((held.max() ?? 0) + 1)"
+        let next = (held.max() ?? 0) + 1
+        return next <= Self.lastNumber ? "\(Self.token(category))_\(next)" : nil
     }
 
     // MARK: Aliases
@@ -144,14 +160,18 @@ final class StandInNames: ProjectNames {
             && alias.unicodeScalars.allSatisfy { allowed.contains($0) }
     }
 
-    /// The number of a generated alias of `category`, as `PERSON_3`: at
-    /// most nine digits, as the core's parser reads them.
+    /// mdoc-pii's `MAX_ALIAS_NUMBER`: the last generated alias's number.
+    static let lastNumber = 999_999_999
+
+    /// The number of a generated alias of `category`, as `PERSON_3`: one
+    /// to nine ASCII digits, zero too, as the core's `parse_alias` reads
+    /// them.
     static func number(of alias: String, in category: Category) -> Int? {
         let prefix = "\(token(category))_"
         let digits = alias.dropFirst(prefix.count)
-        guard alias.hasPrefix(prefix), (1...9).contains(digits.count), digits.allSatisfy(\.isASCII),
-              let number = Int(digits), number > 0 else { return nil }
-        return number
+        guard alias.hasPrefix(prefix), (1...9).contains(digits.count), digits.allSatisfy({ ("0"..."9").contains($0) })
+        else { return nil }
+        return Int(digits)
     }
 
     /// mdoc-pii's `Category::token`.
