@@ -23,8 +23,11 @@ android:io.github.lawkitt.mdoc.OriginalTest#aPdfShowsItsOriginalPage  #537  2026
 # Find opened from the title menu: XCTest never got the app's "animations
 # complete" (the app's main thread idle), so every later step waited 60 s:
 # #700's run failed once its toast had gone, #640's passed after 13 minutes.
-ios:mdocUITests/ReviewToolsUITests/testHardwareKeysDriveTheBar  #640  2026-12-06
-ios:mdocUITests/ReviewToolsUITests/testFindMarkAndTheBarsTools  #700  2026-12-08
+# Renewed 2026-12-06 to 2026-12-20, the CI grill's revisit (ADR 0095): both
+# issues are open and the queue's iOS runs were short of hosted macOS
+# runners, so no run could show the stall fixed.
+ios:mdocUITests/ReviewToolsUITests/testHardwareKeysDriveTheBar  #640  2026-12-20
+ios:mdocUITests/ReviewToolsUITests/testFindMarkAndTheBarsTools  #700  2026-12-20
 
 # Flaked twice on unrelated changes, 2026-11-07/08: the job service race
 # crashes the process in the next test (#689).
