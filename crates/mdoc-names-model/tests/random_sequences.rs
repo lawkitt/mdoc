@@ -162,7 +162,9 @@ fn a_core_compared_with_the_model() {
         panic!("{found}");
     }
     // A core with a fault is caught by the comparison: on the sequence its
-    // own checks failed, and on the steps before that failure.
+    // own checks failed, and on the steps before that failure. Aliases are
+    // compared, so the steps point where they did there: without, no step
+    // points at a row.
     let flawed = Flaws {
         move_keeps_wording_numbers: true,
         ..Flaws::default()
@@ -170,7 +172,7 @@ fn a_core_compared_with_the_model() {
     let own = |ops: &[Op]| run(Model::with_flaws(flawed), ops).map(|_| ());
     let found = search(FLAW_SEEDS, None, own).expect_err("the fault is caught");
     let compared =
-        run_against(Model::with_flaws(flawed), &found.ops, false).expect_err("and compared");
+        run_against(Model::with_flaws(flawed), &found.ops, true).expect_err("and compared");
     assert!(compared.step <= found.failure.step, "{compared}");
 }
 
@@ -221,6 +223,7 @@ fn every_action_is_reached() {
         "unmerge",
         "forget",
         "undo",
+        "redo",
         "add a wording",
         "set category",
     ];
@@ -236,6 +239,7 @@ fn every_action_is_reached() {
         "new alias",
         "move",
         "undo",
+        "redo",
         "reply",
         "row",
         "set category",

@@ -44,6 +44,8 @@ pub enum Kind {
     MoveToProject,
     MoveToUnfiled,
     Undo,
+    /// `a` document. Never drawn: it follows one Undo in three.
+    Redo,
     /// `a` document, `b` which marked occurrences it quotes.
     Reply,
     /// `a` marked occurrence or row, `b` the category.
@@ -116,7 +118,8 @@ const WEIGHTS: &[(Kind, u64)] = &[
 ];
 
 /// The sequence of `seed`: two Projects and three documents, then random
-/// steps, a move often followed by its Undo.
+/// steps, a move often followed by its Undo, an Undo now and then by its
+/// Redo.
 pub fn sequence(seed: u64) -> Vec<Op> {
     let mut rng = Rng(seed);
     let mut ops = vec![op(Kind::NewProject, 0, 0, 0), op(Kind::NewProject, 0, 0, 0)];
@@ -139,6 +142,11 @@ pub fn sequence(seed: u64) -> Vec<Op> {
             .expect("a kind");
         let (a, b, c) = (number(&mut rng), number(&mut rng), number(&mut rng));
         ops.push(op(kind, a, b, c));
+        // Drawn from `c`, so the sequences of the seeds keep their other
+        // steps.
+        if kind == Kind::Undo && c % 3 == 0 {
+            ops.push(op(Kind::Redo, a, 0, 0));
+        }
         if matches!(kind, Kind::MoveToProject | Kind::MoveToUnfiled) && rng.below(10) < 3 {
             ops.push(op(Kind::Undo, a, 0, 0));
         }

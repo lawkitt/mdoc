@@ -57,6 +57,7 @@ pub enum Action {
         new_unfiled: bool,
     },
     Undo(DocId),
+    Redo(DocId),
     Reply {
         reply: ReplyId,
         doc: DocId,
@@ -89,6 +90,7 @@ impl Action {
             Action::NewAlias { .. } => "new alias",
             Action::Move { .. } => "move",
             Action::Undo(_) => "undo",
+            Action::Redo(_) => "redo",
             Action::Reply { .. } => "reply",
             Action::SetCategory { .. } => "set category",
             Action::EditReply { .. } => "edit reply",
@@ -442,6 +444,7 @@ impl<C: NamesCore> Harness<C> {
                 new_unfiled: true,
             },
             Kind::Undo => Action::Undo(doc?),
+            Kind::Redo => Action::Redo(doc?),
             Kind::Reply => {
                 let doc = doc?;
                 let marked = self.marked(doc);
@@ -722,7 +725,7 @@ impl<C: NamesCore> Harness<C> {
                 self.reply_aliases
                     .retain(|reply, _| replies.contains_key(reply));
             }
-            Action::Undo(_) => expected = marked_after.clone(),
+            Action::Undo(_) | Action::Redo(_) => expected = marked_after.clone(),
             Action::Forget(_) => {
                 self.forgotten_slots.extend(forgetting.iter().copied());
                 self.forgotten_tokens.extend(forgetting_tokens);
@@ -874,6 +877,7 @@ impl<C: NamesCore> Harness<C> {
                 core.move_document(*doc, *to)
             }
             Action::Undo(doc) => core.undo(*doc),
+            Action::Redo(doc) => core.redo(*doc),
             Action::Reply { reply, doc, slots } => {
                 let outcome = core.make_reply(*reply, *doc, slots);
                 if outcome.is_ok() {

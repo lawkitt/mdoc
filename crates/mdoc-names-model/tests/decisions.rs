@@ -957,3 +957,123 @@ fn a_custom_alias_of_the_generated_shape_raises_the_numbering() {
     model.set_category(&at(A, 2), Category::Person).unwrap();
     assert_eq!(shown(&model, A, 2), "PERSON_11");
 }
+
+#[test]
+fn decision_52_two_redos_of_two_renames_give_the_last_alias() {
+    // names-actions.md, Undo: A to B, then B to C; two Undos give A, two
+    // Redos C.
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.rename(&at(A, 0), "WITNESS").unwrap();
+    model.rename(&at(A, 0), "CLIENT").unwrap();
+    model.undo(A).unwrap();
+    model.undo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+    model.redo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "WITNESS");
+    model.redo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "CLIENT");
+    assert_eq!(model.redo(A), Err(Refusal::NotApplicable));
+    // And Undo again from there.
+    model.undo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "WITNESS");
+}
+
+#[test]
+fn decision_52_redo_never_takes_back_another_documents_later_rename() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris"]));
+    model.add_document(B, P, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(B, &[0]).unwrap();
+    model.rename(&at(A, 0), "WITNESS").unwrap();
+    model.undo(A).unwrap();
+    model.rename(&at(B, 0), "CLIENT").unwrap();
+    model.rename(&at(B, 0), "PERSON_1").unwrap();
+    // Renamed back since, still another document's later action: refused,
+    // and the step goes.
+    assert_eq!(model.redo(A), Err(Refusal::Changed));
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+    assert_eq!(model.redo(A), Err(Refusal::NotApplicable));
+}
+
+#[test]
+fn decision_52_a_new_step_clears_redo() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris", "Anna"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.rename(&at(A, 0), "WITNESS").unwrap();
+    model.undo(A).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    assert_eq!(model.redo(A), Err(Refusal::NotApplicable));
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+}
+
+#[test]
+fn decision_52_redo_of_a_merge_is_refused_as_a_merge_is() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Peter Jackson", "Mr Jackson"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
+    model.undo(A).unwrap();
+    // From a row: no step in A's Undo, so A's Redo stays.
+    model
+        .set_category(&row(P, "PERSON_1"), Category::Organization)
+        .unwrap();
+    assert_eq!(model.redo(A), Err(Refusal::OtherCategory));
+    assert_eq!(shown(&model, A, 1), "PERSON_2");
+}
+
+#[test]
+fn decision_52_redo_marks_no_occurrence_whose_name_was_forgotten_since() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.new_alias(A, &[0]).unwrap();
+    model.undo(A).unwrap();
+    model.forget(&at(A, 0)).unwrap();
+    // The occurrence is not as the step found it: it stays forgotten.
+    model.redo(A).unwrap();
+    assert_eq!(
+        (shown(&model, A, 0), model.restore(A, 0)),
+        ("PERSON_1".to_owned(), Restored::Nowhere)
+    );
+}
+
+#[test]
+fn decision_83_a_category_skips_a_forgotten_member() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Peter Jackson", "Mr Jackson"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
+    model.forget(&at(A, 1)).unwrap();
+    model
+        .set_category(&at(A, 0), Category::Organization)
+        .unwrap();
+    // Mr Jackson, forgotten, keeps its category and its own alias; it is
+    // not in the step, so Undo and Redo pass it by too.
+    let names = |model: &Model| {
+        (model.names(P).into_iter())
+            .map(|view| (view.category, view.alias))
+            .collect::<Vec<_>>()
+    };
+    use Category::{Organization, Person};
+    let set = [
+        (Organization, "ORG_1".to_owned()),
+        (Person, "PERSON_2".to_owned()),
+    ];
+    assert_eq!(names(&model), set);
+    model.undo(A).unwrap();
+    assert_eq!(
+        names(&model),
+        [
+            (Person, "PERSON_1".to_owned()),
+            (Person, "PERSON_2".to_owned())
+        ]
+    );
+    model.redo(A).unwrap();
+    assert_eq!(names(&model), set);
+}
