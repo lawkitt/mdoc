@@ -759,58 +759,70 @@ impl Review {
             .filter_map(|variant| Some((variant.id, holder(self, &variant.original)?)))
             .collect();
         // Several holders: asked as a name of its own, one per wording,
-        // whatever the Keep was pinned to before (round 3, finding 8).
-        let mut own: Vec<(Arc<str>, u64)> = Vec::new();
+        // whatever the Keep was pinned to before (round 3, finding 8). One
+        // its door refuses stays kept: no name is made here instead
+        // (#1645, item 7).
+        let mut own: Vec<(Arc<str>, Option<u64>)> = Vec::new();
         let mut own_for = |review: &mut Self, wording: &Arc<str>, category: Category| {
             if let Some((_, id)) = own.iter().find(|(w, _)| w == wording) {
                 return *id;
             }
-            let id = review.new_identity_for(category, wording);
+            let id = review.named_identity_for(category, wording).ok();
             own.push((wording.clone(), id));
             id
         };
+        let mut proposed = 0;
         for (group, identity) in &groups {
-            self.set_kept(*group, false);
             let target = match identity {
                 Some(identity) => *identity,
                 None => {
                     let Some(variant) = self.variant(*group).cloned() else {
                         continue;
                     };
-                    own_for(self, &variant.original, variant.category)
+                    let Some(own) = own_for(self, &variant.original, variant.category) else {
+                        continue;
+                    };
+                    own
                 }
             };
+            self.set_kept(*group, false);
             let _ = self.assign_variant(*group, target);
+            proposed += 1;
         }
         // Kept occurrences: each is proposed, for that identity when one
         // holds it.
-        let mentions: Vec<(Range<usize>, Arc<str>, Option<u64>)> =
-            (self.kept_mentions().into_iter())
-                .filter_map(|(range, wording, _)| {
-                    let identity = holder(self, &wording)?;
-                    Some((range, wording, identity))
-                })
-                .collect();
-        let ranges = mentions.iter().map(|(r, _, _)| (r.start, r.end)).collect();
-        self.tracking.unkeep(&ranges);
-        for (range, wording, identity) in &mentions {
+        let found: Vec<(Range<usize>, Arc<str>, Option<u64>)> = (self.kept_mentions().into_iter())
+            .filter_map(|(range, wording, _)| {
+                let identity = holder(self, &wording)?;
+                Some((range, wording, identity))
+            })
+            .collect();
+        let mut mentions = Vec::new();
+        for (range, wording, identity) in found {
             let target = match identity {
-                Some(identity) => *identity,
+                Some(identity) => Some(identity),
                 None => {
                     let category = (holders.iter())
-                        .find(|h| h.originals.contains(wording))
+                        .find(|h| h.originals.contains(&wording))
                         .map_or(Category::Person, |h| h.category);
-                    own_for(self, wording, category)
+                    own_for(self, &wording, category)
                 }
             };
+            if let Some(target) = target {
+                mentions.push((range, target));
+            }
+        }
+        let ranges = mentions.iter().map(|(r, _)| (r.start, r.end)).collect();
+        self.tracking.unkeep(&ranges);
+        for (range, target) in &mentions {
             self.tracking
-                .commit_assignment(history, range.clone(), target);
+                .commit_assignment(history, range.clone(), *target);
         }
         if !mentions.is_empty() {
             let source = self.source.clone();
             self.refresh(&source);
         }
-        groups.len() + mentions.len()
+        proposed + mentions.len()
     }
     /// Rewrite `source`, this review's text at history state `history`,
     /// with `plans` (alias corrections) as one edit outside any editor, as

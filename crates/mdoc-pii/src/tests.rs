@@ -5367,3 +5367,63 @@ fn a_form_its_door_refuses_a_name_stays_as_it_is() {
     let was = before.iter().find(|(w, _)| w == "J. Penrow").cloned();
     assert_eq!(penrow, was);
 }
+
+/// Two Project names that hold `wording`: a wording neither names.
+fn two_holders(wording: &str, category: Category) -> Vec<crate::restore::ExportedIdentity> {
+    ["a", "b"]
+        .into_iter()
+        .enumerate()
+        .map(|(n, id)| crate::restore::ExportedIdentity {
+            id: id.into(),
+            absorbed: Vec::new(),
+            alias: format!("{}_{}", category.token(), n + 7),
+            previous: Vec::new(),
+            category,
+            custom: false,
+            originals: vec![wording.into()],
+        })
+        .collect()
+}
+
+/// Every identity `review` holds is a name its door knows: none minted here.
+fn all_in_the_door(review: &Review) -> bool {
+    let door = review.names();
+    (review.export_identities().iter()).all(|i| door.name(&i.id).is_some())
+}
+
+/// #1645, item 7: a Keep proposed again for a wording two Project names
+/// hold (`repropose_kept`) stays kept when its door refuses it a name of
+/// its own: no name is made here instead.
+#[test]
+fn a_keep_its_door_refuses_a_name_stays_kept() {
+    let source = "Acme signed.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let acme = review
+        .add_manual(source, 0..4, Category::Organization)
+        .unwrap();
+    review.keep(acme, None);
+    review.refresh(source);
+    review.set_names(Arc::new(Refusing(review.names(), &["new_name"])));
+    review.repropose_kept(&two_holders("Acme", Category::Organization), 1);
+    assert!(review.variant(acme).unwrap().kept);
+    assert!(all_in_the_door(&review));
+}
+
+/// #1645, item 7: a wording two names a mapping brings hold (`seed`) is
+/// not proposed when its door refuses it a name of its own.
+#[test]
+fn a_shared_wording_its_door_refuses_a_name_is_not_proposed() {
+    let source = "Acme signed.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.set_names(Arc::new(Refusing(review.names(), &["new_name"])));
+    review.seed(&two_holders("Acme", Category::Organization), source);
+    assert!(
+        review
+            .variants()
+            .iter()
+            .all(|v| v.original.as_ref() != "Acme")
+    );
+    assert!(all_in_the_door(&review));
+}

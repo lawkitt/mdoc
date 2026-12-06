@@ -1016,8 +1016,12 @@ impl Review {
                     }
                     continue;
                 }
+                // One its door refuses a name is not proposed (#1645, item 7).
                 let id = match shared(original) {
-                    true => self.new_identity_for(exported.category, original),
+                    true => match self.named_identity_for(exported.category, original) {
+                        Ok(id) => id,
+                        Err(_) => continue,
+                    },
                     false => id,
                 };
                 self.next_id += 1;

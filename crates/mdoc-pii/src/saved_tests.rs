@@ -255,3 +255,44 @@ fn a_reopened_merge_teaches_each_name_its_own_wordings() {
     restored.unmerge_identity(ann).unwrap();
     assert_eq!(restored.variant_identity(first), Some(ann));
 }
+
+/// #1645, item 5: a chain of merges reopened in a fresh door keeps each
+/// name under the one it was merged into, whichever name the door takes
+/// first, so an Unmerge of the middle one takes its own along.
+#[test]
+fn a_reopened_chain_of_merges_unmerges_link_by_link() {
+    let source = "Ann met Bob and Mia.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let ids: Vec<u64> = [0..3, 8..11, 16..19]
+        .into_iter()
+        .map(|range| {
+            let group = review.add_manual(source, range, Category::Person).unwrap();
+            review.variant_identity(group).unwrap()
+        })
+        .collect();
+    let (ann, bob, mia) = (ids[0], ids[1], ids[2]);
+    review.merge_identity(ann, bob).unwrap();
+    review.merge_identity(bob, mia).unwrap();
+    let saved = review.save();
+    let restored = Review::restore(round_trip(&saved), source, 0).unwrap();
+    let key = |id| restored.identity(id).unwrap().key.clone();
+    let (ann, bob, mia) = (key(ann), key(bob), key(mia));
+    // Mia's name first and last: the order a door takes them in.
+    let mut held = restored.held_names();
+    for order in [false, true] {
+        if order {
+            held.reverse();
+        }
+        let door = crate::local_names::LocalNames::new();
+        door.adopt(&held);
+        use crate::names::Names;
+        let into = |id: &str| door.name(id).unwrap().merged_into;
+        assert_eq!(
+            (into(&ann), into(&bob)),
+            (Some(bob.clone()), Some(mia.clone()))
+        );
+        door.unmerge(&bob).unwrap();
+        assert_eq!(door.shown(&ann).unwrap().id, bob);
+    }
+}

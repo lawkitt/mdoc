@@ -2321,6 +2321,21 @@ impl Review {
             )]);
         }
     }
+    /// The keys merged straight into identity `id`: those it absorbed but
+    /// no identity it absorbed did before it.
+    fn merged_into_here(&self, id: u64) -> Vec<String> {
+        let absorbed = self.identities.absorbed(id);
+        let deeper: HashSet<&String> = (self.identities.ids())
+            .filter(|other| {
+                (self.identities.get(*other)).is_some_and(|i| absorbed.contains(&i.key))
+            })
+            .flat_map(|other| self.identities.absorbed(other))
+            .collect();
+        (absorbed.iter())
+            .filter(|key| !deeper.contains(key))
+            .cloned()
+            .collect()
+    }
     /// Its identities as names under their ids, with their aliases and the
     /// wordings its proposals hold: what a door it takes is taught.
     pub(super) fn held_names(&self) -> Vec<ExportedIdentity> {
@@ -2360,8 +2375,10 @@ impl Review {
                     taught,
                 );
                 name.previous = self.identities.retired_aliases(id).to_vec();
-                // Linked as merged here, in a door new to them.
-                name.absorbed = self.identities.absorbed(id).to_vec();
+                // Linked as merged here, in a door new to them: each to the
+                // one it was merged into, not to its group's root, so the
+                // door keeps a chain of merges link by link (#1645, item 5).
+                name.absorbed = self.merged_into_here(id);
                 Some(name)
             })
             .collect()
@@ -2409,10 +2426,6 @@ impl Review {
     }
     pub fn new_identity(&mut self, category: Category) -> u64 {
         self.new_identity_with(category, None)
-    }
-    /// A new identity, its name holding `wording` in the door.
-    pub(super) fn new_identity_for(&mut self, category: Category, wording: &str) -> u64 {
-        self.new_identity_with(category, Some(wording))
     }
     /// A new identity that mentions of another split off to, its name
     /// holding `wording` in the door; none when the door refuses it
