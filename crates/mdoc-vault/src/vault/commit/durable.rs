@@ -138,6 +138,34 @@ mod tests {
         sync_dir(&temp.path().join("absent")).unwrap();
     }
 
+    /// Past `MAX_PATH` a rename still replaces its target and a retire
+    /// still removes it: the commit's own steps, which the Vault's
+    /// ordinary writes do not reach (#1595).
+    #[cfg(windows)]
+    #[test]
+    fn renames_and_retires_past_the_windows_path_limit() {
+        use std::os::windows::ffi::OsStrExt;
+        let temp = tempfile::tempdir().unwrap();
+        let deep = (0..6).fold(temp.path().to_path_buf(), |path, n| {
+            path.join(format!("{n}-{}", "x".repeat(40)))
+        });
+        std::fs::create_dir_all(&deep).unwrap();
+        let (from, to) = (deep.join("from"), deep.join("to"));
+        assert!(
+            to.as_os_str().encode_wide().count() > 260,
+            "{}",
+            to.display()
+        );
+        std::fs::write(&from, b"new").unwrap();
+        std::fs::write(&to, b"old").unwrap();
+        rename(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"new");
+        assert!(!from.exists());
+        retire(&to).unwrap();
+        assert!(!to.exists());
+        assert_eq!(std::fs::read_dir(&deep).unwrap().count(), 0);
+    }
+
     /// A drive path takes `\\?\`, a share `\\?\UNC\`; one already in a
     /// device form, and a relative one made absolute, keep their text.
     #[cfg(windows)]

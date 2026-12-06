@@ -670,36 +670,6 @@ fn another_key_is_told_from_damage_when_the_records_are_staged() {
     assert_clean(&root);
 }
 
-/// A Vault whose files lie past `MAX_PATH`: a commit publishes its
-/// records, and one stopped after the commit point is finished by the
-/// next open.
-#[cfg(windows)]
-#[test]
-fn a_commit_past_the_windows_path_limit_publishes_and_recovers() {
-    let temp = tempfile::tempdir().unwrap();
-    let deep = (0..6).fold(temp.path().to_path_buf(), |path, n| {
-        path.join(format!("{n}-{}", "x".repeat(40)))
-    });
-    assert!(deep.as_os_str().len() > 260, "{}", deep.display());
-    let root = deep.join("vault");
-    let ids = base(&root);
-    let vault = Vault::open(&root, &KEY).unwrap();
-    let lock = vault.write_lock().unwrap();
-    vault.commit(&lock, entries(&vault, &ids)).unwrap();
-    drop(lock);
-    assert_eq!(seen_by(&vault, &ids), seen(AFTER));
-    assert_clean(&root);
-    drop(vault);
-    let recovered = deep.join("recovered");
-    let ids = base(&recovered);
-    let point = (ObjectKind::Commit, "commit".to_string(), Stage::AfterRename);
-    drop(crash_at(&recovered, &ids, &point));
-    assert!(commit_path(&recovered).exists());
-    let vault = Vault::open(&recovered, &KEY).unwrap();
-    assert_eq!(seen_by(&vault, &ids), seen(AFTER));
-    assert_clean(&recovered);
-}
-
 /// Every folder from the root down to a record's, a new one included, is
 /// synced before `commit.enc` goes.
 #[test]
