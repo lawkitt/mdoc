@@ -49,14 +49,23 @@ final class ProjectPageTests: XCTestCase {
 
         let details = library.details(of: seeded.ellison)
         XCTAssertFalse(details.names.isEmpty, "the quotation's replaced names")
-        let groups = LibraryModel.names(details.names, matching: "")
+        // The real core's names are read-only until #1642: no action, and
+        // none counts as unused.
+        XCTAssertFalse(library.names(of: seeded.ellison).canChange)
+        let rows = library.nameRows(of: seeded.ellison)
+        XCTAssertEqual(Set(rows.map(\.name.alias)), Set(details.names.map(\.alias)))
+        XCTAssertFalse(rows.contains(where: \.unused))
+        let groups = NameRow.grouped(rows, matching: "")
         XCTAssertEqual(groups.map(\.0), Category.allCases.filter { category in details.names.contains { $0.category == category } })
-        XCTAssertEqual(groups.flatMap(\.1).count, details.names.count)
-        let name = try XCTUnwrap(details.names.first { !$0.originals.isEmpty })
-        let byWording = LibraryModel.names(details.names, matching: String(name.originals[0].prefix(5)).uppercased())
+        XCTAssertEqual(groups.flatMap(\.1).count, rows.count)
+        let name = try XCTUnwrap(rows.first { !$0.wordings.isEmpty })
+        let byWording = NameRow.grouped(rows, matching: String(name.wordings[0].prefix(5)).uppercased())
         XCTAssertTrue(byWording.flatMap(\.1).contains(name), "found by a wording, in any case")
-        XCTAssertTrue(LibraryModel.names(details.names, matching: name.alias).flatMap(\.1).contains(name))
-        XCTAssertTrue(LibraryModel.names(details.names, matching: "zzzz-no-such-name").isEmpty)
+        XCTAssertTrue(NameRow.grouped(rows, matching: name.name.alias).flatMap(\.1).contains(name))
+        XCTAssertTrue(NameRow.grouped(rows, matching: "zzzz-no-such-name").isEmpty)
+        XCTAssertEqual(
+            library.changeNames(of: seeded.ellison) { try $0.forget(name.id) }, .readOnly,
+            "the real core's names change in documents for now")
         XCTAssertTrue(details.always.isEmpty && details.never.isEmpty, "the phones add nothing to them")
 
         XCTAssertEqual(library.details(of: seeded.harbour).names, [], "nothing replaced there yet")

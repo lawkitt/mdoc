@@ -102,6 +102,9 @@ final class AppModel {
             if launch.seedsRestorePlaces {
                 UITestSeed.seedRestorePlaces(in: app)
             }
+            if launch.standInNames {
+                UITestSeed.seedStandInNames(in: app)
+            }
             #endif
             return app
         } catch {
