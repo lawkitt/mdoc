@@ -719,8 +719,12 @@ impl Review {
                 .and_then(|group| self.variant_identity(group))
                 .is_some_and(|id| id != old.step.identity);
             if separated {
-                self.tracking
-                    .commit_assignment(history, range.clone(), old.step.identity);
+                self.tracking.commit_assignment(
+                    history,
+                    range.clone(),
+                    old.step.identity,
+                    old.step.name.clone(),
+                );
             }
         }
         self.tracking
@@ -729,12 +733,10 @@ impl Review {
     /// Prepare provenance for plans before their text is committed.
     pub fn prepare_replacements(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
         self.revision.advance();
-        // The identity each occurrence had: one kept by it is an alias edit.
-        let prior: Vec<_> = (plans.iter())
-            .map(|plan| self.tracking.at(&plan.range).map(|o| o.step.identity))
-            .collect();
-        let added = self.tracking.prepare_corrections(plans);
-        self.name_steps(added, &prior)
+        // Read without writing: a wording joins a name only when it joins
+        // an identity or is pinned (#1653).
+        let names = self.step_names(plans);
+        self.tracking.prepare_corrections(plans, &names)
     }
     /// A moved document's Keeps of wordings `holders` (the Project it
     /// joins) knows as a name, with one holder or several, become
@@ -819,15 +821,15 @@ impl Review {
         }
         let ranges = mentions.iter().map(|(r, _)| (r.start, r.end)).collect();
         self.tracking.unkeep(&ranges);
-        for (range, target) in &mentions {
-            self.tracking
-                .commit_assignment(history, range.clone(), *target);
+        let pinned = mentions.len();
+        for (range, target) in mentions {
+            self.commit_assignment(history, range, target);
         }
-        if !mentions.is_empty() {
+        if pinned > 0 {
             let source = self.source.clone();
             self.refresh(&source);
         }
-        proposed + mentions.len()
+        proposed + pinned
     }
     /// Rewrite `source`, this review's text at history state `history`,
     /// with `plans` (alias corrections) as one edit outside any editor, as
@@ -906,9 +908,25 @@ impl Review {
         self.tracking.commit(history, added);
     }
     /// Pin one occurrence to an identity, separating homonyms within a variant.
+    /// Its wording joins that identity's own name, which its occurrence is
+    /// saved under once applied; a pin already in the identity's group
+    /// keeps its name (#1653).
     pub fn commit_assignment(&mut self, history: u64, range: Range<usize>, identity: u64) {
         self.revision.advance();
-        self.tracking.commit_assignment(history, range, identity);
+        let carried = (self.tracking.assignment(&range))
+            .and_then(|pin| pin.name.clone())
+            .filter(|name| self.in_group(identity, &name.name));
+        let name = carried.or_else(|| {
+            let wording: Arc<str> = match self.tracking.at(&range) {
+                Some(applied) => Arc::from(applied.step.original()),
+                None => Arc::from(self.source.get(range.clone())?),
+            };
+            let key = &self.identity(identity)?.key;
+            (!key.is_empty()).then_some(())?;
+            self.names.names.add_wording(key, &wording).ok()
+        });
+        self.tracking
+            .commit_assignment(history, range, identity, name);
     }
     pub fn refresh(&mut self, source: &str) {
         self.revision.advance();
@@ -1057,11 +1075,15 @@ impl Review {
                     let id = self.next_id;
                     let mut variant = seed.clone();
                     variant.id = id;
-                    variant.original = original;
+                    variant.original = original.clone();
                     variant.source_variant = Some(seed.id);
                     variant.mentions.clear();
                     self.candidates.push(variant);
                     result.mentions.push(Vec::new());
+                    // A new spelling joins its seed's name (#1653, gap 13).
+                    if let Some(identity) = self.variant_identity(id) {
+                        self.join_name(&original, identity);
+                    }
                     id
                 };
                 let target = self.variants().iter().position(|v| v.id == id).unwrap();

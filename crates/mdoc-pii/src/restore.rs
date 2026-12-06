@@ -1097,9 +1097,9 @@ impl Review {
                     .any(|a| a.range.start < plan.range.end && plan.range.start < a.range.end)
             })
             .collect();
-        let added = self.tracking.prepare(&plans);
         // None replaces a tracked occurrence.
-        let added = self.name_steps(added, &[]);
+        let names = self.step_names(&plans);
+        let added = self.tracking.prepare(&plans, &names);
         let count = added.len();
         self.tracking.commit(history, added);
         count

@@ -15,7 +15,7 @@ use crate::{
     Category, Identity, Recognizer, Review,
     identities::normalization_key,
     names::{NameId, NameRef, NameView, Names, Translation},
-    tracking::{Applied, Step},
+    tracking::{ReplacementPlan, StepName},
     valid_replacement,
 };
 use serde::{Deserialize, Serialize};
@@ -327,7 +327,7 @@ fn by_name(
 }
 
 /// The number live name `key` holds `text` under.
-fn number(names: &dyn Names, key: &str, text: &str) -> Option<NameRef> {
+pub(crate) fn number(names: &dyn Names, key: &str, text: &str) -> Option<NameRef> {
     let view = names.name(key).filter(|view| !view.forgotten)?;
     let wording = view.wordings.iter().find(|(_, w)| **w == *text)?.0;
     Some(NameRef {
@@ -382,85 +382,64 @@ impl Review {
             .collect()
     }
 
-    /// The live name whose wording `original` is, for a step to identity
-    /// `identity`: that identity's or one merged into it; else, when
-    /// `write`, its own name taking the wording (a pinned mention's, `None`
-    /// if the door refuses); else, for an identity with no name yet, the
-    /// wording's own identity's.
-    fn own_name(&self, identity: u64, original: &str, write: bool) -> Option<NameRef> {
+    /// Whether name `name` is one of identity `identity`'s: its own, one
+    /// merged into it here, or one its door shows in its group (a merge
+    /// staged under the policy before it).
+    pub(crate) fn in_group(&self, identity: u64, name: &str) -> bool {
         let door = self.names.names.as_ref();
-        let keys = self.group_keys(identity);
-        if let Some(found) = keys.iter().find_map(|key| number(door, key, original)) {
-            return Some(found);
-        }
-        match keys.first() {
-            Some(key) => write.then(|| door.add_wording(key, original).ok())?,
-            None => {
-                let variant = self.variant(self.candidates.by_original(original)?)?;
-                let key = self.identity(variant.identity)?.key.as_str();
-                number(door, key, original)
-            }
-        }
-    }
-
-    /// Whether `step` may keep the name it carries. `display`: its
-    /// occurrence stays with the identity it had and only its alias
-    /// changes, so it keeps its name once forgotten too. Otherwise the
-    /// name must be live, hold the wording and be one of its identity's
-    /// names, in this review or at the door (a merge staged under the
-    /// policy before it).
-    fn keeps(&self, step: &Step, display: bool) -> bool {
-        let door = self.names.names.as_ref();
-        let Some(name) = &step.name else {
-            return false;
-        };
-        if display && door.name(&name.name).is_some_and(|view| view.forgotten) {
-            return true;
-        }
-        if number(door, &name.name, step.original()).as_ref() != Some(name) {
-            return false;
-        }
-        display
-            || self.group_keys(step.identity).contains(&name.name.as_str())
-            || (self.identity(step.identity))
+        self.group_keys(identity).contains(&name)
+            || (self.identity(identity))
                 .and_then(|identity| door.shown(&identity.key))
-                .zip(door.shown(&name.name))
+                .zip(door.shown(name))
                 .is_some_and(|(group, shown)| group.id == shown.id)
     }
 
-    /// `added`'s steps, each with the name it takes its occurrence from,
-    /// read while that name is live. `prior` holds, for each, the identity
-    /// of the step it replaces, if any. A step keeps its own name while
-    /// [`Self::keeps`] allows; else it takes one of its identity's names
-    /// holding the wording. Only a new or reassigned occurrence writes its
-    /// wording into its identity's name: an alias edit never does.
-    pub(crate) fn name_steps(
-        &self,
-        mut added: Vec<Applied>,
-        prior: &[Option<u64>],
-    ) -> Vec<Applied> {
-        let mut named: HashMap<(*const Step, bool), Arc<Step>> = HashMap::new();
-        for (at, applied) in added.iter_mut().enumerate() {
-            let step = &applied.step;
-            let display = prior.get(at).copied().flatten() == Some(step.identity);
-            let found = named
-                .entry((Arc::as_ptr(step), display))
-                .or_insert_with(|| {
-                    let name = match self.keeps(step, display) {
-                        true => step.name.clone(),
-                        false => self.own_name(step.identity, step.original(), !display),
-                    };
-                    if name == step.name {
-                        return step.clone();
+    /// The name each of `plans`' steps takes its occurrence from, read
+    /// without writing, and whether it is a pinned mention's (#1653). A
+    /// pinned mention's step takes its pin's name, and a step after one
+    /// keeps it. Otherwise a step after another keeps its name unless its
+    /// wording's source, the name it took when it joined or was moved,
+    /// differs and is one of the step's identity's names; and a first step
+    /// takes that source, else one of its identity's names holding the
+    /// wording.
+    pub(crate) fn step_names(&self, plans: &[ReplacementPlan]) -> Vec<StepName> {
+        let door = self.names.names.as_ref();
+        let refer = |identity: u64, wording: &str| {
+            (self.group_keys(identity).iter()).find_map(|key| number(door, key, wording))
+        };
+        let source = |identity: u64, wording: &str| {
+            (self.wording_source(wording))
+                .filter(|source| self.in_group(identity, &source.name))
+                .cloned()
+        };
+        (plans.iter())
+            .map(|plan| {
+                let predecessor = self.tracking.at(&plan.range).map(|o| &o.step);
+                let wording = predecessor.map_or(plan.before.as_ref(), |step| step.original());
+                if let Some(pin) = self.tracking.assignment(&plan.range) {
+                    let key = self.identity(pin.identity).map(|i| i.key.as_str());
+                    let name = (pin.name.clone()).or_else(|| number(door, key?, wording));
+                    return (name, true);
+                }
+                // A pinned step, or one whose name is still in this
+                // group, keeps its source: identity operations never move
+                // it. Otherwise the wording is read from its new group.
+                match predecessor {
+                    Some(step) if step.pinned => (step.name.clone(), true),
+                    Some(step)
+                        if (step.name.as_ref())
+                            .is_some_and(|name| self.in_group(plan.identity, &name.name)) =>
+                    {
+                        (step.name.clone(), false)
                     }
-                    Arc::new(Step {
-                        name,
-                        ..step.as_ref().clone()
-                    })
-                });
-            applied.step = found.clone();
-        }
-        added
+                    _ => {
+                        let name = source(plan.identity, wording)
+                            .or_else(|| refer(plan.identity, wording));
+                        (name, false)
+                    }
+                }
+            })
+            .collect()
     }
 
     /// The review `saved` holds, over `text`, the text it was saved with,
@@ -643,11 +622,20 @@ impl SavedReview {
         let mut awaiting_discovery = self.awaiting_discovery;
         // The wordings it keeps, with their text: the text at their first
         // mention, else their name's. One of a forgotten name is dropped.
-        // One with no name is a proposal, rebuilt from its mentions and
-        // category (#1653, item 6); with neither, discovery looks again.
+        // One with no name is a proposal, rebuilt from its mentions, else
+        // its pending ones, and category (#1653, item 6); with neither,
+        // discovery looks again. An edit before discovery settles leaves a
+        // proposal no mentions but its pending ones.
         let mut kept: Vec<(&SavedWording, String)> = Vec::new();
         for wording in &self.wordings {
-            let original = match (&wording.name, wording.mentions.first()) {
+            let pending = (self.pending.iter())
+                .find(|mention| mention.wording == wording.id)
+                .map(|mention| &mention.range);
+            let first = wording
+                .mentions
+                .first()
+                .or(pending.filter(|_| wording.name.is_none()));
+            let original = match (&wording.name, first) {
                 (Some(name), _) if !live(&name.name) => continue,
                 (Some(_), Some(range)) => at(range),
                 (Some(name), None) => wording_of(name)?,

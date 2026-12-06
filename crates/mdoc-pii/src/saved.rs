@@ -337,6 +337,7 @@ impl Review {
                 category: step.category,
                 predecessor,
                 name: None,
+                pinned: false,
             }));
         }
         let applied = saved
@@ -355,6 +356,7 @@ impl Review {
                 id: assignment.id,
                 range: assignment.range,
                 identity: assignment.identity,
+                name: None,
             })
             .collect();
         let exclusions = saved

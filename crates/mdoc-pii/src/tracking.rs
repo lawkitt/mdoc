@@ -20,6 +20,9 @@ pub struct Step {
     /// that name is forgotten. Kept in memory only; format 2 does not
     /// write it.
     pub name: Option<crate::names::NameRef>,
+    /// `name` is its pinned mention's, not its wording's: a later step
+    /// carries it whatever its wording's name becomes (#1653).
+    pub pinned: bool,
 }
 impl Step {
     pub fn original(&self) -> &str {
@@ -36,6 +39,9 @@ pub struct Assignment {
     pub id: u64,
     pub range: Range<usize>,
     pub identity: u64,
+    /// The name its mention's wording took when it was pinned: what its
+    /// occurrence is saved under once applied (#1653).
+    pub name: Option<crate::names::NameRef>,
 }
 /// One replacement in a source-sorted batch: `before` is the current text at
 /// `range`, `after` the alias recorded for `identity`.
@@ -47,7 +53,9 @@ pub struct ReplacementPlan {
     pub category: Category,
     pub identity: u64,
 }
-type StepKey = (Arc<str>, Arc<str>, Category, usize, u64);
+/// A step's name, read before it is prepared, and whether it is a pin's.
+pub(crate) type StepName = (Option<crate::names::NameRef>, bool);
+type StepKey = (Arc<str>, Arc<str>, Category, usize, u64, StepName);
 #[derive(Clone, Debug)]
 pub struct Applied {
     pub id: u64,
@@ -367,7 +375,12 @@ impl Tracking {
         }
         for mention in &removed {
             if let Some(identity) = mention.identity {
-                self.commit_assignment(self.current.unwrap_or(0), mention.range.clone(), identity);
+                self.commit_assignment(
+                    self.current.unwrap_or(0),
+                    mention.range.clone(),
+                    identity,
+                    None,
+                );
             }
         }
         removed
@@ -541,20 +554,28 @@ impl Tracking {
         self.journal.retain(|id, _| live.contains(id));
     }
     /// Prepare before the text commit; captured predecessor is occurrence-specific.
-    pub(crate) fn prepare(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
+    /// Each plan's step takes the name `names` holds at its index, none
+    /// past its end.
+    pub(crate) fn prepare(
+        &mut self,
+        plans: &[ReplacementPlan],
+        names: &[StepName],
+    ) -> Vec<Applied> {
         let mut delta = 0isize;
         let mut steps: HashMap<StepKey, Arc<Step>> = HashMap::new();
         plans
             .iter()
-            .map(|plan| {
+            .enumerate()
+            .map(|(at, plan)| {
                 let predecessor = self.at(&plan.range).map(|o| o.step.clone());
-                let name = predecessor.as_ref().and_then(|p| p.name.clone());
+                let (name, pinned) = names.get(at).cloned().unwrap_or_default();
                 let key = (
                     plan.before.clone(),
                     plan.after.clone(),
                     plan.category,
                     predecessor.as_ref().map_or(0, |s| Arc::as_ptr(s) as usize),
                     plan.identity,
+                    (name.clone(), pinned),
                 );
                 let step = steps
                     .entry(key)
@@ -566,6 +587,7 @@ impl Tracking {
                             category: plan.category,
                             predecessor,
                             name,
+                            pinned,
                         })
                     })
                     .clone();
@@ -589,7 +611,13 @@ impl Tracking {
             .partition_point(|a| a.range.start < range.start);
         self.assignments.get(index).filter(|a| a.range == *range)
     }
-    pub fn commit_assignment(&mut self, history: u64, range: Range<usize>, identity: u64) {
+    pub fn commit_assignment(
+        &mut self,
+        history: u64,
+        range: Range<usize>,
+        identity: u64,
+        name: Option<crate::names::NameRef>,
+    ) {
         let mut removed = Vec::new();
         self.assignments.retain(|a| {
             if a.range == range {
@@ -603,6 +631,7 @@ impl Tracking {
             id: self.id(),
             range,
             identity,
+            name,
         };
         if let Some(delta) = self.journal.get_mut(&history) {
             delta.removed_assignments.extend(removed);
@@ -612,11 +641,14 @@ impl Tracking {
     }
     /// Identity correction retains the original, rather than adding an alias as
     /// another restoration layer. Undo still retains the previous exact Step.
-    pub(crate) fn prepare_corrections(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
-        type Name = Option<crate::names::NameRef>;
-        type CorrectionKey = (Arc<str>, Arc<str>, Category, u64, Name);
+    pub(crate) fn prepare_corrections(
+        &mut self,
+        plans: &[ReplacementPlan],
+        names: &[StepName],
+    ) -> Vec<Applied> {
+        type CorrectionKey = (Arc<str>, Arc<str>, Category, u64, StepName);
         let mut shared: HashMap<CorrectionKey, Arc<Step>> = HashMap::new();
-        let added = self.prepare(plans);
+        let added = self.prepare(plans, names);
         added
             .into_iter()
             .map(|mut a| {
@@ -627,7 +659,7 @@ impl Tracking {
                         a.step.after.clone(),
                         a.step.category,
                         a.step.identity,
-                        a.step.name.clone(),
+                        (a.step.name.clone(), a.step.pinned),
                     );
                     a.step = shared
                         .entry(key)
@@ -639,6 +671,7 @@ impl Tracking {
                                 category: a.step.category,
                                 predecessor: None,
                                 name: a.step.name.clone(),
+                                pinned: a.step.pinned,
                             })
                         })
                         .clone();
