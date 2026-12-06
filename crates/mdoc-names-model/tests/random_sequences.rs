@@ -196,6 +196,20 @@ fn a_core_compared_with_the_model() {
     assert!(compared.step <= found.failure.step, "{compared}");
 }
 
+#[test]
+fn a_redo_onto_another_name_is_caught_by_the_comparison() {
+    // #1628's review: a Redo that leaves an occurrence on another name of
+    // its group restores and shows the same; only which name it refers to
+    // tells it apart.
+    let flaws = Flaws {
+        redo_marks_the_root: true,
+        ..Flaws::default()
+    };
+    let compared = |ops: &[Op]| run_against(Model::with_flaws(flaws), ops, true);
+    let found = search(FLAW_SEEDS, None, compared).expect_err("the comparison catches it");
+    assert_eq!(found.failure.rule, "the same names as the model", "{found}");
+}
+
 /// Every action is reached, applied and refused, so no rule is checked
 /// only on paths nothing takes.
 #[test]

@@ -1296,3 +1296,26 @@ fn decision_89_an_undo_refreshes_no_check_of_a_name_changed_since() {
     assert_eq!(model.undo(A), Err(Refusal::Changed));
     assert_eq!(shown(&model, A, 0), "CLIENT");
 }
+
+#[test]
+fn decision_88_a_redone_category_takes_the_alias_shown_last() {
+    // #1628's review: PERSON_1, then Organization (ORG_1), renamed ORG_7;
+    // two Undos, then two Redos. The category's Redo gives ORG_1, the one
+    // the name showed last as an Organization, so the rename's Redo finds
+    // the name as its step found it.
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model
+        .set_category(&at(A, 0), Category::Organization)
+        .unwrap();
+    assert_eq!(shown(&model, A, 0), "ORG_1");
+    model.rename(&at(A, 0), "ORG_7").unwrap();
+    model.undo(A).unwrap();
+    model.undo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+    model.redo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "ORG_1");
+    assert_eq!(model.redo(A), Ok(()));
+    assert_eq!(shown(&model, A, 0), "ORG_7");
+}

@@ -132,11 +132,20 @@ pub struct Observation {
     pub restored: BTreeMap<(DocId, usize), Restored>,
     pub replies: BTreeMap<ReplyId, Vec<Option<Group>>>,
     pub shown: BTreeMap<(DocId, usize), Option<String>>,
+    /// For each marked occurrence, every occurrence of its place that refers
+    /// to the very same name: which name it is, as two cores can compare it.
+    pub same_name: BTreeMap<(DocId, usize), BTreeSet<(DocId, usize)>>,
+    /// For each marked occurrence, the own alias of the name it refers to,
+    /// which no other name of its table holds (Decision 27).
+    pub own_alias: BTreeMap<(DocId, usize), String>,
 }
 
 /// A group of names as two cores can compare it: the occurrences that refer
 /// to it, and its wordings.
 pub type Group = (BTreeSet<(DocId, usize)>, BTreeSet<String>);
+
+/// One occurrence: a document and a slot of its text.
+type Slot = (DocId, usize);
 
 /// A reply's place and the name each token is bound to.
 type Binding<N> = (PlaceId, Vec<Option<N>>);
@@ -573,7 +582,11 @@ impl<C: NamesCore> Harness<C> {
             restored: BTreeMap::new(),
             replies: BTreeMap::new(),
             shown: BTreeMap::new(),
+            same_name: BTreeMap::new(),
+            own_alias: BTreeMap::new(),
         };
+        let mut tables: BTreeMap<PlaceId, Vec<NameView<C::Name>>> = BTreeMap::new();
+        let mut referring: BTreeMap<(PlaceId, C::Name), BTreeSet<Slot>> = BTreeMap::new();
         for (doc, text) in &self.docs {
             observation.places.insert(*doc, self.core.place_of(*doc));
             for slot in 0..text.len() {
@@ -583,6 +596,24 @@ impl<C: NamesCore> Harness<C> {
                 observation
                     .shown
                     .insert((*doc, slot), self.core.shown_alias(*doc, slot));
+                if let Some(id) = self.core.reference(*doc, slot) {
+                    let place = self.core.place_of(*doc);
+                    let views = (tables.entry(place)).or_insert_with(|| self.core.names(place));
+                    if let Some(view) = views.iter().find(|view| view.id == id) {
+                        observation
+                            .own_alias
+                            .insert((*doc, slot), view.alias.clone());
+                    }
+                    referring
+                        .entry((place, id))
+                        .or_default()
+                        .insert((*doc, slot));
+                }
+            }
+        }
+        for occurrences in referring.values() {
+            for at in occurrences {
+                observation.same_name.insert(*at, occurrences.clone());
             }
         }
         for (reply, doc) in &self.replies {
@@ -1357,13 +1388,36 @@ pub fn run_against<C: NamesCore>(candidate: C, ops: &[Op], aliases: bool) -> Res
         if !aliases {
             want.shown.clear();
             have.shown.clear();
+            want.own_alias.clear();
+            have.own_alias.clear();
         }
+        // Which name each occurrence refers to: a core may restore and show
+        // the same and still hold an occurrence on another name. Without the
+        // same aliases, only which occurrences share a name is compared.
+        let name_of = |observation: &Observation, at: &(DocId, usize)| {
+            let shared = observation.same_name.get(at).cloned();
+            (shared, observation.own_alias.get(at).cloned())
+        };
+        let other_name = (want.same_name.keys().chain(have.same_name.keys()))
+            .find(|at| name_of(&want, at) != name_of(&have, at))
+            .map(|at| {
+                format!(
+                    "{action:?}: {at:?} refers to: model {:?}, core {:?}",
+                    name_of(&want, at),
+                    name_of(&have, at)
+                )
+            });
+        (want.same_name, have.same_name) = (BTreeMap::new(), BTreeMap::new());
+        (want.own_alias, have.own_alias) = (BTreeMap::new(), BTreeMap::new());
         if want != have {
             return fail(
                 step,
                 "the same restorations as the model",
                 first_difference(&want, &have),
             );
+        }
+        if let Some(detail) = other_name {
+            return fail(step, "the same names as the model", detail);
         }
     }
     Ok(())

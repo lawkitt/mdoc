@@ -410,6 +410,9 @@ pub struct Flaws {
     pub replay_rebinds_other_documents: bool,
     /// A delete leaves the Unfiled table its document owns (not Decision 66).
     pub delete_keeps_unfiled_table: bool,
+    /// A Redo of marks points each occurrence at its group's root where the
+    /// root holds the same wording: it restores and shows the same.
+    pub redo_marks_the_root: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -910,6 +913,18 @@ fn relink(table: &mut Table, name: Id, into: Id) -> Outcome {
     Ok(())
 }
 
+/// The fault `redo_marks_the_root`: `set`'s wording on its group's root,
+/// where the root holds it.
+fn rooted(table: &Table, (id, k): Ref) -> Ref {
+    let root = table.root(id);
+    let wording = &table.names[&id].wordings[k];
+    let held = table.names[&root]
+        .wordings
+        .iter()
+        .position(|w| w == wording);
+    held.map_or((id, k), |n| (root, n))
+}
+
 /// Decision 72: the live names of `name`'s group, while they are those of
 /// `from`, unchanged since `checks`, each in the category `category_of`
 /// gives it. Otherwise `Changed`.
@@ -1402,6 +1417,7 @@ impl NamesCore for Model {
         let step = (self.docs.get_mut(&doc))
             .and_then(|doc| doc.redo.pop())
             .ok_or(Refusal::NotApplicable)?;
+        let rebind = self.flaws.redo_marks_the_root;
         let place = self.docs[&doc].place;
         let table = self.places.get_mut(&place).expect("a place");
         // names-actions.md: the action again, only while the table is as the
@@ -1415,6 +1431,7 @@ impl NamesCore for Model {
                 let mut again = Vec::new();
                 for &(slot, before, set) in slots {
                     if current.refs[slot] == before && both_live(table, before, set) {
+                        let set = if rebind { rooted(table, set) } else { set };
                         current.refs[slot] = Some(set);
                         again.push((slot, before, set));
                     }
