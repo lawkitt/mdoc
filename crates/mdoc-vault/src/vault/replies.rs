@@ -53,7 +53,8 @@ impl ReplyHandle {
         self.vault.opened()
     }
 
-    /// Pick up what other handles wrote; `true` when anything changed.
+    /// Pick up what other handles wrote, finishing a commit one left
+    /// (#1527 Decision 68); `true` when anything changed.
     pub fn refresh(&self) -> Result<bool, VaultError> {
         self.vault.refresh()
     }
@@ -423,7 +424,7 @@ impl Vault {
     /// and whether any does not open. An I/O error reading one is passed
     /// on: it may open later.
     pub(super) fn current_replies(&self) -> Result<(Vec<ReplySummary>, bool), VaultError> {
-        self.refresh()?;
+        self.rescan()?;
         let unopened: Vec<String> =
             (self.state().manifest.replies.damaged.keys().cloned()).collect();
         for id in &unopened {
@@ -437,6 +438,8 @@ impl Vault {
     /// The ids of the identities that Document `document`'s replies are
     /// bound to; `None` when one of them may be a reply that does not open.
     pub fn reply_bound(&self, document: &str) -> Option<HashSet<String>> {
+        // Held through the reads, so no commit is half seen.
+        let _lock = self.access.lock_unless_held().ok()?;
         let (replies, unopened) = self.current_replies().ok()?;
         if unopened {
             return None;

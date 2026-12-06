@@ -344,7 +344,7 @@ impl Vault {
             }
             return Err(error);
         }
-        self.refresh()?;
+        self.rescan()?;
         let unopened: Vec<String> =
             (self.state().manifest.documents.damaged.keys().cloned()).collect();
         for document in unopened {
@@ -649,7 +649,7 @@ impl Vault {
         }
         let map = RestoreMap::new(candidates.iter().map(|(_, e)| e.clone()).collect());
         let mut used = vec![false; candidates.len()];
-        self.refresh()?;
+        self.rescan()?;
         if !self.state().manifest.documents.damaged.is_empty() {
             return Ok(project.clone());
         }

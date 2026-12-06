@@ -13,6 +13,8 @@
 //!   replies/<id>.enc         AI Reply record
 //!   activity/<id>.enc        a Project's AI activity, by the Project's id
 //!   names/<id>.enc           a table of names, by its Project's or Unfiled Document's id
+//!   commit.enc               a commit of several records, until it is finished
+//!   commit/<kind>-<id>.enc   a record a commit stages, until it is published
 //!   staging/.import-*        an import sealed, not yet published
 //! ```
 //!
@@ -21,7 +23,8 @@
 //! No AI text is stored: [`Vault::text_for_ai`] computes it from a
 //! Document's Markdown on every outbound read, after checking it against
 //! its Project's names as they are then ([`Readiness`]).
-#![forbid(unsafe_code)]
+// Windows writes the commit through `MoveFileExW` (vault::commit::durable).
+#![cfg_attr(not(windows), forbid(unsafe_code))]
 
 mod clock;
 mod manifest;
@@ -67,6 +70,8 @@ pub enum ObjectKind {
     Activity,
     /// A table of names (`names/<owner id>.enc`).
     Names,
+    /// What a commit of several records publishes (`commit.enc`).
+    Commit,
 }
 
 impl ObjectKind {
@@ -81,6 +86,7 @@ impl ObjectKind {
             Self::Original => 6,
             Self::Activity => 7,
             Self::Names => 8,
+            Self::Commit => 9,
         }
     }
 
@@ -94,6 +100,7 @@ impl ObjectKind {
             Self::Original => "original",
             Self::Activity => "AI activity",
             Self::Names => "names",
+            Self::Commit => "commit",
         }
     }
 }

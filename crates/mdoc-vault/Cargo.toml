@@ -28,6 +28,11 @@ mdoc-pii = { path = "../mdoc-pii" }
 # The Always and Never lists (`mdoc_store::lists`).
 mdoc-store = { path = "../mdoc-store" }
 
+[target.'cfg(windows)'.dependencies]
+# A commit's renames written through (`MoveFileExW`), as Windows has no
+# folder sync (vault::commit::durable).
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 # The reference model of a Project's names (#1593): its sequences run against the door.
 mdoc-names-model = { path = "../mdoc-names-model" }
