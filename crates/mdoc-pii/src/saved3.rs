@@ -15,6 +15,7 @@ use crate::{
     Category, Identity, Recognizer, Review,
     identities::normalization_key,
     names::{NameId, NameRef, NameView, Names, Translation},
+    tracking::{Applied, Step},
     valid_replacement,
 };
 use serde::{Deserialize, Serialize};
@@ -141,9 +142,15 @@ impl std::error::Error for Unrecorded {}
 
 /// `saved`, this open review's own format 2, by name: its identities' ids
 /// are names of `names`, which it reads and never writes. A wording names
-/// the first of its keys whose live name holds it, else its own name if
-/// that was forgotten; one no name holds keeps its category instead.
-fn by_name(saved: &Saved2, names: &dyn Names) -> Result<SavedReview, Unrecorded> {
+/// the first of its keys whose live name holds it; one only forgotten
+/// names held is left out, with its mentions, and one no name holds keeps
+/// its category instead. A replaced occurrence names `taken[id]`, the name
+/// its step took it from, while that is the table's.
+fn by_name(
+    saved: &Saved2,
+    names: &dyn Names,
+    taken: &HashMap<u64, NameRef>,
+) -> Result<SavedReview, Unrecorded> {
     let identities: HashMap<u64, &Identity> = saved.identities.iter().map(|i| (i.id, i)).collect();
     // An identity's key, if the table knows it: a key the door refused to
     // number stays the review's own, and the review is written without it.
@@ -185,17 +192,23 @@ fn by_name(saved: &Saved2, names: &dyn Names) -> Result<SavedReview, Unrecorded>
             )
             .collect()
     };
-    // A live name that holds `text` first: a forgotten one in the keys
-    // must not take it from the right one.
+    // The live name that holds `text` first; never a forgotten one.
     let refer = |keys: &[&str], text: &str| -> Option<NameRef> {
-        (keys.iter().find_map(|key| number(names, key, text)))
-            .or_else(|| keys.iter().find_map(|key| forgotten(names, key)))
+        keys.iter().find_map(|key| number(names, key, text))
     };
+    let gone = |key: &&str| names.name(key).is_some_and(|view| view.forgotten);
+    let mut dropped = std::collections::HashSet::new();
     let wordings = (saved.variants.iter())
-        .map(|variant| {
+        .filter_map(|variant| {
             let mut keys = keys_of(named(variant));
             keys.extend(key(variant.identity));
             let name = refer(&keys, &variant.original);
+            // A forgotten name's wording: written as no name, it would come
+            // back a proposal.
+            if name.is_none() && keys.iter().any(gone) {
+                dropped.insert(variant.id);
+                return None;
+            }
             // The number its own name holds it under, else one the name
             // holds; a forgotten name holds none, and none is written.
             let own = variant.own.and_then(key).and_then(|own| {
@@ -208,7 +221,7 @@ fn by_name(saved: &Saved2, names: &dyn Names) -> Result<SavedReview, Unrecorded>
                     })
                 })
             });
-            SavedWording {
+            Some(SavedWording {
                 id: variant.id,
                 category: name.is_none().then_some(variant.category),
                 name,
@@ -226,11 +239,12 @@ fn by_name(saved: &Saved2, names: &dyn Names) -> Result<SavedReview, Unrecorded>
                 automatic: saved.policy.automatic.contains(&variant.id),
                 every_mention: saved.policy.every_mention.contains(&variant.id),
                 surname: variant.surname,
-            }
+            })
         })
         .collect();
-    // An occurrence restores to the wording its first step replaced, of the
-    // name its last step gave it.
+    // An occurrence restores to the wording its step took it from, of that
+    // name, which a Forget since leaves as it was; else, as a format 2
+    // restore leaves it, to that of the live name its last step gave it.
     let mut applied = Vec::new();
     for occurrence in &saved.applied {
         let Some(last) = saved.steps.get(occurrence.step) else {
@@ -247,12 +261,18 @@ fn by_name(saved: &Saved2, names: &dyn Names) -> Result<SavedReview, Unrecorded>
             0 => first.identity,
             id => id,
         };
-        // A merge's step names the group; the name it replaced first may
-        // be one merged into it, forgotten on its own since.
+        let ours = |name: &&NameRef| {
+            names.name(&name.name).is_some_and(|view| {
+                view.forgotten
+                    || (view.wordings.iter())
+                        .any(|(n, w)| *n == name.wording && **w == *first.before)
+            })
+        };
         let mut keys = keys_of(identity);
         keys.extend(key(first.identity));
-        let name =
-            refer(&keys, &first.before).ok_or_else(|| Unrecorded(occurrence.range.clone()))?;
+        let name = (taken.get(&occurrence.id).filter(ours).cloned())
+            .or_else(|| refer(&keys, &first.before))
+            .ok_or_else(|| Unrecorded(occurrence.range.clone()))?;
         applied.push(SavedApplied {
             id: occurrence.id,
             range: occurrence.range.clone(),
@@ -271,6 +291,7 @@ fn by_name(saved: &Saved2, names: &dyn Names) -> Result<SavedReview, Unrecorded>
         format: FORMAT,
         wordings,
         pending: (saved.pending.iter())
+            .filter(|candidate| !dropped.contains(&candidate.variant))
             .map(|candidate| SavedMention {
                 id: candidate.id,
                 wording: candidate.variant,
@@ -315,23 +336,58 @@ fn number(names: &dyn Names, key: &str, text: &str) -> Option<NameRef> {
     })
 }
 
-/// `key`, if its name was forgotten: any number serves, as its wordings are
-/// erased.
-fn forgotten(names: &dyn Names, key: &str) -> Option<NameRef> {
-    names
-        .name(key)
-        .filter(|view| view.forgotten)
-        .map(|_| NameRef {
-            name: key.to_owned(),
-            wording: 0,
-        })
-}
-
 impl Review {
     /// This review as its document keeps it, in format 3: its identities'
     /// ids are names of its door, which it reads and never writes.
     pub fn save_names(&self) -> Result<SavedReview, Unrecorded> {
-        by_name(&self.save(), self.names.names.as_ref())
+        by_name(&self.save(), self.names.names.as_ref(), &self.taken())
+    }
+
+    /// The name each replaced occurrence's step took it from.
+    fn taken(&self) -> HashMap<u64, NameRef> {
+        (self.tracking.applied.iter())
+            .filter_map(|applied| Some((applied.id, applied.step.name.clone()?)))
+            .collect()
+    }
+
+    /// The live name whose wording `original` is, for a step to identity
+    /// `identity`: that identity's or one merged into it, else the
+    /// wording's own identity's.
+    fn own_name(&self, identity: u64, original: &str) -> Option<NameRef> {
+        let door = self.names.names.as_ref();
+        let key = |id: u64| self.identity(id).map(|i| i.key.as_str());
+        let group = key(identity).into_iter();
+        let keys = group.chain(self.absorbed_keys(identity).iter().map(String::as_str));
+        let seed = || {
+            let variant = self.variant(self.candidates.by_original(original)?)?;
+            number(door, key(variant.identity)?, original)
+        };
+        (keys.filter(|key| !key.is_empty()))
+            .find_map(|key| number(door, key, original))
+            .or_else(seed)
+    }
+
+    /// `added`'s steps, each with the name it takes its occurrence from,
+    /// read while that name is live: a step carried over keeps its own
+    /// unless its identity's names hold the wording now.
+    pub(crate) fn name_steps(&self, mut added: Vec<Applied>) -> Vec<Applied> {
+        let mut named: HashMap<*const Step, Arc<Step>> = HashMap::new();
+        for applied in &mut added {
+            let step = &applied.step;
+            let found = named.entry(Arc::as_ptr(step)).or_insert_with(|| {
+                let live = self.own_name(step.identity, step.original());
+                let name = live.or_else(|| step.name.clone());
+                if name == step.name {
+                    return step.clone();
+                }
+                Arc::new(Step {
+                    name,
+                    ..step.as_ref().clone()
+                })
+            });
+            applied.step = found.clone();
+        }
+        added
     }
 
     /// The review `saved` holds, over `text`, the text it was saved with,
@@ -348,8 +404,18 @@ impl Review {
         names: Arc<dyn Names>,
         history: u64,
     ) -> Result<Self, RestoreError> {
+        let taken: HashMap<u64, NameRef> = (saved.applied.iter())
+            .map(|applied| (applied.id, applied.name.clone()))
+            .collect();
         let saved = saved.format_2(text, names.as_ref())?;
-        Self::restore_over(saved, text, Some(names), history)
+        let mut review = Self::restore_over(saved, text, Some(names), history)?;
+        // Each step is its occurrence's own.
+        for applied in &mut review.tracking.applied {
+            let mut step = applied.step.as_ref().clone();
+            step.name = taken.get(&applied.id).cloned();
+            applied.step = Arc::new(step);
+        }
+        Ok(review)
     }
 
     /// For each replaced occurrence whose text is not the alias of the
