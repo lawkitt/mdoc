@@ -744,7 +744,8 @@ pub(crate) fn door_names(
         .collect()
 }
 
-/// The names `mapping` forgot, for its door to hold forgotten.
+/// The names `mapping` forgot, each id folded into one too, for its door
+/// to hold forgotten.
 pub(crate) fn forgotten_names(
     mapping: &mdoc_vault::Mapping,
 ) -> Vec<(String, String, mdoc_pii::Category)> {
@@ -753,8 +754,16 @@ pub(crate) fn forgotten_names(
         .filter_map(|identity| {
             let category =
                 (mdoc_pii::Category::ALL.iter()).find(|c| c.token() == identity.category)?;
-            Some((identity.id.clone(), identity.alias.clone(), *category))
+            // The ids folded into a forgotten name are forgotten with it
+            // (#1645, item 8).
+            let folded = (mapping.is_forgotten(identity))
+                .then_some(&identity.folded)
+                .into_iter()
+                .flatten();
+            let ids = std::iter::once(&identity.id).chain(folded);
+            Some(ids.map(|id| (id.clone(), identity.alias.clone(), *category)))
         })
+        .flatten()
         .collect()
 }
 

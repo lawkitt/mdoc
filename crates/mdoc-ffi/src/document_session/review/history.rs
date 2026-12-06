@@ -259,6 +259,11 @@ impl ReviewText {
         if !refused && !self.redo.is_empty() {
             return;
         }
+        // A refused step is retired: Redo does not offer it again, even
+        // when the text needs no correction (#1645, item 12).
+        if refused {
+            self.redo.clear();
+        }
         let plans = (self.review.alias_corrections(&self.text)).unwrap_or_default();
         if plans.is_empty() {
             return;

@@ -2005,6 +2005,31 @@ fn a_refused_undo_shows_another_documents_merge_once_followed() {
     assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
 }
 
+/// #1645, item 12: an Undo the names refuse that changes no text (a
+/// category change under a custom alias) leaves no Redo of it: the step
+/// is retired, not offered again to do nothing.
+#[test]
+fn a_refused_undo_that_changes_no_text_leaves_no_redo() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    (first.set_category(ann, Scope::All, Category::Organization)).unwrap();
+    let ann = second.snapshot().unwrap().mentions[0].range;
+    (second.set_category(ann, Scope::All, Category::Other)).unwrap();
+    let undone = first.undo().unwrap();
+    assert!(undone.refused.is_some());
+    assert_eq!(undone.text, "CLIENT met PERSON_2.");
+    assert!(!undone.can_redo);
+    assert_eq!(first.redo().unwrap().text, undone.text);
+}
+
 /// #1645, item 2, for Redo: a Redo the names refuse leaves the text as
 /// they have it, and an Undo after it reaches a text from before the
 /// refusal, which takes the names' aliases too.
@@ -2676,4 +2701,41 @@ fn a_moved_reply_only_name_takes_no_alias_a_member_holds_unsaved() {
         .find(|i| i.originals.iter().any(|o| o == "Bob Hart"))
         .expect("Bob comes along");
     assert_ne!(bob.alias, "PERSON_1");
+}
+
+/// #1645, item 8: a reopened member's saved review that holds an id its
+/// mapping folded into a forgotten name gives that id no wording: every
+/// id of a forgotten name is held forgotten, not only its own.
+#[test]
+fn a_forgotten_names_folded_id_stays_forgotten_when_adopted() {
+    let mapping = mdoc_vault::Mapping {
+        identities: vec![mdoc_vault::Identity {
+            id: "ann".into(),
+            alias: "PERSON_1".into(),
+            previous: Vec::new(),
+            category: "PERSON".into(),
+            custom: false,
+            originals: Vec::new(),
+            not_a_name_by: None,
+            folded: vec!["moved".into()],
+            merged_into: None,
+        }],
+        ..Default::default()
+    };
+    let door = mdoc_pii::local_names::LocalNames::seeded(
+        &mapping.numbers(0),
+        &crate::vault::door_names(&mapping),
+    );
+    door.hold_forgotten(&crate::vault::forgotten_names(&mapping));
+    door.adopt(&[mdoc_pii::restore::ExportedIdentity {
+        id: "moved".into(),
+        absorbed: Vec::new(),
+        alias: "PERSON_1".into(),
+        previous: Vec::new(),
+        category: mdoc_pii::Category::Person,
+        custom: false,
+        originals: vec!["Ann Lee".into()],
+    }]);
+    use mdoc_pii::names::Names;
+    assert!(door.name("moved").unwrap().wordings.is_empty());
 }

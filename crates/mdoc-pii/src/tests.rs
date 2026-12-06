@@ -5502,3 +5502,30 @@ fn a_kept_mention_its_door_refuses_a_name_stays_kept() {
     assert_eq!(review.kept_mentions(), kept);
     assert!(all_in_the_door(&review));
 }
+
+/// #1645, item 11: a mark undone, then marked again where its store
+/// refuses the name (`Store`), stays for Redo: the refusal deletes
+/// nothing Redo brings back.
+#[test]
+fn a_refused_mark_again_leaves_the_undone_mark_to_redo() {
+    let source = "Acme signed.";
+    let mut review = Review::default();
+    let before = mark(&mut review, source, "Acme", Category::Organization);
+    let after = review.identity_snapshot();
+    let marked = pending(&review)
+        .into_iter()
+        .map(|(w, c)| (w.to_string(), c))
+        .collect::<Vec<_>>();
+    take_back(&mut review, source, before);
+    review.set_names(Arc::new(Refusing(
+        review.names(),
+        &["name_wordings", "add_wording", "new_name"],
+    )));
+    let again = review.add_manual(source, 0..4, Category::Organization);
+    assert_eq!(again, Err(NameError::Store("read-only".into()).to_string()));
+    take_back(&mut review, source, after);
+    let redone: Vec<_> = (pending(&review).into_iter())
+        .map(|(w, c)| (w.to_string(), c))
+        .collect();
+    assert_eq!(redone, marked);
+}
