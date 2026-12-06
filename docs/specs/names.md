@@ -11,7 +11,8 @@ This file has the table and the door. The rest of the spec:
 - [names-saved.md](names-saved.md): what a document stores;
 - [names-replies.md](names-replies.md): what a reply stores;
 - [names-moves.md](names-moves.md): `admit`, the function of a move;
-- [names-move-undo.md](names-move-undo.md): the move and its Undo;
+- [names-move-undo.md](names-move-undo.md): the move and its Undo, and
+  a review begun before the Vault;
 - [names-commit.md](names-commit.md): its commit, and reads of one
   moment;
 - [names-converter.md](names-converter.md): the one-time converter;
@@ -41,6 +42,7 @@ pub struct Name {
     pub category: Category,
     pub wordings: Vec<Option<String>>, // index: WordingNo; None: erased
     pub merged_into: Option<NameId>,
+    pub changed: u64, // revision of its last alias, category or link
 }
 ```
 
@@ -126,8 +128,8 @@ pub trait Names: Send + Sync {
     fn merge(&self, name: &str, into: &str) -> Result<(), NameError>;
     fn unmerge(&self, name: &str) -> Result<(), NameError>;
     fn forget(&self, name: &str) -> Result<(), NameError>;
-    fn undo(&self, step: &NameStep) -> Result<(), NameError>;
-    fn redo(&self, step: &NameStep) -> Result<(), NameError>;
+    fn undo(&self, step: &mut NameStep) -> Result<(), NameError>;
+    fn redo(&self, step: &mut NameStep) -> Result<(), NameError>;
 }
 ```
 
@@ -187,9 +189,11 @@ impl VaultNames {
   joins `earlier`. `custom` is false only for an alias taken back that
   parses as generated.
 - `set_category` is an action, with its opposite (Decision 47). It
-  changes `name` and every name whose links pass through it, as Forget
-  reaches a group (Decision 16), so a group is one category; its
-  `NameStep`'s opposite carries the whole group back (Decision 72).
+  changes the name `name` shows as and every name whose links pass
+  through that one, as Forget reaches a group (Decision 16), so a group
+  is one category; its
+  `NameStep`'s opposite carries the whole group back (Decision 72). The
+  test: `set_category` on a name linked into a group.
 - Each name it changes that has a generated alias takes its latest
   earlier generated alias of that category, else a new one; a custom
   alias stays.

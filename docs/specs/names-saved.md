@@ -121,9 +121,15 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
 - A `left_off` wording is not counted only while no other document of the
   owner refers to a name of its group and no reply of this document names
   one. That is read at `readiness` and at every outbound read, under the
-  lock that reads the Document and the table, from the manifest's
+  lock that reads the Document and the table, from the stored manifest's
   `DocumentSummary.names` and `ReplySummary.names`
-  ([names-actions.md](names-actions.md)); it is never stored.
+  ([names-actions.md](names-actions.md)), never a handle's copy; it is
+  never stored.
+- So a save that changes a document's or a reply's `names` writes the
+  manifest before it releases the lock, not later with the debounced
+  writes. The test: two handles, the second saving a document that uses
+  a wording the first's document left off, then the first's outbound
+  read and `record_ai_read`.
 - So once another document replaces that wording, or a reply restores
   it, this one is `NamesNotReplaced` until it replaces the wording or
   marks it Not a name: Copy for AI, Share and the connector send no

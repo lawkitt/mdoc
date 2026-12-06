@@ -91,8 +91,8 @@ handles.
     handle's reads know every name its documents refer to.
 36. A record of an old shape is `Unconverted`: never `Damaged`, and
     never a record with an empty table.
-37. A reply edited keeps its id and the ids of the tokens it left as
-    they were; a token it adds or changes is one a new save would read.
+37. A reply edited keeps its id, and each alias it held keeps its name;
+    an alias new to it names what a new save would read.
 38. Every name of a linked group has one category: `merge` refuses two
     of different categories, `set_category` changes the whole group,
     `admit` links no name across categories, and the converter splits
@@ -114,9 +114,9 @@ keeps its checks, and its `OPEN` list ends empty: #1547 by 5 and 13,
 | [#1596](https://github.com/lawkitt/mdoc/issues/1596) | the review through the door, format 3, `restore`, `render`, `translated`, Undo's `NameStep`, names as `NameId` on the uniffi surface; #1580's tests as invariants 5 and 13 | `crates/mdoc-pii`, `crates/mdoc-ffi` |
 | [#1597](https://github.com/lawkitt/mdoc/issues/1597) | one `VaultNames` per owner in the window, `names_of` per tab, `render` after each action, `reload`, the queued Project write gone for `update_project` jobs, the ordering tests, Unfiled on the same path | `apps/desktop` but the names list |
 | [#1598](https://github.com/lawkitt/mdoc/issues/1598) | unused, duplicate, Unmerge, `AliasHeld`, Forget's question, against a stand-in `Names`; #1583's refusal tests without "Use it anyway" | `apps/desktop/src/workspace/projects/project_page`, the names list |
-| [#1599](https://github.com/lawkitt/mdoc/issues/1599) | the app and its extensions on `Vault::names`, `names_of` and `names_table` | `apps/ios` |
+| [#1599](https://github.com/lawkitt/mdoc/issues/1599) | the app and its extensions on `Vault::names`, `names_of` and `names_table`; the names list's unused marker, a duplicate row with Merge, Unmerge, `AliasHeld` refused; on a device: a rename, a merge, Unmerge, Forget and a move | `apps/ios` |
 | [#1600](https://github.com/lawkitt/mdoc/issues/1600) | the names it makes and shows, through the door | `apps/android` |
-| [#1601](https://github.com/lawkitt/mdoc/issues/1601) | `convert`; `unconverted`, `raw` and `commit_converted` come from #1595's hub | `crates/mdoc-convert` |
+| [#1601](https://github.com/lawkitt/mdoc/issues/1601) | `convert`; `unconverted` and `convert_owner` come from #1595's hub | `crates/mdoc-convert` |
 | [#1602](https://github.com/lawkitt/mdoc/issues/1602) | every row of [names-deleted.md](names-deleted.md) gone, `OPEN` empty | both |
 
 - On the uniffi surface a name is its `NameId`: `IdentityRow.id` and

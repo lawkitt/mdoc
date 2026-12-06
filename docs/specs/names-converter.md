@@ -16,12 +16,20 @@ pub fn convert(vault: &Vault) -> Result<Converted, VaultError>;
 impl Vault {
     /// The owners with a record of an old shape.
     pub fn unconverted(&self) -> Result<Vec<Owner>, VaultError>;
-    /// A record's JSON, unsealed, whatever its shape.
-    pub fn raw(&self, kind: ObjectKind, id: &str) -> Result<Vec<u8>, VaultError>;
-    pub fn commit_converted(&self, owner: &Owner, table: NamesTable,
-        project: Option<Project>, documents: Vec<Document>,
-        replies: Vec<Reply>) -> Result<(), VaultError>;
+    /// Under one `.lock`: reads `owner`'s records and table, calls `f`,
+    /// commits what it answers. `Ok(false)`: `owner` is no longer listed.
+    pub fn convert_owner(&self, owner: &Owner,
+        f: &mut dyn FnMut(OwnerRecords) -> ConvertedOwner)
+        -> Result<bool, VaultError>;
 }
+pub struct OwnerRecords {             // JSON, unsealed, whatever its shape
+    pub table: NamesTable,            // empty when none is stored
+    pub project: Option<Vec<u8>>,
+    pub documents: Vec<(String, Option<Vec<u8>>)>, // None: does not open
+    pub replies: Vec<(String, Option<Vec<u8>>)>,
+}
+pub struct ConvertedOwner { pub table: NamesTable, pub project: Option<Project>,
+    pub documents: Vec<Document>, pub replies: Vec<Reply> }
 ```
 
 ## Old shapes
@@ -34,7 +42,7 @@ impl Vault {
 - An Unfiled document that named nothing has no `mapping` key, which is
   not written empty; its review's format finds it, and its replies'
   shape finds them.
-- Such a record is `VaultError::Unconverted` to every reader but `raw`,
+- Such a record is `VaultError::Unconverted` to every reader but `convert_owner`,
   never `Damaged`: it does not load as a record with an empty table, and
   no write drops its `mapping`.
 - `Vault::open`'s check lists it with its owner's records, under its
@@ -47,13 +55,13 @@ impl Vault {
 ## The run
 
 - Each app calls `convert` at launch, before any document opens. It
-  converts each owner listed, one commit per owner: `commit_converted`
+  converts each owner listed, one commit per owner: `convert_owner`
   writes the table, the Project's record without its `mapping` and with
   its hints as ids (`project`), and each document and reply that
   converted.
-- Each owner converts under one `.lock`: its records and table are read,
-  admitted and committed under it, and an owner no longer listed then
-  is passed over. So two apps converting at once never commit a table
+- Each owner converts under one `.lock`, in one `convert_owner`: its
+  records and table are read, admitted and committed under it, and an
+  owner no longer listed then is passed over. So two apps converting at once never commit a table
   read before the other's commit, nor undo a Forget made since.
 - A document that fails is left as stored, and an Unfiled one keeps its
   `mapping`. Its owner is listed again at the next launch: what is still
@@ -81,7 +89,9 @@ impl Vault {
   Not a name emptied is not forgotten, and still names its group.
 - An old group of several categories is split (Decision 74): a member
   whose category differs from its root's loses its link and shows as
-  itself. No notice: each occurrence restores its own wording
+  itself. One of the root's category whose links passed through such a
+  member is linked to the root, and still shows as it. The test: a
+  Person linked to an Organization linked to a Person. No notice: each occurrence restores its own wording
   (Decision 4).
 - An alias two identities of an old mapping held stays with the one
   whose current alias it is, else with the earliest, and the other loses
@@ -131,5 +141,5 @@ impl Vault {
   its Project does not reach, and the rules above fail every document
   with no review that holds a custom alias as a word, which today's
   `relink` reads as an occurrence. Both are accepted (Decision 70).
-- The converter and `raw` go in the version after 0.5.0
+- The converter and `convert_owner` go in the version after 0.5.0
   ([#1603](https://github.com/lawkitt/mdoc/issues/1603)).

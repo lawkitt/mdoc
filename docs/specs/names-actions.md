@@ -97,42 +97,12 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 - It belongs to that document for good: filing the document keeps it,
   and deleting the document removes it (Decision 66).
 
-## Before the Vault
-
-```rust
-// crates/mdoc-vault/src/names.rs
-impl Names for MemoryNames {}
-impl MemoryNames {
-    pub fn new() -> Arc<Self>;
-    pub fn table(&self) -> NamesTable;
-}
-impl Vault {
-    /// A review begun on a `MemoryNames` joins `owner`'s table.
-    pub fn admit_new(&self, owner: &Owner, incoming: &Incoming)
-        -> Result<Translation, VaultError>;
-}
-```
-
-- A phone's `DocumentSession` names what it finds before
-  `save_into_vault` or `join_project` gives it a Vault. Until then its
-  review holds a `MemoryNames`: the table's rules over a `NamesTable` in
-  memory, with no file.
-- A session that has named nothing takes the `VaultNames` of the Project
-  it joins at once (Decision 24).
-- Otherwise its first save, or `join_project`, calls `admit_new`: one
-  transaction that admits `Incoming::of` its table and review
-  ([names-moves.md](names-moves.md)) into the new Unfiled Document's
-  table or the Project's. The review is then `translated` and restored
-  on that owner's `VaultNames`, before its text is written.
-- So a review begun before the Vault names into `MemoryNames` and is
-  admitted at its first save or join (Decision 51); Decision 24's one
-  pair "before any saves" holds from the join on.
-
 ## Undo
 
 ```rust
 // crates/mdoc-pii/src/names.rs
-pub enum NameStep {
+pub struct NameStep { pub at: u64, pub kind: StepKind } // at: a revision
+pub enum StepKind {
     Rename { name: NameId, from: String, to: String },
     Category { name: NameId, from: Vec<(NameId, Category)>, to: Category },
     Merge { name: NameId, into: NameId },
@@ -150,9 +120,12 @@ pub enum NameStep {
   is as the step left it: the alias is `to`; `name`'s group is the names
   of `from`, each of category `to`;
   `name` is linked to `into`; `name` has no link. `redo` acts only while
-  it is as the step found it. Otherwise `Changed`, and nothing is
-  written: an Undo never takes back another document's later rename or
-  merge.
+  it is as the step found it. Each also acts only while no name it
+  checks has `changed` above `at`, the revision the action, or the
+  `undo` or `redo` since, wrote, and sets `at` to its own. Otherwise
+  `Changed`, and nothing is written: an Undo never takes back another
+  document's later rename or merge, even one renamed back since
+  (Decision 52).
 - The text a name action changes is made by `render`, in the acting
   document too, and is never replayed from history.
 - Undo and Redo bring back a snapshot of the text (`review/history.rs`;

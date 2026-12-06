@@ -62,6 +62,11 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
   it returns to its own id, and restores as the source links it there.
   So an Undo of a move adds the source no wording that only the
   destination's links gave the reply (invariant 10).
+- With `back`, `admit` also passes over a name that only a merge link
+  brings and `back` does not map: one the destination's links alone
+  reached, which the source never held. Its link's other end arrives as
+  the source links it. The test: a document using X, moved from A into
+  a table that links X to Y, then moved back: A's table as it was.
 - Any other, a name on a merge link or one only an assignment refers to,
   comes with no wording: an alias and a link, which arrives, when new,
   as a name with no slot. No wording crosses that the document and its
@@ -123,8 +128,12 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
 - No new name is linked into a group of another category (Decision 73):
   not to a match whose holder's category changed since, nor to a `Live`
   root the destination recategorized. It arrives unlinked, keeps its
-  category, and `apart` is set; a wording it shares with that group has
-  two holders apart, which `name_wordings` answers `Several` (Decision 46).
+  category, and `apart` is set. A wording it shares with that group is
+  then held by one name of each category: `name_wordings` answers each
+  ask with the holder of the category asked, and the names list shows
+  the two as a duplicate (Decision 25), which the user resolves by
+  changing a category and merging. The test: such an arrival, then that
+  wording asked under each category.
 - A new name keeps its alias when no name of `to` holds or held it and it
   is not a generated alias at or below `given`; otherwise it takes a new
   generated one and `custom` is false. It brings no earlier alias
