@@ -46,6 +46,11 @@ pub enum Kind {
     Undo,
     /// `a` document, `b` which marked occurrences it quotes.
     Reply,
+    /// `a` marked occurrence or row, `b` the category.
+    SetCategory,
+    /// `a` reply, `b` which marked occurrences of its document it now
+    /// quotes.
+    EditReply,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -106,6 +111,8 @@ const WEIGHTS: &[(Kind, u64)] = &[
     (Kind::MoveToUnfiled, 3),
     (Kind::Undo, 12),
     (Kind::Reply, 8),
+    (Kind::SetCategory, 4),
+    (Kind::EditReply, 4),
 ];
 
 /// The sequence of `seed`: two Projects and three documents, then random

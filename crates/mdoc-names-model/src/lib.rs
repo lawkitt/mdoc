@@ -1,6 +1,6 @@
 //! A reference model of a Project's names (#1593), written from #1527's
-//! Decisions alone, not from the spec or the Vault's code, and the random
-//! test that holds a core to it.
+//! Decisions, not from the Vault's code, and aligned with the approved spec
+//! (`docs/specs/names*.md`), and the random test that holds a core to it.
 //!
 //! - [`core::NamesCore`]: the stand-in for the core. [`model::Model`] is one;
 //!   the Vault's table and move function (#1594, #1595) plug in from their
