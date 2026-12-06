@@ -14,7 +14,7 @@ use crate::{
     records::{Document, Project, Reply},
     seal::{Unseal, read_limited, temp_beside},
 };
-use durable::{retire, sync_dir};
+use durable::{retire, retire_unless, sync_dir};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, HashSet},
@@ -94,6 +94,11 @@ impl Vault {
         // One a failed commit left under this same lock is finished first,
         // so `commit/` then holds nothing that will be published.
         finish_found(&self.access, lock)?;
+        // The last commit's `commit.enc` may be gone from view before its
+        // removal is on the disk, as when its handle crashed between the
+        // two: durable before `commit/` holds anything a lost removal
+        // would publish.
+        sync_dir(&self.root)?;
         sweep_unlisted(&self.root);
         for (kind, id, bytes) in &staged {
             self.check_alive()?;
@@ -209,8 +214,10 @@ fn finish(
     // Noted before `commit.enc` goes: a failed removal finishes it again.
     note(access, listed, found);
     // Durable before `commit/` is used again.
-    retire(&commit_path(&access.root))?;
-    if access.fault(ObjectKind::Commit, COMMIT_ID, Stage::Removed) {
+    let unsynced = || access.fault(ObjectKind::Commit, COMMIT_ID, Stage::Unsynced);
+    if retire_unless(&commit_path(&access.root), unsynced)?
+        || access.fault(ObjectKind::Commit, COMMIT_ID, Stage::Removed)
+    {
         return Err(VaultError::Crashed);
     }
     Ok(())

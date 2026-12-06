@@ -324,6 +324,10 @@ pub(crate) fn load<R: Record>(
     id: &str,
 ) -> Result<(R, Option<Stamp>), LoadError> {
     let mut file = std::fs::File::open(path).map_err(LoadError::Io)?;
+    #[cfg(test)]
+    if let Some(paused) = crate::vault::AFTER_OPEN.take() {
+        paused();
+    }
     // Stamped from the handle that is read, so the stamp is of these bytes.
     let metadata = file.metadata().ok();
     let bytes = read_limited(&mut file).map_err(unseal_error)?;
