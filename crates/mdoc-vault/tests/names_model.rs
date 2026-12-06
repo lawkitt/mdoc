@@ -1455,47 +1455,47 @@ fn keeps_the_model_rules(seeds: Range<u64>) {
     assert_eq!(ran, seeds.end - seeds.start);
 }
 
-// 300 of the model's sequences, in four tests so they run side by side.
-#[test]
-fn the_door_keeps_the_model_rules_1() {
-    keeps_the_model_rules(1..76);
+/// Seeds per test: 15 leave room under nextest's two minutes on a hosted
+/// 3-vCPU runner, where 75 ran out on Windows (#1649 item 8).
+const SEEDS: u64 = 15;
+
+/// One test per [`SEEDS`] of the model's first 300 sequences, so they run
+/// side by side: `name = n` checks seeds `1 + n * SEEDS` on.
+macro_rules! seeded {
+    ($check:ident: $($name:ident = $n:literal),* $(,)?) => {$(
+        #[test]
+        fn $name() {
+            $check(1 + $n * SEEDS..1 + ($n + 1) * SEEDS);
+        }
+    )*};
 }
 
-#[test]
-fn the_door_keeps_the_model_rules_2() {
-    keeps_the_model_rules(76..151);
-}
+seeded!(keeps_the_model_rules:
+    the_door_keeps_the_model_rules_01 = 0, the_door_keeps_the_model_rules_02 = 1,
+    the_door_keeps_the_model_rules_03 = 2, the_door_keeps_the_model_rules_04 = 3,
+    the_door_keeps_the_model_rules_05 = 4, the_door_keeps_the_model_rules_06 = 5,
+    the_door_keeps_the_model_rules_07 = 6, the_door_keeps_the_model_rules_08 = 7,
+    the_door_keeps_the_model_rules_09 = 8, the_door_keeps_the_model_rules_10 = 9,
+    the_door_keeps_the_model_rules_11 = 10, the_door_keeps_the_model_rules_12 = 11,
+    the_door_keeps_the_model_rules_13 = 12, the_door_keeps_the_model_rules_14 = 13,
+    the_door_keeps_the_model_rules_15 = 14, the_door_keeps_the_model_rules_16 = 15,
+    the_door_keeps_the_model_rules_17 = 16, the_door_keeps_the_model_rules_18 = 17,
+    the_door_keeps_the_model_rules_19 = 18, the_door_keeps_the_model_rules_20 = 19,
+);
 
-#[test]
-fn the_door_keeps_the_model_rules_3() {
-    keeps_the_model_rules(151..226);
-}
-
-#[test]
-fn the_door_keeps_the_model_rules_4() {
-    keeps_the_model_rules(226..301);
-}
-
-// The same sequences with their moves, in four tests.
-#[test]
-fn the_door_moves_as_the_model_1() {
-    keeps_the_model_rules_moving(1..76);
-}
-
-#[test]
-fn the_door_moves_as_the_model_2() {
-    keeps_the_model_rules_moving(76..151);
-}
-
-#[test]
-fn the_door_moves_as_the_model_3() {
-    keeps_the_model_rules_moving(151..226);
-}
-
-#[test]
-fn the_door_moves_as_the_model_4() {
-    keeps_the_model_rules_moving(226..301);
-}
+// The same sequences with their moves.
+seeded!(keeps_the_model_rules_moving:
+    the_door_moves_as_the_model_01 = 0, the_door_moves_as_the_model_02 = 1,
+    the_door_moves_as_the_model_03 = 2, the_door_moves_as_the_model_04 = 3,
+    the_door_moves_as_the_model_05 = 4, the_door_moves_as_the_model_06 = 5,
+    the_door_moves_as_the_model_07 = 6, the_door_moves_as_the_model_08 = 7,
+    the_door_moves_as_the_model_09 = 8, the_door_moves_as_the_model_10 = 9,
+    the_door_moves_as_the_model_11 = 10, the_door_moves_as_the_model_12 = 11,
+    the_door_moves_as_the_model_13 = 12, the_door_moves_as_the_model_14 = 13,
+    the_door_moves_as_the_model_15 = 14, the_door_moves_as_the_model_16 = 15,
+    the_door_moves_as_the_model_17 = 16, the_door_moves_as_the_model_18 = 17,
+    the_door_moves_as_the_model_19 = 18, the_door_moves_as_the_model_20 = 19,
+);
 
 /// Whether `ops` break a rule as the two runs above check them: without
 /// their moves, then with them where [`unexplained`] says so. Moves the
