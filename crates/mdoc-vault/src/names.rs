@@ -494,9 +494,9 @@ pub(crate) fn check_owner(
     };
     match owner {
         Owner::Project(id) => {
-            if !Project::path(&access.root, id).try_exists()? {
-                return Err(gone(ObjectKind::Project, id));
-            }
+            // Opened, not only found: a Project sealed under another key
+            // is `Damaged`, and its table is never made or changed.
+            loaded::<Project>(access, id)?;
             if let Some(document) = document
                 && place_of(access, document)?.as_deref() != Some(id.as_str())
             {
@@ -517,15 +517,20 @@ pub(crate) fn check_owner(
 
 /// The Project Document `id` is in.
 fn place_of(access: &Access, id: &str) -> Result<Option<String>, VaultError> {
-    match load::<Document>(&access.sealer, &Document::path(&access.root, id), id) {
-        Ok((document, _)) => Ok(document.project),
+    Ok(loaded::<Document>(access, id)?.project)
+}
+
+/// Record `id`, opened and authenticated under this Vault's key.
+fn loaded<R: Record>(access: &Access, id: &str) -> Result<R, VaultError> {
+    match load::<R>(&access.sealer, &R::path(&access.root, id), id) {
+        Ok((record, _)) => Ok(record),
         Err(LoadError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(VaultError::NotFound {
-            kind: ObjectKind::Document,
+            kind: R::KIND,
             id: id.to_string(),
         }),
         Err(LoadError::Io(e)) => Err(e.into()),
         Err(LoadError::Rejected | LoadError::Damaged) => Err(VaultError::Damaged {
-            kind: ObjectKind::Document,
+            kind: R::KIND,
             id: id.to_string(),
         }),
     }

@@ -706,6 +706,38 @@ fn a_dismissed_hint_is_a_pair_of_ids_either_way_round() {
     assert!(read.dismissed_hint_ids.is_empty());
 }
 
+/// Rollup #1617 review: a Project delete whose table could not be removed
+/// has still deleted the Project, in memory too; deleting again, once the
+/// folder is writable, removes the table without reopening the Vault.
+#[cfg(unix)]
+#[test]
+fn a_project_delete_whose_table_failed_is_finished_by_deleting_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let (temp, vault, project, _) = vault();
+    let owner = Owner::Project(project.clone());
+    named(&*vault.names(&owner).unwrap(), Category::Person, "Ann");
+    let root = temp.path().join("vault");
+    let table = names_path(&root, &project);
+    let names = table.parent().unwrap().to_path_buf();
+    let mode = |mode| std::fs::set_permissions(&names, std::fs::Permissions::from_mode(mode));
+    mode(0o555).unwrap();
+    let deleted = vault.delete_project(&project, ProjectDocuments::Delete);
+    mode(0o755).unwrap();
+    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
+    assert!(table.exists(), "the failure kept the table");
+    assert!(vault.projects().iter().all(|summary| summary.id != project));
+    assert!(matches!(
+        vault.names(&owner),
+        Err(VaultError::NotFound { .. })
+    ));
+    let again = vault.delete_project(&project, ProjectDocuments::Delete);
+    assert!(
+        matches!(again, Err(VaultError::NotFound { .. })),
+        "{again:?}"
+    );
+    assert!(!table.exists(), "deleting again removed the table");
+}
+
 /// A delete stopped after its owner's record and before its table: the
 /// table is no live owner's, and the next open removes it.
 #[test]
@@ -762,6 +794,29 @@ fn a_delete_stopped_before_its_table_leaves_no_owner() {
             Err(VaultError::NotFound { .. })
         ));
     }
+}
+
+/// Rollup #1617 review: a Project sealed under another key is `Damaged`
+/// to the door, which neither opens nor writes its table, though the
+/// Project's file is there.
+#[test]
+fn the_door_writes_nothing_for_a_project_under_another_key() {
+    const OTHER_KEY: [u8; 32] = [9; 32];
+    let (temp, vault, project, _) = vault();
+    let other = Vault::open(temp.path().join("other"), &OTHER_KEY).unwrap();
+    let foreign = (other.create_project(NewProject::default()).unwrap()).id;
+    let root = temp.path().join("vault");
+    let copied = Project::path(&root, &foreign);
+    std::fs::copy(Project::path(&temp.path().join("other"), &foreign), &copied).unwrap();
+    let owner = Owner::Project(foreign.clone());
+    assert!(matches!(
+        vault.names(&owner),
+        Err(VaultError::Damaged { kind: ObjectKind::Project, id }) if id == foreign
+    ));
+    assert!(!names_path(&root, &foreign).exists());
+    // The Project of this key still opens its door.
+    let door = vault.names(&Owner::Project(project)).unwrap();
+    named(&*door, Category::Person, "Ann");
 }
 
 /// Two tabs on one Project: A read PERSON_1, B renamed it Client, A
