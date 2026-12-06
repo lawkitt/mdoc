@@ -260,7 +260,10 @@ impl DocumentView {
             })
             .collect();
         let rekeyed = !Arc::ptr_eq(&old, &self.pii.review.identity_snapshot());
-        if (rekeyed || !changes.is_empty())
+        // A shared door shows another member's rename at once: the text
+        // follows all the same.
+        let behind = (self.pii.review.alias_corrections(&source)).is_ok_and(|p| !p.is_empty());
+        if (rekeyed || behind || !changes.is_empty())
             && let Err(error) = self.follow_identities_since(old, &changes, &merged, &moved, cx)
         {
             self.pii.error = Some(text::could_not_follow(error));

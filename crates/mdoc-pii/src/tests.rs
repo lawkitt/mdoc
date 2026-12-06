@@ -1,5 +1,5 @@
 use super::*;
-use crate::names::Names;
+use crate::names::{NameError, Names};
 /// Text edits Apply would make for pending mentions of an unchanged source.
 pub(crate) fn plan_all(
     review: &Review,
@@ -4457,4 +4457,451 @@ fn a_project_forget_erases_the_names_wordings_in_the_door() {
         review.names().alias_holder(&identity.alias),
         Some(identity.key)
     );
+}
+
+/// Two people marked in one review, by hand: their identities.
+fn ann_and_bob() -> (Review, u64, u64) {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let ann = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let bob = review.add_manual(source, 8..11, Category::Person).unwrap();
+    let (ann, bob) = (review.variant_identity(ann), review.variant_identity(bob));
+    (review, ann.unwrap(), bob.unwrap())
+}
+
+/// #1621: a rename is a door action whose step the review's Undo takes
+/// back and its Redo issues again, through the door (Decision 39).
+#[test]
+fn a_renames_undo_and_redo_go_through_the_door() {
+    let (mut review, ann, _) = ann_and_bob();
+    let key = review.identity(ann).unwrap().key.clone();
+    let before = review.identity_snapshot();
+    review.rename_identity(ann, "CLIENT").unwrap();
+    let after = review.identity_snapshot();
+    assert_eq!(review.names().name(&key).unwrap().alias, "CLIENT");
+    review.restore_identity_snapshot(before.clone());
+    assert_eq!(review.names().name(&key).unwrap().alias, "PERSON_1");
+    assert_eq!(review.identity(ann).unwrap().alias, "PERSON_1");
+    assert!(!review.identity(ann).unwrap().custom_alias);
+    review.restore_identity_snapshot(after);
+    assert_eq!(review.identity(ann).unwrap().alias, "CLIENT");
+    assert!(review.take_name_refusals().is_empty());
+    // Changed in the door since (another document): the Undo is refused
+    // and noted, and the name stays as the door has it.
+    review.names().rename(&key, "COUNSEL").unwrap();
+    review.restore_identity_snapshot(before);
+    assert_eq!(review.identity(ann).unwrap().alias, "COUNSEL");
+    assert_eq!(review.take_name_refusals(), [NameError::Changed]);
+}
+
+/// #1621: an Undo of a merge unlinks the names in the door and gives the
+/// merged name back its earlier aliases: its name's `earlier` and the
+/// merge record's.
+#[test]
+fn an_undone_merge_gives_back_the_earlier_aliases() {
+    let (mut review, ann, bob) = ann_and_bob();
+    review.rename_identity(bob, "WITNESS").unwrap();
+    let bob_key = review.identity(bob).unwrap().key.clone();
+    let before = review.identity_snapshot();
+    review.merge_identity(bob, ann).unwrap();
+    let merged = review.identity_snapshot();
+    assert!(review.names().name(&bob_key).unwrap().merged_into.is_some());
+    let held = review.earlier_aliases(ann);
+    assert!(held.contains(&"WITNESS".to_string()), "{held:?}");
+    review.restore_identity_snapshot(before);
+    assert_eq!(review.names().name(&bob_key).unwrap().merged_into, None);
+    assert_eq!(review.identity(bob).unwrap().alias, "WITNESS");
+    assert_eq!(review.earlier_aliases(bob), ["PERSON_2"]);
+    assert!(!review.earlier_aliases(ann).contains(&"WITNESS".to_string()));
+    review.restore_identity_snapshot(merged);
+    assert!(review.names().name(&bob_key).unwrap().merged_into.is_some());
+    assert!(review.take_name_refusals().is_empty());
+}
+
+/// #1621, Decision 72: a category change takes the whole group, each of
+/// its identities losing its owner, and its Undo gives each back.
+#[test]
+fn a_category_change_takes_the_names_group() {
+    let (mut review, ann, bob) = ann_and_bob();
+    review.merge_identity(bob, ann).unwrap();
+    let before = review.identity_snapshot();
+    review
+        .recategorize_identity(ann, Category::Organization)
+        .unwrap();
+    for id in [ann, bob] {
+        assert_eq!(
+            review.identity(id).unwrap().category,
+            Category::Organization
+        );
+    }
+    review.restore_identity_snapshot(before);
+    for id in [ann, bob] {
+        assert_eq!(review.identity(id).unwrap().category, Category::Person);
+    }
+    assert_eq!(review.identity(bob).unwrap().alias, "PERSON_2");
+}
+
+/// Rollup #1630, finding 7: a split's new identity is a name its door
+/// holds, made through `new_name`, though the door is one a host gave.
+#[test]
+fn a_split_off_identity_is_a_name_of_a_given_door() {
+    let (mut review, _, _) = ann_and_bob();
+    let door = crate::local_names::LocalNames::new();
+    review.set_names(door.clone());
+    let split = review
+        .split_identity(Category::Person, "Ann", None)
+        .unwrap();
+    let key = review.identity(split).unwrap().key.clone();
+    let name = door.name(&key).expect("a name of its door");
+    assert_eq!(name.alias, review.identity(split).unwrap().alias);
+    assert!(name.wordings.iter().any(|(_, wording)| &**wording == "Ann"));
+}
+
+/// #1621: two renames of one name in a review, undone and done again in
+/// turn: each step follows the other's writes (Decision 84).
+#[test]
+fn two_renames_undo_and_redo_in_turn() {
+    let (mut review, ann, _) = ann_and_bob();
+    let states = std::iter::once(review.identity_snapshot());
+    let mut states: Vec<_> = states.collect();
+    for alias in ["CLIENT", "COUNSEL"] {
+        review.rename_identity(ann, alias).unwrap();
+        states.push(review.identity_snapshot());
+    }
+    let alias = |review: &Review| review.identity(ann).unwrap().alias.clone();
+    for (at, expected) in [
+        (1, "CLIENT"),
+        (0, "PERSON_1"),
+        (1, "CLIENT"),
+        (2, "COUNSEL"),
+    ] {
+        review.restore_identity_snapshot(states[at].clone());
+        assert_eq!(alias(&review), expected);
+    }
+    assert!(review.take_name_refusals().is_empty());
+}
+
+/// #1621, Decision 72: a category change made on a name merged into
+/// another takes the group; the owners it clears come back with its Undo
+/// and go again with its Redo.
+#[test]
+fn a_category_change_on_a_linked_name_clears_owners_undoably() {
+    let source = "Ann holds X-1 and X-2.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mark = |review: &mut Review, range, category| {
+        let group = review.add_manual(source, range, category).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let ann = mark(&mut review, 0..3, Category::Person);
+    let first = mark(&mut review, 10..13, Category::Other);
+    let second = mark(&mut review, 18..21, Category::Other);
+    review.merge_identity(second, first).unwrap();
+    for id in [first, second] {
+        review.set_owner(id, Some(ann)).unwrap();
+    }
+    let before = review.identity_snapshot();
+    review
+        .recategorize_identity(second, Category::Organization)
+        .unwrap();
+    let after = review.identity_snapshot();
+    let read = |review: &Review| {
+        [first, second].map(|id| {
+            let identity = review.identity(id).unwrap();
+            (identity.category, identity.owner)
+        })
+    };
+    let changed = [(Category::Organization, None); 2];
+    assert_eq!(read(&review), changed);
+    review.restore_identity_snapshot(before);
+    assert_eq!(read(&review), [(Category::Other, Some(ann)); 2]);
+    review.restore_identity_snapshot(after);
+    assert_eq!(read(&review), changed);
+}
+
+/// #1632's review, finding 1: a category change never gives a name an
+/// alias its text holds as a word.
+#[test]
+fn a_category_change_skips_an_alias_the_text_holds() {
+    let source = "Ann wrote ORG_1.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = review.variant_identity(group).unwrap();
+    review
+        .recategorize_identity(ann, Category::Organization)
+        .unwrap();
+    assert_eq!(review.identity(ann).unwrap().alias, "ORG_2");
+}
+
+/// #1632's review, round 2: Unmerge is an action of its own. Its door
+/// unlinks the name, which takes its mentions and earlier aliases back;
+/// Undo merges it again and Redo unmerges it again.
+#[test]
+fn an_unmerge_goes_through_the_door_and_undoes() {
+    let (mut review, ann, bob) = ann_and_bob();
+    review.rename_identity(bob, "WITNESS").unwrap();
+    let bob_key = review.identity(bob).unwrap().key.clone();
+    review.merge_identity(bob, ann).unwrap();
+    let merged = review.identity_snapshot();
+    review.unmerge_identity(bob).unwrap();
+    let unmerged = review.identity_snapshot();
+    assert_eq!(review.names().name(&bob_key).unwrap().merged_into, None);
+    assert_eq!(review.identity(bob).unwrap().alias, "WITNESS");
+    assert!(!review.earlier_aliases(ann).contains(&"WITNESS".to_string()));
+    let bobs: Vec<_> = (review.variants().iter())
+        .filter(|v| review.variant_identity(v.id) == Some(bob))
+        .collect();
+    assert_eq!(bobs.len(), 1, "Bob's mention is his again");
+    assert_eq!(
+        review.unmerge_identity(bob),
+        Err("That name is not merged into another.".into())
+    );
+    review.restore_identity_snapshot(merged);
+    assert!(review.names().name(&bob_key).unwrap().merged_into.is_some());
+    review.restore_identity_snapshot(unmerged);
+    assert_eq!(review.names().name(&bob_key).unwrap().merged_into, None);
+    assert!(review.take_name_refusals().is_empty());
+}
+
+/// #1632's review, round 2, finding 1: a scoped split under a custom alias
+/// the text holds as a word, or another name holds, is refused before its
+/// door makes a name.
+#[test]
+fn a_split_never_takes_an_alias_the_text_or_another_name_holds() {
+    let source = "Ann met Ann at CLIENT and Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    review.add_manual(source, 26..29, Category::Person).unwrap();
+    let names = review.names().names().len();
+    let split = review.split_identity(Category::Person, "Ann", Some("CLIENT"));
+    assert!(
+        split
+            .unwrap_err()
+            .contains("already present in the document")
+    );
+    let split = review.split_identity(Category::Person, "Ann", Some("PERSON_2"));
+    assert!(split.unwrap_err().contains("belongs to another identity"));
+    assert_eq!(review.names().names().len(), names, "no new name");
+}
+
+/// A door whose store refuses every rename.
+struct NoRenames(Arc<dyn Names>);
+
+impl Names for NoRenames {
+    fn revision(&self) -> u64 {
+        self.0.revision()
+    }
+    fn name(&self, id: &str) -> Option<crate::names::NameView> {
+        self.0.name(id)
+    }
+    fn shown(&self, id: &str) -> Option<crate::names::NameView> {
+        self.0.shown(id)
+    }
+    fn names(&self) -> Vec<crate::names::NameView> {
+        self.0.names()
+    }
+    fn alias_holder(&self, alias: &str) -> Option<crate::names::NameId> {
+        self.0.alias_holder(alias)
+    }
+    fn next_alias(&self, category: Category) -> Option<String> {
+        self.0.next_alias(category)
+    }
+    fn name_wordings(
+        &self,
+        asked: &[(Category, &str)],
+    ) -> Result<Vec<crate::names::Named>, NameError> {
+        self.0.name_wordings(asked)
+    }
+    fn add_wording(&self, name: &str, wording: &str) -> Result<crate::names::NameRef, NameError> {
+        self.0.add_wording(name, wording)
+    }
+    fn new_name(
+        &self,
+        category: Category,
+        wordings: &[&str],
+        alias: Option<&str>,
+    ) -> Result<Vec<crate::names::NameRef>, NameError> {
+        self.0.new_name(category, wordings, alias)
+    }
+    fn rename(&self, _: &str, _: &str) -> Result<crate::names::NameStep, NameError> {
+        Err(NameError::Store("read-only".into()))
+    }
+    fn set_category(&self, name: &str, to: Category) -> Result<crate::names::NameStep, NameError> {
+        self.0.set_category(name, to)
+    }
+    fn merge(&self, name: &str, into: &str) -> Result<crate::names::NameStep, NameError> {
+        self.0.merge(name, into)
+    }
+    fn unmerge(&self, name: &str) -> Result<crate::names::NameStep, NameError> {
+        self.0.unmerge(name)
+    }
+    fn forget(&self, name: &str) -> Result<(), NameError> {
+        self.0.forget(name)
+    }
+    fn undo(&self, step: &mut crate::names::NameStep) -> Result<(), NameError> {
+        self.0.undo(step)
+    }
+    fn redo(&self, step: &mut crate::names::NameStep) -> Result<(), NameError> {
+        self.0.redo(step)
+    }
+}
+
+/// #1632's review, round 2, finding 6: an idle holder's renumber its door
+/// refuses for a reason other than a held alias comes back at once.
+#[test]
+fn a_refused_renumber_comes_back() {
+    let (mut review, ann, _) = ann_and_bob();
+    let idle = review.new_identity(Category::Person);
+    let held = review.identity(idle).unwrap().alias.clone();
+    review.set_names(Arc::new(NoRenames(review.names())));
+    let moved = review.reassign_aliases(&[(ann, held, Category::Person, false)]);
+    let refused = moved.unwrap_err();
+    assert!(refused.contains("not saved"), "{refused}");
+}
+
+/// #1632's review, round 2, finding 3: a category change's Undo and Redo
+/// are refused once its group grew or changed category (Decision 83).
+#[test]
+fn a_category_step_refuses_a_group_that_changed() {
+    use crate::local_names::LocalNames;
+    let names = LocalNames::new();
+    let made = |category, wording| {
+        names.new_name(category, &[wording], None).unwrap()[0]
+            .name
+            .clone()
+    };
+    let ann = made(Category::Person, "Ann");
+    let mut step = names.set_category(&ann, Category::Organization).unwrap();
+    let acme = made(Category::Organization, "Acme");
+    names.merge(&acme, &ann).unwrap();
+    assert_eq!(names.undo(&mut step), Err(NameError::Changed));
+    names.unmerge(&acme).unwrap();
+    names.undo(&mut step).unwrap();
+    names.set_category(&ann, Category::Email).unwrap();
+    assert_eq!(names.redo(&mut step), Err(NameError::Changed));
+    assert_eq!(names.name(&ann).unwrap().category, Category::Email);
+}
+
+/// #1632's review, round 2, finding 4: a fresh door takes a mapping's
+/// links with its names, so a stale merge is refused after a reopen.
+#[test]
+fn a_fresh_door_keeps_the_mappings_links() {
+    use crate::{local_names::LocalNames, restore::ExportedIdentity};
+    let name = |id: &str, alias: &str, absorbed: &[&str], originals: &[&str]| ExportedIdentity {
+        id: id.into(),
+        absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
+        alias: alias.into(),
+        previous: Vec::new(),
+        category: Category::Person,
+        custom: false,
+        originals: originals.iter().map(|&o| Arc::from(o)).collect(),
+    };
+    let names = LocalNames::new();
+    names.adopt(&[
+        name("mia", "PERSON_2", &["ann"], &["Mia Fox", "Ann Lee"]),
+        name("kim", "PERSON_3", &[], &["Kim Ray"]),
+    ]);
+    assert_eq!(names.shown("ann").unwrap().id, "mia");
+    assert!(matches!(
+        names.merge("ann", "kim"),
+        Err(NameError::Merged(_))
+    ));
+    names.set_category("mia", Category::Organization).unwrap();
+    assert_eq!(names.name("ann").unwrap().category, Category::Organization);
+}
+
+/// #1632's review, round 3, finding 1: a merge its door refuses as one
+/// group already (another member merged the other way) changes nothing.
+#[test]
+fn a_reverse_merge_its_door_refuses_changes_nothing() {
+    let (mut review, ann, bob) = ann_and_bob();
+    let key = |id| review.identity(id).unwrap().key.clone();
+    review.names().merge(&key(bob), &key(ann)).unwrap();
+    let before = review.identity_snapshot();
+    assert_eq!(
+        review.merge_identity(ann, bob),
+        Err("These names are one already.".into())
+    );
+    assert!(
+        Arc::ptr_eq(&review.identity_snapshot(), &before),
+        "unchanged"
+    );
+}
+
+/// #1632's review, round 3, finding 2: adopting a mapping again leaves a
+/// name it holds as its own links have it: an unmerge since stands.
+#[test]
+fn adopting_again_keeps_an_unmerge() {
+    use crate::{local_names::LocalNames, restore::ExportedIdentity};
+    let name = |id: &str, alias: &str, absorbed: &[&str], wording: &str| ExportedIdentity {
+        id: id.into(),
+        absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
+        alias: alias.into(),
+        previous: Vec::new(),
+        category: Category::Person,
+        custom: false,
+        originals: vec![Arc::from(wording)],
+    };
+    let mapping = [
+        name("mia", "PERSON_2", &["ann"], "Mia Fox"),
+        name("ann", "PERSON_1", &[], "Ann Lee"),
+    ];
+    let names = LocalNames::new();
+    names.adopt(&mapping);
+    assert_eq!(names.name("ann").unwrap().alias, "PERSON_1");
+    assert_eq!(names.shown("ann").unwrap().id, "mia");
+    names.unmerge("ann").unwrap();
+    names.adopt(&mapping);
+    assert_eq!(names.name("ann").unwrap().merged_into, None);
+}
+
+/// #1632's review, round 3, finding 4: an alias its door took is read
+/// from the door, so another member's rename since shows.
+#[test]
+fn a_reassigned_alias_follows_the_door() {
+    let (mut review, ann, _) = ann_and_bob();
+    review
+        .reassign_aliases(&[(ann, "CLIENT".into(), Category::Person, true)])
+        .unwrap();
+    let key = review.identity(ann).unwrap().key.clone();
+    review.names().rename(&key, "COUNSEL").unwrap();
+    review.refresh("Ann met Bob.");
+    assert_eq!(review.identity(ann).unwrap().alias, "COUNSEL");
+}
+
+/// #1632's review, round 3, finding 5: Unmerge leaves a wording the
+/// remaining names hold too where it is: which homonym is not known.
+#[test]
+fn an_unmerge_leaves_a_shared_wording() {
+    let source = "Ann met Ann.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = review.variant_identity(group).unwrap();
+    let other = review
+        .split_identity(Category::Person, "Ann", None)
+        .unwrap();
+    review.commit_assignment(0, 8..11, other);
+    review.merge_identity(other, ann).unwrap();
+    review.unmerge_identity(other).unwrap();
+    assert_eq!(review.variant_identity(group), Some(ann));
+}
+
+/// #1632's review, round 3, finding 6: a split's alias skips a word of
+/// the text and stays generated, so a category change re-aliases it.
+#[test]
+fn a_split_alias_past_a_word_of_the_text_stays_generated() {
+    let source = "Ann met PERSON_2.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let split = review
+        .split_identity(Category::Person, "Ann", None)
+        .unwrap();
+    let key = review.identity(split).unwrap().key.clone();
+    let name = review.names().name(&key).unwrap();
+    assert!(!name.custom && name.alias != "PERSON_2", "{name:?}");
 }
