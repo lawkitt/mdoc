@@ -20,6 +20,9 @@ struct Name {
     alias: String,
     /// Every alias it holds or held, `alias` among them (Decision 27).
     aliases: Vec<String>,
+    /// The aliases it showed and left, the one it left last at the end
+    /// (Decision 88); `alias` is not among them.
+    left: Vec<String>,
     /// Numbered by position: a reference says "wording 2" (Decision 33).
     wordings: Vec<String>,
     link: Option<Id>,
@@ -40,12 +43,26 @@ impl Name {
             category,
             alias: alias.clone(),
             aliases: vec![alias],
+            left: Vec::new(),
             wordings,
             link: None,
             forgotten: false,
             custom: false,
             changed,
         }
+    }
+
+    /// Shows `alias` from now on, leaving the one it showed.
+    fn show(&mut self, alias: String) {
+        if alias == self.alias {
+            return;
+        }
+        self.left.retain(|held| *held != alias);
+        if !self.aliases.contains(&alias) {
+            self.aliases.push(alias.clone());
+        }
+        let from = std::mem::replace(&mut self.alias, alias);
+        self.left.push(from);
     }
 }
 
@@ -129,13 +146,14 @@ impl Table {
     }
 
     /// Decision 72: a name takes `category`; a generated alias becomes its
-    /// latest earlier generated one of that category, else a new one.
+    /// current generated one of that category (Decision 87), else the one
+    /// of that category it showed last (Decision 88), else a new one.
     fn recategorize(&mut self, id: Id, category: Category) {
         let name = &self.names[&id];
         let alias = if name.custom {
             None
         } else {
-            let earlier = (name.aliases.iter().rev())
+            let earlier = (std::iter::once(&name.alias).chain(name.left.iter().rev()))
                 .find(|alias| generated(alias) == Some(category))
                 .cloned();
             Some(match earlier {
@@ -146,10 +164,7 @@ impl Table {
         let name = self.names.get_mut(&id).expect("a name");
         name.category = category;
         if let Some(alias) = alias {
-            if !name.aliases.contains(&alias) {
-                name.aliases.push(alias.clone());
-            }
-            name.alias = alias;
+            name.show(alias);
         }
     }
 
@@ -960,9 +975,13 @@ impl NamesCore for Model {
         );
     }
 
+    /// Decision 66: an Unfiled table goes with its document, wherever the
+    /// document is: its rows answer nothing after.
     fn delete_document(&mut self, doc: DocId) {
         self.docs.remove(&doc);
         self.replies.retain(|_, reply| reply.doc != doc);
+        self.places
+            .retain(|_, table| !(table.kind == PlaceKind::Unfiled && table.owner == Some(doc)));
     }
 
     fn name_wording(&mut self, doc: DocId, slots: &[usize]) -> Outcome {
@@ -1036,9 +1055,9 @@ impl NamesCore for Model {
                 let replacement = table.number(category);
                 let other = table.names.get_mut(&holder).expect("a name");
                 other.aliases.retain(|held| held != alias);
+                other.left.retain(|held| held != alias);
                 if other.alias == alias {
-                    other.alias = replacement.clone();
-                    other.aliases.push(replacement);
+                    other.show(replacement);
                 }
                 table.touch(&[holder]);
             } else if !flaws.rename_shares_alias {
@@ -1060,10 +1079,8 @@ impl NamesCore for Model {
         let name = table.names.get_mut(&root).expect("a name");
         let from_custom = name.custom;
         let earlier = name.aliases.iter().any(|held| held == alias);
-        let from = std::mem::replace(&mut name.alias, alias.to_owned());
-        if !earlier {
-            name.aliases.push(alias.to_owned());
-        }
+        let from = name.alias.clone();
+        name.show(alias.to_owned());
         // Only an alias taken back that has a generated one's shape is not
         // the user's own (names.md, rename).
         name.custom = !(earlier && generated(alias).is_some());
@@ -1334,7 +1351,7 @@ impl NamesCore for Model {
                 }
                 let record = table.names.get_mut(name).expect("a name");
                 record.custom = *from_custom;
-                record.alias = from.clone();
+                record.show(from.clone());
                 vec![*name]
             }
             // The opposite is `unmerge(name)`.
@@ -1414,7 +1431,7 @@ impl NamesCore for Model {
                 // `to` is the name's own earlier alias now, taken back.
                 let record = table.names.get_mut(name).expect("a name");
                 record.custom = *to_custom;
-                record.alias = to.clone();
+                record.show(to.clone());
                 vec![*name]
             }
             // `merge(name, into)` again, refused as a merge is.
@@ -1551,8 +1568,12 @@ impl NamesCore for Model {
             .collect()
     }
 
+    /// A deleted Unfiled document's place has no table, so no names.
     fn names(&self, place: PlaceId) -> Vec<NameView<Id>> {
-        (self.places[&place].names.iter())
+        let Some(table) = self.places.get(&place) else {
+            return Vec::new();
+        };
+        (table.names.iter())
             .map(|(id, name)| NameView {
                 id: *id,
                 category: name.category,

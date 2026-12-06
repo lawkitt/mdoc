@@ -145,6 +145,9 @@ type Binding<N> = (PlaceId, Vec<Option<N>>);
 pub struct Harness<C: NamesCore> {
     pub core: C,
     places: Vec<(PlaceId, PlaceKind)>,
+    /// Each Unfiled place's document: its table goes when that document is
+    /// deleted (Decision 66), and the place with it.
+    unfiled: BTreeMap<PlaceId, DocId>,
     docs: BTreeMap<DocId, Vec<Occurrence>>,
     replies: BTreeMap<ReplyId, DocId>,
     next_handle: u32,
@@ -212,6 +215,7 @@ impl<C: NamesCore> Harness<C> {
         Harness {
             core,
             places: Vec::new(),
+            unfiled: BTreeMap::new(),
             docs: BTreeMap::new(),
             replies: BTreeMap::new(),
             next_handle: 1,
@@ -869,6 +873,7 @@ impl<C: NamesCore> Harness<C> {
                 if *new_unfiled {
                     core.create_place(*place, PlaceKind::Unfiled);
                     self.places.push((*place, PlaceKind::Unfiled));
+                    self.unfiled.insert(*place, *doc);
                 }
                 core.add_document(*doc, *place, text.clone());
                 self.docs.insert(*doc, text.clone());
@@ -877,6 +882,13 @@ impl<C: NamesCore> Harness<C> {
             Action::DeleteDocument(doc) => {
                 core.delete_document(*doc);
                 self.docs.remove(doc);
+                let gone: BTreeSet<PlaceId> = (self.unfiled.iter())
+                    .filter(|(_, owner)| *owner == doc)
+                    .map(|(place, _)| *place)
+                    .collect();
+                self.unfiled.retain(|place, _| !gone.contains(place));
+                self.places.retain(|(place, _)| !gone.contains(place));
+                self.seen.retain(|(place, _), _| !gone.contains(place));
                 Ok(())
             }
             Action::Name { doc, slots } => core.name_wording(*doc, slots),
@@ -895,7 +907,11 @@ impl<C: NamesCore> Harness<C> {
                     core.create_place(*to, PlaceKind::Unfiled);
                     self.places.push((*to, PlaceKind::Unfiled));
                 }
-                core.move_document(*doc, *to)
+                let outcome = core.move_document(*doc, *to);
+                if *new_unfiled && outcome.is_ok() {
+                    self.unfiled.insert(*to, *doc);
+                }
+                outcome
             }
             Action::Undo(doc) => core.undo(*doc),
             Action::Redo(doc) => core.redo(*doc),

@@ -1171,3 +1171,61 @@ fn decision_86_undo_and_redo_of_a_rename_give_back_its_custom_flag() {
         .unwrap();
     assert_eq!(shown(&model, A, 0), "PERSON_7");
 }
+
+#[test]
+fn decision_66_deleting_an_unfiled_document_removes_its_table() {
+    // #1589: the model kept the table after the delete and went on
+    // answering for its rows (survey seed 159).
+    let mut model = model();
+    model.add_document(A, U, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.delete_document(A);
+    assert!(model.names(U).is_empty());
+    assert_eq!(
+        model.rename(&row(U, "PERSON_1"), "WITNESS"),
+        Err(Refusal::NotApplicable)
+    );
+    // Filed first, its Unfiled table goes all the same; the Project's stays.
+    let v = PlaceId(4);
+    model.create_place(v, PlaceKind::Unfiled);
+    model.add_document(B, v, text(&["Anna"]));
+    model.name_wording(B, &[0]).unwrap();
+    model.move_document(B, P).unwrap();
+    model.delete_document(B);
+    assert!(model.names(v).is_empty());
+    assert_eq!(model.names(P).len(), 1);
+}
+
+#[test]
+fn decision_87_a_category_change_keeps_a_current_generated_alias_of_it() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris", "Anna"]));
+    model.name_wording(A, &[0]).unwrap();
+    model
+        .set_category(&at(A, 0), Category::Organization)
+        .unwrap();
+    assert_eq!(shown(&model, A, 0), "ORG_1");
+    model.rename(&at(A, 0), "PERSON_1").unwrap();
+    model.set_category(&at(A, 0), Category::Person).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+    // No number was spent.
+    model.name_wording(A, &[1]).unwrap();
+    assert_eq!(shown(&model, A, 1), "PERSON_2");
+}
+
+#[test]
+fn decision_88_a_category_undone_gives_back_the_alias_shown_last() {
+    // Survey seed 2295: PERSON_8 was taken last, PERSON_1 shown last.
+    let mut model = model();
+    model.add_document(A, P, text(&["Penrow"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.rename(&at(A, 0), "PERSON_8").unwrap();
+    model.undo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+    model
+        .set_category(&at(A, 0), Category::Organization)
+        .unwrap();
+    assert_eq!(shown(&model, A, 0), "ORG_1");
+    model.undo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+}
