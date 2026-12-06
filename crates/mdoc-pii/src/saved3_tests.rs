@@ -482,3 +482,39 @@ fn an_owner_pair_the_table_no_longer_allows_is_dropped() {
         .unwrap();
     assert_eq!(owners(&saved), 0, "it is an Organization now");
 }
+
+/// #1653 item 8: an empty review is one of this format.
+#[test]
+fn an_empty_saved_review_is_format_3() {
+    let empty = SavedReview::default();
+    assert_eq!(empty.format, FORMAT);
+    assert!(empty.wordings.is_empty() && empty.applied.is_empty());
+}
+
+/// #1653 item 9: a spelling's own name is written with a number it holds,
+/// or not at all when it holds none: a forgotten one.
+#[test]
+fn a_spelling_s_own_name_is_written_with_a_number_it_holds() {
+    let review = decided();
+    let door = door(&review);
+    let mut own = review.save();
+    let mut point_own_at = |alias: &str, forget: bool| {
+        let named = door.new_name(Category::Person, &["Zed", "Zee"], Some(alias));
+        let key = named.unwrap()[0].name.clone();
+        if forget {
+            door.forget(&key).unwrap();
+        }
+        let mut identity = own.identities[0].clone();
+        identity.id = own.identities.iter().map(|i| i.id).max().unwrap() + 1;
+        identity.key = key;
+        identity.owner = None;
+        own.variants[0].own = Some(identity.id);
+        own.identities.push(identity);
+        let saved = by_name(&own, door.as_ref()).unwrap();
+        saved.wordings[0].own.clone()
+    };
+    assert_eq!(point_own_at("NOBODY", true), None, "it holds no wording");
+    let held = point_own_at("SOMEBODY", false).unwrap();
+    let view = door.name(&held.name).unwrap();
+    assert!(view.wordings.iter().any(|(n, _)| *n == held.wording));
+}
