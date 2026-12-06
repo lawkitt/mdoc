@@ -6,6 +6,7 @@ use crate::{
     clock::now,
     is_id,
     mapping::{Identity, Mapping},
+    names::Owner,
     records::{Document, NewProject, Project, Reply, ReplyOwner},
 };
 use std::{collections::HashSet, sync::Arc};
@@ -295,7 +296,7 @@ impl Vault {
         }
         // Its own replies go with its mapping; its Documents' follow them.
         self.delete_replies_of(&lock, &ReplyOwner::Project(id.to_string()))?;
-        self.check_alive()?;
+        self.delete_names_locked(&lock, &Owner::Project(id.to_string()))?;
         super::remove_sealed(&crate::manifest::project_path(&self.root, id))?;
         self.forget_deleted::<Project>(id)?;
         Ok(true)

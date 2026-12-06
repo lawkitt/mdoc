@@ -2,7 +2,7 @@
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
 use crate::mapping::{Binding, Mapping, ReplyToken};
-use mdoc_pii::{Category, saved::SavedReview};
+use mdoc_pii::{Category, names::NameId, saved::SavedReview};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
 
@@ -37,9 +37,29 @@ pub struct Project {
     /// fuller).
     #[serde(default)]
     pub dismissed_hints: Vec<(String, String)>,
+    /// Dismissed merge hints as pairs of name ids (#1527 Decision 82): a
+    /// Forget leaves no wording of the name here. Replaces
+    /// `dismissed_hints` (#1596, #1602).
+    #[serde(default)]
+    pub dismissed_hint_ids: Vec<(NameId, NameId)>,
 }
 
 impl Project {
+    /// Whether the hint to merge `a` and `b`, either way round, was
+    /// dismissed.
+    pub fn hint_dismissed(&self, a: &str, b: &str) -> bool {
+        (self.dismissed_hint_ids.iter()).any(|(x, y)| (x == a && y == b) || (x == b && y == a))
+    }
+
+    /// Dismiss the hint to merge `a` and `b`; `false` when it already was.
+    pub fn dismiss_hint(&mut self, a: &str, b: &str) -> bool {
+        if self.hint_dismissed(a, b) {
+            return false;
+        }
+        self.dismissed_hint_ids.push((a.to_string(), b.to_string()));
+        true
+    }
+
     /// The categories its scans skip.
     pub fn skipped(&self) -> std::collections::HashSet<Category> {
         Category::ALL
@@ -337,6 +357,11 @@ pub struct DocumentSummary {
     /// [`Document::counts`].
     #[serde(default)]
     pub counts: Option<ReviewCounts>,
+    /// The names its saved review refers to (#1527 Decision 34), for
+    /// [`crate::Vault::names_in_use`]. Empty until saved reviews refer to
+    /// names by id (#1596).
+    #[serde(default)]
+    pub names: Vec<NameId>,
 }
 
 impl DocumentSummary {
@@ -353,6 +378,7 @@ impl DocumentSummary {
             updated: document.updated,
             source_sha256: (document.original.as_ref()).map(|original| original.sha256.clone()),
             counts: document.counts,
+            names: Vec::new(),
         }
     }
 }

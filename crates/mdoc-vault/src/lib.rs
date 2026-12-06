@@ -12,6 +12,7 @@
 //!   docs/<id>/original.enc   the Document's Source Original, as imported
 //!   replies/<id>.enc         AI Reply record
 //!   activity/<id>.enc        a Project's AI activity, by the Project's id
+//!   names/<id>.enc           a table of names, by its Project's or Unfiled Document's id
 //!   staging/.import-*        an import sealed, not yet published
 //! ```
 //!
@@ -25,6 +26,7 @@
 mod clock;
 mod manifest;
 mod mapping;
+pub mod names;
 mod original;
 mod records;
 pub mod recovery;
@@ -36,6 +38,7 @@ pub use clock::{pin_clock_for_renders, stamp_for_renders, time_for_renders};
 pub use mapping::{
     Binding, Bound, Identity, Mapping, NotName, ReplyMap, ReplyToken, bindings_of, bound_of,
 };
+pub use names::{MemoryNames, NamesTable, Owner, VaultNames};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{
     Colour, Document, DocumentOrigin, DocumentSummary, NewDocument, NewProject, NewReply, Original,
@@ -62,6 +65,8 @@ pub enum ObjectKind {
     Original,
     /// A Project's AI activity (`activity/<project id>.enc`).
     Activity,
+    /// A table of names (`names/<owner id>.enc`).
+    Names,
 }
 
 impl ObjectKind {
@@ -75,6 +80,7 @@ impl ObjectKind {
             Self::UserLists => 5,
             Self::Original => 6,
             Self::Activity => 7,
+            Self::Names => 8,
         }
     }
 
@@ -87,6 +93,7 @@ impl ObjectKind {
             Self::UserLists => "user-wide lists",
             Self::Original => "original",
             Self::Activity => "AI activity",
+            Self::Names => "names",
         }
     }
 }

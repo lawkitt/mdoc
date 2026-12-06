@@ -489,6 +489,12 @@ pub(crate) fn activity_path(root: &Path, project: &str) -> PathBuf {
     root.join("activity").join(format!("{project}.enc"))
 }
 
+/// A table of names, by its owner's id: a Project's or an Unfiled
+/// Document's.
+pub(crate) fn names_path(root: &Path, owner: &str) -> PathBuf {
+    root.join("names").join(format!("{owner}.enc"))
+}
+
 /// `projects/<id>.enc`, by id.
 fn project_files(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     sealed_files(&root.join("projects"))
@@ -531,6 +537,7 @@ pub(crate) fn write_dirs(root: &Path) -> Vec<PathBuf> {
         root.join("projects"),
         root.join("replies"),
         root.join("activity"),
+        root.join("names"),
     ];
     if let Ok(entries) = std::fs::read_dir(root.join("docs")) {
         dirs.extend(

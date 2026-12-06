@@ -237,6 +237,7 @@ fn a_project_saved_before_mappings_opens_empty() {
         lists: Default::default(),
         skip: Vec::new(),
         dismissed_hints: Vec::new(),
+        dismissed_hint_ids: Vec::new(),
     })
     .unwrap();
     let object = json.as_object_mut().unwrap();
