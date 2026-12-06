@@ -1196,6 +1196,16 @@ fn decision_66_deleting_an_unfiled_document_removes_its_table() {
     model.delete_document(B);
     assert!(model.names(v).is_empty());
     assert_eq!(model.names(P).len(), 1);
+    // A table of forgotten names only goes too.
+    let w = PlaceId(5);
+    let c = DocId(3);
+    model.create_place(w, PlaceKind::Unfiled);
+    model.add_document(c, w, text(&["Peter"]));
+    model.name_wording(c, &[0]).unwrap();
+    model.forget(&at(c, 0)).unwrap();
+    assert_eq!(model.names(w).len(), 1);
+    model.delete_document(c);
+    assert!(model.names(w).is_empty());
 }
 
 #[test]

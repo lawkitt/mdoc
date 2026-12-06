@@ -1064,10 +1064,10 @@ impl NamesCore for Model {
                 let replacement = table.number(category);
                 let other = table.names.get_mut(&holder).expect("a name");
                 other.aliases.retain(|held| held != alias);
-                other.left.retain(|held| held != alias);
                 if other.alias == alias {
                     other.show(replacement);
                 }
+                other.left.retain(|held| held != alias);
                 table.touch(&[holder]);
             } else if !flaws.rename_shares_alias {
                 return Err(Refusal::AliasTaken);
