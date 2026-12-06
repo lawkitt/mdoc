@@ -42,9 +42,12 @@ fn shown(review: &Review) -> impl PartialEq + std::fmt::Debug {
             .map(|a| (a.range.clone(), key(a.identity)))
             .collect::<Vec<_>>(),
         identities,
-        (review.pending_plans(SOURCE, &HashMap::new()).unwrap().into_iter())
-            .map(|plan| (plan.range, plan.after.to_string(), key(plan.identity)))
-            .collect::<Vec<_>>(),
+        (review
+            .pending_plans(SOURCE, &HashMap::new())
+            .unwrap()
+            .into_iter())
+        .map(|plan| (plan.range, plan.after.to_string(), key(plan.identity)))
+        .collect::<Vec<_>>(),
     )
 }
 
@@ -66,13 +69,13 @@ fn wordings(review: &Review) -> Vec<String> {
 #[test]
 fn a_review_saved_by_name_comes_back_as_it_was() {
     let review = decided();
-    let saved = review.save_names();
+    let saved = review.save_names().unwrap();
     assert_eq!(saved.format, FORMAT);
     let restored = Review::restore_names(round_trip(&saved), SOURCE, door(&review), 0).unwrap();
     assert_eq!(shown(&restored), shown(&review));
     // Saving it again changes nothing but the next id: a restore numbers
     // its identities afresh, from the saved one.
-    let mut again = restored.save_names();
+    let mut again = restored.save_names().unwrap();
     assert!(again.next_id >= saved.next_id);
     again.next_id = saved.next_id;
     assert_eq!(again, saved, "saving it again changes nothing else");
@@ -84,7 +87,7 @@ fn a_review_saved_by_name_comes_back_as_it_was() {
 #[test]
 fn a_saved_review_holds_no_alias_and_no_wording() {
     let review = decided();
-    let json = serde_json::to_string(&review.save_names()).unwrap();
+    let json = serde_json::to_string(&review.save_names().unwrap()).unwrap();
     let door = door(&review);
     let mut held = Vec::new();
     for name in door.names() {
@@ -92,8 +95,19 @@ fn a_saved_review_holds_no_alias_and_no_wording() {
         held.extend(name.earlier.iter().cloned());
         held.extend(name.wordings.iter().map(|(_, wording)| wording.to_string()));
     }
-    for word in ["PERSON_1", "WITNESS", "Alice Moss", "Ann", "Bob", "Carl", "Dana"] {
-        assert!(held.iter().any(|h| h == word) || word == "Dana", "{word} in {held:?}");
+    for word in [
+        "PERSON_1",
+        "WITNESS",
+        "Alice Moss",
+        "Ann",
+        "Bob",
+        "Carl",
+        "Dana",
+    ] {
+        assert!(
+            held.iter().any(|h| h == word) || word == "Dana",
+            "{word} in {held:?}"
+        );
     }
     held.push("Dana".into());
     for word in held {
@@ -108,7 +122,7 @@ fn a_saved_review_holds_no_alias_and_no_wording() {
 #[test]
 fn a_forgotten_name_comes_back_with_no_wording() {
     let review = decided();
-    let saved = review.save_names();
+    let saved = review.save_names().unwrap();
     let door = door(&review);
     door.forget(&key(&review, "PERSON_1")).unwrap();
     let restored = Review::restore_names(saved, SOURCE, door.clone(), 0).unwrap();
@@ -117,8 +131,7 @@ fn a_forgotten_name_comes_back_with_no_wording() {
     assert_eq!(restored.applied().len(), 1);
     assert_eq!(restored.applied()[0].step.original(), "PERSON_1");
     assert!(restored.render(SOURCE).is_empty(), "it shows as itself");
-    let edits = (restored.reversion_edits(SOURCE, &[restored.applied()[0].id].into()))
-        .unwrap();
+    let edits = (restored.reversion_edits(SOURCE, &[restored.applied()[0].id].into())).unwrap();
     assert_eq!(edits, [(0..8, "PERSON_1".to_owned())]);
     // The rest of the review is as it was.
     assert!(held.iter().any(|w| w == "Bob"));
@@ -136,12 +149,17 @@ fn a_forgotten_name_comes_back_with_no_wording() {
 fn forgetting_a_merged_pair_s_root_forgets_both() {
     let review = decided();
     let door = door(&review);
-    let (bob, ann) = (key(&review, "WITNESS"), (review.export_identities_with_ids().into_iter())
-        .find(|(_, identity)| identity.originals.iter().any(|w| w.as_ref() == "Ann"))
-        .map(|(_, identity)| identity.id)
-        .unwrap());
+    let (bob, ann) = (
+        key(&review, "WITNESS"),
+        (review.export_identities_with_ids().into_iter())
+            .find(|(_, identity)| identity.originals.iter().any(|w| w.as_ref() == "Ann"))
+            .map(|(_, identity)| identity.id)
+            .unwrap(),
+    );
     door.merge(&ann, &bob).unwrap();
-    let saved = review.save_names();
+    let saved = review.save_names().unwrap();
+    // A stale copy: opened before the Forget, saved after it.
+    let stale = Review::restore_names(saved.clone(), SOURCE, door.clone(), 0).unwrap();
     door.forget(&bob).unwrap();
     assert!(door.name(&ann).unwrap().forgotten);
     let restored = Review::restore_names(saved.clone(), SOURCE, door.clone(), 0).unwrap();
@@ -157,11 +175,9 @@ fn forgetting_a_merged_pair_s_root_forgets_both() {
         }),
         "no override keeps a forgotten name"
     );
-    // A stale copy, opened before the Forget and saved after it, is
-    // written without them too (#1580's last scenario).
-    let mut stale = Review::restore_names(saved, SOURCE, door.clone(), 0).unwrap();
-    stale.refresh(SOURCE);
-    let again = Review::restore_names(stale.save_names(), SOURCE, door.clone(), 0).unwrap();
+    // The stale copy is written without them too (#1580's last scenario).
+    let again =
+        Review::restore_names(stale.save_names().unwrap(), SOURCE, door.clone(), 0).unwrap();
     let held = wordings(&again);
     for gone in ["Ann", "Bob"] {
         assert!(!held.iter().any(|w| w == gone), "{gone} in {held:?}");
@@ -171,7 +187,7 @@ fn forgetting_a_merged_pair_s_root_forgets_both() {
 #[test]
 fn an_unconverted_newer_or_unfitting_review_is_refused() {
     let review = decided();
-    let saved = review.save_names();
+    let saved = review.save_names().unwrap();
     let restore = |saved: SavedReview| Review::restore_names(saved, SOURCE, door(&review), 0).err();
     let mut newer = saved.clone();
     newer.format = FORMAT + 1;
@@ -208,7 +224,8 @@ fn an_unconverted_newer_or_unfitting_review_is_refused() {
 fn a_renamed_or_merged_name_renders_its_alias_now() {
     let review = decided();
     let door = door(&review);
-    let restored = Review::restore_names(review.save_names(), SOURCE, door.clone(), 0).unwrap();
+    let restored =
+        Review::restore_names(review.save_names().unwrap(), SOURCE, door.clone(), 0).unwrap();
     let person = key(&review, "PERSON_1");
     door.rename(&person, "CLIENT").unwrap();
     assert_eq!(restored.render(SOURCE), [(0..8, "CLIENT".to_owned())]);
@@ -219,7 +236,7 @@ fn a_renamed_or_merged_name_renders_its_alias_now() {
 #[test]
 fn a_translated_review_reads_in_its_new_table() {
     let review = decided();
-    let saved = review.save_names();
+    let saved = review.save_names().unwrap();
     let (person, witness) = (key(&review, "PERSON_1"), key(&review, "WITNESS"));
     let mut by = Translation::default();
     by.names.insert(person.clone(), "there-1".into());
@@ -253,4 +270,138 @@ fn a_translated_review_reads_in_its_new_table() {
         let came = before.name.as_ref().and_then(|name| by.names.get(name));
         assert_eq!(after.name.as_ref(), came);
     }
+}
+
+/// What the converter does: a format 3 review built from its public fields
+/// over a table it filled opens, and saves again as it was.
+#[test]
+fn a_review_built_by_name_opens_and_saves_as_it_was() {
+    let door = crate::local_names::LocalNames::new();
+    let alice = door
+        .new_name(Category::Person, &["Alice Moss"], None)
+        .unwrap();
+    let ann = door.new_name(Category::Person, &["Ann"], None).unwrap();
+    let alias = door.name(&alice[0].name).unwrap().alias;
+    let text = format!("{alias} met Ann. Ann left.");
+    let ann_at = |nth: usize| {
+        let start = text.match_indices("Ann").nth(nth).unwrap().0;
+        start..start + 3
+    };
+    let wording = SavedWording {
+        id: 1,
+        name: Some(ann[0].clone()),
+        category: None,
+        mentions: vec![ann_at(0), ann_at(1)],
+        source: None,
+        keep: None,
+        keep_default: false,
+        priority: 0,
+        detected: true,
+        recognizer: Some(Recognizer::Model),
+        mid_sentence: false,
+        cues: None,
+        managed: false,
+        own: None,
+        automatic: false,
+        every_mention: false,
+        surname: false,
+    };
+    let saved = SavedReview {
+        format: FORMAT,
+        wordings: vec![wording],
+        pending: vec![
+            SavedMention {
+                id: 2,
+                wording: 1,
+                range: ann_at(0),
+            },
+            SavedMention {
+                id: 3,
+                wording: 1,
+                range: ann_at(1),
+            },
+        ],
+        applied: vec![SavedApplied {
+            id: 4,
+            range: 0..alias.len(),
+            name: alice[0].clone(),
+        }],
+        assignments: Vec::new(),
+        exclusions: Vec::new(),
+        left_off: Vec::new(),
+        owners: Vec::new(),
+        annotation_counters: Vec::new(),
+        provenance_id: 0,
+        next_id: 5,
+        manual_priority: 0,
+        awaiting_discovery: false,
+    };
+    let names: Arc<dyn Names> = door.clone();
+    let restored = Review::restore_names(saved.clone(), &text, names, 0).unwrap();
+    assert_eq!(restored.remaining(), 2);
+    let edits = (restored.reversion_edits(&text, &[4].into())).unwrap();
+    assert_eq!(edits, [(0..alias.len(), "Alice Moss".to_owned())]);
+    let mut again = restored.save_names().unwrap();
+    again.next_id = saved.next_id;
+    assert_eq!(again, saved);
+}
+
+/// #1648's review, P1: a wording held by a live name is saved under it,
+/// not under a forgotten name merged into the same group.
+#[test]
+fn a_live_name_takes_a_wording_before_a_forgotten_one() {
+    let door = crate::local_names::LocalNames::new();
+    let live = door.new_name(Category::Person, &["Ann"], None).unwrap();
+    let gone = door.new_name(Category::Person, &["Bob"], None).unwrap();
+    door.forget(&gone[0].name).unwrap();
+    assert_eq!(
+        number(door.as_ref(), &live[0].name, "Ann"),
+        Some(live[0].clone())
+    );
+    assert_eq!(number(door.as_ref(), &gone[0].name, "Ann"), None);
+    let keys = [gone[0].name.as_str(), live[0].name.as_str()];
+    let found = keys
+        .iter()
+        .find_map(|key| number(door.as_ref(), key, "Ann"));
+    assert_eq!(found, Some(live[0].clone()));
+    assert!(forgotten(door.as_ref(), &gone[0].name).is_some());
+    assert!(forgotten(door.as_ref(), &live[0].name).is_none());
+}
+
+/// #1648's review, P2: an occurrence of a name forgotten after it was merged
+/// shows and restores as the name's own alias, not its former group's.
+#[test]
+fn a_forgotten_merged_occurrence_shows_its_own_alias() {
+    let review = decided();
+    let door = door(&review);
+    let (person, witness) = (key(&review, "PERSON_1"), key(&review, "WITNESS"));
+    let own = door.name(&person).unwrap().alias;
+    door.merge(&person, &witness).unwrap();
+    let saved = review.save_names().unwrap();
+    // Its text shows the group's alias, as a host's render left it.
+    let text = SOURCE.replacen("PERSON_1", "WITNESS", 1);
+    let mut moved = saved.clone();
+    let shift = "PERSON_1".len() - "WITNESS".len();
+    let back = |range: &mut Range<usize>| {
+        if range.start >= "PERSON_1".len() {
+            *range = range.start - shift..range.end - shift;
+        }
+    };
+    moved.applied[0].range = 0.."WITNESS".len();
+    moved
+        .wordings
+        .iter_mut()
+        .for_each(|w| w.mentions.iter_mut().for_each(back));
+    moved.pending.iter_mut().for_each(|m| back(&mut m.range));
+    moved
+        .assignments
+        .iter_mut()
+        .for_each(|a| back(&mut a.range));
+    moved.exclusions.iter_mut().for_each(|e| back(&mut e.range));
+    door.forget(&person).unwrap();
+    let restored = Review::restore_names(moved, &text, door.clone(), 0).unwrap();
+    assert_eq!(restored.render(&text), [(0.."WITNESS".len(), own.clone())]);
+    let id = restored.applied()[0].id;
+    let edits = (restored.reversion_edits(&text, &[id].into())).unwrap();
+    assert_eq!(edits, [(0.."WITNESS".len(), own)]);
 }

@@ -303,7 +303,7 @@ impl DiscoveryInput {
 /// reads it (#466), or the one after it, as [`cue_after`] does, for a date
 /// a rule found before its label (#363).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) enum Cue {
+pub enum Cue {
     Before(String),
     After(String),
 }
