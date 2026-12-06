@@ -1907,14 +1907,18 @@ impl Review {
     }
     /// Seed a form found by propagation: in its one candidate's identity,
     /// or an identity of its own.
-    pub(super) fn seed_form(&mut self, wording: &str, target: Option<u64>) -> u64 {
-        let id = self.add_seed_linked(wording, Category::Person, target);
+    pub(super) fn seed_form(
+        &mut self,
+        wording: &str,
+        target: Option<u64>,
+    ) -> Result<u64, super::names::NameError> {
+        let id = self.add_seed_linked(wording, Category::Person, target)?;
         let seeded = self.variant(id).map(|v| v.identity);
         if let Some(variant) = self.candidates.variant_mut(id) {
             variant.managed = true;
             variant.own = (seeded == Some(id)).then_some(id);
         }
-        id
+        Ok(id)
     }
     /// Propose the forms of every known full name found outside existing
     /// mentions, and link earlier ones again. `marked`: a manual mark of a
@@ -2026,7 +2030,9 @@ impl Review {
                 widened |= self.count_outside_cells(id);
                 continue;
             }
-            let id = self.seed_form(wording, target);
+            let Ok(id) = self.seed_form(wording, target) else {
+                continue;
+            };
             if let Some(variant) = self.candidates.variant_mut(id) {
                 variant.recognizer = Some(Recognizer::Propagation);
                 variant.mid_sentence = common;
@@ -2072,7 +2078,10 @@ impl Review {
             }
             // Into the name's identity now, even after a merge moved it.
             self.remember_normalized(&wording, Category::Person, owner);
-            let id = self.add_seed(&wording, Category::Person);
+            // One its door refuses is not proposed (#1645, item 4).
+            let Ok(id) = self.add_seed(&wording, Category::Person) else {
+                continue;
+            };
             if let Some(variant) = self.candidates.variant_mut(id) {
                 variant.recognizer = Some(Recognizer::Propagation);
                 variant.keep_default = marked;
@@ -2149,14 +2158,21 @@ impl Review {
         for (wording, common, surname, target) in found {
             let id = match self.candidates.by_original(wording) {
                 Some(id) if self.cancellable_mark(id) || self.cancelled_mark(id) => {
-                    aside.push(self.set_aside_mark(id, Category::Person, target));
+                    // One its door refuses is not proposed (#1645, item 4).
+                    let Ok(mark) = self.set_aside_mark(id, Category::Person, target) else {
+                        continue;
+                    };
+                    aside.push(mark);
                     id
                 }
                 Some(id) => {
                     self.count_outside_cells(id);
                     continue;
                 }
-                None => self.seed_form(wording, target),
+                None => match self.seed_form(wording, target) {
+                    Ok(id) => id,
+                    Err(_) => continue,
+                },
             };
             if let Some(variant) = self.candidates.variant_mut(id) {
                 variant.recognizer = Some(Recognizer::Propagation);
@@ -2174,7 +2190,7 @@ impl Review {
     /// one, the mark kept for Redo. Its variant.
     fn reseed_cancelled(&mut self, wording: &str, target: Option<u64>) -> Option<u64> {
         let id = (self.candidates.by_original(wording)).filter(|id| self.cancelled_mark(*id))?;
-        let aside = self.set_aside_mark(id, Category::Person, target);
+        let aside = self.set_aside_mark(id, Category::Person, target).ok()?;
         self.put_back_mark(aside);
         if let Some(variant) = self.candidates.variant_mut(id) {
             variant.recognizer = Some(Recognizer::Propagation);
@@ -2251,9 +2267,14 @@ impl Review {
                         .normalized_identity(&variant.original, Category::Person)
                         .filter(|own| !theirs(own))
                 });
+            // One its door refuses a name stays as it is (round 2, P2-7
+            // of the review on #1654).
             let desired = match desired.or(own) {
                 Some(identity) => identity,
-                None => self.new_identity_for(Category::Person, &original),
+                None => match self.named_identity_for(Category::Person, &original) {
+                    Ok(identity) => identity,
+                    Err(_) => continue,
+                },
             };
             let Some(variant) = self.candidates.variant_mut(id) else {
                 continue;

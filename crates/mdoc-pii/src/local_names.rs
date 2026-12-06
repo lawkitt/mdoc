@@ -4,9 +4,10 @@
 //! #1527 Decision 93). It takes names under the ids their mapping gave and
 //! the numbers it gave, so a review never gives an alias the mapping holds.
 //!
-//! Its rules follow docs/specs/names.md in short. It keeps no `changed`
-//! revision per name: `undo` and `redo` check only that the table is as the
-//! step left or found it.
+//! Its rules follow docs/specs/names.md in short. Like `VaultNames` it
+//! keeps a `changed` revision per name, and `undo` and `redo` refuse a
+//! step with `Changed` once a name it checks changed after the revision
+//! the step accepts for it (Decision 52; #1645).
 use super::{
     Category, Review,
     names::{
@@ -30,9 +31,22 @@ struct Name {
     category: Category,
     wordings: Vec<Option<Arc<str>>>,
     merged_into: Option<NameId>,
+    /// The revision that last changed it.
+    changed: u64,
 }
 
 impl Name {
+    /// What an action may change of it.
+    fn state(&self) -> (String, bool, Category, Option<NameId>, bool) {
+        let merged = self.merged_into.clone();
+        (
+            self.alias.clone(),
+            self.custom,
+            self.category,
+            merged,
+            self.forgotten(),
+        )
+    }
     fn forgotten(&self) -> bool {
         !self.wordings.is_empty() && self.wordings.iter().all(Option::is_none)
     }
@@ -86,11 +100,13 @@ impl LocalNames {
     }
 
     /// `names` under their ids, each with its aliases and wordings; an id
-    /// held already takes the aliases and wordings it lacks. The ids
-    /// merged into one are linked into it.
+    /// held already takes the aliases and wordings it lacks, but for a
+    /// forgotten one, which takes no wording. The ids merged into a name
+    /// new to it are linked into it.
     pub fn adopt(&self, names: &[ExportedIdentity]) {
         let mut table = self.lock();
         let mut new = HashSet::new();
+        let mut taught = false;
         for name in names.iter().filter(|name| !name.id.is_empty()) {
             let at = match table.at.get(&name.id) {
                 Some(&at) => at,
@@ -104,15 +120,22 @@ impl LocalNames {
                         category: name.category,
                         wordings: Vec::new(),
                         merged_into: None,
+                        changed: 0,
                     },
                 ),
             };
             for alias in std::iter::once(&name.alias).chain(&name.previous) {
                 table.hold(at, alias);
             }
+            // A forgotten name stays forgotten: no wording of it comes
+            // back (rollup #1630, finding 2).
+            if table.names[at].forgotten() {
+                continue;
+            }
             for wording in &name.originals {
                 if table.names[at].number_of(wording).is_none() {
                     table.names[at].wordings.push(Some(wording.clone()));
+                    taught = true;
                 }
             }
         }
@@ -135,6 +158,7 @@ impl LocalNames {
                         category: held.category,
                         wordings: Vec::new(),
                         merged_into: None,
+                        changed: 0,
                     };
                     table.push_new(&mut new, linked);
                 }
@@ -143,6 +167,33 @@ impl LocalNames {
                     let _ = table.link(absorbed, &name.id);
                 }
             }
+        }
+        // A wording or name it took is a change an open review's index
+        // follows (#1650's review, finding 3).
+        if taught || !new.is_empty() {
+            table.revision += 1;
+        }
+    }
+
+    /// Names its mapping forgot, each `(id, alias, category)`: held
+    /// forgotten, so no review that still has one gives it a wording back
+    /// (#1650's review, finding 1).
+    pub fn hold_forgotten(&self, names: &[(NameId, String, Category)]) {
+        let mut table = self.lock();
+        for (id, alias, category) in names.iter().filter(|(id, _, _)| !id.is_empty()) {
+            let at = match table.at.get(id) {
+                Some(&at) => at,
+                None => table.push(Name {
+                    id: id.clone(),
+                    custom: false,
+                    ..Name::alias_only(alias.clone(), *category)
+                }),
+            };
+            let name = &mut table.names[at];
+            if name.wordings.is_empty() {
+                name.wordings.push(None);
+            }
+            name.wordings.iter_mut().for_each(|w| *w = None);
         }
     }
 
@@ -278,8 +329,16 @@ impl LocalNames {
         rule: impl FnOnce(&mut Table) -> Result<T, NameError>,
     ) -> Result<T, NameError> {
         let mut table = self.lock();
+        let before: Vec<_> = table.names.iter().map(Name::state).collect();
         let answer = rule(&mut table)?;
         table.revision += 1;
+        // Each name the action changed, or made, is changed now.
+        let revision = table.revision;
+        for (at, name) in table.names.iter_mut().enumerate() {
+            if before.get(at) != Some(&name.state()) {
+                name.changed = revision;
+            }
+        }
         Ok(answer)
     }
 
@@ -302,8 +361,9 @@ impl LocalNames {
         kind: impl FnOnce(&mut Table) -> Result<NameStepKind, NameError>,
     ) -> Result<NameStep, NameError> {
         self.staged(|table| {
+            let prior = table.changed();
             let kind = kind(table)?;
-            Ok(step_at(kind, table.revision + 1))
+            Ok(step_at(kind, &prior, table))
         })
     }
 
@@ -312,31 +372,28 @@ impl LocalNames {
         kind: impl FnOnce(&mut Table) -> Result<NameStepKind, NameError>,
     ) -> Result<NameStep, NameError> {
         self.act(|table| {
+            let prior = table.changed();
             let kind = kind(table)?;
-            Ok(step_at(kind, table.revision + 1))
+            Ok(step_at(kind, &prior, table))
         })
     }
 }
 
-/// A step its action wrote at revision `at`. This table keeps no
-/// `changed` per name, so each check's `before` is 0.
-fn step_at(kind: NameStepKind, at: u64) -> NameStep {
-    let checks = (kind.names().into_iter())
-        .map(|name| NameCheck {
-            name: name.clone(),
-            before: 0,
-            at,
-        })
-        .collect();
+/// A step its action writes at the table's next revision: each name it
+/// checks with the `changed` it had before (`prior`).
+fn step_at(kind: NameStepKind, prior: &HashMap<NameId, u64>, table: &Table) -> NameStep {
+    let checks = checks(&kind, prior, table.revision + 1);
     NameStep { checks, kind }
 }
 
-/// `step` was undone or done again at revision `at`.
-fn wrote(step: &mut NameStep, at: u64) -> Result<(), NameError> {
-    for check in &mut step.checks {
-        check.at = at;
-    }
-    Ok(())
+fn checks(kind: &NameStepKind, prior: &HashMap<NameId, u64>, at: u64) -> Vec<NameCheck> {
+    (kind.names().into_iter())
+        .map(|name| NameCheck {
+            name: name.clone(),
+            before: prior.get(name).copied().unwrap_or(0),
+            at,
+        })
+        .collect()
 }
 
 /// A view as `adopt` takes it.
@@ -362,6 +419,7 @@ impl Name {
             category,
             wordings: Vec::new(),
             merged_into: None,
+            changed: 0,
         }
     }
     fn view(&self) -> NameView {
@@ -385,6 +443,25 @@ impl Table {
     fn push_new(&mut self, new: &mut HashSet<NameId>, name: Name) -> usize {
         new.insert(name.id.clone());
         self.push(name)
+    }
+    /// Each name's `changed`, by id.
+    fn changed(&self) -> HashMap<NameId, u64> {
+        (self.names.iter())
+            .map(|name| (name.id.clone(), name.changed))
+            .collect()
+    }
+    /// `Changed` when a name `step` checks changed after the revision the
+    /// step accepts for it, as `VaultNames` checks; a name forgotten since
+    /// is `Forgotten`, an unknown one `Unknown`.
+    fn unchanged_since(&self, step: &NameStep) -> Result<(), NameError> {
+        for id in step.kind.names() {
+            let at = self.live(id)?;
+            let accepted = step.at(id).ok_or(NameError::Changed)?;
+            if self.names[at].changed > accepted {
+                return Err(NameError::Changed);
+            }
+        }
+        Ok(())
     }
     fn push(&mut self, name: Name) -> usize {
         let at = self.names.len();
@@ -495,6 +572,7 @@ impl Table {
             category,
             wordings: wordings.iter().map(|w| Some(Arc::from(*w))).collect(),
             merged_into: None,
+            changed: 0,
         }))
     }
     fn rename(&mut self, id: &str, alias: &str) -> Result<NameStepKind, NameError> {
@@ -744,6 +822,32 @@ impl Names for LocalNames {
         })
     }
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError> {
+        let (prior, at) = self.replay(step, false)?;
+        step.checks = checks(&step.kind, &prior, at);
+        Ok(())
+    }
+    fn redo(&self, step: &mut NameStep) -> Result<(), NameError> {
+        let (prior, at) = self.replay(step, true)?;
+        step.checks = checks(&step.kind, &prior, at);
+        Ok(())
+    }
+}
+
+impl LocalNames {
+    /// `step` undone (`again`: done again) while no name it checks changed
+    /// past the revision it accepts (Decision 52): the names' `changed`
+    /// before, and the revision written.
+    fn replay(
+        &self,
+        step: &NameStep,
+        again: bool,
+    ) -> Result<(HashMap<NameId, u64>, u64), NameError> {
+        match again {
+            true => self.again(step),
+            false => self.back(step),
+        }
+    }
+    fn back(&self, step: &NameStep) -> Result<(HashMap<NameId, u64>, u64), NameError> {
         let opposite = match &step.kind {
             NameStepKind::Rename {
                 name,
@@ -767,28 +871,27 @@ impl Names for LocalNames {
                 into: from.clone(),
             },
             NameStepKind::Category { name, from, to } => {
-                let at = self.recategorize(name, from, *to, false)?;
-                return wrote(step, at);
+                return self.recategorize(step, name, from, *to, false);
             }
         };
-        let at = self.apply(&opposite)?;
-        wrote(step, at)
+        self.apply(step, &opposite)
     }
-    fn redo(&self, step: &mut NameStep) -> Result<(), NameError> {
+    fn again(&self, step: &NameStep) -> Result<(HashMap<NameId, u64>, u64), NameError> {
         if let NameStepKind::Category { name, from, to } = &step.kind {
-            let at = self.recategorize(name, from, *to, true)?;
-            return wrote(step, at);
+            return self.recategorize(step, name, from, *to, true);
         }
-        let kind = step.kind.clone();
-        let at = self.apply(&kind)?;
-        wrote(step, at)
+        self.apply(step, &step.kind)
     }
-}
-
-impl LocalNames {
-    /// Issues `kind` while the table is as it expects, else `Changed`.
-    fn apply(&self, kind: &NameStepKind) -> Result<u64, NameError> {
+    /// Issues `kind` for `step` while the table is as it expects, else
+    /// `Changed`, checked in the same lock as the write.
+    fn apply(
+        &self,
+        step: &NameStep,
+        kind: &NameStepKind,
+    ) -> Result<(HashMap<NameId, u64>, u64), NameError> {
         self.act(|table| {
+            table.unchanged_since(step)?;
+            let prior = table.changed();
             match kind {
                 NameStepKind::Rename {
                     name,
@@ -818,18 +921,21 @@ impl LocalNames {
                 }
                 NameStepKind::Category { .. } => unreachable!("recategorize"),
             }
-            Ok(table.revision + 1)
+            Ok((prior, table.revision + 1))
         })
     }
     /// A `Category` step's opposite (`again`: the step itself).
     fn recategorize(
         &self,
+        step: &NameStep,
         name: &str,
         from: &[(NameId, Category)],
         to: Category,
         again: bool,
-    ) -> Result<u64, NameError> {
+    ) -> Result<(HashMap<NameId, u64>, u64), NameError> {
         self.staged(|table| {
+            table.unchanged_since(step)?;
+            let prior = table.changed();
             // The group is exactly the step's names, each as the step
             // left it (Undo) or found it (Redo), as `VaultNames` checks
             // (Decision 83; #1632's review, round 2, finding 3).
@@ -854,7 +960,7 @@ impl LocalNames {
                 let at = table.index(id)?;
                 table.set_category(&[at], if again { to } else { *category })?;
             }
-            Ok(table.revision + 1)
+            Ok((prior, table.revision + 1))
         })
     }
 }

@@ -375,6 +375,19 @@ pub(super) const ORIGINAL_VARIANT_NO_LONGER_AVAILABLE: &str =
     "Original variant is no longer available.";
 pub(super) const REPLACEMENT_CHANGED: &str = "Replacement changed. Review it again.";
 pub(super) const CANDIDATES_OVERLAP: &str = "Candidates overlap. Review them again.";
+/// Decision 27: another name holds the alias, or held it before. No "Use
+/// it anyway": the user chooses another alias.
+pub(super) fn alias_held(alias: impl Display) -> String {
+    format!("{alias} is another name's alias, given to it or used before. Choose another alias.")
+}
+/// The core's refusal of an alias another identity has, in Decision 27's
+/// words; any other refusal as it is.
+pub(super) fn held_or(error: String, alias: &str) -> String {
+    match error.starts_with("That alias belongs to another identity") {
+        true => alias_held(alias),
+        false => error,
+    }
+}
 
 // ---- The Inspector's tabs and Share ------------------------------------------------------------
 

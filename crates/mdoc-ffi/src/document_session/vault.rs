@@ -746,10 +746,12 @@ fn open_review(
 ) {
     let mapping: &Mapping = project.map_or(&stored.mapping, |p| &p.mapping);
     review.set_numbers(numbers.unwrap_or_else(|| {
-        mdoc_pii::local_names::LocalNames::seeded(
+        let names = mdoc_pii::local_names::LocalNames::seeded(
             &mapping.numbers(0),
             &crate::vault::door_names(mapping),
-        )
+        );
+        names.hold_forgotten(&crate::vault::forgotten_names(mapping));
+        names
     }));
     let restored = (stored.review.clone()).is_some_and(|saved| review.reopen(saved).is_ok());
     // Every retired alias stays retired, this document's own Not a name's

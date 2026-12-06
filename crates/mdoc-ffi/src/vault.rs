@@ -744,6 +744,20 @@ pub(crate) fn door_names(
         .collect()
 }
 
+/// The names `mapping` forgot, for its door to hold forgotten.
+pub(crate) fn forgotten_names(
+    mapping: &mdoc_vault::Mapping,
+) -> Vec<(String, String, mdoc_pii::Category)> {
+    (mapping.identities.iter())
+        .filter(|identity| identity.originals.is_empty())
+        .filter_map(|identity| {
+            let category =
+                (mdoc_pii::Category::ALL.iter()).find(|c| c.token() == identity.category)?;
+            Some((identity.id.clone(), identity.alias.clone(), *category))
+        })
+        .collect()
+}
+
 impl Vault {
     /// The door to the names of the mapping `owner` holds (a Project's id,
     /// or an Unfiled Document's), made from `mapping` the first time and
@@ -762,6 +776,7 @@ impl Vault {
             })
             .clone();
         names.adopt(&exported);
+        names.hold_forgotten(&forgotten_names(mapping));
         names.learn(
             (mapping.identities.iter())
                 .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.iter().cloned())),

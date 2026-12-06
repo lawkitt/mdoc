@@ -1023,8 +1023,9 @@ fn a_cancelled_mark_leaves_not_a_name_of_another_wording_alone(cx: &mut TestAppC
 }
 
 /// Codex on #1465: a word whose mark was taken back before any save is
-/// proposed when another member gives it to the Project. The member's alias
-/// is not the one the mark had here (#1505).
+/// proposed when another member gives it to the Project. The member's scan
+/// asks the Project's names, which keep the name the mark made, so it takes
+/// that name and alias: one name, never two (#1633; `name_wordings`).
 #[gpui::test]
 fn a_members_name_is_proposed_where_its_mark_was_cancelled(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -1060,20 +1061,17 @@ fn a_members_name_is_proposed_where_its_mark_was_cancelled(cx: &mut TestAppConte
     cx.run_until_parked();
     let member = active(&tabs, cx);
     mark_as(&member, cx, "lease", Person);
-    let alias = member.read_with(cx, |v, _| {
+    let (alias, name) = member.read_with(cx, |v, _| {
         let review = v.pii.review();
-        (review.variant(review.candidates()[0].variant))
-            .map(|v| v.replacement.clone())
-            .unwrap()
+        let variant = review.variant(review.candidates()[0].variant).unwrap();
+        let identity = review.identity(variant.identity).unwrap();
+        (variant.replacement.clone(), identity.key.clone())
     });
-    assert!(
-        view.read_with(cx, |v, _| v
-            .pii
-            .review()
-            .identity_by_alias(&alias)
-            .is_none()),
-        "{alias}: an alias of its own"
-    );
+    let here = view.read_with(cx, |v, _| {
+        let review = v.pii.review();
+        (review.identity_by_alias(&alias)).map(|id| review.identity(id).unwrap().key.clone())
+    });
+    assert_eq!(here, Some(name), "{alias}: the name the mark made");
     key(cx, "escape");
     written(cx);
     view.read_with(cx, |v, _| assert_eq!(v.pii.review().remaining(), 1));

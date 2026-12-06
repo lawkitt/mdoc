@@ -28,6 +28,7 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -79,7 +80,19 @@ struct VaultCore {
     replies: BTreeMap<ReplyId, (DocId, Vec<(String, NameId)>)>,
     /// The model compares names by a small `Copy` id.
     ids: RefCell<(HashMap<NameId, u32>, Vec<NameId>)>,
-    _temp: tempfile::TempDir,
+    /// A fault the harness's own tests give the door, to show a comparison
+    /// catches it.
+    fault: Option<Fault>,
+    temp: tempfile::TempDir,
+}
+
+/// What [`VaultCore`] refuses, for a test of the comparison only.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fault {
+    /// The Undo of a move.
+    MoveBack,
+    /// Every rename.
+    Rename,
 }
 
 fn category(category: model::Category) -> Category {
@@ -155,8 +168,15 @@ impl VaultCore {
             docs: BTreeMap::new(),
             replies: BTreeMap::new(),
             ids: RefCell::new((HashMap::new(), Vec::new())),
-            _temp: temp,
+            fault: None,
+            temp,
         }
+    }
+
+    /// Where the Vault stores the table of names of the document `id`.
+    fn table_file(&self, id: &str) -> PathBuf {
+        let names = self.temp.path().join("vault").join("names");
+        names.join(format!("{id}.enc"))
     }
 
     fn intern(&self, id: &str) -> u32 {
@@ -382,12 +402,20 @@ impl VaultCore {
     ///    a link it needs, which the model brings and the spec leaves;
     /// 3. a wording it brings is held where it goes, which the model's
     ///    `wording_link` reads over the group and the spec name by name.
-    fn differs(&self, doc: DocId, to: PlaceId, back: Option<&Translation>) -> BTreeSet<Point> {
+    ///
+    /// With them, the wordings of the groups it brings: what the names it
+    /// brings apart hold, wherever they go next.
+    fn differs(
+        &self,
+        doc: DocId,
+        to: PlaceId,
+        back: Option<&Translation>,
+    ) -> (BTreeSet<Point>, BTreeSet<String>) {
         let mut points = BTreeSet::new();
         let entry = &self.docs[&doc];
         let from = entry.place;
         if self.places[&from].owner.as_ref() == Some(&self.target(doc, to)) {
-            return points;
+            return (points, BTreeSet::new());
         }
         let views = self.views(from);
         let (refs, replies) = self.uses(doc);
@@ -430,13 +458,14 @@ impl VaultCore {
             .filter(|name| !name.forgotten)
             .flat_map(|name| name.wordings.iter().map(|(_, w)| &**w))
             .collect();
-        let carried = (views.iter())
+        let carried: BTreeSet<String> = (views.iter())
             .filter(|name| !name.forgotten && roots.contains(&root(&views, &name.id)))
-            .flat_map(|name| name.wordings.iter().map(|(_, w)| &**w));
-        if carried.into_iter().any(|wording| held.contains(wording)) {
+            .flat_map(|name| name.wordings.iter().map(|(_, w)| w.to_string()))
+            .collect();
+        if carried.iter().any(|wording| held.contains(&**wording)) {
             points.insert(Point::Matching);
         }
-        points
+        (points, carried)
     }
 
     fn live(views: &[NameView], id: &str) -> bool {
@@ -528,12 +557,19 @@ impl NamesCore for VaultCore {
             return;
         };
         if self.places[&entry.place].kind == PlaceKind::Unfiled {
-            // The spec removes an Unfiled document's table with it; the
-            // model keeps it. Its rows stay readable, and refuse.
+            // The Vault removes the table (asserted below); the harness
+            // keeps its rows readable, and they refuse.
             let views = self.views(entry.place);
             self.places.get_mut(&entry.place).expect("a place").frozen = Some(views);
         }
         self.vault.delete_document(&entry.id).expect("deleted");
+        // Decision 66: an Unfiled document's table goes with it, filed or
+        // not, forgotten stubs only or not: removed, not only refusing.
+        let stored = self.table_file(&entry.id);
+        assert!(
+            matches!(stored.try_exists(), Ok(false)),
+            "a deleted document's Unfiled table is gone (Decision 66): {stored:?}"
+        );
         self.replies.retain(|_, (of, _)| *of != doc);
     }
 
@@ -605,7 +641,7 @@ impl NamesCore for VaultCore {
         let previous = view(&self.views(place), &root).alias.clone();
         // Bridge: the door takes a rename to the alias it has as done; the
         // model refuses it.
-        if alias.is_empty() || previous == alias {
+        if alias.is_empty() || previous == alias || self.fault == Some(Fault::Rename) {
             return Err(Refusal::NotApplicable);
         }
         let step = self.door_for(at, place)?.rename(&root, alias);
@@ -727,6 +763,11 @@ impl NamesCore for VaultCore {
         let place = self.docs.get(&doc).ok_or(Refusal::NotApplicable)?.place;
         let views = self.views(place);
         let entry = self.docs.get_mut(&doc).expect("a document");
+        if self.fault == Some(Fault::MoveBack)
+            && matches!(entry.undo.last(), Some(Step::Move { .. }))
+        {
+            return Err(Refusal::NotApplicable);
+        }
         let step = entry.undo.pop().ok_or(Refusal::NotApplicable)?;
         match step {
             // Decision 37: a move back, never refused; the move cleared the
@@ -960,21 +1001,50 @@ fn with_moves(ops: &[Op]) -> (BTreeSet<Point>, Result<(), Failure>) {
 }
 
 /// [`with_moves`]: a parting such a move explains is returned once every
-/// step has run, each harness checking its rules to the last; `applied`
-/// counts the steps both applied.
+/// step has run, each harness checking its rules to the last and every
+/// step compared: where the documents are always, and an outcome or
+/// restoration unless it is [`Tied`] to the names a move brought apart.
+/// `applied` counts the steps both applied.
 fn compare_moving(
     ops: &[Op],
+    points: &mut BTreeSet<Point>,
+    applied: &mut usize,
+) -> Result<(), Failure> {
+    compare_faulty(ops, None, points, applied)
+}
+
+/// [`compare_moving`], where the door refuses what `fault` names from its
+/// step on.
+fn compare_faulty(
+    ops: &[Op],
+    fault: Option<(usize, Fault)>,
     points: &mut BTreeSet<Point>,
     applied: &mut usize,
 ) -> Result<(), Failure> {
     let mut reference = check::Harness::new(Model::new());
     reference.same_aliases = false;
     let mut other = check::Harness::new(VaultCore::new());
+    // The wordings of the groups each move that parted brought, by the
+    // places they part in.
+    let mut apart: BTreeSet<(PlaceId, String)> = BTreeSet::new();
+    // The documents a waived outcome left with different Undo histories,
+    // until a move both apply starts them again.
+    let mut unsynced = BTreeSet::new();
     let mut parted = None;
     for (step, op) in ops.iter().enumerate() {
+        if let Some((from, fault)) = fault
+            && step == from
+        {
+            other.core.fault = Some(fault);
+        }
         let Some(action) = reference.resolve(op) else {
             continue;
         };
+        if let Action::Undo(doc) | Action::Redo(doc) = &action
+            && unsynced.contains(doc)
+        {
+            continue;
+        }
         let core = &other.core;
         // An Unfiled document moves nowhere Unfiled (desktop.md): its table
         // is its own, where the model gives it a new one the door has not.
@@ -995,10 +1065,27 @@ fn compare_moving(
             },
             _ => None,
         };
-        if let Some((doc, to, back)) = moving
-            && points.is_empty()
-        {
-            *points = core.differs(doc, to, back);
+        if let Some((doc, to, back)) = moving {
+            let from = core.place_of(doc);
+            let (at, wordings) = core.differs(doc, to, back);
+            if !at.is_empty() {
+                points.extend(at);
+                apart.extend(wordings.iter().map(|w| (from, w.clone())));
+                apart.extend(wordings.into_iter().map(|w| (to, w)));
+            }
+            // A document with such a name takes them where it goes.
+            let tied = Tied {
+                wordings: &apart,
+                core,
+                model: &reference.core,
+            };
+            if tied.document(doc) {
+                let taken: Vec<_> = (apart.iter())
+                    .filter(|(place, _)| *place == from)
+                    .map(|(_, w)| (to, w.clone()))
+                    .collect();
+                apart.extend(taken);
+            }
         }
         let expected = reference.apply(step, &action).map_err(|failure| Failure {
             rule: "the reference model keeps the rules",
@@ -1007,57 +1094,282 @@ fn compare_moving(
         })?;
         let got = other.apply(step, &action)?;
         *applied += 1;
-        if parted.is_some() {
-            continue;
-        }
-        if let Err(failure) = compared(step, &action, (&got, &expected), (&other, &reference)) {
+        let tied = Tied {
+            wordings: &apart,
+            core: &other.core,
+            model: &reference.core,
+        };
+        if let Err(failure) = compared(
+            step,
+            &action,
+            (&got, &expected),
+            (&other, &reference),
+            &tied,
+        ) {
             if !explained(points, &failure) {
                 return Err(failure);
             }
-            parted = Some(failure);
+            parted.get_or_insert(failure);
+        }
+        match (&action, got.is_ok(), expected.is_ok()) {
+            (Action::Move { doc, .. }, true, true) => _ = unsynced.remove(doc),
+            (_, ours, theirs) if ours != theirs => unsynced.extend(history(&action)),
+            _ => {}
         }
     }
     parted.map_or(Ok(()), Err)
 }
 
+/// The document whose Undo history `action` adds to: a row's has none.
+fn history(action: &Action) -> Option<DocId> {
+    match action {
+        Action::Name { doc, .. }
+        | Action::AddWording { doc, .. }
+        | Action::NewAlias { doc, .. } => Some(*doc),
+        Action::Rename { name: at, .. }
+        | Action::Merge { name: at, .. }
+        | Action::Unmerge(at)
+        | Action::Forget(at)
+        | Action::SetCategory { name: at, .. } => match at {
+            At::Occurrence { doc, .. } => Some(*doc),
+            At::Row { .. } => None,
+        },
+        Action::Move { doc, .. } | Action::Undo(doc) | Action::Redo(doc) => Some(*doc),
+        _ => None,
+    }
+}
+
 /// One step of [`compare_moving`]: where the documents are, then the
-/// outcome, then what each occurrence restores and each reply holds.
+/// outcome, then what each occurrence restores and each reply holds. A
+/// difference [`Tied`] to the names a move brought apart keeps
+/// [`OUTCOME`] or [`RESTORATIONS`]; any other is [`UNTIED`].
 fn compared(
     step: usize,
     action: &Action,
     (got, expected): (&Outcome, &Outcome),
     (other, reference): (&check::Harness<VaultCore>, &check::Harness<Model>),
+    tied: &Tied<'_>,
 ) -> Result<(), Failure> {
     let (mut want, mut have) = (reference.observe(), other.observe());
     if want.places != have.places {
         return Err(Failure {
             step,
-            rule: "the same places as the model",
+            rule: PLACES,
             detail: format!("model {:?}\ncore {:?}", want.places, have.places),
-        });
-    }
-    if got != expected {
-        let detail = format!("{action:?}: {got:?}, model {expected:?}");
-        return Err(Failure {
-            step,
-            rule: OUTCOME,
-            detail,
         });
     }
     want.shown.clear();
     have.shown.clear();
+    // A name a move brought apart takes a generated number in the table it
+    // joins, so every later number there differs: a generated own alias
+    // there is compared by which occurrences share it, not by its text.
+    sharing(&mut want, tied);
+    sharing(&mut have, tied);
+    let mut untied = Vec::new();
+    let mut waived = None;
+    if got != expected {
+        let detail = format!("{action:?}: {got:?}, model {expected:?}");
+        if tied.action(action) {
+            waived = Some((OUTCOME, detail));
+        } else {
+            untied.push(detail);
+        }
+    }
     if want != have {
+        let slots: BTreeSet<&(DocId, usize)> = (want.restored.keys())
+            .chain(want.own_alias.keys())
+            .chain(have.own_alias.keys())
+            .collect();
+        for at in slots {
+            let pair = |o: &check::Observation| {
+                (o.restored.get(at).cloned(), o.own_alias.get(at).cloned())
+            };
+            if pair(&want) != pair(&have) && !tied.occurrence(at.0, at.1) {
+                untied.push(format!(
+                    "{at:?}: model {:?}, core {:?}",
+                    pair(&want),
+                    pair(&have)
+                ));
+            }
+        }
+        untied.extend(untied_replies(&want, &have, tied));
+        waived.get_or_insert((RESTORATIONS, format!("model {want:?}\ncore {have:?}")));
+    }
+    if !untied.is_empty() {
+        let detail = format!("{action:?}: {}", untied.join("; "));
         return Err(Failure {
             step,
-            rule: RESTORATIONS,
-            detail: format!("model {want:?}\ncore {have:?}"),
+            rule: UNTIED,
+            detail,
         });
     }
-    Ok(())
+    match waived {
+        Some((rule, detail)) => Err(Failure { step, rule, detail }),
+        None => Ok(()),
+    }
 }
 
+/// The replies that differ where no name a move brought apart explains it.
+fn untied_replies(
+    want: &check::Observation,
+    have: &check::Observation,
+    tied: &Tied<'_>,
+) -> Vec<String> {
+    let mut untied = Vec::new();
+    let replies: BTreeSet<&ReplyId> = want.replies.keys().chain(have.replies.keys()).collect();
+    for reply in replies {
+        let read = |o: &check::Observation| o.replies.get(reply).cloned().unwrap_or_default();
+        let (tokens, theirs) = (read(want), read(have));
+        // A token is read in its reply's document, wherever that went.
+        let place = (tied.core.replies.get(reply))
+            .and_then(|(doc, _)| tied.core.docs.get(doc))
+            .map(|entry| entry.place);
+        let token_tied = |token: &Option<check::Group>| {
+            token.as_ref().is_some_and(|group| {
+                place.is_some_and(|place| group.1.iter().any(|w| tied.holds(place, w)))
+                    || tied.group(group)
+            })
+        };
+        // A reply one side made and the other refused, or made shorter,
+        // is tied when a name it reads is.
+        let apart = match tokens.len() == theirs.len() {
+            true => (tokens.iter().zip(&theirs))
+                .any(|(a, b)| a != b && !token_tied(a) && !token_tied(b)),
+            false => !tokens.iter().chain(&theirs).any(token_tied),
+        };
+        if apart {
+            untied.push(format!("{reply:?}: model {tokens:?}, core {theirs:?}"));
+        }
+    }
+    untied
+}
+
+/// Each generated own alias in a place where a move brought names apart,
+/// as the first occurrence there that shares it.
+fn sharing(observation: &mut check::Observation, tied: &Tied<'_>) {
+    let generated = |alias: &str| {
+        alias.rsplit_once('_').is_some_and(|(prefix, n)| {
+            !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && !prefix.is_empty()
+        })
+    };
+    let mut first: BTreeMap<(PlaceId, String), String> = BTreeMap::new();
+    for ((doc, slot), alias) in &mut observation.own_alias {
+        let place = observation.places[doc];
+        if generated(alias) && tied.wordings.iter().any(|(at, _)| *at == place) {
+            let at = format!("{doc:?} {slot}");
+            *alias = first.entry((place, alias.clone())).or_insert(at).clone();
+        }
+    }
+}
+
+const PLACES: &str = "the same places as the model";
 const OUTCOME: &str = "the same outcome as the model";
 const RESTORATIONS: &str = "the same restorations as the model";
+const UNTIED: &str = "the same as the model, for the names no move brought apart";
+
+/// What a difference after a move that brought names apart may come from:
+/// a name whose group, in either core, holds a wording one such move
+/// brought, in a place it parted in or a document with it went to. Read
+/// anew at each step, so it follows a later merge.
+struct Tied<'a> {
+    wordings: &'a BTreeSet<(PlaceId, String)>,
+    core: &'a VaultCore,
+    model: &'a Model,
+}
+
+impl Tied<'_> {
+    /// Whether `wording` was brought apart in `place`.
+    fn holds(&self, place: PlaceId, wording: &str) -> bool {
+        self.wordings.contains(&(place, wording.to_owned()))
+    }
+
+    /// Whether the group of `name` in `place` holds a wording brought apart.
+    fn name<C: NamesCore>(&self, core: &C, place: PlaceId, name: C::Name) -> bool {
+        let views = core.names(place);
+        let root = |mut at: C::Name| {
+            for _ in 0..=views.len() {
+                match views.iter().find(|v| v.id == at).and_then(|v| v.link) {
+                    Some(next) => at = next,
+                    None => break,
+                }
+            }
+            at
+        };
+        let group = root(name);
+        (views.iter())
+            .filter(|view| root(view.id) == group)
+            .any(|view| view.wordings.iter().any(|w| self.holds(place, w)))
+    }
+
+    /// An occurrence whose text is such a wording, or that refers to such a
+    /// name in either core.
+    fn occurrence(&self, doc: DocId, slot: usize) -> bool {
+        let Some(entry) = self.core.docs.get(&doc) else {
+            return false;
+        };
+        let Some(text) = entry.text.get(slot) else {
+            return false;
+        };
+        let place = entry.place;
+        self.holds(place, &text.wording)
+            || (self.core.reference(doc, slot)).is_some_and(|n| self.name(self.core, place, n))
+            || (self.model.reference(doc, slot)).is_some_and(|n| self.name(self.model, place, n))
+    }
+
+    fn at(&self, at: &At) -> bool {
+        match at {
+            At::Occurrence { doc, slot } => self.occurrence(*doc, *slot),
+            At::Row { place, alias } => {
+                (self.core.places.contains_key(place) && self.row(self.core, *place, alias))
+                    || self.row(self.model, *place, alias)
+            }
+        }
+    }
+
+    /// The row whose own alias is `alias` in `place`, in one core.
+    fn row<C: NamesCore>(&self, core: &C, place: PlaceId, alias: &str) -> bool {
+        let row = (core.names(place).into_iter()).find(|view| view.alias == alias);
+        row.is_some_and(|view| self.name(core, place, view.id))
+    }
+
+    fn document(&self, doc: DocId) -> bool {
+        let slots = self.core.docs.get(&doc).map_or(0, |entry| entry.text.len());
+        (0..slots).any(|slot| self.occurrence(doc, slot))
+    }
+
+    fn slots(&self, doc: DocId, slots: &[usize]) -> bool {
+        slots.iter().any(|slot| self.occurrence(doc, *slot))
+    }
+
+    fn group(&self, (occurrences, wordings): &check::Group) -> bool {
+        (occurrences.iter()).any(|(doc, slot)| {
+            let place = self.core.docs.get(doc).map(|entry| entry.place);
+            place.is_some_and(|place| wordings.iter().any(|w| self.holds(place, w)))
+                || self.occurrence(*doc, *slot)
+        })
+    }
+
+    /// An action on such a name, or on a document that has one.
+    fn action(&self, action: &Action) -> bool {
+        match action {
+            Action::NewProject(_) | Action::AddDocument { .. } => false,
+            Action::DeleteDocument(doc)
+            | Action::Move { doc, .. }
+            | Action::Undo(doc)
+            | Action::Redo(doc) => self.document(*doc),
+            Action::Name { doc, slots }
+            | Action::NewAlias { doc, slots }
+            | Action::Reply { doc, slots, .. }
+            | Action::EditReply { doc, slots, .. } => self.slots(*doc, slots),
+            Action::AddWording { doc, slots, to } => self.slots(*doc, slots) || self.at(to),
+            Action::Rename { name, .. }
+            | Action::Unmerge(name)
+            | Action::Forget(name)
+            | Action::SetCategory { name, .. } => self.at(name),
+            Action::Merge { name, into } => self.at(name) || self.at(into),
+        }
+    }
+}
 
 /// Whether a move that brought names apart at `points` explains `failure`:
 /// only a later outcome or restoration, which read the names it brought.
@@ -1157,47 +1469,47 @@ fn keeps_the_model_rules(seeds: Range<u64>) {
     assert_eq!(ran, seeds.end - seeds.start);
 }
 
-// 300 of the model's sequences, in four tests so they run side by side.
-#[test]
-fn the_door_keeps_the_model_rules_1() {
-    keeps_the_model_rules(1..76);
+/// Seeds per test: 15 leave room under nextest's two minutes on a hosted
+/// 3-vCPU runner, where 75 ran out on Windows (#1649 item 8).
+const SEEDS: u64 = 15;
+
+/// One test per [`SEEDS`] of the model's first 300 sequences, so they run
+/// side by side: `name = n` checks seeds `1 + n * SEEDS` on.
+macro_rules! seeded {
+    ($check:ident: $($name:ident = $n:literal),* $(,)?) => {$(
+        #[test]
+        fn $name() {
+            $check(1 + $n * SEEDS..1 + ($n + 1) * SEEDS);
+        }
+    )*};
 }
 
-#[test]
-fn the_door_keeps_the_model_rules_2() {
-    keeps_the_model_rules(76..151);
-}
+seeded!(keeps_the_model_rules:
+    the_door_keeps_the_model_rules_01 = 0, the_door_keeps_the_model_rules_02 = 1,
+    the_door_keeps_the_model_rules_03 = 2, the_door_keeps_the_model_rules_04 = 3,
+    the_door_keeps_the_model_rules_05 = 4, the_door_keeps_the_model_rules_06 = 5,
+    the_door_keeps_the_model_rules_07 = 6, the_door_keeps_the_model_rules_08 = 7,
+    the_door_keeps_the_model_rules_09 = 8, the_door_keeps_the_model_rules_10 = 9,
+    the_door_keeps_the_model_rules_11 = 10, the_door_keeps_the_model_rules_12 = 11,
+    the_door_keeps_the_model_rules_13 = 12, the_door_keeps_the_model_rules_14 = 13,
+    the_door_keeps_the_model_rules_15 = 14, the_door_keeps_the_model_rules_16 = 15,
+    the_door_keeps_the_model_rules_17 = 16, the_door_keeps_the_model_rules_18 = 17,
+    the_door_keeps_the_model_rules_19 = 18, the_door_keeps_the_model_rules_20 = 19,
+);
 
-#[test]
-fn the_door_keeps_the_model_rules_3() {
-    keeps_the_model_rules(151..226);
-}
-
-#[test]
-fn the_door_keeps_the_model_rules_4() {
-    keeps_the_model_rules(226..301);
-}
-
-// The same sequences with their moves, in four tests.
-#[test]
-fn the_door_moves_as_the_model_1() {
-    keeps_the_model_rules_moving(1..76);
-}
-
-#[test]
-fn the_door_moves_as_the_model_2() {
-    keeps_the_model_rules_moving(76..151);
-}
-
-#[test]
-fn the_door_moves_as_the_model_3() {
-    keeps_the_model_rules_moving(151..226);
-}
-
-#[test]
-fn the_door_moves_as_the_model_4() {
-    keeps_the_model_rules_moving(226..301);
-}
+// The same sequences with their moves.
+seeded!(keeps_the_model_rules_moving:
+    the_door_moves_as_the_model_01 = 0, the_door_moves_as_the_model_02 = 1,
+    the_door_moves_as_the_model_03 = 2, the_door_moves_as_the_model_04 = 3,
+    the_door_moves_as_the_model_05 = 4, the_door_moves_as_the_model_06 = 5,
+    the_door_moves_as_the_model_07 = 6, the_door_moves_as_the_model_08 = 7,
+    the_door_moves_as_the_model_09 = 8, the_door_moves_as_the_model_10 = 9,
+    the_door_moves_as_the_model_11 = 10, the_door_moves_as_the_model_12 = 11,
+    the_door_moves_as_the_model_13 = 12, the_door_moves_as_the_model_14 = 13,
+    the_door_moves_as_the_model_15 = 14, the_door_moves_as_the_model_16 = 15,
+    the_door_moves_as_the_model_17 = 16, the_door_moves_as_the_model_18 = 17,
+    the_door_moves_as_the_model_19 = 18, the_door_moves_as_the_model_20 = 19,
+);
 
 /// Whether `ops` break a rule as the two runs above check them: without
 /// their moves, then with them where [`unexplained`] says so. Moves the
@@ -1398,7 +1710,8 @@ fn a_difference_explains_only_what_reads_the_names_it_brought() {
         "the reference model keeps the rules",
         "a move changes only its destination",
         "every document restores each name where it stood",
-        "the same places as the model",
+        PLACES,
+        UNTIED,
     ] {
         assert!(!explained(&apart, &failure(rule)), "{rule}");
     }
@@ -1418,6 +1731,117 @@ fn a_parting_a_move_explains_runs_every_later_step() {
         applied > failure.step + 1,
         "seed {seed}: stopped at {failure}"
     );
+}
+
+/// Seed 183 parts at step 50, where document 4 moves to a new Unfiled
+/// place: the door refusing from step 51 on is still found, at the steps
+/// that read no name the move brought apart.
+fn parted_then_refusing(fault: Fault) -> Failure {
+    let ops = generate::sequence(183);
+    let mut points = BTreeSet::new();
+    let parting = compare_moving(&ops, &mut points, &mut 0).expect_err("parts");
+    assert!(explained(&points, &parting), "{parting}");
+    assert_eq!(parting.step, 50, "{parting}");
+    compare_faulty(&ops, Some((51, fault)), &mut BTreeSet::new(), &mut 0).expect_err("refuses")
+}
+
+/// After a parting, where every document is stays compared: the Undo of
+/// another document's move, at step 59, is not waived (#1649).
+#[test]
+fn a_parting_keeps_every_later_move_compared() {
+    let failure = parted_then_refusing(Fault::MoveBack);
+    assert_eq!((failure.step, failure.rule), (59, PLACES), "{failure}");
+}
+
+/// After a parting, a step on a name the move did not bring stays
+/// compared: a rename of the name made at step 51, at step 52 (#1649).
+#[test]
+fn a_parting_keeps_the_names_it_did_not_bring_compared() {
+    let failure = parted_then_refusing(Fault::Rename);
+    assert_eq!((failure.step, failure.rule), (52, UNTIED), "{failure}");
+}
+
+/// Two Projects, each with a document that says Penrow.
+fn two_penrows<C: NamesCore>(core: &mut C) {
+    let penrow = Occurrence {
+        wording: "Penrow".to_owned(),
+        category: model::Category::Person,
+    };
+    for (doc, place) in [(DocId(3), PlaceId(1)), (DocId(4), PlaceId(2))] {
+        core.create_place(place, PlaceKind::Project);
+        core.add_document(doc, place, vec![penrow.clone()]);
+    }
+}
+
+/// A wording a move brought apart in Project 1 ties nothing in Project 2,
+/// where the same spelling is another person (#1652 review).
+#[test]
+fn a_wording_brought_apart_ties_only_its_own_places() {
+    let (mut core, mut model) = (VaultCore::new(), Model::new());
+    two_penrows(&mut core);
+    two_penrows(&mut model);
+    let wordings = BTreeSet::from([(PlaceId(1), "Penrow".to_owned())]);
+    let tied = Tied {
+        wordings: &wordings,
+        core: &core,
+        model: &model,
+    };
+    assert!(tied.occurrence(DocId(3), 0));
+    assert!(!tied.occurrence(DocId(4), 0));
+    assert!(!tied.document(DocId(4)));
+
+    // A reply one side made and the other has not is tied by the names it
+    // reads, and only by them.
+    let reply = |doc: DocId| check::Observation {
+        places: BTreeMap::from([(DocId(3), PlaceId(1)), (DocId(4), PlaceId(2))]),
+        restored: BTreeMap::new(),
+        replies: BTreeMap::from([(
+            ReplyId(9),
+            vec![Some((
+                BTreeSet::from([(doc, 0)]),
+                BTreeSet::from(["Penrow".to_owned()]),
+            ))],
+        )]),
+        shown: BTreeMap::new(),
+        own_alias: BTreeMap::new(),
+    };
+    let mut none = reply(DocId(3));
+    none.replies.clear();
+    assert!(untied_replies(&reply(DocId(3)), &none, &tied).is_empty());
+    assert_eq!(untied_replies(&none, &reply(DocId(4)), &tied).len(), 1);
+
+    // Only a generated own alias, and only in a place where names parted,
+    // is compared by sharing: a rename that did nothing stays found.
+    let mut aliases = reply(DocId(3));
+    aliases.own_alias = BTreeMap::from([
+        ((DocId(3), 0), "PERSON_2".to_owned()),
+        ((DocId(3), 1), "CLIENT".to_owned()),
+        ((DocId(4), 0), "PERSON_2".to_owned()),
+    ]);
+    sharing(&mut aliases, &tied);
+    let shared: Vec<&str> = aliases.own_alias.values().map(String::as_str).collect();
+    assert_eq!(shared, ["DocId(3) 0", "CLIENT", "PERSON_2"]);
+}
+
+/// Seed 1000064 shrunk: a reply moves with its document, and a token
+/// whose name no occurrence refers to is tied by the reply's place.
+#[test]
+fn a_reply_token_is_tied_where_its_reply_went() {
+    use generate::op;
+    let ops = [
+        op(Kind::NewProject, 0, 0, 0),
+        op(Kind::NewProject, 0, 0, 0),
+        op(Kind::AddDocument, 0, 37335, 0),
+        op(Kind::AddDocument, 1, 548, 0),
+        op(Kind::AddDocument, 2, 5208, 0),
+        op(Kind::Name, 40843, 21337, 45796),
+        op(Kind::AddDocument, 45473, 29712, 39938),
+        op(Kind::AddWording, 2041, 43906, 34611),
+        op(Kind::Reply, 7269, 64464, 44595),
+        op(Kind::NewAlias, 24341, 62117, 19063),
+        op(Kind::MoveToUnfiled, 63133, 7562, 51074),
+    ];
+    assert!(!unexplained(&ops), "{:?}", with_moves(&ops));
 }
 
 /// Seed 66 shrunk: an Unfiled document moved to a new Unfiled place, a
@@ -1863,4 +2287,45 @@ fn survey() {
             );
         }
     }
+}
+
+/// Decision 66 (#1649 item 3): deleting an Unfiled document removes its
+/// stored table, not only refuses its rows, whether `then` filed it or left
+/// it with forgotten stubs only.
+fn deleting_removes_the_unfiled_table(then: impl FnOnce(&mut VaultCore, DocId)) {
+    let mut core = VaultCore::new();
+    let (doc, unfiled) = (DocId(1), PlaceId(1));
+    core.create_place(unfiled, PlaceKind::Unfiled);
+    let boris = Occurrence {
+        wording: "Boris".to_owned(),
+        category: model::Category::Person,
+    };
+    core.add_document(doc, unfiled, vec![boris]);
+    assert_eq!(core.name_wording(doc, &[0]), Ok(()));
+    then(&mut core, doc);
+    let stored = core.table_file(&core.docs[&doc].id);
+    assert!(
+        matches!(stored.try_exists(), Ok(true)),
+        "the Unfiled table is stored: {stored:?}"
+    );
+    core.delete_document(doc);
+    assert!(
+        matches!(stored.try_exists(), Ok(false)),
+        "the Unfiled table is gone: {stored:?}"
+    );
+}
+
+#[test]
+fn deleting_a_filed_document_removes_its_unfiled_table() {
+    deleting_removes_the_unfiled_table(|core, doc| {
+        core.create_place(PlaceId(2), PlaceKind::Project);
+        assert_eq!(core.move_document(doc, PlaceId(2)), Ok(()));
+    });
+}
+
+#[test]
+fn deleting_a_document_of_forgotten_stubs_removes_its_unfiled_table() {
+    deleting_removes_the_unfiled_table(|core, doc| {
+        assert_eq!(core.forget(&At::Occurrence { doc, slot: 0 }), Ok(()));
+    });
 }

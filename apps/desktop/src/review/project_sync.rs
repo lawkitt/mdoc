@@ -146,7 +146,10 @@ impl DocumentView {
         for (id, key) in &plan.keys {
             self.pii.review.rekey(*id, key)?;
         }
-        if !plan.changes.is_empty() || !plan.merges.is_empty() {
+        // Its door may show the Project's aliases already: the text follows.
+        let text = self.editor.read(cx).text().to_owned();
+        let behind = (self.pii.review.alias_corrections(&text)).is_ok_and(|p| !p.is_empty());
+        if !plan.changes.is_empty() || !plan.merges.is_empty() || behind {
             self.follow_identities_since(old.clone(), &plan.changes, &plan.merges, &[], cx)?;
         }
         let before = self.pii.review.remaining();

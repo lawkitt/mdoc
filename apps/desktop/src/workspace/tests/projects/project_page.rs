@@ -496,6 +496,32 @@ fn forgetting_an_unused_seed_cannot_reappear_when_typed_later(cx: &mut TestAppCo
     });
 }
 
+/// Rollup #1630, finding 2 (#1633): Forget on the Project page reaches
+/// the Project's names with no member open: no member opened later is
+/// handed the wording under the forgotten name.
+#[gpui::test]
+fn forget_with_no_member_open_reaches_the_projects_names(cx: &mut TestAppContext) {
+    use mdoc_pii::names::{Named, Names};
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, tab, id) = in_project(cx, dir.path());
+    tabs.update(cx, |tabs, cx| tabs.add_project_name(&id, "Bluebird", cx));
+    let key = (project(&tabs, cx, &id).mapping.identities.last())
+        .map(|i| i.id.clone())
+        .unwrap();
+    let door = tabs.update(cx, |tabs, _| tabs.projects.numbers(&id).unwrap());
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+    cx.run_until_parked();
+    tabs.update(cx, |tabs, cx| tabs.forget_project_identity(&id, &key, cx));
+    assert!(door.name(&key).unwrap().forgotten);
+    let named = door
+        .name_wordings(&[(mdoc_pii::Category::Person, "Bluebird")])
+        .unwrap();
+    assert!(
+        matches!(&named[0], Named::One(n) if n.name != key),
+        "{named:?}"
+    );
+}
+
 #[gpui::test]
 fn share_and_sidebar_header_open_the_same_page(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

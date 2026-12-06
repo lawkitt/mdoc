@@ -4379,21 +4379,29 @@ fn the_index_reads_its_names_wordings_from_the_door() {
     );
 }
 
-/// Review of #1626, finding 1: a custom alias at the last generated number
-/// leaves the next new name an alias past it, never a wait.
+/// Review of #1626, finding 1, as #1645 item 4 has it: past a custom alias
+/// at the last generated number its door has no alias left (`NoAlias`,
+/// docs/specs/names.md), and the mark says so; no name is made here
+/// instead, and the review is as it was.
 #[test]
-fn a_new_name_after_the_last_number_takes_one_past_it() {
+fn a_new_name_after_the_last_number_is_refused() {
     let mut review = Review::default();
     let ann = (review.add_manual("Ann met Bob.", 0..3, Category::Person)).unwrap();
     let ann = review.variant_identity(ann).unwrap();
     let last = format!("PERSON_{}", crate::restore::MAX_ALIAS_NUMBER);
     review.rename_identity(ann, &last).unwrap();
-    let bob = (review.add_manual("Ann met Bob.", 8..11, Category::Person)).unwrap();
-    let bob = review.variant_identity(bob).unwrap();
-    let alias = &review.identity(bob).unwrap().alias;
+    let names = review.names().names().len();
+    let refused = review.add_manual("Ann met Bob.", 8..11, Category::Person);
     assert_eq!(
-        *alias,
-        format!("PERSON_{}", crate::restore::MAX_ALIAS_NUMBER + 1)
+        refused,
+        Err(NameError::NoAlias(Category::Person).to_string())
+    );
+    assert_eq!(review.names().names().len(), names);
+    assert!(
+        review
+            .variants()
+            .iter()
+            .all(|v| v.original.as_ref() != "Bob")
     );
 }
 
@@ -4687,10 +4695,21 @@ fn a_split_never_takes_an_alias_the_text_or_another_name_holds() {
     assert_eq!(review.names().names().len(), names, "no new name");
 }
 
-/// A door whose store refuses every rename.
-struct NoRenames(Arc<dyn Names>);
+/// A door whose store refuses the actions it names; `new_name:<wording>`
+/// refuses a new name only for that wording, and `new_name:once` only the
+/// first new name its test asks for.
+struct Refusing(Arc<dyn Names>, &'static [&'static str]);
 
-impl Names for NoRenames {
+impl Refusing {
+    fn refuses(&self, action: &str) -> Result<(), NameError> {
+        match self.1.contains(&action) {
+            true => Err(NameError::Store("read-only".into())),
+            false => Ok(()),
+        }
+    }
+}
+
+impl Names for Refusing {
     fn revision(&self) -> u64 {
         self.0.revision()
     }
@@ -4713,9 +4732,11 @@ impl Names for NoRenames {
         &self,
         asked: &[(Category, &str)],
     ) -> Result<Vec<crate::names::Named>, NameError> {
+        self.refuses("name_wordings")?;
         self.0.name_wordings(asked)
     }
     fn add_wording(&self, name: &str, wording: &str) -> Result<crate::names::NameRef, NameError> {
+        self.refuses("add_wording")?;
         self.0.add_wording(name, wording)
     }
     fn new_name(
@@ -4724,10 +4745,21 @@ impl Names for NoRenames {
         wordings: &[&str],
         alias: Option<&str>,
     ) -> Result<Vec<crate::names::NameRef>, NameError> {
+        self.refuses("new_name")?;
+        static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if self.1.contains(&"new_name:once")
+            && !ASKED.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(NameError::Store("read-only".into()));
+        }
+        for wording in wordings {
+            self.refuses(&format!("new_name:{wording}"))?;
+        }
         self.0.new_name(category, wordings, alias)
     }
-    fn rename(&self, _: &str, _: &str) -> Result<crate::names::NameStep, NameError> {
-        Err(NameError::Store("read-only".into()))
+    fn rename(&self, name: &str, alias: &str) -> Result<crate::names::NameStep, NameError> {
+        self.refuses("rename")?;
+        self.0.rename(name, alias)
     }
     fn set_category(&self, name: &str, to: Category) -> Result<crate::names::NameStep, NameError> {
         self.0.set_category(name, to)
@@ -4756,7 +4788,7 @@ fn a_refused_renumber_comes_back() {
     let (mut review, ann, _) = ann_and_bob();
     let idle = review.new_identity(Category::Person);
     let held = review.identity(idle).unwrap().alias.clone();
-    review.set_names(Arc::new(NoRenames(review.names())));
+    review.set_names(Arc::new(Refusing(review.names(), &["rename"])));
     let moved = review.reassign_aliases(&[(ann, held, Category::Person, false)]);
     let refused = moved.unwrap_err();
     assert!(refused.contains("not saved"), "{refused}");
@@ -4904,4 +4936,569 @@ fn a_split_alias_past_a_word_of_the_text_stays_generated() {
     let key = review.identity(split).unwrap().key.clone();
     let name = review.names().name(&key).unwrap();
     assert!(!name.custom && name.alias != "PERSON_2", "{name:?}");
+}
+
+/// Two reviews of one owner, attached to its names for good.
+fn two_members(first: &str, second: &str) -> (Review, Review, Arc<crate::local_names::LocalNames>) {
+    let door = crate::local_names::LocalNames::new();
+    let open = |source: &str| {
+        let mut review = Review::default();
+        review.refresh(source);
+        door.attach(&mut review);
+        review
+    };
+    (open(first), open(second), door)
+}
+
+/// #1633 (missed requirement 1 of #1626): a scan names its wording
+/// through the door, so a wording another member's name holds takes that
+/// name and its alias.
+#[test]
+fn a_scan_takes_the_name_another_member_gave_its_wording() {
+    let (first, second) = ("Ann Lee signed.", "Then Ann Lee paid.");
+    let (mut one, mut two, _) = two_members(first, second);
+    one.ingest(first, vec![detection(0..7, Category::Person)])
+        .unwrap();
+    two.ingest(second, vec![detection(5..12, Category::Person)])
+        .unwrap();
+    let identity = |review: &Review| {
+        let id = review.variant_identity(review.variants()[0].id).unwrap();
+        review.identity(id).unwrap().clone()
+    };
+    let (ann, also) = (identity(&one), identity(&two));
+    assert_eq!((also.key, also.alias), (ann.key, ann.alias));
+}
+
+/// Rollup #1630, finding 3: a wording another member gives a name is
+/// found in an open review at its next refresh, without reopening.
+#[test]
+fn an_open_review_finds_a_wording_another_member_added() {
+    let source = "Ann Lee signed.";
+    let (mut one, _, door) = two_members(source, "");
+    one.ingest(source, vec![detection(0..7, Category::Person)])
+        .unwrap();
+    let ann = one.variant_identity(one.variants()[0].id).unwrap();
+    let key = one.identity(ann).unwrap().key.clone();
+    door.add_wording(&key, "Anna Lee").unwrap();
+    one.refresh(source);
+    assert_eq!(
+        one.identities
+            .normalized_identity("Anna Lee", Category::Person),
+        Some(ann)
+    );
+}
+
+/// Rollup #1630, finding 2: a forgotten name takes no wording back when
+/// its door adopts the name again (a member's review that still had it).
+#[test]
+fn a_forgotten_name_adopted_again_stays_forgotten() {
+    let door = crate::local_names::LocalNames::new();
+    let made = door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
+    let key = made[0].name.clone();
+    door.forget(&key).unwrap();
+    let alias = door.name(&key).unwrap().alias;
+    door.adopt(&[crate::restore::ExportedIdentity {
+        id: key.clone(),
+        absorbed: Vec::new(),
+        alias,
+        previous: Vec::new(),
+        category: Category::Person,
+        custom: false,
+        originals: vec!["Ann Lee".into()],
+    }]);
+    assert!(door.name(&key).unwrap().forgotten);
+    let named = door
+        .name_wordings(&[(Category::Person, "Ann Lee")])
+        .unwrap();
+    assert!(matches!(&named[0], crate::names::Named::One(r) if r.name != key));
+}
+
+/// #1650's review, finding 1: a door seeded from a mapping holds the
+/// names it forgot, so a review reopened with one gives it no wording
+/// back, and a scan of the wording makes a new name.
+#[test]
+fn a_door_holds_its_mappings_forgotten_names() {
+    let door = crate::local_names::LocalNames::new();
+    door.hold_forgotten(&[("ann".into(), "PERSON_1".into(), Category::Person)]);
+    door.adopt(&[crate::restore::ExportedIdentity {
+        id: "ann".into(),
+        absorbed: Vec::new(),
+        alias: "PERSON_1".into(),
+        previous: Vec::new(),
+        category: Category::Person,
+        custom: false,
+        originals: vec!["Ann Lee".into()],
+    }]);
+    assert!(door.name("ann").unwrap().forgotten);
+    let named = door
+        .name_wordings(&[(Category::Person, "Ann Lee")])
+        .unwrap();
+    assert!(matches!(&named[0], crate::names::Named::One(n) if n.name != "ann"));
+}
+
+/// #1650's review, finding 2: a wording two names that show apart hold
+/// is a name of its own, though the index has it under one of them.
+#[test]
+fn a_scan_never_picks_one_of_two_holders_from_its_index() {
+    let source = "Acme Corp met Acme.";
+    let (mut one, _, door) = two_members(source, "");
+    one.ingest(source, vec![detection(0..9, Category::Organization)])
+        .unwrap();
+    let corp = one.variant_identity(one.variants()[0].id).unwrap();
+    let key = one.identity(corp).unwrap().key.clone();
+    door.add_wording(&key, "Acme").unwrap();
+    door.new_name(Category::Organization, &["Acme"], None)
+        .unwrap();
+    one.refresh(source);
+    one.ingest(source, vec![detection(14..18, Category::Organization)])
+        .unwrap();
+    let acme = (one.variants().iter())
+        .find(|v| v.original.as_ref() == "Acme")
+        .map(|v| one.variant_identity(v.id).unwrap())
+        .unwrap();
+    assert_ne!(one.identity(acme).unwrap().key, key);
+}
+
+/// #1650's review, finding 3: a wording a door adopts moves its revision,
+/// so an open review's next refresh finds it.
+#[test]
+fn an_open_review_finds_a_wording_its_door_adopted() {
+    let source = "Ann Lee signed.";
+    let (mut one, _, door) = two_members(source, "");
+    one.ingest(source, vec![detection(0..7, Category::Person)])
+        .unwrap();
+    let ann = one.variant_identity(one.variants()[0].id).unwrap();
+    let name = door.name(&one.identity(ann).unwrap().key).unwrap();
+    one.refresh(source);
+    door.adopt(&[crate::restore::ExportedIdentity {
+        id: name.id.clone(),
+        absorbed: Vec::new(),
+        alias: name.alias.clone(),
+        previous: Vec::new(),
+        category: Category::Person,
+        custom: false,
+        originals: vec!["Ann Lee".into(), "Anna Lee".into()],
+    }]);
+    one.refresh(source);
+    assert_eq!(
+        one.identities
+            .normalized_identity("Anna Lee", Category::Person),
+        Some(ann)
+    );
+}
+
+/// #1650's review, missed requirement 1: a scan over a mark taken back in
+/// another category asks the door too, and takes the name another member
+/// gave the wording there.
+#[test]
+fn a_scan_over_a_cancelled_mark_takes_the_projects_name() {
+    let source = "Acme signed.";
+    let (mut one, mut two, _) = two_members(source, source);
+    let before = mark(&mut one, source, "Acme", Category::Person);
+    take_back(&mut one, source, before);
+    two.ingest(source, vec![detection(0..4, Category::Organization)])
+        .unwrap();
+    let theirs = two.variant_identity(two.variants()[0].id).unwrap();
+    let key = two.identity(theirs).unwrap().key.clone();
+    one.ingest(source, vec![detection(0..4, Category::Organization)])
+        .unwrap();
+    let acme = one.candidates()[0].variant;
+    let ours = one.occurrence_identity(acme, &(0..4)).unwrap();
+    assert_eq!(one.identity(ours).unwrap().key, key);
+}
+
+/// #1645, item 1 (Decision 52): Undo in one member refuses a rename once
+/// another member changed that name since, even where the alias it reads
+/// is the one the rename gave (a category change keeps a custom alias).
+#[test]
+fn an_undo_refuses_a_name_another_member_changed_since() {
+    let source = "Ann signed.";
+    let (mut one, mut two, door) = two_members(source, source);
+    let ann = one.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = one.variant_identity(ann).unwrap();
+    let key = one.identity(ann).unwrap().key.clone();
+    let before = one.identity_snapshot();
+    one.rename_identity(ann, "CLIENT").unwrap();
+    two.refresh(source);
+    let there = two.identity_by_key(&key).unwrap_or_else(|| {
+        let group = two.add_manual(source, 0..3, Category::Person).unwrap();
+        two.variant_identity(group).unwrap()
+    });
+    assert_eq!(two.identity(there).unwrap().key, key);
+    two.recategorize_identity(there, Category::Organization)
+        .unwrap();
+    assert_eq!(door.name(&key).unwrap().alias, "CLIENT");
+    one.restore_identity_snapshot(before);
+    assert_eq!(one.take_name_refusals(), [NameError::Changed]);
+    let name = door.name(&key).unwrap();
+    assert_eq!(
+        (name.alias.as_str(), name.category),
+        ("CLIENT", Category::Organization)
+    );
+}
+
+/// #1645, item 2 (P1-2 of the review on #1654): a refused Undo retires its
+/// step, and travel past it after (Undo again, Redo, Redo) asks the door
+/// nothing more and refuses nothing again: the log keeps no step for it.
+#[test]
+fn travel_after_a_refused_undo_refuses_nothing_again() {
+    let source = "Ann signed.";
+    let (mut one, mut two, door) = two_members(source, source);
+    let start = one.identity_snapshot();
+    let ann = one.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = one.variant_identity(ann).unwrap();
+    let key = one.identity(ann).unwrap().key.clone();
+    let before = one.identity_snapshot();
+    let log = one.identities.log();
+    one.rename_identity(ann, "CLIENT").unwrap();
+    let after = one.identity_snapshot();
+    two.refresh(source);
+    let there = two.identity_by_key(&key).unwrap_or_else(|| {
+        let group = two.add_manual(source, 0..3, Category::Person).unwrap();
+        two.variant_identity(group).unwrap()
+    });
+    two.rename_identity(there, "WITNESS").unwrap();
+    let revision = door.revision();
+    one.restore_identity_snapshot(before.clone());
+    assert_eq!(one.take_name_refusals(), [NameError::Changed]);
+    assert_eq!(one.identities.log(), log);
+    for snapshot in [start, before, after] {
+        one.restore_identity_snapshot(snapshot);
+        assert!(one.take_name_refusals().is_empty());
+    }
+    assert_eq!(door.revision(), revision);
+    assert_eq!(one.identity(ann).unwrap().alias, "WITNESS");
+}
+
+/// #1645, item 1 (Decision 52): Redo refuses a rename too once another
+/// member acted on that name since its Undo, though the alias it reads
+/// is back as it was, and leaves the name as that member has it.
+#[test]
+fn a_redo_refuses_a_name_another_member_changed_since() {
+    let source = "Ann signed.";
+    let (mut one, mut two, door) = two_members(source, source);
+    let ann = one.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = one.variant_identity(ann).unwrap();
+    let key = one.identity(ann).unwrap().key.clone();
+    let before = one.identity_snapshot();
+    one.rename_identity(ann, "CLIENT").unwrap();
+    let after = one.identity_snapshot();
+    one.restore_identity_snapshot(before);
+    assert!(one.take_name_refusals().is_empty());
+    two.refresh(source);
+    let there = two.identity_by_key(&key).unwrap_or_else(|| {
+        let group = two.add_manual(source, 0..3, Category::Person).unwrap();
+        two.variant_identity(group).unwrap()
+    });
+    // Renamed and undone there: the alias Redo reads is back, the name
+    // is not the one it undid.
+    let theirs = two.identity_snapshot();
+    two.rename_identity(there, "WITNESS").unwrap();
+    two.restore_identity_snapshot(theirs);
+    assert!(two.take_name_refusals().is_empty());
+    let alias = door.name(&key).unwrap().alias;
+    one.restore_identity_snapshot(after);
+    assert_eq!(one.take_name_refusals(), [NameError::Changed]);
+    assert_eq!(door.name(&key).unwrap().alias, alias);
+}
+
+/// #1645, item 4: a mark, or a scan, whose door refuses to name the
+/// wording (`name_wordings`), to make a name of its own (`new_name`) or to
+/// add the wording to a known name (`add_wording`) comes back refused,
+/// and nothing is proposed: no name is made here instead.
+#[test]
+fn a_mark_or_a_scan_its_door_refuses_names_nothing() {
+    let refused = NameError::Store("read-only".into()).to_string();
+    let source = "Ann Lee met Anna Lee and Acme.";
+    // `name_wordings`: a mark and a scan.
+    let mut review = Review::default();
+    review.refresh(source);
+    review.set_names(Arc::new(Refusing(review.names(), &["name_wordings"])));
+    let mark = review.add_manual(source, 0..7, Category::Person);
+    assert_eq!(mark, Err(refused.clone()));
+    let scan = review.ingest(source, vec![detection(12..20, Category::Person)]);
+    assert_eq!(scan, Err(refused.clone()));
+    assert!(review.variants().is_empty() && review.names().names().is_empty());
+    // `add_wording`: a wording the index has under a known name, which
+    // another member gave it.
+    let mut review = Review::default();
+    review.refresh(source);
+    let ann = review.add_manual(source, 0..7, Category::Person).unwrap();
+    let key = (review
+        .identity(review.variant_identity(ann).unwrap())
+        .unwrap()
+        .key)
+        .clone();
+    review.names().add_wording(&key, "Anna Lee").unwrap();
+    review.refresh(source);
+    let before = review.variants().len();
+    review.set_names(Arc::new(Refusing(review.names(), &["add_wording"])));
+    let mark = review.add_manual(source, 12..20, Category::Person);
+    assert_eq!(mark, Err(refused.clone()));
+    assert_eq!(review.variants().len(), before);
+    // `new_name`: a wording two names that show apart hold.
+    let (mut one, _, door) = two_members(source, "");
+    one.set_names(Arc::new(Refusing(one.names(), &["new_name"])));
+    door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
+    door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
+    let scan = one.ingest(source, vec![detection(0..7, Category::Person)]);
+    assert_eq!(scan, Err(refused));
+    assert!(one.variants().is_empty());
+}
+
+/// P2-5 of the review on #1654: a wording this review indexes under a name
+/// another member forgot since is no proposal of that name: the door
+/// names it anew.
+#[test]
+fn a_wording_of_a_name_forgotten_since_is_named_anew() {
+    let source = "Ann Lee met Anna Lee.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let ann = review.add_manual(source, 0..7, Category::Person).unwrap();
+    let ann = review.variant_identity(ann).unwrap();
+    let key = review.identity(ann).unwrap().key.clone();
+    let door = review.names();
+    door.add_wording(&key, "Anna Lee").unwrap();
+    review.refresh(source);
+    door.forget(&key).unwrap();
+    let anna = review.add_manual(source, 12..20, Category::Person).unwrap();
+    let anna = review.variant_identity(anna).unwrap();
+    assert_ne!(review.identity(anna).unwrap().key, key);
+    assert!(
+        !door
+            .name(&review.identity(anna).unwrap().key)
+            .unwrap()
+            .forgotten
+    );
+}
+
+/// P2-3 of the review on #1654: a scan whose door refuses its second name
+/// (one Person alias left) leaves the review as it found it: the first
+/// name's proposal goes, and a mark the scan set aside is back in place,
+/// so taking it back proposes nothing.
+#[test]
+fn a_scan_refused_part_way_leaves_the_review_as_it_was() {
+    let source = "Kim met Ann, Bob and Cy.";
+    let mut review = Review::default();
+    let kim = mark(&mut review, source, "Kim", Category::Person);
+    let ann = review.add_manual(source, 8..11, Category::Person).unwrap();
+    let ann = review.variant_identity(ann).unwrap();
+    let last = format!("PERSON_{}", crate::restore::MAX_ALIAS_NUMBER - 1);
+    review.rename_identity(ann, &last).unwrap();
+    let state = |review: &Review| {
+        let mut state: Vec<_> = (review.variants().iter())
+            .map(|v| {
+                let alias = review
+                    .variant_identity(v.id)
+                    .map(|id| review.identity(id).unwrap().alias.clone());
+                (v.original.to_string(), alias, v.detected)
+            })
+            .collect();
+        state.sort();
+        let pending: Vec<_> = (pending(review).into_iter())
+            .map(|(w, c)| (w.to_string(), c))
+            .collect();
+        (state, pending)
+    };
+    let before = state(&review);
+    let scan = review.ingest(
+        source,
+        vec![
+            detection(0..3, Category::Person),
+            detection(13..16, Category::Person),
+            detection(21..23, Category::Person),
+        ],
+    );
+    assert_eq!(scan, Err(NameError::NoAlias(Category::Person).to_string()));
+    assert_eq!(state(&review), before);
+    // Kim's mark taken back is no proposal either (round 2, P2-5).
+    take_back(&mut review, source, kim);
+    assert!(pending(&review).iter().all(|(w, _)| *w != "Kim"));
+}
+
+/// Round 2, P2-6 of the review on #1654: past the last Person number, a
+/// wording two names hold (`Several`) is refused `NoAlias`, not given an
+/// alias past the last number as a custom one.
+#[test]
+fn a_wording_two_names_hold_past_the_last_number_is_refused() {
+    let source = "Ann met Zed.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let door = review.names();
+    door.new_name(Category::Person, &["Zed"], None).unwrap();
+    door.new_name(Category::Person, &["Zed"], None).unwrap();
+    let ann = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = review.variant_identity(ann).unwrap();
+    let last = format!("PERSON_{}", crate::restore::MAX_ALIAS_NUMBER);
+    review.rename_identity(ann, &last).unwrap();
+    let names = door.names().len();
+    let scan = review.ingest(source, vec![detection(8..11, Category::Person)]);
+    assert_eq!(scan, Err(NameError::NoAlias(Category::Person).to_string()));
+    assert_eq!(door.names().len(), names);
+}
+
+/// Round 2, P2-7 of the review on #1654: a form that needs a name of its
+/// own once another full name comes ("J. Penrow" beside James Penrow)
+/// stays as it is when its door refuses one: no name is made here.
+#[test]
+fn a_form_its_door_refuses_a_name_stays_as_it_is() {
+    let source = "John Penrow met J. Penrow and James Penrow.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review
+        .ingest(source, vec![detection(0..11, Category::Person)])
+        .unwrap();
+    let door = review.names();
+    door.new_name(Category::Person, &["James Penrow"], None)
+        .unwrap();
+    let state = |review: &Review| {
+        let mut state: Vec<_> = (review.variants().iter())
+            .map(|v| {
+                let id = review.variant_identity(v.id);
+                (
+                    v.original.to_string(),
+                    id.map(|id| review.identity(id).unwrap().key.clone()),
+                )
+            })
+            .collect();
+        state.sort();
+        state
+    };
+    let before = state(&review);
+    review.set_names(Arc::new(Refusing(review.names(), &["new_name:J. Penrow"])));
+    review
+        .ingest(source, vec![detection(30..42, Category::Person)])
+        .unwrap();
+    assert!(state(&review).iter().any(|(w, _)| w == "James Penrow"));
+    let penrow = state(&review).into_iter().find(|(w, _)| w == "J. Penrow");
+    let was = before.iter().find(|(w, _)| w == "J. Penrow").cloned();
+    assert_eq!(penrow, was);
+}
+
+/// Two Project names that hold `wording`: a wording neither names.
+fn two_holders(wording: &str, category: Category) -> Vec<crate::restore::ExportedIdentity> {
+    ["a", "b"]
+        .into_iter()
+        .enumerate()
+        .map(|(n, id)| crate::restore::ExportedIdentity {
+            id: id.into(),
+            absorbed: Vec::new(),
+            alias: format!("{}_{}", category.token(), n + 7),
+            previous: Vec::new(),
+            category,
+            custom: false,
+            originals: vec![wording.into()],
+        })
+        .collect()
+}
+
+/// Every identity `review` holds is a name its door knows: none minted here.
+fn all_in_the_door(review: &Review) -> bool {
+    let door = review.names();
+    (review.export_identities().iter()).all(|i| door.name(&i.id).is_some())
+}
+
+/// #1645, item 7: a Keep proposed again for a wording two Project names
+/// hold (`repropose_kept`) stays kept when its door refuses it a name of
+/// its own: no name is made here instead.
+#[test]
+fn a_keep_its_door_refuses_a_name_stays_kept() {
+    let source = "Acme signed.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let acme = review
+        .add_manual(source, 0..4, Category::Organization)
+        .unwrap();
+    review.keep(acme, None);
+    review.refresh(source);
+    review.set_names(Arc::new(Refusing(review.names(), &["new_name"])));
+    review.repropose_kept(&two_holders("Acme", Category::Organization), 1);
+    assert!(review.variant(acme).unwrap().kept);
+    assert!(all_in_the_door(&review));
+}
+
+/// #1645, item 7: a wording two names a mapping brings hold (`seed`) is
+/// not proposed when its door refuses it a name of its own.
+#[test]
+fn a_shared_wording_its_door_refuses_a_name_is_not_proposed() {
+    let source = "Acme signed.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.set_names(Arc::new(Refusing(review.names(), &["new_name"])));
+    review.seed(&two_holders("Acme", Category::Organization), source);
+    assert!(
+        review
+            .variants()
+            .iter()
+            .all(|v| v.original.as_ref() != "Acme")
+    );
+    assert!(all_in_the_door(&review));
+}
+
+/// #1662's review, finding 3: a wording two names a mapping brings hold
+/// is asked of its door once per seed: one it refused stays unproposed
+/// though the door would take it when asked again.
+#[test]
+fn a_shared_wording_its_door_refused_once_is_not_asked_again() {
+    let source = "Acme signed.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.set_names(Arc::new(Refusing(review.names(), &["new_name:once"])));
+    review.seed(&two_holders("Acme", Category::Organization), source);
+    assert!(
+        review
+            .variants()
+            .iter()
+            .all(|v| v.original.as_ref() != "Acme")
+    );
+}
+
+/// #1662's review, missed requirement 1: Fix the words whose new wording
+/// its store refuses (`Store`) leaves the review as it was: the error comes
+/// back, the old wording's Keep stays, and no proposal of the new one.
+#[test]
+fn fixed_words_its_store_refuses_leave_the_review_as_it_was() {
+    let source = "Acme Holdings signed. Acme Holdings paid.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let group = (review.add_manual(source, 0..13, Category::Organization)).unwrap();
+    review.keep(group, Some(22..35));
+    review.refresh(source);
+    let identity = review.variant_identity(group);
+    let kept = review.kept_mentions();
+    let variants = review.variants().len();
+    review.set_names(Arc::new(Refusing(
+        review.names(),
+        &["add_wording", "new_name"],
+    )));
+    let change = crate::fix_words::WordsChange::new(source, &(0..13), &(0..4));
+    let fixed = review.fix_words(source, &change, identity, Category::Organization, true);
+    assert_eq!(fixed, Err(NameError::Store("read-only".into()).to_string()));
+    assert_eq!(review.kept_mentions(), kept);
+    assert_eq!(review.variants().len(), variants);
+    assert!(
+        review
+            .variants()
+            .iter()
+            .all(|v| v.original.as_ref() != "Acme")
+    );
+}
+
+/// #1662's review, missed requirement 2: one kept mention of a wording two
+/// Project names hold stays kept, with its owner, when its door refuses
+/// the wording a name of its own.
+#[test]
+fn a_kept_mention_its_door_refuses_a_name_stays_kept() {
+    let source = "Acme signed. Acme paid.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let acme = (review.add_manual(source, 0..4, Category::Organization)).unwrap();
+    review.keep(acme, Some(13..17));
+    review.refresh(source);
+    let kept = review.kept_mentions();
+    assert_eq!(kept.len(), 1);
+    review.set_names(Arc::new(Refusing(review.names(), &["new_name"])));
+    review.repropose_kept(&two_holders("Acme", Category::Organization), 1);
+    assert_eq!(review.kept_mentions(), kept);
+    assert!(all_in_the_door(&review));
 }

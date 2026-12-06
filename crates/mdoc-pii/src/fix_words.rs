@@ -277,10 +277,21 @@ impl Review {
             .map(|(range, _, _)| range)
             .collect();
         let lifted: HashSet<_> = kept.iter().map(|r| (r.start, r.end)).collect();
-        self.tracking.unkeep(&lifted);
+        // A wording its door refuses leaves the review as it was: a mark
+        // undone since of the new words stays for Redo (#1662's review,
+        // finding 2), and the Keeps stay until the name is given.
+        let start = self.scan_start();
         self.forget_cancelled(&new);
         let existed = self.candidates.by_original(&new).is_some();
-        let id = self.add_seed_linked(&new, category, identity);
+        let id = match self.add_seed_linked(&new, category, identity) {
+            Ok(id) => id,
+            Err(refused) => {
+                self.take_back_scan(start);
+                self.refresh(source);
+                return Err(refused.to_string());
+            }
+        };
+        self.tracking.unkeep(&lifted);
         self.manual_priority += 1;
         let priority = self.manual_priority;
         if let Some(variant) = self.candidates.variant_mut(id) {

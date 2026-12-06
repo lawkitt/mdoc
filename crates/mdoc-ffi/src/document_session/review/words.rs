@@ -428,6 +428,82 @@ mod tests {
         assert_eq!(document.review.applied()[0].step.original(), LONG);
     }
 
+    /// #1645, item 6: Fix the words on a replaced name its door refuses
+    /// the new wording (another document forgot the name) leaves the text,
+    /// the replacements and Undo as they were: the original never shows.
+    #[test]
+    fn fixed_words_its_door_refuses_leave_the_replaced_text() {
+        let (_, mut document) = two_mentions();
+        document.replace_all().unwrap();
+        let text = document.text.clone();
+        let applied = |document: &ReviewText| -> Vec<String> {
+            (document.review.applied().iter())
+                .map(|a| a.step.original().to_owned())
+                .collect()
+        };
+        let before = applied(&document);
+        let undo = document.undo.len();
+        let person = (document.review.export_identities().into_iter())
+            .find(|i| i.alias == "PERSON_1")
+            .unwrap();
+        document.review.names().forget(&person.id).unwrap();
+        let alias = at(&text, "PERSON_1", 1);
+        let draft = document.draft(&alias).unwrap();
+        let words = at(&draft.text, NAME, 0);
+        assert!(document.fix_words(alias, words).is_err());
+        assert_eq!(document.text, text);
+        assert_eq!(applied(&document), before);
+        assert_eq!(document.undo.len(), undo);
+        assert!(!document.text.contains(LONG));
+    }
+
+    /// #1645, item 6: a kept name whose new words its door refuses stays
+    /// kept as its old wording.
+    #[test]
+    fn a_kept_name_its_door_refuses_new_words_stays_kept() {
+        let (text, mut document) = two_mentions();
+        let first = at(&text, LONG, 0);
+        document.keep(first.clone(), Scope::This).unwrap();
+        let kept = |document: &ReviewText| -> Vec<String> {
+            (document.review.kept_mentions().into_iter())
+                .map(|(_, original, _)| original.to_string())
+                .collect()
+        };
+        let before = kept(&document);
+        let person = (document.review.export_identities().into_iter())
+            .find(|i| i.alias == "PERSON_1")
+            .unwrap();
+        document.review.names().forget(&person.id).unwrap();
+        assert!(document.fix_words(first, at(&text, NAME, 0)).is_err());
+        assert_eq!(kept(&document), before);
+    }
+
+    /// #1662's review, finding 2: a refused Fix the words whose new words
+    /// are a mark undone since leaves that mark for Redo.
+    #[test]
+    fn fixed_words_its_door_refuses_leave_an_undone_mark_to_redo() {
+        let text = "Acme Holdings signed. Acme paid.";
+        let mut document = document(text, &[(0..13, Category::Organization)]);
+        document.replace_all().unwrap();
+        let replaced = document.text.clone();
+        let acme = at(&replaced, "Acme", 0);
+        (document.add_selection(acme.clone(), Some(Category::Organization))).unwrap();
+        let marked = mentions(&document);
+        assert!(document.undo());
+        // Another document forgot the names: the door takes no wording.
+        let door = document.review.names();
+        for name in door.names() {
+            door.forget(&name.id).unwrap();
+        }
+        let alias = 0..replaced.find(' ').unwrap();
+        let draft = document.draft(&alias).unwrap();
+        let words = at(&draft.text, "Acme", 0);
+        assert!(document.fix_words(alias, words).is_err());
+        assert_eq!(document.text, replaced);
+        assert!(document.redo());
+        assert_eq!(mentions(&document), marked);
+    }
+
     #[test]
     fn widened_words_leave_the_old_wording_where_they_do_not_fit() {
         let text = "Ann signed. Ann Lee paid. Ann left.";
