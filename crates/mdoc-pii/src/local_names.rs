@@ -17,7 +17,7 @@ use super::{
     restore::{ExportedIdentity, MAX_ALIAS_NUMBER, parse_alias},
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -86,21 +86,26 @@ impl LocalNames {
     }
 
     /// `names` under their ids, each with its aliases and wordings; an id
-    /// held already takes the aliases and wordings it lacks.
+    /// held already takes the aliases and wordings it lacks. The ids
+    /// merged into one are linked into it.
     pub fn adopt(&self, names: &[ExportedIdentity]) {
         let mut table = self.lock();
+        let mut new = HashSet::new();
         for name in names.iter().filter(|name| !name.id.is_empty()) {
             let at = match table.at.get(&name.id) {
                 Some(&at) => at,
-                None => table.push(Name {
-                    id: name.id.clone(),
-                    alias: name.alias.clone(),
-                    custom: name.custom,
-                    earlier: Vec::new(),
-                    category: name.category,
-                    wordings: Vec::new(),
-                    merged_into: None,
-                }),
+                None => table.push_new(
+                    &mut new,
+                    Name {
+                        id: name.id.clone(),
+                        alias: name.alias.clone(),
+                        custom: name.custom,
+                        earlier: Vec::new(),
+                        category: name.category,
+                        wordings: Vec::new(),
+                        merged_into: None,
+                    },
+                ),
             };
             for alias in std::iter::once(&name.alias).chain(&name.previous) {
                 table.hold(at, alias);
@@ -108,6 +113,34 @@ impl LocalNames {
             for wording in &name.originals {
                 if table.names[at].number_of(wording).is_none() {
                     table.names[at].wordings.push(Some(wording.clone()));
+                }
+            }
+        }
+        // A name new to it is linked as its mapping links it, a fresh
+        // table's every name (#1632's review, round 2, finding 4). A name
+        // it held keeps its links: its own merges and unmerges are newer
+        // than the mapping's (round 3, finding 2).
+        for name in names.iter().filter(|name| !name.id.is_empty()) {
+            let Some(&root) = table.at.get(&name.id) else {
+                continue;
+            };
+            for absorbed in name.absorbed.iter().filter(|id| !id.is_empty()) {
+                if !table.at.contains_key(absorbed) {
+                    let held = &table.names[root];
+                    let linked = Name {
+                        id: absorbed.clone(),
+                        alias: held.alias.clone(),
+                        custom: held.custom,
+                        earlier: Vec::new(),
+                        category: held.category,
+                        wordings: Vec::new(),
+                        merged_into: None,
+                    };
+                    table.push_new(&mut new, linked);
+                }
+                if new.contains(absorbed) {
+                    // One it shows apart in another category stays.
+                    let _ = table.link(absorbed, &name.id);
                 }
             }
         }
@@ -348,6 +381,11 @@ impl Name {
 }
 
 impl Table {
+    /// [`Self::push`], noting `name` as new.
+    fn push_new(&mut self, new: &mut HashSet<NameId>, name: Name) -> usize {
+        new.insert(name.id.clone());
+        self.push(name)
+    }
     fn push(&mut self, name: Name) -> usize {
         let at = self.names.len();
         self.at.insert(name.id.clone(), at);
@@ -476,10 +514,15 @@ impl Table {
         }
         let from_custom = self.names[at].custom;
         if from != alias {
+            // An alias another name holds (one it was adopted with) was
+            // never its own: it keeps no claim to it.
+            let own = self.aliases.get(&from) == Some(&at);
             let name = &mut self.names[at];
             let taken_back = name.earlier.iter().any(|a| a == alias);
             name.earlier.retain(|a| a != alias);
-            name.earlier.push(from.clone());
+            if own {
+                name.earlier.push(from.clone());
+            }
             name.alias = alias.to_string();
             name.custom = !(taken_back && parse_alias(alias).is_some());
             self.aliases.insert(alias.to_string(), at);
@@ -494,6 +537,22 @@ impl Table {
             from_custom,
             to_custom: self.names[at].custom,
         })
+    }
+    /// Links `name` into `into`, as a merge checks them: both live, `name`
+    /// shown as itself, `into` not shown as `name`, one category.
+    fn link(&mut self, name: &str, into: &str) -> Result<(), NameError> {
+        let (at, target) = (self.live(name)?, self.live(into)?);
+        if self.shown(at) != at {
+            return Err(NameError::Merged(name.to_string()));
+        }
+        if self.shown(target) == at {
+            return Err(NameError::SameGroup);
+        }
+        if self.names[at].category != self.names[target].category {
+            return Err(NameError::OtherCategory);
+        }
+        self.names[at].merged_into = Some(into.to_string());
+        Ok(())
     }
     /// The group `at` shows in, its names not forgotten.
     fn group(&self, at: usize) -> Vec<usize> {
@@ -649,17 +708,7 @@ impl Names for LocalNames {
     }
     fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError> {
         self.step(|table| {
-            let (at, target) = (table.live(name)?, table.live(into)?);
-            if table.shown(at) != at {
-                return Err(NameError::Merged(name.to_string()));
-            }
-            if table.shown(target) == at {
-                return Err(NameError::SameGroup);
-            }
-            if table.names[at].category != table.names[target].category {
-                return Err(NameError::OtherCategory);
-            }
-            table.names[at].merged_into = Some(into.to_string());
+            table.link(name, into)?;
             Ok(NameStepKind::Merge {
                 name: name.to_string(),
                 into: into.to_string(),
@@ -755,12 +804,10 @@ impl LocalNames {
                     table.rename(name, to)?;
                     table.names[at].custom = *to_custom;
                 }
+                // A merge done again passes the merge's checks: it never
+                // makes a cycle (rollup #1630, finding 5).
                 NameStepKind::Merge { name, into } => {
-                    let at = table.live(name)?;
-                    if table.names[at].merged_into.is_some() {
-                        return Err(NameError::Changed);
-                    }
-                    table.names[at].merged_into = Some(into.clone());
+                    table.link(name, into).map_err(|_| NameError::Changed)?;
                 }
                 NameStepKind::Unmerge { name, from } => {
                     let at = table.live(name)?;
@@ -783,14 +830,24 @@ impl LocalNames {
         again: bool,
     ) -> Result<u64, NameError> {
         self.staged(|table| {
+            // The group is exactly the step's names, each as the step
+            // left it (Undo) or found it (Redo), as `VaultNames` checks
+            // (Decision 83; #1632's review, round 2, finding 3).
             let at = table.live(name)?;
-            let members = table.group(at);
-            let ids: Vec<&NameId> = members.iter().map(|&m| &table.names[m].id).collect();
-            let as_left = from.iter().all(|(id, _)| ids.contains(&id))
-                && members
-                    .iter()
-                    .all(|&m| (table.names[m].category == to) != again);
-            if !as_left {
+            let mut reached: Vec<&str> = (table.group(at).into_iter())
+                .map(|m| table.names[m].id.as_str())
+                .collect();
+            let mut expected = Vec::new();
+            for (id, category) in from {
+                let at = table.live(id)?;
+                if table.names[at].category != if again { *category } else { to } {
+                    return Err(NameError::Changed);
+                }
+                expected.push(id.as_str());
+            }
+            reached.sort_unstable();
+            expected.sort_unstable();
+            if reached != expected {
                 return Err(NameError::Changed);
             }
             for (id, category) in from {
@@ -939,5 +996,19 @@ mod tests {
                 by: first
             })
         );
+    }
+
+    /// Rollup #1630, finding 5: a merge done again passes the merge's
+    /// checks, so it never links two names into a cycle.
+    #[test]
+    fn a_merge_done_again_never_makes_a_cycle() {
+        let names = LocalNames::new();
+        let person = |wording| names.new_name(Category::Person, &[wording], None).unwrap();
+        let (ann, bob) = (person("Ann")[0].name.clone(), person("Bob")[0].name.clone());
+        let mut first = names.merge(&ann, &bob).unwrap();
+        names.undo(&mut first).unwrap();
+        names.merge(&bob, &ann).unwrap();
+        assert_eq!(names.redo(&mut first), Err(NameError::Changed));
+        assert_eq!(names.name(&ann).unwrap().merged_into, None);
     }
 }

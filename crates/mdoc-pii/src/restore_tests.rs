@@ -1178,7 +1178,10 @@ fn merging_keeps_the_targets_raw_primary_pin() {
     let to = review.variant_identity(b).unwrap();
     review.merge_identity(from, to).unwrap();
     assert_eq!(
-        review.identities.primary_wording(to).unwrap().as_ref(),
+        (review.identities)
+            .primary_wording(review.identity(to).unwrap(), review.names().as_ref())
+            .unwrap()
+            .as_ref(),
         target
     );
     assert_eq!(review.export_identities()[0].wording(), target);

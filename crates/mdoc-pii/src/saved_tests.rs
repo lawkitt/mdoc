@@ -103,8 +103,13 @@ fn a_review_with_every_kind_of_decision_comes_back_as_it_was() {
     assert_eq!(review.assignments().len(), 1);
     assert!(review.remaining() >= 3, "Ann twice and Bob stay proposed");
     let saved = review.save();
-    let restored = Review::restore(round_trip(&saved), SOURCE, 0).unwrap();
+    let mut restored = Review::restore(round_trip(&saved), SOURCE, 0).unwrap();
     assert_eq!(restored.save(), saved);
+    // Its names are its owner's, which it takes again, as a host gives a
+    // reopened document its Project's or Unfiled mapping's: a name's
+    // earlier aliases are the door's, not the saved review's (#1621).
+    let door = review.names.local.clone().expect("its own names");
+    door.attach(&mut restored);
     assert_eq!(shown(&restored), shown(&review));
     // It carries on as the original does: discovery finds the same mentions.
     let (mut review, mut restored) = (review, restored);
@@ -188,4 +193,27 @@ fn a_review_saved_before_discovery_finishes_discovers_on_reopening() {
     let restored = Review::restore(round_trip(&review.save()), SOURCE, 0).unwrap();
     assert!(!restored.awaiting_discovery());
     assert_eq!(restored.remaining(), remaining);
+}
+
+/// #1632's review, round 2, missed requirement 2: a saved pin is the first
+/// wording a fresh door learns, so it stays the primary.
+#[test]
+fn a_saved_pin_is_the_first_wording_a_fresh_door_learns() {
+    let source = "Ann Lee met A. Lee.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let first = review.add_manual(source, 0..7, Category::Person).unwrap();
+    let second = review.add_manual(source, 12..18, Category::Person).unwrap();
+    let ann = review.variant_identity(first).unwrap();
+    review.assign_variant(second, ann).unwrap();
+    let mut saved = review.save();
+    saved.policy.primary = vec![(ann, "A. Lee".into())];
+    let mut restored = Review::restore(round_trip(&saved), source, 0).unwrap();
+    let door = crate::local_names::LocalNames::new();
+    door.attach(&mut restored);
+    let key = restored.identity(ann).unwrap().key.clone();
+    let wordings = crate::names::Names::name(door.as_ref(), &key)
+        .unwrap()
+        .wordings;
+    assert_eq!(wordings[0].1.as_ref(), "A. Lee", "{wordings:?}");
 }

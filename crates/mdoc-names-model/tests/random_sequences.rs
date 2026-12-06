@@ -45,7 +45,15 @@ fn the_model_keeps_the_rules_long() {
     let until = Instant::now() + Duration::from_secs(seconds);
     match search(seed..u64::MAX, Some(until), model) {
         Ok(ran) => eprintln!("{ran} sequences from seed {seed}"),
-        Err(found) => panic!("{found}"),
+        // The nightly's (#1635): a failure goes into this file, and the
+        // nightly opens an issue with it.
+        Err(found) => match std::env::var_os("MDOC_NAMES_MODEL_FOUND") {
+            Some(file) => {
+                eprintln!("{found}");
+                std::fs::write(file, format!("{found}\n")).expect("the found file");
+            }
+            None => panic!("{found}"),
+        },
     }
 }
 

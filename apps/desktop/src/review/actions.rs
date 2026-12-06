@@ -584,9 +584,11 @@ impl DocumentView {
     ) -> Option<u64> {
         let before = self.editor.read(cx).history_id();
         let review = &mut self.pii.review;
+        // Staged without asking the door again: it did the action once,
+        // and keeps it (#1632's review, round 2, finding 2).
         let staged = policy_before.as_ref().map(|old| {
             let next = review.identity_snapshot();
-            review.restore_identity_snapshot(old.clone());
+            review.stage_identity_snapshot(old.clone());
             next
         });
         let added = review.prepare_replacements(plans);
@@ -604,6 +606,11 @@ impl DocumentView {
             }
         });
         if !committed {
+            // Not committed: the door takes the action back.
+            if let (Some(old), Some(next)) = (policy_before, staged) {
+                self.pii.review.stage_identity_snapshot(next);
+                self.pii.review.restore_identity_snapshot(old);
+            }
             return None;
         }
         let transaction = self.editor.read(cx).last_transaction().cloned().unwrap();
@@ -611,7 +618,7 @@ impl DocumentView {
         let after = self.editor.read(cx).history_id();
         let review = &mut self.pii.review;
         if let (Some(old), Some(next)) = (policy_before, staged) {
-            review.restore_identity_snapshot(next);
+            review.stage_identity_snapshot(next);
             review.commit_identity_snapshot(before, after, old);
         }
         review.commit_replacements(after, added);
