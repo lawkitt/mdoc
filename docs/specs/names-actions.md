@@ -134,7 +134,7 @@ impl Vault {
 // crates/mdoc-pii/src/names.rs
 pub enum NameStep {
     Rename { name: NameId, from: String, to: String },
-    Category { name: NameId, from: Category, to: Category },
+    Category { name: NameId, from: Vec<(NameId, Category)>, to: Category },
     Merge { name: NameId, into: NameId },
     Unmerge { name: NameId, from: NameId },
 }
@@ -142,11 +142,13 @@ pub enum NameStep {
 
 - A name action leaves its `NameStep` in the acting document's history
   (Decision 39).
-- `Names::undo` issues the opposite: `rename` to `from`, `set_category`
-  to `from`, `unmerge(name)`, `merge(name, from)`; `redo` issues the
-  action again.
+- `Names::undo` issues the opposite: `rename` to `from`, each name of
+  `from` back to its category, `unmerge(name)`, `merge(name, from)`;
+  `redo` issues the action again. A `Category` step's `from` is every
+  name the action changed (Decision 72).
 - Each checks and acts under one lock. `undo` acts only while the table
-  is as the step left it: the alias is `to`; the category is `to`;
+  is as the step left it: the alias is `to`; `name`'s group is the names
+  of `from`, each of category `to`;
   `name` is linked to `into`; `name` has no link. `redo` acts only while
   it is as the step found it. Otherwise `Changed`, and nothing is
   written: an Undo never takes back another document's later rename or

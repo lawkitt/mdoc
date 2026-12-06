@@ -111,6 +111,10 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   `record_ai_read` answers `Ok(None)` when it moved, as for the Document's
   and the Project's. A name made in the Project between the check and the
   release bumps neither of those two.
+- Nor does another document's save that starts using a name this text
+  sends as a `left_off` wording ([names-saved.md](names-saved.md)). So
+  `record_ai_read` reads again, under its lock, whether each such wording
+  is still excused, and answers `Ok(None)` when one is not.
 
 ## The owner check
 
@@ -129,6 +133,7 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   the review of a document not stored yet, which nothing can have moved.
 - Both read from the owner's one `VaultNames`.
 - The tests: a reader paused between its reads while a move commits; a
-  connector read with a name made before its release; a mark, a rename,
+  connector read with a name made before its release, and one whose
+  `left_off` wording another document names before it; a mark, a rename,
   a Forget and an Undo from a tab whose document has just moved to
   another Project, and from one just filed: `Gone`, no table changed.

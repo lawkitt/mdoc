@@ -91,8 +91,8 @@ handles.
     handle's reads know every name its documents refer to.
 36. A record of an old shape is `Unconverted`: never `Damaged`, and
     never a record with an empty table.
-37. A reply edited keeps its id, and its tokens are those a new save of
-    that text would read.
+37. A reply edited keeps its id and the ids of the tokens it left as
+    they were; a token it adds or changes is one a new save would read.
 38. Every name of a linked group has one category: `merge` refuses two
     of different categories, and `set_category` changes the whole group.
 39. Within a window's session, until a move, a mark undone and made

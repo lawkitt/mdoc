@@ -58,6 +58,10 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
   other. The primary wording of the group a reply token's name shows in
   comes too, with the name that holds it, so the reply restores as it
   did where the destination links that name no differently (Decision 4).
+- With `back`, a token's name that `back` maps brings no such wording:
+  it returns to its own id, and restores as the source links it there.
+  So an Undo of a move adds the source no wording that only the
+  destination's links gave the reply (invariant 10).
 - Any other, a name on a merge link or one only an assignment refers to,
   comes with no wording: an alias and a link, which arrives, when new,
   as a name with no slot. No wording crosses that the document and its

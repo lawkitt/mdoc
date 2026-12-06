@@ -79,9 +79,14 @@ pub struct ReplyToken {
   `Vault::update_shared_reply(id, from, title, markdown)` stays. It
   keeps the id, so a Document promoted from the reply still points at
   it, with its app and creation time, and writes `title`, `markdown` and
-  `tokens` together, the tokens read again from the owner's table under
-  that lock, as a new save reads them. `NotFound` once the reply is
+  `tokens` together under one lock. `NotFound` once the reply is
   deleted, as today.
+- A token the edit leaves as it was, its text the same, keeps its stored
+  id: after a move that is the translated one, whatever the destination
+  gives its alias (Decision 59). Only a token the edit adds or changes is
+  read from the owner's table, as a new save reads it. The test: a reply
+  moved into a table where another name holds its token's alias, then
+  edited elsewhere.
 - `update_shared_reply_bound`, `save_shared_reply_bound` and the tab's
   reading they carried go.
 - Nothing else changes a reply's `markdown`. A move translates its

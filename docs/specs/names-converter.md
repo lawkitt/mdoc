@@ -28,8 +28,9 @@ impl Vault {
 
 - A record is of an *old shape* when its JSON, read as a value before any
   record is built from it, has: a `mapping` key (a Project, a Document);
-  a `review` whose `format` is below 3 (a Document); a `bindings` key or
-  no `tokens` list (a Reply).
+  a `review` whose `format` is below 3, or a place in its Project's
+  `unconverted` (a Document); a `bindings` key or no `tokens` list (a
+  Reply).
 - An Unfiled document that named nothing has no `mapping` key, which is
   not written empty; its review's format finds it, and its replies'
   shape finds them.
@@ -50,10 +51,20 @@ impl Vault {
   writes the table, the Project's record without its `mapping` and with
   its hints as ids (`project`), and each document and reply that
   converted.
+- Each owner converts under one `.lock`: its records and table are read,
+  admitted and committed under it, and an owner no longer listed then
+  is passed over. So two apps converting at once never commit a table
+  read before the other's commit, nor undo a Forget made since.
 - A document that fails is left as stored, and an Unfiled one keeps its
   `mapping`. Its owner is listed again at the next launch: what is still
   old is tried again, against the owner's table as it is then, and named
   again while it fails. An owner with nothing old left is not listed.
+- A Project's document with no review has no old shape of its own once
+  its Project's `mapping` is gone. So the converted Project's record
+  lists each such document that failed, `Project.unconverted: Vec<String>`,
+  and a document listed there is of an old shape (`Unconverted`, listed
+  by `unconverted`) until a later run converts it and takes it off. The
+  tests: such a document failed, then `refresh` and a relaunch.
 - `mdoc-convert` holds the only readers of the old formats, as verbatim
   serde copies: the old `Mapping`, `Identity`, `Reply` and `Binding`, and
   format 1 and 2 of `SavedReview` with `fill_keys`.
