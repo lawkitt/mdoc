@@ -1408,3 +1408,47 @@ fn a_move_renumbers_its_arrivals_in_the_source_table_s_order() {
         ("PERSON_3".to_owned(), "PERSON_4".to_owned())
     );
 }
+
+#[test]
+fn decision_66_a_filed_document_s_unfiled_rows_refuse() {
+    // #1649 item 1: filed, the document took its table's names along; the
+    // Unfiled place keeps only a view, whose rows refuse, as the Vault's do.
+    let mut model = model();
+    model.add_document(A, U, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.move_document(A, P).unwrap();
+    let left = row(U, "PERSON_1");
+    assert_eq!(model.rename(&left, "WITNESS"), Err(Refusal::NotApplicable));
+    assert_eq!(model.forget(&left), Err(Refusal::NotApplicable));
+    // Unfiled again by the Undo: its own table answers there.
+    model.undo(A).unwrap();
+    assert_eq!(model.rename(&left, "WITNESS"), Ok(()));
+}
+
+#[test]
+fn a_second_move_renumbers_in_the_order_the_first_admitted() {
+    // #1649 item 2: a move adds its new names in the source's order
+    // (names-moves.md: `Incoming` is in the source's order; names.md: a
+    // table's names are in creation order), a forgotten one included, so
+    // the next move renumbers them in that order too.
+    let mut model = model();
+    model.add_document(A, P, text(&["Anna", "Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.forget(&at(A, 1)).unwrap();
+    model.move_document(A, Q).unwrap();
+    assert_eq!(
+        (shown(&model, A, 0), shown(&model, A, 1)),
+        ("PERSON_1".to_owned(), "PERSON_2".to_owned())
+    );
+    let r = PlaceId(9);
+    model.create_place(r, PlaceKind::Project);
+    model.add_document(DocId(3), r, text(&["Peter", "Mr Jackson"]));
+    model.name_wording(DocId(3), &[0]).unwrap();
+    model.name_wording(DocId(3), &[1]).unwrap();
+    model.move_document(A, r).unwrap();
+    assert_eq!(
+        (shown(&model, A, 0), shown(&model, A, 1)),
+        ("PERSON_3".to_owned(), "PERSON_4".to_owned())
+    );
+}

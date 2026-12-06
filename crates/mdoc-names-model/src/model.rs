@@ -548,11 +548,12 @@ impl Model {
             At::Row { place, alias } => {
                 let table = self.places.get(place).ok_or(Refusal::NotApplicable)?;
                 // Decision 66: an Unfiled table goes with its document, so
-                // the place it left keeps only a view, whose rows refuse.
+                // a place it is not at now, filed or Unfiled elsewhere,
+                // keeps only a view, whose rows refuse.
                 let left = table.kind == PlaceKind::Unfiled
-                    && table
-                        .owner
-                        .is_some_and(|owner| self.unfiled.get(&owner) != Some(place));
+                    && (table.owner)
+                        .and_then(|owner| self.docs.get(&owner))
+                        .is_some_and(|doc| doc.place != *place);
                 if left {
                     return Err(Refusal::NotApplicable);
                 }
@@ -757,7 +758,12 @@ impl Model {
             .filter_map(|id| translation.get(id).copied())
             .filter(|id| !before.names.contains_key(id))
             .collect();
-        self.table_mut(to).name_arrivals(&before, &arrivals);
+        // It takes them in that order too, a forgotten one included, so a
+        // later move reads them in it.
+        let destination = self.table_mut(to);
+        destination.order.retain(|id| !arrivals.contains(id));
+        destination.order.extend(&arrivals);
+        destination.name_arrivals(&before, &arrivals);
         let keep_numbers = self.flaws.move_keeps_wording_numbers;
         let refs = self.docs[&doc].refs.clone();
         let destination = self.places.get_mut(&to).expect("a place");
