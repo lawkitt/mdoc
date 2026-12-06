@@ -29,6 +29,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 const KEY: [u8; 32] = [7; 32];
@@ -1134,6 +1135,112 @@ fn the_door_moves_as_the_model_3() {
 #[test]
 fn the_door_moves_as_the_model_4() {
     keeps_the_model_rules_moving(226..301);
+}
+
+/// Whether `ops` break a rule as the two runs above check them: without
+/// their moves, then with them where [`unexplained`] says so.
+fn breaks(ops: &[Op]) -> Result<(), Failure> {
+    let still: Vec<Op> = (ops.iter())
+        .filter(|op| !matches!(op.kind, Kind::MoveToProject | Kind::MoveToUnfiled))
+        .copied()
+        .collect();
+    check::run_against(VaultCore::new(), &still, false)?;
+    match unexplained(ops) {
+        true => with_moves(ops).1,
+        false => Ok(()),
+    }
+}
+
+/// The nightly's long run (`just names-core`, #1635): the model's
+/// sequences from `MDOC_NAMES_CORE_SEED` for `MDOC_NAMES_CORE_SECONDS`,
+/// by the model's own search, which shrinks the first that breaks a rule.
+/// With `MDOC_NAMES_CORE_FOUND`, it goes into that file as a pin for
+/// [`open::OPEN`], and the run passes: the nightly opens an issue with it
+/// (scripts/ci/found-issue.sh). A sequence in `OPEN` is not run.
+#[test]
+#[ignore = "the long run: just names-core"]
+fn the_door_keeps_the_model_rules_long() {
+    let number = |name: &str, or: u64| {
+        (std::env::var(name).ok()).map_or(or, |value| value.parse().expect("a number"))
+    };
+    let seconds = number("MDOC_NAMES_CORE_SECONDS", 300);
+    let seed = number("MDOC_NAMES_CORE_SEED", 1_000_000);
+    let until = Instant::now() + Duration::from_secs(seconds);
+    let open: Vec<Vec<Op>> = (open::OPEN.iter())
+        .map(|(seed, _, _)| generate::sequence(*seed))
+        .collect();
+    let check = |ops: &[Op]| match open.iter().any(|open| open == ops) {
+        true => Ok(()),
+        false => breaks(ops),
+    };
+    let found = match check::search(seed..u64::MAX, Some(until), check) {
+        Ok(ran) => return eprintln!("{ran} sequences from seed {seed}"),
+        Err(found) => found,
+    };
+    let check::Found { seed, ops, failure } = *found;
+    let pin = format!(
+        "seed {seed}: {failure}\n\n({seed}, {:?}, {}),\n",
+        failure.rule,
+        generate::rust(&ops)
+    );
+    match std::env::var_os("MDOC_NAMES_CORE_FOUND") {
+        Some(file) => {
+            eprintln!("{pin}");
+            std::fs::write(file, pin).expect("the found file");
+        }
+        None => panic!("{pin}"),
+    }
+}
+
+/// An open issue's sequence that passes is fixed: move it to
+/// [`open::FOUND`].
+#[test]
+fn every_open_sequence_still_fails() {
+    for (seed, rule, ops) in open::OPEN {
+        match breaks(ops) {
+            Ok(()) => panic!("seed {seed} passes:\n{}", generate::rust(ops)),
+            Err(failure) if failure.rule == *rule => {}
+            Err(failure) => panic!("seed {seed} fails for another reason: {failure}"),
+        }
+    }
+}
+
+/// Every sequence found and fixed still keeps the rules.
+#[test]
+fn every_found_sequence_passes() {
+    for (seed, ops) in open::FOUND {
+        if let Err(failure) = breaks(ops) {
+            panic!("seed {seed}: {failure}\n{}", generate::rust(ops));
+        }
+    }
+}
+
+/// The long run's sequences, as it writes them: (seed, the rule broken,
+/// the shortest steps).
+mod open {
+    #[allow(unused_imports)]
+    use mdoc_names_model::generate::{Kind::*, Op, op};
+
+    /// The ones that break a rule while their issue is open; the long run
+    /// skips their seeds.
+    pub const OPEN: &[(u64, &str, &[Op])] = &[
+        // #1638: undoing a move to Unfiled carries a name forgotten there
+        // back into the Project.
+        (
+            37000395,
+            "a move never changes a name the destination holds (Decision 21)",
+            &[
+                op(AddDocument, 2, 55160, 0),
+                op(Name, 2354, 34680, 14633),
+                op(MoveToUnfiled, 55847, 7289, 20291),
+                op(Forget, 25483, 6662, 34323),
+                op(Undo, 179, 0, 0),
+            ],
+        ),
+    ];
+
+    /// The ones fixed since, as they failed without their fix.
+    pub const FOUND: &[(u64, &[Op])] = &[];
 }
 
 #[test]

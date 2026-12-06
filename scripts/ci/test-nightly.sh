@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: scripts/ci/test-nightly.sh
-# scripts/ci/nightly-issue.sh, wrong-names-issue.sh and deny-ci.sh against a fake gh and just
+# scripts/ci/nightly-issue.sh, found-issue.sh and deny-ci.sh against a fake gh and just
 # and a scratch repository: no network. Bash 3.2 compatible.
 # Checks given to eval expand when they run.
 # shellcheck disable=SC2016
@@ -59,12 +59,22 @@ check "a green night closes it" grep -q '^issue close 42 --comment Green again: 
 
 : >"$tmp/gh.log"
 : >"$tmp/open"
-FOUND='seed 7: PERSON_1' bash scripts/ci/wrong-names-issue.sh >/dev/null
-check "a wrong name opens a bug issue" grep -q '^issue create .*--label bug' "$tmp/gh.log"
+FOUND='seed 7: PERSON_1' bash scripts/ci/found-issue.sh wrong-names >/dev/null
+check "a wrong name opens a bug issue" grep -q '^issue create --title Nightly: a sequence of steps gives a wrong name --label bug' "$tmp/gh.log"
 check "with the sequence" grep -q 'seed 7: PERSON_1' "$tmp/gh.log"
-FOUND='seed 8: PERSON_1' bash scripts/ci/wrong-names-issue.sh >/dev/null
+FOUND='seed 8: PERSON_1' bash scripts/ci/found-issue.sh wrong-names >/dev/null
 check "the next one comments on it" eval '[ "$(calls comment)" = 1 ] && [ "$(calls create)" = 1 ]'
-check "no sequence is an error" eval '! FOUND= bash scripts/ci/wrong-names-issue.sh >/dev/null 2>&1'
+check "no sequence is an error" eval '! FOUND= bash scripts/ci/found-issue.sh wrong-names >/dev/null 2>&1'
+check "no run named is an error" eval '! FOUND=x bash scripts/ci/found-issue.sh >/dev/null 2>&1'
+: >"$tmp/gh.log"
+: >"$tmp/open"
+FOUND='seed 9: a rule' bash scripts/ci/found-issue.sh names-model >/dev/null
+check "a broken rule of names opens its own bug issue" grep -q '^issue create --title Nightly: a sequence of steps breaks a rule of names --label bug' "$tmp/gh.log"
+check "naming where it is pinned" grep -q 'names_model\.rs' "$tmp/gh.log"
+: >"$tmp/gh.log"
+out=$(DRY_RUN=1 FOUND='seed 9: a rule' bash scripts/ci/found-issue.sh names-model)
+check "a dry run calls no gh" [ ! -s "$tmp/gh.log" ]
+check "and prints the issue" eval 'grep -q "^would open or comment on \"Nightly: a sequence of steps breaks a rule of names\"" <<<"$out" && grep -q "seed 9: a rule" <<<"$out"'
 : >"$tmp/open"
 
 check "no arguments is an error" eval '! bash scripts/ci/nightly-issue.sh >/dev/null 2>&1'
