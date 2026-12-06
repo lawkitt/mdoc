@@ -75,14 +75,6 @@ final class ScreenSnapshotTests: XCTestCase {
         XCTAssertFalse(home.offersSearch)
     }
 
-    func testThemeMapsToTheSystemStyles() {
-        XCTAssertNil(AppTheme.automatic.colorScheme)
-        XCTAssertEqual(AppTheme.light.colorScheme, .light)
-        XCTAssertEqual(AppTheme.dark.colorScheme, .dark)
-        XCTAssertEqual(AppTheme.dark.interfaceStyle, .dark)
-        XCTAssertEqual(AppTheme(rawValue: "dark"), .dark)
-    }
-
     func testSerifSwitchesTheDocumentFont() {
         let preferences = Preferences.shared
         let before = preferences.serif

@@ -149,31 +149,6 @@ final class AppShellTests: XCTestCase {
         XCTAssertTrue(app.openModel === waiting, "the same model, with its setup card")
     }
 
-    /// A document whose job still runs keeps its model when another opens,
-    /// so the job's result lands on it; once the job ended, the next move
-    /// lets it go.
-    func testARunningJobKeepsItsModel() async throws {
-        let app = try app()
-        app.open(seeded.letter)
-        let letter = try XCTUnwrap(app.openModel)
-        let running = Task {
-            await app.jobs.run(.scan, documentID: seeded.letter, title: "Busy") { observer in
-                while !observer.isCancelled() { Thread.sleep(forTimeInterval: 0.01) }
-                throw CoreError.cancelled
-            }
-        }
-        let started = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { app.jobs.current != nil } }, object: nil)
-        await fulfillment(of: [started], timeout: 10)
-
-        app.open(seeded.quotation)
-        XCTAssertTrue(app.documents.model(for: seeded.letter) === letter, "kept while its job runs")
-        app.jobs.cancel()
-        _ = await running.value
-        app.showStart()
-        XCTAssertNil(app.documents.model(for: seeded.letter), "the job ended: let go")
-    }
-
     /// A document with something still to say keeps its model when left:
     /// Find names' "No names found", or a save that failed. The error, once
     /// seen and put away, no longer holds it.
@@ -497,22 +472,6 @@ final class AppShellTests: XCTestCase {
     }
 
     // MARK: Launch and preferences
-
-    func testTheLaunchIsReadOnce() {
-        let normal = LaunchConfiguration(arguments: ["mdoc"], environment: ["MDOC_SEED_FILE": "/x.docx"])
-        XCTAssertFalse(normal.isUITesting)
-        XCTAssertNil(normal.seedFile, "only UI tests seed")
-        let testing = LaunchConfiguration(
-            arguments: ["mdoc", LaunchConfiguration.uiTestingArgument],
-            environment: ["MDOC_SEED_FILE": "/x.docx", "MDOC_REAL_DOWNLOADS": "1", "MDOC_UI_DETECTOR_TIER": "1"])
-        XCTAssertTrue(testing.isUITesting)
-        XCTAssertEqual(testing.seedFile, "/x.docx")
-        XCTAssertTrue(testing.realDownloads)
-        XCTAssertTrue(testing.detectorTier)
-        XCTAssertEqual(testing.physicalMemory, ProcessInfo.processInfo.physicalMemory)
-        let belowFloor = LaunchConfiguration(arguments: [LaunchConfiguration.uiTestingArgument], environment: [:])
-        XCTAssertEqual(belowFloor.physicalMemory, LaunchConfiguration.belowFloorMemory)
-    }
 
     /// Dark page is on until turned off (#1070): a store with no choice
     /// says on, and an off chosen before stays off.

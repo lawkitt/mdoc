@@ -1,14 +1,14 @@
 import UIKit
 import XCTest
 
-/// A selection copied by hand (#1209): its menu
-/// says what it holds, as the core's check finds it. Copy for a clean
-/// selection; Replace N and copy, then Copy with names, with names in it
-/// not replaced; Copy with names alone in a document never scanned. The
-/// copy items come first, then Hide name, then Select All, and Share, Look
-/// Up, Translate and Search Web never show. A copy not known to be clean is
-/// marked as a restored reply's copy is: on this device only, and gone
-/// after a while, which `MDOC_MARKED_LIFETIME` makes a few seconds here.
+/// A selection copied by hand (#1209): its menu says what it holds, as the
+/// core's check finds it. With names in it not replaced, Replace N and copy
+/// comes first, then Copy with names, and Share, Look Up, Translate and
+/// Search Web never show. A restored reply's copy is marked: on this device
+/// only, and gone after a while, which `MDOC_MARKED_LIFETIME` makes a few
+/// seconds here. The other menus (a clean selection, a document never
+/// scanned, below the floor, a table cell, edit mode) are
+/// SelectionCopyTests'.
 final class SelectionCopyUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -22,15 +22,13 @@ final class SelectionCopyUITests: XCTestCase {
 
     // MARK: Steps
 
-    /// Launches with `seed` imported and opens its document `title`, or
-    /// with a typed document when `seed` is nil.
+    /// Launches with `seed` imported and opens its document `title`.
     @MainActor
-    private func open(_ seed: String, title: String, detectorTier: Bool = false) -> XCUIApplication {
+    private func open(_ seed: String, title: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-mdoc-ui-testing"]
         app.launchEnvironment["MDOC_SEED_FILE"] = MdocUITest.repo.appendingPathComponent(seed).path
         app.launchEnvironment["MDOC_MARKED_LIFETIME"] = String(Self.lifetime)
-        if detectorTier { app.launchEnvironment["MDOC_UI_DETECTOR_TIER"] = "1" }
         app.launch()
         let row = MdocUITest.listedRow(app, title: title)
         XCTAssertTrue(row.waitForExistence(timeout: 120))
@@ -39,15 +37,14 @@ final class SelectionCopyUITests: XCTestCase {
         return app
     }
 
-    /// A long press on the text's first word, from the top (a double tap
-    /// in edit mode, where a long press moves the caret): it is selected
+    /// A long press on the text's first word, from the top: it is selected
     /// and its menu shows.
     @MainActor
-    private func selectFirstWord(_ app: XCUIApplication, doubleTap: Bool = false) {
+    private func selectFirstWord(_ app: XCUIApplication) {
         let text = app.textViews["document-text"]
         for _ in 0..<3 { text.swipeDown(velocity: .fast) }
         let word = text.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.04))
-        if doubleTap { word.doubleTap() } else { word.press(forDuration: 1.0) }
+        word.press(forDuration: 1.0)
     }
 
     /// Select All in the open menu: the whole text selected, and its menu
@@ -150,29 +147,6 @@ final class SelectionCopyUITests: XCTestCase {
 
     // MARK: Tests
 
-    /// A Ready document: a selection's plain Copy, first in its menu,
-    /// then Hide name and Select All; the copy is ordinary.
-    @MainActor
-    func testAReadyDocumentsSelectionCopiesPlainly() throws {
-        let app = open(ReadyChecksUITests.noNames, title: "no-names")
-        selectFirstWord(app)
-        let copy = item("copy-selection", app)
-        XCTAssertEqual(copy.label, "Copy")
-        let shown = shownItems(app)
-        XCTAssertEqual(shown.first, "copy-selection", "\(shown)")
-        let hide = try XCTUnwrap(shown.firstIndex(of: "hide-name"), "\(shown)")
-        XCTAssertLessThan(hide, try XCTUnwrap(shown.firstIndex { $0 == "Select All" || $0 == "select-all" }), "\(shown)")
-        XCTAssertFalse(menuElement("copy-with-names", app).exists)
-        XCTAssertFalse(menuElement("replace-and-copy", app).exists)
-        expectNothingSendsOn(app)
-
-        clearClipboard()
-        copy.tap()
-        expectCopied()
-        expectMarked(false)
-        expectPastes("visit", app)
-    }
-
     /// Names in it not replaced: Replace 1 and copy, then Copy with names.
     /// Replace 1 and copy replaces the email in the text, and the copy
     /// holds its alias whole: pasted back, one value is restored.
@@ -215,118 +189,6 @@ final class SelectionCopyUITests: XCTestCase {
         expectPastes(MdocUITest.email, restored: 1, app)
     }
 
-    /// A name kept as written: Copy with names alone, and the copy is
-    /// marked.
-    @MainActor
-    func testAKnownNameWrittenOutCopiesWithNamesMarked() throws {
-        let app = open(MdocUITest.defaultSeed, title: MdocUITest.title)
-        let text = app.textViews["document-text"]
-        let email = text.links[MdocUITest.email].firstMatch
-        XCTAssertTrue(email.waitForExistence(timeout: 30))
-        MdocUITest.tapAboveBottomBar(email, in: text, app)
-        let keep = app.buttons["review-keep"]
-        XCTAssertTrue(keep.waitForExistence(timeout: MdocUITest.timeout))
-        keep.tap()
-        if app.buttons["review-end"].exists { app.buttons["review-end"].tap() }
-
-        selectFirstWord(app)
-        _ = item("hide-name", app)
-        selectAll(app)
-        let copy = item("copy-with-names", app)
-        XCTAssertEqual(copy.label, "Copy with names")
-        XCTAssertFalse(menuElement("replace-and-copy", app).exists)
-        XCTAssertFalse(menuElement("copy-selection", app).exists)
-        expectNothingSendsOn(app)
-
-        clearClipboard()
-        copy.tap()
-        expectCopied()
-        expectMarked(true)
-    }
-
-    /// A document never scanned, on a phone that finds names: Copy with
-    /// names alone, marked.
-    @MainActor
-    func testADocumentNeverScannedCopiesWithNamesMarked() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-mdoc-ui-testing"]
-        app.launchEnvironment["MDOC_UI_DETECTOR_TIER"] = "1"
-        app.launchEnvironment["MDOC_MARKED_LIFETIME"] = String(Self.lifetime)
-        app.launch()
-        MdocUITest.revealSidebar(app)
-        app.buttons["new-menu"].firstMatch.tap()
-        let new = app.collectionViews.buttons["New document"].firstMatch
-        XCTAssertTrue(new.waitForExistence(timeout: MdocUITest.timeout))
-        new.tap()
-        let done = app.buttons["done-editing"]
-        XCTAssertTrue(done.waitForExistence(timeout: MdocUITest.timeout))
-        let text = app.textViews["document-text"]
-        XCTAssertTrue(text.waitForExistence(timeout: MdocUITest.timeout))
-        text.typeText("Lunch notes\nThe park is lovely today.")
-        done.tap()
-        XCTAssertTrue(
-            app.buttons["primary-action"].wait(until: NSPredicate(format: "label == 'Find names'"), timeout: MdocUITest.timeout))
-
-        selectFirstWord(app)
-        let copy = item("copy-with-names", app)
-        XCTAssertFalse(menuElement("copy-selection", app).exists)
-        XCTAssertFalse(menuElement("replace-and-copy", app).exists)
-        clearClipboard()
-        copy.tap()
-        expectCopied()
-        expectMarked(true)
-    }
-
-    /// Below the floor, a typed document whose names nobody said were
-    /// checked: a selection copies with names, marked, and never asks
-    /// (item 48). Once Copy for AI's question is answered, it copies
-    /// plainly.
-    @MainActor
-    func testBelowTheFloorAnUncheckedDocumentCopiesMarkedWithoutAsking() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-mdoc-ui-testing"]
-        app.launchEnvironment["MDOC_MARKED_LIFETIME"] = String(Self.lifetime)
-        app.launch()
-        MdocUITest.revealSidebar(app)
-        app.buttons["new-menu"].firstMatch.tap()
-        let new = app.collectionViews.buttons["New document"].firstMatch
-        XCTAssertTrue(new.waitForExistence(timeout: MdocUITest.timeout))
-        new.tap()
-        let done = app.buttons["done-editing"]
-        XCTAssertTrue(done.waitForExistence(timeout: MdocUITest.timeout))
-        let text = app.textViews["document-text"]
-        XCTAssertTrue(text.waitForExistence(timeout: MdocUITest.timeout))
-        text.typeText("Lunch notes\nThe park is lovely today.")
-        done.tap()
-        XCTAssertTrue(
-            app.buttons["primary-action"].wait(until: NSPredicate(format: "label BEGINSWITH 'Share'"), timeout: MdocUITest.timeout))
-
-        selectFirstWord(app)
-        let marked = item("copy-with-names", app)
-        XCTAssertFalse(menuElement("copy-selection", app).exists)
-        clearClipboard()
-        marked.tap()
-        expectCopied()
-        XCTAssertFalse(app.alerts.firstMatch.exists, "a selection's Copy asked")
-        expectMarked(true)
-
-        app.buttons["copy-for-ai"].firstMatch.tap()
-        let asked = app.alerts["Check the names yourself"]
-        XCTAssertTrue(asked.waitForExistence(timeout: MdocUITest.timeout), "no question")
-        asked.buttons["I checked the names myself"].tap()
-        XCTAssertTrue(asked.waitForNonExistence(timeout: MdocUITest.timeout))
-
-        // A new selection is checked afresh.
-        text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        selectFirstWord(app)
-        let plain = item("copy-selection", app)
-        XCTAssertFalse(menuElement("copy-with-names", app).exists)
-        clearClipboard()
-        plain.tap()
-        expectCopied()
-        expectMarked(false)
-    }
-
     /// Replace N on the bar: every name replaced, so the document is Ready
     /// and its bar has Paste.
     @MainActor
@@ -335,49 +197,6 @@ final class SelectionCopyUITests: XCTestCase {
         XCTAssertTrue(primary.wait(until: NSPredicate(format: "label BEGINSWITH 'Replace'"), timeout: MdocUITest.timeout))
         primary.tap()
         XCTAssertTrue(primary.wait(until: NSPredicate(format: "label BEGINSWITH 'Share'"), timeout: MdocUITest.timeout))
-    }
-
-    /// A table cell's selection has the same menu: a clean cell copies
-    /// plainly, as written.
-    @MainActor
-    func testATableCellCopies() throws {
-        let app = open(MdocUITest.markdownFixture, title: MdocUITest.markdownTitle)
-        replaceAll(app)
-        let cell = TableEditingUITests.cell(app, "Депозит")
-        XCTAssertTrue(cell.waitForExistence(timeout: 10))
-        let text = app.textViews["document-text"]
-        let clear = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 160)
-        for _ in 0..<8 where !clear.contains(cell.frame) {
-            text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-                .press(forDuration: 0.05, thenDragTo: text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
-        }
-        cell.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 1.0)
-        let copy = item("copy-selection", app)
-        expectNothingSendsOn(app)
-        clearClipboard()
-        copy.tap()
-        expectCopied()
-        expectMarked(false)
-        expectPastes("Депозит", app)
-    }
-
-    /// Edit mode copies to the system clipboard, as written: a clean
-    /// selection's copy is ordinary, and it pastes in another app.
-    @MainActor
-    func testEditModeCopiesToTheSystemClipboard() throws {
-        let app = open(ReadyChecksUITests.noNames, title: "no-names")
-        let edit = app.buttons["edit-button"]
-        XCTAssertTrue(edit.waitForExistence(timeout: 30))
-        edit.tap()
-        XCTAssertTrue(app.buttons["done-editing"].waitForExistence(timeout: MdocUITest.timeout))
-        selectFirstWord(app, doubleTap: true)
-        let copy = app.menuItems["Copy"].firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: MdocUITest.timeout), "no Copy in edit mode: \(shownItems(app))")
-        expectNothingSendsOn(app)
-        clearClipboard()
-        copy.tap()
-        expectCopied()
-        expectMarked(false)
     }
 
     /// #1228: a restored reply holds real names. Its selection's menu is

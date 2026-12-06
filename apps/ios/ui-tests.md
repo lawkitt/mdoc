@@ -3,6 +3,20 @@
 The app's UI tests (`mdocUITests`) and the device tests. Building and running
 them: [the app's README](README.md).
 
+## The smoke set
+
+The Simulator UI tests are a smoke set, one or two per main flow end to end:
+open, review, share masked and restore (`ReviewFlowUITests`); a new document
+(`NewDocumentUITests`); edit mode and saving (`EditModeUITests`); notes
+(`NotesPromoteUITests`); projects (`ProjectPageUITests`); the Original
+(`OriginalChromeUITests`); Ask AI and the hand-off gates (`NamesCheckedUITests`,
+`ReadyChecksUITests`, `SelectionCopyUITests`, `HandOffRefusalUITests`); and
+names (`Identities*UITests`). A behaviour's details, its words, a key's or a
+menu's other paths belong in the unit tests (`mdocTests`), which drive the
+same views far faster; a new UI test earns its place only for a flow none of
+these walks, or a bug that reached users. `SurveyUITests` takes screenshots
+only with `MDOC_SURVEY=1`, off the queue.
+
 ## Device UI tests
 
 The Simulator refuses `BGContinuedProcessingTask`, so only a phone runs a
@@ -31,8 +45,10 @@ the app past iOS's grace); the SE, or `below-floor`, runs
 ## Timing
 
 Editing's budgets are a keystroke's restyle under 8 ms and a structural core
-call under 16 ms on the 37-page legal opinion; `LivePreviewUITests` measures
-both nightly (`TEST_RUNNER_MDOC_TIMING_TESTS=1`) without a threshold.
+call under 16 ms on the 37-page legal opinion; no UI test measures them, as
+a Simulator's times are noise. The one timing test is `CoreWiringTests`'
+review tap, a unit test the nightly runs (`TEST_RUNNER_MDOC_TIMING_TESTS=1`)
+without a threshold.
 
 ## How UI tests launch the app
 

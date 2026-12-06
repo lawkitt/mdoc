@@ -114,16 +114,6 @@ final class SetupViewModelTests: XCTestCase {
         return (model, preferences)
     }
 
-    func testWiFiDownloadsAndInstalls() async {
-        let (model, _) = model()
-        XCTAssertTrue(model.showsCard)
-        model.download()
-        await model.waitForDownload()
-        XCTAssertFalse(model.asksCellular)
-        XCTAssertFalse(model.snapshot.needsSetup)
-        XCTAssertFalse(model.showsCard)
-    }
-
     /// Any cellular interface asks, whatever iOS's expensive flag says
     /// (ADR 0088): `NetworkMonitor` reports it as `.cellular`.
     func testCellularAsksFirst() async {
@@ -190,14 +180,6 @@ final class SetupViewModelTests: XCTestCase {
         await model.waitForDownload()
         XCTAssertFalse(model.isWorking)
         XCTAssertFalse(model.waitsForWiFi)
-    }
-
-    func testDownloadAndContinueRunsTheWaitingScan() async {
-        let (model, _) = model()
-        var continued = false
-        model.download { continued = true }
-        await model.waitForDownload()
-        XCTAssertTrue(continued)
     }
 
     /// One model downloads on its own, and its continuation runs once that

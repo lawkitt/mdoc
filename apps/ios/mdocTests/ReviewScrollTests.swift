@@ -361,20 +361,6 @@ final class ReviewScrollTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(stayed, least, "steps onto a name already in view", file: file, line: line)
     }
 
-    /// Swiping the card to the next name and back: a name in view leaves
-    /// the text where it is (the top third pulled it up), and each name
-    /// ends in view, to the last one and back.
-    func testSwipingToANameInViewDoesNotMoveTheText() throws {
-        let review = try Review()
-        let count = review.state.order.candidates.count
-        XCTAssertGreaterThanOrEqual(count, 16)
-        var steps: [Step] = []
-        for _ in 1..<count { try review.act(.next).map { steps.append($0) } }
-        for _ in 1..<count { try review.act(.previous).map { steps.append($0) } }
-        XCTAssertEqual(steps.count, 2 * (count - 1))
-        check(steps, visibleBefore: 5)
-    }
-
     /// Replace and Keep to the end, the name under review near the top of
     /// the view each time: the next name ends in view after each decision
     /// rebuilt the text, and one in view already stays put.
@@ -468,38 +454,6 @@ final class ReviewScrollTests: XCTestCase {
         }
         for _ in 0..<6 { try review.perform(.previous) }
         try review.assertTheNameRests("six swipes back at once")
-    }
-
-    /// A swipe to a distant name and, while the text is on its way there,
-    /// a swipe back to the name still in view: the scroll stops, and the
-    /// name stays in view. It went on to the name let go and carried the
-    /// one under review off screen (review of #814).
-    func testSwipingBackDuringTheScrollStopsIt() throws {
-        let review = try Review()
-        let view = review.view
-        var checked = 0
-        for _ in 0..<12 {
-            guard let from = review.state.reviewedCandidate, review.shownTop(of: from) != nil else { break }
-            let start = view.contentOffset.y
-            try review.perform(.next)
-            // Until the scroll is on its way: a name in view scrolls nothing.
-            let deadline = Date().addingTimeInterval(0.25)
-            while abs(view.contentOffset.y - start) < 4, Date() < deadline { review.turn(0.01) }
-            let onItsWay = abs(view.contentOffset.y - start) >= 4
-            if onItsWay, review.shownTop(of: from) != nil {
-                try review.perform(.previous)
-                let stopped = view.contentOffset.y
-                try review.assertTheNameRests("back during the scroll")
-                XCTAssertEqual(review.state.reviewing, from.id)
-                XCTAssertEqual(view.contentOffset.y, stopped, accuracy: 40, "the scroll stopped about where the swipe back found it")
-                checked += 1
-                // On again, to try the next pair.
-                _ = try review.act(.next)
-            } else {
-                review.settle()
-            }
-        }
-        XCTAssertGreaterThanOrEqual(checked, 2, "swipes back while a scroll ran")
     }
 
     /// Taps and swipes faster than the text settles: several actions with

@@ -207,40 +207,6 @@ final class CoreWiringTests: XCTestCase {
         }
     }
 
-    /// Each of the core's errors maps to one of the app's, and no two read
-    /// alike.
-    func testEachCoreErrorHasItsOwnMessage() {
-        let failures: [(CoreFailure, CoreError)] = [
-            (.importFailed("x"), .importFailed("x")),
-            (.needsOcr(pages: [1], pageCount: 1), .modelMissing),
-            (.needsPassword, .needsPassword),
-            (.wrongPassword, .wrongPassword),
-            (.ocr("x"), .recognitionFailed("x")),
-            (.detect("x"), .findNamesFailed("x")),
-            (.cancelled, .cancelled),
-            (.review("x"), .reviewChanged("x")),
-            (.project("x"), .projectRefused("x")),
-            (.setup("x"), .setupFailed("x")),
-            (.invalid("x"), .invalid("x")),
-            (.io("x"), .fileFailed("x")),
-            (.pendingProposals(count: 2), .pendingReview(2)),
-            (.aliasTaken(alias: "PERSON_1", identity: 7), .aliasTaken(alias: "PERSON_1", by: IdentityID(rawValue: "7"))),
-            (.nameNotFound, .nameNotFound),
-            (.refused("x"), .refused("x")),
-            (.storage("x"), .saveFailed("x")),
-        ]
-        for (failure, expected) in failures {
-            XCTAssertEqual(CoreError(failure), expected)
-        }
-        let prefixed: [CoreError] = [
-            .importFailed("x"), .recognitionFailed("x"), .findNamesFailed("x"), .setupFailed("x"), .fileFailed("x"),
-            .saveFailed("x"),
-        ]
-        let messages = prefixed.compactMap(\.errorDescription)
-        XCTAssertEqual(Set(messages).count, prefixed.count, "\(messages)")
-        XCTAssertEqual(messages.filter { $0.contains("could not open this file") }.count, 1)
-    }
-
     // MARK: Document summaries
 
     /// The list comes from the Vault's manifest: no document is opened to

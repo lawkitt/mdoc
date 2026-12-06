@@ -8,7 +8,7 @@ third-party Swift packages.
 ```sh
 just ios-app
 just ios-test
-just ios-test "iPhone 17" mdocUITests/LivePreviewUITests   # only these
+just ios-test "iPhone 17" mdocUITests/EditModeUITests   # only these
 ```
 
 They need the Xcode and Simulator runtime pinned in `scripts/tools.env`: on a

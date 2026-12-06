@@ -110,19 +110,6 @@ extension MdocUITest {
             "a tap in the text brings the keyboard")
     }
 
-    /// ⌘↓ from the hardware keyboard: the caret to the end of the text. The
-    /// first hardware key after typing on the software keyboard hides that
-    /// keyboard, and on a slow runner the key itself can be lost in the
-    /// switch (the caret stayed at the start in queue run 42740103288), so
-    /// once the software keyboard has gone ⌘↓ is pressed again; at the end
-    /// it changes nothing.
-    @MainActor
-    static func caretToTheEnd(_ app: XCUIApplication) {
-        app.typeKey(.downArrow, modifierFlags: .command)
-        app.keyboards.firstMatch.wait(until: NSPredicate(format: "exists == false"), timeout: 2)
-        app.typeKey(.downArrow, modifierFlags: .command)
-    }
-
     /// Where the caret draws inside `element`, in screen points: the
     /// pixels that change while it blinks, nothing else on screen moving.
     /// Looks at the element's left `share` only, away from the scroll
@@ -249,4 +236,69 @@ extension MdocUITest {
         if close.exists { close.tap() }
         _ = close.waitForNonExistence(timeout: 5)
     }
+}
+
+/// Table editing in live preview (ADR 0109, 0110): the steps
+/// SurveyUITests' table screens take. A tap on a drawn cell puts the
+/// caret there and typing goes into that cell.
+enum TableEditingUITests {
+    /// Opens the Markdown fixture in edit mode in live preview, the
+    /// keyboard hidden so its table shows, and taps the cell holding
+    /// `cell`: the caret goes in it and the keyboard comes up.
+    @MainActor
+    static func editCell(_ cell: String) -> (XCUIApplication, XCUIElement) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-mdoc-ui-testing"]
+        app.launchEnvironment["MDOC_SEED_FILE"] = MdocUITest.repo.appendingPathComponent(MdocUITest.markdownFixture).path
+        app.launch()
+        let row = MdocUITest.documentRow(app, title: MdocUITest.markdownTitle)
+        XCTAssertTrue(row.waitForExistence(timeout: 120))
+        row.tap()
+        XCTAssertTrue(app.textViews["document-text"].waitForExistence(timeout: 30))
+        let edit = app.buttons["edit-button"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 30))
+        edit.tap()
+        // No selection: the keyboard waits for the tap in the cell (ADR 0110).
+        XCTAssertTrue(app.buttons["done-editing"].waitForExistence(timeout: MdocUITest.timeout))
+        return (app, tapCell(cell, app))
+    }
+
+    /// Taps the cell holding `cell` past its text's end, the text dragged
+    /// up first while the cell is under a bar: the caret goes to the end
+    /// of the cell's text and the keyboard comes up.
+    @MainActor
+    @discardableResult
+    static func tapCell(_ cell: String, _ app: XCUIApplication) -> XCUIElement {
+        let target = Self.cell(app, cell)
+        // The cells take no touches in edit mode (the grid does): the
+        // cell is found, and the grid under it tapped.
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "the cell \(cell) shows")
+        // While the table is under a bar, the text is dragged up until the
+        // cell is clear of the bars.
+        let text = app.textViews["document-text"]
+        let clear = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 120)
+        for _ in 0..<8 where !clear.contains(target.frame) {
+            text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+        }
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(target.frame), "the cell \(cell) is on screen")
+        // Past the text's end: the caret at the end of the cell's text.
+        target.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["toolbar-bold"].waitForExistence(timeout: 10), "the keyboard comes back")
+        return target
+    }
+
+    /// The grid's cell whose text is `text`: a text view of its own.
+    @MainActor
+    static func cell(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.textViews.matching(NSPredicate(format: "value == %@", text)).firstMatch
+    }
+}
+
+/// A partial import's notice, for SurveyUITests' notice-card screen. A
+/// phone's import reads scanned pages rather than skip them, so the notice
+/// comes from `MDOC_UI_NOTICE`.
+enum NoticeCardUITests {
+    /// The notice the import leaves.
+    static let notice = "Partial import: pages 2, 5 of 5 require OCR and were skipped."
 }

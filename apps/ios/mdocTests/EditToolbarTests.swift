@@ -58,7 +58,7 @@ final class EditToolbarTests: XCTestCase, TextViewHarnessTests {
     /// The toolbar is as tall as its buttons and margins wherever it is not
     /// at the screen's bottom, and at the bottom, with a hardware keyboard,
     /// it clears the home indicator. (`rc.7`'s gap above the keyboard came
-    /// from the keyboard's own window: `EditToolbarUITests` measures it.)
+    /// from the keyboard's own window, out of a unit test's reach.)
     func testTheToolbarLeavesHomeIndicatorRoomOnlyAtTheScreensBottom() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
