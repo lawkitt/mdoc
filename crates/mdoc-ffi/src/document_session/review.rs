@@ -844,7 +844,9 @@ impl ReviewText {
         for (id, key) in &plan.keys {
             self.review.rekey(*id, key).map_err(CoreError::review)?;
         }
-        if !plan.changes.is_empty() || !plan.merges.is_empty() {
+        // Its door may show the Project's aliases already: the text follows.
+        let behind = (self.review.alias_corrections(&self.text)).is_ok_and(|p| !p.is_empty());
+        if !plan.changes.is_empty() || !plan.merges.is_empty() || behind {
             self.follow_since(old.clone(), &plan.changes, &plan.merges, &[])?;
         }
         // Joining again (each save does, against the Project as stored now)

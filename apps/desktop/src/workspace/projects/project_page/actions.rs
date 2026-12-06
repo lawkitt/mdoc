@@ -192,6 +192,7 @@ impl Workspace {
         };
         self.write_project(id, cx);
         let ids: Vec<String> = forgotten.iter().map(|i| i.id.clone()).collect();
+        self.projects.forget_names(id, &ids);
         let aliases: Vec<&str> = (forgotten.iter())
             .flat_map(|i| {
                 std::iter::once(i.alias.as_str()).chain(i.previous.iter().map(String::as_str))

@@ -86,11 +86,13 @@ impl LocalNames {
     }
 
     /// `names` under their ids, each with its aliases and wordings; an id
-    /// held already takes the aliases and wordings it lacks. The ids
-    /// merged into one are linked into it.
+    /// held already takes the aliases and wordings it lacks, but for a
+    /// forgotten one, which takes no wording. The ids merged into a name
+    /// new to it are linked into it.
     pub fn adopt(&self, names: &[ExportedIdentity]) {
         let mut table = self.lock();
         let mut new = HashSet::new();
+        let mut taught = false;
         for name in names.iter().filter(|name| !name.id.is_empty()) {
             let at = match table.at.get(&name.id) {
                 Some(&at) => at,
@@ -110,9 +112,15 @@ impl LocalNames {
             for alias in std::iter::once(&name.alias).chain(&name.previous) {
                 table.hold(at, alias);
             }
+            // A forgotten name stays forgotten: no wording of it comes
+            // back (rollup #1630, finding 2).
+            if table.names[at].forgotten() {
+                continue;
+            }
             for wording in &name.originals {
                 if table.names[at].number_of(wording).is_none() {
                     table.names[at].wordings.push(Some(wording.clone()));
+                    taught = true;
                 }
             }
         }
@@ -143,6 +151,33 @@ impl LocalNames {
                     let _ = table.link(absorbed, &name.id);
                 }
             }
+        }
+        // A wording or name it took is a change an open review's index
+        // follows (#1650's review, finding 3).
+        if taught || !new.is_empty() {
+            table.revision += 1;
+        }
+    }
+
+    /// Names its mapping forgot, each `(id, alias, category)`: held
+    /// forgotten, so no review that still has one gives it a wording back
+    /// (#1650's review, finding 1).
+    pub fn hold_forgotten(&self, names: &[(NameId, String, Category)]) {
+        let mut table = self.lock();
+        for (id, alias, category) in names.iter().filter(|(id, _, _)| !id.is_empty()) {
+            let at = match table.at.get(id) {
+                Some(&at) => at,
+                None => table.push(Name {
+                    id: id.clone(),
+                    custom: false,
+                    ..Name::alias_only(alias.clone(), *category)
+                }),
+            };
+            let name = &mut table.names[at];
+            if name.wordings.is_empty() {
+                name.wordings.push(None);
+            }
+            name.wordings.iter_mut().for_each(|w| *w = None);
         }
     }
 

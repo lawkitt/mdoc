@@ -3218,6 +3218,505 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 1, 2, true),
         ],
     ),
+    // Found by #1572's sweep, on main as well: two members each mark
+    // Northwind, both move into one new Project and save it as two
+    // identities; a merge then leaves it merged and apart.
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        2025,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // The same, the merge made in the other member.
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        2085,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+    // #1568. Seed 672's class F sequence, out of FOUND: Dmitry arrives
+    // linked into Anna's group (PERSON_3 into PERSON_1) while the Project
+    // holds him apart as PERSON_5, one wording on two records. The wording
+    // check now judges a group by its root.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        672,
+        &[
+            op(Mark, 1, 1, true),
+            op(Mark, 2, 2, true),
+            op(Apply, 2, 0, true),
+            op(Save, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 5, true),
+            op(Merge, 2, 2, true),
+            op(Move, 2, 5, true),
+        ],
+    ),
+    // From the sweep of 1-2024 on the checks the #1556 review asked for:
+    // one wording on two records, then a merge (#1568).
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        667,
+        &[
+            op(Mark, 0, 3, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Scan, 1, 0, true),
+            op(Merge, 1, 5, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        924,
+        &[
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Scan, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(UndoMove, 0, 0, true),
+            op(Merge, 0, 4, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1000,
+        &[
+            op(Mark, 0, 1, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 1, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1029,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 1, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 0, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1098,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 0, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1188,
+        &[
+            op(Mark, 0, 2, true),
+            op(Mark, 1, 3, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1279,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 2, 0, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1338,
+        &[
+            op(Mark, 0, 2, true),
+            op(Mark, 1, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Forget, 0, 0, true),
+            op(Merge, 2, 9, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1357,
+        &[
+            op(Mark, 0, 4, true),
+            op(Mark, 1, 4, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 1, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1474,
+        &[
+            op(Mark, 0, 3, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 0, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1662,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 4, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1833,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+    // No merge: two members follow a third into a new Project, and one
+    // alias names two ids among them. Seed 672 once more, a third sequence
+    // (the two above in FOUND are fixed).
+    // #1553.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        672,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 1, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 5, true),
+            op(Move, 2, 5, true),
+        ],
+    ),
+    // No move after the merge: a Forget in another member right after a
+    // merge leaves a name merged and apart in one Project.
+    // #1552.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        622,
+        &[
+            op(Mark, 0, 4, true),
+            op(Mark, 1, 0, true),
+            op(Mark, 1, 3, true),
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 11, true),
+            op(Forget, 1, 5, true),
+        ],
+    ),
+    // The same, the Forget in the member that merged.
+    // #1552.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1518,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 2, true),
+            op(Mark, 1, 3, true),
+            op(Scan, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 5, true),
+            op(Forget, 2, 7, true),
+        ],
+    ),
+    // The same, after the merging member moved back before its merge.
+    // #1552.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        726,
+        &[
+            op(Mark, 0, 2, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(MoveNew, 2, 0, true),
+            op(ReplaceAndCopy, 2, 0, true),
+            op(Move, 2, 4, true),
+            op(Merge, 2, 4, true),
+            op(Forget, 1, 9, true),
+        ],
+    ),
+    // Class C, no move: merges in two members, one right after the other,
+    // and one alias names two ids among them. Since #1621 the door refuses
+    // the second member's stale merge, and what is left is #1568's class.
+    // #1553, #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        1581,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+    // From the sweep of 2825-3624 (#1550's lane), for #1568: two members
+    // save one wording as two identities, and a merge leaves it merged and
+    // apart, as seed 1833. It fails on main too.
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        2875,
+        &[
+            op(Mark, 0, 1, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 2, true),
+        ],
+    ),
+    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        2928,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+    // From the sweep of 2825-3624 (#1550's lane): merged names meeting a
+    // move, likely #1551, for the hub to confirm. Fails on main too.
+    // #1551.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        3087,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(Mark, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 2, 0, true),
+            op(Move, 2, 3, true),
+        ],
+    ),
+    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        3147,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        3204,
+        &[
+            op(Mark, 0, 1, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 2, 0, true),
+        ],
+    ),
+    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        3291,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+    // From the sweep of 2825-3624 (#1550's lane): merged names meeting a
+    // move, likely #1551, for the hub to confirm. Fails on main too.
+    // #1551.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        3379,
+        &[
+            op(Mark, 0, 4, true),
+            op(Mark, 0, 0, true),
+            op(Mark, 0, 0, true),
+            op(Apply, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Mark, 2, 5, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Forget, 0, 0, true),
+            op(Mark, 0, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Rename, 0, 2, true),
+            op(DeleteProject, 0, 3, true),
+            op(Merge, 0, 2, true),
+            op(Move, 0, 5, true),
+        ],
+    ),
+    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        3393,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        3397,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Mark, 1, 2, true),
+            op(Merge, 1, 0, true),
+        ],
+    ),
+    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+    // #1568.
+    // Fixed with #1633: a scan names its wording through the
+    // Project's names, so two members marking one wording name one name.
+    (
+        3424,
+        &[
+            op(Mark, 0, 0, true),
+            op(Mark, 1, 2, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Save, 0, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 2, 0, true),
+        ],
+    ),
 ];
 
 /// The sequences found that still break a rule, each an open issue, with
@@ -3242,219 +3741,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Forget, 2, 5, true),
             op(Move, 1, 2, true),
             op(Move, 1, 1, true),
-        ],
-    ),
-    // Found by #1572's sweep, on main as well: two members each mark
-    // Northwind, both move into one new Project and save it as two
-    // identities; a merge then leaves it merged and apart.
-    // #1568.
-    (
-        2025,
-        "is merged as ORG_2 and apart as ORG_3 in one Project",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 1, 0, true),
-        ],
-    ),
-    // The same, the merge made in the other member.
-    // #1568.
-    (
-        2085,
-        "is merged as ORG_2 and apart as ORG_3 in one Project",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 0, 0, true),
-        ],
-    ),
-    // #1568. Seed 672's class F sequence, out of FOUND: Dmitry arrives
-    // linked into Anna's group (PERSON_3 into PERSON_1) while the Project
-    // holds him apart as PERSON_5, one wording on two records. The wording
-    // check now judges a group by its root.
-    (
-        672,
-        "is merged as",
-        &[
-            op(Mark, 1, 1, true),
-            op(Mark, 2, 2, true),
-            op(Apply, 2, 0, true),
-            op(Save, 0, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 5, true),
-            op(Merge, 2, 2, true),
-            op(Move, 2, 5, true),
-        ],
-    ),
-    // From the sweep of 1-2024 on the checks the #1556 review asked for:
-    // one wording on two records, then a merge (#1568).
-    // #1568.
-    (
-        667,
-        "is merged as",
-        &[
-            op(Mark, 0, 3, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Scan, 1, 0, true),
-            op(Merge, 1, 5, true),
-        ],
-    ),
-    // #1568.
-    (
-        924,
-        "is merged as",
-        &[
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Scan, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(UndoMove, 0, 0, true),
-            op(Merge, 0, 4, true),
-        ],
-    ),
-    // #1568.
-    (
-        1000,
-        "is merged as",
-        &[
-            op(Mark, 0, 1, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 0, 1, true),
-        ],
-    ),
-    // #1568.
-    (
-        1029,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 1, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Merge, 2, 0, true),
-        ],
-    ),
-    // #1568.
-    (
-        1098,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Merge, 2, 0, true),
-        ],
-    ),
-    // #1568.
-    (
-        1188,
-        "is merged as",
-        &[
-            op(Mark, 0, 2, true),
-            op(Mark, 1, 3, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 1, 0, true),
-        ],
-    ),
-    // #1568.
-    (
-        1279,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 2, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 2, 0, true),
-        ],
-    ),
-    // #1568.
-    (
-        1338,
-        "is merged as",
-        &[
-            op(Mark, 0, 2, true),
-            op(Mark, 1, 2, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Forget, 0, 0, true),
-            op(Merge, 2, 9, true),
-        ],
-    ),
-    // #1568.
-    (
-        1357,
-        "is merged as",
-        &[
-            op(Mark, 0, 4, true),
-            op(Mark, 1, 4, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 0, 1, true),
-        ],
-    ),
-    // #1568.
-    (
-        1474,
-        "is merged as",
-        &[
-            op(Mark, 0, 3, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Merge, 2, 0, true),
-        ],
-    ),
-    // #1568.
-    (
-        1662,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 4, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 1, 0, true),
-        ],
-    ),
-    // #1568.
-    (
-        1833,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 0, 0, true),
         ],
     ),
     // Merged names meeting a move. The move rule: an Undo of a move takes
@@ -3498,27 +3784,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 3, true),
         ],
     ),
-    // No merge: two members follow a third into a new Project, and one
-    // alias names two ids among them. Seed 672 once more, a third sequence
-    // (the two above in FOUND are fixed).
-    // #1553.
-    (
-        672,
-        "PERSON_6 names two ids",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 1, true),
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 5, true),
-            op(Move, 2, 5, true),
-        ],
-    ),
     // Class C: two merges in one member, after another member left the
     // Project; one alias names two ids in the first member. The merged
     // names never move.
@@ -3539,109 +3804,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Merge, 2, 1, true),
         ],
     ),
-    // No move after the merge: a Forget in another member right after a
-    // merge leaves a name merged and apart in one Project.
-    // #1552.
-    (
-        622,
-        "is merged as",
-        &[
-            op(Mark, 0, 4, true),
-            op(Mark, 1, 0, true),
-            op(Mark, 1, 3, true),
-            op(Scan, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Merge, 2, 11, true),
-            op(Forget, 1, 5, true),
-        ],
-    ),
-    // The same, the Forget in the member that merged.
-    // #1552.
-    (
-        1518,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 2, true),
-            op(Mark, 1, 3, true),
-            op(Scan, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Merge, 2, 5, true),
-            op(Forget, 2, 7, true),
-        ],
-    ),
-    // The same, after the merging member moved back before its merge.
-    // #1552.
-    (
-        726,
-        "is merged as",
-        &[
-            op(Mark, 0, 2, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(MoveNew, 2, 0, true),
-            op(ReplaceAndCopy, 2, 0, true),
-            op(Move, 2, 4, true),
-            op(Merge, 2, 4, true),
-            op(Forget, 1, 9, true),
-        ],
-    ),
-    // Class C, no move: merges in two members, one right after the other,
-    // and one alias names two ids among them. Since #1621 the door refuses
-    // the second member's stale merge, and what is left is #1568's class.
-    // #1553, #1568.
-    (
-        1581,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 2, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 1, 0, true),
-            op(Merge, 0, 0, true),
-        ],
-    ),
-    // From the sweep of 2825-3624 (#1550's lane), for #1568: two members
-    // save one wording as two identities, and a merge leaves it merged and
-    // apart, as seed 1833. It fails on main too.
-    // #1568.
-    (
-        2875,
-        "is merged as",
-        &[
-            op(Mark, 0, 1, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 1, 2, true),
-        ],
-    ),
-    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
-    // #1568.
-    (
-        2928,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 0, 0, true),
-        ],
-    ),
     // From the sweep of 2825-3624 (#1550's lane): a Forget while document
     // 0 is closed, then it opens and one alias names two ids in it. Fails
     // on main too; likely #1547 (a Forget does not reach a closed
@@ -3660,53 +3822,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Apply, 0, 0, true),
         ],
     ),
-    // From the sweep of 2825-3624 (#1550's lane): merged names meeting a
-    // move, likely #1551, for the hub to confirm. Fails on main too.
-    // #1551.
-    (
-        3087,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(Mark, 2, 0, true),
-            op(Apply, 2, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 2, 0, true),
-            op(Move, 2, 3, true),
-        ],
-    ),
-    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
-    // #1568.
-    (
-        3147,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 1, 0, true),
-        ],
-    ),
-    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
-    // #1568.
-    (
-        3204,
-        "is merged as",
-        &[
-            op(Mark, 0, 1, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Move, 2, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 2, 0, true),
-        ],
-    ),
     // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
     // #1568.
     (
@@ -3720,91 +3835,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(UndoMove, 2, 0, true),
             op(Move, 2, 1, true),
             op(Merge, 0, 0, true),
-        ],
-    ),
-    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
-    // #1568.
-    (
-        3291,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 0, 0, true),
-        ],
-    ),
-    // From the sweep of 2825-3624 (#1550's lane): merged names meeting a
-    // move, likely #1551, for the hub to confirm. Fails on main too.
-    // #1551.
-    (
-        3379,
-        "is merged as",
-        &[
-            op(Mark, 0, 4, true),
-            op(Mark, 0, 0, true),
-            op(Mark, 0, 0, true),
-            op(Apply, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(Apply, 1, 0, true),
-            op(Mark, 2, 5, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Forget, 0, 0, true),
-            op(Mark, 0, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Rename, 0, 2, true),
-            op(DeleteProject, 0, 3, true),
-            op(Merge, 0, 2, true),
-            op(Move, 0, 5, true),
-        ],
-    ),
-    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
-    // #1568.
-    (
-        3393,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Merge, 1, 0, true),
-        ],
-    ),
-    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
-    // #1568.
-    (
-        3397,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Mark, 1, 2, true),
-            op(Merge, 1, 0, true),
-        ],
-    ),
-    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
-    // #1568.
-    (
-        3424,
-        "is merged as",
-        &[
-            op(Mark, 0, 0, true),
-            op(Mark, 1, 2, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Save, 0, 0, true),
-            op(Move, 2, 1, true),
-            op(Merge, 2, 0, true),
         ],
     ),
 ];

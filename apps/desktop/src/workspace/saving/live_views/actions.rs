@@ -95,10 +95,14 @@ pub(in crate::workspace) fn load_from_vault(
         not_names: stored.mapping.not_names_of(&stored.id),
     });
     let numbers = (stored.project.is_none()).then(|| {
-        mdoc_pii::local_names::LocalNames::seeded(
+        let names = mdoc_pii::local_names::LocalNames::seeded(
             &stored.mapping.numbers(0),
             &crate::workspace::projects::door_names(&stored.mapping),
-        )
+        );
+        names.hold_forgotten(&crate::workspace::projects::forgotten_names(
+            &stored.mapping,
+        ));
+        names
     });
     let mut document = Document::in_vault(id, stored.markdown);
     document.review = stored.review;
