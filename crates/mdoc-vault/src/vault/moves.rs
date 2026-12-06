@@ -262,7 +262,24 @@ impl Vault {
             return Err(VaultError::InvalidId);
         }
         let lock = self.write_lock()?;
-        self.load_record::<Project>(id)?;
+        if let Err(error) = self.load_record::<Project>(id) {
+            // A delete whose record's or table's removal failed after its
+            // record went: deleting again forgets the Project and its door
+            // and removes the table (rollup #1617 review, #1625 review).
+            if matches!(error, VaultError::NotFound { .. }) {
+                let listed = {
+                    let state = self.state();
+                    let projects = &state.manifest.projects;
+                    projects.ok.contains_key(id) || projects.damaged.contains_key(id)
+                };
+                if listed {
+                    self.forget_deleted::<Project>(id)?;
+                }
+                self.name_doors().remove(&Owner::Project(id.to_string()));
+                self.delete_orphan_names(&lock, id)?;
+            }
+            return Err(error);
+        }
         self.refresh()?;
         let unopened: Vec<String> =
             (self.state().manifest.documents.damaged.keys().cloned()).collect();
@@ -298,8 +315,10 @@ impl Vault {
         // Its table of names after its record, as a Document's.
         self.delete_replies_of(&lock, &ReplyOwner::Project(id.to_string()))?;
         super::remove_sealed(&crate::manifest::project_path(&self.root, id))?;
-        self.delete_names_locked(&lock, &Owner::Project(id.to_string()))?;
+        // The delete has committed: the Project leaves memory before its
+        // table goes, so a failed removal there holds nothing up.
         self.forget_deleted::<Project>(id)?;
+        self.delete_names_locked(&lock, &Owner::Project(id.to_string()))?;
         Ok(true)
     }
 
