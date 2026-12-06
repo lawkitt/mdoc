@@ -1,7 +1,6 @@
 // Usage: xcrun swiftc -o <binary> scripts/ios/ios-scan-pages.swift && <binary> <folder> <pages>
 // Renders camera-scan pages of a fictional tenancy as JPEGs, the fixture
-// the device UI tests' scan imports (scripts/ios/ios-device-test.sh). The text
-// matches MdocUITest.scanPages, which the Simulator tests render in-process.
+// the device UI tests' scan imports (scripts/ios/ios-device-test.sh).
 import CoreGraphics
 import CoreText
 import Foundation

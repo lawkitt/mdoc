@@ -13,24 +13,8 @@
 # the date in a PR that says why. Add a line by PR, with its issue; the hub may
 # add one.
 
-# Flaked twice on unrelated changes, 2026-11-05/06 (#640), and on hosted
-# ci/ios in the merge queue, 2026-11-07/08 (#700). Their Find waits are
-# fixed (#1283), but in 30 local runs each, one run of each stalled after
-# Find opened from the title menu: XCTest never got the app's "animations
-# complete" (the app's main thread idle), so every later step waited 60 s:
-# #700's run failed once its toast had gone, #640's passed after 13 minutes.
-# Renewed 2026-12-06 to 2026-12-20, the CI grill's revisit (ADR 0095): both
-# issues are open and the queue's iOS runs were short of hosted macOS
-# runners, so no run could show the stall fixed.
-ios:mdocUITests/ReviewToolsUITests/testHardwareKeysDriveTheBar  #640  2026-12-20
-ios:mdocUITests/ReviewToolsUITests/testFindMarkAndTheBarsTools  #700  2026-12-20
-
 # Flaked twice on unrelated changes, 2026-11-07/08: the job service race
 # crashes the process in the next test (#689).
-
-# Failed ci/ios (unit) on two unrelated queue commits, #1483 and #1485,
-# 2026-11-30 (desktop render code only).
-ios:mdocTests/LargeTableEditModeTests/testThePencilLeavesASelectedCellAloneInsideTheUpdate  #1484  2026-12-30
 
 # Dropped #1556 (macOS, 2026-12-03 08:38 UTC) and #1578 (the PC's Windows job,
 # 2026-12-03 18:02 UTC) from the queue; about 3% on main (#1573).

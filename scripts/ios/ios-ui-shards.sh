@@ -4,7 +4,7 @@
 # The UI test classes (mdocUITests) split over ci-ios.yml's UI parts,
 # `ci/ios (ui 1)`, `(ui 2)` and `(ui 3)`, by measured time: `<shard>` prints that
 # shard's classes as xcodebuild `-only-testing`
-# identifiers on one line (`mdocUITests/EditToolbarUITests ...`), which
+# identifiers on one line (`mdocUITests/EditModeUITests ...`), which
 # `just ios-test` takes as its `only` arguments. `--check` prints nothing;
 # `--plan` prints each class's shard and seconds (`1 EditModeUITests 146`,
 # `median` after a class the table lacks) and each shard's total;
@@ -23,8 +23,7 @@
 # goes to the shard with the least time so far (then the fewest classes,
 # then the lower number). A class the table lacks, such as a new one, counts
 # as the table's median; a row for a class that is gone counts for the
-# median only. The timing tests (LivePreviewUITests', `timing: true`) add
-# about 4 minutes to their shard each night, which the table leaves out.
+# median only.
 #
 # It fails, naming it, when a test class is declared twice under
 # apps/ios/mdocUITests, or the table repeats a class, has a row that is not
