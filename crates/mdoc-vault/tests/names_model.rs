@@ -1138,8 +1138,10 @@ fn the_door_moves_as_the_model_4() {
 }
 
 /// Whether `ops` break a rule as the two runs above check them: without
-/// their moves, then with them where [`unexplained`] says so.
+/// their moves, then with them where [`unexplained`] says so. Moves the
+/// product cannot make are left out first ([`possible`]).
 fn breaks(ops: &[Op]) -> Result<(), Failure> {
+    let ops = &possible(ops);
     let still: Vec<Op> = (ops.iter())
         .filter(|op| !matches!(op.kind, Kind::MoveToProject | Kind::MoveToUnfiled))
         .copied()
@@ -1149,6 +1151,71 @@ fn breaks(ops: &[Op]) -> Result<(), Failure> {
         true => with_moves(ops).1,
         false => Ok(()),
     }
+}
+
+/// `ops` without a move the product cannot make: an Unfiled document
+/// moves nowhere Unfiled (desktop.md), where the model would give it a
+/// table of its own the door has not (#1638). As #1637 leaves such moves
+/// out of `compare_moving`.
+fn possible(ops: &[Op]) -> Vec<Op> {
+    let replay = |ops: &[Op]| {
+        let mut harness = check::Harness::new(Model::new());
+        for (step, op) in ops.iter().enumerate() {
+            if let Some(action) = harness.resolve(op) {
+                let _ = harness.apply(step, &action);
+            }
+        }
+        harness
+    };
+    let (mut harness, mut unfiled, mut kept) = (replay(&[]), BTreeSet::new(), Vec::new());
+    for op in ops {
+        let Some(action) = harness.resolve(op) else {
+            kept.push(*op);
+            continue;
+        };
+        match &action {
+            Action::AddDocument {
+                place,
+                new_unfiled: true,
+                ..
+            } => _ = unfiled.insert(*place),
+            Action::Move {
+                doc,
+                to,
+                new_unfiled: true,
+            } => {
+                if unfiled.contains(&harness.observe().places[doc]) {
+                    // Resolving it took a handle: start again without it.
+                    harness = replay(&kept);
+                    continue;
+                }
+                unfiled.insert(*to);
+            }
+            _ => {}
+        }
+        let _ = harness.apply(kept.len(), &action);
+        kept.push(*op);
+    }
+    kept
+}
+
+/// #1638's sequence, as the drill found it: an Unfiled document moved to
+/// a new Unfiled place, a name forgotten there, the move undone. The long
+/// run leaves the move out, and the rest keeps the rules.
+#[test]
+fn the_long_run_leaves_out_a_move_from_unfiled_to_unfiled() {
+    use generate::op;
+    let ops = [
+        op(Kind::AddDocument, 2, 55160, 0),
+        op(Kind::Name, 2354, 34680, 14633),
+        op(Kind::MoveToUnfiled, 55847, 7289, 20291),
+        op(Kind::Forget, 25483, 6662, 34323),
+        op(Kind::Undo, 179, 0, 0),
+    ];
+    let mut without = ops.to_vec();
+    without.remove(2);
+    assert_eq!(possible(&ops), without);
+    breaks(&ops).expect("keeps the rules");
 }
 
 /// The nightly's long run (`just names-core`, #1635): the model's
@@ -1223,21 +1290,7 @@ mod open {
 
     /// The ones that break a rule while their issue is open; the long run
     /// skips their seeds.
-    pub const OPEN: &[(u64, &str, &[Op])] = &[
-        // #1638: undoing a move to Unfiled carries a name forgotten there
-        // back into the Project.
-        (
-            37000395,
-            "a move never changes a name the destination holds (Decision 21)",
-            &[
-                op(AddDocument, 2, 55160, 0),
-                op(Name, 2354, 34680, 14633),
-                op(MoveToUnfiled, 55847, 7289, 20291),
-                op(Forget, 25483, 6662, 34323),
-                op(Undo, 179, 0, 0),
-            ],
-        ),
-    ];
+    pub const OPEN: &[(u64, &str, &[Op])] = &[];
 
     /// The ones fixed since, as they failed without their fix.
     pub const FOUND: &[(u64, &[Op])] = &[];
