@@ -1,8 +1,8 @@
 name: Nightly
 
 # Every hosted job on main once a day (ADR 0095, ROADMAP CI redesign item 7):
-# the desktop jobs on both OSes, iOS, Android (ci-android.yml, merge-gate's
-# fallback for the PC's job), the detection gate, the quarantined tests, the
+# the desktop jobs on both OSes, iOS (Android is paused, #1610), the
+# detection gate, the quarantined tests, the
 # long run for wrong names and cargo-deny's advisories, which PRs check only
 # when their dependencies change. A red night opens one issue, "Nightly CI is
 # red", or comments on the open one; a green night closes it
@@ -56,10 +56,6 @@ jobs:
     with:
       timing: true
       xcode: builds
-
-  android:
-    if: ${{ !inputs.drill }}
-    uses: ./.github/workflows/ci-android.yml
 
   detection:
     if: ${{ !inputs.drill }}
@@ -186,7 +182,7 @@ jobs:
 
   report:
     name: report
-    needs: [macos, windows, ios, android, detection, quarantined, wrong-names, advisories, targets, ui-class-times]
+    needs: [macos, windows, ios, detection, quarantined, wrong-names, advisories, targets, ui-class-times]
     if: ${{ always() && !inputs.drill }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -204,7 +200,6 @@ jobs:
           macos=${{ needs.macos.result }}
           windows=${{ needs.windows.result }}
           ios=${{ needs.ios.result }}
-          android=${{ needs.android.result }}
           detection=${{ needs.detection.result }}
           quarantined=${{ needs.quarantined.result }}
           wrong-names=${{ needs.wrong-names.result }}

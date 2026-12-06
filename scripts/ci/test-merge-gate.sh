@@ -126,11 +126,11 @@ fi
 reset
 gh() {
   echo '{"data": {"repository": {"pullRequests": {"nodes": [
-    {"number": 7, "isDraft": false, "headRefOid": "h7", "isInMergeQueue": false, "autoMergeRequest": {"enabledAt": "2026-11-02T11:50:00Z"}},
-    {"number": 8, "isDraft": true, "headRefOid": "h8", "isInMergeQueue": true, "autoMergeRequest": null}]}}}}'
+    {"number": 7, "isDraft": false, "headRefOid": "h7", "baseRefName": "main", "isInMergeQueue": false, "autoMergeRequest": {"enabledAt": "2026-11-02T11:50:00Z"}},
+    {"number": 8, "isDraft": true, "headRefOid": "h8", "baseRefName": "wave/names-1", "isInMergeQueue": true, "autoMergeRequest": null}]}}}}'
 }
-eq "$(fetch_heads)" "7 false h7 1793620200 false
-8 true h8 0 true"
+eq "$(fetch_heads)" "7 false h7 1793620200 false main
+8 true h8 0 true wave/names-1"
 echo "ok: PR lines with auto-merge and queue state"
 
 # From here on every GitHub call is faked one level up; a real one is a bug.
@@ -152,7 +152,10 @@ eq "$(printf 'scripts/ci/merge-gate.sh\n.github/workflows/ci.yml\n' | areas_of)"
 eq "$(printf 'scripts/ci/merge-gate.sh\nsrc/main.rs\n' | areas_of)" "desktop ci"
 echo "ok: areas from a file list"
 
-eq "$(needed_jobs "core desktop recognition ios android ci")" "macos windows ios android detection"
+eq "$(needed_jobs "core desktop recognition ios android ci")" "macos windows ios detection"
+# Android is paused (#1610): its area alone needs no job.
+eq "$(needed_jobs "android")" ""
+eq "$(needed_jobs "ios android")" "ios"
 eq "$(needed_jobs "desktop")" "macos windows"
 eq "$(needed_jobs "ios")" "ios"
 eq "$(needed_jobs "recognition")" "detection"
@@ -189,7 +192,7 @@ cp scripts/ci/ci-areas.sh scripts/ci/ci-areas.txt "$repo_dir/scripts/ci/"
     g add -A && g commit -qm "Detection input $path"
     case "$path" in
       tests/*) want="areas=recognition jobs=detection macos=false ios=false detection=true scripts=false " ;;
-      crates/mdoc-import/* | crates/mdoc-store/*) want="areas=core desktop recognition ios android ci jobs=macos windows ios android detection macos=true ios=true detection=true scripts=false " ;;
+      crates/mdoc-import/* | crates/mdoc-store/*) want="areas=core desktop recognition ios android ci jobs=macos windows ios detection macos=true ios=true detection=true scripts=false " ;;
       *) want="areas=desktop recognition jobs=macos windows detection macos=true ios=false detection=true scripts=false " ;;
     esac
     eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" "$want"
@@ -226,14 +229,14 @@ cp scripts/ci/ci-areas.sh scripts/ci/ci-areas.txt "$repo_dir/scripts/ci/"
   g update-ref refs/remotes/origin/main HEAD
   mkdir -p src/many && for i in $(seq 1 300); do echo x >"src/many/$i.rs"; done
   g add -A && g commit -qm "Many (#6)"
-  eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n 2p)" "jobs=macos windows ios android detection"
+  eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n 2p)" "jobs=macos windows ios detection"
   echo z >docs/a.md
   g add -A && g commit -qm "Docs after many (#7)"
   eq "$(bash scripts/ci/ci-areas.sh --queue | tr '\n' ' ')" \
     "areas= jobs= macos=false ios=false detection=false scripts=false "
   # No main to diff against: every job, docs on top or not.
   g update-ref -d refs/remotes/origin/main
-  eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n 2p)" "jobs=macos windows ios android detection"
+  eq "$(bash scripts/ci/ci-areas.sh --queue | sed -n 2p)" "jobs=macos windows ios detection"
 ) || exit 1
 for job in macos ios detection scripts; do
   grep -q "if: needs.areas.outputs.$job == 'true'" .github/workflows/queue.yml || fail "queue.yml starts no $job job"
@@ -418,8 +421,13 @@ eq "$(printf 'macos success hosted -\nios skipped - -\n' | queue_gate https://ru
   "success|Passed: macos (hosted); not affected: ios|https://run"
 eq "$(printf 'macos success hosted -\nwindows failure PC https://pc\nios pending - -\n' | queue_gate https://run)" \
   "failure|Failed: windows (PC); passed: macos (hosted)|https://pc"
-eq "$(printf 'macos success hosted -\nandroid pending hosted -\n' | queue_gate https://run)" \
-  "pending|Waiting: android; passed: macos (hosted)|https://run"
+eq "$(printf 'macos success hosted -\nwindows pending hosted -\n' | queue_gate https://run)" \
+  "pending|Waiting: windows; passed: macos (hosted)|https://run"
+# Android is paused (#1610): an Android-only commit merges, saying so.
+eq "$(printf 'android paused - -\n' | queue_gate https://run)" "success|No job runs; paused: android|https://run"
+eq "$(printf 'ios success hosted -\nandroid paused - -\n' | queue_gate https://run)" \
+  "success|Passed: ios (hosted); paused: android|https://run"
+eq "$(printf 'ios pending - -\nandroid paused - -\n' | queue_gate https://run)" "pending|Waiting: ios|https://run"
 eq "$(printf '' | queue_gate https://run)" "success|Docs only: no job runs|https://run"
 eq "$(printf '\n' | queue_gate https://run)" "success|Docs only: no job runs|https://run"
 echo "ok: a queue commit's gate"
@@ -482,29 +490,33 @@ echo "ok: heads: docs only, fast tier passed, a rename counts both paths, drafts
 
 : >"$posted"
 queue_pass
-# Cargo.lock (renamed away) is core: every job. macos passed, ios runs, detection passed,
-# windows passed on the PC, android silent for 12 minutes: dispatched hosted.
-eq "$(cat "$dispatched")" "ci-android.yml gh-readonly-queue/main/pr-514-mmmm qqqq"
-eq "$(cat "$posted")" "qqqq pending Waiting: ios, android; passed: macos (hosted), windows (PC), detection (hosted)"
-echo "ok: queue: jobs by area, a silent PC job falls back, the gate waits"
+# Cargo.lock (renamed away) is core: every job but Android (paused, #1610).
+# macos passed, ios runs, detection passed, windows passed on the PC.
+eq "$(cat "$dispatched")" ""
+eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), detection (hosted)"
+# Windows silent on the PC for 12 minutes: dispatched hosted.
+fetch_status() { echo '{"statuses": []}'; }
+: >"$posted"
+queue_pass
+eq "$(cat "$dispatched")" "ci-desktop.yml gh-readonly-queue/main/pr-514-mmmm qqqq os=windows"
+eq "$(cat "$posted")" "qqqq pending Waiting: windows, ios; passed: macos (hosted), detection (hosted)"
+echo "ok: queue: jobs by area, Android paused, a silent PC job falls back, the gate waits"
 
-# A bot PR in the group: Windows and Android go hosted at once, even with the
-# PC quick (the commit is 1 minute old).
+# A bot PR in the group: Windows goes hosted at once, even with the PC quick
+# (the commit is 1 minute old).
 : >"$posted"
 : >"$dispatched"
 fetch_pr() { echo "Bot false"; }
 fetch_commit_time() { echo $((1793620800 - 60)); }
-fetch_status() { echo '{"statuses": []}'; }
 queue_pass
-eq "$(cat "$dispatched")" "ci-desktop.yml gh-readonly-queue/main/pr-514-mmmm qqqq os=windows
-ci-android.yml gh-readonly-queue/main/pr-514-mmmm qqqq"
+eq "$(cat "$dispatched")" "ci-desktop.yml gh-readonly-queue/main/pr-514-mmmm qqqq os=windows"
 echo "ok: queue: a fork or bot PR never runs on the PC"
 
-# No hosted Android job on GitHub (ci-android.yml a 404): the Android job fails
-# at once, saying why, when it has nowhere to run; hosted Windows still runs.
+# No hosted Windows job on GitHub (ci-desktop.yml a 404): the Windows job
+# fails at once, saying why, when it has nowhere to run.
 fetch_workflow_state() {
   case "$1" in
-    ci-android.yml)
+    ci-desktop.yml)
       echo "gh: Not Found (HTTP 404)" >&2
       return 1
       ;;
@@ -514,15 +526,14 @@ fetch_workflow_state() {
 : >"$posted"
 : >"$dispatched"
 queue_pass
-eq "$(cat "$dispatched")" "ci-desktop.yml gh-readonly-queue/main/pr-514-mmmm qqqq os=windows"
-eq "$(cat "$posted")" "qqqq failure Failed: android (no hosted job; third-party code never runs on the PC); passed: macos (hosted), detection (hosted)"
-# A PC that has posted ci/android nowhere for 12 minutes: gone.
+eq "$(cat "$dispatched")" ""
+eq "$(cat "$posted")" "qqqq failure Failed: windows (no hosted job; third-party code never runs on the PC); passed: macos (hosted), detection (hosted)"
+# A PC that has posted ci/windows nowhere for 12 minutes: gone.
 fetch_pr() { echo "User false"; }
 fetch_commit_time() { echo $((1793620800 - 720)); }
 fetch_status() {
   case "$1" in
-    qqqq) echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z", "target_url": "https://pc/w"}]}' ;;
-    mmmm) echo '{"statuses": [{"context": "ci/android", "state": "success", "updated_at": "2026-11-02T11:40:00Z"}]}' ;;
+    mmmm) echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:40:00Z"}]}' ;;
     *) echo '{"statuses": []}' ;;
   esac
 }
@@ -530,26 +541,24 @@ fetch_status() {
 : >"$dispatched"
 queue_pass
 eq "$(cat "$dispatched")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: android (no hosted job; PC silent 10 min); passed: macos (hosted), windows (PC), detection (hosted)"
-# The PC busy with an earlier group (a fresh pending ci/android there): wait.
+eq "$(cat "$posted")" "qqqq failure Failed: windows (no hosted job; PC silent 10 min); passed: macos (hosted), detection (hosted)"
+# The PC busy with an earlier group (a fresh pending ci/windows there): wait.
 fetch_queue() { printf '%s\n' "gh-readonly-queue/main/pr-513-mmmm pppp" "gh-readonly-queue/main/pr-514-pppp qqqq"; }
 fetch_status() {
   case "$1" in
-    qqqq) echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z", "target_url": "https://pc/w"}]}' ;;
-    pppp) echo '{"statuses": [{"context": "ci/android", "state": "pending", "updated_at": "2026-11-02T11:58:00Z"}]}' ;;
+    pppp) echo '{"statuses": [{"context": "ci/windows", "state": "pending", "updated_at": "2026-11-02T11:58:00Z"}]}' ;;
     *) echo '{"statuses": []}' ;;
   esac
 }
 : >"$posted"
 queue_pass
-eq "$(grep '^qqqq' "$posted")" "qqqq pending Waiting: ios, android; passed: macos (hosted), windows (PC), detection (hosted)"
+eq "$(grep '^qqqq' "$posted")" "qqqq pending Waiting: windows, ios; passed: macos (hosted), detection (hosted)"
 # The earlier group's statuses cannot be read: the PC may be busy there, so
 # wait (Codex review on #588); main's the same.
 for down in pppp mmmm; do
   fetch_status() {
     case "$1" in
       "$down") return 1 ;;
-      qqqq) echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z", "target_url": "https://pc/w"}]}' ;;
       *) echo '{"statuses": []}' ;;
     esac
   }
@@ -557,15 +566,15 @@ for down in pppp mmmm; do
   # The earlier queue commit is skipped: red. Main is read only for the PC's
   # last post, and gh_call's error list turns that pass red (gate_main).
   if queue_pass; then [ "$down" = mmmm ] || fail "a pass that could not read $down ended green"; fi
-  eq "$(grep '^qqqq' "$posted")" "qqqq pending Waiting: ios, android; passed: macos (hosted), windows (PC), detection (hosted)"
+  eq "$(grep '^qqqq' "$posted")" "qqqq pending Waiting: windows, ios; passed: macos (hosted), detection (hosted)"
 done
 # Its runner erred, or its heartbeat stopped: nowhere to run.
 for s in "error 2026-11-02T11:58:00Z" "pending 2026-11-02T11:45:00Z"; do
-  fetch_status() { printf '{"statuses": [{"context": "ci/android", "state": "%s", "updated_at": "%s"}]}\n' "${s% *}" "${s#* }"; }
+  fetch_status() { printf '{"statuses": [{"context": "ci/windows", "state": "%s", "updated_at": "%s"}]}\n' "${s% *}" "${s#* }"; }
   : >"$posted"
   queue_pass
   case "$s" in error*) why="PC runner error" ;; *) why="PC heartbeat stopped" ;; esac
-  eq "$(grep '^qqqq' "$posted" | sed 's/;  *passed.*//; s/)$//')" "qqqq failure Failed: android (no hosted job; $why"
+  eq "$(grep '^qqqq' "$posted" | sed 's/;  *passed.*//; s/)$//')" "qqqq failure Failed: windows (no hosted job; $why"
 done
 # GitHub could not say whether the workflow exists: wait for the next pass.
 fetch_workflow_state() {
@@ -581,7 +590,8 @@ eq "$(grep -c failure "$posted")" 0
 fetch_workflow_state() { echo disabled_manually; }
 : >"$posted"
 queue_pass
-eq "$(grep '^qqqq' "$posted" | sed 's/;  *passed.*//')" "qqqq failure Failed: windows (ci-desktop.yml is disabled manually; PC silent 10 min), android (ci-android.yml is disabled manually; PC silent 10 min)"
+eq "$(grep '^qqqq' "$posted" | sed 's/;  *passed.*//')" "qqqq failure Failed: windows (ci-desktop.yml is disabled manually; PC silent 10 min)"
+fetch_workflow_state() { echo active; }
 echo "ok: queue: with no hosted job a PC job that cannot run fails at once, saying why"
 
 # Runs of queue commits the queue dropped are cancelled; current ones,
@@ -636,7 +646,7 @@ fetch_check_runs() {
     {"id": 901, "name": "ios / ci/ios", "status": "completed", "conclusion": "%s", "html_url": "%s", "completed_at": "2026-11-02T11:40:00Z"}]}\n' \
     "${ios_conclusion:-cancelled}" "$url901"
 }
-fetch_status() { echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z"}, {"context": "ci/android", "state": "success", "updated_at": "2026-11-02T11:51:00Z"}]}'; }
+fetch_status() { echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z"}]}'; }
 ios901=$never
 fetch_run_jobs() { jobs_json "$(job 900 "areas" "$ok")" "$(job 901 "ios / ci/ios" "$ios901")"; }
 run_state="completed 1"
@@ -650,12 +660,12 @@ queue_once() {
 }
 queue_once
 eq "$(cat "$reran")" 900
-eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), detection (hosted)"
 # Its re-run still going: wait, no second re-run.
 run_state="in_progress 2"
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), detection (hosted)"
 # A second time: one re-run left.
 run_state="completed 2"
 queue_once
@@ -664,27 +674,27 @@ eq "$(cat "$reran")" 900
 run_state="completed 3"
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: ios (no macOS runner, 3 attempts); passed: macos (hosted), windows (PC), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq failure Failed: ios (no macOS runner, 3 attempts); passed: macos (hosted), windows (PC), detection (hosted)"
 # A job that ran and failed fails at once, never re-run.
 ios_conclusion=failure ios901=$ran run_state="completed 1"
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: ios (hosted); passed: macos (hosted), windows (PC), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq failure Failed: ios (hosted); passed: macos (hosted), windows (PC), detection (hosted)"
 # Beside a real failure, a job that never ran is not re-run: the commit fails anyway.
 ios_conclusion=cancelled ios901=$never
-fetch_status() { echo '{"statuses": [{"context": "ci/windows", "state": "failure", "updated_at": "2026-11-02T11:50:00Z", "target_url": "https://pc/w"}, {"context": "ci/android", "state": "success", "updated_at": "2026-11-02T11:51:00Z"}]}'; }
+fetch_status() { echo '{"statuses": [{"context": "ci/windows", "state": "failure", "updated_at": "2026-11-02T11:50:00Z", "target_url": "https://pc/w"}]}'; }
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: windows (PC); passed: macos (hosted), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq failure Failed: windows (PC); passed: macos (hosted), detection (hosted)"
 echo "ok: a hosted job that never ran is re-run twice, then fails as infrastructure; a result fails at once"
 # The check runs predate a re-run: job 901 is no longer among the latest
 # jobs (902 replaced it). Wait, never a result (Codex review on #619).
-fetch_status() { echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z"}, {"context": "ci/android", "state": "success", "updated_at": "2026-11-02T11:51:00Z"}]}'; }
+fetch_status() { echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z"}]}'; }
 fetch_run_jobs() { jobs_json "$(job 902 "ios / ci/ios" '{"conclusion": null, "runner_name": "", "steps": []}')"; }
 run_state="queued 2"
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), detection (hosted)"
 # A hosted Windows fallback that never ran is decided with the other jobs:
 # re-run while nothing failed; beside a real failure, not (Codex review on #619).
 fetch_check_runs() {
@@ -695,16 +705,16 @@ fetch_check_runs() {
     {"id": 801, "name": "ci/windows (hosted)", "status": "completed", "conclusion": "cancelled", "html_url": "https://github.com/lawkitt/mdoc/actions/runs/800/job/801", "completed_at": "2026-11-02T11:40:00Z"}]}\n' "$mac"
 }
 fetch_run_jobs() { jobs_json "$(job 801 "ci/windows (hosted)" "${never/macos-26/windows-2025}")"; }
-fetch_status() { echo '{"statuses": [{"context": "ci/android", "state": "success", "updated_at": "2026-11-02T11:51:00Z"}]}'; }
+fetch_status() { echo '{"statuses": []}'; }
 fetch_dispatched() { echo 1; }
 run_state="completed 1" mac=success
 queue_once
 eq "$(cat "$reran")" 800
-eq "$(cat "$posted")" "qqqq pending Waiting: windows; passed: macos (hosted), ios (hosted), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq pending Waiting: windows; passed: macos (hosted), ios (hosted), detection (hosted)"
 run_state="completed 3"
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: windows (no Windows runner, 3 attempts); passed: macos (hosted), ios (hosted), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq failure Failed: windows (no Windows runner, 3 attempts); passed: macos (hosted), ios (hosted), detection (hosted)"
 run_state="completed 1" mac=failure
 queue_once
 eq "$(cat "$reran")" ""
@@ -714,7 +724,7 @@ echo "ok: a re-run's replaced job waits; a hosted fallback that never ran is re-
 
 # A summary over shards that never ran (ci/detection, run 41857275799).
 ios_conclusion=success
-fetch_status() { echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z"}, {"context": "ci/android", "state": "success", "updated_at": "2026-11-02T11:51:00Z"}]}'; }
+fetch_status() { echo '{"statuses": [{"context": "ci/windows", "state": "success", "updated_at": "2026-11-02T11:50:00Z"}]}'; }
 fetch_check_runs() {
   echo '{"check_runs": [
     {"id": 5, "name": "macos / ci/macos", "status": "completed", "conclusion": "success", "html_url": "https://mac", "completed_at": "2026-11-02T11:30:00Z"},
@@ -725,7 +735,7 @@ fetch_run_jobs() { echo "$run41857275799"; }
 run_state="completed 1"
 queue_once
 eq "$(cat "$reran")" 41857275799
-eq "$(cat "$posted")" "qqqq pending Waiting: detection; passed: macos (hosted), windows (PC), ios (hosted), android (PC)"
+eq "$(cat "$posted")" "qqqq pending Waiting: detection; passed: macos (hosted), windows (PC), ios (hosted)"
 echo "ok: a detection summary over shards that never ran is re-run"
 
 # A part cancelled after it started (#635: an internal error): re-run, then
@@ -747,16 +757,16 @@ run_state="completed 1"
 : >"$notes_read"
 queue_once
 eq "$(cat "$reran")|$(cat "$notes_read")" "900|902"
-eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq pending Waiting: ios; passed: macos (hosted), windows (PC), detection (hosted)"
 run_state="completed 3"
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: ios (cancelled on macOS, 3 attempts); passed: macos (hosted), windows (PC), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq failure Failed: ios (cancelled on macOS, 3 attempts); passed: macos (hosted), windows (PC), detection (hosted)"
 ios_notes="The job running on runner GitHub Actions 1000010371 has exceeded the maximum execution time of 40 minutes."
 run_state="completed 1"
 queue_once
 eq "$(cat "$reran")" ""
-eq "$(cat "$posted")" "qqqq failure Failed: ios (hosted); passed: macos (hosted), windows (PC), android (PC), detection (hosted)"
+eq "$(cat "$posted")" "qqqq failure Failed: ios (hosted); passed: macos (hosted), windows (PC), detection (hosted)"
 # Annotations that cannot be read: the commit is skipped, the pass red.
 fetch_annotations() { return 1; }
 : >"$logf"
@@ -1036,10 +1046,24 @@ fetch_file() {
 : >"$logf"
 queue_pass 2>/dev/null
 # Main's table: Cargo.lock (renamed away) is core, every job.
-eq "$(cut -d' ' -f1-3 "$posted")" "qqqq failure Failed:"
+eq "$(cat "$posted")" "qqqq pending Waiting: macos, windows, ios, detection"
 grep -qxF "qqqq: could not read its scripts/ci/ci-areas.txt; using main's" "$logf" || fail "no log of main's table"
 fetch_file() { cat "$2"; }
 echo "ok: the queue commit's own area table, else main's"
+
+# An Android-only change while Android is paused (#1610): no job runs, the
+# gate passes at once and says so, nothing is dispatched; the queue merges it.
+fetch_compare() {
+  # shellcheck disable=SC2028
+  echo '{"files": [{"filename": "apps/android/app/build.gradle.kts"}, {"filename": "scripts/android/android-check.sh"}], "commits": [{"commit": {"message": "Android (#514)"}}]}'
+}
+fetch_status() { echo '{"statuses": []}'; }
+fetch_check_runs() { echo '{"check_runs": []}'; }
+: >"$posted"
+: >"$dispatched"
+queue_pass
+eq "$(cat "$posted")|$(cat "$dispatched")" "qqqq success No job runs; paused: android|"
+echo "ok: queue: an Android-only change runs no job and passes, naming Android paused"
 
 # The CI machinery alone: only ci/scripts, the summary of the
 # suites on Linux and under bash 3.2; no desktop, PC or detection job, and
@@ -1160,16 +1184,18 @@ echo "ok: a missing ci/scripts takes ci/macos's verdict when a group member shra
 
 # Missed enqueue (#613): green, auto-merge on, not in the queue.
 t=1793620800
-fetch_heads() { echo "2 false bbbb $m_since $m_queued"; }
+fetch_heads() { echo "2 false bbbb $m_since $m_queued $m_base"; }
 fetch_check_runs() {
   echo '{"check_runs": [
     {"id": 1, "name": "fast (ubuntu)", "status": "completed", "conclusion": "success", "html_url": "https://f", "completed_at": "2026-11-02T11:40:00Z"},
     {"id": 2, "name": "lint (ubuntu)", "status": "completed", "conclusion": "success", "html_url": "https://l", "completed_at": "2026-11-02T11:41:00Z"}]}'
 }
 fetch_status() { printf '{"statuses": [{"context": "merge-gate", "state": "success", "updated_at": "%s", "description": "Fast tier passed (unit, scripts); the full suite runs in the merge queue"}]}\n' "$m_gate"; }
-for case in "$((t - 900)) false 2026-11-02T11:50:00Z warn" "$((t - 900)) false 2026-11-02T11:57:00Z wait" \
-  "$((t - 900)) true 2026-11-02T11:50:00Z none" "0 false 2026-11-02T11:50:00Z none"; do
-  read -r m_since m_queued m_gate want <<<"$case"
+# A PR into a wave merges without the queue: never a warning there.
+for case in "$((t - 900)) false 2026-11-02T11:50:00Z main warn" "$((t - 900)) false 2026-11-02T11:57:00Z main wait" \
+  "$((t - 900)) true 2026-11-02T11:50:00Z main none" "0 false 2026-11-02T11:50:00Z main none" \
+  "$((t - 900)) false 2026-11-02T11:50:00Z wave/names-1 none"; do
+  read -r m_since m_queued m_gate m_base want <<<"$case"
   : >"$posted"
   : >"$logf"
   recheck=''
@@ -1184,7 +1210,7 @@ for case in "$((t - 900)) false 2026-11-02T11:50:00Z warn" "$((t - 900)) false 2
     none) eq "$(cat "$tmp/out")|$recheck" "|" ;;
   esac
 done
-echo "ok: a green PR with auto-merge on, out of the queue for 5 minutes, gets a warning"
+echo "ok: a green PR into main with auto-merge on, out of the queue for 5 minutes, gets a warning"
 
 # The follow-up pass: dispatched after an error or with a queue commit
 # pending, not when all is settled.

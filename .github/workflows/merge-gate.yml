@@ -16,7 +16,7 @@ on:
     # GitHub may start a scheduled run late; the PC's 10-minute limits allow
     # for it.
     - cron: "*/5 * * * *"
-  # The PC posts ci/windows and ci/android with the maintainer's token, which
+  # The PC posts ci/windows with the maintainer's token, which
   # starts this; this workflow's own statuses (GITHUB_TOKEN) do not.
   status:
   workflow_run:

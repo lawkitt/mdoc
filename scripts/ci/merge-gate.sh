@@ -26,9 +26,11 @@
 #   a check counts only when it concluded success, or skipped
 #   as not affected; anything else fails. A needed ci/scripts with no check
 #   run at all takes the commit's ci/macos verdict, which runs the same
-#   suites ("scripts (via ci/macos)", #665). The PC posts commit
-#   statuses ci/windows and ci/android, and refreshes a pending one at least
-#   every 5 minutes while it runs (its heartbeat).
+#   suites ("scripts (via ci/macos)", #665). The PC posts the commit
+#   status ci/windows, and refreshes a pending one at least every 5
+#   minutes while it runs (its heartbeat). Android is paused (#1610): an
+#   android-area change needs no job and reads "paused: android"; the
+#   gate never reads ci/android.
 #
 # A hosted job that never ran is no result: cancelled with no
 # runner and no step started, cancelled after it started (an internal error,
@@ -50,8 +52,8 @@
 # A green PR with auto-merge on that is still not in the queue after 5
 # minutes gets a warning (#613).
 #
-# Fallback: a queue commit's Windows or Android job runs hosted (ci-desktop.yml
-# with os=windows, ci-android.yml) when the PC has posted nothing 10 minutes
+# Fallback: a queue commit's Windows job runs hosted (ci-desktop.yml
+# with os=windows) when the PC has posted nothing 10 minutes
 # after the commit appeared, when its pending status is 10 minutes old (a
 # stale heartbeat), or at once when the group holds a fork or bot PR, which
 # never runs on the PC. Whichever result finished first counts. A renamed
@@ -203,17 +205,17 @@ heads_query='query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 50, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
-      nodes { number isDraft headRefOid isInMergeQueue autoMergeRequest { enabledAt } }
+      nodes { number isDraft headRefOid baseRefName isInMergeQueue autoMergeRequest { enabledAt } }
     }
   }
 }'
 
-# Every open PR, all pages: `<number> <draft> <head> <auto-merge-since> <in-queue>`
-# lines, the time in epoch seconds (0 when auto-merge is off).
+# Every open PR, all pages: `<number> <draft> <head> <auto-merge-since> <in-queue>
+# <base>` lines, the time in epoch seconds (0 when auto-merge is off).
 fetch_heads() {
   gh_call json api graphql --paginate -f owner="${repo%/*}" -f name="${repo#*/}" -f query="$heads_query" |
     jq -r '.data.repository.pullRequests.nodes[]
-      | "\(.number) \(.isDraft) \(.headRefOid) \(.autoMergeRequest.enabledAt // null | if . then fromdateiso8601 else 0 end) \(.isInMergeQueue)"'
+      | "\(.number) \(.isDraft) \(.headRefOid) \(.autoMergeRequest.enabledAt // null | if . then fromdateiso8601 else 0 end) \(.isInMergeQueue) \(.baseRefName)"'
 }
 
 # A PR's changed paths, a rename's old path too, one per line (GitHub lists
@@ -553,7 +555,7 @@ group_prs() {
   sed -nE 's/.*\(#([0-9]+)\)$/\1/p; s/^Merge pull request #([0-9]+).*/\1/p' | sort -u
 }
 
-# A PC job's state (windows or android): `<verdict> <where> <url>`, where the
+# The PC job's state (windows): `<verdict> <where> <url>`, where the
 # verdict is success, failure, pending or fallback (run it hosted now). The
 # PC's result and a hosted fallback's: the one that finished first counts; a
 # PC `error` (the runner's own trouble) falls back instead of failing.
@@ -659,14 +661,15 @@ queue_gate() {
       gsub(/_/, " ", where)
       if (v == "success") ok = ok (ok ? ", " : "") job (where != "" && where != "-" ? " (" where ")" : "")
       else if (v == "skipped") na = na (na ? ", " : "") job
+      else if (v == "paused") paused = paused (paused ? ", " : "") job
       else if (v == "failure") { bad = bad (bad ? ", " : "") job (where != "" && where != "-" ? " (" where ")" : ""); if (badurl == "" && url != "-") badurl = url }
       else wait = wait (wait ? ", " : "") job
     }
     END {
       if (bad != "") { print "failure|Failed: " bad (ok ? "; passed: " ok : "") "|" (badurl ? badurl : run); exit }
       if (wait != "") { print "pending|Waiting: " wait (ok ? "; passed: " ok : "") "|" run; exit }
-      if (ok == "" && na == "") { print "success|Docs only: no job runs|" run; exit }
-      print "success|Passed: " ok (na ? "; not affected: " na : "") "|" run
+      if (ok == "" && na == "" && paused == "") { print "success|Docs only: no job runs|" run; exit }
+      print "success|" (ok ? "Passed: " ok : "No job runs") (na ? "; not affected: " na : "") (paused ? "; paused: " paused : "") "|" run
     }'
 }
 
@@ -831,6 +834,8 @@ commit_table() { # sha
 # Warns, in the log and as an annotation, when PR $1 is green with auto-merge
 # on but not in the merge queue $enqueue_min minutes later: GitHub missed it
 # (#613). No repair; until then it asks for a follow-up pass to look again.
+# Only a PR into the default branch counts: the merge queue serves only it,
+# so a green PR into a wave with auto-merge on merges without one.
 missed_enqueue() { # pr gate-state auto-merge-since in-queue lint-verdict status-json now
   local lv lint_t gs gate_t since min
   [ "$2" = success ] && [ "${3:-0}" -gt 0 ] && [ "$4" = false ] || return 0
@@ -852,13 +857,13 @@ missed_enqueue() { # pr gate-state auto-merge-since in-queue lint-verdict status
 }
 
 heads_pass() {
-  local list n draft head auto queued files areas checks verdict det detects exempt lines job lint line state desc status url t v where rc=0
+  local list n draft head auto queued base files areas checks verdict det detects exempt lines job lint line state desc status url t v where rc=0
   list=$(fetch_heads) || {
     log "could not list PRs"
     return 1
   }
   t=$(now)
-  while read -r n draft head auto queued; do
+  while read -r n draft head auto queued base; do
     if out_of_time; then
       rc=1
       break
@@ -941,7 +946,8 @@ heads_pass() {
     }
     settle "$head" "$state" "$desc" "$url" "$status" || rc=1
     lint=$(check_verdict "lint (ubuntu)" <<<"$checks")
-    missed_enqueue "$n" "$state" "$auto" "$queued" "$lint" "$status" "$t"
+    [ "$base" != "$default_branch" ] ||
+      missed_enqueue "$n" "$state" "$auto" "$queued" "$lint" "$status" "$t"
   done <<<"$list"
   return "$rc"
 }
@@ -1086,9 +1092,8 @@ queue_pass() {
           esac
           if [ "$v" = infra ]; then lines+="$job $line"$'\n'; else lines+="$job $v $where $u"$'\n'; fi
           ;;
-        windows | android)
+        windows)
           wf=ci-desktop.yml extra=os=windows
-          [ "$job" = windows ] || wf=ci-android.yml extra=
           pcline=$(status_of "ci/$job" <<<"$status")
           hv=$(hosted_verdict "ci/$job (hosted)" "$checks") || {
             skipped "${sha:0:7}" "the run behind ci/$job (hosted)"
@@ -1149,6 +1154,8 @@ queue_pass() {
           ;;
       esac
     done
+    # Android is paused (#1610): its area runs no job, and the gate says so.
+    if affects android "$areas"; then lines+="android paused - -"$'\n'; fi
     lines=$(printf '%s' "$lines" | resolve_infra "${sha:0:7}")
     line=$(printf '%s\n' "$lines" | queue_gate "$run_url")
     state=${line%%|*}

@@ -1,7 +1,9 @@
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\ci\queue-runner-setup.ps1 [-Jobs windows,android] [-Stop | -Start | -Uninstall] [-Root E:\ci]
+# Usage: powershell -ExecutionPolicy Bypass -File scripts\ci\queue-runner-setup.ps1 [-Jobs windows[,android]] [-Stop | -Start | -Uninstall] [-Root E:\ci]
 #
-# The merge-queue runners on the PC. For each job (windows,
-# android) makes its home E:\ci\queue-<job> with its own CI checkout (a clone
+# The merge-queue runners on the PC. -Jobs defaults to windows: Android is
+# paused (#1610) and the merge gate no longer reads ci/android, so a bare
+# run never installs or restarts it; `-Jobs android -Stop` stops a runner an
+# earlier setup left. For each job makes its home E:\ci\queue-<job> with its own CI checkout (a clone
 # at E:\ci\queue-<job>\mdoc, on the Dev Drive), copies the runner from this
 # repository to E:\ci\queue-<job>\runner\scripts, writes
 # E:\ci\queue-<job>\runner.env and registers a Task Scheduler task (at logon,
@@ -28,7 +30,7 @@ param(
     [string] $Repo = 'lawkitt/mdoc',
     [int] $Port = 8787,
     [ValidateSet('windows', 'android')]
-    [string[]] $Jobs = @('windows', 'android'),
+    [string[]] $Jobs = @('windows'),
     [switch] $Stop,
     [switch] $Start,
     [switch] $Uninstall

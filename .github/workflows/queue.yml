@@ -3,8 +3,8 @@ name: Queue
 # The full suite on a merge-queue commit (ADR 0095): the hosted macOS desktop
 # job, the iOS job, the detection gate and the CI machinery's script suites
 # (ADR 0100), each when the commit's areas need it. The PC posts ci/windows
-# and ci/android itself (scripts/queue-runner.sh), and merge-gate.sh
-# dispatches their hosted fallbacks. merge-gate reads every
+# itself (scripts/queue-runner.sh), and merge-gate.sh dispatches its hosted
+# fallback; Android is paused (#1610) and runs nowhere. merge-gate reads every
 # result and posts the required `merge-gate` status; this workflow never
 # decides a merge.
 #

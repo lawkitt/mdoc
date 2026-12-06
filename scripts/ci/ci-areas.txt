@@ -14,8 +14,8 @@
 #            (paths-ignore has no exceptions). A fixture folder's README
 #            counts as a fixture.
 #   ios      the iOS job (ci/ios): apps/ios/ and the iOS scripts.
-#   android  the Android job (ci/android): apps/android/ and the Android
-#            scripts.
+#   android  apps/android/ and the Android scripts. Android is paused
+#            (#1610): the area runs no job, and merge-gate names it paused.
 #   recognition  the detection gate's inputs: only the detection
 #            gate (ci/detection) runs; the desktop and mobile jobs are not
 #            affected. This includes resources/ and the gate's machinery;
@@ -37,7 +37,7 @@
 #            that builds or tests the app takes the area of what it runs:
 #            ci-desktop.yml, queue.yml (which starts
 #            them) and release.yml are desktop, ci-ios.yml ios,
-#            ci-android.yml (merge-gate's Android fallback) android, ios-release.yml
+#            ci-android.yml (kept while Android is paused) android, ios-release.yml
 #            ios.
 #
 # A script two areas run belongs to both: mobile-check.sh is the Mac's
