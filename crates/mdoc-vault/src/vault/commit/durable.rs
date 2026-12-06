@@ -20,6 +20,8 @@ pub(super) fn rename(from: &Path, to: &Path) -> io::Result<()> {
 /// Make the renames and removals in `dir` durable; a folder that is not
 /// there holds none. Nothing on Windows, where [`rename`] writes through.
 pub(super) fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    SYNCED.with_borrow_mut(|synced| synced.push(dir.to_path_buf()));
     #[cfg(unix)]
     match File::open(dir) {
         Ok(dir) => dir.sync_all()?,
@@ -31,18 +33,36 @@ pub(super) fn sync_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Each folder [`sync_dir`] was asked to sync on this thread, in order.
+    pub(super) static SYNCED: std::cell::RefCell<Vec<std::path::PathBuf>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Remove `path` durably: [`rename`]d to a temp name and its folder
 /// synced, then zeroed and removed. A crash after the rename leaves a
 /// temp file the next open sweeps.
 pub(super) fn retire(path: &Path) -> io::Result<()> {
+    retire_unless(path, || false).map(drop)
+}
+
+/// [`retire`], asking `stop` once the rename is done and before its
+/// folder is synced: true leaves it there, as a crash would, and is
+/// returned.
+pub(super) fn retire_unless(path: &Path, stop: impl FnOnce() -> bool) -> io::Result<bool> {
     let (Some(dir), true) = (path.parent(), path.try_exists()?) else {
-        return Ok(());
+        return Ok(false);
     };
     let doomed = tempfile::Builder::new()
         .prefix(TEMP_PREFIX)
         .tempfile_in(dir)?
         .into_temp_path();
     rename(path, &doomed)?;
+    if stop() {
+        let _ = doomed.keep();
+        return Ok(true);
+    }
     sync_dir(dir)?;
     let len = std::fs::metadata(&doomed)?.len();
     {
@@ -50,7 +70,7 @@ pub(super) fn retire(path: &Path) -> io::Result<()> {
         file.write_all(&vec![0; len.min(MAX_FILE) as usize])?;
         file.sync_all()?;
     }
-    doomed.close()
+    doomed.close().map(|()| false)
 }
 
 #[cfg(windows)]

@@ -80,6 +80,8 @@ pub enum Stage {
     Staged,
     /// A commit removed the target.
     Removed,
+    /// A commit renamed `commit.enc` away; its folder is not yet synced.
+    Unsynced,
 }
 
 /// One point in a write, as a [`FaultHook`] sees it.

@@ -223,7 +223,7 @@ fn a_crash_at_every_write_boundary_leaves_all_or_nothing() {
             [Stage::Staged; 4].as_slice(),
             &[Stage::BeforeRename, Stage::AfterRename],
             &[Stage::AfterRename; 4],
-            &[Stage::Removed, Stage::Removed],
+            &[Stage::Removed, Stage::Unsynced, Stage::Removed],
         ]
         .concat(),
         "{steps:?}"
@@ -237,6 +237,41 @@ fn a_crash_at_every_write_boundary_leaves_all_or_nothing() {
         assert_eq!(seen_by(&vault, &ids), seen(expected), "crash at {step:?}");
         assert_clean(&root);
     }
+}
+
+/// A commit stopped once `commit.enc` was renamed away, before its folder
+/// was synced: the next commit syncs the root before it stages anything,
+/// so a removal the disk lost cannot list what it stages.
+#[test]
+fn the_next_commit_makes_the_last_removal_durable_before_it_stages() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let unsynced = (ObjectKind::Commit, "commit".to_string(), Stage::Unsynced);
+    drop(crash_at(&root, &ids, &unsynced));
+    assert!(!commit_path(&root).exists());
+    let synced_first = Arc::new(Mutex::new(None));
+    let seen = Arc::clone(&synced_first);
+    let at = root.clone();
+    let hook: FaultHook = Arc::new(move |step: &WriteStep<'_>| {
+        if step.stage == Stage::Staged {
+            let synced = super::durable::SYNCED.with_borrow(|synced| synced.contains(&at));
+            seen.lock().unwrap().get_or_insert(synced);
+        }
+        Fault::Continue
+    });
+    let vault = Vault::open_with_hook(&root, &KEY, hook).unwrap();
+    super::durable::SYNCED.with_borrow_mut(Vec::clear);
+    let lock = vault.write_lock().unwrap();
+    let mut project = vault.project(&ids.project).unwrap();
+    project.name = "Lease 3".into();
+    project.revision += 1;
+    let entries = vec![put(ObjectKind::Project, &ids.project, &project)];
+    vault.commit(&lock, entries).unwrap();
+    drop(lock);
+    assert_eq!(*synced_first.lock().unwrap(), Some(true));
+    assert_eq!(vault.project(&ids.project).unwrap().name, "Lease 3");
+    assert_clean(&root);
 }
 
 /// A handle open before another stopped after the commit point finishes
