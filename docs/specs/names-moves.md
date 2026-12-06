@@ -82,28 +82,21 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
   `to` as the name does at the source: `Forgotten` for a forgotten name,
   `Live` for any other. Otherwise it is admitted as it comes.
 - A name forgotten at the source arrives forgotten (Decision 22) and
-  linked to nothing: as the forgotten name of its id when `to` has one,
-  which takes erased slots up to `slots`, so every number brought keeps
-  one of its own; else as a new name with `slots` erased slots, under
-  its id when `Unknown` and a fresh id when that id is `Live`.
-- **Open:** Decision 22 gives it a new id "if that id is taken there";
-  taken by a forgotten name, this reuses that one (#1589, gap 14).
+  linked to nothing. Where its id is `Forgotten` in `to`, it is that
+  name, which takes erased slots up to `slots` so every number brought
+  keeps one of its own, when that name shows the alias it has in the
+  text, or `to` gave that alias to another name (Decision 60).
+  Otherwise it is a new name with `slots` erased slots, under its id
+  when `Unknown`, else a fresh id, its alias by the rule below.
 - Any other name whose id is `Live` is that name, which takes each
   wording brought that it lacks, appended, and keeps the link it has in
-  `to`.
-- **Open:** Decision 21 says a move never changes the wordings of a name
-  held there; without the appended one the document's reference would
-  read nothing.
-- The destination's links win (Decision 21): a name `Live` there shows
+  `to`; nothing it had changes (Decision 61).
+- The destination's links win (Decisions 21, 62): a name `Live` there shows
   as it does there. Its occurrences take that group's alias and still
   restore their own wordings; a reply's token of it restores that
   group's primary wording, which may be another name's than before the
   move. The test: a reply of a document moved into a table that has its
   name merged elsewhere.
-- **Open:** Decision 37 has a move's replies translated, Decision 21 no
-  held name changed; neither says which holds when the two tables link
-  one id differently. The other reading admits such a name as a new
-  one, against Decision 28's reading of a `Live` id.
 - Every other is a new name with the wordings it brings, numbered in
   their order, or with no slot: under its id when `Unknown`, a fresh id
   when `Forgotten` (Decision 28). Two incoming names never become one,
@@ -121,20 +114,14 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
     alias;
   - several: each new name is linked to its own match, else unlinked,
     and `apart` is set.
-- **Open:** Decision 3 gives a match the holder's alias, Decision 25
-  joins no two names by itself. Here the match arrives linked, a name of
-  its own that Unmerge parts, and a group counts as one holder; today's
-  `plan_join` gives it the holder's id and skips a wording two hold
-  (#1589, gap 2).
+- So a match arrives linked, a name of its own that Unmerge parts, and
+  a merged group counts as one holder (Decision 63).
 - A new name keeps its alias when no name of `to` holds or held it and it
   is not a generated alias at or below `given`; otherwise it takes a new
-  generated one and `custom` is false. It brings no earlier alias.
-- **Open:** Decision 7 renumbers a moved name; this keeps an alias `to`
-  never held or gave, as Decision 22 does for a forgotten one and much as
-  `plan_join` does today (#1589, gap 3).
-- **Open:** a new name that arrives linked shows another's alias and
-  still takes its own, shown after an Unmerge. Decision 6 accepts gaps in
-  numbering; the alternative gives it none until then (#1589, gap 17).
+  generated one and `custom` is false. It brings no earlier alias
+  (Decision 64).
+- A new name that arrives linked shows another's alias and still takes
+  its own, shown after an Unmerge (Decision 65).
 - `admit` changes no alias, category, link or existing wording of a name
   `to` held, links no two of them, and links no forgotten name to
   anything.

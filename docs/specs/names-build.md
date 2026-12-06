@@ -24,15 +24,17 @@ handles.
    wording of that name or of a name merged into it; no action in that
    owner adds one to it, renames it or links it; and nothing of it is
    sent or restored under another name's alias.
-6. A name whose id the destination forgot arrives under a fresh id, and
-   the forgotten name stays forgotten.
+6. A name whose id the destination forgot arrives under a fresh id,
+   unless it arrives forgotten and that record shows its alias or the
+   destination gave that alias to another name; the forgotten name stays
+   forgotten.
 7. `admit` leaves every name the destination held with its alias,
    earlier aliases, category, link and each wording it had.
 8. `admit` links no two names the destination held.
 9. A name forgotten at the source restores nothing where it goes, is
    linked to nothing there, and its alias there is one no other name
    there holds or held.
-10. A move and its move back between two Projects leave every occurrence
+10. A move and its move back between two owners leave every occurrence
     and reply restoring as before, the aliases in the text as before, and
     the source's table as it was.
 11. A move back is never refused.
@@ -68,8 +70,8 @@ handles.
     doubt is a `failed` document.
 26. `admit` gives no two incoming names one id, and adds no wording to a
     name of another id.
-27. Undo of a move that returns its document to a Project returns each
-    name to the id it had there, unless either side forgot it since; it
+27. Undo of a move returns each name to the id it had where the
+    document returns, unless either side forgot it since; it
     undoes no Forget and adds no second forgotten name for one alias.
 28. A move leaves its document not Ready.
 29. A reader paused across a move reads a reply, its owner and the table
@@ -91,6 +93,10 @@ handles.
     never a record with an empty table.
 37. A reply edited keeps its id, and its tokens are those a new save of
     that text would read.
+38. Every name of a linked group has one category: `merge` refuses two
+    of different categories, and `set_category` changes the whole group.
+39. Within a window's session, until a move, a mark undone and made
+    again names the occurrence as before.
 
 The window-level test (`apps/desktop/src/workspace/tests/wrong_names.rs`)
 keeps its checks, and its `OPEN` list ends empty: #1547 by 5 and 13,

@@ -2,7 +2,8 @@
 
 One table of names per Project and one door to it
 ([ADR 0134](../adr/0134-names-belong-to-the-project.md);
-[#1527](https://github.com/lawkitt/mdoc/issues/1527), Decisions 24 to 44).
+[#1527](https://github.com/lawkitt/mdoc/issues/1527), Decisions 24 to 72;
+45 to 72 settle what Decisions 24 to 44 left open).
 This file has the table and the door. The rest of the spec:
 
 - [names-actions.md](names-actions.md): transactions, ordering, unused
@@ -17,8 +18,7 @@ This file has the table and the door. The rest of the spec:
 - [names-deleted.md](names-deleted.md): what is deleted;
 - [names-build.md](names-build.md): the invariants and the items.
 
-A *name* is [CONTEXT.md](../../CONTEXT.md)'s Identity. A line starting
-**Open:** is this spec's reading of a point the Decisions leave open.
+A *name* is [CONTEXT.md](../../CONTEXT.md)'s Identity.
 
 ## The table
 
@@ -44,12 +44,11 @@ pub struct Name {
 }
 ```
 
-- A table is sealed at `names/<owner id>.enc` under a new
-  `ObjectKind::Names`, outside the manifest; deleting its Project or
-  Unfiled Document removes it. `Project.mapping` and `Document.mapping` go.
-- **Open:** Decision 35 says "on the stored Project". A record of its own
-  keeps a name action from bumping the revision an open Unfiled document
-  saves against.
+- A table is a record of its own, sealed at `names/<owner id>.enc` under
+  a new `ObjectKind::Names`, outside the manifest, so a name action does
+  not bump the revision an open Unfiled document saves against
+  (Decision 45). Deleting its Project or Document removes it.
+  `Project.mapping` and `Document.mapping` go.
 - A missing names record is an empty table; one that does not open is
   `VaultError::Damaged`, never empty.
 - Only the door and `admit` ([names-moves.md](names-moves.md)) change a
@@ -101,6 +100,7 @@ pub enum NameError {
     SameGroup,
     NotMerged,
     NoWording,
+    OtherCategory, // merge: change its category first
     Changed,       // undo, redo: the table is not as the step left it
     Gone,          // the owner, or the acting document's place in it
     Store(String), // the write failed; nothing changed
@@ -164,15 +164,15 @@ impl VaultNames {
 - `name_wordings`, one ask each, in order, in one transaction:
   - no name of that category that is not forgotten holds the wording as
     text: a new name with a generated alias, the wording its number 0;
-  - the holders show as one name: the earliest holder and its number
-    (Decision 24);
-  - otherwise `Several`, and no name is made for that ask: the mention
-    stays a proposal under no name until the user picks one or New
-    alias. The other asks of the call are named as usual.
-- **Open:** Decisions 3 and 25 keep such a wording apart, Decision 24
-  promises every asker one pair; `Several` names nothing, because a new
-  name per asker would add a holder each time. Which holder of one group
-  answers is not decided either: the earliest here (#1589, gap 13).
+  - the holders show as one name: the group's root when it holds the
+    wording, else the group's earliest holder, and its number
+    (Decisions 24, 46);
+  - otherwise, two holders that are apart, `Several` (Decision 46), and
+    no name is made for that ask: the mention stays a proposal under no
+    name until the user picks one or New alias. The other asks of the
+    call are named as usual.
+- An occurrence whose mark Undo took back is not asked: its name comes
+  back ([names-actions.md](names-actions.md), Undo; Decision 71).
 - The review, not the table, decides that a wording is a form of a known
   name, and says so with `add_wording`: it gives the number the name holds
   it under, else appends.
@@ -186,14 +186,17 @@ impl VaultNames {
   alias, current or earlier, is `AliasHeld` (Decision 27). The old alias
   joins `earlier`. `custom` is false only for an alias taken back that
   parses as generated.
-- `set_category`: a name with a generated alias takes its latest earlier
-  generated alias of that category, else a new one; a custom alias stays.
-- **Open:** Decision 32 does not list a change of category; it is a fact
-  of the table, so it is an action.
+- `set_category` is an action, with its opposite (Decision 47). It
+  changes `name` and every name whose links pass through it, as Forget
+  reaches a group (Decision 16), so a group is one category; its
+  `NameStep`'s opposite carries the whole group back (Decision 72).
+- Each name it changes that has a generated alias takes its latest
+  earlier generated alias of that category, else a new one; a custom
+  alias stays.
 - `merge`: `Merged` unless `name` shows as itself, `SameGroup` when `into`
-  shows as `name`, `Forgotten` for either; it sets the link and nothing
-  else (Decision 15). The two may differ in category, as today; each
-  keeps its own.
+  shows as `name`, `Forgotten` for either, and `OtherCategory` when the
+  two differ in category: the user changes its category first
+  (Decision 48). It sets the link and nothing else (Decision 15).
 - `unmerge` clears the link of `name`; names merged into it stay with it.
 - `forget` erases every wording of `name` and of each name whose links
   pass through it (Decision 16), and gives one with no slot an erased
@@ -202,16 +205,13 @@ impl VaultNames {
 - Every other action on a forgotten name is `Forgotten`: none adds a
   wording to it, renames it or moves its link.
 - Every action takes the name given, linked or not. The names list's row
-  is a group: its Rename, category and Forget pass the name the group
-  shows as, its Unmerge one linked name.
-- **Open:** the Decisions do not say what a row's action targets, nor
-  whether a merge may cross categories (#1589, gap 12).
+  is a group and acts on the name it shows as: its Rename, category,
+  Merge and Forget pass that name, its Unmerge one linked name
+  (Decision 48).
 - Not a name, Keep, an occurrence's assignment and a name's owner are the
-  document's marks, by id, and change no table.
-- **Open:** Decision 6a gives a wording a new name after Not a name;
-  Decision 34 keeps the name, so marking it again finds the same one. In
-  other documents the wording stays that name's; today it leaves the
-  mapping when no other document uses it.
+  document's marks, by id, and change no table. Not a name leaves the
+  table alone: marking the wording again finds the same name, and in
+  other documents it stays that name's (Decision 49).
 - `undo` and `redo` of a `NameStep` are in
   [names-actions.md](names-actions.md).
 - Two names that show apart and hold one wording are a duplicate

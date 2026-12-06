@@ -31,8 +31,7 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   then renders; the share extension reads `names_table` afresh for each
   reply.
 - A move, `admit_new` and the converter's commit put the table they
-  wrote in the handle's `VaultNames` before they release the lock, and
-  drop the one of an owner they removed
+  wrote in the handle's `VaultNames` before they release the lock
   ([names-move-undo.md](names-move-undo.md)).
 - On `NameError::Gone` the host reloads the document where it is now,
   and the handle drops the `VaultNames` of an owner that is gone.
@@ -47,7 +46,7 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 ## Ordering
 
 - A door action runs when it is issued, under `.lock`, and is no job on
-  the desktop window's writer. Under the lock it checks its owner as
+  the desktop window's writer (Decision 50). Under the lock it checks its owner as
   stored, and through `names_of` the acting document's place in it,
   which is what the writer's head would check (ADR 0130 rule 3).
 - A writer job that reads names (a move, a Project's delete, an export,
@@ -73,11 +72,9 @@ Decisions 34, 35, 36 and 39). The table and the door are in
     table changes;
   - a Forget from a member's tab after its Project's delete ran: `Gone`;
   - a Project's rename queued behind a move into it: both land.
-- **Open:** [ADR 0130](../adr/0130-one-ordering-rule-for-vault-operations.md)
-  rule 1 lets only writer jobs write the Vault; Decision 35 needs the
-  name in the table when the action returns. Accepted, the ADR is
-  amended with the PR that builds it; refused, a door action is a writer
-  job and a mark waits on the writer.
+- [ADR 0130](../adr/0130-one-ordering-rule-for-vault-operations.md)
+  rule 1 lets only writer jobs write the Vault; the PR that builds the
+  door amends it (Decision 50).
 
 ## Unused names
 
@@ -97,7 +94,8 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 
 - An Unfiled document's table is `Owner::Document(id)`: the same door,
   actions, Undo and names list (Decision 36).
-- It exists only while its document is Unfiled.
+- It belongs to that document for good: filing the document keeps it,
+  and deleting the document removes it (Decision 66).
 
 ## Before the Vault
 
@@ -126,9 +124,9 @@ impl Vault {
   ([names-moves.md](names-moves.md)) into the new Unfiled Document's
   table or the Project's. The review is then `translated` and restored
   on that owner's `VaultNames`, before its text is written.
-- **Open:** the Decisions name no table for a document not in the Vault
-  yet. Such a session's names are the Project's from its join on, so
-  Decision 24's one pair "before any saves" holds only after it.
+- So a review begun before the Vault names into `MemoryNames` and is
+  admitted at its first save or join (Decision 51); Decision 24's one
+  pair "before any saves" holds from the join on.
 
 ## Undo
 
@@ -169,11 +167,10 @@ pub enum NameStep {
 - Forget asks first, leaves no step and has no opposite.
 - A `NameStep` whose name was forgotten since is skipped, and Undo leaves
   an occurrence of a name forgotten since where it is: it points none
-  back to a name that still restores.
-- **Open:** the Decisions do not say what Undo does past a Forget, a
-  refused opposite or another document's later change to the same name;
-  skipping fails closed (#1589, gap 10).
+  back to a name that still restores (Decision 52).
 - A move ends the `NameStep`s before it: their ids are the table's the
-  document left. The move's own Undo stays.
-- **Open:** the Decisions do not say whether earlier steps cross a move,
-  translated (#1589, gap 11).
+  document left. The move's own Undo stays (Decision 53).
+- While the document's window is open, until a move, the review keeps,
+  per occurrence whose mark Undo took back, the name it had. A new mark
+  of that occurrence takes that name back, even where `name_wordings`
+  would answer `Several` (Decision 71). Nothing of it is saved.

@@ -33,7 +33,8 @@ impl Vault {
 
 - `move_document`, under `.lock`: reads the document, its own replies and
   both tables as stored; `Incoming::of`; `admit` into the destination, an
-  empty table for Unfiled and a new Project; `translated` over the review
+  empty table for a new Project and for an Unfiled document's first
+  entry; `translated` over the review
   and text; each reply's token names through `Translation::names`; one
   commit.
 - The moved document is not Ready (Decision 7), also when its text is the
@@ -45,16 +46,14 @@ impl Vault {
   written.
 - The move changes no table but the destination's: names it brought and
   names it left stay, unused (Decisions 34 and 37).
-- Leaving Unfiled removes the document's own table in the same commit;
-  entering Unfiled starts from an empty one.
+- An Unfiled document's table belongs to it for good (Decision 66).
+  Leaving Unfiled keeps it, as any source keeps its table; entering
+  Unfiled admits into it, empty the first time. Wordings left there are
+  not reached by a Project's later Forget, as at any source.
 - `MoveTo::NewProject`'s closure sets the new Project's skipped
   categories and the hints its document dismissed, as
   `move_document_to_new_project_with` does today; the hints' ids hold,
   because every name enters an empty table under its own id.
-- **Open:** Decision 37 says the source still holds the names. A table
-  kept beside a document in a Project would keep a wording that Project
-  forgets (Decision 33), so an Undo back to Unfiled keeps the aliases the
-  Project gave.
 - Deleting a Project with Move to Unfiled moves each document with this
   function, then removes the Project and its table.
 - A Keep whose wording a name where the document went holds is asked
@@ -63,8 +62,7 @@ impl Vault {
 ## What the handle knows after it
 
 - Before the move releases `.lock`, the handle's `VaultNames` of the
-  destination takes the table the commit wrote, and that of an Unfiled
-  owner the move removed is dropped: the reload of the moved document
+  destination takes the table the commit wrote: the reload of the moved document
   that follows restores against a table that has its names.
 - `admit_new`, the converter's commit and a commit finished at recovery
   do the same for the tables they wrote.
@@ -84,16 +82,15 @@ impl Vault {
 - Undo of a move is `MoveTo::Back` with that move's `from` and `back`,
   which the host keeps with its Undo. It is never refused for what
   changed since; a Project deleted since is `NotFound`.
-- **Open:** Decision 37 calls Undo a move back. An ordinary one cannot
-  return a name whose id the move changed (#1589, gap 6), so Undo carries
-  the move's translation.
-- Back in a Project, `back` returns every name to the id and numbers it
-  had there, and its occurrences to the same aliases. A name forgotten
-  since the move does not stand as `back` expects, so it is admitted as
-  it comes: forgotten where the document is, it arrives forgotten;
-  forgotten where it returns, under a fresh id. No wording comes back.
-- Back to Unfiled, the table the move removed is gone, so the names
-  enter an empty table under the ids and aliases they have now.
+- It carries the move's translation, because an ordinary move back
+  cannot return a name whose id the move changed (Decision 67).
+- Back in a Project, or in an Unfiled document's table, which still
+  holds the names (Decisions 36, 37, 66), `back` returns every name to
+  the id and numbers it had there, and its occurrences to the same
+  aliases. A name forgotten since the move does not stand as `back`
+  expects, so it is admitted as it comes: forgotten where the document
+  is, it arrives forgotten; forgotten where it returns, under a fresh
+  id. No wording comes back.
 - A link the destination gave a name stays there; back at the source the
   name shows as the source links it.
 - Any other move back is an ordinary move.

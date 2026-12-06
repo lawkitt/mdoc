@@ -98,9 +98,8 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   `render`'s edits applied against the table read under the same lock;
   the connector's receipt carries that table's revision
   ([names-commit.md](names-commit.md)).
-- **Open:** the Decisions leave a closed document's text as stored until
-  its next open. Sent so after an Unmerge, an occurrence would carry the
-  other name's alias, and a reply to it would restore the wrong person.
+- So text that leaves a closed document carries the aliases its names
+  show as now, and its stored text stays as it is (Decision 54).
 - A move rewrites a saved review with `SavedReview::translated`
   ([names-moves.md](names-moves.md)).
 - An `owners` pair is read while its first name is no Person or
@@ -131,11 +130,8 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   wording another document hides.
 - The test: a mark undone in one document, the same wording replaced in
   another; the first is not Ready, and nothing of it leaves.
-- **Open:** Decision 34 keeps a name whose mark was undone, and does not
-  say whether its document must still replace that wording. Here not
-  while nothing else uses the name, today's answer for an Unfiled
-  document; without `left_off` an Undo would leave its document not
-  Ready until the name is forgotten.
+- This narrowed `left_off` is Decision 55: without it an Undo would
+  leave its document not Ready until the name is forgotten.
 
 ## Wording numbers
 

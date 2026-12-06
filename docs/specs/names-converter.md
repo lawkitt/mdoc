@@ -112,10 +112,9 @@ impl Vault {
 - A document whose review does not fit its text, whose record does not
   open, or that a rule above fails is `failed`: left as stored, named to
   the user with the reason, and `Unconverted` to this version.
-- **Open:** Decision 40 says such a document is named; it does not say
-  what remains of it. Left as stored, its old review keeps its wordings
-  as text, which a later Forget in its Project does not reach. And the
-  rules above fail every document with no review that holds a custom
-  alias as a word, which today's `relink` reads as an occurrence.
+- So its old review keeps its wordings as text, which a later Forget in
+  its Project does not reach, and the rules above fail every document
+  with no review that holds a custom alias as a word, which today's
+  `relink` reads as an occurrence. Both are accepted (Decision 70).
 - The converter and `raw` go in the version after 0.5.0
   ([#1603](https://github.com/lawkitt/mdoc/issues/1603)).

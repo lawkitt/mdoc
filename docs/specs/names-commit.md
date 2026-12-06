@@ -55,10 +55,9 @@ staged, then published by one small record. In order:
   finishes it before going on.
 - `Vault::refresh` and `ReplyHandle::refresh` take `.lock`, finish a
   `commit.enc` and scan under the lock: a scan beside a commit would
-  list half of it.
-- **Open:** that includes `ReplyHandle`, which today writes nothing but
-  new replies (#1091 Decision 20); left out, the Restore extension would
-  read half a move.
+  list half of it. So the Restore extension's `ReplyHandle`, which today
+  writes nothing but new replies (#1091 Decision 20), finishes a pending
+  commit it finds (Decision 68).
 - The commit, and a finish by the handle that finds one, note each entry
   in that handle's summaries and written revisions as an ordinary write
   and removal do, `DocumentSummary.names` included, and its tables as
@@ -71,10 +70,8 @@ staged, then published by one small record. In order:
   `VaultError::Damaged` for `ObjectKind::Commit`, which every read and
   write above answers while it lies there.
 - A move's entries: the Document, each reply whose tokens changed, the
-  destination's table, a new Project's record, and the removal of the
-  table of the Unfiled it left.
-- **Open:** Decision 38 names both Projects; the source's table does not
-  change, so it is not written.
+  destination's table and a new Project's record. The source's table,
+  which a move does not change, is not written (Decision 69).
 - `WriteStep` reports each staged write, `ObjectKind::Commit`, and each
   rename and removal: the crash test of #1590 stops at each and finds,
   after reopening, the whole move or none of it.

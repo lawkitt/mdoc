@@ -43,15 +43,13 @@ pub struct ReplyToken {
   name.
 - A token names the alias's own holder, never the name it shows as:
   links are followed when it restores.
-- **Open:** text sent while X was merged into Y carries Y's alias, so
-  after an Unmerge its reply restores Y where the text stood for X
-  (#1589, gap 8).
+- Text sent while X was merged into Y carries Y's alias, so after an
+  Unmerge its reply restores Y, the name it showed (Decision 56).
 - A reply's save reads the table and writes the reply under one lock
   ([names-commit.md](names-commit.md)).
-- **Open:** a reply to text copied before its document moved is read
-  against the table the document is in at the save, where its aliases may
-  be other names'. Decision 37 translates saved replies only (#1589,
-  gap 7).
+- A reply to text copied before its document moved is read against the
+  table the document is in at the save, where its aliases may be other
+  names' (Decision 57).
 
 ## Restoring
 
@@ -59,11 +57,7 @@ pub struct ReplyToken {
   as: most characters as read (`view::unwrapped(view::wording(w))`, in
   NFC); on a tie one with no line-end hyphen, then one already NFC, then
   the lowest number. When that name has none, the same over the names
-  merged into it. Computed, never stored.
-- **Open:** Decision 4 says a reply restores one wording per name, not
-  which. Today the review takes the fullest of the whole group, a merge
-  target's pinned on a tie, and the Vault the shown name's first; this is
-  one rule with no stored copy.
+  merged into it. Computed, never stored (Decision 58).
 - A token restores to the primary wording of the group its name shows in,
   read through `view::wording` unless a URL or an e-mail address, as
   today; a token of a forgotten or unknown name stays as written.
@@ -91,10 +85,7 @@ pub struct ReplyToken {
 - `update_shared_reply_bound`, `save_shared_reply_bound` and the tab's
   reading they carried go.
 - Nothing else changes a reply's `markdown`. A move translates its
-  tokens' names.
-- **Open:** Decision 37 applies a move's translation to "its saved
-  replies". Here that is the tokens' ids only; `markdown` stays as
-  received.
+  tokens' ids only; `markdown` stays as received (Decision 59).
 - Promote to Document restores the reply as above; promoted into Unfiled,
   the new document's table starts with the names the reply's tokens
   restore, admitted with `admit` ([names-moves.md](names-moves.md)).
