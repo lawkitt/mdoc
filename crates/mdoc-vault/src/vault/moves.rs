@@ -263,9 +263,19 @@ impl Vault {
         }
         let lock = self.write_lock()?;
         if let Err(error) = self.load_record::<Project>(id) {
-            // A delete whose table's removal failed after its record went:
-            // deleting again removes the table (rollup #1617 review).
+            // A delete whose record's or table's removal failed after its
+            // record went: deleting again forgets the Project and its door
+            // and removes the table (rollup #1617 review, #1625 review).
             if matches!(error, VaultError::NotFound { .. }) {
+                let listed = {
+                    let state = self.state();
+                    let projects = &state.manifest.projects;
+                    projects.ok.contains_key(id) || projects.damaged.contains_key(id)
+                };
+                if listed {
+                    self.forget_deleted::<Project>(id)?;
+                }
+                self.name_doors().remove(&Owner::Project(id.to_string()));
                 self.delete_orphan_names(&lock, id)?;
             }
             return Err(error);

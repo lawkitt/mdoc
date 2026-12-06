@@ -420,6 +420,26 @@ fn undo_and_redo_of_a_rename_give_back_its_custom() {
     assert_eq!(alias(&*door, &a), "PERSON_7");
 }
 
+/// Decision 86 through the Vault's door, the survey's seed 2121: a custom
+/// `ORG_8` renamed away and undone is custom again, so a category change
+/// keeps it rather than giving a generated alias.
+#[test]
+fn an_undone_rename_to_a_custom_alias_keeps_it_through_a_category_change() {
+    let (_temp, vault, project, _) = vault();
+    let door = vault.names(&Owner::Project(project)).unwrap();
+    let a = named(&*door, Category::Address, "Main Street");
+    door.rename(&a, "ORG_8").unwrap();
+    assert!(door.name(&a).unwrap().custom);
+    let mut step = door.rename(&a, "WITNESS").unwrap();
+    door.undo(&mut step).unwrap();
+    assert_eq!(
+        (alias(&*door, &a), door.name(&a).unwrap().custom),
+        ("ORG_8".into(), true)
+    );
+    door.set_category(&a, Category::Person).unwrap();
+    assert_eq!(alias(&*door, &a), "ORG_8");
+}
+
 /// Decision 85: a category's Undo that needs a new alias where the
 /// category has none left is refused, and nothing is written.
 #[test]
@@ -735,6 +755,38 @@ fn a_project_delete_whose_table_failed_is_finished_by_deleting_again() {
         matches!(again, Err(VaultError::NotFound { .. })),
         "{again:?}"
     );
+    assert!(!table.exists(), "deleting again removed the table");
+}
+
+/// #1625 review: a Project delete whose record's removal failed after the
+/// record was renamed away has gone in memory too once deleting again
+/// finds no record, its door and its table with it.
+#[cfg(unix)]
+#[test]
+fn a_project_delete_whose_record_removal_failed_is_finished_by_deleting_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let (temp, vault, project, _) = vault();
+    let owner = Owner::Project(project.clone());
+    named(&*vault.names(&owner).unwrap(), Category::Person, "Ann");
+    let root = temp.path().join("vault");
+    let record = crate::manifest::project_path(&root, &project);
+    let table = names_path(&root, &project);
+    // Renamed away, the record cannot be opened to be zeroed.
+    std::fs::set_permissions(&record, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let deleted = vault.delete_project(&project, ProjectDocuments::Delete);
+    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
+    assert!(!record.exists(), "the record went");
+    assert!(table.exists(), "the failure kept the table");
+    let again = vault.delete_project(&project, ProjectDocuments::Delete);
+    assert!(
+        matches!(again, Err(VaultError::NotFound { .. })),
+        "{again:?}"
+    );
+    assert!(vault.projects().iter().all(|summary| summary.id != project));
+    assert!(matches!(
+        vault.names(&owner),
+        Err(VaultError::NotFound { .. })
+    ));
     assert!(!table.exists(), "deleting again removed the table");
 }
 
