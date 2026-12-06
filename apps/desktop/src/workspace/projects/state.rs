@@ -96,7 +96,7 @@ impl Projects {
             return Some(numbers.clone());
         }
         let mapping = &self.project(id)?.mapping;
-        let numbers = LocalNames::seeded(&mapping.numbers(0), &mapping.exported());
+        let numbers = LocalNames::seeded(&mapping.numbers(0), &door_names(mapping));
         self.numbers.insert(id.to_string(), numbers.clone());
         Some(numbers)
     }
@@ -108,7 +108,7 @@ impl Projects {
             return;
         };
         if let Some(project) = self.projects.iter_mut().find(|p| p.id == id) {
-            numbers.adopt(&project.mapping.exported());
+            numbers.adopt(&door_names(&project.mapping));
             numbers.learn(
                 (project.mapping.identities.iter())
                     .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.clone())),
@@ -231,6 +231,23 @@ pub(super) fn count_renumbered(
             (aliases[*index].as_ref()).is_some_and(|alias| *alias != names[*index].alias)
         })
         .count()
+}
+
+/// A mapping's names for its door: each with its own aliases and
+/// wordings, and the ids linked or folded into it, so a fresh door holds
+/// each name as the mapping does (#1632's review, round 3, finding 3).
+pub(in crate::workspace) fn door_names(
+    mapping: &mdoc_vault::Mapping,
+) -> Vec<mdoc_pii::restore::ExportedIdentity> {
+    (mapping.identities.iter())
+        .filter_map(|identity| {
+            let mut name = identity.exported()?;
+            let linked = (mapping.identities.iter())
+                .filter(|other| other.merged_into.as_deref() == Some(identity.id.as_str()));
+            name.absorbed.extend(linked.map(|other| other.id.clone()));
+            Some(name)
+        })
+        .collect()
 }
 
 #[cfg(test)]

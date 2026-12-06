@@ -30,15 +30,22 @@ pub struct Identity {
 }
 #[derive(Clone, Default)]
 pub struct IdentityPolicy {
-    edited: HashMap<u64, Arc<Identity>>,
+    /// The document's own marks on an identity: its owner, and the key a
+    /// join gave it ([`Review::rekey`], goes with #1624). Its alias,
+    /// category and custom flag are its name's, read from the door.
+    owners: HashMap<u64, Option<u64>>,
+    keys: HashMap<u64, String>,
+    /// An alias, category and custom flag the old mapping sync gave an
+    /// identity whose name its door does not hold or would not take: the
+    /// door's reading otherwise. Goes with #1624.
+    unheld: HashMap<u64, (String, Category, bool)>,
     /// Variant id → identity, overriding the identity the variant was seeded with.
     variants: HashMap<u64, u64>,
     kept: HashMap<u64, bool>,
-    /// Earlier aliases of merged or seeded identities, following mapping undo.
+    /// The merge record: earlier aliases of merged or seeded identities,
+    /// beside their names' own `earlier`. Keys of the old mapping no
+    /// name of the door holds need it until #1601; goes with #1624.
     retired: HashMap<u64, Vec<String>>,
-    /// A saved or merge target's primary wording: it wins only among equally
-    /// long wordings, since the primary is the longest full form.
-    primary: HashMap<u64, Arc<str>>,
     /// Variants whose entry in `variants` propagation made, not the user;
     /// it may move them again.
     automatic: HashSet<u64>,
@@ -46,12 +53,17 @@ pub struct IdentityPolicy {
     /// those after its labels (#466), and of an ordinary word, at a
     /// sentence's start too; undone with the mark.
     every_mention: HashSet<u64>,
-    /// The keys of identities merged into this one: its mapping folds them
-    /// in. Follows undo, so an undone merge names none.
+    /// The merge record: the keys of identities merged into this one, for
+    /// the old mapping sync to fold in. Follows undo, so an undone merge
+    /// names none. Goes with #1624, as `retired`.
     absorbed: HashMap<u64, Vec<String>>,
     /// Wordings an identity lost to Not a name whose mark was made again
     /// for someone new: still taken out of that identity on save.
     dropped: Vec<(u64, Arc<str>)>,
+    /// The name steps this state has made, oldest first: reaching another
+    /// state undoes those it lacks and does again those it adds
+    /// (Decision 39).
+    log: Vec<u64>,
 }
 pub type IdentitySnapshot = Arc<IdentityPolicy>;
 /// A mark's policy while a scan reads as if it was not made.
@@ -63,6 +75,7 @@ pub(super) struct SetAside {
     assigned: Option<u64>,
     automatic: bool,
 }
+const IN_TEXT: &str = "That alias is already present in the document. Choose a different alias.";
 /// `HashMap` entries sorted by key.
 fn sorted_pairs<V: Clone>(map: &HashMap<u64, V>) -> Vec<(u64, V)> {
     let mut pairs: Vec<_> = map.iter().map(|(id, value)| (*id, value.clone())).collect();
@@ -72,44 +85,67 @@ fn sorted_pairs<V: Clone>(map: &HashMap<u64, V>) -> Vec<(u64, V)> {
 #[derive(Default)]
 pub(super) struct IdentityStore {
     definitions: HashMap<u64, Arc<Identity>>,
+    /// Each identity as it reads now, where that is not its definition:
+    /// its name's alias, category and custom flag, and the policy's marks
+    /// ([`Review::show_names`]).
+    shown: HashMap<u64, Arc<Identity>>,
     policy: IdentitySnapshot,
     /// Each wording of its identities in the door, by its normalized form
     /// ([`normalization_key`]): read from the door when the review takes
     /// one, and kept in step with every wording the review gives it.
     index: HashMap<(Category, String), u64>,
     history: HashMap<u64, IdentitySnapshot>,
+    /// The steps of [`IdentityPolicy::log`], by number: kept for the
+    /// session, since a host may hold a snapshot no history state keeps
+    /// (one it stages a change on).
+    steps: HashMap<u64, super::names::NameStep>,
+    last_step: u64,
+    /// Opposites the door refused while the review reached another state
+    /// (`Changed` after another document's change): the host's to tell.
+    refused: Vec<NameError>,
+    /// A saved review's primary wordings, for the door it takes them to.
+    pins: HashMap<u64, Arc<str>>,
 }
 impl IdentityStore {
-    /// Definitions, the current policy and the wording index, as a saved
-    /// review keeps them, sorted so equal stores save equal values.
-    pub(super) fn saved(&self) -> (Vec<Identity>, SavedPolicy, Vec<(Category, String, u64)>) {
-        let mut definitions: Vec<_> = self
-            .definitions
-            .values()
-            .map(|identity| identity.as_ref().clone())
+    /// Definitions as they read now, the current policy and the wording
+    /// index, as a saved review keeps them, sorted so equal stores save
+    /// equal values; `door` gives each its primary wording.
+    pub(super) fn saved(
+        &self,
+        door: &dyn Names,
+    ) -> (Vec<Identity>, SavedPolicy, Vec<(Category, String, u64)>) {
+        let mut definitions: Vec<_> = (self.ids())
+            .filter_map(|id| self.get(id).cloned())
             .collect();
         definitions.sort_by_key(|identity| identity.id);
-        let policy = &self.policy;
-        let mut edited: Vec<_> = policy
-            .edited
-            .values()
-            .map(|identity| identity.as_ref().clone())
-            .collect();
-        edited.sort_by_key(|identity| identity.id);
         let sorted = |set: &HashSet<u64>| {
             let mut ids: Vec<_> = set.iter().copied().collect();
             ids.sort_unstable();
             ids
         };
+        // A pin breaks ties among wordings: one a saved review gave, or
+        // the first of a name's several.
+        let several = |identity: &Identity| {
+            (!identity.key.is_empty())
+                .then(|| door.name(&identity.key))
+                .flatten()
+                .is_some_and(|name| name.wordings.len() > 1)
+        };
+        let mut primary: Vec<(u64, String)> = (definitions.iter())
+            .filter(|identity| self.pins.contains_key(&identity.id) || several(identity))
+            .filter_map(|identity| {
+                let wording = self.primary_wording(identity, door)?;
+                Some((identity.id, wording.to_string()))
+            })
+            .collect();
+        primary.sort_unstable();
+        let policy = &self.policy;
         let policy = SavedPolicy {
-            edited,
+            edited: Vec::new(),
             variants: sorted_pairs(&policy.variants),
             kept: sorted_pairs(&policy.kept),
             retired: sorted_pairs(&policy.retired),
-            primary: sorted_pairs(&policy.primary)
-                .into_iter()
-                .map(|(id, wording)| (id, wording.to_string()))
-                .collect(),
+            primary,
             automatic: sorted(&policy.automatic),
             every_mention: sorted(&policy.every_mention),
             absorbed: sorted_pairs(&policy.absorbed),
@@ -126,51 +162,60 @@ impl IdentityStore {
         (definitions, policy, normalized)
     }
     /// A store from a saved review, with no policy history: undo starts
-    /// afresh.
+    /// afresh. An edit a review saved before #1621 is its definition now.
     pub(super) fn restored(
         definitions: Vec<Identity>,
         policy: SavedPolicy,
         normalized: Vec<(Category, String, u64)>,
     ) -> Self {
-        let edited = policy
-            .edited
+        let mut definitions: HashMap<u64, Arc<Identity>> = definitions
             .into_iter()
             .map(|identity| (identity.id, Arc::new(identity)))
             .collect();
+        for identity in policy.edited {
+            if definitions.contains_key(&identity.id) {
+                definitions.insert(identity.id, Arc::new(identity));
+            }
+        }
         let mut restored = Self {
-            definitions: definitions
-                .into_iter()
-                .map(|identity| (identity.id, Arc::new(identity)))
-                .collect(),
+            definitions,
             policy: Arc::new(IdentityPolicy {
-                edited,
                 variants: policy.variants.into_iter().collect(),
                 kept: policy.kept.into_iter().collect(),
                 retired: policy.retired.into_iter().collect(),
-                primary: policy
-                    .primary
-                    .into_iter()
-                    .map(|(id, wording)| (id, Arc::from(wording)))
-                    .collect(),
                 automatic: policy.automatic.into_iter().collect(),
                 every_mention: policy.every_mention.into_iter().collect(),
                 absorbed: policy.absorbed.into_iter().collect(),
                 dropped: (policy.dropped.into_iter())
                     .map(|(id, wording)| (id, Arc::from(wording)))
                     .collect(),
+                ..IdentityPolicy::default()
             }),
             index: normalized
                 .into_iter()
                 .map(|(category, key, id)| ((category, key), id))
                 .collect(),
-            history: HashMap::new(),
+            pins: (policy.primary.into_iter())
+                .map(|(id, wording)| (id, Arc::from(wording)))
+                .collect(),
+            ..Self::default()
         };
         // A review saved before an identity's own key came off.
         restored.drop_own_keys();
         restored
     }
-    pub(super) fn primary_wording(&self, id: u64) -> Option<&Arc<str>> {
-        self.policy.primary.get(&id)
+    /// Identity `identity`'s primary wording: its name's first, else the
+    /// one a saved review gave it.
+    pub(super) fn primary_wording(
+        &self,
+        identity: &Identity,
+        door: &dyn Names,
+    ) -> Option<Arc<str>> {
+        (!identity.key.is_empty())
+            .then(|| door.name(&identity.key))
+            .flatten()
+            .and_then(|name| name.wordings.into_iter().next().map(|(_, w)| w))
+            .or_else(|| self.pins.get(&identity.id).cloned())
     }
     /// Whether the user linked variant `group` to another identity.
     pub(super) fn reassigned(&self, group: u64) -> bool {
@@ -271,7 +316,7 @@ impl IdentityStore {
             policy.absorbed.insert(id, absorbed.to_vec());
         }
         if let Some(primary) = primary {
-            policy.primary.insert(id, primary.clone());
+            self.pins.insert(id, primary.clone());
         }
         self.drop_own_keys();
     }
@@ -295,6 +340,7 @@ impl IdentityStore {
         }
     }
     pub(crate) fn add(&mut self, identity: Identity) {
+        self.shown.remove(&identity.id);
         self.definitions.insert(identity.id, Arc::new(identity));
     }
     pub(crate) fn ids(&self) -> impl Iterator<Item = u64> + '_ {
@@ -307,12 +353,46 @@ impl IdentityStore {
     }
     fn get(&self, id: u64) -> Option<&Identity> {
         // Removing a definition is irreversible, including for old snapshots.
-        self.definitions.get(&id)?;
-        self.policy
-            .edited
-            .get(&id)
-            .or_else(|| self.definitions.get(&id))
-            .map(AsRef::as_ref)
+        let defined = self.definitions.get(&id)?;
+        Some(self.shown.get(&id).unwrap_or(defined))
+    }
+    /// Each identity as it reads now: its definition, the policy's marks,
+    /// then its name in `door`, else what the old mapping sync gave it.
+    fn show(&mut self, door: &dyn Names) {
+        let policy = &self.policy;
+        self.shown = (self.definitions.iter())
+            .filter_map(|(id, defined)| {
+                let mut identity = defined.as_ref().clone();
+                if let Some(key) = policy.keys.get(id) {
+                    identity.key.clone_from(key);
+                }
+                if let Some(owner) = policy.owners.get(id) {
+                    identity.owner = *owner;
+                }
+                if let Some((alias, category, custom)) = policy.unheld.get(id) {
+                    identity.alias.clone_from(alias);
+                    identity.category = *category;
+                    identity.custom_alias = *custom;
+                } else if let Some(name) = (!identity.key.is_empty())
+                    .then(|| door.name(&identity.key))
+                    .flatten()
+                {
+                    identity.alias = name.alias;
+                    identity.category = name.category;
+                    identity.custom_alias = name.custom;
+                }
+                (identity != **defined).then(|| (*id, Arc::new(identity)))
+            })
+            .collect();
+    }
+    /// Its step log as it stands.
+    pub(super) fn log(&self) -> Vec<u64> {
+        self.policy.log.clone()
+    }
+    /// Opposites the door refused since the last call (`Changed`: another
+    /// document changed the name since).
+    pub(super) fn take_refused(&mut self) -> Vec<NameError> {
+        std::mem::take(&mut self.refused)
     }
     pub fn on_transaction(&mut self, tx: &mdoc_history::EditorTransaction) {
         for change in &tx.changes {
@@ -676,8 +756,9 @@ impl Review {
         // created. One rekeyed in every state (a move's new id, #1569) no
         // longer answers to the key it was created with.
         let keyed = |policy: &IdentitySnapshot, id: &u64| {
-            (policy.edited.get(id).or_else(|| store.definitions.get(id)))
-                .is_some_and(|identity| identity.key == key)
+            (policy.keys.get(id))
+                .or_else(|| store.definitions.get(id).map(|i| &i.key))
+                .is_some_and(|own| own == key)
         };
         let ids: Vec<u64> = store
             .ids()
@@ -735,6 +816,7 @@ impl Review {
         self.candidates.forget(&groups);
         self.tracking.forget_identity(id);
         self.identities.definitions.remove(&id);
+        self.identities.shown.remove(&id);
         for identity in self.identities.definitions.values_mut() {
             if identity.owner == Some(id) {
                 Arc::make_mut(identity).owner = None;
@@ -743,19 +825,20 @@ impl Review {
         self.identities.index.retain(|_, owner| *owner != id);
         let scrub = |policy: &mut IdentitySnapshot| {
             let policy = Arc::make_mut(policy);
-            policy.edited.remove(&id);
+            policy.owners.remove(&id);
+            policy.keys.remove(&id);
+            policy.unheld.remove(&id);
             policy.retired.remove(&id);
             policy.absorbed.remove(&id);
             policy.dropped.retain(|(owner, _)| *owner != id);
-            policy.primary.remove(&id);
             policy
                 .variants
                 .retain(|group, owner| !groups.contains(group) && *owner != id);
             policy.kept.retain(|group, _| !groups.contains(group));
             policy.automatic.retain(|group| !groups.contains(group));
-            for identity in policy.edited.values_mut() {
-                if identity.owner == Some(id) {
-                    Arc::make_mut(identity).owner = None;
+            for owner in policy.owners.values_mut() {
+                if *owner == Some(id) {
+                    *owner = None;
                 }
             }
         };
@@ -763,6 +846,7 @@ impl Review {
         for policy in self.identities.history.values_mut() {
             scrub(policy);
         }
+        self.show_names();
         self.discovery_version += 1;
         let source = self.source.clone();
         self.refresh(&source);
@@ -790,10 +874,80 @@ impl Review {
     pub fn identity_snapshot(&self) -> IdentitySnapshot {
         self.identities.policy.clone()
     }
+    /// The policy of `snapshot`, its name steps undone or done again
+    /// through the door to match (Decision 39).
     pub fn restore_identity_snapshot(&mut self, snapshot: IdentitySnapshot) {
+        self.revision.advance();
+        let before = self.identities.log();
+        self.identities.policy = snapshot;
+        self.replay(&before);
+        self.sync_identity_variants();
+    }
+    /// The review shows `snapshot` while a host stages a text commit
+    /// around an action its door has done: the door is not asked again,
+    /// so another document's action in between cannot come between the
+    /// two (#1632's review, round 2, finding 2).
+    pub fn stage_identity_snapshot(&mut self, snapshot: IdentitySnapshot) {
         self.revision.advance();
         self.identities.policy = snapshot;
         self.sync_identity_variants();
+    }
+    /// After the policy moved from one whose step log was `before`: undo
+    /// the steps it no longer has, newest first, and do again those it
+    /// gained, oldest first. One the door refuses is left as the door has
+    /// it and noted ([`Self::take_name_refusals`]).
+    pub(super) fn replay(&mut self, before: &[u64]) {
+        let now = self.identities.policy.log.clone();
+        let same = (before.iter().zip(&now))
+            .take_while(|(a, b)| a == b)
+            .count();
+        let undone = before[same..].iter().rev().map(|step| (*step, false));
+        let redone = now[same..].iter().map(|step| (*step, true));
+        for (number, again) in undone.chain(redone).collect::<Vec<_>>() {
+            let Some(mut step) = self.identities.steps.get(&number).cloned() else {
+                continue;
+            };
+            let crossed = step.checks.clone();
+            let door = self.names.names.clone();
+            let done = match again {
+                true => door.redo(&mut step),
+                false => door.undo(&mut step),
+            };
+            match done {
+                Ok(()) => {
+                    for (other, kept) in &mut self.identities.steps {
+                        if *other != number {
+                            kept.follow(&crossed, &step);
+                        }
+                    }
+                    self.identities.steps.insert(number, step);
+                }
+                // Retired: the door has the name as another document left
+                // it, and no later travel takes this step up again.
+                Err(refused) => {
+                    self.identities.steps.remove(&number);
+                    self.identities.refused.push(refused);
+                }
+            }
+        }
+    }
+    /// Name steps an Undo or Redo could not take back or do again, since
+    /// the last call: the door's table changed under them.
+    pub fn take_name_refusals(&mut self) -> Vec<NameError> {
+        self.identities.take_refused()
+    }
+    /// Note `step`, which the door just made, in the current state's log.
+    fn record(&mut self, step: super::names::NameStep) {
+        let store = &mut self.identities;
+        store.last_step += 1;
+        store.steps.insert(store.last_step, step);
+        let number = store.last_step;
+        Arc::make_mut(&mut store.policy).log.push(number);
+    }
+    /// Each identity reads its name in the door as it stands now.
+    pub(super) fn show_names(&mut self) {
+        let door = self.names.names.clone();
+        self.identities.show(door.as_ref());
     }
     pub fn commit_identity_snapshot(&mut self, before: u64, after: u64, old: IdentitySnapshot) {
         self.revision.advance();
@@ -803,6 +957,7 @@ impl Review {
             .insert(after, self.identities.policy.clone());
     }
     pub(super) fn sync_identity_variants(&mut self) {
+        self.show_names();
         let policies: Vec<_> = self
             .variants()
             .iter()
@@ -1188,78 +1343,173 @@ impl Review {
                 "That alias belongs to another identity. Use Assign or Merge instead.".into(),
             );
         }
-        let mut identity = self
+        let identity = self
             .identity(id)
             .ok_or("Identity is no longer available.")?
             .clone();
-        if identity.alias != alias
-            && self.source.match_indices(alias).any(|(start, _)| {
-                let token = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-                !self.source[..start].chars().next_back().is_some_and(token)
-                    && !self.source[start + alias.len()..]
-                        .chars()
-                        .next()
-                        .is_some_and(token)
-            })
-        {
+        if identity.alias == alias && identity.custom_alias {
+            return Ok(());
+        }
+        if identity.alias != alias && self.in_text(alias) {
+            return Err(IN_TEXT.into());
+        }
+        // An identity no mention uses keeps its alias all the same: one
+        // alias names one name for good (Decision 27).
+        let other = (self.identities.ids()).find(|&other| {
+            other != id
+                && (self.identity(other)).is_some_and(|i| i.alias == alias && i.key != identity.key)
+        });
+        if other.is_some() {
             return Err(
-                "That alias is already present in the document. Choose a different alias.".into(),
+                "That alias belongs to another identity. Use Assign or Merge instead.".into(),
             );
         }
-        // No mention uses the alias any more (checked above): identities left
-        // idle by earlier moves hand it over and take fresh ones.
-        let idle: Vec<_> = self
-            .identities
-            .ids()
-            .filter(|&other| other != id && self.identity(other).is_some_and(|i| i.alias == alias))
-            .collect();
-        for other in idle {
-            let mut idle = self.identity(other).unwrap().clone();
-            idle.alias = self.allocate_alias(&idle.key, idle.category);
-            idle.custom_alias = false;
-            Arc::make_mut(&mut self.identities.policy)
-                .edited
-                .insert(other, Arc::new(idle));
-        }
-        identity.alias = alias.into();
-        identity.custom_alias = true;
-        // Its door, which a Project's open members share, never gives the
-        // spelling to another name now.
-        self.hold_alias(&identity.key, alias);
-        Arc::make_mut(&mut self.identities.policy)
-            .edited
-            .insert(id, Arc::new(identity));
+        self.name_action(
+            id,
+            |door, key| door.rename(key, alias),
+            |unheld| {
+                unheld.0 = alias.to_string();
+                unheld.2 = true;
+            },
+        )?;
         self.sync_identity_variants();
         Ok(())
     }
-    pub fn recategorize_identity(&mut self, id: u64, category: Category) -> Result<(), String> {
-        self.revision.advance();
-        let mut identity = self
+    /// `act` on the name of identity `id` in its door, its step in the log.
+    /// A door that does not hold the name (the old mapping sync's, until
+    /// #1624) takes it first when it is this review's own table, else the
+    /// identity keeps `edit` here. Other refusals come back as messages.
+    fn name_action(
+        &mut self,
+        id: u64,
+        act: impl Fn(&dyn Names, &str) -> Result<super::names::NameStep, NameError>,
+        edit: impl FnOnce(&mut (String, Category, bool)),
+    ) -> Result<Option<super::names::NameStep>, String> {
+        let identity = self
             .identity(id)
             .ok_or("Identity is no longer available.")?
             .clone();
-        if identity.category != category {
-            if !identity.custom_alias {
-                identity.alias = self.allocate_alias(&identity.key, category);
-            }
-            identity.category = category;
-            identity.owner = None;
+        let door = self.names.names.clone();
+        let mut done = act(door.as_ref(), &identity.key);
+        if let (Err(NameError::Unknown(_)), Some(local)) = (&done, &self.names.local)
+            && !identity.key.is_empty()
+        {
+            let mut name = held(
+                &identity.key,
+                &identity.alias,
+                identity.category,
+                identity.custom_alias,
+                Vec::new(),
+            );
+            name.previous = self.identities.retired_aliases(id).to_vec();
+            local.adopt(&[name]);
             Arc::make_mut(&mut self.identities.policy)
-                .edited
-                .insert(id, Arc::new(identity));
-            self.sync_identity_variants();
-            if !matches!(category, Category::Person | Category::Organization) {
-                let dependents: Vec<_> = self
-                    .active_identities()
-                    .into_iter()
-                    .filter(|target| self.identity(*target).is_some_and(|i| i.owner == Some(id)))
+                .unheld
+                .remove(&id);
+            done = act(door.as_ref(), &identity.key);
+        }
+        match done {
+            Ok(step) => {
+                let keyed: Vec<u64> = (self.identities.ids())
+                    .filter(|other| self.identities.get(*other).is_some_and(|i| i.key == identity.key))
                     .collect();
-                for dependent in dependents {
-                    self.set_owner(dependent, None)?;
+                let policy = Arc::make_mut(&mut self.identities.policy);
+                for other in keyed {
+                    policy.unheld.remove(&other);
                 }
+                self.record(step.clone());
+                Ok(Some(step))
+            }
+            Err(NameError::AliasHeld { .. }) => {
+                Err("That alias belongs to another identity. Use Assign or Merge instead.".into())
+            }
+            Err(NameError::InvalidAlias) => Err("Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".into()),
+            Err(NameError::NoAlias(category)) => {
+                Err(format!("No {} alias is left.", category.token()))
+            }
+            Err(NameError::OtherCategory) => {
+                Err("Give both the same category first, then merge them.".into())
+            }
+            // A failed write or a gone owner changes nothing here either.
+            Err(refused @ (NameError::Store(_) | NameError::Gone | NameError::Changed)) => {
+                Err(refused.to_string())
+            }
+            Err(_) => {
+                let mut unheld = (identity.alias.clone(), identity.category, identity.custom_alias);
+                edit(&mut unheld);
+                Arc::make_mut(&mut self.identities.policy)
+                    .unheld
+                    .insert(id, unheld);
+                Ok(None)
             }
         }
-        Ok(())
+    }
+    /// Give identity `id`'s name, and every name it shows as one with,
+    /// `category` (Decision 72). A generated alias follows the category.
+    /// Its door changes the category of `id`'s whole group (Decision 72).
+    /// Returns the identities whose names it changed, each to be shown
+    /// anew (#1632's review, round 2, finding 5).
+    pub fn recategorize_identity(
+        &mut self,
+        id: u64,
+        category: Category,
+    ) -> Result<Vec<u64>, String> {
+        self.revision.advance();
+        let identity = self
+            .identity(id)
+            .ok_or("Identity is no longer available.")?
+            .clone();
+        if identity.category == category {
+            return Ok(Vec::new());
+        }
+        let alias = match identity.custom_alias {
+            true => identity.alias.clone(),
+            false => self.next_alias(category),
+        };
+        // An alias-shaped word of the text is no alias the door gives.
+        self.learn_aliases(self.text_tokens.iter().cloned().collect::<Vec<_>>());
+        let step = self.name_action(
+            id,
+            |door, key| door.set_category(key, category),
+            |unheld| {
+                unheld.0 = alias;
+                unheld.1 = category;
+            },
+        )?;
+        // The identities whose names changed category lose their owner.
+        let changed: Vec<String> = match step.map(|step| step.kind) {
+            Some(super::names::NameStepKind::Category { from, .. }) => {
+                from.into_iter().map(|(name, _)| name).collect()
+            }
+            _ => vec![identity.key.clone()],
+        };
+        let moved: Vec<u64> = (self.identities.ids())
+            .filter(|other| {
+                *other == id
+                    || self
+                        .identity(*other)
+                        .is_some_and(|i| changed.contains(&i.key))
+            })
+            .collect();
+        let policy = Arc::make_mut(&mut self.identities.policy);
+        for other in &moved {
+            policy.owners.insert(*other, None);
+        }
+        self.sync_identity_variants();
+        if !matches!(category, Category::Person | Category::Organization) {
+            let dependents: Vec<_> = self
+                .active_identities()
+                .into_iter()
+                .filter(|target| {
+                    (self.identity(*target))
+                        .is_some_and(|i| i.owner.is_some_and(|o| moved.contains(&o)))
+                })
+                .collect();
+            for dependent in dependents {
+                self.set_owner(dependent, None)?;
+            }
+        }
+        Ok(moved)
     }
     /// The identity whose key is `key`, preferring one with mentions.
     pub fn identity_by_key(&self, key: &str) -> Option<u64> {
@@ -1273,19 +1523,21 @@ impl Review {
     /// Give identity `id` the key `key`, as part of the current undo step:
     /// a join found it to be the mapping's identity of that key. Its old key
     /// is noted as absorbed, so replies bound to it follow.
+    /// Goes with #1624.
     pub fn rekey(&mut self, id: u64, key: &str) -> Result<(), String> {
         self.revision.advance();
-        let mut identity = self
+        let identity = self
             .identity(id)
             .ok_or("Identity is no longer available.")?
             .clone();
         if identity.key == key {
             return Ok(());
         }
-        let old = std::mem::replace(&mut identity.key, key.to_string());
+        let old = identity.key;
         Arc::make_mut(&mut self.identities.policy)
-            .edited
-            .insert(id, Arc::new(identity));
+            .keys
+            .insert(id, key.to_string());
+        self.show_names();
         if !old.is_empty() {
             self.identities.absorb(id, [old]);
         }
@@ -1364,16 +1616,57 @@ impl Review {
                 .cloned(),
         );
         for id in idle {
-            let Some(mut identity) = self.identity(id).cloned() else {
-                continue;
-            };
-            identity.alias = self.allocate_alias(&identity.key, identity.category);
-            identity.custom_alias = false;
-            Arc::make_mut(&mut self.identities.policy)
-                .edited
-                .insert(id, Arc::new(identity));
+            // One its door refuses keeps its alias; the join follows.
+            let _ = self.renumber(id);
         }
         self.sync_identity_variants();
+    }
+    /// Whether `alias` stands in the text as a whole word.
+    fn in_text(&self, alias: &str) -> bool {
+        self.source.match_indices(alias).any(|(start, _)| {
+            let token = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+            !self.source[..start].chars().next_back().is_some_and(token)
+                && !self.source[start + alias.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(token)
+        })
+    }
+    /// A fresh generated alias for identity `id`, through its door: the
+    /// next is tried while the door holds each, any other refusal comes
+    /// back (#1632's review, round 2, finding 6).
+    fn renumber(&mut self, id: u64) -> Result<(), String> {
+        let Some(identity) = self.identity(id).cloned() else {
+            return Ok(());
+        };
+        let mut tried = None;
+        loop {
+            let alias = self.next_alias(identity.category);
+            if tried.as_ref() == Some(&alias) {
+                let token = identity.category.token();
+                return Err(format!("No {token} alias could be given."));
+            }
+            tried = Some(alias.clone());
+            let renamed = self.name_action(
+                id,
+                |door, key| door.rename(key, &alias),
+                |unheld| {
+                    unheld.0 = alias.clone();
+                    unheld.2 = false;
+                },
+            );
+            match renamed {
+                // Held since: the next one. Any other refusal comes back.
+                Err(e) if self.names.names.alias_holder(&alias).is_none() => return Err(e),
+                Err(_) => self.learn_aliases([alias]),
+                Ok(None) => {
+                    self.learn_aliases([alias]);
+                    return Ok(());
+                }
+                // Custom, as the door reads a rename to a new alias.
+                Ok(Some(_)) => return Ok(()),
+            }
+        }
     }
     /// The merges made here this session that stand: each identity merged
     /// away, as it stood before, and the key of the identity it is in now.
@@ -1619,6 +1912,7 @@ impl Review {
         changes: &[(u64, String, Category, bool)],
     ) -> Result<(), String> {
         self.revision.advance();
+        self.show_names();
         let mut aliases: HashMap<u64, String> = self
             .active_identities()
             .into_iter()
@@ -1634,45 +1928,8 @@ impl Review {
         if aliases.values().any(|a| !seen.insert(a)) {
             return Err("Two identities would share an alias.".into());
         }
-        for (id, alias, category, custom) in changes {
-            let mut identity = self.identity(*id).unwrap().clone();
-            if identity.category != *category {
-                identity.owner = None;
-            }
-            identity.alias = alias.clone();
-            identity.category = *category;
-            identity.custom_alias = *custom;
-            self.hold_alias(&identity.key, alias);
-            Arc::make_mut(&mut self.identities.policy)
-                .edited
-                .insert(*id, Arc::new(identity));
-        }
-        // Contacts owned by an identity that is no longer a person or
-        // organization lose that owner, as in `recategorize_identity`.
-        let demoted: HashSet<u64> = changes
-            .iter()
-            .filter(|(_, _, c, _)| !matches!(c, Category::Person | Category::Organization))
-            .map(|c| c.0)
-            .collect();
-        if !demoted.is_empty() {
-            let dependents: Vec<_> = self
-                .identities
-                .ids()
-                .filter(|id| {
-                    self.identity(*id)
-                        .and_then(|i| i.owner)
-                        .is_some_and(|owner| demoted.contains(&owner))
-                })
-                .collect();
-            for id in dependents {
-                let mut identity = self.identity(id).unwrap().clone();
-                identity.owner = None;
-                Arc::make_mut(&mut self.identities.policy)
-                    .edited
-                    .insert(id, Arc::new(identity));
-            }
-        }
-        // An idle identity that held one of these aliases takes a fresh one.
+        // An idle identity that holds one of these aliases takes a fresh one
+        // first, so its door gives the alias over.
         let moved: HashSet<_> = changes.iter().map(|c| c.0).collect();
         let claimed: HashSet<_> = changes.iter().map(|c| c.1.clone()).collect();
         let idle: Vec<_> = self
@@ -1685,12 +1942,59 @@ impl Review {
             })
             .collect();
         for id in idle {
-            let mut identity = self.identity(id).unwrap().clone();
-            identity.alias = self.allocate_alias(&identity.key, identity.category);
-            identity.custom_alias = false;
+            self.renumber(id)?;
+        }
+        // Each through its door; one the door will not take keeps the
+        // mapping's here (goes with #1624).
+        let mut demoted = HashSet::new();
+        for (id, alias, category, custom) in changes {
+            let identity = self.identity(*id).unwrap().clone();
+            if identity.category != *category {
+                demoted.insert(*id);
+                let _ =
+                    self.name_action(*id, |door, key| door.set_category(key, *category), |_| {});
+            }
+            let named = self.name_action(*id, |door, key| door.rename(key, alias), |_| {});
+            // What its door holds now decides (round 3, finding 4).
+            self.show_names();
+            let now = self.identity(*id).unwrap();
+            if named.is_err()
+                || now.alias != *alias
+                || now.category != *category
+                || now.custom_alias != *custom
+            {
+                Arc::make_mut(&mut self.identities.policy)
+                    .unheld
+                    .insert(*id, (alias.clone(), *category, *custom));
+                self.learn_aliases([alias.clone()]);
+            }
+        }
+        self.show_names();
+        // A recategorized identity loses its owner; contacts owned by one
+        // no longer a person or organization lose theirs, as in
+        // `recategorize_identity`.
+        let changed = demoted;
+        let demoted: HashSet<u64> = (changes.iter())
+            .filter(|(id, _, c, _)| {
+                changed.contains(id) && !matches!(c, Category::Person | Category::Organization)
+            })
+            .map(|c| c.0)
+            .collect();
+        let dependents: Vec<_> = self
+            .identities
+            .ids()
+            .filter(|id| {
+                changed.contains(id)
+                    || self
+                        .identity(*id)
+                        .and_then(|i| i.owner)
+                        .is_some_and(|owner| demoted.contains(&owner))
+            })
+            .collect();
+        for id in dependents {
             Arc::make_mut(&mut self.identities.policy)
-                .edited
-                .insert(id, Arc::new(identity));
+                .owners
+                .insert(id, None);
         }
         self.sync_identity_variants();
         Ok(())
@@ -1737,11 +2041,7 @@ impl Review {
         let identity = self.identity(id)?;
         if identity.key == holder
             || identity.alias == alias
-            || self
-                .identities
-                .retired_aliases(id)
-                .iter()
-                .any(|a| a == alias)
+            || self.earlier_aliases(id).iter().any(|a| a == alias)
             || self.text_tokens.contains(alias)
         {
             return None;
@@ -1753,14 +2053,30 @@ impl Review {
             self.identities.get(other).is_some_and(|i| {
                 i.key == holder
                     || i.alias == alias
-                    || self
-                        .identities
-                        .retired_aliases(other)
-                        .iter()
-                        .any(|a| a == alias)
+                    || self.earlier_aliases(other).iter().any(|a| a == alias)
             })
         });
         (!here).then_some("That alias belongs to another identity. Use Assign or Merge instead.")
+    }
+    /// Identity `id`'s earlier aliases: its name's `earlier` in the door,
+    /// then the merge record's (goes with #1624), but for one retired.
+    pub fn earlier_aliases(&self, id: u64) -> Vec<String> {
+        let mut aliases: Vec<String> = (self.identity(id))
+            .filter(|i| !i.key.is_empty())
+            .and_then(|i| self.names.names.name(&i.key))
+            .map(|name| name.earlier)
+            .unwrap_or_default();
+        for alias in self.identities.retired_aliases(id) {
+            if !aliases.contains(alias) {
+                aliases.push(alias.clone());
+            }
+        }
+        // One its Project retired restores no one here (#1533), as
+        // [`Self::drop_retired_aliases`] keeps the record.
+        if let Some(local) = &self.names.local {
+            aliases.retain(|alias| !local.retired(alias));
+        }
+        aliases
     }
     /// Preview without reserving a token or mutating policy on every render:
     /// the door's next alias, or the first after it nothing here takes.
@@ -1778,44 +2094,58 @@ impl Review {
     /// A new identity's id and alias from its door, a name holding
     /// `wording` (or, with none, only the alias): the alias is its for good.
     pub(super) fn issue(&mut self, category: Category, wording: Option<&str>) -> (String, String) {
+        // Refused for another reason (a failed write): the alias is held
+        // here only, for the Vault's own moves until #1595 c.
+        (self.named(category, wording))
+            .unwrap_or_else(|_| (super::new_key(), self.next_alias(category)))
+    }
+    /// [`Self::issue`], or the door's refusal.
+    fn named(
+        &mut self,
+        category: Category,
+        wording: Option<&str>,
+    ) -> Result<(String, String), NameError> {
+        self.named_as(category, wording, None)
+    }
+    /// [`Self::named`] under `custom`, its alias, when given.
+    fn named_as(
+        &mut self,
+        category: Category,
+        wording: Option<&str>,
+        custom: Option<&str>,
+    ) -> Result<(String, String), NameError> {
+        if let (Some(alias), Some(wording)) = (custom, wording) {
+            let made = self
+                .names
+                .names
+                .new_name(category, &[wording], Some(alias))?;
+            return Ok((made[0].name.clone(), alias.to_string()));
+        }
+        // A word of the text is no alias its door gives: it skips them,
+        // and the alias it gives stays generated (round 3, finding 6).
+        self.learn_aliases(self.text_tokens.iter().cloned().collect::<Vec<_>>());
         loop {
             let alias = self.next_alias(category);
+            // The door's own next alias is a generated one, not custom.
+            let generated = self.names.names.next_alias(category).as_ref() == Some(&alias);
+            let asked = (!generated).then_some(alias.as_str());
             let made = match (wording, &self.names.local) {
                 (Some(wording), _) => (self.names.names)
-                    .new_name(category, &[wording], Some(&alias))
+                    .new_name(category, &[wording], asked)
                     .map(|made| made[0].name.clone()),
                 (None, Some(local)) => local.claim(category, &alias),
                 (None, None) => Err(NameError::NoWording),
             };
             match made {
-                Ok(id) => return (id, alias),
-                Err(NameError::AliasHeld { .. }) => continue,
-                // Refused for another reason (a failed write): the alias
-                // is held here only.
-                Err(_) => return (super::new_key(), alias),
-            }
-        }
-    }
-    /// A fresh alias for the identity of `key`, which keeps its id.
-    pub(super) fn allocate_alias(&mut self, key: &str, category: Category) -> String {
-        loop {
-            let alias = self.next_alias(category);
-            match self.names.names.rename(key, &alias) {
-                Err(NameError::AliasHeld { .. }) => continue,
-                Ok(_) => return alias,
-                Err(_) => {
-                    self.learn_aliases([alias.clone()]);
-                    return alias;
+                // The alias the door gave: another document may have taken
+                // the one previewed meanwhile.
+                Ok(id) => {
+                    let given = self.names.names.name(&id).map(|name| name.alias);
+                    return Ok((id, given.unwrap_or(alias)));
                 }
+                Err(NameError::AliasHeld { .. }) => continue,
+                Err(refused) => return Err(refused),
             }
-        }
-    }
-    /// `alias` is the identity of `key`'s now: its door holds it for good,
-    /// so no other name is given it.
-    pub(super) fn hold_alias(&mut self, key: &str, alias: &str) {
-        match self.names.names.rename(key, alias) {
-            Ok(_) | Err(NameError::AliasHeld { .. }) => {}
-            Err(_) => self.learn_aliases([alias.to_string()]),
         }
     }
     /// Aliases its door may not know of: never given to a new identity.
@@ -1859,12 +2189,19 @@ impl Review {
         (self.identities.ids())
             .filter_map(|id| {
                 let identity = self.identities.get(id)?;
+                let mut taught = wordings.remove(&id).unwrap_or_default();
+                // A saved pin first: the door's first wording is the
+                // primary (round 2, missed requirement 2).
+                if let Some(pin) = self.identities.pins.get(&id) {
+                    taught.retain(|wording| wording != pin);
+                    taught.insert(0, pin.clone());
+                }
                 let mut name = held(
                     &identity.key,
                     &identity.alias,
                     identity.category,
                     identity.custom_alias,
-                    wordings.remove(&id).unwrap_or_default(),
+                    taught,
                 );
                 name.previous = self.identities.retired_aliases(id).to_vec();
                 Some(name)
@@ -1921,9 +2258,48 @@ impl Review {
     pub(super) fn new_identity_for(&mut self, category: Category, wording: &str) -> u64 {
         self.new_identity_with(category, Some(wording))
     }
+    /// A new identity that mentions of another split off to, its name
+    /// holding `wording` in the door; none when the door refuses it
+    /// (rollup #1630, finding 7).
+    /// With `alias`, the name takes it as its own, or the door's refusal
+    /// comes back before a name is made.
+    pub fn split_identity(
+        &mut self,
+        category: Category,
+        wording: &str,
+        alias: Option<&str>,
+    ) -> Result<u64, String> {
+        self.revision.advance();
+        // A word of the text is no alias a name takes (round 2, finding 1).
+        if alias.is_some_and(|alias| self.in_text(alias)) {
+            return Err(IN_TEXT.into());
+        }
+        let refused = |e: NameError| {
+            match e {
+            NameError::AliasHeld { .. } => {
+                "That alias belongs to another identity. Use Assign or Merge instead.".to_string()
+            }
+            NameError::InvalidAlias => "Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".to_string(),
+            e => e.to_string(),
+        }
+        };
+        let (key, alias) = (self.named_as(category, Some(wording), alias)).map_err(refused)?;
+        let id = self.add_identity(category, Some(wording.into()), key, alias);
+        self.show_names();
+        Ok(id)
+    }
     fn new_identity_with(&mut self, category: Category, wording: Option<&str>) -> u64 {
         self.revision.advance();
         let (key, alias) = self.issue(category, wording);
+        self.add_identity(category, wording.map(Into::into), key, alias)
+    }
+    fn add_identity(
+        &mut self,
+        category: Category,
+        wording: Option<String>,
+        key: String,
+        alias: String,
+    ) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.identities.add(Identity {
@@ -1935,7 +2311,7 @@ impl Review {
             custom_alias: false,
         });
         if let Some(wording) = wording {
-            self.identities.index_wording(wording, category, id, true);
+            self.identities.index_wording(&wording, category, id, true);
         }
         id
     }
@@ -1957,6 +2333,82 @@ impl Review {
     /// error leaves the identities as they were.
     pub fn merge_identity(&mut self, from: u64, target: u64) -> Result<(), String> {
         self.merge_identity_as(from, target, true)
+    }
+    /// Its door unlinks `id`'s name from the one it was merged into; the
+    /// names merged into it stay with it (docs/specs/names.md). Its
+    /// wordings, the ids merged into it and their earlier aliases come
+    /// back to it here; Undo merges it again (#1632's review, round 2).
+    pub fn unmerge_identity(&mut self, id: u64) -> Result<(), String> {
+        self.revision.advance();
+        let key = (self.identity(id))
+            .ok_or("Identity is no longer available.")?
+            .key
+            .clone();
+        let door = self.names.names.clone();
+        let root = (self.identities.ids())
+            .find(|r| self.identities.absorbed(*r).contains(&key))
+            .or_else(|| self.identity_by_key(&door.shown(&key)?.id))
+            .filter(|r| *r != id);
+        let step = door.unmerge(&key).map_err(|e| match e {
+            NameError::NotMerged => "That name is not merged into another.".to_string(),
+            e => e.to_string(),
+        })?;
+        self.record(step);
+        // What shows as `id` now goes back to it.
+        let shows_here = |k: &str| door.shown(k).is_some_and(|n| n.id == key);
+        if let Some(root) = root {
+            let policy = Arc::make_mut(&mut self.identities.policy);
+            let (back, stay): (Vec<String>, Vec<String>) = (policy.absorbed.remove(&root))
+                .unwrap_or_default()
+                .into_iter()
+                .partition(|k| shows_here(k));
+            if !stay.is_empty() {
+                policy.absorbed.insert(root, stay);
+            }
+            let own = door.name(&key).map(|n| n.alias);
+            let (earlier, stay): (Vec<String>, Vec<String>) = (policy.retired.remove(&root))
+                .unwrap_or_default()
+                .into_iter()
+                .partition(|a| door.alias_holder(a).is_some_and(|h| shows_here(&h)));
+            if !stay.is_empty() {
+                policy.retired.insert(root, stay);
+            }
+            let earlier: Vec<String> = (earlier.into_iter())
+                .filter(|a| Some(a) != own.as_ref())
+                .collect();
+            if !earlier.is_empty() {
+                policy.retired.entry(id).or_default().extend(earlier);
+            }
+            self.identities.absorb(id, back);
+            let mut wordings: Vec<Arc<str>> = Vec::new();
+            for k in std::iter::once(&key).chain(self.identities.absorbed(id)) {
+                let name = door.name(k).map(|n| n.wordings).unwrap_or_default();
+                wordings.extend(name.into_iter().map(|(_, w)| w));
+            }
+            // A wording the names left with `root` hold too stays: which
+            // homonym its mentions meant is not known (round 3, finding 5).
+            let root_key = self
+                .identity(root)
+                .map(|i| i.key.clone())
+                .unwrap_or_default();
+            let mut kept: Vec<Arc<str>> = Vec::new();
+            for k in std::iter::once(&root_key).chain(self.identities.absorbed(root)) {
+                let name = door.name(k).map(|n| n.wordings).unwrap_or_default();
+                kept.extend(name.into_iter().map(|(_, w)| w));
+            }
+            let groups: Vec<u64> = (self.variants().iter())
+                .filter(|g| self.variant_identity(g.id) == Some(root))
+                .filter(|g| wordings.contains(&g.original) && !kept.contains(&g.original))
+                .map(|g| g.id)
+                .collect();
+            for group in groups {
+                self.assign_variant(group, id)?;
+            }
+        }
+        self.merged_away.remove(&key);
+        self.merges_sent.remove(&key);
+        self.sync_identity_variants();
+        Ok(())
     }
     /// [`Self::merge_identity`] made elsewhere and followed here (another
     /// member's merge, a join, a move): not this review's to send to the
@@ -1993,18 +2445,48 @@ impl Review {
         target: u64,
         authored: bool,
     ) -> Result<(), String> {
-        self.identity(target)
-            .ok_or("Identity is no longer available.")?;
-        let alias = self
-            .identity(from)
+        let into = self
+            .identity(target)
             .ok_or("Identity is no longer available.")?
-            .alias
+            .key
             .clone();
+        let (alias, key) = self
+            .identity(from)
+            .map(|i| (i.alias.clone(), i.key.clone()))
+            .ok_or("Identity is no longer available.")?;
+        // What it owns moves to a person or organization only: refused
+        // before the door is asked.
+        let owner = (self.identity(target))
+            .is_some_and(|i| matches!(i.category, Category::Person | Category::Organization));
+        let owns = (self.identities.ids())
+            .any(|id| id != from && self.identity(id).is_some_and(|i| i.owner == Some(from)));
+        if owns && !owner {
+            return Err("Choose a person or organization as owner.".into());
+        }
+        // Its door links the names; one it shows as one already, or does
+        // not hold, is linked here only (the old mapping sync's, #1624).
+        if authored {
+            // Two categories the door does not link (change the category
+            // first, docs/specs/names-actions.md): linked here only, as
+            // before, until the merge dialog asks (#1597).
+            match self.names.names.merge(&key, &into) {
+                Ok(step) => self.record(step),
+                // Merged elsewhere since, or not written: nothing changes.
+                Err(NameError::Merged(_)) => {
+                    return Err("That name is merged into another already.".into());
+                }
+                // Linked here only: two categories, or a name its door
+                // does not hold or forgot.
+                Err(NameError::OtherCategory | NameError::Unknown(_) | NameError::Forgotten(_)) => {
+                }
+                // Any other refusal changes nothing (round 3, finding 1).
+                Err(NameError::SameGroup) => {
+                    return Err("These names are one already.".into());
+                }
+                Err(refused) => return Err(refused.to_string()),
+            }
+        }
         let exported = self.export_identities_with_ids();
-        let primary = exported
-            .iter()
-            .find(|(id, _)| *id == target)
-            .map(|(_, e)| e.originals[0].clone());
         let own = exported
             .into_iter()
             .find(|(id, _)| *id == from)
@@ -2012,9 +2494,6 @@ impl Review {
         let mut retired = own.as_ref().map(|e| e.previous.clone()).unwrap_or_default();
         retired.push(alias);
         let policy = Arc::make_mut(&mut self.identities.policy);
-        if let Some(primary) = primary {
-            policy.primary.insert(target, primary);
-        }
         if let Some(previous) = policy.retired.remove(&from) {
             retired.extend(previous);
         }
@@ -2071,8 +2550,9 @@ impl Review {
         }
         identity.owner = owner;
         Arc::make_mut(&mut self.identities.policy)
-            .edited
-            .insert(id, Arc::new(identity));
+            .owners
+            .insert(id, owner);
+        self.show_names();
         Ok(())
     }
     pub fn suggestions(&self, group: u64) -> Vec<u64> {
@@ -2229,7 +2709,7 @@ mod tests {
         let id = review.variants()[0].identity;
         review.rename_identity(id, "CLIENT_1").unwrap();
         assert!(!Arc::ptr_eq(&policy, &review.identity_snapshot()));
-        assert_eq!(review.identities.policy.edited.len(), 1);
+        assert_eq!(review.identities.policy.log.len(), 1);
         assert!(
             review
                 .identities

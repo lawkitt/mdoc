@@ -97,7 +97,7 @@ pub(in crate::workspace) fn load_from_vault(
     let numbers = (stored.project.is_none()).then(|| {
         mdoc_pii::local_names::LocalNames::seeded(
             &stored.mapping.numbers(0),
-            &stored.mapping.exported(),
+            &crate::workspace::projects::door_names(&stored.mapping),
         )
     });
     let mut document = Document::in_vault(id, stored.markdown);

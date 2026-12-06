@@ -878,7 +878,9 @@ impl Review {
                         .nfc()
                         .count()
                 };
-                let pinned = self.identities.primary_wording(id);
+                let pinned = self
+                    .identities
+                    .primary_wording(identity, self.names.names.as_ref());
                 let primary = entry
                     .originals
                     .iter()
@@ -888,7 +890,7 @@ impl Review {
                             read(o),
                             unwrapped(o) == o.chars().count(),
                             unicode_normalization::is_nfc(o),
-                            pinned == Some(o),
+                            pinned.as_ref() == Some(o),
                             std::cmp::Reverse(*i),
                         )
                     })
@@ -899,8 +901,8 @@ impl Review {
                 entry.originals.insert(0, wording);
                 let mut seen = HashSet::new();
                 entry.originals.retain(|o| seen.insert(o.clone()));
-                for alias in self.identities.retired_aliases(id) {
-                    push(&mut entry.aliases, alias.clone());
+                for alias in self.earlier_aliases(id) {
+                    push(&mut entry.aliases, alias);
                 }
                 entry.aliases.retain(|a| *a != identity.alias);
                 Some((
@@ -948,23 +950,25 @@ impl Review {
                 .is_some()
         };
         // Every name they bring is in the door, under its id, before any
-        // alias is issued here.
+        // alias is issued here; one with no id yet under the id it takes
+        // here, unless this review has it already.
+        let identities: Vec<ExportedIdentity> = (identities.iter())
+            .map(|exported| {
+                let mut exported = exported.clone();
+                if exported.id.is_empty() {
+                    exported.id = super::new_key();
+                }
+                exported
+            })
+            .collect();
         if let Some(local) = &self.names.local {
-            local.adopt(identities);
-            // One with no id yet holds its aliases all the same.
-            local.learn(
-                identities
-                    .iter()
-                    .flat_map(|e| std::iter::once(&e.alias).chain(&e.previous))
-                    .cloned(),
-            );
+            local.adopt(&identities);
         }
+        let identities = identities.as_slice();
         for exported in identities {
             // An identity this review has by its id already takes the
             // wordings: one id is one identity.
-            let known = (!exported.id.is_empty())
-                .then(|| self.identity_by_key(&exported.id))
-                .flatten();
+            let known = self.identity_by_key(&exported.id);
             let id = match known {
                 Some(id) => id,
                 None => {
@@ -972,10 +976,7 @@ impl Review {
                     let id = self.next_id;
                     self.identities.add(super::Identity {
                         id,
-                        key: match exported.id.is_empty() {
-                            true => super::new_key(),
-                            false => exported.id.clone(),
-                        },
+                        key: exported.id.clone(),
                         alias: exported.alias.clone(),
                         category: exported.category,
                         owner: None,

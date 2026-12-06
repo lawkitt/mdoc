@@ -29,6 +29,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 const KEY: [u8; 32] = [7; 32];
@@ -1134,6 +1135,186 @@ fn the_door_moves_as_the_model_3() {
 #[test]
 fn the_door_moves_as_the_model_4() {
     keeps_the_model_rules_moving(226..301);
+}
+
+/// Whether `ops` break a rule as the two runs above check them: without
+/// their moves, then with them where [`unexplained`] says so. Moves the
+/// product cannot make are left out first ([`possible`]).
+fn breaks(ops: &[Op]) -> Result<(), Failure> {
+    let ops = &possible(ops);
+    let still: Vec<Op> = (ops.iter())
+        .filter(|op| !matches!(op.kind, Kind::MoveToProject | Kind::MoveToUnfiled))
+        .copied()
+        .collect();
+    check::run_against(VaultCore::new(), &still, false)?;
+    match unexplained(ops) {
+        true => with_moves(ops).1,
+        false => Ok(()),
+    }
+}
+
+/// `ops` without a move the product cannot make: an Unfiled document
+/// moves nowhere Unfiled (desktop.md), where the model would give it a
+/// table of its own the door has not (#1638). As #1637 leaves such moves
+/// out of `compare_moving`.
+fn possible(ops: &[Op]) -> Vec<Op> {
+    // Resolved as `compare_moving` resolves them: aliases aside, a step
+    // points at the same occurrence or row.
+    let replay = |ops: &[Op]| {
+        let mut harness = check::Harness::new(Model::new());
+        harness.same_aliases = false;
+        for (step, op) in ops.iter().enumerate() {
+            if let Some(action) = harness.resolve(op) {
+                let _ = harness.apply(step, &action);
+            }
+        }
+        harness
+    };
+    let (mut harness, mut unfiled, mut kept) = (replay(&[]), BTreeSet::new(), Vec::new());
+    for op in ops {
+        let Some(action) = harness.resolve(op) else {
+            kept.push(*op);
+            continue;
+        };
+        match &action {
+            Action::AddDocument {
+                place,
+                new_unfiled: true,
+                ..
+            } => _ = unfiled.insert(*place),
+            Action::Move {
+                doc,
+                to,
+                new_unfiled: true,
+            } => {
+                if unfiled.contains(&harness.observe().places[doc]) {
+                    // Resolving it took a handle: start again without it.
+                    harness = replay(&kept);
+                    continue;
+                }
+                unfiled.insert(*to);
+            }
+            _ => {}
+        }
+        let _ = harness.apply(kept.len(), &action);
+        kept.push(*op);
+    }
+    kept
+}
+
+/// #1638's sequence, as the drill found it: an Unfiled document moved to
+/// a new Unfiled place, a name forgotten there, the move undone. The long
+/// run leaves the move out, and the rest keeps the rules.
+#[test]
+fn the_long_run_leaves_out_a_move_from_unfiled_to_unfiled() {
+    use generate::op;
+    let ops = [
+        op(Kind::AddDocument, 2, 55160, 0),
+        op(Kind::Name, 2354, 34680, 14633),
+        op(Kind::MoveToUnfiled, 55847, 7289, 20291),
+        op(Kind::Forget, 25483, 6662, 34323),
+        op(Kind::Undo, 179, 0, 0),
+    ];
+    let mut without = ops.to_vec();
+    without.remove(2);
+    assert_eq!(possible(&ops), without);
+    breaks(&ops).expect("keeps the rules");
+}
+
+/// A move to Unfiled after an Undo it depends on is kept: the Undo takes
+/// back the rename, not the move into the Project, when the steps resolve
+/// as `compare_moving` resolves them (#1640's review).
+#[test]
+fn the_long_run_keeps_a_move_the_product_can_make() {
+    use generate::op;
+    let ops = [
+        op(Kind::NewProject, 0, 0, 0),
+        op(Kind::AddDocument, 1, 55160, 0),
+        op(Kind::Name, 0, 0, 0),
+        op(Kind::MoveToProject, 0, 0, 0),
+        op(Kind::Rename, 0, 0, 0),
+        op(Kind::Undo, 0, 0, 0),
+        op(Kind::MoveToUnfiled, 0, 0, 0),
+    ];
+    assert_eq!(possible(&ops), ops);
+}
+
+/// The nightly's long run (`just names-core`, #1635): the model's
+/// sequences from `MDOC_NAMES_CORE_SEED` for `MDOC_NAMES_CORE_SECONDS`,
+/// by the model's own search, which shrinks the first that breaks a rule.
+/// With `MDOC_NAMES_CORE_FOUND`, it goes into that file as a pin for
+/// [`open::OPEN`], and the run passes: the nightly opens an issue with it
+/// (scripts/ci/found-issue.sh). A sequence in `OPEN` is not run.
+#[test]
+#[ignore = "the long run: just names-core"]
+fn the_door_keeps_the_model_rules_long() {
+    let number = |name: &str, or: u64| {
+        (std::env::var(name).ok()).map_or(or, |value| value.parse().expect("a number"))
+    };
+    let seconds = number("MDOC_NAMES_CORE_SECONDS", 300);
+    let seed = number("MDOC_NAMES_CORE_SEED", 1_000_000);
+    let until = Instant::now() + Duration::from_secs(seconds);
+    let open: Vec<Vec<Op>> = (open::OPEN.iter())
+        .map(|(seed, _, _)| generate::sequence(*seed))
+        .collect();
+    let check = |ops: &[Op]| match open.iter().any(|open| open == ops) {
+        true => Ok(()),
+        false => breaks(ops),
+    };
+    let found = match check::search(seed..u64::MAX, Some(until), check) {
+        Ok(ran) => return eprintln!("{ran} sequences from seed {seed}"),
+        Err(found) => found,
+    };
+    let check::Found { seed, ops, failure } = *found;
+    let pin = format!(
+        "seed {seed}: {failure}\n\n({seed}, {:?}, {}),\n",
+        failure.rule,
+        generate::rust(&ops)
+    );
+    match std::env::var_os("MDOC_NAMES_CORE_FOUND") {
+        Some(file) => {
+            eprintln!("{pin}");
+            std::fs::write(file, pin).expect("the found file");
+        }
+        None => panic!("{pin}"),
+    }
+}
+
+/// An open issue's sequence that passes is fixed: move it to
+/// [`open::FOUND`].
+#[test]
+fn every_open_sequence_still_fails() {
+    for (seed, rule, ops) in open::OPEN {
+        match breaks(ops) {
+            Ok(()) => panic!("seed {seed} passes:\n{}", generate::rust(ops)),
+            Err(failure) if failure.rule == *rule => {}
+            Err(failure) => panic!("seed {seed} fails for another reason: {failure}"),
+        }
+    }
+}
+
+/// Every sequence found and fixed still keeps the rules.
+#[test]
+fn every_found_sequence_passes() {
+    for (seed, ops) in open::FOUND {
+        if let Err(failure) = breaks(ops) {
+            panic!("seed {seed}: {failure}\n{}", generate::rust(ops));
+        }
+    }
+}
+
+/// The long run's sequences, as it writes them: (seed, the rule broken,
+/// the shortest steps).
+mod open {
+    #[allow(unused_imports)]
+    use mdoc_names_model::generate::{Kind::*, Op, op};
+
+    /// The ones that break a rule while their issue is open; the long run
+    /// skips their seeds.
+    pub const OPEN: &[(u64, &str, &[Op])] = &[];
+
+    /// The ones fixed since, as they failed without their fix.
+    pub const FOUND: &[(u64, &[Op])] = &[];
 }
 
 #[test]

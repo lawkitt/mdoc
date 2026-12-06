@@ -310,9 +310,11 @@ impl ReviewText {
     ) -> Result<(), CoreError> {
         let before = self.history;
         let review = &mut self.review;
+        // Staged without asking the door again: it did the action once,
+        // and keeps it (round 2, finding 2).
         let staged = policy_before.as_ref().map(|old| {
             let next = review.identity_snapshot();
-            review.restore_identity_snapshot(old.clone());
+            review.stage_identity_snapshot(old.clone());
             next
         });
         let added = review.prepare_replacements(plans);
@@ -321,14 +323,16 @@ impl ReviewText {
             .map(|p| (p.range.clone(), p.after.to_string()))
             .collect();
         if let Err(error) = self.commit_edits(&edits) {
-            if let Some(old) = policy_before {
+            // Not committed: the door takes the action back.
+            if let (Some(old), Some(next)) = (policy_before, staged) {
+                self.review.stage_identity_snapshot(next);
                 self.review.restore_identity_snapshot(old);
             }
             return Err(error);
         }
         let review = &mut self.review;
         if let (Some(old), Some(next)) = (policy_before, staged) {
-            review.restore_identity_snapshot(next);
+            review.stage_identity_snapshot(next);
             review.commit_identity_snapshot(before, self.history, old);
         }
         review.commit_replacements(self.history, added);
@@ -1010,7 +1014,13 @@ impl ReviewText {
                     .then(|| (id, new.alias.clone(), new.category, new.custom))
             })
             .collect();
-        if !std::sync::Arc::ptr_eq(&old, &self.review.identity_snapshot()) || !changes.is_empty() {
+        // A shared door shows another member's rename at once: its text
+        // follows all the same.
+        let behind = (self.review.alias_corrections(&self.text)).is_ok_and(|p| !p.is_empty());
+        if !std::sync::Arc::ptr_eq(&old, &self.review.identity_snapshot())
+            || !changes.is_empty()
+            || behind
+        {
             self.follow_since(old, &changes, &merged, &moved)?;
         }
         let missing: Vec<_> = (identities.iter())

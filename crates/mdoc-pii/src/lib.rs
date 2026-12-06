@@ -457,7 +457,9 @@ impl Review {
         self.settle_scanned();
         let unchanged_source = self.source.as_ref() == source;
         if self.tracking.on_transaction(transaction) {
+            let before = self.identities.log();
             self.identities.on_transaction(transaction);
+            self.replay(&before);
             self.sync_identity_variants();
             self.source = source.into();
             self.discovery_version += 1;
@@ -619,6 +621,19 @@ impl Review {
     }
     pub fn applied_occurrence(&self, id: u64) -> Option<&Applied> {
         self.tracking.get(id)
+    }
+    /// The wording a mention at `range` stands for: its proposal's, or the
+    /// original its replacement restores.
+    pub fn mention_wording(&self, range: &Range<usize>) -> Option<Arc<str>> {
+        (self.candidates().iter())
+            .find(|c| c.range == *range)
+            .and_then(|c| self.variant(c.variant))
+            .map(|variant| variant.original.clone())
+            .or_else(|| {
+                (self.applied().iter())
+                    .find(|a| a.range == *range)
+                    .map(|a| a.step.original_shared().clone())
+            })
     }
     pub fn assignments(&self) -> &[Assignment] {
         &self.tracking.assignments
@@ -880,6 +895,8 @@ impl Review {
     }
     pub fn refresh(&mut self, source: &str) {
         self.revision.advance();
+        // What another document changed in the door since.
+        self.show_names();
         // A conservative source diff revalidates single-occurrence exclusions.
         // Anything crossing an edited region is invalidated rather than shifted
         // speculatively. Variant seeds/mappings survive edits and undo.
