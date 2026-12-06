@@ -1138,16 +1138,16 @@ fn the_door_moves_as_the_model_4() {
 }
 
 /// Whether `ops` break a rule as the two runs above check them: without
-/// their moves, then with them where no move explains a parting.
+/// their moves, then with them where [`unexplained`] says so.
 fn breaks(ops: &[Op]) -> Result<(), Failure> {
     let still: Vec<Op> = (ops.iter())
         .filter(|op| !matches!(op.kind, Kind::MoveToProject | Kind::MoveToUnfiled))
         .copied()
         .collect();
     check::run_against(VaultCore::new(), &still, false)?;
-    match with_moves(ops) {
-        (points, Err(failure)) if points.is_empty() => Err(failure),
-        _ => Ok(()),
+    match unexplained(ops) {
+        true => with_moves(ops).1,
+        false => Ok(()),
     }
 }
 
