@@ -105,19 +105,31 @@ pub fn admit_owner(
         table: owner.table.clone(),
         ..OwnerNames::default()
     };
-    let mut documents: Vec<(String, String, Result<old::Document, Reason>)> = (owner.documents)
+    let mut documents: Vec<(u64, String, String, Result<old::Document, Reason>)> = (owner
+        .documents)
         .iter()
         .map(|(id, bytes)| {
-            let title = bytes.as_deref().map(title_of).unwrap_or_default();
-            let record = (bytes.as_deref())
-                .and_then(|bytes| serde_json::from_slice::<old::Document>(bytes).ok())
-                .ok_or(Reason::DoesNotOpen);
-            (id.clone(), title, record)
+            let value = (bytes.as_deref())
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok());
+            // Named to the user by its title, else, when none can be read,
+            // by its id.
+            let title = (value.as_ref())
+                .and_then(|value| value.get("title")?.as_str())
+                .filter(|title| !title.is_empty())
+                .unwrap_or(id)
+                .to_string();
+            // Oldest first: one with no time read last.
+            let created = (value.as_ref())
+                .and_then(|value| value.get("created")?.as_u64())
+                .unwrap_or(u64::MAX);
+            let record = value.ok_or(Reason::DoesNotOpen).and_then(read_document);
+            (created, id.clone(), title, record)
         })
         .collect();
-    documents.sort_by_key(|(id, _, record)| {
-        (record.as_ref().map_or(u64::MAX, |d| d.created), id.clone())
-    });
+    documents.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    let documents: Vec<(String, String, Result<old::Document, Reason>)> = (documents.into_iter())
+        .map(|(_, id, title, record)| (id, title, record))
+        .collect();
     let project = match &owner.project {
         Some(bytes) => match serde_json::from_slice::<old::Project>(bytes) {
             Ok(project) => Some(project),
@@ -223,13 +235,16 @@ fn admit_document(
     Ok(Some(admitted))
 }
 
-/// A record's title, read from its JSON whatever its shape.
-fn title_of(bytes: &[u8]) -> String {
-    let value: Option<serde_json::Value> = serde_json::from_slice(bytes).ok();
-    (value.as_ref())
-        .and_then(|value| value.get("title")?.as_str())
-        .unwrap_or_default()
-        .to_string()
+/// A document's record of an old shape: its review's format read first,
+/// so a review of a newer shape is [`Reason::Newer`], not unreadable.
+fn read_document(value: serde_json::Value) -> Result<old::Document, Reason> {
+    let format = (value.get("review"))
+        .and_then(|review| review.get("format")?.as_u64())
+        .map(|format| u32::try_from(format).unwrap_or(u32::MAX));
+    if let Some(format) = format.filter(|format| *format > old::FORMAT) {
+        return Err(Reason::Newer(format));
+    }
+    serde_json::from_value(value).map_err(|_| Reason::DoesNotOpen)
 }
 
 #[cfg(test)]

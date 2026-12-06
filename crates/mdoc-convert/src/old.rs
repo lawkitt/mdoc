@@ -206,6 +206,12 @@ pub(crate) struct Reply {
 /// What the converter reads of an old Project record.
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Project {
+    // Read so that a record of no Project's shape, such as `{}`, does
+    // not open.
+    #[serde(rename = "id")]
+    _id: String,
+    #[serde(rename = "name")]
+    _name: String,
     #[serde(default)]
     pub mapping: Mapping,
     /// Dismissed merge hints, as the identities' primary wordings.
@@ -218,7 +224,6 @@ pub(crate) struct Project {
 /// What the converter reads of an old Document record.
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Document {
-    pub created: u64,
     pub markdown: String,
     /// An Unfiled Document's own names.
     #[serde(default)]
@@ -477,6 +482,116 @@ impl SavedReview {
             }
         }
         None
+    }
+
+    /// The identity variant `variant`'s mentions go to: the first of its
+    /// spelling lineage the policy moved, else its own; only one the
+    /// review holds (`mdoc_pii::Review::variant_identity`).
+    pub fn variant_identity(&self, variant: u64) -> Option<u64> {
+        let of = |id: u64| self.variants.iter().find(|v| v.id == id);
+        let lineage = std::iter::successors(of(variant), |v| v.source_variant.and_then(of))
+            .take(self.variants.len());
+        let moved = |v: &SavedVariant| {
+            (self.policy.variants.iter())
+                .find(|(group, _)| *group == v.id)
+                .map(|(_, identity)| *identity)
+        };
+        let mut lineage = lineage.peekable();
+        let own = lineage.peek().map(|v| v.identity);
+        lineage
+            .find_map(moved)
+            .or(own)
+            .filter(|id| self.identity(*id).is_some())
+    }
+
+    /// The identity a pending mention of `variant` at `range` goes to: the
+    /// one it is pinned to, else its variant's
+    /// (`mdoc_pii::Review::occurrence_identity`).
+    pub fn occurrence_identity(&self, variant: u64, range: &Range<usize>) -> Option<u64> {
+        (self.assignments.iter())
+            .find(|a| a.range == *range)
+            .map(|a| a.identity)
+            .or_else(|| self.variant_identity(variant))
+    }
+
+    /// The identities that still own a pending or applied mention
+    /// (`mdoc_pii::Review::active_identities`).
+    pub fn active_identities(&self) -> Vec<u64> {
+        let kept = |variant: u64| self.variants.iter().any(|v| v.id == variant && v.kept);
+        let mut ids: Vec<u64> = (self.pending.iter())
+            .filter(|c| self.variants.iter().any(|v| v.id == c.variant) && !kept(c.variant))
+            .filter_map(|c| self.occurrence_identity(c.variant, &c.range))
+            .collect();
+        ids.extend(
+            (self.applied.iter()).filter_map(|a| self.steps.get(a.step).map(|s| s.identity)),
+        );
+        ids.retain(|id| *id != 0);
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    /// Every mention of `variant` was taken off as Not a name: its wording
+    /// names nothing any more (`mdoc_pii::Review::silenced`).
+    pub fn silenced(&self, variant: &SavedVariant) -> bool {
+        let wording = variant.original.as_str();
+        let excluded = |silent: bool| {
+            (self.exclusions.iter()).any(|e| e.silent == silent && e.original == wording)
+        };
+        excluded(true)
+            && !excluded(false)
+            && !self.pending.iter().any(|c| c.variant == variant.id)
+            && !(0..self.steps.len())
+                .filter(|step| self.applied.iter().any(|a| a.step == *step))
+                .any(|step| self.original_of(step) == Some(wording))
+    }
+
+    /// Each identity's wordings, as the review exported them to its
+    /// mapping (`mdoc_pii::Review::export_identities_with_ids`): what its
+    /// applied occurrences replaced, the wordings of its variants neither
+    /// kept nor silenced, and of the pending mentions pinned to it; for an
+    /// identity that still owns a mention. In the order first met.
+    pub fn wordings<'a>(&'a self) -> Vec<(u64, Vec<&'a str>)> {
+        let active = self.active_identities();
+        let mut held: Vec<(u64, Vec<&'a str>)> = Vec::new();
+        let mut hold = |identity: u64, wording: &'a str| {
+            let at = match held.iter().position(|(id, _)| *id == identity) {
+                Some(at) => at,
+                None => {
+                    held.push((identity, Vec::new()));
+                    held.len() - 1
+                }
+            };
+            if !held[at].1.contains(&wording) {
+                held[at].1.push(wording);
+            }
+        };
+        for applied in &self.applied {
+            let Some(step) = self.steps.get(applied.step) else {
+                continue;
+            };
+            if let (true, Some(original)) = (step.identity != 0, self.original_of(applied.step)) {
+                hold(step.identity, original);
+            }
+        }
+        for variant in &self.variants {
+            if variant.kept || self.silenced(variant) {
+                continue;
+            }
+            if let Some(id) = (self.variant_identity(variant.id)).filter(|id| active.contains(id)) {
+                hold(id, &variant.original);
+            }
+        }
+        for candidate in &self.pending {
+            let identity = self.occurrence_identity(candidate.variant, &candidate.range);
+            let variant = self.variants.iter().find(|v| v.id == candidate.variant);
+            if let (Some(id), Some(variant)) = (identity, variant)
+                && active.contains(&id)
+            {
+                hold(id, &variant.original);
+            }
+        }
+        held
     }
 }
 

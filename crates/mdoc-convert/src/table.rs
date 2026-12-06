@@ -5,7 +5,11 @@ use crate::{
     Reason,
     old::{Identity, Mapping},
 };
-use mdoc_pii::{Category, names::NameId, restore::parse_alias};
+use mdoc_pii::{
+    Category,
+    names::{NameError, NameId},
+    restore::parse_alias,
+};
 use mdoc_vault::{NamesTable, names::Name};
 use std::collections::HashMap;
 
@@ -49,7 +53,7 @@ pub(crate) fn table_of(mapping: &Mapping) -> Result<NamesTable, Reason> {
             changed: 0,
         });
     }
-    one_holder_per_alias(&mut table);
+    one_holder_per_alias(&mut table).map_err(Reason::Names)?;
     Ok(table)
 }
 
@@ -70,8 +74,9 @@ fn link(mapping: &Mapping, identity: &Identity) -> Option<NameId> {
 
 /// Decision 80: an alias two identities held stays with the one whose
 /// current alias it is, else with the earliest; the others lose it. One
-/// that loses its current alias takes the next generated one.
-fn one_holder_per_alias(table: &mut NamesTable) {
+/// that loses its current alias takes the next generated one; when none
+/// is left, [`NameError::NoAlias`].
+fn one_holder_per_alias(table: &mut NamesTable) -> Result<(), NameError> {
     let mut aliases: Vec<String> = Vec::new();
     for name in &table.names {
         for alias in std::iter::once(&name.alias).chain(&name.earlier) {
@@ -104,9 +109,9 @@ fn one_holder_per_alias(table: &mut NamesTable) {
     }
     for at in lost {
         let category = table.names[at].category;
-        // Past the last number every alias is held: it keeps an empty one,
-        // which no token reads.
-        let alias = table.next_alias(category).unwrap_or_default();
+        // Past the last number every alias is held or was: the owner stays
+        // as stored.
+        let alias = (table.next_alias(category)).ok_or(NameError::NoAlias(category))?;
         if let Some((category, number)) = parse_alias(&alias) {
             match table.given.iter_mut().find(|(c, _)| *c == category) {
                 Some((_, given)) => *given = (*given).max(number),
@@ -117,6 +122,7 @@ fn one_holder_per_alias(table: &mut NamesTable) {
         name.alias = alias;
         name.custom = false;
     }
+    Ok(())
 }
 
 /// How an old id reads in the table: its own identity's, else the one it
@@ -130,17 +136,19 @@ pub(crate) struct Ids {
 
 impl Ids {
     pub fn of(mapping: &Mapping) -> Self {
-        let own: Vec<NameId> = mapping.identities.iter().map(|i| i.id.clone()).collect();
-        let mut folded = HashMap::new();
+        let mut folded: HashMap<String, NameId> = HashMap::new();
         for identity in &mapping.identities {
             for id in identity.ids().skip(1) {
-                if !own.contains(id) {
-                    folded
-                        .entry(id.clone())
-                        .or_insert_with(|| identity.id.clone());
-                }
+                (folded.entry(id.clone())).or_insert_with(|| identity.id.clone());
             }
         }
+        // A record left with no wording that a new id replaced gives way to
+        // that one (`Mapping::bound`); any other reads as itself.
+        let own: Vec<NameId> = (mapping.identities.iter())
+            .filter(|i| !(i.originals.is_empty() && folded.contains_key(&i.id)))
+            .map(|i| i.id.clone())
+            .collect();
+        folded.retain(|id, _| !own.contains(id));
         Self { folded, own }
     }
 

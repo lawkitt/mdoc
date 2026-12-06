@@ -46,7 +46,8 @@ impl Admitted {
 /// each read as the mapping's id it holds (or the identity that id is
 /// folded into), with the wordings the review holds for it, forgotten when
 /// the table's name of that id is. Two identities read as one id come as
-/// one name.
+/// one name. The wordings are those the review exported to its mapping
+/// ([`SavedReview::wordings`]); one that holds none does not come.
 ///
 /// No link comes: a name the table holds keeps its own, and one it does
 /// not hold is matched by its wordings alone (Decisions 3, 63).
@@ -73,16 +74,15 @@ pub(crate) fn incoming(review: &SavedReview, ids: &Ids, table: &NamesTable) -> A
             }
         }
     };
-    for variant in &review.variants {
-        hold(variant.identity, &variant.original);
-    }
-    for applied in &review.applied {
-        let step = review.steps.get(applied.step);
-        if let (Some(step), Some(original)) = (step, review.original_of(applied.step)) {
-            hold(step.identity, original);
+    for (number, held) in review.wordings() {
+        for wording in held {
+            hold(number, wording);
         }
     }
     let names = (order.iter())
+        // One that holds no wording owns no mention: the review did not
+        // export it, and nothing of it comes.
+        .filter(|id| wordings.contains_key(*id))
         .filter_map(|id| {
             let first = read.iter().find(|(_, of)| of == id).map(|(n, _)| *n);
             let identity = first.and_then(|n| review.identity(n))?;

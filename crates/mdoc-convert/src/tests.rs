@@ -57,10 +57,21 @@ fn seen(id: &str, alias: &str, category: Category, originals: &[&str]) -> Export
 /// A review a save leaves over `text`, in aliases: its names seeded and
 /// linked as the app does at open.
 fn review(text: &str, names: &[ExportedIdentity]) -> Value {
+    edited(text, names, |_, _| {})
+}
+
+/// [`review`], edited by `edit` before the save: given the review and its
+/// seeded identities' numbers.
+fn edited(
+    text: &str,
+    names: &[ExportedIdentity],
+    edit: impl FnOnce(&mut mdoc_pii::Review, &[u64]),
+) -> Value {
     let mut review = mdoc_pii::Review::default();
     review.refresh(text);
     let seeded = review.seed(names, text);
     review.relink(text, names, &seeded, 0);
+    edit(&mut review, &seeded);
     serde_json::to_value(review.save()).unwrap()
 }
 
@@ -620,8 +631,8 @@ fn a_document_that_cannot_convert_fails_alone() {
         [
             ("edited", "Title edited", &Reason::DoesNotFit),
             ("newer", "Title newer", &Reason::Newer(9)),
-            ("garbled", "", &Reason::DoesNotOpen),
-            ("lost", "", &Reason::DoesNotOpen),
+            ("garbled", "garbled", &Reason::DoesNotOpen),
+            ("lost", "lost", &Reason::DoesNotOpen),
         ]
     );
     assert_eq!(answer.documents.len(), 1);
@@ -650,9 +661,9 @@ fn a_project_that_does_not_open_fails_its_documents() {
     assert!(answer.table.names.is_empty());
 }
 
-/// A refused admit fails its document and leaves the table as it was.
+/// A v0.4.0 review whose name takes a fresh id fails when none is given.
 #[test]
-fn a_refused_admit_leaves_the_table() {
+fn a_format_1_review_with_no_fresh_id_fails() {
     let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
     let text = "PERSON_7 called.";
     let saved = as_v0_4_0(review(
@@ -718,4 +729,245 @@ fn given_numbers_are_kept() {
     names.given = vec![("PERSON".into(), 7), ("NOPE".into(), 3)];
     let table = admitted(&owner(Some(project(&names, &[])), &[], &[])).table;
     assert_eq!(table.given, [(Category::Person, 7)]);
+}
+
+/// Admit refuses (here: a forgotten name's review alias differs from its
+/// own, so it needs a fresh id, and none is given): the document fails
+/// and the table, `given` and all, is as it was.
+#[test]
+fn a_refused_admit_leaves_the_table() {
+    let mut names = mapping(vec![
+        person("a", "PERSON_1", &["Anna Petrova"]),
+        person("f", "PERSON_3", &[]),
+    ]);
+    names.given = vec![("PERSON".into(), 3)];
+    let text = "PERSON_9 signed.";
+    let saved = review(
+        text,
+        &[seen("f", "PERSON_9", Category::Person, &["Fyodor"])],
+    );
+    let before = admitted(&owner(Some(project(&names, &[])), &[], &[])).table;
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[document("d1", Some("p"), 1, text, saved)],
+        &[],
+    );
+    let answer = admit_owner(&owner, &mut || Err(NameError::Store("no id".into())));
+    assert_eq!(
+        answer.failed[0].reason,
+        Reason::Names(NameError::Store("no id".into()))
+    );
+    assert_eq!(answer.table, before);
+}
+
+/// A wording the policy moved to another identity is that identity's, as
+/// the review exported it (`variant_identity`).
+#[test]
+fn a_moved_wording_comes_with_its_new_identity() {
+    let names = mapping(vec![
+        person("a", "PERSON_1", &["Anna Petrova"]),
+        person("b", "PERSON_2", &["Boris"]),
+    ]);
+    let text = "PERSON_1 met PERSON_2.";
+    let saved = edited(
+        text,
+        &[
+            seen("a", "PERSON_1", Category::Person, &["Anna Petrova", "Ann"]),
+            seen("b", "PERSON_2", Category::Person, &["Boris"]),
+        ],
+        |review, seeded| {
+            let ann = (review.variants().iter())
+                .find(|v| v.original.as_ref() == "Ann")
+                .map(|v| v.id)
+                .unwrap();
+            review.assign_variant(ann, seeded[1]).unwrap();
+        },
+    );
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[document("d1", Some("p"), 1, text, saved)],
+        &[],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    assert_eq!(wordings(&answer.table, "a"), some(&["Anna Petrova"]));
+    assert_eq!(wordings(&answer.table, "b"), some(&["Boris", "Ann"]));
+}
+
+/// A pending mention pinned to another identity gives that identity its
+/// wording (`occurrence_identity`).
+#[test]
+fn a_pinned_mention_gives_its_identity_the_wording() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Ann Lee"])]);
+    let text = "Ann Lee met Ann Lee.";
+    let mut other = 0;
+    let saved = edited(
+        text,
+        &[seen("a", "PERSON_1", Category::Person, &["Ann Lee"])],
+        |review, _| {
+            other = review.new_identity(Category::Person);
+            review.commit_assignment(0, 12..19, other);
+        },
+    );
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[document("d1", Some("p"), 1, text, saved)],
+        &[],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    let (_, d1) = &answer.documents[0];
+    let pinned = d1
+        .wording(other, "Ann Lee")
+        .expect("the pinned mention's wording");
+    assert_ne!(Some(&pinned.name), d1.name(local_number(&answer, 0)));
+}
+
+/// The review identity number of the first name `d` read.
+fn local_number(answer: &OwnerNames, d: usize) -> u64 {
+    answer.documents[d].1.ids[0].0
+}
+
+/// A wording every mention of which was taken off as Not a name names
+/// nothing: it does not come back into the table.
+#[test]
+fn a_not_a_name_wording_does_not_come() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let text = "PERSON_1 met Annie.";
+    let saved = edited(
+        text,
+        &[seen(
+            "a",
+            "PERSON_1",
+            Category::Person,
+            &["Anna Petrova", "Annie"],
+        )],
+        |review, _| {
+            let annie = (review.variants().iter())
+                .find(|v| v.original.as_ref() == "Annie")
+                .map(|v| v.id)
+                .unwrap();
+            assert!(
+                review
+                    .variants()
+                    .iter()
+                    .any(|v| v.id == annie && !v.mentions.is_empty())
+            );
+            review.not_a_name_mentions([(annie, 13..18)], &Default::default());
+        },
+    );
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[document("d1", Some("p"), 1, text, saved)],
+        &[],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    assert_eq!(wordings(&answer.table, "a"), some(&["Anna Petrova"]));
+}
+
+/// A record left with no wording that a new id replaced (its id folded
+/// into that one) gives way to it, in reviews and replies (`bound`).
+#[test]
+fn an_emptied_record_gives_way_to_its_replacement() {
+    let mut emptied = person("e", "PERSON_4", &[]);
+    emptied.not_a_name_by = Some("d0".into());
+    let mut replacement = person("n", "PERSON_5", &["Ella"]);
+    replacement.folded = vec!["e".into()];
+    let names = mapping(vec![emptied, replacement]);
+    let text = "PERSON_4 wrote.";
+    let saved = review(text, &[seen("e", "PERSON_4", Category::Person, &["Ella"])]);
+    let reply = json!({
+        "id": "r1",
+        "owner": {"project": "p"},
+        "title": "Answer",
+        "markdown": "PERSON_4 wrote.",
+        "created": 5,
+        "bindings": [{"alias": "PERSON_4", "identity": "e"}],
+        "tokens": [{"start": 0, "end": 8, "binding": 0}],
+    });
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[document("d1", Some("p"), 1, text, saved.clone())],
+        &[reply],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    let (_, d1) = &answer.documents[0];
+    assert_eq!(d1.name(local(&saved, "PERSON_4")), Some(&"n".to_string()));
+    assert_eq!(answer.replies[0].tokens, [(0..8, Some("n".to_string()))]);
+}
+
+/// A review of a newer shape is newer, not unreadable.
+#[test]
+fn a_newer_review_shape_is_newer() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna"])]);
+    let record = document(
+        "d1",
+        Some("p"),
+        1,
+        "PERSON_1.",
+        json!({"format": 3, "names": []}),
+    );
+    let answer = admitted(&owner(Some(project(&names, &[])), &[record], &[]));
+    assert_eq!(answer.failed[0].reason, Reason::Newer(3));
+}
+
+/// A Project record of no Project's shape does not open.
+#[test]
+fn an_empty_project_record_does_not_open() {
+    let text = "PERSON_1 called.";
+    let saved = review(text, &[seen("a", "PERSON_1", Category::Person, &["A"])]);
+    let mut owner = owner(None, &[document("d1", Some("p"), 1, text, saved)], &[]);
+    owner.project = Some(b"{}".to_vec());
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed[0].reason, Reason::ProjectDoesNotOpen);
+}
+
+/// Decision 80 with every generated alias given: the owner stays as
+/// stored, never with an empty alias.
+#[test]
+fn an_alias_held_twice_with_none_left_fails_the_owner() {
+    let mut names = mapping(vec![
+        person("u", "PERSON_8", &["Ulla"]),
+        person("v", "PERSON_8", &["Vera"]),
+    ]);
+    names.given = vec![("PERSON".into(), mdoc_pii::restore::MAX_ALIAS_NUMBER)];
+    let text = "PERSON_8 called.";
+    let saved = review(text, &[seen("u", "PERSON_8", Category::Person, &["Ulla"])]);
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[document("d1", Some("p"), 1, text, saved)],
+        &[],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(
+        answer.failed[0].reason,
+        Reason::Names(NameError::NoAlias(Category::Person))
+    );
+    assert!(answer.table.names.is_empty());
+}
+
+/// An identity the review made but never used holds no wording: the old
+/// export left it out, and it does not come into the table.
+#[test]
+fn an_unused_identity_does_not_come() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let text = "PERSON_1 called.";
+    let saved = edited(
+        text,
+        &[seen("a", "PERSON_1", Category::Person, &["Anna Petrova"])],
+        |review, _| {
+            review.new_identity(Category::Person);
+        },
+    );
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[document("d1", Some("p"), 1, text, saved)],
+        &[],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    assert_eq!(answer.documents[0].1.incoming.names.len(), 1);
+    assert_eq!(answer.table.names.len(), 1);
 }
