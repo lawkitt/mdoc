@@ -906,7 +906,12 @@ impl Review {
                     }
                     self.identities.steps.insert(number, step);
                 }
-                Err(refused) => self.identities.refused.push(refused),
+                // Retired: the door has the name as another document left
+                // it, and no later travel takes this step up again.
+                Err(refused) => {
+                    self.identities.steps.remove(&number);
+                    self.identities.refused.push(refused);
+                }
             }
         }
     }
@@ -1411,6 +1416,10 @@ impl Review {
             Err(NameError::OtherCategory) => {
                 Err("Give both the same category first, then merge them.".into())
             }
+            // A failed write or a gone owner changes nothing here either.
+            Err(refused @ (NameError::Store(_) | NameError::Gone | NameError::Changed)) => {
+                Err(refused.to_string())
+            }
             Err(_) => {
                 let mut unheld = (identity.alias.clone(), identity.category, identity.custom_alias);
                 edit(&mut unheld);
@@ -1436,6 +1445,8 @@ impl Review {
             true => identity.alias.clone(),
             false => self.next_alias(category),
         };
+        // An alias-shaped word of the text is no alias the door gives.
+        self.learn_aliases(self.text_tokens.iter().cloned().collect::<Vec<_>>());
         let step = self.name_action(id, |door, key| door.set_category(key, category), |unheld| {
             unheld.0 = alias;
             unheld.1 = category;
@@ -1844,6 +1855,7 @@ impl Review {
         changes: &[(u64, String, Category, bool)],
     ) -> Result<(), String> {
         self.revision.advance();
+        self.show_names();
         let mut aliases: HashMap<u64, String> = self
             .active_identities()
             .into_iter()
@@ -2031,6 +2043,19 @@ impl Review {
         category: Category,
         wording: Option<&str>,
     ) -> Result<(String, String), NameError> {
+        self.named_as(category, wording, None)
+    }
+    /// [`Self::named`] under `custom`, its alias, when given.
+    fn named_as(
+        &mut self,
+        category: Category,
+        wording: Option<&str>,
+        custom: Option<&str>,
+    ) -> Result<(String, String), NameError> {
+        if let (Some(alias), Some(wording)) = (custom, wording) {
+            let made = self.names.names.new_name(category, &[wording], Some(alias))?;
+            return Ok((made[0].name.clone(), alias.to_string()));
+        }
         loop {
             let alias = self.next_alias(category);
             // The door's own next alias is a generated one, not custom.
@@ -2044,7 +2069,12 @@ impl Review {
                 (None, None) => Err(NameError::NoWording),
             };
             match made {
-                Ok(id) => return Ok((id, alias)),
+                // The alias the door gave: another document may have taken
+                // the one previewed meanwhile.
+                Ok(id) => {
+                    let given = self.names.names.name(&id).map(|name| name.alias);
+                    return Ok((id, given.unwrap_or(alias)));
+                }
                 Err(NameError::AliasHeld { .. }) => continue,
                 Err(refused) => return Err(refused),
             }
@@ -2156,10 +2186,26 @@ impl Review {
     /// A new identity that mentions of another split off to, its name
     /// holding `wording` in the door; none when the door refuses it
     /// (rollup #1630, finding 7).
-    pub fn split_identity(&mut self, category: Category, wording: &str) -> Result<u64, String> {
+    /// With `alias`, the name takes it as its own, or the door's refusal
+    /// comes back before a name is made.
+    pub fn split_identity(
+        &mut self,
+        category: Category,
+        wording: &str,
+        alias: Option<&str>,
+    ) -> Result<u64, String> {
         self.revision.advance();
-        let (key, alias) = (self.named(category, Some(wording))).map_err(|e| e.to_string())?;
-        Ok(self.add_identity(category, Some(wording.into()), key, alias))
+        let refused = |e: NameError| match e {
+            NameError::AliasHeld { .. } => {
+                "That alias belongs to another identity. Use Assign or Merge instead.".to_string()
+            }
+            NameError::InvalidAlias => "Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".to_string(),
+            e => e.to_string(),
+        };
+        let (key, alias) = (self.named_as(category, Some(wording), alias)).map_err(refused)?;
+        let id = self.add_identity(category, Some(wording.into()), key, alias);
+        self.show_names();
+        Ok(id)
     }
     fn new_identity_with(&mut self, category: Category, wording: Option<&str>) -> u64 {
         self.revision.advance();
@@ -2266,8 +2312,16 @@ impl Review {
             // Two categories the door does not link (change the category
             // first, docs/specs/names-actions.md): linked here only, as
             // before, until the merge dialog asks (#1597).
-            if let Ok(step) = self.names.names.merge(&key, &into) {
-                self.record(step);
+            match self.names.names.merge(&key, &into) {
+                Ok(step) => self.record(step),
+                // Merged elsewhere since, or not written: nothing changes.
+                Err(NameError::Merged(_)) => {
+                    return Err("That name is merged into another already.".into());
+                }
+                Err(refused @ (NameError::Store(_) | NameError::Gone)) => {
+                    return Err(refused.to_string());
+                }
+                Err(_) => {}
             }
         }
         let exported = self.export_identities_with_ids();

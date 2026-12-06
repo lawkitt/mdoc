@@ -4544,9 +4544,81 @@ fn a_split_off_identity_is_a_name_of_a_given_door() {
     let (mut review, _, _) = ann_and_bob();
     let door = crate::local_names::LocalNames::new();
     review.set_names(door.clone());
-    let split = review.split_identity(Category::Person, "Ann").unwrap();
+    let split = review.split_identity(Category::Person, "Ann", None).unwrap();
     let key = review.identity(split).unwrap().key.clone();
     let name = door.name(&key).expect("a name of its door");
     assert_eq!(name.alias, review.identity(split).unwrap().alias);
     assert!(name.wordings.iter().any(|(_, wording)| &**wording == "Ann"));
+}
+
+/// #1621: two renames of one name in a review, undone and done again in
+/// turn: each step follows the other's writes (Decision 84).
+#[test]
+fn two_renames_undo_and_redo_in_turn() {
+    let (mut review, ann, _) = ann_and_bob();
+    let states = std::iter::once(review.identity_snapshot());
+    let mut states: Vec<_> = states.collect();
+    for alias in ["CLIENT", "COUNSEL"] {
+        review.rename_identity(ann, alias).unwrap();
+        states.push(review.identity_snapshot());
+    }
+    let alias = |review: &Review| review.identity(ann).unwrap().alias.clone();
+    for (at, expected) in [(1, "CLIENT"), (0, "PERSON_1"), (1, "CLIENT"), (2, "COUNSEL")] {
+        review.restore_identity_snapshot(states[at].clone());
+        assert_eq!(alias(&review), expected);
+    }
+    assert!(review.take_name_refusals().is_empty());
+}
+
+/// #1621, Decision 72: a category change made on a name merged into
+/// another takes the group; the owners it clears come back with its Undo
+/// and go again with its Redo.
+#[test]
+fn a_category_change_on_a_linked_name_clears_owners_undoably() {
+    let source = "Ann holds X-1 and X-2.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mark = |review: &mut Review, range, category| {
+        let group = review.add_manual(source, range, category).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let ann = mark(&mut review, 0..3, Category::Person);
+    let first = mark(&mut review, 10..13, Category::Other);
+    let second = mark(&mut review, 18..21, Category::Other);
+    review.merge_identity(second, first).unwrap();
+    for id in [first, second] {
+        review.set_owner(id, Some(ann)).unwrap();
+    }
+    let before = review.identity_snapshot();
+    review
+        .recategorize_identity(second, Category::Organization)
+        .unwrap();
+    let after = review.identity_snapshot();
+    let read = |review: &Review| {
+        [first, second].map(|id| {
+            let identity = review.identity(id).unwrap();
+            (identity.category, identity.owner)
+        })
+    };
+    let changed = [(Category::Organization, None); 2];
+    assert_eq!(read(&review), changed);
+    review.restore_identity_snapshot(before);
+    assert_eq!(read(&review), [(Category::Other, Some(ann)); 2]);
+    review.restore_identity_snapshot(after);
+    assert_eq!(read(&review), changed);
+}
+
+/// #1632's review, finding 1: a category change never gives a name an
+/// alias its text holds as a word.
+#[test]
+fn a_category_change_skips_an_alias_the_text_holds() {
+    let source = "Ann wrote ORG_1.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = review.variant_identity(group).unwrap();
+    review
+        .recategorize_identity(ann, Category::Organization)
+        .unwrap();
+    assert_eq!(review.identity(ann).unwrap().alias, "ORG_2");
 }

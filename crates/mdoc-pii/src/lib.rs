@@ -895,6 +895,8 @@ impl Review {
     }
     pub fn refresh(&mut self, source: &str) {
         self.revision.advance();
+        // What another document changed in the door since.
+        self.show_names();
         // A conservative source diff revalidates single-occurrence exclusions.
         // Anything crossing an edited region is invalidated rather than shifted
         // speculatively. Variant seeds/mappings survive edits and undo.

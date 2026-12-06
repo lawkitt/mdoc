@@ -3596,11 +3596,12 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
     // Class C, no move: merges in two members, one right after the other,
-    // and one alias names two ids among them.
-    // #1553.
+    // and one alias names two ids among them. Since #1621 the door refuses
+    // the second member's stale merge, and what is left is #1568's class.
+    // #1553, #1568.
     (
         1581,
-        "ORG_1 names two ids",
+        "is merged as",
         &[
             op(Mark, 0, 0, true),
             op(Mark, 1, 2, true),

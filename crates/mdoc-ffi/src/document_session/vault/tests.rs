@@ -1883,9 +1883,10 @@ fn a_phone_merge_saved_stays_merged_after_its_undo() {
 }
 
 /// Review of the last step of #1542, finding 1: a member whose review
-/// never saw Ann merged into Mia merges Ann into Kim and saves. What the
-/// Project holds wins: Ann stays Mia's, nothing joins Mia and Kim, and the
-/// stale member follows, Ann's occurrences taking Mia's alias.
+/// never saw Ann merged into Mia merges Ann into Kim. Their door, the
+/// Project's names, refuses it (rollup #1630, finding 5 of #1632's review):
+/// Ann stays Mia's, nothing joins Mia and Kim, and the stale member
+/// follows on save, Ann's occurrences taking Mia's alias.
 #[test]
 fn a_stale_phone_merge_never_moves_a_name_the_project_linked() {
     let scratch = Scratch::new();
@@ -1917,9 +1918,8 @@ fn a_stale_phone_merge_never_moves_a_name_the_project_linked() {
         .link(alias(&first, "PERSON_1"), alias(&first, "PERSON_2"))
         .unwrap();
     first.save_pending_into_vault(vault.clone()).unwrap();
-    second
-        .link(alias(&second, "PERSON_1"), alias(&second, "PERSON_3"))
-        .unwrap();
+    let stale = second.link(alias(&second, "PERSON_1"), alias(&second, "PERSON_3"));
+    assert!(stale.is_err(), "the door holds Ann in Mia's group");
     second.save_pending_into_vault(vault.clone()).unwrap();
     let mapping = vault.store().project(&project.id).unwrap().mapping;
     let ann = mapping.identity_named("PERSON_1").unwrap();

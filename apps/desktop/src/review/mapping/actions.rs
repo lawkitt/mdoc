@@ -420,7 +420,7 @@ impl DocumentView {
                     let wording = (ranges.iter())
                         .find_map(|(start, end)| review.mention_wording(&(*start..*end)))
                         .ok_or(text::ENTITY_NO_LONGER_AVAILABLE)?;
-                    review.split_identity(category.unwrap_or(current.category), &wording)?
+                    review.split_identity(category.unwrap_or(current.category), &wording, alias.as_deref())?
                 };
                 if let Some(category) = category {
                     review.recategorize_identity(target, category)?;
@@ -496,7 +496,7 @@ impl DocumentView {
                     None => {
                         let variant = review.variant(group).unwrap();
                         let (category, wording) = (variant.category, variant.original.clone());
-                        review.split_identity(category, &wording)?
+                        review.split_identity(category, &wording, None)?
                     }
                 };
                 review
@@ -511,7 +511,7 @@ impl DocumentView {
                     .clone();
                 let target = match target {
                     Some(target) => target,
-                    None => review.split_identity(selected.step.category, selected.step.original())?,
+                    None => review.split_identity(selected.step.category, selected.step.original(), None)?,
                 };
                 review
                     .identity(target)
