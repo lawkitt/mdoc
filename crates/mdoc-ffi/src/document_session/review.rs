@@ -100,6 +100,9 @@ pub(crate) struct ReviewText {
     /// The merges the Project took from this review, by the key merged
     /// away: the key of the identity it went into.
     sent: HashMap<String, String>,
+    /// The last Undo or Redo its names refused: another document changed
+    /// a name since (#1645). Until the next step.
+    pub(super) refused: Option<String>,
 }
 
 /// A review's counts (`ReviewText::counts`).

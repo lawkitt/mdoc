@@ -1178,7 +1178,8 @@ impl Review {
                 .by_original(text)
                 .filter(|id| self.cancellable_mark(*id) || self.cancelled_mark(*id))
             {
-                marks.push(self.set_aside_mark(id, detection.category, None));
+                let mark = self.set_aside_mark(id, detection.category, None);
+                marks.push(mark.map_err(|e| e.to_string())?);
                 found.insert(id);
             }
         }
@@ -1322,7 +1323,7 @@ impl Review {
             if joins {
                 forms.push(detection);
             } else {
-                let id = self.add_seed(text, detection.category);
+                let id = (self.add_seed(text, detection.category)).map_err(|e| e.to_string())?;
                 self.recognized(id, first, &found, detection.recognizer);
                 if (detection.category, detection.recognizer)
                     != (Category::Address, Recognizer::Context)
@@ -1349,7 +1350,7 @@ impl Review {
         for detection in forms {
             let text = &source[detection.range];
             let target = self.propagation_target(text);
-            let id = self.seed_form(text, target);
+            let id = self.seed_form(text, target).map_err(|e| e.to_string())?;
             self.recognized(id, first, &found, detection.recognizer);
             self.count_outside_cells(id);
         }
@@ -1411,14 +1412,20 @@ impl Review {
             cues.push(cue);
         }
     }
-    fn add_seed(&mut self, original: &str, category: Category) -> u64 {
+    fn add_seed(&mut self, original: &str, category: Category) -> Result<u64, names::NameError> {
         self.add_seed_linked(original, category, None)
     }
     /// Seed `original`, joining identity `link` unless its wording already
-    /// normalizes to one.
-    fn add_seed_linked(&mut self, original: &str, category: Category, link: Option<u64>) -> u64 {
+    /// normalizes to one. Its door's refusal comes back before anything is
+    /// seeded: no name is made here instead (#1645, item 4).
+    fn add_seed_linked(
+        &mut self,
+        original: &str,
+        category: Category,
+        link: Option<u64>,
+    ) -> Result<u64, names::NameError> {
         if let Some(id) = self.candidates.by_original(original) {
-            return id;
+            return Ok(id);
         }
         let normalized = (self.identities.normalized_identity(original, category))
             .filter(|_| !self.several_hold(original, category))
@@ -1427,13 +1434,16 @@ impl Review {
         // name of another member that holds it, else a new one (#1633).
         let named = match normalized {
             Some(_) => None,
-            None => self.name_wording(original, category),
+            None => self.name_wording(original, category)?,
         };
         let normalized = normalized.or(named.as_ref().and_then(|(_, _, here)| *here));
+        if let Some(known) = normalized {
+            self.hold_wording(known, original)?;
+        }
         let (key, replacement) = match (normalized.and_then(|id| self.identity(id)), named) {
             (Some(identity), _) => (identity.key.clone(), identity.alias.clone()),
             (None, Some((key, alias, _))) => (key, alias),
-            (None, None) => self.issue(category, Some(original)),
+            (None, None) => self.named(category, Some(original))?,
         };
         self.next_id += 1;
         let id = self.next_id;
@@ -1468,7 +1478,7 @@ impl Review {
             own: None,
             surname: false,
         });
-        id
+        Ok(id)
     }
     /// Whether `range` of `source` can be a manual addition: plain text,
     /// crossing no Markdown syntax. Returns the wording.
@@ -1513,9 +1523,10 @@ impl Review {
             self.tracking
                 .unpin(|pin| source.get(pin.range.clone()) == Some(original));
         }
-        let id = self.add_seed(original, category);
+        let refused = |e: names::NameError| e.to_string();
+        let id = self.add_seed(original, category).map_err(refused)?;
         if silenced {
-            let fresh = self.new_identity_for(category, original);
+            let fresh = (self.named_identity_for(category, original)).map_err(refused)?;
             self.remember_normalized(original, category, fresh);
             self.assign_variant(id, fresh)?;
         }
@@ -1641,7 +1652,10 @@ impl Review {
                 .identity
                 .and_then(|id| self.identity(id))
                 .map_or(Category::Other, |i| i.category);
-            let variant = self.add_seed(&mention.original, category);
+            // One its door refuses stays kept.
+            let Ok(variant) = self.add_seed(&mention.original, category) else {
+                continue;
+            };
             self.set_kept(variant, false);
         }
         self.refresh(source);

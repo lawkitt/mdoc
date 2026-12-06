@@ -214,6 +214,10 @@ pub struct ReviewSnapshot {
     /// Changes when `text` does, and only then: an app keeps what it built
     /// from the text (its Markdown styling) while this stays.
     pub text_revision: u64,
+    /// The last Undo or Redo the names refused, for the app to say:
+    /// another document changed the name since, and the text shows the
+    /// names as they are now (#1645). Cleared by the next step.
+    pub refused: Option<String>,
 }
 
 /// The snapshot of `document`, whose ids are synced (`ReviewText::sync_ids`).
@@ -432,6 +436,7 @@ pub(super) fn of(
         phase: DocumentPhase::of(scanned, proposed),
         kept_identities,
         text_revision: document.text_revision,
+        refused: document.refused.clone(),
     }
 }
 

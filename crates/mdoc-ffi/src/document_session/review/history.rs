@@ -11,6 +11,10 @@ use std::ops::Range;
 /// As desktop's editor (`UNDO_LIMIT`).
 pub(crate) const UNDO_LIMIT: usize = 256;
 
+/// What a snapshot says when its names refused an Undo or Redo.
+pub(crate) const REFUSED: &str =
+    "Another document changed this name since. Its names stay as they are now.";
+
 /// What one undo step did, for the toast that names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StepKind {
@@ -132,6 +136,7 @@ impl ReviewText {
         change: impl FnOnce(&mut Self, &mut Step) -> Result<(), CoreError>,
     ) -> Result<(), CoreError> {
         debug_assert!(self.base.is_none(), "steps never nest");
+        self.refused = None;
         self.sync_ids();
         self.base = Some(Saved {
             history: self.history,
@@ -201,6 +206,7 @@ impl ReviewText {
         let before = current.history;
         self.redo.push(current);
         self.travel(before, previous.history);
+        self.reconcile();
         true
     }
 
@@ -221,7 +227,28 @@ impl ReviewText {
         let before = current.history;
         self.undo.push(current);
         self.travel(before, next.history);
+        self.reconcile();
         true
+    }
+
+    /// After travel its names refused a step of (another document changed
+    /// a name since, Decision 52): the text takes the names' aliases at
+    /// once, as a step of its own, and the snapshot says why (#1645,
+    /// item 2). Nothing refused leaves it as it is.
+    fn reconcile(&mut self) {
+        self.refused = None;
+        if self.review.take_name_refusals().is_empty() {
+            return;
+        }
+        let plans = self
+            .review
+            .alias_corrections(&self.text)
+            .unwrap_or_default();
+        if !plans.is_empty() {
+            let step = Step::new(StepKind::Rename, "", Focus::default());
+            let _ = self.step(step, |document, _| document.commit_plans(&plans, None));
+        }
+        self.refused = Some(REFUSED.to_owned());
     }
 
     /// The review follows the editor to state `after`, whose text is set.
