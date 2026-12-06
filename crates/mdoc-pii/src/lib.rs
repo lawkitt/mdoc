@@ -729,8 +729,12 @@ impl Review {
     /// Prepare provenance for plans before their text is committed.
     pub fn prepare_replacements(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
         self.revision.advance();
+        // The identity each occurrence had: one kept by it is an alias edit.
+        let prior: Vec<_> = (plans.iter())
+            .map(|plan| self.tracking.at(&plan.range).map(|o| o.step.identity))
+            .collect();
         let added = self.tracking.prepare_corrections(plans);
-        self.name_steps(added)
+        self.name_steps(added, &prior)
     }
     /// A moved document's Keeps of wordings `holders` (the Project it
     /// joins) knows as a name, with one holder or several, become

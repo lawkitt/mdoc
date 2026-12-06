@@ -309,6 +309,28 @@ fn number(names: &dyn Names, key: &str, text: &str) -> Option<NameRef> {
     })
 }
 
+/// The name a new mention of `wording`, of `category`, joins, as
+/// [`Names::name_wordings`] answers `One` for a held wording, read without
+/// writing: `None` when no live name holds it, or when holders show apart
+/// (`Several`).
+fn holder(door: &dyn Names, category: Category, wording: &str) -> Option<NameRef> {
+    let holders: Vec<NameRef> = (door.names().into_iter())
+        .filter(|view| view.category == category)
+        .filter_map(|view| number(door, &view.id, wording))
+        .collect();
+    let mut shown: Vec<NameId> = (holders.iter())
+        .filter_map(|held| Some(door.shown(&held.name)?.id))
+        .collect();
+    shown.sort_unstable();
+    shown.dedup();
+    let [root] = shown.as_slice() else {
+        return None;
+    };
+    (holders.iter().find(|held| held.name == *root))
+        .or(holders.first())
+        .cloned()
+}
+
 impl Review {
     /// This review as its document keeps it, in format 3: its identities'
     /// ids are names of its door, which it reads and never writes.
@@ -334,50 +356,81 @@ impl Review {
     }
 
     /// The live name whose wording `original` is, for a step to identity
-    /// `identity`: that identity's or one merged into it, else its own name
-    /// taking the wording (a pinned mention's), else the wording's own
-    /// identity's.
-    fn own_name(&self, identity: u64, original: &str) -> Option<NameRef> {
+    /// `identity`: that identity's or one merged into it; else, when
+    /// `write`, its own name taking the wording (a pinned mention's, `None`
+    /// if the door refuses); else, for an identity with no name yet, the
+    /// wording's own identity's.
+    fn own_name(&self, identity: u64, original: &str, write: bool) -> Option<NameRef> {
         let door = self.names.names.as_ref();
         let keys = self.group_keys(identity);
-        let seed = || {
-            let variant = self.variant(self.candidates.by_original(original)?)?;
-            let key = self.identity(variant.identity)?.key.as_str();
-            number(door, key, original)
+        if let Some(found) = keys.iter().find_map(|key| number(door, key, original)) {
+            return Some(found);
+        }
+        match keys.first() {
+            Some(key) => write.then(|| door.add_wording(key, original).ok())?,
+            None => {
+                let variant = self.variant(self.candidates.by_original(original)?)?;
+                let key = self.identity(variant.identity)?.key.as_str();
+                number(door, key, original)
+            }
+        }
+    }
+
+    /// Whether `step` may keep the name it carries. `display`: its
+    /// occurrence stays with the identity it had and only its alias
+    /// changes, so it keeps its name once forgotten too. Otherwise the
+    /// name must be live, hold the wording and be one of its identity's
+    /// names, in this review or at the door (a merge staged under the
+    /// policy before it).
+    fn keeps(&self, step: &Step, display: bool) -> bool {
+        let door = self.names.names.as_ref();
+        let Some(name) = &step.name else {
+            return false;
         };
-        let pinned = || door.add_wording(keys.first()?, original).ok();
-        (keys.iter().find_map(|key| number(door, key, original)))
-            .or_else(pinned)
-            .or_else(seed)
+        if display && door.name(&name.name).is_some_and(|view| view.forgotten) {
+            return true;
+        }
+        if number(door, &name.name, step.original()).as_ref() != Some(name) {
+            return false;
+        }
+        display
+            || self.group_keys(step.identity).contains(&name.name.as_str())
+            || (self.identity(step.identity))
+                .and_then(|identity| door.shown(&identity.key))
+                .zip(door.shown(&name.name))
+                .is_some_and(|(group, shown)| group.id == shown.id)
     }
 
     /// `added`'s steps, each with the name it takes its occurrence from,
-    /// read while that name is live: a step carried over keeps its own
-    /// while it is live and one of its identity's names, else takes one
-    /// of them holding the wording.
-    pub(crate) fn name_steps(&self, mut added: Vec<Applied>) -> Vec<Applied> {
-        let mut named: HashMap<*const Step, Arc<Step>> = HashMap::new();
-        for applied in &mut added {
+    /// read while that name is live. `prior` holds, for each, the identity
+    /// of the step it replaces, if any. A step keeps its own name while
+    /// [`Self::keeps`] allows; else it takes one of its identity's names
+    /// holding the wording. Only a new or reassigned occurrence writes its
+    /// wording into its identity's name: an alias edit never does.
+    pub(crate) fn name_steps(
+        &self,
+        mut added: Vec<Applied>,
+        prior: &[Option<u64>],
+    ) -> Vec<Applied> {
+        let mut named: HashMap<(*const Step, bool), Arc<Step>> = HashMap::new();
+        for (at, applied) in added.iter_mut().enumerate() {
             let step = &applied.step;
-            let found = named.entry(Arc::as_ptr(step)).or_insert_with(|| {
-                let door = self.names.names.as_ref();
-                let kept = (step.name.as_ref()).filter(|name| {
-                    self.group_keys(step.identity).contains(&name.name.as_str())
-                        && number(door, &name.name, step.original()).as_ref() == Some(name)
+            let display = prior.get(at).copied().flatten() == Some(step.identity);
+            let found = named
+                .entry((Arc::as_ptr(step), display))
+                .or_insert_with(|| {
+                    let name = match self.keeps(step, display) {
+                        true => step.name.clone(),
+                        false => self.own_name(step.identity, step.original(), !display),
+                    };
+                    if name == step.name {
+                        return step.clone();
+                    }
+                    Arc::new(Step {
+                        name,
+                        ..step.as_ref().clone()
+                    })
                 });
-                let name = match kept {
-                    Some(name) => Some(name.clone()),
-                    None => (self.own_name(step.identity, step.original()))
-                        .or_else(|| step.name.clone()),
-                };
-                if name == step.name {
-                    return step.clone();
-                }
-                Arc::new(Step {
-                    name,
-                    ..step.as_ref().clone()
-                })
-            });
             applied.step = found.clone();
         }
         added
@@ -419,12 +472,20 @@ impl Review {
             step.name = taken.get(&applied.id).cloned();
             applied.step = Arc::new(step);
         }
-        // Each proposal takes a name, as discovery names a wording it
-        // finds (#1653, item 6).
-        // Each spelling it has is the name's wording, as discovery
-        // remembers a spelling it finds of a known identity.
+        // Each proposal takes a name (#1653, item 6): the one name that
+        // holds its wording already, which a review of the same document
+        // reopened before gave it, else a new one, as discovery names a
+        // wording it finds. Each spelling it has is the name's wording, as
+        // discovery remembers a spelling it finds of a known identity.
         for (id, category, wordings) in &proposals {
-            let (key, alias) = review.issue(*category, Some(&wordings[0]));
+            let door = review.names.names.clone();
+            let held = (holder(door.as_ref(), *category, &wordings[0]))
+                .filter(|held| review.identity_by_key(&held.name).is_none())
+                .and_then(|held| Some((held.name.clone(), door.name(&held.name)?.alias)));
+            let (key, alias) = match held {
+                Some(held) => held,
+                None => review.issue(*category, Some(&wordings[0])),
+            };
             review.identities.add(Identity {
                 id: *id,
                 key,
