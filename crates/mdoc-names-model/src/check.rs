@@ -475,7 +475,9 @@ impl<C: NamesCore> Harness<C> {
                     .filter(|(i, _)| step.b >> (i % 16) & 1 == 1)
                     .map(|(_, s)| *s)
                     .collect();
-                if slots.is_empty() {
+                // One edit in four that quotes nothing stays empty: a reply
+                // edited to plain text keeps its id.
+                if slots.is_empty() && !step.c.is_multiple_of(4) {
                     slots.push(*marked.first()?);
                 }
                 Action::EditReply { reply, doc, slots }

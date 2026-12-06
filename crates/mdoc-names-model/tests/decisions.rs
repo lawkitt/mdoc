@@ -845,3 +845,115 @@ fn decision_78_a_token_restores_its_group_and_never_stays_its_alias() {
     model.move_document(A, Q).unwrap();
     assert_eq!(model.restore_reply(ReplyId(1)), [wording("Peter")]);
 }
+
+#[test]
+fn decision_52_an_own_undo_never_hides_another_documents_rename() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris"]));
+    model.add_document(B, P, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(B, &[0]).unwrap();
+    model.rename(&at(A, 0), "WITNESS").unwrap();
+    model.rename(&at(B, 0), "CLIENT").unwrap();
+    model.rename(&at(B, 0), "WITNESS").unwrap();
+    model.rename(&at(A, 0), "SELLER").unwrap();
+    model.undo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "WITNESS");
+    // B renamed it after A's first rename: A's own later Undo does not
+    // carry that step past B's renames.
+    assert_eq!(model.undo(A), Err(Refusal::Changed));
+    assert_eq!(shown(&model, A, 0), "WITNESS");
+}
+
+#[test]
+fn decision_73_the_undo_of_a_move_links_into_no_other_category() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris", "Anna"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.move_document(A, Q).unwrap();
+    // In Q, Anna is a name a reply quotes, its mark undone, then merged
+    // into Boris from a row; in P, Boris becomes an organization.
+    model.name_wording(A, &[1]).unwrap();
+    model.make_reply(ReplyId(1), A, &[1]).unwrap();
+    model.undo(A).unwrap();
+    model
+        .merge(&row(Q, "PERSON_2"), &row(Q, "PERSON_1"))
+        .unwrap();
+    model
+        .set_category(&row(P, "PERSON_1"), Category::Organization)
+        .unwrap();
+    // The move's Undo brings Anna by the reply: unlinked, a person.
+    model.undo(A).unwrap();
+    assert_eq!(model.place_of(A), P);
+    let anna = (model.names(P).into_iter())
+        .find(|view| view.wordings.contains(&"Anna".to_owned()))
+        .expect("Anna arrived");
+    assert_eq!((anna.category, anna.link), (Category::Person, None));
+    assert_eq!(model.restore_reply(ReplyId(1)), [wording("Anna")]);
+}
+
+#[test]
+fn decision_75_a_wording_held_in_two_categories_is_a_duplicate() {
+    let mut model = model();
+    let peter = |category| Occurrence {
+        wording: "Peter".to_owned(),
+        category,
+    };
+    model.add_document(
+        A,
+        P,
+        vec![peter(Category::Person), peter(Category::Organization)],
+    );
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    let (person, organization) = (
+        model.reference(A, 0).unwrap(),
+        model.reference(A, 1).unwrap(),
+    );
+    assert_eq!(model.duplicates(P), [(person, organization)]);
+}
+
+#[test]
+fn decision_71_a_batch_gets_each_occurrence_its_own_name_back() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Peter", "Peter"]));
+    model.add_document(B, P, text(&["Peter"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(B, &[0]).unwrap();
+    model.new_alias(B, &[0]).unwrap();
+    model.add_wording(A, &[1], &at(B, 0)).unwrap();
+    let (first, second) = (model.reference(A, 0), model.reference(A, 1));
+    model.undo(A).unwrap();
+    model.undo(A).unwrap();
+    model.name_wording(A, &[0, 1]).unwrap();
+    assert_eq!(
+        (model.reference(A, 0), model.reference(A, 1)),
+        (first, second)
+    );
+}
+
+#[test]
+fn a_reply_edited_to_quote_no_name_keeps_its_id() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.make_reply(ReplyId(1), A, &[0]).unwrap();
+    model.edit_reply(ReplyId(1), A, &[]).unwrap();
+    assert!(model.restore_reply(ReplyId(1)).is_empty());
+    model.edit_reply(ReplyId(1), A, &[0]).unwrap();
+    assert_eq!(model.restore_reply(ReplyId(1)), [wording("Boris")]);
+}
+
+#[test]
+fn a_custom_alias_of_the_generated_shape_raises_the_numbering() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Peter Jackson", "Boris", "Acme Corp"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.rename(&at(A, 0), "PERSON_9").unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    assert_eq!(shown(&model, A, 1), "PERSON_10");
+    // A change of category numbers above it too (names.md, aliases).
+    model.name_wording(A, &[2]).unwrap();
+    model.set_category(&at(A, 2), Category::Person).unwrap();
+    assert_eq!(shown(&model, A, 2), "PERSON_11");
+}

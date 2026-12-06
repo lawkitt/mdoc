@@ -99,6 +99,19 @@ impl Table {
         self.revision
     }
 
+    /// [`Table::touch`], keeping each name's `changed` before it: the
+    /// checks of the action's Undo.
+    fn write(&mut self, ids: &[Id]) -> Checks {
+        let before: Vec<u64> = ids.iter().map(|id| self.names[id].changed).collect();
+        let revision = self.touch(ids);
+        let checks = ids.iter().zip(before);
+        Checks(
+            checks
+                .map(|(id, before)| (*id, (before, revision)))
+                .collect(),
+        )
+    }
+
     /// Whether `id`'s merge links pass through `through`, `id` itself
     /// included.
     fn passes(&self, id: Id, through: Id) -> bool {
@@ -231,6 +244,21 @@ impl Table {
 
     /// Gap 3: an arriving name keeps its alias where this table never gave
     /// it, else it gets a fresh one.
+    /// names.md: the numbering rises with every custom alias of a
+    /// generated one's shape, so it never gives a number below one taken.
+    fn take_custom(&mut self, alias: &str) {
+        let Some(category) = generated(alias) else {
+            return;
+        };
+        let n = alias
+            .rsplit_once('_')
+            .and_then(|(_, n)| n.parse::<u32>().ok());
+        if let Some(n) = n {
+            let next = self.next.entry(category).or_insert(1);
+            *next = (*next).max(n.saturating_add(1));
+        }
+    }
+
     fn alias_for_arrival(&mut self, alias: &str, category: Category) -> String {
         if self.alias_holder(alias).is_none() {
             alias.to_owned()
@@ -254,36 +282,48 @@ impl Table {
 /// A marked occurrence's reference: name X, wording number k.
 type Ref = (Id, usize);
 
+/// Decision 52: for each name a step's Undo checks, its `changed` before
+/// the action, and the revision the Undo accepts: the action's, or that of
+/// an Undo of this document's later step that followed it with no other
+/// change of the name between.
+#[derive(Clone, Debug)]
+struct Checks(BTreeMap<Id, (u64, u64)>);
+
+impl Checks {
+    fn at(&self, id: Id) -> u64 {
+        self.0[&id].1
+    }
+}
+
 /// One step of a document's Undo (Decision 39).
 #[derive(Clone, Debug)]
 enum Step {
     /// Marks, Add wording and New alias: each slot's reference before and
     /// the one the action set.
     Marks(Vec<(usize, Option<Ref>, Ref)>),
-    /// A name step (Decision 52): `at` is the revision the action, or the
-    /// Undo of a later step of this document, wrote.
+    /// A name step (Decision 52), with the checks of its Undo.
     Rename {
         name: Id,
         from: String,
         to: String,
-        at: u64,
+        checks: Checks,
     },
     Merge {
         name: Id,
         into: Id,
-        at: u64,
+        checks: Checks,
     },
     Unmerge {
         name: Id,
         from: Id,
-        at: u64,
+        checks: Checks,
     },
     /// Decision 72: every name the action changed, with its category before.
     Category {
         name: Id,
         from: Vec<(Id, Category)>,
         to: Category,
-        at: u64,
+        checks: Checks,
     },
     /// The move's translation reversed: destination id to source id.
     Move {
@@ -293,13 +333,13 @@ enum Step {
 }
 
 impl Step {
-    /// The names whose `changed` the step's Undo checks, and its `at`.
-    fn checks(&mut self) -> Option<(Vec<Id>, &mut u64)> {
+    /// The checks of a name step's Undo.
+    fn checks(&mut self) -> Option<&mut Checks> {
         match self {
-            Step::Rename { name, at, .. }
-            | Step::Merge { name, at, .. }
-            | Step::Unmerge { name, at, .. } => Some((vec![*name], at)),
-            Step::Category { from, at, .. } => Some((from.iter().map(|(id, _)| *id).collect(), at)),
+            Step::Rename { checks, .. }
+            | Step::Merge { checks, .. }
+            | Step::Unmerge { checks, .. }
+            | Step::Category { checks, .. } => Some(checks),
             Step::Marks(_) | Step::Move { .. } => None,
         }
     }
@@ -384,15 +424,19 @@ impl Model {
             .collect()
     }
 
-    /// Pairs of live, unlinked groups of one category that share a wording:
-    /// the "Same name as ..." rows of Decision 25, by their roots.
+    /// Pairs of live groups that show apart and share a wording: the "Same
+    /// name as ..." rows of Decision 25, by their roots. Of either category:
+    /// the user resolves one of each by a change of category and a merge
+    /// (Decision 75).
     pub fn duplicates(&self, place: PlaceId) -> Vec<(Id, Id)> {
         let table = &self.places[&place];
         let mut pairs = BTreeSet::new();
         for name in table.names.values().filter(|name| !name.forgotten) {
             for wording in &name.wordings {
-                let groups: Vec<Id> = table
-                    .holder_groups(wording, name.category)
+                let groups: Vec<Id> = [Category::Person, Category::Organization]
+                    .into_iter()
+                    .flat_map(|category| table.holder_groups(wording, category))
+                    .collect::<BTreeSet<_>>()
                     .into_iter()
                     .collect();
                 for (i, a) in groups.iter().enumerate() {
@@ -695,8 +739,16 @@ impl Model {
                 let root_link = before.wording_link(&wordings, category);
                 linked_by_wording += usize::from(root_link.is_some());
                 for member in &arriving {
+                    // A link the Undo of a move translates to a name the
+                    // destination recategorized since is not kept: the
+                    // name arrives unlinked (Decision 73).
                     let link = match source.names[member].link {
-                        Some(target) => translation.get(&target).copied(),
+                        Some(target) => (translation.get(&target).copied()).filter(|target| {
+                            let kept = (destination.names.get(target))
+                                .is_none_or(|name| name.category == category);
+                            other_category |= !kept;
+                            kept
+                        }),
                         None => root_link,
                     };
                     let from = &source.names[member];
@@ -749,6 +801,9 @@ fn insert_arrival(destination: &mut Table, from: &Name, id: Id, link: Option<Id>
     };
     let mut name = Name::new(from.category, alias.clone(), wordings, destination.revision);
     name.custom = from.custom && alias == from.alias;
+    if name.custom {
+        destination.take_custom(&alias);
+    }
     name.link = link;
     name.forgotten = forgotten;
     destination.names.insert(id, name);
@@ -787,30 +842,41 @@ impl NamesCore for Model {
     fn name_wording(&mut self, doc: DocId, slots: &[usize]) -> Outcome {
         let Occurrence { wording, category } = self.one_unmarked_wording(doc, slots)?;
         let memory = &self.docs[&doc].undone;
-        let undone = slots.iter().find_map(|slot| memory.get(slot).copied());
         let table = self.table_of(doc);
-        // Decision 71: an occurrence whose mark Undo took back gets its name
-        // back, even where the wording has several holders.
-        let again =
-            undone.filter(|id| table.live(*id) && table.names[id].wordings.contains(&wording));
-        let found = again.or_else(|| table.single_holder(&wording, category));
+        // Decision 71: each occurrence whose mark Undo took back gets its own
+        // name back, even where the wording has several holders.
+        let again: BTreeMap<usize, Id> = (slots.iter())
+            .filter_map(|slot| memory.get(slot).map(|id| (*slot, *id)))
+            .filter(|(_, id)| table.live(*id) && table.names[id].wordings.contains(&wording))
+            .collect();
+        let others = slots.iter().any(|slot| !again.contains_key(slot));
+        let single = table.single_holder(&wording, category);
         // Decision 46: holders that show apart; no name is made.
-        if found.is_none() && !table.holder_groups(&wording, category).is_empty() {
+        if others && single.is_none() && !table.holder_groups(&wording, category).is_empty() {
             return Err(Refusal::Several);
         }
-        let fresh = if found.is_none() { self.fresh_id() } else { 0 };
+        let fresh = if others && single.is_none() {
+            self.fresh_id()
+        } else {
+            0
+        };
         let table = self.table_of_mut(doc);
-        let id = match found {
+        let rest = match single {
             Some(id) => id,
-            None => {
+            None if others => {
                 let alias = table.number(category);
                 let name = Name::new(category, alias, vec![wording.clone()], table.revision);
                 table.names.insert(fresh, name);
                 fresh
             }
+            None => 0,
         };
-        let k = table.wording_number(id, &wording);
-        self.set_refs(doc, slots, |_| (id, k));
+        let mut refs = BTreeMap::new();
+        for slot in slots {
+            let id = again.get(slot).copied().unwrap_or(rest);
+            refs.insert(*slot, (id, table.wording_number(id, &wording)));
+        }
+        self.set_refs(doc, slots, |slot| refs[&slot]);
         Ok(())
     }
 
@@ -874,7 +940,10 @@ impl NamesCore for Model {
         // Only an alias taken back that has a generated one's shape is not
         // the user's own (names.md, rename).
         name.custom = !(earlier && generated(alias).is_some());
-        let revision = table.touch(&[root]);
+        if name.custom {
+            table.take_custom(alias);
+        }
+        let checks = table.write(&[root]);
         if let Some(other) = homonym.flatten() {
             let docs: BTreeSet<DocId> = self
                 .docs
@@ -898,7 +967,7 @@ impl NamesCore for Model {
                 name: root,
                 from,
                 to: alias.to_owned(),
-                at: revision,
+                checks,
             },
         );
         Ok(())
@@ -915,13 +984,13 @@ impl NamesCore for Model {
             return Err(Refusal::OtherCategory);
         }
         table.names.get_mut(&name).expect("a name").link = Some(target);
-        let revision = table.touch(&[name]);
+        let checks = table.write(&[name]);
         self.push_step(
             at,
             Step::Merge {
                 name,
                 into: target,
-                at: revision,
+                checks,
             },
         );
         Ok(())
@@ -935,13 +1004,13 @@ impl NamesCore for Model {
             return Err(Refusal::NotApplicable);
         };
         name.link = None;
-        let revision = table.touch(&[id]);
+        let checks = table.write(&[id]);
         self.push_step(
             at,
             Step::Unmerge {
                 name: id,
                 from,
-                at: revision,
+                checks,
             },
         );
         Ok(())
@@ -963,14 +1032,14 @@ impl NamesCore for Model {
             table.recategorize(*id, category);
         }
         let ids: Vec<Id> = from.iter().map(|(id, _)| *id).collect();
-        let revision = table.touch(&ids);
+        let checks = table.write(&ids);
         self.push_step(
             at,
             Step::Category {
                 name: root,
                 from,
                 to: category,
-                at: revision,
+                checks,
             },
         );
         Ok(())
@@ -1093,7 +1162,7 @@ impl NamesCore for Model {
         // forgotten. Otherwise it is refused, and the step goes all the same.
         let unchanged =
             |table: &Table, id: Id, at: u64| table.live(id) && table.names[&id].changed <= at;
-        let changed: Vec<Id> = match step {
+        let (changed, undone): (Vec<Id>, Checks) = match step {
             // Gap 10: an occurrence whose name was forgotten since stays.
             Step::Marks(slots) => {
                 let current = self.docs.get_mut(&doc).expect("a document");
@@ -1115,26 +1184,32 @@ impl NamesCore for Model {
             }
             // The opposite is `rename` to `from`: the name's own earlier
             // alias, taken back.
-            Step::Rename { name, from, to, at } => {
-                if !unchanged(table, name, at) || table.names[&name].alias != to {
+            Step::Rename {
+                name,
+                from,
+                to,
+                checks,
+            } => {
+                if !unchanged(table, name, checks.at(name)) || table.names[&name].alias != to {
                     return Err(Refusal::Changed);
                 }
                 let record = table.names.get_mut(&name).expect("a name");
                 record.custom = generated(&from).is_none();
                 record.alias = from;
-                vec![name]
+                (vec![name], checks)
             }
             // The opposite is `unmerge(name)`.
-            Step::Merge { name, into, at } => {
-                if !unchanged(table, name, at) || table.names[&name].link != Some(into) {
+            Step::Merge { name, into, checks } => {
+                if !unchanged(table, name, checks.at(name)) || table.names[&name].link != Some(into)
+                {
                     return Err(Refusal::Changed);
                 }
                 table.names.get_mut(&name).expect("a name").link = None;
-                vec![name]
+                (vec![name], checks)
             }
             // The opposite is `merge(name, from)`, refused as a merge is.
-            Step::Unmerge { name, from, at } => {
-                if !unchanged(table, name, at)
+            Step::Unmerge { name, from, checks } => {
+                if !unchanged(table, name, checks.at(name))
                     || table.names[&name].link.is_some()
                     || !table.live(from)
                 {
@@ -1147,10 +1222,15 @@ impl NamesCore for Model {
                     return Err(Refusal::OtherCategory);
                 }
                 table.names.get_mut(&name).expect("a name").link = Some(from);
-                vec![name]
+                (vec![name], checks)
             }
             // The opposite carries the whole group back (Decision 72).
-            Step::Category { name, from, to, at } => {
+            Step::Category {
+                name,
+                from,
+                to,
+                checks,
+            } => {
                 let ids: BTreeSet<Id> = from.iter().map(|(id, _)| *id).collect();
                 let as_left = table.live(name)
                     && table.root(name) == name
@@ -1158,25 +1238,31 @@ impl NamesCore for Model {
                         .filter(|id| table.live(*id))
                         .collect::<BTreeSet<_>>()
                         == ids
-                    && (ids.iter())
-                        .all(|id| unchanged(table, *id, at) && table.names[id].category == to);
+                    && (ids.iter()).all(|id| {
+                        unchanged(table, *id, checks.at(*id)) && table.names[id].category == to
+                    });
                 if !as_left {
                     return Err(Refusal::Changed);
                 }
                 for (id, category) in &from {
                     table.recategorize(*id, *category);
                 }
-                ids.into_iter().collect()
+                (ids.into_iter().collect(), checks)
             }
         };
         let revision = table.touch(&changed);
         // So only another document's later action blocks this document's
-        // earlier steps (Decision 52).
+        // earlier steps (Decision 52): an earlier step accepts this Undo's
+        // revision for a name only where nothing changed that name between
+        // what the step accepts and the action this Undo took back.
         for step in &mut self.docs.get_mut(&doc).expect("a document").undo {
-            if let Some((ids, at)) = step.checks()
-                && ids.iter().any(|id| changed.contains(id))
-            {
-                *at = revision;
+            let Some(checks) = step.checks() else {
+                continue;
+            };
+            for (id, (_, at)) in &mut checks.0 {
+                if undone.0.get(id).is_some_and(|(before, _)| before <= at) {
+                    *at = revision;
+                }
             }
         }
         Ok(())
@@ -1200,7 +1286,8 @@ impl NamesCore for Model {
         let Some(stored) = self.replies.get(&reply) else {
             return Err(Refusal::NotApplicable);
         };
-        if stored.doc != doc || slots.is_empty() {
+        // An edit may leave no alias: the reply keeps its id all the same.
+        if stored.doc != doc {
             return Err(Refusal::NotApplicable);
         }
         let mut tokens = Vec::new();
