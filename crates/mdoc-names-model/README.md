@@ -13,3 +13,6 @@ aligned with the approved spec (`docs/specs/names*.md`).
 
 Where the Decisions leave a choice open, the model marks it "Gap n", the
 question's number on #1589. The crate has no dependencies.
+
+Not modelled yet: the generated alias limit (`MAX_ALIAS_NUMBER`, `NoAlias`;
+Decision 95, #1627). The model's numbering has no ceiling.

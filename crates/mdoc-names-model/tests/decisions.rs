@@ -208,8 +208,10 @@ fn decision_22_a_forgotten_alias_stays_reserved_where_it_goes() {
     model.forget(&at(A, 1)).unwrap();
     assert_eq!(shown(&model, A, 1), "PERSON_2");
     model.move_document(A, Q).unwrap();
-    // Q gave PERSON_2 to Anna: Boris's slot shows one Q never gave (its
-    // Peter Jackson, linked to Q's by the wording, took PERSON_4 as its own).
+    // Q gave PERSON_2 to Anna: Boris's slot shows one Q never gave. Its
+    // Peter Jackson, linked to Q's by the wording, comes first in A's
+    // table and took PERSON_3 as its own (names-moves.md: in the source's
+    // order).
     assert_eq!(
         (shown(&model, B, 1), model.restore(B, 1)),
         ("PERSON_2".to_owned(), wording("Anna"))
@@ -220,7 +222,7 @@ fn decision_22_a_forgotten_alias_stays_reserved_where_it_goes() {
     );
     assert_eq!(
         (shown(&model, A, 1), model.restore(A, 1)),
-        ("PERSON_3".to_owned(), Restored::Nowhere)
+        ("PERSON_4".to_owned(), Restored::Nowhere)
     );
     model.add_document(DocId(3), Q, text(&["Boris"]));
     model.name_wording(DocId(3), &[0]).unwrap();
@@ -756,10 +758,15 @@ fn decision_76_within_one_reply_an_alias_names_one_name() {
     let mut model = model();
     replied_and_moved(&mut model);
     // An edit that adds a second PERSON_1 token, then one that deletes the
-    // first: both name Boris.
-    model.edit_reply(ReplyId(1), A, &[0, 1]).unwrap();
+    // first: both copies, and the one left, name Boris, never Anna who
+    // shows PERSON_1 here.
+    model.edit_reply(ReplyId(1), A, &[1, 1]).unwrap();
     let boris = model.reference(A, 0);
     assert_eq!(model.reply_names(ReplyId(1)), [boris, boris]);
+    assert_eq!(
+        model.restore_reply(ReplyId(1)),
+        [wording("Boris"), wording("Boris")]
+    );
     model.edit_reply(ReplyId(1), A, &[1]).unwrap();
     assert_eq!(model.reply_names(ReplyId(1)), [boris]);
     assert_eq!(model.restore_reply(ReplyId(1)), [wording("Boris")]);
@@ -1170,4 +1177,234 @@ fn decision_86_undo_and_redo_of_a_rename_give_back_its_custom_flag() {
         .set_category(&at(A, 0), Category::Organization)
         .unwrap();
     assert_eq!(shown(&model, A, 0), "PERSON_7");
+}
+
+#[test]
+fn decision_66_deleting_an_unfiled_document_removes_its_table() {
+    // #1589: the model kept the table after the delete and went on
+    // answering for its rows (survey seed 159).
+    let mut model = model();
+    model.add_document(A, U, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.delete_document(A);
+    assert!(model.names(U).is_empty());
+    assert!(model.unused(U).is_empty());
+    assert!(model.duplicates(U).is_empty());
+    assert_eq!(
+        model.rename(&row(U, "PERSON_1"), "WITNESS"),
+        Err(Refusal::NotApplicable)
+    );
+    // Filed first, its Unfiled table goes all the same; the Project's stays.
+    let v = PlaceId(4);
+    model.create_place(v, PlaceKind::Unfiled);
+    model.add_document(B, v, text(&["Anna"]));
+    model.name_wording(B, &[0]).unwrap();
+    model.move_document(B, P).unwrap();
+    model.delete_document(B);
+    assert!(model.names(v).is_empty());
+    assert_eq!(model.names(P).len(), 1);
+    // A table of forgotten names only goes too.
+    let w = PlaceId(5);
+    let c = DocId(3);
+    model.create_place(w, PlaceKind::Unfiled);
+    model.add_document(c, w, text(&["Peter"]));
+    model.name_wording(c, &[0]).unwrap();
+    model.forget(&at(c, 0)).unwrap();
+    assert_eq!(model.names(w).len(), 1);
+    model.delete_document(c);
+    assert!(model.names(w).is_empty());
+}
+
+#[test]
+fn decision_87_a_category_change_keeps_a_current_generated_alias_of_it() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris", "Anna"]));
+    model.name_wording(A, &[0]).unwrap();
+    model
+        .set_category(&at(A, 0), Category::Organization)
+        .unwrap();
+    assert_eq!(shown(&model, A, 0), "ORG_1");
+    model.rename(&at(A, 0), "PERSON_1").unwrap();
+    model.set_category(&at(A, 0), Category::Person).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+    // No number was spent.
+    model.name_wording(A, &[1]).unwrap();
+    assert_eq!(shown(&model, A, 1), "PERSON_2");
+    // The current alias comes first, though PERSON_8 was shown since.
+    let mut model = self::model();
+    model.add_document(A, P, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model
+        .set_category(&at(A, 0), Category::Organization)
+        .unwrap();
+    model.rename(&at(A, 0), "PERSON_8").unwrap();
+    model.rename(&at(A, 0), "PERSON_1").unwrap();
+    model.set_category(&at(A, 0), Category::Person).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+}
+
+#[test]
+fn decision_88_a_category_undone_gives_back_the_alias_shown_last() {
+    // Survey seed 2295: PERSON_8 was taken last, PERSON_1 shown last.
+    let mut model = model();
+    model.add_document(A, P, text(&["Penrow"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.rename(&at(A, 0), "PERSON_8").unwrap();
+    model.undo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+    model
+        .set_category(&at(A, 0), Category::Organization)
+        .unwrap();
+    assert_eq!(shown(&model, A, 0), "ORG_1");
+    model.undo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+}
+
+#[test]
+fn an_arriving_generated_alias_raises_the_numbering() {
+    // names-moves.md: `given` rises over every alias a move adds, so no
+    // new name is numbered below a generated alias kept on arrival.
+    let mut model = model();
+    model.add_document(A, P, text(&["Anna", "Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.add_document(B, P, text(&["Boris"]));
+    model.name_wording(B, &[0]).unwrap();
+    model.move_document(B, Q).unwrap();
+    assert_eq!(shown(&model, B, 0), "PERSON_2");
+    let c = DocId(3);
+    model.add_document(c, Q, text(&["Peter"]));
+    model.name_wording(c, &[0]).unwrap();
+    assert_eq!(shown(&model, c, 0), "PERSON_3");
+}
+
+#[test]
+fn decision_89_an_undo_refreshes_no_check_of_a_name_changed_since() {
+    // #1618's regression on the model: the category step checks Anna and
+    // Boris; the names list renames Anna; undoing the unmerge writes Boris
+    // alone, so the category's Undo still sees Anna's rename.
+    let mut model = model();
+    model.add_document(A, P, text(&["Anna", "Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
+    model
+        .set_category(&at(A, 1), Category::Organization)
+        .unwrap();
+    let anna = shown(&model, A, 0);
+    model.rename(&row(P, &anna), "CLIENT").unwrap();
+    model.unmerge(&at(A, 1)).unwrap();
+    model.undo(A).unwrap();
+    assert_eq!(model.undo(A), Err(Refusal::Changed));
+    assert_eq!(shown(&model, A, 0), "CLIENT");
+}
+
+#[test]
+fn decision_88_a_redone_category_takes_the_alias_shown_last() {
+    // #1628's review: PERSON_1, then Organization (ORG_1), renamed ORG_7;
+    // two Undos, then two Redos. The category's Redo gives ORG_1, the one
+    // the name showed last as an Organization, so the rename's Redo finds
+    // the name as its step found it.
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model
+        .set_category(&at(A, 0), Category::Organization)
+        .unwrap();
+    assert_eq!(shown(&model, A, 0), "ORG_1");
+    model.rename(&at(A, 0), "ORG_7").unwrap();
+    model.undo(A).unwrap();
+    model.undo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
+    model.redo(A).unwrap();
+    assert_eq!(shown(&model, A, 0), "ORG_1");
+    assert_eq!(model.redo(A), Ok(()));
+    assert_eq!(shown(&model, A, 0), "ORG_7");
+}
+
+#[test]
+fn a_move_decides_each_arrival_s_alias_by_the_table_before_it() {
+    // names-moves.md: `admit` decides everything before it changes `to`; a
+    // new name keeps its alias when no name of `to` holds or held it. Acme
+    // Corp keeps ORG_2, which the move gave no one before; Acme, whose
+    // ORG_1 Q holds, takes the next one.
+    let mut model = model();
+    model.add_document(A, P, text(&["Acme", "Acme Corp"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.add_document(B, Q, text(&["Acme Ltd"]));
+    model.name_wording(B, &[0]).unwrap();
+    model.move_document(A, Q).unwrap();
+    assert_eq!(
+        [shown(&model, A, 0), shown(&model, A, 1)],
+        ["ORG_3", "ORG_2"]
+    );
+}
+
+#[test]
+fn decision_66_back_in_unfiled_a_document_has_its_own_table() {
+    // names-move-undo.md: an Unfiled document's table belongs to it for
+    // good; entering Unfiled admits into it, empty the first time. Its
+    // earlier alias PERSON_1 stays held there, so the next name is PERSON_2.
+    let mut model = model();
+    model.add_document(A, U, text(&["Anna", "Boris", "Peter"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.rename(&at(A, 0), "WITNESS").unwrap();
+    let v = PlaceId(4);
+    model.create_place(v, PlaceKind::Unfiled);
+    model.move_document(A, v).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    assert_eq!(shown(&model, A, 1), "PERSON_2");
+    // Through a Project and into Unfiled again: the same table.
+    model.move_document(A, P).unwrap();
+    let w = PlaceId(5);
+    model.create_place(w, PlaceKind::Unfiled);
+    model.move_document(A, w).unwrap();
+    model.name_wording(A, &[2]).unwrap();
+    assert_eq!(shown(&model, A, 2), "PERSON_3");
+}
+
+#[test]
+fn decision_66_the_unfiled_place_a_document_left_keeps_no_table() {
+    // The table went with its document: the rows the place it left still
+    // shows refuse, so nothing changes a table no document is in.
+    let mut model = model();
+    model.add_document(A, U, text(&["Anna"]));
+    model.name_wording(A, &[0]).unwrap();
+    let v = PlaceId(4);
+    model.create_place(v, PlaceKind::Unfiled);
+    model.move_document(A, v).unwrap();
+    let left = row(U, "PERSON_1");
+    assert_eq!(model.forget(&left), Err(Refusal::NotApplicable));
+    assert_eq!(model.rename(&left, "WITNESS"), Err(Refusal::NotApplicable));
+    // Back by the Undo: the document's table answers there again.
+    model.undo(A).unwrap();
+    assert_eq!(model.rename(&left, "WITNESS"), Ok(()));
+}
+
+#[test]
+fn a_move_renumbers_its_arrivals_in_the_source_table_s_order() {
+    // #1620's review: Q took Boris before Anna, though Anna's id is older.
+    // Both collide in R, so each takes a generated alias, in Q's order.
+    let mut model = model();
+    model.add_document(A, P, text(&["Anna", "Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.add_document(B, Q, text(&["Boris"]));
+    model.name_wording(B, &[0]).unwrap();
+    model.move_document(A, Q).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    assert_eq!(
+        (shown(&model, A, 0), shown(&model, A, 1)),
+        ("PERSON_2".to_owned(), "PERSON_1".to_owned())
+    );
+    let r = PlaceId(9);
+    model.create_place(r, PlaceKind::Project);
+    model.add_document(DocId(3), r, text(&["Peter", "Mr Jackson"]));
+    model.name_wording(DocId(3), &[0]).unwrap();
+    model.name_wording(DocId(3), &[1]).unwrap();
+    model.move_document(A, r).unwrap();
+    assert_eq!(
+        (shown(&model, A, 1), shown(&model, A, 0)),
+        ("PERSON_3".to_owned(), "PERSON_4".to_owned())
+    );
 }

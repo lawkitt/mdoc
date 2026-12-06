@@ -719,7 +719,9 @@ fn a_crash_saving_a_reply_leaves_it_whole_or_absent() {
                 assert_eq!(replies.len(), 1);
                 assert_eq!(restored(&vault, &replies[0].id), "Bob Hart.");
             }
-            Stage::Staged | Stage::Removed => unreachable!("only a commit stages or removes"),
+            Stage::Staged | Stage::Removed | Stage::Unsynced => {
+                unreachable!("only a commit stages or removes")
+            }
         }
         assert_eq!(files(&folder.root.join("replies")).len(), replies.len());
     }
