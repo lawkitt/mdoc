@@ -10,10 +10,12 @@ How a PR reaches `main`. The machinery and the PC's runners:
 - Never merge with `--admin`; the maintainer bypasses only for
   `just release` and break-glass reverts.
 - Nothing posts a waiver or partial result as green.
-- Enqueue a green, reviewed PR with `gh pr merge <N> --auto`, and
-  independent PRs off `main` together so they batch.
-- Merge `main` into a PR only when GitHub reports `CONFLICTING`, because
-  each new head reruns its checks.
+- Enqueue a green, reviewed PR with `gh pr merge <N> --auto`. The queue
+  builds one entry at a time.
+- Android is paused ([#1610](https://github.com/lawkitt/mdoc/issues/1610)):
+  its area runs no job.
+- Merge `main` into a PR only when GitHub reports `CONFLICTING`: each
+  new head reruns its checks.
 
 ## A red or stale gate
 
@@ -23,8 +25,8 @@ How a PR reaches `main`. The machinery and the PC's runners:
   `pull_request_target` gate run.
 - A queue failure is unrelated when it is infrastructure, the same test
   failed the same way on another queue commit, on `main` or in the nightly
-  within 14 days, or the test is outside the PR's areas. Anything
-  else goes to its author.
+  within 14 days, or the test is outside the PR's areas. Else it goes to
+  its author.
 - After an unrelated failure the hub re-queues the PR, naming the rule in
   a comment: each time for want of a runner, else once, then the maintainer
   decides.
@@ -37,18 +39,17 @@ How a PR reaches `main`. The machinery and the PC's runners:
   as infrastructure.
 - After a test's second unrelated failure, the hub quarantines it in
   `.config/quarantine.txt` by PR, without asking.
-- Tests that measure speed, take screenshots or survey layouts stay off the
-  queue.
+- Speed, screenshot and layout-survey tests stay off the queue.
 
 ## Detection snapshots
 
-- Detection's model budget fails only the nightly, because a shared VM's
+- Detection's model budget fails only the nightly: a shared VM's
   wall clock must not decide merges.
 - Never commit your own `--refresh-snapshots` output, because a developer
   machine's scores differ from hosted `windows-latest`'s: commit what
   `just snapshots-fetch <PR>` takes from the head's failed gate, reviewed.
 - After a runtime or model pin change, record every snapshot
-  (`ci-detection.yml`'s `record`), because scores shift within the gate's
+  (`ci-detection.yml`'s `record`): scores shift within the gate's
   tolerance.
 
 ## Changing CI
@@ -68,6 +69,6 @@ How a PR reaches `main`. The machinery and the PC's runners:
   runs overheat the Air.
 - The queue tests on Xcode and iOS 26.2, the nightly on 27.2 (ADR 0124); a
   test passes on both. Reproduce a queue failure with Xcode 27.2 on the
-  iOS 26.2 runtime, because Xcode 26.2's runner hangs on macOS 27.
-- Branch `ci-ios.yml` dispatches test what they touched, one at a time,
-  because they took 13% of macOS minutes.
+  iOS 26.2 runtime: Xcode 26.2's runner hangs on macOS 27.
+- Branch `ci-ios.yml` dispatches test what they touched, one at a time:
+  they took 13% of macOS minutes.

@@ -27,3 +27,9 @@ runs on the PC. CI uses only free hosted runners and the existing machines.
 
 GitHub's free macOS limit (5 concurrent jobs) stalls the queue, or the PC
 is gone.
+
+## Amended 2026-12-06
+
+The queue builds one entry at a time. Android is paused
+([#1610](https://github.com/lawkitt/mdoc/issues/1610)); waves batch core and
+iOS PRs ([#1609](https://github.com/lawkitt/mdoc/issues/1609)).
