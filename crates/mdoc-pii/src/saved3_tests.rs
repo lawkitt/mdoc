@@ -539,3 +539,40 @@ fn a_forgotten_name_s_pending_wording_does_not_come_back() {
         .collect();
     assert_eq!(left, [0], "only Ann's mention");
 }
+
+/// #1653, item 3: a pinned mention whose name was merged since applies
+/// its group's alias on reopening, still under its own name.
+#[test]
+fn a_pinned_mention_of_a_name_merged_since_applies_its_group_s_alias() {
+    let source = "Alex met Alex.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let alex = review.add_manual(source, 0..4, Category::Person).unwrap();
+    let alex = review.variant_identity(alex).unwrap();
+    let other = review.new_identity(Category::Person);
+    review.commit_assignment(0, 9..13, other);
+    let saved = review.save_names().unwrap();
+    let door = door(&review);
+    let (alex, other) = (
+        review.identity(alex).unwrap(),
+        review.identity(other).unwrap(),
+    );
+    door.merge(&other.key, &alex.key).unwrap();
+    let restored = Review::restore_names(saved, source, door.clone(), 0).unwrap();
+    let plans: Vec<_> = (restored
+        .pending_plans(source, &HashMap::new())
+        .unwrap()
+        .into_iter())
+    .map(|plan| {
+        let key = restored.identity(plan.identity).unwrap().key.clone();
+        (plan.range, plan.after.to_string(), key)
+    })
+    .collect();
+    assert_eq!(
+        plans,
+        [
+            (0..4, alex.alias.clone(), alex.key.clone()),
+            (9..13, alex.alias.clone(), other.key.clone()),
+        ]
+    );
+}
