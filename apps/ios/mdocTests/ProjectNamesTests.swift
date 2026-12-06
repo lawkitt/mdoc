@@ -26,24 +26,24 @@ final class ProjectNamesTests: XCTestCase {
     func testRowsShowGroupsUnusedNamesAndDuplicates() throws {
         let names = StandInNames.sample()
         let rows = rows(names)
-        XCTAssertEqual(rows.map(\.id), ["ann", "mia", "lee", "harbour"])
-        let mia = try row(rows, "mia")
-        XCTAssertEqual(mia.members.map(\.id), ["fox"])
-        XCTAssertEqual(mia.wordings, ["Mia Fox", "M. Fox"])
-        XCTAssertFalse(mia.unused)
-        XCTAssertTrue(try row(rows, "lee").unused)
-        XCTAssertTrue(try row(rows, "harbour").unused)
-        XCTAssertEqual(try row(rows, "ann").duplicates.map(\.other.id), ["lee"])
-        XCTAssertEqual(try row(rows, "lee").duplicates.map(\.wording), ["Ann Lee"])
-        XCTAssertTrue(try row(rows, "harbour").duplicates.isEmpty)
+        XCTAssertEqual(rows.map(\.id), ["a", "b", "c"])
+        let bob = try row(rows, "b")
+        XCTAssertEqual(bob.members.map(\.id), ["d"])
+        XCTAssertEqual(bob.wordings, ["Bob Roe", "B. Roe", "Dee"])
+        XCTAssertFalse(bob.unused)
+        XCTAssertFalse(try row(rows, "a").unused)
+        XCTAssertTrue(try row(rows, "c").unused)
+        XCTAssertEqual(try row(rows, "a").duplicates.map(\.other.id), ["c"], "across categories")
+        XCTAssertEqual(try row(rows, "c").duplicates.map(\.wording), ["Ann Lee"])
+        XCTAssertTrue(bob.duplicates.isEmpty)
 
         // A group in use through a merged name only is in use.
-        let used = NameRow.rows(names.names(), inUse: ["fox"])
-        XCTAssertFalse(try row(used, "mia").unused)
+        let used = NameRow.rows(names.names(), inUse: ["d"])
+        XCTAssertFalse(try row(used, "b").unused)
     }
 
-    /// A forgotten name has no row and no wording; a name merged into a
-    /// forgotten one shows as itself (desktop's `shown`).
+    /// A forgotten name has no row, nor has a name that shows as one; a
+    /// loop of links stops (desktop's `shown`).
     func testForgottenNamesLeaveTheList() throws {
         let names = [
             NameView(id: "a", alias: "PERSON_1", category: .person, wordings: [], forgotten: true),
@@ -60,9 +60,10 @@ final class ProjectNamesTests: XCTestCase {
         let rows = rows(StandInNames.sample())
         let all = NameRow.grouped(rows, matching: "")
         XCTAssertEqual(all.map(\.0), [.person, .organization])
-        XCTAssertEqual(all[0].1.map(\.name.alias), ["PERSON_1", "PERSON_2", "PERSON_4"])
-        XCTAssertEqual(NameRow.grouped(rows, matching: "m. fox").flatMap(\.1).map(\.id), ["mia"])
-        XCTAssertEqual(NameRow.grouped(rows, matching: "PERSON_3").flatMap(\.1).map(\.id), ["mia"])
+        XCTAssertEqual(all[0].1.map(\.name.alias), ["PERSON_1", "PERSON_2"])
+        XCTAssertEqual(NameRow.grouped(rows, matching: "b. roe").flatMap(\.1).map(\.id), ["b"])
+        XCTAssertEqual(NameRow.grouped(rows, matching: "PERSON_3").flatMap(\.1).map(\.id), ["b"])
+        XCTAssertEqual(NameRow.grouped(rows, matching: "ann lee").flatMap(\.1).map(\.id), ["a", "c"])
         XCTAssertTrue(NameRow.grouped(rows, matching: "zzzz").isEmpty)
     }
 
@@ -89,77 +90,77 @@ final class ProjectNamesTests: XCTestCase {
     /// 27); its own earlier alias comes back; an invalid one is refused.
     func testRenameRefusesAnAliasHeldNowOrBefore() throws {
         let names = StandInNames.sample()
-        XCTAssertThrowsError(try names.rename("ann", to: "PERSON_2")) {
-            XCTAssertEqual($0 as? NameRefusal, .aliasHeld(alias: "PERSON_2", by: "mia"))
+        XCTAssertThrowsError(try names.rename("a", to: "PERSON_2")) {
+            XCTAssertEqual($0 as? NameRefusal, .aliasHeld(alias: "PERSON_2", by: "b"))
         }
-        try names.rename("mia", to: "Client")
-        XCTAssertThrowsError(try names.rename("ann", to: "PERSON_2"), "held before still counts") {
-            XCTAssertEqual($0 as? NameRefusal, .aliasHeld(alias: "PERSON_2", by: "mia"))
+        try names.rename("b", to: "Client")
+        XCTAssertThrowsError(try names.rename("a", to: "PERSON_2"), "held before still counts") {
+            XCTAssertEqual($0 as? NameRefusal, .aliasHeld(alias: "PERSON_2", by: "b"))
         }
-        try names.rename("mia", to: "PERSON_2")
-        XCTAssertEqual(try view(names, "mia").alias, "PERSON_2", "its own earlier alias, taken back")
+        try names.rename("b", to: "PERSON_2")
+        XCTAssertEqual(try view(names, "b").alias, "PERSON_2", "its own earlier alias, taken back")
         for alias in ["2nd", "Ann Lee", "Client_", "", String(repeating: "a", count: 129)] {
-            XCTAssertThrowsError(try names.rename("ann", to: alias), alias) {
+            XCTAssertThrowsError(try names.rename("a", to: alias), alias) {
                 XCTAssertEqual($0 as? NameRefusal, .invalidAlias)
             }
         }
-        XCTAssertEqual(try view(names, "ann").alias, "PERSON_1", "a refusal changes nothing")
-        XCTAssertNoThrow(try names.rename("ann", to: "PERSON_1"), "its own alias")
+        XCTAssertEqual(try view(names, "a").alias, "PERSON_1", "a refusal changes nothing")
+        XCTAssertNoThrow(try names.rename("a", to: "PERSON_1"), "its own alias")
     }
 
-    /// Merge: the duplicate joins the row's group; across categories it is
-    /// refused with theirs until one changes (Decision 48); Unmerge takes
-    /// the link back.
+    /// Merge across categories is refused with theirs until one changes
+    /// (Decision 48); then the duplicate joins the group. Unmerge takes a
+    /// link back.
     func testMergeAndUnmerge() throws {
         let names = StandInNames.sample()
-        try names.merge("lee", into: "ann")
+        XCTAssertThrowsError(try names.merge("c", into: "a")) {
+            XCTAssertEqual($0 as? NameRefusal, .otherCategory(.person))
+        }
+        try names.setCategory("c", to: .person)
+        XCTAssertEqual(try view(names, "c").alias, "PERSON_4", "a new alias of that category")
+        try names.merge("c", into: "a")
         var rows = self.rows(names)
-        XCTAssertEqual(try row(rows, "ann").members.map(\.id), ["lee"])
-        XCTAssertFalse(try row(rows, "ann").unused)
-        XCTAssertTrue(try row(rows, "ann").duplicates.isEmpty, "one group now")
-        XCTAssertThrowsError(try names.merge("lee", into: "mia")) { XCTAssertEqual($0 as? NameRefusal, .changed) }
-        XCTAssertThrowsError(try names.merge("ann", into: "lee"), "in one group already") {
+        let ann = try row(rows, "a")
+        XCTAssertEqual(ann.members.map(\.id), ["c"])
+        XCTAssertFalse(ann.unused)
+        XCTAssertTrue(ann.duplicates.isEmpty, "one group now")
+        XCTAssertThrowsError(try names.merge("c", into: "b"), "merged already") {
+            XCTAssertEqual($0 as? NameRefusal, .changed)
+        }
+        XCTAssertThrowsError(try names.merge("a", into: "c"), "in one group already") {
             XCTAssertEqual($0 as? NameRefusal, .changed)
         }
 
-        XCTAssertThrowsError(try names.merge("harbour", into: "mia")) {
-            XCTAssertEqual($0 as? NameRefusal, .otherCategory(.person))
-        }
-        try names.setCategory("harbour", to: .person)
-        XCTAssertEqual(try view(names, "harbour").alias, "PERSON_5", "a new alias of that category")
-        try names.merge("harbour", into: "mia")
-        XCTAssertEqual(try row(self.rows(names), "mia").members.map(\.id), ["fox", "harbour"])
-
-        try names.unmerge("lee")
+        try names.unmerge("d")
         rows = self.rows(names)
-        XCTAssertEqual(rows.map(\.id), ["ann", "mia", "lee"])
-        XCTAssertThrowsError(try names.unmerge("lee")) { XCTAssertEqual($0 as? NameRefusal, .changed) }
+        XCTAssertEqual(rows.map(\.id), ["a", "b", "d"])
+        XCTAssertThrowsError(try names.unmerge("d")) { XCTAssertEqual($0 as? NameRefusal, .changed) }
     }
 
     /// A category change moves the whole group; a generated alias takes its
     /// last earlier one of that category, a custom one stays.
     func testSetCategoryMovesTheGroup() throws {
         let names = StandInNames.sample()
-        try names.rename("fox", to: "Fox")
-        try names.setCategory("fox", to: .organization)
-        XCTAssertEqual(try view(names, "mia").category, .organization)
-        XCTAssertEqual(try view(names, "mia").alias, "ORG_2")
-        XCTAssertEqual(try view(names, "fox").alias, "Fox", "a custom alias stays")
-        try names.setCategory("mia", to: .person)
-        XCTAssertEqual(try view(names, "mia").alias, "PERSON_2", "its earlier alias of that category")
+        try names.rename("d", to: "Dee")
+        try names.setCategory("d", to: .organization)
+        XCTAssertEqual(try view(names, "b").category, .organization)
+        XCTAssertEqual(try view(names, "b").alias, "ORG_2")
+        XCTAssertEqual(try view(names, "d").alias, "Dee", "a custom alias stays")
+        try names.setCategory("b", to: .person)
+        XCTAssertEqual(try view(names, "b").alias, "PERSON_2", "its earlier alias of that category")
     }
 
     /// Forget erases the wordings of the name and of each name merged into
     /// it; its row leaves the list, and the forgotten name refuses actions.
     func testForgetErasesTheGroupsWordings() throws {
         let names = StandInNames.sample()
-        try names.forget("mia")
-        XCTAssertEqual(rows(names).map(\.id), ["ann", "lee", "harbour"])
-        XCTAssertEqual(try view(names, "fox").wordings, [])
-        XCTAssertEqual(try view(names, "mia").alias, "PERSON_2", "ids and aliases stay")
-        XCTAssertThrowsError(try names.rename("mia", to: "Mia")) { XCTAssertEqual($0 as? NameRefusal, .changed) }
-        XCTAssertThrowsError(try names.rename("ann", to: "PERSON_2")) {
-            XCTAssertEqual($0 as? NameRefusal, .aliasHeld(alias: "PERSON_2", by: "mia"))
+        try names.forget("b")
+        XCTAssertEqual(rows(names).map(\.id), ["a", "c"])
+        XCTAssertEqual(try view(names, "d").wordings, [])
+        XCTAssertEqual(try view(names, "b").alias, "PERSON_2", "ids and aliases stay")
+        XCTAssertThrowsError(try names.rename("b", to: "Bob")) { XCTAssertEqual($0 as? NameRefusal, .changed) }
+        XCTAssertThrowsError(try names.rename("a", to: "PERSON_2")) {
+            XCTAssertEqual($0 as? NameRefusal, .aliasHeld(alias: "PERSON_2", by: "b"))
         }
     }
 
@@ -170,10 +171,12 @@ final class ProjectNamesTests: XCTestCase {
         let library = Fixture.app(seeded).library
         library.standInNames[seeded.harbour] = StandInNames.sample()
         XCTAssertTrue(library.names(of: seeded.harbour).canChange)
-        XCTAssertEqual(library.changeNames(of: seeded.harbour) { try $0.rename("ann", to: "PERSON_2") },
-                       .aliasHeld(alias: "PERSON_2", by: "mia"))
-        XCTAssertNil(library.changeNames(of: seeded.harbour) { try $0.merge("lee", into: "ann") })
-        XCTAssertEqual(library.nameRows(of: seeded.harbour).map(\.id), ["ann", "mia", "harbour"])
+        XCTAssertEqual(library.changeNames(of: seeded.harbour) { try $0.rename("a", to: "PERSON_2") },
+                       .aliasHeld(alias: "PERSON_2", by: "b"))
+        XCTAssertEqual(library.changeNames(of: seeded.harbour) { try $0.merge("c", into: "a") }, .otherCategory(.person))
+        XCTAssertNil(library.changeNames(of: seeded.harbour) { try $0.setCategory("c", to: .person) })
+        XCTAssertNil(library.changeNames(of: seeded.harbour) { try $0.merge("c", into: "a") })
+        XCTAssertEqual(library.nameRows(of: seeded.harbour).map(\.id), ["a", "b"])
         XCTAssertFalse(library.names(of: seeded.ellison).canChange, "only that Project's names stand in")
     }
 }

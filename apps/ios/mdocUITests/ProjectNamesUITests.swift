@@ -2,8 +2,9 @@ import XCTest
 
 /// A Project page's names list on the stand-in names (#1599,
 /// `MDOC_STAND_IN_NAMES=1`), until #1642 puts it on the Vault's table:
-/// Unused, Merge from "Same name as …", Unmerge, Rename refused for an
-/// alias another name holds, and Forget's question. The rules behind them
+/// Unused, Merge from "Same name as …" across categories after Change,
+/// Unmerge, Rename refused for an alias another name holds, and Forget's
+/// question. The rules behind them
 /// are ProjectNamesTests'.
 final class ProjectNamesUITests: XCTestCase {
     override func setUp() {
@@ -49,16 +50,29 @@ final class ProjectNamesUITests: XCTestCase {
     @MainActor
     func testTheNamesListMergesUnmergesRefusesAHeldAliasAndAsksBeforeForgetting() {
         let app = launch()
-        let lee = row(app, "PERSON_4")
-        XCTAssertTrue(lee.waitForExistence(timeout: MdocUITest.timeout), "the unused duplicate")
-        XCTAssertTrue(lee.descendants(matching: .any)["project-name-unused"].exists)
+        let acme = row(app, "ORG_1")
+        XCTAssertTrue(acme.waitForExistence(timeout: MdocUITest.timeout), "the unused duplicate")
+        XCTAssertTrue(acme.descendants(matching: .any)["project-name-unused"].exists)
         XCTAssertFalse(row(app, "PERSON_1").descendants(matching: .any)["project-name-unused"].exists, "in use")
-        XCTAssertTrue(lee.staticTexts["Same name as PERSON_1"].exists)
+        XCTAssertTrue(row(app, "PERSON_2").staticTexts["Merged: PERSON_3 · Dee"].exists)
+        XCTAssertTrue(acme.staticTexts["Same name as PERSON_1 (Person)"].exists)
 
-        // Merge: PERSON_4 joins PERSON_1's group and its row goes.
-        lee.buttons["project-name-merge"].tap()
+        // Merge across categories: refused, with the change it needs.
+        acme.buttons["project-name-merge"].tap()
+        let change = acme.buttons["project-name-change-category"]
+        XCTAssertTrue(change.waitForExistence(timeout: MdocUITest.timeout))
+        XCTAssertEqual(
+            acme.staticTexts["project-name-refusal"].label,
+            "That name's category is Person. Give this one the same category first, then merge.")
+        change.tap()
+        let moved = row(app, "PERSON_4")
+        XCTAssertTrue(moved.staticTexts["Same name as PERSON_1"].waitForExistence(timeout: MdocUITest.timeout))
+        XCTAssertFalse(moved.staticTexts["project-name-refusal"].exists)
+
+        // Merge: it joins PERSON_1's group and its row goes.
+        moved.buttons["project-name-merge"].tap()
         let ann = row(app, "PERSON_1")
-        XCTAssertTrue(ann.staticTexts["Merged: PERSON_4 · Ann Lee"].waitForExistence(timeout: MdocUITest.timeout))
+        XCTAssertTrue(ann.staticTexts["Merged: PERSON_4 · Acme"].waitForExistence(timeout: MdocUITest.timeout))
         XCTAssertFalse(row(app, "PERSON_4").exists)
 
         // Unmerge: it comes back, unused again.
@@ -66,7 +80,7 @@ final class ProjectNamesUITests: XCTestCase {
         XCTAssertTrue(row(app, "PERSON_4").waitForExistence(timeout: MdocUITest.timeout))
         XCTAssertTrue(row(app, "PERSON_4").descendants(matching: .any)["project-name-unused"].exists)
 
-        // Rename to PERSON_2, Mia Fox's alias: refused, nothing changes.
+        // Rename to PERSON_2, Bob Roe's alias: refused, nothing changes.
         menu(app, "PERSON_4", "Rename…")
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: MdocUITest.timeout))

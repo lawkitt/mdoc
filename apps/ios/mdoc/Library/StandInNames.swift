@@ -169,19 +169,19 @@ final class StandInNames: ProjectNames {
 }
 
 extension StandInNames {
-    /// The UI suite's names (`MDOC_STAND_IN_NAMES=1`): Ann Lee twice, apart,
-    /// one unused; Mia Fox with M. Fox merged into her; an unused company.
+    /// The UI suite's names (`MDOC_STAND_IN_NAMES=1`), desktop's test table
+    /// (#1641) and a merged name: Ann Lee, also held by the unused ORG_1;
+    /// Bob Roe with Dee merged into him.
     static func sample() -> StandInNames {
         func name(_ id: String, _ alias: String, _ wordings: [String], _ category: Category = .person,
                   into: String? = nil) -> Name {
             Name(view: NameView(id: id, alias: alias, category: category, wordings: wordings, mergedInto: into))
         }
         return StandInNames([
-            name("ann", "PERSON_1", ["Ann Lee"]),
-            name("mia", "PERSON_2", ["Mia Fox"]),
-            name("fox", "PERSON_3", ["M. Fox"], into: "mia"),
-            name("lee", "PERSON_4", ["Ann Lee", "A. Lee"]),
-            name("harbour", "ORG_1", ["Harbour Ltd"], .organization),
-        ], used: ["ann", "mia", "fox"])
+            name("a", "PERSON_1", ["Ann Lee"]),
+            name("b", "PERSON_2", ["Bob Roe", "B. Roe"]),
+            name("c", "ORG_1", ["Acme", "Ann Lee"], .organization),
+            name("d", "PERSON_3", ["Dee"], into: "b"),
+        ], used: ["a", "b", "d"])
     }
 }
