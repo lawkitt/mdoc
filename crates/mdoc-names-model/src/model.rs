@@ -83,6 +83,8 @@ fn generated(alias: &str) -> Option<Category> {
 struct Table {
     kind: PlaceKind,
     names: BTreeMap<Id, Name>,
+    /// Its names in the order it took them: a move admits in this order.
+    order: Vec<Id>,
     /// The next number to try for each category's alias.
     next: BTreeMap<Category, u32>,
     /// An Unfiled place belongs to the first document it holds, for good:
@@ -97,9 +99,18 @@ impl Table {
         Table {
             kind,
             names: BTreeMap::new(),
+            order: Vec::new(),
             next: BTreeMap::new(),
             owner: None,
             revision: 0,
+        }
+    }
+
+    /// Takes `name` as `id`, after every name it took before; a record
+    /// it reuses keeps its place.
+    fn add(&mut self, id: Id, name: Name) {
+        if self.names.insert(id, name).is_none() {
+            self.order.push(id);
         }
     }
 
@@ -741,7 +752,9 @@ impl Model {
                 self.admit_live_group(&source, &before, &members, to, &mut translation);
             }
         }
-        let arrivals: Vec<Id> = (translation.values().copied())
+        // In the source's order, as the core's `admit` reads it.
+        let arrivals: Vec<Id> = (source.order.iter())
+            .filter_map(|id| translation.get(id).copied())
             .filter(|id| !before.names.contains_key(id))
             .collect();
         self.table_mut(to).name_arrivals(&before, &arrivals);
@@ -1020,7 +1033,7 @@ fn insert_arrival(destination: &mut Table, from: &Name, id: Id, link: Option<Id>
     name.custom = from.custom;
     name.link = link;
     name.forgotten = forgotten;
-    destination.names.insert(id, name);
+    destination.add(id, name);
 }
 
 impl NamesCore for Model {
@@ -1089,7 +1102,7 @@ impl NamesCore for Model {
             None if others => {
                 let alias = table.number(category);
                 let name = Name::new(category, alias, vec![wording.clone()], table.revision);
-                table.names.insert(fresh, name);
+                table.add(fresh, name);
                 fresh
             }
             None => 0,
@@ -1335,7 +1348,7 @@ impl NamesCore for Model {
         }
         let alias = table.number(from.category);
         let name = Name::new(from.category, alias, wordings.clone(), table.revision);
-        table.names.insert(fresh, name);
+        table.add(fresh, name);
         let numbers: BTreeMap<usize, usize> = (slots.iter().zip(&refs))
             .map(|(slot, (_, k))| {
                 (

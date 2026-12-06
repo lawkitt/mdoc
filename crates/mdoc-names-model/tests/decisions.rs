@@ -1381,3 +1381,30 @@ fn decision_66_the_unfiled_place_a_document_left_keeps_no_table() {
     model.undo(A).unwrap();
     assert_eq!(model.rename(&left, "WITNESS"), Ok(()));
 }
+
+#[test]
+fn a_move_renumbers_its_arrivals_in_the_source_table_s_order() {
+    // #1620's review: Q took Boris before Anna, though Anna's id is older.
+    // Both collide in R, so each takes a generated alias, in Q's order.
+    let mut model = model();
+    model.add_document(A, P, text(&["Anna", "Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.add_document(B, Q, text(&["Boris"]));
+    model.name_wording(B, &[0]).unwrap();
+    model.move_document(A, Q).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    assert_eq!(
+        (shown(&model, A, 0), shown(&model, A, 1)),
+        ("PERSON_2".to_owned(), "PERSON_1".to_owned())
+    );
+    let r = PlaceId(9);
+    model.create_place(r, PlaceKind::Project);
+    model.add_document(DocId(3), r, text(&["Peter", "Mr Jackson"]));
+    model.name_wording(DocId(3), &[0]).unwrap();
+    model.name_wording(DocId(3), &[1]).unwrap();
+    model.move_document(A, r).unwrap();
+    assert_eq!(
+        (shown(&model, A, 1), shown(&model, A, 0)),
+        ("PERSON_3".to_owned(), "PERSON_4".to_owned())
+    );
+}
