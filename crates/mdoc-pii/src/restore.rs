@@ -965,6 +965,7 @@ impl Review {
             local.adopt(&identities);
         }
         let identities = identities.as_slice();
+        let mut refused: HashSet<Arc<str>> = HashSet::new();
         for exported in identities {
             // An identity this review has by its id already takes the
             // wordings: one id is one identity.
@@ -1016,8 +1017,18 @@ impl Review {
                     }
                     continue;
                 }
+                // One its door refuses a name is not proposed, nor asked
+                // again for its next holder (#1645, item 7; #1662's
+                // review, finding 3).
                 let id = match shared(original) {
-                    true => self.new_identity_for(exported.category, original),
+                    true if refused.contains(original) => continue,
+                    true => match self.named_identity_for(exported.category, original) {
+                        Ok(id) => id,
+                        Err(_) => {
+                            refused.insert(original.clone());
+                            continue;
+                        }
+                    },
                     false => id,
                 };
                 self.next_id += 1;
