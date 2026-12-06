@@ -28,5 +28,9 @@ mdoc-pii = { path = "../mdoc-pii" }
 # The Always and Never lists (`mdoc_store::lists`).
 mdoc-store = { path = "../mdoc-store" }
 
+[dev-dependencies]
+# The reference model of a Project's names (#1593): its sequences run against the door.
+mdoc-names-model = { path = "../mdoc-names-model" }
+
 [lints]
 workspace = true

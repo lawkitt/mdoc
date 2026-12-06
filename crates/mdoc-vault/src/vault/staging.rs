@@ -64,7 +64,7 @@ impl Vault {
             file.as_file().lock()?;
             file
         };
-        let sealed = original::seal(&self.sealer, &id, source, file.as_file_mut())?;
+        let sealed = original::seal(&self.access.sealer, &id, source, file.as_file_mut())?;
         file.as_file().sync_all()?;
         Ok(StagedImport {
             id,
@@ -99,7 +99,10 @@ impl Vault {
             sha256,
             len,
         } = staged;
-        if self.fault(ObjectKind::Original, &id, super::Stage::BeforeRename) {
+        if self
+            .access
+            .fault(ObjectKind::Original, &id, super::Stage::BeforeRename)
+        {
             // As a crash leaves it: in staging, for the next open.
             let _ = file.into_temp_path().keep();
             return Err(VaultError::Crashed);
@@ -109,7 +112,10 @@ impl Vault {
             std::fs::create_dir_all(&dir)?;
             file.persist(original_path(&self.root, &id))
                 .map_err(|error| error.error)?;
-            if self.fault(ObjectKind::Original, &id, super::Stage::AfterRename) {
+            if self
+                .access
+                .fault(ObjectKind::Original, &id, super::Stage::AfterRename)
+            {
                 return Err(VaultError::Crashed);
             }
             let document = new_document(id.clone(), new, Some(Original { sha256, len, info }));

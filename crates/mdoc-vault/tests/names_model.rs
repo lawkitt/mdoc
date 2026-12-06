@@ -1,0 +1,746 @@
+//! The reference model's random sequences (#1593) run against the door to
+//! a table of names (#1594), on a temp Vault: `VaultCore` is the model's
+//! `NamesCore` over `Vault::names` and `Vault::names_of`.
+//!
+//! The host's part of each action (which occurrences are marked, a
+//! document's Undo, a reply's tokens) is written here as the specs give
+//! it; the table's part is the door's. Moves are #1595's and are left out
+//! of the sequences.
+//!
+//! Where the model and the spec differ, the core follows the spec unless a
+//! bridge says otherwise; each bridge names its difference, reported on
+//! #1589.
+use mdoc_names_model::{
+    check::{self, Failure},
+    core::{
+        self as model, At, DocId, NamesCore, Occurrence, Outcome, PlaceId, PlaceKind, Refusal,
+        ReplyId, Restored,
+    },
+    generate::{self, Kind, Op},
+};
+use mdoc_pii::{
+    Category,
+    names::{NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names},
+};
+use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet, HashMap},
+    ops::Range,
+    sync::Arc,
+};
+
+const KEY: [u8; 32] = [7; 32];
+
+/// Which alias an occurrence of a forgotten merged name shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    /// The spec: the door's `shown`, which is the forgotten name itself
+    /// (docs/specs/names.md, docs/specs/names-saved.md).
+    Spec,
+    /// The model: the end of its links, forgotten or not (Decision 22 as
+    /// the model reads it).
+    Model,
+}
+
+struct Place {
+    kind: PlaceKind,
+    /// None for an Unfiled place until its document comes.
+    owner: Option<Owner>,
+    /// An Unfiled place whose document was deleted: its table went with
+    /// it, and these are its names as they were.
+    frozen: Option<Vec<NameView>>,
+}
+
+enum Step {
+    /// Each slot: the reference before, and the one set.
+    Marks(Vec<(usize, Option<NameRef>, NameRef)>),
+    Table(NameStep),
+}
+
+struct Doc {
+    id: String,
+    place: PlaceId,
+    text: Vec<Occurrence>,
+    refs: Vec<Option<NameRef>>,
+    undo: Vec<Step>,
+    /// Per slot whose mark an Undo took back, the name it had (Decision 71).
+    undone: BTreeMap<usize, NameId>,
+    door: Arc<dyn Names>,
+}
+
+struct VaultCore {
+    vault: Vault,
+    shown: Shown,
+    places: BTreeMap<PlaceId, Place>,
+    docs: BTreeMap<DocId, Doc>,
+    replies: BTreeMap<ReplyId, (DocId, Vec<NameId>)>,
+    /// The model compares names by a small `Copy` id.
+    ids: RefCell<(HashMap<NameId, u32>, Vec<NameId>)>,
+    _temp: tempfile::TempDir,
+}
+
+fn category(category: model::Category) -> Category {
+    match category {
+        model::Category::Person => Category::Person,
+        model::Category::Organization => Category::Organization,
+    }
+}
+
+fn model_category(category: Category) -> model::Category {
+    match category {
+        Category::Person => model::Category::Person,
+        Category::Organization => model::Category::Organization,
+        other => panic!("the model has no {other:?}"),
+    }
+}
+
+/// The door's refusal as the model's; a failed write is a failed test.
+fn refused(error: NameError) -> Refusal {
+    match error {
+        NameError::AliasHeld { .. } => Refusal::AliasTaken,
+        NameError::Store(error) => panic!("the store failed: {error}"),
+        _ => Refusal::NotApplicable,
+    }
+}
+
+fn view<'a>(views: &'a [NameView], id: &str) -> &'a NameView {
+    views.iter().find(|view| view.id == id).expect("a name")
+}
+
+/// The end of `id`'s links, through forgotten names too.
+fn root(views: &[NameView], id: &str) -> NameId {
+    let mut at = id.to_string();
+    for _ in 0..=views.len() {
+        match &view(views, &at).merged_into {
+            Some(next) => at = next.clone(),
+            None => return at,
+        }
+    }
+    panic!("a merge link cycle through {id}");
+}
+
+/// The fullest wording, the lowest number on a tie.
+fn fullest(view: &NameView) -> Option<String> {
+    let mut best: Option<&str> = None;
+    for (_, wording) in &view.wordings {
+        if best.is_none_or(|best| wording.chars().count() > best.chars().count()) {
+            best = Some(wording);
+        }
+    }
+    best.map(String::from)
+}
+
+fn step_name(kind: &NameStepKind) -> &NameId {
+    match kind {
+        NameStepKind::Rename { name, .. }
+        | NameStepKind::Category { name, .. }
+        | NameStepKind::Merge { name, .. }
+        | NameStepKind::Unmerge { name, .. } => name,
+    }
+}
+
+impl VaultCore {
+    fn new(shown: Shown) -> Self {
+        let temp = tempfile::tempdir().expect("a temp folder");
+        let vault = Vault::open(temp.path().join("vault"), &KEY).expect("a Vault");
+        VaultCore {
+            vault,
+            shown,
+            places: BTreeMap::new(),
+            docs: BTreeMap::new(),
+            replies: BTreeMap::new(),
+            ids: RefCell::new((HashMap::new(), Vec::new())),
+            _temp: temp,
+        }
+    }
+
+    fn intern(&self, id: &str) -> u32 {
+        let mut ids = self.ids.borrow_mut();
+        if let Some(n) = ids.0.get(id) {
+            return *n;
+        }
+        let n = u32::try_from(ids.1.len()).expect("few names");
+        ids.0.insert(id.to_string(), n);
+        ids.1.push(id.to_string());
+        n
+    }
+
+    fn views(&self, place: PlaceId) -> Vec<NameView> {
+        let place = &self.places[&place];
+        if let Some(frozen) = &place.frozen {
+            return frozen.clone();
+        }
+        match &place.owner {
+            Some(owner) => self.vault.names(owner).expect("a table").names(),
+            None => Vec::new(),
+        }
+    }
+
+    /// The door an action at `at` goes through: its document's, or the
+    /// names list's for a row.
+    fn door_for(&self, at: &At, place: PlaceId) -> Result<Arc<dyn Names>, Refusal> {
+        if let At::Occurrence { doc, .. } = at {
+            return Ok(Arc::clone(&self.docs[doc].door));
+        }
+        let place = &self.places[&place];
+        let owner = (place.owner.as_ref())
+            .filter(|_| place.frozen.is_none())
+            .ok_or(Refusal::NotApplicable)?;
+        let names = self
+            .vault
+            .names(owner)
+            .map_err(|_| Refusal::NotApplicable)?;
+        Ok(names)
+    }
+
+    /// The place and the name `at` points at.
+    fn name_at(&self, at: &At) -> Result<(PlaceId, NameId), Refusal> {
+        match at {
+            At::Occurrence { doc, slot } => {
+                let doc = self.docs.get(doc).ok_or(Refusal::NotApplicable)?;
+                let reference = doc.refs.get(*slot).cloned().flatten();
+                let reference = reference.ok_or(Refusal::NotApplicable)?;
+                Ok((doc.place, reference.name))
+            }
+            At::Row { place, alias } => {
+                if !self.places.contains_key(place) {
+                    return Err(Refusal::NotApplicable);
+                }
+                let views = self.views(*place);
+                let found = views.into_iter().find(|view| view.alias == *alias);
+                found
+                    .map(|view| (*place, view.id))
+                    .ok_or(Refusal::NotApplicable)
+            }
+        }
+    }
+
+    /// The place and the live end of the links of the name at `at`: a row
+    /// is its group.
+    fn row_at(&self, at: &At) -> Result<(PlaceId, NameId), Refusal> {
+        let (place, id) = self.name_at(at)?;
+        let views = self.views(place);
+        let root = root(&views, &id);
+        if view(&views, &root).forgotten {
+            return Err(Refusal::NotApplicable);
+        }
+        Ok((place, root))
+    }
+
+    fn one_unmarked_wording(&self, doc: DocId, slots: &[usize]) -> Result<Occurrence, Refusal> {
+        let doc = self.docs.get(&doc).ok_or(Refusal::NotApplicable)?;
+        let distinct: BTreeSet<_> = slots.iter().collect();
+        if slots.is_empty() || distinct.len() != slots.len() {
+            return Err(Refusal::NotApplicable);
+        }
+        let first = doc
+            .text
+            .get(slots[0])
+            .ok_or(Refusal::NotApplicable)?
+            .clone();
+        for slot in slots {
+            let same = doc
+                .text
+                .get(*slot)
+                .is_some_and(|occurrence| *occurrence == first);
+            if !same || doc.refs[*slot].is_some() {
+                return Err(Refusal::NotApplicable);
+            }
+        }
+        Ok(first)
+    }
+
+    fn set_refs(&mut self, doc: DocId, slots: &[usize], set: impl Fn(usize) -> NameRef) {
+        let doc = self.docs.get_mut(&doc).expect("a document");
+        let mut step = Vec::new();
+        for slot in slots {
+            let reference = set(*slot);
+            step.push((*slot, doc.refs[*slot].clone(), reference.clone()));
+            doc.refs[*slot] = Some(reference);
+        }
+        doc.undo.push(Step::Marks(step));
+    }
+
+    /// A name action at an occurrence leaves its step in that document's
+    /// Undo; one at a row leaves none.
+    fn push_step(&mut self, at: &At, step: NameStep) {
+        if let At::Occurrence { doc, .. } = at {
+            let doc = self.docs.get_mut(doc).expect("a document");
+            doc.undo.push(Step::Table(step));
+        }
+    }
+
+    fn live(views: &[NameView], id: &str) -> bool {
+        views.iter().any(|view| view.id == id && !view.forgotten)
+    }
+}
+
+impl NamesCore for VaultCore {
+    type Name = u32;
+
+    fn create_place(&mut self, place: PlaceId, kind: PlaceKind) {
+        let owner = (kind == PlaceKind::Project).then(|| {
+            let project = self.vault.create_project(NewProject {
+                name: format!("Project {}", place.0),
+                ..NewProject::default()
+            });
+            Owner::Project(project.expect("a Project").id)
+        });
+        self.places.insert(
+            place,
+            Place {
+                kind,
+                owner,
+                frozen: None,
+            },
+        );
+    }
+
+    fn add_document(&mut self, doc: DocId, place: PlaceId, text: Vec<Occurrence>) {
+        let project = match &self.places[&place].owner {
+            Some(Owner::Project(id)) => Some(id.clone()),
+            _ => None,
+        };
+        let markdown = (text.iter().map(|occurrence| occurrence.wording.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let document = self.vault.create_document(NewDocument {
+            project,
+            title: format!("Document {}", doc.0),
+            source_kind: SourceKind::Pdf,
+            origin: DocumentOrigin::Ordinary,
+            markdown,
+        });
+        let id = document.expect("a document").id;
+        let entry = self.places.get_mut(&place).expect("a place");
+        if entry.kind == PlaceKind::Unfiled {
+            assert!(entry.owner.is_none(), "an Unfiled place holds one document");
+            entry.owner = Some(Owner::Document(id.clone()));
+        }
+        let owner = entry.owner.clone().expect("an owner");
+        let door = self.vault.names_of(&id, &owner).expect("a door");
+        let refs = vec![None; text.len()];
+        self.docs.insert(
+            doc,
+            Doc {
+                id,
+                place,
+                text,
+                refs,
+                undo: Vec::new(),
+                undone: BTreeMap::new(),
+                door,
+            },
+        );
+    }
+
+    fn delete_document(&mut self, doc: DocId) {
+        let Some(entry) = self.docs.remove(&doc) else {
+            return;
+        };
+        if self.places[&entry.place].kind == PlaceKind::Unfiled {
+            // The spec removes an Unfiled document's table with it; the
+            // model keeps it. Its rows stay readable, and refuse.
+            let views = self.views(entry.place);
+            self.places.get_mut(&entry.place).expect("a place").frozen = Some(views);
+        }
+        self.vault.delete_document(&entry.id).expect("deleted");
+        self.replies.retain(|_, (of, _)| *of != doc);
+    }
+
+    fn name_wording(&mut self, doc: DocId, slots: &[usize]) -> Outcome {
+        let Occurrence {
+            wording,
+            category: of,
+        } = self.one_unmarked_wording(doc, slots)?;
+        let entry = &self.docs[&doc];
+        let door = Arc::clone(&entry.door);
+        // Decision 71: an occurrence marked again takes back the name an
+        // Undo took from it, while that name holds the wording.
+        let undone = slots
+            .iter()
+            .find_map(|slot| entry.undone.get(slot).cloned());
+        let again = undone.filter(|id| {
+            door.name(id).is_some_and(|view| {
+                !view.forgotten && view.wordings.iter().any(|(_, held)| **held == *wording)
+            })
+        });
+        let reference = match again {
+            Some(id) => door.add_wording(&id, &wording).map_err(refused)?,
+            None => {
+                let mut named =
+                    (door.name_wordings(&[(category(of), &wording)])).map_err(refused)?;
+                match named.remove(0) {
+                    Named::One(reference) => reference,
+                    // The user picks; the model's pick is a new name.
+                    Named::Several(_) => {
+                        let mut new =
+                            (door.new_name(category(of), &[&wording], None)).map_err(refused)?;
+                        new.remove(0)
+                    }
+                }
+            }
+        };
+        self.set_refs(doc, slots, |_| reference.clone());
+        Ok(())
+    }
+
+    fn add_wording(&mut self, doc: DocId, slots: &[usize], to: &At) -> Outcome {
+        let Occurrence {
+            wording,
+            category: of,
+        } = self.one_unmarked_wording(doc, slots)?;
+        let (place, root) = self.row_at(to)?;
+        if place != self.docs[&doc].place {
+            return Err(Refusal::NotApplicable);
+        }
+        // Bridge: the door adds a wording of any category; the model
+        // refuses one of another.
+        if view(&self.views(place), &root).category != category(of) {
+            return Err(Refusal::NotApplicable);
+        }
+        let door = Arc::clone(&self.docs[&doc].door);
+        let reference = door.add_wording(&root, &wording).map_err(refused)?;
+        self.set_refs(doc, slots, |_| reference.clone());
+        Ok(())
+    }
+
+    fn rename(&mut self, at: &At, alias: &str) -> Outcome {
+        let (place, root) = self.row_at(at)?;
+        let previous = view(&self.views(place), &root).alias.clone();
+        // Bridge: the door takes a rename to the alias it has as done; the
+        // model refuses it.
+        if alias.is_empty() || previous == alias {
+            return Err(Refusal::NotApplicable);
+        }
+        let step = self.door_for(at, place)?.rename(&root, alias);
+        self.push_step(at, step.map_err(refused)?);
+        Ok(())
+    }
+
+    fn merge(&mut self, at: &At, into: &At) -> Outcome {
+        let ((place, name), (other, target)) = (self.row_at(at)?, self.row_at(into)?);
+        if place != other {
+            return Err(Refusal::NotApplicable);
+        }
+        let step = self.door_for(at, place)?.merge(&name, &target);
+        self.push_step(at, step.map_err(refused)?);
+        Ok(())
+    }
+
+    fn unmerge(&mut self, at: &At) -> Outcome {
+        let (place, id) = self.name_at(at)?;
+        let views = self.views(place);
+        let named = view(&views, &id);
+        if named.merged_into.is_none() || named.forgotten {
+            return Err(Refusal::NotApplicable);
+        }
+        let step = self.door_for(at, place)?.unmerge(&id);
+        self.push_step(at, step.map_err(refused)?);
+        Ok(())
+    }
+
+    fn forget(&mut self, at: &At) -> Outcome {
+        let (place, root) = self.row_at(at)?;
+        self.door_for(at, place)?.forget(&root).map_err(refused)
+    }
+
+    fn new_alias(&mut self, doc: DocId, slots: &[usize]) -> Outcome {
+        let distinct: BTreeSet<_> = slots.iter().collect();
+        let entry = self.docs.get(&doc).ok_or(Refusal::NotApplicable)?;
+        let refs: Vec<NameRef> = (slots.iter())
+            .map(|slot| entry.refs.get(*slot).cloned().flatten())
+            .collect::<Option<_>>()
+            .ok_or(Refusal::NotApplicable)?;
+        let Some(id) = refs.first().map(|reference| reference.name.clone()) else {
+            return Err(Refusal::NotApplicable);
+        };
+        let views = self.views(entry.place);
+        if distinct.len() != slots.len()
+            || refs.iter().any(|reference| reference.name != id)
+            || !Self::live(&views, &id)
+        {
+            return Err(Refusal::NotApplicable);
+        }
+        let from = view(&views, &id);
+        let wording_of = |number| {
+            let held = from.wordings.iter().find(|(no, _)| *no == number);
+            held.expect("a wording").1.to_string()
+        };
+        let mut wordings: Vec<String> = Vec::new();
+        for reference in &refs {
+            let wording = wording_of(reference.wording);
+            if !wordings.contains(&wording) {
+                wordings.push(wording);
+            }
+        }
+        let asked: Vec<&str> = wordings.iter().map(String::as_str).collect();
+        let created = (entry.door.new_name(from.category, &asked, None)).map_err(refused)?;
+        let numbers: BTreeMap<usize, NameRef> = (slots.iter().zip(&refs))
+            .map(|(slot, reference)| {
+                let wording = wording_of(reference.wording);
+                let at = wordings.iter().position(|w| *w == wording).expect("asked");
+                (*slot, created[at].clone())
+            })
+            .collect();
+        self.set_refs(doc, slots, |slot| numbers[&slot].clone());
+        Ok(())
+    }
+
+    fn move_document(&mut self, _doc: DocId, _to: PlaceId) -> Outcome {
+        unreachable!("moves are #1595's; the sequences here have none")
+    }
+
+    fn undo(&mut self, doc: DocId) -> Outcome {
+        let place = self.docs.get(&doc).ok_or(Refusal::NotApplicable)?.place;
+        let views = self.views(place);
+        let entry = self.docs.get_mut(&doc).expect("a document");
+        let step = entry.undo.pop().ok_or(Refusal::NotApplicable)?;
+        match step {
+            // An occurrence of a name forgotten since stays (Decision 52).
+            Step::Marks(slots) => {
+                for (slot, before, set) in slots.into_iter().rev() {
+                    if entry.refs[slot].as_ref() == Some(&set) && Self::live(&views, &set.name) {
+                        entry.refs[slot] = before.clone();
+                        if before.is_none() {
+                            entry.undone.insert(slot, set.name);
+                        }
+                    }
+                }
+            }
+            // An opposite the table refuses is skipped with a notice, and
+            // the step goes (docs/specs/names-actions.md).
+            Step::Table(mut step) => match entry.door.undo(&mut step) {
+                Ok(()) => {
+                    let name = step_name(&step.kind);
+                    for other in &mut entry.undo {
+                        if let Step::Table(other) = other
+                            && step_name(&other.kind) == name
+                        {
+                            other.at = step.at;
+                        }
+                    }
+                }
+                Err(NameError::Store(error)) => panic!("the store failed: {error}"),
+                Err(_) => {}
+            },
+        }
+        Ok(())
+    }
+
+    fn make_reply(&mut self, reply: ReplyId, doc: DocId, slots: &[usize]) -> Outcome {
+        let mut tokens = Vec::new();
+        for slot in slots {
+            let alias = self.shown_alias(doc, *slot).ok_or(Refusal::NotApplicable)?;
+            let door = &self.docs[&doc].door;
+            tokens.push(door.alias_holder(&alias).expect("a shown alias is held"));
+        }
+        if tokens.is_empty() {
+            return Err(Refusal::NotApplicable);
+        }
+        self.replies.insert(reply, (doc, tokens));
+        Ok(())
+    }
+
+    fn place_of(&self, doc: DocId) -> PlaceId {
+        self.docs[&doc].place
+    }
+
+    fn reference(&self, doc: DocId, slot: usize) -> Option<u32> {
+        let reference = self.docs[&doc].refs[slot].as_ref()?;
+        Some(self.intern(&reference.name))
+    }
+
+    fn shown_alias(&self, doc: DocId, slot: usize) -> Option<String> {
+        let entry = self.docs.get(&doc)?;
+        let reference = entry.refs.get(slot)?.as_ref()?;
+        match self.shown {
+            Shown::Spec => entry.door.shown(&reference.name).map(|view| view.alias),
+            Shown::Model => {
+                let views = self.views(entry.place);
+                Some(view(&views, &root(&views, &reference.name)).alias.clone())
+            }
+        }
+    }
+
+    fn restore(&self, doc: DocId, slot: usize) -> Restored {
+        let entry = &self.docs[&doc];
+        let Some(reference) = &entry.refs[slot] else {
+            return Restored::Unmarked;
+        };
+        let named = entry.door.name(&reference.name).expect("a name");
+        let held = named
+            .wordings
+            .iter()
+            .find(|(no, _)| *no == reference.wording);
+        match held {
+            Some((_, wording)) if !named.forgotten => Restored::Wording(wording.to_string()),
+            _ => Restored::Nowhere,
+        }
+    }
+
+    fn reply_names(&self, reply: ReplyId) -> Vec<Option<u32>> {
+        let tokens = &self.replies[&reply].1;
+        tokens.iter().map(|id| Some(self.intern(id))).collect()
+    }
+
+    /// docs/specs/names-replies.md: the fullest wording of the name the
+    /// token shows as, else of the names merged into it (Decision 78); a
+    /// forgotten name's token restores nothing.
+    fn restore_reply(&self, reply: ReplyId) -> Vec<Restored> {
+        let (doc, tokens) = &self.replies[&reply];
+        let door = &self.docs[doc].door;
+        (tokens.iter())
+            .map(|id| {
+                let Some(shown) = door
+                    .shown(id)
+                    .filter(|_| door.name(id).is_some_and(|named| !named.forgotten))
+                else {
+                    return Restored::Nowhere;
+                };
+                let merged = door.names().into_iter().filter(|other| {
+                    other.id != shown.id
+                        && door.shown(&other.id).is_some_and(|end| end.id == shown.id)
+                });
+                let wording = fullest(&shown).or_else(|| {
+                    let best = merged.max_by_key(|other| {
+                        fullest(other).map_or(0, |wording| wording.chars().count())
+                    });
+                    best.and_then(|other| fullest(&other))
+                });
+                wording.map_or(Restored::Nowhere, Restored::Wording)
+            })
+            .collect()
+    }
+
+    fn names(&self, place: PlaceId) -> Vec<model::NameView<u32>> {
+        (self.views(place).into_iter())
+            .map(|view| {
+                let mut aliases = view.earlier.clone();
+                if !aliases.contains(&view.alias) {
+                    aliases.push(view.alias.clone());
+                }
+                model::NameView {
+                    id: self.intern(&view.id),
+                    category: model_category(view.category),
+                    alias: view.alias,
+                    aliases,
+                    wordings: view.wordings.iter().map(|(_, w)| w.to_string()).collect(),
+                    link: view.merged_into.map(|id| self.intern(&id)),
+                    forgotten: view.forgotten,
+                }
+            })
+            .collect()
+    }
+}
+
+/// The model's sequence for `seed`, its moves left out.
+fn without_moves(seed: u64) -> Vec<Op> {
+    let ops = generate::sequence(seed).into_iter();
+    ops.filter(|op| !matches!(op.kind, Kind::MoveToProject | Kind::MoveToUnfiled))
+        .collect()
+}
+
+/// The model's sequences from `seeds`, its moves left out, through the
+/// harness with an occurrence of a forgotten merged name showing its
+/// group's alias as the model has it (Decision 22; the spec differs, see
+/// `survey`). Shrinks the first that fails.
+fn keeps_the_model_rules(seeds: Range<u64>) {
+    let run = |ops: &[Op]| check::run(VaultCore::new(Shown::Model), ops).map(drop);
+    let mut ran = 0;
+    for seed in seeds.clone() {
+        let ops = without_moves(seed);
+        if run(&ops).is_err() {
+            let ops = check::shrink(&ops, |ops| run(ops).is_err());
+            let failure = run(&ops).expect_err("still fails");
+            panic!("seed {seed}: {failure}\n{}", generate::rust(&ops));
+        }
+        ran += 1;
+    }
+    assert_eq!(ran, seeds.end - seeds.start);
+}
+
+// 300 of the model's sequences, in four tests so they run side by side.
+#[test]
+fn the_door_keeps_the_model_rules_1() {
+    keeps_the_model_rules(1..76);
+}
+
+#[test]
+fn the_door_keeps_the_model_rules_2() {
+    keeps_the_model_rules(76..151);
+}
+
+#[test]
+fn the_door_keeps_the_model_rules_3() {
+    keeps_the_model_rules(151..226);
+}
+
+#[test]
+fn the_door_keeps_the_model_rules_4() {
+    keeps_the_model_rules(226..301);
+}
+
+/// Every way the door is run, how many of the model's 3000 sequences
+/// pass, and each rule that fails with how often and its first seed
+/// shrunk; it outlasts nextest's timeout: `cargo test -p mdoc-vault --test
+/// names_model survey -- --ignored --nocapture`.
+#[test]
+#[ignore = "a report for #1589, not a check"]
+fn survey() {
+    type Check = fn(&[Op]) -> Result<(), Failure>;
+    let modes: [(&str, Check); 4] = [
+        ("run, shown as the spec", |ops| {
+            check::run(VaultCore::new(Shown::Spec), ops).map(drop)
+        }),
+        ("run, shown as the model", |ops| {
+            check::run(VaultCore::new(Shown::Model), ops).map(drop)
+        }),
+        ("against the model, no aliases", |ops| {
+            check::run_against(VaultCore::new(Shown::Model), ops, false)
+        }),
+        ("against the model, aliases", |ops| {
+            check::run_against(VaultCore::new(Shown::Model), ops, true)
+        }),
+    ];
+    let threads = std::thread::available_parallelism().map_or(4, usize::from) as u64;
+    let seeds = 3000;
+    for (mode, check) in modes {
+        let outcomes: Vec<(u64, Option<&'static str>)> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads)
+                .map(|worker| {
+                    scope.spawn(move || {
+                        let mine = (1..=seeds).filter(|seed| seed % threads == worker);
+                        let run = mine.map(|seed| (seed, check(&without_moves(seed)).err()));
+                        run.map(|(seed, failure)| (seed, failure.map(|f| f.rule)))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|worker| worker.join().expect("ran"))
+                .collect()
+        });
+        let passed = outcomes.iter().filter(|(_, rule)| rule.is_none()).count();
+        let mut failed: BTreeMap<&'static str, (u64, u64)> = BTreeMap::new();
+        for (seed, rule) in outcomes {
+            if let Some(rule) = rule {
+                let entry = failed.entry(rule).or_insert((0, seed));
+                entry.0 += 1;
+                entry.1 = entry.1.min(seed);
+            }
+        }
+        println!("== {mode}: {passed} of {seeds} passed");
+        for (rule, (count, seed)) in failed {
+            let fails = |ops: &[Op]| check(ops).is_err_and(|failure| failure.rule == rule);
+            let ops = check::shrink(&without_moves(seed), fails);
+            let failure = check(&ops).expect_err("still fails");
+            println!(
+                "-- {count} x {rule}; seed {seed} shrunk: {failure}\n{}",
+                generate::rust(&ops)
+            );
+        }
+    }
+}

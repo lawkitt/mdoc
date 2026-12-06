@@ -406,6 +406,7 @@ mod tests {
             updated: created,
             source_sha256: None,
             counts: None,
+            names: Vec::new(),
         }
     }
 
