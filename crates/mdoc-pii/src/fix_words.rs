@@ -280,7 +280,7 @@ impl Review {
         self.tracking.unkeep(&lifted);
         self.forget_cancelled(&new);
         let existed = self.candidates.by_original(&new).is_some();
-        let id = self.add_seed_linked(&new, category, identity);
+        let id = (self.add_seed_linked(&new, category, identity)).map_err(|e| e.to_string())?;
         self.manual_priority += 1;
         let priority = self.manual_priority;
         if let Some(variant) = self.candidates.variant_mut(id) {

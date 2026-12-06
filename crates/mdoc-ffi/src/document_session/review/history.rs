@@ -11,6 +11,10 @@ use std::ops::Range;
 /// As desktop's editor (`UNDO_LIMIT`).
 pub(crate) const UNDO_LIMIT: usize = 256;
 
+/// What a snapshot says when its names refused an Undo or Redo.
+pub(crate) const REFUSED: &str =
+    "Another document changed this name since. Its names stay as they are now.";
+
 /// What one undo step did, for the toast that names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum StepKind {
@@ -132,6 +136,7 @@ impl ReviewText {
         change: impl FnOnce(&mut Self, &mut Step) -> Result<(), CoreError>,
     ) -> Result<(), CoreError> {
         debug_assert!(self.base.is_none(), "steps never nest");
+        self.refused = None;
         self.sync_ids();
         self.base = Some(Saved {
             history: self.history,
@@ -140,16 +145,27 @@ impl ReviewText {
             ids: self.ids.saved(),
             text_revision: self.text_revision,
         });
-        let redo = std::mem::take(&mut self.redo);
+        // Redo's states stay retained while the change runs, so one it
+        // refuses finds them whole (round 2, P1-1 of the review on #1654).
         self.edits.clear();
         let result = change(self, &mut step);
         let base = self.base.take().expect("the step in progress");
         // Typing after any other step starts a step of its own.
         self.typing = super::typing::Run::None;
         if self.history == base.history {
-            self.redo = redo;
             return result;
         }
+        // A refused change makes no step: the text and the review go back
+        // to where it started, and Redo stays (P2-7 of the review on #1654).
+        if result.is_err() {
+            let failed = self.history;
+            self.text = base.text;
+            self.ids.restore(base.ids);
+            self.text_revision = base.text_revision;
+            self.travel(failed, base.history);
+            return result;
+        }
+        self.redo.clear();
         if step.after == Focus::default() {
             step.after = Focus {
                 range: step
@@ -201,6 +217,7 @@ impl ReviewText {
         let before = current.history;
         self.redo.push(current);
         self.travel(before, previous.history);
+        self.reconcile();
         true
     }
 
@@ -221,7 +238,43 @@ impl ReviewText {
         let before = current.history;
         self.undo.push(current);
         self.travel(before, next.history);
+        self.reconcile();
         true
+    }
+
+    /// After travel its names refused a step of (another document changed
+    /// a name since, Decision 52): the text takes the names' aliases at
+    /// once, and the snapshot says why (#1645, item 2).
+    ///
+    /// The correction is no step: it takes the place of the state Undo or
+    /// Redo reached, so Undo goes on to the step before, and a travel after
+    /// it finds nothing more to correct. The review follows one line of
+    /// history, so Redo's states past a corrected one go: after a refusal
+    /// they redo a retired step. Without one, a travel corrects only where
+    /// no Redo would go (review of #1654, round 2, P2-3); elsewhere the
+    /// text follows the names at the next sync, as it does between steps.
+    fn reconcile(&mut self) {
+        let refused = !self.review.take_name_refusals().is_empty();
+        self.refused = refused.then(|| REFUSED.to_owned());
+        if !refused && !self.redo.is_empty() {
+            return;
+        }
+        let plans = (self.review.alias_corrections(&self.text)).unwrap_or_default();
+        if plans.is_empty() {
+            return;
+        }
+        self.redo.clear();
+        self.sync_ids();
+        self.base = Some(Saved {
+            history: self.history,
+            text: self.text.clone(),
+            step: self.step.clone(),
+            ids: self.ids.saved(),
+            text_revision: self.text_revision,
+        });
+        self.edits.clear();
+        let _ = self.commit_plans(&plans, None);
+        self.base = None;
     }
 
     /// The review follows the editor to state `after`, whose text is set.

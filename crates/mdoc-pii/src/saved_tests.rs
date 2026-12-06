@@ -217,3 +217,41 @@ fn a_saved_pin_is_the_first_wording_a_fresh_door_learns() {
         .wordings;
     assert_eq!(wordings[0].1.as_ref(), "A. Lee", "{wordings:?}");
 }
+
+/// #1645, item 3: a merged document reopened teaches its new door each
+/// name's own wordings, so Mia's never takes Ann's, and an Unmerge after
+/// the reopen gives Ann her mention back.
+#[test]
+fn a_reopened_merge_teaches_each_name_its_own_wordings() {
+    let source = "Ann met Mia.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let first = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let second = review.add_manual(source, 8..11, Category::Person).unwrap();
+    let (ann, mia) = (
+        review.variant_identity(first).unwrap(),
+        review.variant_identity(second).unwrap(),
+    );
+    review.merge_identity(ann, mia).unwrap();
+    let saved = review.save();
+    let mut restored = Review::restore(round_trip(&saved), source, 0).unwrap();
+    let door = crate::local_names::LocalNames::new();
+    door.attach(&mut restored);
+    use crate::names::Names;
+    let key = |review: &Review, id| review.identity(id).unwrap().key.clone();
+    let wordings = |id: &str| -> Vec<String> {
+        (door.name(id).unwrap().wordings.iter())
+            .map(|(_, w)| w.to_string())
+            .collect()
+    };
+    assert_eq!(wordings(&key(&restored, mia)), ["Mia"]);
+    assert_eq!(wordings(&key(&restored, ann)), ["Ann"]);
+    assert!(
+        door.name(&key(&restored, ann))
+            .unwrap()
+            .merged_into
+            .is_some()
+    );
+    restored.unmerge_identity(ann).unwrap();
+    assert_eq!(restored.variant_identity(first), Some(ann));
+}

@@ -1171,6 +1171,7 @@ impl Review {
         // what it proposes stands when a mark is taken back.
         let mut marks = Vec::new();
         let mut found = HashSet::new();
+        let start = self.scan_start();
         for detection in &selected {
             let text = &source[detection.range.clone()];
             if let Some(id) = self
@@ -1178,7 +1179,14 @@ impl Review {
                 .by_original(text)
                 .filter(|id| self.cancellable_mark(*id) || self.cancelled_mark(*id))
             {
-                marks.push(self.set_aside_mark(id, detection.category, None));
+                match self.set_aside_mark(id, detection.category, None) {
+                    Ok(mark) => marks.push(mark),
+                    Err(refused) => {
+                        self.take_back_scan(start);
+                        self.refresh(source);
+                        return Err(refused.to_string());
+                    }
+                }
                 found.insert(id);
             }
         }
@@ -1308,50 +1316,69 @@ impl Review {
             })
             .map(|detection| &source[detection.range.clone()])
             .collect();
-        for detection in selected {
-            let text = &source[detection.range.clone()];
-            // A surname with initials waits only for a full name: beside
-            // none it is a name of its own, whose surname spreads (#749).
-            let joins = detection.category == Category::Person
-                && propagation::parse_form(text).is_some_and(|form| {
-                    people.candidates(&form).target.is_some_and(|target| {
-                        people.is_full(target)
-                            || !matches!(form, propagation::Form::Initials { .. })
-                    })
-                });
-            if joins {
-                forms.push(detection);
-            } else {
-                let id = self.add_seed(text, detection.category);
-                self.recognized(id, first, &found, detection.recognizer);
-                if (detection.category, detection.recognizer)
-                    != (Category::Address, Recognizer::Context)
-                {
-                    self.count_outside_cells(id);
-                }
-                if unlimited.contains(text) {
-                    if let Some(variant) = self.candidates.variant_mut(id) {
-                        variant.cues = None;
-                    }
-                } else if detection.category == Category::Date {
-                    let cue = if detection.recognizer == Recognizer::ContextAfter {
-                        discovery::Cue::After(discovery::cue_after(source, detection.range.end))
-                    } else {
-                        discovery::Cue::Before(discovery::cue_before(source, detection.range.start))
+        // A name its door refuses leaves the review as the scan found it
+        // (P2-3 of the review on #1654).
+        let refused = 'naming: {
+            for detection in selected {
+                let text = &source[detection.range.clone()];
+                // A surname with initials waits only for a full name: beside
+                // none it is a name of its own, whose surname spreads (#749).
+                let joins = detection.category == Category::Person
+                    && propagation::parse_form(text).is_some_and(|form| {
+                        people.candidates(&form).target.is_some_and(|target| {
+                            people.is_full(target)
+                                || !matches!(form, propagation::Form::Initials { .. })
+                        })
+                    });
+                if joins {
+                    forms.push(detection);
+                } else {
+                    let id = match self.add_seed(text, detection.category) {
+                        Ok(id) => id,
+                        Err(refused) => break 'naming Some(refused),
                     };
-                    self.cued(id, first, &found, cue);
+                    self.recognized(id, first, &found, detection.recognizer);
+                    if (detection.category, detection.recognizer)
+                        != (Category::Address, Recognizer::Context)
+                    {
+                        self.count_outside_cells(id);
+                    }
+                    if unlimited.contains(text) {
+                        if let Some(variant) = self.candidates.variant_mut(id) {
+                            variant.cues = None;
+                        }
+                    } else if detection.category == Category::Date {
+                        let cue = if detection.recognizer == Recognizer::ContextAfter {
+                            discovery::Cue::After(discovery::cue_after(source, detection.range.end))
+                        } else {
+                            discovery::Cue::Before(discovery::cue_before(
+                                source,
+                                detection.range.start,
+                            ))
+                        };
+                        self.cued(id, first, &found, cue);
+                    }
                 }
             }
-        }
-        if !forms.is_empty() {
+            if !forms.is_empty() {
+                self.refresh(source);
+            }
+            for detection in forms {
+                let text = &source[detection.range];
+                let target = self.propagation_target(text);
+                let id = match self.seed_form(text, target) {
+                    Ok(id) => id,
+                    Err(refused) => break 'naming Some(refused),
+                };
+                self.recognized(id, first, &found, detection.recognizer);
+                self.count_outside_cells(id);
+            }
+            None
+        };
+        if let Some(refused) = refused {
+            self.take_back_scan(start);
             self.refresh(source);
-        }
-        for detection in forms {
-            let text = &source[detection.range];
-            let target = self.propagation_target(text);
-            let id = self.seed_form(text, target);
-            self.recognized(id, first, &found, detection.recognizer);
-            self.count_outside_cells(id);
+            return Err(refused.to_string());
         }
         // Variants this scan seeded, including the name forms derived from
         // them; marked first, so propagation can link this scan's own lone
@@ -1411,29 +1438,38 @@ impl Review {
             cues.push(cue);
         }
     }
-    fn add_seed(&mut self, original: &str, category: Category) -> u64 {
+    fn add_seed(&mut self, original: &str, category: Category) -> Result<u64, names::NameError> {
         self.add_seed_linked(original, category, None)
     }
     /// Seed `original`, joining identity `link` unless its wording already
-    /// normalizes to one.
-    fn add_seed_linked(&mut self, original: &str, category: Category, link: Option<u64>) -> u64 {
+    /// normalizes to one. Its door's refusal comes back before anything is
+    /// seeded: no name is made here instead (#1645, item 4).
+    fn add_seed_linked(
+        &mut self,
+        original: &str,
+        category: Category,
+        link: Option<u64>,
+    ) -> Result<u64, names::NameError> {
         if let Some(id) = self.candidates.by_original(original) {
-            return id;
+            return Ok(id);
         }
         let normalized = (self.identities.normalized_identity(original, category))
-            .filter(|_| !self.several_hold(original, category))
+            .filter(|id| !self.several_hold(original, category) && !self.forgotten_here(*id))
             .or(link.filter(|id| self.identity(*id).is_some_and(|i| i.category == category)));
         // One the index lacks is asked of the door, which names it: a
         // name of another member that holds it, else a new one (#1633).
         let named = match normalized {
             Some(_) => None,
-            None => self.name_wording(original, category),
+            None => self.name_wording(original, category)?,
         };
         let normalized = normalized.or(named.as_ref().and_then(|(_, _, here)| *here));
+        if let Some(known) = normalized {
+            self.hold_wording(known, original)?;
+        }
         let (key, replacement) = match (normalized.and_then(|id| self.identity(id)), named) {
             (Some(identity), _) => (identity.key.clone(), identity.alias.clone()),
             (None, Some((key, alias, _))) => (key, alias),
-            (None, None) => self.issue(category, Some(original)),
+            (None, None) => self.named(category, Some(original))?,
         };
         self.next_id += 1;
         let id = self.next_id;
@@ -1468,7 +1504,7 @@ impl Review {
             own: None,
             surname: false,
         });
-        id
+        Ok(id)
     }
     /// Whether `range` of `source` can be a manual addition: plain text,
     /// crossing no Markdown syntax. Returns the wording.
@@ -1513,9 +1549,10 @@ impl Review {
             self.tracking
                 .unpin(|pin| source.get(pin.range.clone()) == Some(original));
         }
-        let id = self.add_seed(original, category);
+        let refused = |e: names::NameError| e.to_string();
+        let id = self.add_seed(original, category).map_err(refused)?;
         if silenced {
-            let fresh = self.new_identity_for(category, original);
+            let fresh = (self.named_identity_for(category, original)).map_err(refused)?;
             self.remember_normalized(original, category, fresh);
             self.assign_variant(id, fresh)?;
         }
@@ -1641,7 +1678,10 @@ impl Review {
                 .identity
                 .and_then(|id| self.identity(id))
                 .map_or(Category::Other, |i| i.category);
-            let variant = self.add_seed(&mention.original, category);
+            // One its door refuses stays kept.
+            let Ok(variant) = self.add_seed(&mention.original, category) else {
+                continue;
+            };
             self.set_kept(variant, false);
         }
         self.refresh(source);

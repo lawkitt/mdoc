@@ -1940,6 +1940,179 @@ fn a_stale_phone_merge_never_moves_a_name_the_project_linked() {
     assert_eq!(restore("PERSON_3."), "Kim Ray.");
 }
 
+/// #1645, item 2: an Undo the Project's names refuse, because another
+/// member renamed the name since, leaves the text as the names have it,
+/// with the refusal in the snapshot, not the Undo's stale text.
+#[test]
+fn a_refused_undo_leaves_the_text_as_the_names_have_it() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    let ann = second.snapshot().unwrap().mentions[0].range;
+    let renamed = second.rename(ann, Scope::All, "WITNESS".into()).unwrap();
+    assert_eq!(renamed.text, "WITNESS met PERSON_2.");
+    let undone = first.undo().unwrap();
+    assert_eq!(undone.text, "WITNESS met PERSON_2.");
+    assert!(undone.refused.is_some());
+    let next = first.snapshot().unwrap();
+    assert_eq!(next.text, "WITNESS met PERSON_2.");
+    // The correction is no step: Undo goes on to the step before, and
+    // Redo comes back to the names as they are; the refused rename has
+    // nothing left to redo (P1-2 of the review on #1654).
+    assert!(!next.can_redo);
+    assert_eq!(first.undo().unwrap().text, "Ann Lee met Bob Hart.");
+    let redone = first.redo().unwrap();
+    assert_eq!(redone.text, "WITNESS met PERSON_2.");
+    assert!(redone.refused.is_none() && !redone.can_redo);
+    assert_eq!(first.undo().unwrap().text, "Ann Lee met Bob Hart.");
+    assert_eq!(first.redo().unwrap().text, "WITNESS met PERSON_2.");
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    let door = vault.numbers(&project.id, &mapping);
+    use mdoc_pii::names::Names;
+    let key = mapping.identity_named("PERSON_1").unwrap().id.clone();
+    assert_eq!(door.name(&key).unwrap().alias, "WITNESS");
+}
+
+/// P1-1 of the review on #1654, answered: after a refused Undo the text is
+/// the names as this review shows them, each by its own name, and a merge
+/// another document made shows once this review follows it, as at any
+/// other time (the PERSON_6 class, #1568 and #1602, is where a review
+/// would show it at once).
+#[test]
+fn a_refused_undo_shows_another_documents_merge_once_followed() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    let alias = |alias: &str| second.identity_with_alias(alias.into()).unwrap().unwrap();
+    second.link(alias("PERSON_1"), alias("PERSON_2")).unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    let undone = first.undo().unwrap();
+    assert!(undone.refused.is_some());
+    assert_eq!(undone.text, "CLIENT met PERSON_2.");
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
+}
+
+/// #1645, item 2, for Redo: a Redo the names refuse leaves the text as
+/// they have it, and an Undo after it reaches a text from before the
+/// refusal, which takes the names' aliases too.
+#[test]
+fn a_refused_redo_leaves_the_text_as_the_names_have_it() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    assert_eq!(first.undo().unwrap().text, "PERSON_1 met PERSON_2.");
+    let ann = second.snapshot().unwrap().mentions[0].range;
+    second.rename(ann, Scope::All, "WITNESS".into()).unwrap();
+    let redone = first.redo().unwrap();
+    assert_eq!(redone.text, "WITNESS met PERSON_2.");
+    assert!(redone.refused.is_some());
+    // Undo keeps its Redo: the text there follows the names at the next
+    // sync, as between steps (round 2, P2-3).
+    let undone = first.undo().unwrap();
+    assert_eq!(undone.text, "PERSON_1 met PERSON_2.");
+    assert!(undone.refused.is_none() && undone.can_redo);
+    assert_eq!(first.redo().unwrap().text, "WITNESS met PERSON_2.");
+}
+
+/// Round 2, P2-3 of the review on #1654: Undo of typing after another
+/// document renamed a name keeps the typing to redo; the text takes the
+/// name at the next sync.
+#[test]
+fn an_undo_of_typing_keeps_its_redo_when_a_name_changed() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let end = first.snapshot().unwrap().text.len() as u64;
+    let end = TextRange { start: end, end };
+    first.type_text(end, " Then they left.".into()).unwrap();
+    first.end_typing();
+    let ann = second.snapshot().unwrap().mentions[0].range;
+    second.rename(ann, Scope::All, "WITNESS".into()).unwrap();
+    let undone = first.undo().unwrap();
+    assert!(undone.can_redo);
+    let redone = first.redo().unwrap();
+    assert!(redone.text.ends_with(" Then they left."));
+}
+
+/// #1645, item 4: a mark its Project's names refuse (no alias left past
+/// a custom one at the last number) comes back refused, and leaves the
+/// text, the names and Undo and Redo as they were: no name is made here
+/// instead.
+#[test]
+fn a_mark_the_projects_names_refuse_changes_nothing() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob Hart.",
+        &["Ann Lee"],
+        "One",
+    );
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    let last = format!("PERSON_{}", mdoc_pii::restore::MAX_ALIAS_NUMBER);
+    first.rename(ann, Scope::All, last.clone()).unwrap();
+    // A step to redo, which the refused mark leaves (P2-7 of the review
+    // on #1654).
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    first.undo().unwrap();
+    let before = first.snapshot().unwrap();
+    assert!(before.can_redo);
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    let door = vault.numbers(&project.id, &mapping);
+    use mdoc_pii::names::Names;
+    let names = door.names().len();
+    let bob = at(&before.text, "Bob Hart", 0);
+    assert!(first.add_selection(bob, Some(Category::Person)).is_err());
+    let after = first.snapshot().unwrap();
+    assert_eq!(after.text, before.text);
+    assert_eq!(after.mentions.len(), before.mentions.len());
+    assert_eq!((after.can_undo, after.can_redo), (before.can_undo, true));
+    assert_eq!(door.names().len(), names);
+    // Redo's state is whole: its text, the replacement it records and
+    // the shared name (round 2, P1-1).
+    let redone = first.redo().unwrap();
+    assert!(redone.text.starts_with("CLIENT"));
+    let client = (redone.mentions.iter())
+        .find(|m| m.range.start == 0)
+        .unwrap();
+    assert_eq!(client.state, MentionState::Replaced);
+    assert_eq!(
+        (client.original.as_str(), client.alias.as_deref()),
+        ("Ann Lee", Some("CLIENT"))
+    );
+    let client = door.name(&door.names()[0].id).unwrap();
+    assert_eq!(
+        (door.names().len(), client.alias.as_str()),
+        (names, "CLIENT")
+    );
+}
+
 /// #1632's review, round 2, finding 2: an accepted rename writes its
 /// Project's names once. Staging its text commit asks the door nothing
 /// more, so another member's rename cannot fall between an Undo and a
@@ -2007,6 +2180,42 @@ fn a_fresh_handle_keeps_the_projects_links() {
         .unwrap();
     let category = door.name(&ann).unwrap().category;
     assert_eq!(category, mdoc_pii::Category::Organization);
+}
+
+/// #1645, item 3: a merged document reopened in a fresh handle teaches
+/// each of its Project's names only its own wordings, so the parent never
+/// holds the child's and an Unmerge leaves them apart.
+#[test]
+fn a_reopened_merge_keeps_each_names_wordings() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Mia Fox"];
+    let (first, document) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Mia Fox.",
+        &names,
+        "One",
+    );
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    first.link(alias("PERSON_1"), alias("PERSON_2")).unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    let fresh = self::vault(&scratch);
+    reopened(&fresh, &document.id);
+    let mapping = fresh.store().project(&project.id).unwrap().mapping;
+    let id = |alias: &str| mapping.identity_named(alias).unwrap().id.clone();
+    let door = fresh.numbers(&project.id, &mapping);
+    use mdoc_pii::names::Names;
+    let wordings = |id: &str| -> Vec<String> {
+        (door.name(id).unwrap().wordings.iter())
+            .map(|(_, w)| w.to_string())
+            .collect()
+    };
+    assert_eq!(wordings(&id("PERSON_2")), ["Mia Fox"]);
+    assert_eq!(wordings(&id("PERSON_1")), ["Ann Lee"]);
+    door.unmerge(&id("PERSON_1")).unwrap();
+    assert_eq!(door.shown(&id("PERSON_1")).unwrap().alias, "PERSON_1");
 }
 
 /// #1632's review, round 2, finding 5: a category change takes the name's

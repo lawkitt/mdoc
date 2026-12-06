@@ -100,6 +100,9 @@ pub(crate) struct ReviewText {
     /// The merges the Project took from this review, by the key merged
     /// away: the key of the identity it went into.
     sent: HashMap<String, String>,
+    /// The last Undo or Redo its names refused: another document changed
+    /// a name since (#1645). Until the next step.
+    pub(super) refused: Option<String>,
 }
 
 /// A review's counts (`ReviewText::counts`).
@@ -275,7 +278,9 @@ impl ReviewText {
         self.ids.edited(&source_edits);
         self.edits.push(source_edits.clone());
         let before = self.history;
-        self.history += 1;
+        // Past every state the history still reaches: a step Redo keeps
+        // (a refused one, P2-7 of the review on #1654) never shares one.
+        self.history = self.retained().into_iter().max().unwrap_or(before) + 1;
         self.transaction += 1;
         let transaction = EditorTransaction {
             revision: self.transaction,

@@ -997,7 +997,10 @@ impl Review {
                     && let Some(group) = (self.candidates.by_original(original))
                         .filter(|group| self.cancelled_mark(*group))
                 {
-                    let mark = self.set_aside_mark(group, exported.category, Some(id));
+                    // Linked to a name it holds: its door has the name.
+                    let Ok(mark) = self.set_aside_mark(group, exported.category, Some(id)) else {
+                        continue;
+                    };
                     self.put_back_mark(mark);
                     if let Some(variant) = self.candidates.variant_mut(group) {
                         variant.detected = false;
