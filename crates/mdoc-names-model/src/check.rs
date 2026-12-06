@@ -695,6 +695,23 @@ impl<C: NamesCore> Harness<C> {
             }
             return self.check(step).map(|()| outcome);
         }
+        // An Undo or a Redo leaves every other document's references as
+        // they were, by id: a name it held can be forgotten later alone.
+        if let Action::Undo(doc) | Action::Redo(doc) = action {
+            let after = self.snapshot().refs;
+            for (other, refs) in &before.refs {
+                if other != doc && after.get(other) != Some(refs) {
+                    return fail(
+                        step,
+                        "an Undo or a Redo changes no other document",
+                        format!(
+                            "{action:?}: {other:?} referred to {refs:?}, now {:?}",
+                            after.get(other)
+                        ),
+                    );
+                }
+            }
+        }
         let marked_before: BTreeSet<(DocId, usize)> = (before.refs.iter())
             .flat_map(|(doc, (_, refs))| {
                 (refs.iter().enumerate())

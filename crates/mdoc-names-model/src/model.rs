@@ -385,6 +385,9 @@ pub struct Flaws {
     pub move_links_held_apart: bool,
     /// A rename binds the reply tokens of the renamed name to a homonym.
     pub rename_rebinds_replies: bool,
+    /// An Undo or a Redo moves other documents' occurrences to their
+    /// group's root, where it holds the same wording.
+    pub replay_rebinds_other_documents: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -583,6 +586,27 @@ impl Model {
         match how {
             Replayed::Undo => current.redo.push(step),
             Replayed::Redo => current.undo.push(step),
+        }
+        if self.flaws.replay_rebinds_other_documents {
+            // The fault: other documents' occurrences move to their group's
+            // root where it holds the same wording, so each still restores
+            // and shows as before.
+            let table = &self.places[&place];
+            for (other, held) in &mut self.docs {
+                if *other == doc || held.place != place {
+                    continue;
+                }
+                for (id, k) in held.refs.iter_mut().flatten() {
+                    let root = table.root(*id);
+                    let Some(wording) = table.names[id].wordings.get(*k) else {
+                        continue;
+                    };
+                    let wordings = &table.names[&root].wordings;
+                    if let Some(n) = wordings.iter().position(|w| w == wording) {
+                        (*id, *k) = (root, n);
+                    }
+                }
+            }
         }
     }
 

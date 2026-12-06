@@ -134,6 +134,14 @@ fn a_rename_that_rebinds_a_reply_to_a_homonym_is_caught() {
 }
 
 #[test]
+fn an_undo_or_redo_that_rebinds_another_document_is_caught() {
+    let flaws = Flaws {
+        replay_rebinds_other_documents: true,
+        ..Flaws::default()
+    };
+    assert_eq!(caught(flaws), "an Undo or a Redo changes no other document");
+}
+#[test]
 fn a_move_that_leaves_the_document_is_caught() {
     let flaws = Flaws {
         move_leaves_document: true,
