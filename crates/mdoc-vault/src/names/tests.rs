@@ -142,7 +142,10 @@ fn new_name_numbers_repeated_wordings_once_and_takes_a_given_alias() {
     assert!(view.custom);
     assert_eq!(view.alias, "PERSON_7");
     // `given` rises past an alias of the generated shape.
-    assert_eq!(door.next_alias(Category::Person).as_deref(), Some("PERSON_8"));
+    assert_eq!(
+        door.next_alias(Category::Person).as_deref(),
+        Some("PERSON_8")
+    );
     assert_eq!(
         door.new_name(Category::Person, &[], None),
         Err(NameError::NoWording)
@@ -177,7 +180,10 @@ fn rename_keeps_earlier_aliases_and_takes_one_back() {
     let revision = door.revision();
     door.rename(&a, "PERSON_1").unwrap();
     assert_eq!(door.revision(), revision);
-    assert_eq!(door.next_alias(Category::Person).as_deref(), Some("PERSON_3"));
+    assert_eq!(
+        door.next_alias(Category::Person).as_deref(),
+        Some("PERSON_3")
+    );
 }
 
 #[test]
@@ -217,7 +223,10 @@ fn a_forgotten_member_stays_out_of_a_category_change() {
     door.forget(&b).unwrap();
     let b_was = |door: &MemoryNames| {
         let view = door.name(&b).unwrap();
-        assert_eq!((view.category, view.alias.as_str()), (Category::Person, "PERSON_2"));
+        assert_eq!(
+            (view.category, view.alias.as_str()),
+            (Category::Person, "PERSON_2")
+        );
     };
     let mut step = door.set_category(&a, Category::Organization).unwrap();
     assert_eq!(
@@ -621,9 +630,7 @@ fn a_delete_stopped_before_its_table_leaves_no_owner() {
         let kept_door = kept.names(&owner).unwrap();
         armed.store(true, Ordering::SeqCst);
         let deleted = match &owner {
-            Owner::Project(id) => vault
-                .delete_project(id, ProjectDocuments::Delete)
-                .map(drop),
+            Owner::Project(id) => vault.delete_project(id, ProjectDocuments::Delete).map(drop),
             Owner::Document(id) => vault.delete_document(id),
         };
         assert!(matches!(deleted, Err(VaultError::Crashed)), "{deleted:?}");
@@ -700,7 +707,9 @@ fn a_failed_write_shows_the_table_as_stored() {
     let tab_a = a_vault.names(&owner).unwrap();
     let ann = named(&*tab_a, Category::Person, "Ann");
     let b_vault = Vault::open(&root, &KEY).unwrap();
-    (b_vault.names(&owner).unwrap()).rename(&ann, "Client").unwrap();
+    (b_vault.names(&owner).unwrap())
+        .rename(&ann, "Client")
+        .unwrap();
     armed.store(true, Ordering::SeqCst);
     let failed = tab_a.rename(&ann, "Witness");
     assert!(matches!(failed, Err(NameError::Store(_))), "{failed:?}");
@@ -713,7 +722,10 @@ fn a_failed_write_shows_the_table_as_stored() {
 fn a_kept_door_reloads_no_deleted_owner() {
     let (_temp, vault, project, _) = vault();
     let unfiled = document(&vault, None);
-    for owner in [Owner::Project(project.clone()), Owner::Document(unfiled.clone())] {
+    for owner in [
+        Owner::Project(project.clone()),
+        Owner::Document(unfiled.clone()),
+    ] {
         let door = vault.names(&owner).unwrap();
         named(&*door, Category::Person, "Ann");
         match &owner {
@@ -766,8 +778,12 @@ fn the_last_alias_number_is_the_last_given() {
         door.name_wordings(&[(Category::Person, "Bo")]),
         Err(NameError::NoAlias(Category::Person))
     );
-    door.new_name(Category::Person, &["Bo"], Some("Client")).unwrap();
-    assert_eq!(door.next_alias(Category::Organization).as_deref(), Some("ORG_1"));
+    door.new_name(Category::Person, &["Bo"], Some("Client"))
+        .unwrap();
+    assert_eq!(
+        door.next_alias(Category::Organization).as_deref(),
+        Some("ORG_1")
+    );
 }
 
 fn stored(root: &std::path::Path, ids: &[&str]) -> Vec<Option<Vec<u8>>> {
@@ -792,7 +808,11 @@ fn a_stale_review_door_changes_no_table() {
     ] {
         let review = vault.names_of(doc, &owner).unwrap();
         let ann = named(&*review, Category::Person, "Ann");
-        named(&*vault.names(&Owner::Project(other.clone())).unwrap(), Category::Person, "Cy");
+        named(
+            &*vault.names(&Owner::Project(other.clone())).unwrap(),
+            Category::Person,
+            "Cy",
+        );
         let mut step = review.rename(&ann, "Client").unwrap();
         vault.move_document(doc, to.map(String::as_str)).unwrap();
         let ids = [project.as_str(), other.as_str(), unfiled.as_str()];

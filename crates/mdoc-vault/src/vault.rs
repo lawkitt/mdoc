@@ -744,7 +744,10 @@ impl Vault {
     fn delete_names_locked(&self, _lock: &WriteLock<'_>, owner: &Owner) -> Result<(), VaultError> {
         self.check_alive()?;
         // A test stops a delete here, its record gone and its table kept.
-        if self.access.fault(ObjectKind::Names, owner.id(), Stage::BeforeRename) {
+        if self
+            .access
+            .fault(ObjectKind::Names, owner.id(), Stage::BeforeRename)
+        {
             return Err(VaultError::Crashed);
         }
         remove_sealed(&names_path(&self.root, owner.id()))?;
