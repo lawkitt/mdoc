@@ -968,6 +968,68 @@ fn redoing_a_chain_of_one_document_does_each_step_again() {
     assert!(rows.iter().any(|row| row.0 == "C"), "two Redos give C");
 }
 
+/// Decision 52: document 1 undoes its rename; document 2 renames the name
+/// away and back. Document 1's Redo is then `Changed`, and the step goes.
+fn redo_after_another_rename<C: NamesCore>(mut core: C) -> (Vec<Outcome>, Option<String>) {
+    let boris = || Occurrence {
+        wording: "Boris".to_string(),
+        category: model::Category::Person,
+    };
+    core.create_place(PlaceId(1), PlaceKind::Project);
+    core.add_document(DocId(1), PlaceId(1), vec![boris()]);
+    core.add_document(DocId(2), PlaceId(1), vec![boris()]);
+    let at = |doc| At::Occurrence { doc, slot: 0 };
+    let mut outcomes = vec![core.name_wording(DocId(1), &[0])];
+    outcomes.push(core.name_wording(DocId(2), &[0]));
+    outcomes.push(core.rename(&at(DocId(1)), "WITNESS"));
+    outcomes.push(core.undo(DocId(1)));
+    outcomes.push(core.rename(&at(DocId(2)), "CLIENT"));
+    outcomes.push(core.rename(&at(DocId(2)), "PERSON_1"));
+    outcomes.push(core.redo(DocId(1)));
+    outcomes.push(core.redo(DocId(1)));
+    (outcomes, core.shown_alias(DocId(1), 0))
+}
+
+#[test]
+fn a_redo_never_takes_back_another_documents_later_rename() {
+    let (outcomes, shown) = redo_after_another_rename(VaultCore::new());
+    let mut expected = vec![Ok(()); 6];
+    expected.extend([Err(Refusal::Changed), Err(Refusal::NotApplicable)]);
+    assert_eq!(outcomes, expected);
+    assert_eq!(shown.as_deref(), Some("PERSON_1"));
+    assert_eq!((outcomes, shown), redo_after_another_rename(Model::new()));
+}
+
+/// Two occurrences of Boris named together, then one given a new alias;
+/// Undo joins them again and Redo parts them, in the door as in the model.
+fn redo_a_new_alias<C: NamesCore>(mut core: C) -> (Vec<Outcome>, Vec<Option<String>>, bool) {
+    let boris = || Occurrence {
+        wording: "Boris".to_string(),
+        category: model::Category::Person,
+    };
+    core.create_place(PlaceId(1), PlaceKind::Project);
+    core.add_document(DocId(1), PlaceId(1), vec![boris(), boris()]);
+    let mut outcomes = vec![core.name_wording(DocId(1), &[0, 1])];
+    outcomes.push(core.new_alias(DocId(1), &[1]));
+    outcomes.push(core.undo(DocId(1)));
+    let joined = core.reference(DocId(1), 0) == core.reference(DocId(1), 1);
+    outcomes.push(core.redo(DocId(1)));
+    let parted = core.reference(DocId(1), 0) != core.reference(DocId(1), 1);
+    let shown = (0..2)
+        .map(|slot| core.shown_alias(DocId(1), slot))
+        .collect();
+    (outcomes, shown, joined && parted)
+}
+
+#[test]
+fn a_redo_of_a_new_alias_parts_the_occurrences_again() {
+    let (outcomes, shown, parted) = redo_a_new_alias(VaultCore::new());
+    assert_eq!(outcomes, vec![Ok(()); 4]);
+    assert!(parted, "Undo joins the two occurrences and Redo parts them");
+    assert_ne!(shown[0], shown[1], "two names again after the Redo");
+    assert_eq!((outcomes, shown, parted), redo_a_new_alias(Model::new()));
+}
+
 /// Decision 71, per occurrence: the first Anna named, then given a new
 /// alias, the second added to that new name; three undos take back both
 /// marks, and the two marked together each take back their own name, as
