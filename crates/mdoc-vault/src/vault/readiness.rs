@@ -383,7 +383,7 @@ mod tests {
                 opened.send(()).unwrap();
                 start.recv().unwrap();
                 let free = {
-                    let file = other.lock_file.lock().unwrap();
+                    let file = other.access.lock_file.lock().unwrap();
                     match file.try_lock() {
                         Ok(()) => {
                             file.unlock().unwrap();

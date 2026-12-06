@@ -111,14 +111,22 @@ pub enum NameStepKind {
 ```
 
 - A name action leaves its `NameStep` in the acting document's history
-  (Decision 39).
+  (Decision 39). `rename`, `set_category`, `merge` and `unmerge` answer
+  it, built under the lock from the table as stored and the revision
+  written, never from the window's copy: after another tab's rename,
+  `from` is that tab's alias.
 - `Names::undo` issues the opposite: `rename` to `from`, each name of
   `from` back to its category, `unmerge(name)`, `merge(name, from)`;
   `redo` issues the action again. A `Category` step's `from` is every
-  name the action changed (Decision 72).
+  name the action changed (Decision 72); a member already forgotten is
+  not one, and keeps its category and alias (Decision 83). The test:
+  merge B into A, forget B alone, `set_category(A)`; Undo and Redo both
+  act, and B never changes. A step with an empty `from` changed nothing:
+  the history keeps none.
 - Each checks and acts under one lock. `undo` acts only while the table
-  is as the step left it: the alias is `to`; `name`'s group is the names
-  of `from`, each of category `to`;
+  is as the step left it: the alias is `to`; `name`'s group, leaving out
+  its names already forgotten, is the names of `from`, each of category
+  `to` (Decision 83);
   `name` is linked to `into`; `name` has no link. `redo` acts only while
   it is as the step found it. Each also acts only while no name it
   checks has `changed` above `at`, the revision the action, or the

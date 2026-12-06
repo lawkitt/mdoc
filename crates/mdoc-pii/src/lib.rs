@@ -12,6 +12,7 @@ mod identities;
 mod manual;
 pub mod merge_hints;
 pub mod mrz;
+pub mod names;
 mod propagation;
 pub use identities::{Identity, IdentitySnapshot};
 pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials};

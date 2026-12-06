@@ -229,6 +229,7 @@ mod tests {
             updated,
             source_sha256: None,
             counts: None,
+            names: Vec::new(),
         }
     }
 

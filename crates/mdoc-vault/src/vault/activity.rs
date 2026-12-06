@@ -204,7 +204,7 @@ impl Vault {
             Err(Unseal::Io(e)) => return Err(e.into()),
             Err(_) => return Err(damaged()),
         };
-        let plain = (self.sealer)
+        let plain = (self.access.sealer)
             .open(ObjectKind::Activity, project, &bytes)
             .map_err(|_| damaged())?;
         serde_json::from_slice(&plain).map_err(|_| damaged())

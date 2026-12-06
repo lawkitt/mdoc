@@ -4906,6 +4906,7 @@ name = "mdoc-vault"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "mdoc-names-model",
  "mdoc-pii",
  "mdoc-store",
  "serde",

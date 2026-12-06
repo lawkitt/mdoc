@@ -86,7 +86,7 @@ fn a_write_between_the_connectors_two_reads_waits_for_the_check() {
             opened.send(()).unwrap();
             start.recv().unwrap();
             let free = {
-                let file = other.lock_file.lock().unwrap();
+                let file = other.access.lock_file.lock().unwrap();
                 match file.try_lock() {
                     Ok(()) => {
                         file.unlock().unwrap();

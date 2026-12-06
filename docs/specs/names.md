@@ -102,6 +102,7 @@ pub enum NameError {
     SameGroup,
     NotMerged,
     NoWording,
+    NoAlias(Category),
     OtherCategory, // merge: change its category first
     Changed,       // undo, redo: the table is not as the step left it
     Gone,          // the owner, or the acting document's place in it
@@ -114,7 +115,7 @@ pub trait Names: Send + Sync {
     fn shown(&self, id: &str) -> Option<NameView>;
     fn names(&self) -> Vec<NameView>;
     fn alias_holder(&self, alias: &str) -> Option<NameId>;
-    fn next_alias(&self, category: Category) -> String;
+    fn next_alias(&self, category: Category) -> Option<String>;
 
     fn name_wordings(&self, asked: &[(Category, &str)])
         -> Result<Vec<Named>, NameError>;
@@ -122,11 +123,13 @@ pub trait Names: Send + Sync {
         -> Result<NameRef, NameError>;
     fn new_name(&self, category: Category, wordings: &[&str],
         alias: Option<&str>) -> Result<Vec<NameRef>, NameError>;
-    fn rename(&self, name: &str, alias: &str) -> Result<(), NameError>;
+    fn rename(&self, name: &str, alias: &str)
+        -> Result<NameStep, NameError>;
     fn set_category(&self, name: &str, category: Category)
-        -> Result<(), NameError>;
-    fn merge(&self, name: &str, into: &str) -> Result<(), NameError>;
-    fn unmerge(&self, name: &str) -> Result<(), NameError>;
+        -> Result<NameStep, NameError>;
+    fn merge(&self, name: &str, into: &str)
+        -> Result<NameStep, NameError>;
+    fn unmerge(&self, name: &str) -> Result<NameStep, NameError>;
     fn forget(&self, name: &str) -> Result<(), NameError>;
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError>;
     fn redo(&self, step: &mut NameStep) -> Result<(), NameError>;
@@ -163,6 +166,8 @@ impl VaultNames {
   are built from it.
 - `name` answers for a forgotten name too, with no wording; `alias_holder`
   answers for earlier aliases; `next_alias` previews and gives nothing.
+- Generated numbers stop at `MAX_ALIAS_NUMBER`, read or given; then
+  `next_alias` is `None`, giving one `NoAlias`.
 - `name_wordings`, one ask each, in order, in one transaction:
   - no name of that category that is not forgotten holds the wording as
     text: a new name with a generated alias, the wording its number 0;
@@ -190,13 +195,13 @@ impl VaultNames {
   parses as generated.
 - `set_category` is an action, with its opposite (Decision 47). It
   changes the name `name` shows as and every name whose links pass
-  through that one, as Forget reaches a group (Decision 16), so a group
-  is one category; its
-  `NameStep`'s opposite carries the whole group back (Decision 72). The
-  test: `set_category` on a name linked into a group.
-- Each name it changes that has a generated alias takes its latest
-  earlier generated alias of that category, else a new one; a custom
-  alias stays.
+  through that one, as Forget does (Decision 16), so a group's live names
+  share one category; its opposite carries the whole group back
+  (Decision 72), tested on a linked name.
+- Members already forgotten stay (Decision 83).
+- Each changed name with a generated alias takes its current or latest
+  earlier generated alias of that category (the one it showed last;
+  Decisions 87, 88), else a new one; a custom alias stays.
 - `merge`: `Merged` unless `name` shows as itself, `SameGroup` when `into`
   shows as `name`, `Forgotten` for either, and `OtherCategory` when the
   two differ in category: the user changes its category first
@@ -207,7 +212,7 @@ impl VaultNames {
   one; ids, aliases and links stay. A name merged into another and
   forgotten alone then shows its own alias, not the group's.
 - Every other action on a forgotten name is `Forgotten`: none adds a
-  wording to it, renames it or moves its link.
+  wording, renames it or moves its link.
 - Every action takes the name given, linked or not. The names list's row
   is a group and acts on the name it shows as: its Rename, category,
   Merge and Forget pass that name, its Unmerge one linked name

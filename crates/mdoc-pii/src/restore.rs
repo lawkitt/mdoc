@@ -32,16 +32,20 @@ impl ExportedIdentity {
     }
 }
 
+/// The highest number a generated alias takes: what nine digits hold.
+pub const MAX_ALIAS_NUMBER: u64 = 999_999_999;
+
 /// `PERSON_3` → (Person, 3). Only the canonical shape: uppercase token, `_`, digits
-/// (nine at most): the one reading of a generated alias, for numbering and
-/// for what a mapping keeps of it.
+/// (nine at most, so [`MAX_ALIAS_NUMBER`] at most): the one reading of a
+/// generated alias, for numbering and for what a mapping keeps of it.
 pub fn parse_alias(value: &str) -> Option<(Category, u64)> {
     let (prefix, digits) = value.split_once('_')?;
     let category = *Category::ALL.iter().find(|c| c.token() == prefix)?;
     if digits.is_empty() || digits.len() > 9 || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    Some((category, digits.parse().ok()?))
+    let number: u64 = digits.parse().ok()?;
+    (number <= MAX_ALIAS_NUMBER).then_some((category, number))
 }
 
 /// Alias lookup for one source document's identities.

@@ -24,9 +24,10 @@ use crate::{
     is_id,
     manifest::{
         Entry, LoadError, MANIFEST_ID, Manifest, Record, Stamp, document_dir, document_path, load,
-        original_path, write_dirs,
+        names_path, original_path, project_path, write_dirs,
     },
     mapping::Mapping,
+    names::{self, DocumentNames, Owner, VaultNames},
     new_id,
     original::{self, IMPORT_PREFIX, OriginalReader},
     records::{
@@ -35,9 +36,10 @@ use crate::{
     },
     seal::{MAX_FILE, Sealer, TEMP_PREFIX, Unseal, read_limited, temp_beside},
 };
+use mdoc_pii::names::NameId;
 use mdoc_store::lists::Lists;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::File,
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
@@ -118,11 +120,11 @@ pub enum Saved {
 
 pub struct Vault {
     root: PathBuf,
-    sealer: Sealer,
-    lock_file: Mutex<File>,
+    access: Access,
     state: Mutex<State>,
-    hook: Option<FaultHook>,
-    crashed: AtomicBool,
+    /// The tables of names this handle has read, by owner: one each, which
+    /// every window of the process shares.
+    names: Mutex<HashMap<Owner, Arc<VaultNames>>>,
     opened: ManifestCheck,
     /// `false` for a [`ReplyHandle`]: the manifest is checked and kept in
     /// memory but never written, not at open, on flush or on drop.
@@ -139,9 +141,20 @@ struct State {
     manifest_written: Option<Instant>,
 }
 
+/// What writes an object: shared by the handle and its tables of names,
+/// which write under the same `.lock` and stop with it after a crash.
+#[derive(Clone)]
+pub(crate) struct Access {
+    pub(crate) root: PathBuf,
+    pub(crate) sealer: Arc<Sealer>,
+    pub(crate) lock_file: Arc<Mutex<File>>,
+    hook: Option<FaultHook>,
+    crashed: Arc<AtomicBool>,
+}
+
 /// `.lock`, held: in this process through the mutex, across handles and
 /// processes through the OS lock.
-struct WriteLock<'a> {
+pub(crate) struct WriteLock<'a> {
     file: MutexGuard<'a, File>,
 }
 
@@ -186,13 +199,18 @@ impl Vault {
             .create(true)
             .truncate(false)
             .open(root.join(".lock"))?;
+        let access = Access {
+            root: root.clone(),
+            sealer: Arc::new(Sealer::new(key)),
+            lock_file: Arc::new(Mutex::new(lock_file)),
+            hook,
+            crashed: Arc::default(),
+        };
         let mut vault = Self {
             root,
-            sealer: Sealer::new(key),
-            lock_file: Mutex::new(lock_file),
+            access,
             state: Mutex::default(),
-            hook,
-            crashed: AtomicBool::new(false),
+            names: Mutex::default(),
             opened: ManifestCheck::Current,
             writes_manifest,
         };
@@ -204,15 +222,16 @@ impl Vault {
             if writes_manifest {
                 sweep_temp_files(&vault.root);
                 sweep_orphans(&vault.root);
+                sweep_orphan_names(&vault.root);
                 staging::sweep_staging(&vault.root);
             }
             let (mut manifest, mut opened) =
-                match Manifest::read(&vault.sealer, &vault.manifest_path()) {
+                match Manifest::read(&vault.access.sealer, &vault.manifest_path()) {
                     Ok(Some(manifest)) => (manifest, ManifestCheck::Current),
                     Ok(None) => (Manifest::default(), ManifestCheck::Missing),
                     Err(()) => (Manifest::default(), ManifestCheck::Damaged),
                 };
-            let checked = manifest.check(&vault.sealer, &vault.root)?;
+            let checked = manifest.check(&vault.access.sealer, &vault.root)?;
             // The user-wide lists are an object too, kept outside the manifest.
             let lists = vault.user_lists_open();
             let (any_opened, any_rejected) = (
@@ -240,7 +259,8 @@ impl Vault {
     /// never kept.
     pub fn opens_with(&self, key: &[u8; 32]) -> bool {
         const PROBE: &str = "recovery-key-check";
-        self.sealer
+        self.access
+            .sealer
             .seal(ObjectKind::Manifest, PROBE, PROBE.as_bytes())
             .is_ok_and(|sealed| {
                 Sealer::new(key)
@@ -309,7 +329,10 @@ impl Vault {
     /// object files again. `true` when anything changed.
     pub fn refresh(&self) -> Result<bool, VaultError> {
         let mut state = self.state();
-        let changed = state.manifest.check(&self.sealer, &self.root)?.changed;
+        let changed = state
+            .manifest
+            .check(&self.access.sealer, &self.root)?
+            .changed;
         // A handle that never writes the manifest never marks it either, so
         // its drop takes no lock.
         state.dirty |= changed && self.writes_manifest;
@@ -366,6 +389,7 @@ impl Vault {
             lists: Lists::default(),
             skip: Vec::new(),
             dismissed_hints: Vec::new(),
+            dismissed_hint_ids: Vec::new(),
         };
         setup(&mut project);
         self.write_record(lock, &project)?;
@@ -443,9 +467,7 @@ impl Vault {
         info: OriginalInfo,
         expect: Option<&str>,
     ) -> Result<Option<Document>, VaultError> {
-        if self.crashed.load(Ordering::SeqCst) {
-            return Err(VaultError::Crashed);
-        }
+        self.access.check_alive()?;
         let id = new_id()?;
         let dir = document_dir(&self.root, &id);
         std::fs::create_dir_all(&dir)?;
@@ -471,7 +493,7 @@ impl Vault {
         // Held until the file is renamed: an opening handle never removes a
         // folder whose file is locked, however long the source stalls.
         temp.as_file().lock()?;
-        let sealed = original::seal(&self.sealer, id, source, temp.as_file_mut())?;
+        let sealed = original::seal(&self.access.sealer, id, source, temp.as_file_mut())?;
         if expect.is_some_and(|sha256| sha256 != sealed.sha256) {
             return Ok(None);
         }
@@ -480,13 +502,19 @@ impl Vault {
         if let Some(project) = &new.project {
             self.load_record::<Project>(project)?;
         }
-        if self.fault(ObjectKind::Original, id, Stage::BeforeRename) {
+        if self
+            .access
+            .fault(ObjectKind::Original, id, Stage::BeforeRename)
+        {
             let _ = temp.into_temp_path().keep();
             return Err(VaultError::Crashed);
         }
         temp.persist(original_path(&self.root, id))
             .map_err(|error| error.error)?;
-        if self.fault(ObjectKind::Original, id, Stage::AfterRename) {
+        if self
+            .access
+            .fault(ObjectKind::Original, id, Stage::AfterRename)
+        {
             return Err(VaultError::Crashed);
         }
         let original = Original {
@@ -512,7 +540,7 @@ impl Vault {
                 id: id.to_string(),
             });
         }
-        OriginalReader::open(&self.sealer, id, &original_path(&self.root, id))
+        OriginalReader::open(&self.access.sealer, id, &original_path(&self.root, id))
     }
 
     /// A viewing copy: Document `id`'s original decrypted into `dir`, a
@@ -620,9 +648,11 @@ impl Vault {
     fn delete_document_locked(&self, lock: &WriteLock<'_>, id: &str) -> Result<(), VaultError> {
         self.check_alive()?;
         // Replies first: a delete stopped part way is finished by deleting
-        // again.
+        // again. Its table of names after its record, so no live Document
+        // is left without one; open sweeps a table a stop left.
         self.delete_replies_of(lock, &ReplyOwner::Document(id.to_string()))?;
         remove_sealed(&document_path(&self.root, id))?;
+        self.delete_names_locked(lock, &Owner::Document(id.to_string()))?;
         match std::fs::remove_dir_all(document_dir(&self.root, id)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
             _ => {}
@@ -640,6 +670,93 @@ impl Vault {
             state.dirty = true;
         }
         self.write_manifest_debounced(&mut state)
+    }
+
+    /// `owner`'s table of names, for the names list, which acts for no
+    /// document. One door per owner in this handle, which every window
+    /// shares, kept while an Unfiled owner is filed so that unfiling it
+    /// finds the same door. `NotFound` when the owner is gone or filed.
+    pub fn names(&self, owner: &Owner) -> Result<Arc<VaultNames>, VaultError> {
+        self.names_for(owner, None)
+    }
+
+    /// For a review: `owner`'s table, each action also checking that
+    /// `document` is still `owner`'s (docs/specs/names-commit.md).
+    /// `NotFound` when it is not now.
+    pub fn names_of(
+        &self,
+        document: &str,
+        owner: &Owner,
+    ) -> Result<Arc<dyn mdoc_pii::names::Names>, VaultError> {
+        if !is_id(document) {
+            return Err(VaultError::InvalidId);
+        }
+        let names = self.names_for(owner, Some(document))?;
+        Ok(Arc::new(DocumentNames {
+            names,
+            document: document.to_string(),
+        }))
+    }
+
+    /// The names `owner`'s documents refer to: the union of their
+    /// summaries' `names` (#1527 Decision 34). The host adds its open
+    /// reviews' ids.
+    pub fn names_in_use(&self, owner: &Owner) -> Result<HashSet<NameId>, VaultError> {
+        if !is_id(owner.id()) {
+            return Err(VaultError::InvalidId);
+        }
+        let state = self.state();
+        let documents = (state.manifest.documents.ok.values()).map(|entry| &entry.summary);
+        Ok(documents
+            .filter(|summary| match owner {
+                Owner::Project(id) => summary.project.as_deref() == Some(id.as_str()),
+                Owner::Document(id) => summary.id == *id && summary.project.is_none(),
+            })
+            .flat_map(|summary| summary.names.iter().cloned())
+            .collect())
+    }
+
+    fn names_for(
+        &self,
+        owner: &Owner,
+        document: Option<&str>,
+    ) -> Result<Arc<VaultNames>, VaultError> {
+        if !is_id(owner.id()) {
+            return Err(VaultError::InvalidId);
+        }
+        let _lock = self.held_lock()?;
+        let mut doors = self.name_doors();
+        // A door stays while its owner cannot act, filed or not: one per
+        // owner for as long as this handle is open. A delete drops it.
+        names::check_owner(&self.access, owner, document)?;
+        if let Some(names) = doors.get(owner) {
+            return Ok(Arc::clone(names));
+        }
+        let table = names::read_table(&self.access, owner)?;
+        let names = Arc::new(VaultNames::new(self.access.clone(), owner.clone(), table));
+        doors.insert(owner.clone(), Arc::clone(&names));
+        Ok(names)
+    }
+
+    /// Remove `owner`'s table, after its Project or Document record: a
+    /// delete stopped between them leaves a table with no owner, which
+    /// nothing reads and the next open removes ([`sweep_orphan_names`]).
+    fn delete_names_locked(&self, _lock: &WriteLock<'_>, owner: &Owner) -> Result<(), VaultError> {
+        self.check_alive()?;
+        // A test stops a delete here, its record gone and its table kept.
+        if self
+            .access
+            .fault(ObjectKind::Names, owner.id(), Stage::BeforeRename)
+        {
+            return Err(VaultError::Crashed);
+        }
+        remove_sealed(&names_path(&self.root, owner.id()))?;
+        self.name_doors().remove(owner);
+        Ok(())
+    }
+
+    fn name_doors(&self) -> MutexGuard<'_, HashMap<Owner, Arc<VaultNames>>> {
+        self.names.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The user-wide Always and Never lists; empty ones when none were
@@ -660,7 +777,7 @@ impl Vault {
             Err(Unseal::Io(e)) => return Err(e.into()),
             Err(_) => return Err(damaged()),
         };
-        let plain = (self.sealer)
+        let plain = (self.access.sealer)
             .open(ObjectKind::UserLists, USER_LISTS_ID, &bytes)
             .map_err(|_| damaged())?;
         serde_json::from_slice(&plain).map_err(|_| damaged())
@@ -671,7 +788,7 @@ impl Vault {
     fn user_lists_open(&self) -> Option<bool> {
         let mut file = File::open(self.user_lists_path()).ok()?;
         let bytes = read_limited(&mut file).ok()?;
-        match (self.sealer).open(ObjectKind::UserLists, USER_LISTS_ID, &bytes) {
+        match (self.access.sealer).open(ObjectKind::UserLists, USER_LISTS_ID, &bytes) {
             Ok(_) => Some(true),
             Err(Unseal::Rejected) => Some(false),
             Err(_) => None,
@@ -783,7 +900,7 @@ impl Vault {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
-        match load::<R>(&self.sealer, &R::path(&self.root, id), id) {
+        match load::<R>(&self.access.sealer, &R::path(&self.root, id), id) {
             Ok((mut record, _)) => {
                 record.keyed(&|project| {
                     (self.load_record::<crate::records::Project>(project))
@@ -825,9 +942,86 @@ impl Vault {
         self.write_manifest_debounced(&mut state)
     }
 
+    fn write_object(
+        &self,
+        kind: ObjectKind,
+        id: &str,
+        path: &Path,
+        plain: &[u8],
+    ) -> Result<Stamp, VaultError> {
+        self.access.write_object(kind, id, path, plain)
+    }
+
+    /// The manifest is a cache: a failed write leaves it to the next check.
+    /// Only an injected crash is passed on.
+    fn write_manifest_debounced(&self, state: &mut State) -> Result<(), VaultError> {
+        let due = (state.manifest_written).is_none_or(|at| at.elapsed() >= MANIFEST_DEBOUNCE);
+        if !(state.dirty && due) {
+            return Ok(());
+        }
+        match self.write_manifest(state) {
+            Err(VaultError::Crashed) => Err(VaultError::Crashed),
+            Ok(()) | Err(_) => Ok(()),
+        }
+    }
+
+    /// Check the cache against the folder, taking in other handles' writes,
+    /// and seal it to `manifest.enc`. The caller holds the write lock.
+    fn write_manifest(&self, state: &mut State) -> Result<(), VaultError> {
+        if !self.writes_manifest {
+            return Ok(());
+        }
+        state.manifest.check(&self.access.sealer, &self.root)?;
+        let json = state.manifest.to_json()?;
+        self.write_object(
+            ObjectKind::Manifest,
+            MANIFEST_ID,
+            &self.manifest_path(),
+            &json,
+        )?;
+        state.dirty = false;
+        state.manifest_written = Some(Instant::now());
+        Ok(())
+    }
+
+    pub(crate) fn check_alive(&self) -> Result<(), VaultError> {
+        self.access.check_alive()
+    }
+
+    fn write_lock(&self) -> Result<WriteLock<'_>, VaultError> {
+        self.access.write_lock()
+    }
+
+    fn held_lock(&self) -> Result<WriteLock<'_>, VaultError> {
+        self.access.held_lock()
+    }
+
+    /// Gives a document's summary the names its review refers to, as a
+    /// saved review will (#1596).
+    #[cfg(test)]
+    pub(crate) fn set_names_in_use(&self, document: &str, names: &[&str]) {
+        let mut state = self.state();
+        let entry = (state.manifest.documents.ok.get_mut(document)).expect("a document");
+        entry.summary.names = names.iter().map(|name| name.to_string()).collect();
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn manifest_path(&self) -> PathBuf {
+        self.root.join("manifest.enc")
+    }
+
+    fn user_lists_path(&self) -> PathBuf {
+        self.root.join("user-lists.enc")
+    }
+}
+
+impl Access {
     /// Replace `path` with `plain` sealed for `kind` and `id`; the new
     /// file's stamp.
-    fn write_object(
+    pub(crate) fn write_object(
         &self,
         kind: ObjectKind,
         id: &str,
@@ -855,40 +1049,8 @@ impl Vault {
         Ok(Stamp::of(&metadata, &bytes).unwrap_or_default())
     }
 
-    /// The manifest is a cache: a failed write leaves it to the next check.
-    /// Only an injected crash is passed on.
-    fn write_manifest_debounced(&self, state: &mut State) -> Result<(), VaultError> {
-        let due = (state.manifest_written).is_none_or(|at| at.elapsed() >= MANIFEST_DEBOUNCE);
-        if !(state.dirty && due) {
-            return Ok(());
-        }
-        match self.write_manifest(state) {
-            Err(VaultError::Crashed) => Err(VaultError::Crashed),
-            Ok(()) | Err(_) => Ok(()),
-        }
-    }
-
-    /// Check the cache against the folder, taking in other handles' writes,
-    /// and seal it to `manifest.enc`. The caller holds the write lock.
-    fn write_manifest(&self, state: &mut State) -> Result<(), VaultError> {
-        if !self.writes_manifest {
-            return Ok(());
-        }
-        state.manifest.check(&self.sealer, &self.root)?;
-        let json = state.manifest.to_json()?;
-        self.write_object(
-            ObjectKind::Manifest,
-            MANIFEST_ID,
-            &self.manifest_path(),
-            &json,
-        )?;
-        state.dirty = false;
-        state.manifest_written = Some(Instant::now());
-        Ok(())
-    }
-
     /// `true` when the hook makes this step a crash.
-    fn fault(&self, kind: ObjectKind, id: &str, stage: Stage) -> bool {
+    pub(crate) fn fault(&self, kind: ObjectKind, id: &str, stage: Stage) -> bool {
         let Some(hook) = &self.hook else {
             return false;
         };
@@ -901,43 +1063,35 @@ impl Vault {
 
     /// [`VaultError::Crashed`] once a fault hook stopped a write: a crashed
     /// handle writes nothing more, not even to put back a failed step.
-    fn check_alive(&self) -> Result<(), VaultError> {
+    pub(crate) fn check_alive(&self) -> Result<(), VaultError> {
         if self.crashed.load(Ordering::SeqCst) {
             return Err(VaultError::Crashed);
         }
         Ok(())
     }
 
-    fn write_lock(&self) -> Result<WriteLock<'_>, VaultError> {
+    pub(crate) fn write_lock(&self) -> Result<WriteLock<'_>, VaultError> {
         self.check_alive()?;
         self.held_lock()
     }
 
     /// The write lock, held for a read that must see one moment's records
     /// (#1198); a crashed handle still reads, as it did without it.
-    fn held_lock(&self) -> Result<WriteLock<'_>, VaultError> {
+    pub(crate) fn held_lock(&self) -> Result<WriteLock<'_>, VaultError> {
         let file = self.lock_file.lock().unwrap_or_else(|e| e.into_inner());
         file.lock()?;
         Ok(WriteLock { file })
     }
 
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn manifest_path(&self) -> PathBuf {
-        self.root.join("manifest.enc")
-    }
-
-    fn user_lists_path(&self) -> PathBuf {
-        self.root.join("user-lists.enc")
+    pub(crate) fn crashed(&self) -> bool {
+        self.crashed.load(Ordering::SeqCst)
     }
 }
 
 impl Drop for Vault {
     /// Write a manifest the debounce held back.
     fn drop(&mut self) {
-        if !self.writes_manifest || self.crashed.load(Ordering::SeqCst) || !self.state().dirty {
+        if !self.writes_manifest || self.access.crashed() || !self.state().dirty {
             return;
         }
         let _ = self.flush();
@@ -1029,6 +1183,29 @@ fn sweep_orphans(root: &Path) {
             last_change(&dir).is_some_and(|at| at.elapsed().is_ok_and(|age| age > ORPHAN_AGE));
         if old && !in_use(&dir) {
             let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// Remove the tables of names whose owner has neither a Project nor a
+/// Document record: what a delete stopped after its owner's record left.
+/// A table is written only under the lock, after its owner's check, so
+/// none is ever written ahead of its record.
+fn sweep_orphan_names(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root.join("names")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = (name.to_str())
+            .and_then(|name| name.strip_suffix(".enc"))
+            .filter(|id| is_id(id))
+        else {
+            continue;
+        };
+        let gone = |path: PathBuf| matches!(path.try_exists(), Ok(false));
+        if gone(project_path(root, id)) && gone(document_path(root, id)) {
+            let _ = remove_sealed(&names_path(root, id));
         }
     }
 }
