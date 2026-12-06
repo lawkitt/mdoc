@@ -838,6 +838,13 @@ fn unchanged(table: &Table, id: Id, at: u64) -> bool {
     table.live(id) && table.names[&id].changed <= at
 }
 
+/// Gap 10, Decision 52: a marks step's Undo or Redo moves an occurrence
+/// only while neither name it moves between was forgotten since. So Undo
+/// and Redo point no occurrence away from a forgotten name, nor at one.
+fn both_live(table: &Table, before: Option<Ref>, set: Ref) -> bool {
+    before.is_none_or(|reference| table.live(reference.0)) && table.live(set.0)
+}
+
 /// Links `name` into `into`'s group, refused as a merge is.
 fn relink(table: &mut Table, name: Id, into: Id) -> Outcome {
     if !table.live(into) {
@@ -1252,12 +1259,13 @@ impl NamesCore for Model {
         // as the step left it and no name it checks changed since, nor was
         // forgotten. Otherwise it is refused, and the step goes all the same.
         let changed: Vec<Id> = match &step {
-            // Gap 10: an occurrence whose name was forgotten since stays.
+            // Gap 10: an occurrence stays whose name, before or after the
+            // action, was forgotten since.
             Step::Marks(slots) => {
                 let current = self.docs.get_mut(&doc).expect("a document");
                 let mut taken = Vec::new();
                 for &(slot, before, set) in slots.iter().rev() {
-                    if current.refs[slot] == Some(set) && table.live(set.0) {
+                    if current.refs[slot] == Some(set) && both_live(table, before, set) {
                         current.refs[slot] = before;
                         if before.is_none() {
                             current.undone.insert(slot, set.0);
@@ -1346,8 +1354,7 @@ impl NamesCore for Model {
                 let current = self.docs.get_mut(&doc).expect("a document");
                 let mut again = Vec::new();
                 for &(slot, before, set) in slots {
-                    let found = before.is_none_or(|reference| table.live(reference.0));
-                    if current.refs[slot] == before && found && table.live(set.0) {
+                    if current.refs[slot] == before && both_live(table, before, set) {
                         current.refs[slot] = Some(set);
                         again.push((slot, before, set));
                     }

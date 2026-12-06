@@ -725,7 +725,11 @@ impl<C: NamesCore> Harness<C> {
                 self.reply_aliases
                     .retain(|reply, _| replies.contains_key(reply));
             }
-            Action::Undo(_) | Action::Redo(_) => expected = marked_after.clone(),
+            // Only the acting document's marks may change.
+            Action::Undo(doc) | Action::Redo(doc) => {
+                expected.retain(|(d, _)| d != doc);
+                expected.extend(marked_after.iter().filter(|(d, _)| d == doc));
+            }
             Action::Forget(_) => {
                 self.forgotten_slots.extend(forgetting.iter().copied());
                 self.forgotten_tokens.extend(forgetting_tokens);

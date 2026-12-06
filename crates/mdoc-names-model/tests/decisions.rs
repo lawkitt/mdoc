@@ -1043,6 +1043,21 @@ fn decision_52_redo_marks_no_occurrence_whose_name_was_forgotten_since() {
 }
 
 #[test]
+fn decision_52_undo_marks_no_occurrence_back_to_a_name_forgotten_since() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Boris", "Boris"]));
+    model.name_wording(A, &[0, 1]).unwrap();
+    model.new_alias(A, &[1]).unwrap();
+    model.forget(&at(A, 0)).unwrap();
+    // The occurrence is not as the step left it: it keeps its new name.
+    model.undo(A).unwrap();
+    assert_eq!(
+        (shown(&model, A, 1), model.restore(A, 1)),
+        ("PERSON_2".to_owned(), Restored::Wording("Boris".to_owned()))
+    );
+}
+
+#[test]
 fn decision_83_a_category_skips_a_forgotten_member() {
     let mut model = model();
     model.add_document(A, P, text(&["Peter Jackson", "Mr Jackson"]));
@@ -1076,4 +1091,25 @@ fn decision_83_a_category_skips_a_forgotten_member() {
     );
     model.redo(A).unwrap();
     assert_eq!(names(&model), set);
+}
+
+#[test]
+fn decision_83_a_redo_refuses_a_group_with_a_member_forgotten_since() {
+    let mut model = model();
+    model.add_document(A, P, text(&["Peter Jackson", "Mr Jackson"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.merge(&at(A, 1), &at(A, 0)).unwrap();
+    model
+        .set_category(&at(A, 0), Category::Organization)
+        .unwrap();
+    model.undo(A).unwrap();
+    model.forget(&at(A, 1)).unwrap();
+    // The group is not the names the step found: refused, and it goes.
+    assert_eq!(model.redo(A), Err(Refusal::Changed));
+    let categories = (model.names(P).into_iter())
+        .map(|view| view.category)
+        .collect::<Vec<_>>();
+    assert_eq!(categories, [Category::Person, Category::Person]);
+    assert_eq!(model.redo(A), Err(Refusal::NotApplicable));
 }
