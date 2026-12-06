@@ -32,17 +32,6 @@ use std::{
 
 const KEY: [u8; 32] = [7; 32];
 
-/// Which alias an occurrence of a forgotten merged name shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shown {
-    /// The spec: the door's `shown`, which is the forgotten name itself
-    /// (docs/specs/names.md, docs/specs/names-saved.md).
-    Spec,
-    /// The model: the end of its links, forgotten or not (Decision 22 as
-    /// the model reads it).
-    Model,
-}
-
 struct Place {
     kind: PlaceKind,
     /// None for an Unfiled place until its document comes.
@@ -71,10 +60,11 @@ struct Doc {
 
 struct VaultCore {
     vault: Vault,
-    shown: Shown,
     places: BTreeMap<PlaceId, Place>,
     docs: BTreeMap<DocId, Doc>,
-    replies: BTreeMap<ReplyId, (DocId, Vec<NameId>)>,
+    /// Each reply's document and tokens: the alias a token holds and the
+    /// name it is bound to.
+    replies: BTreeMap<ReplyId, (DocId, Vec<(String, NameId)>)>,
     /// The model compares names by a small `Copy` id.
     ids: RefCell<(HashMap<NameId, u32>, Vec<NameId>)>,
     _temp: tempfile::TempDir,
@@ -99,8 +89,20 @@ fn model_category(category: Category) -> model::Category {
 fn refused(error: NameError) -> Refusal {
     match error {
         NameError::AliasHeld { .. } => Refusal::AliasTaken,
+        NameError::OtherCategory => Refusal::OtherCategory,
+        NameError::Changed => Refusal::Changed,
         NameError::Store(error) => panic!("the store failed: {error}"),
         _ => Refusal::NotApplicable,
+    }
+}
+
+/// The door's refusal of an Undo's opposite as the model's: a name the
+/// step checks that is forgotten since, or a category with no alias left
+/// (Decision 85), is a table not as the step left it (Decision 52).
+fn undo_refused(error: NameError) -> Refusal {
+    match error {
+        NameError::Forgotten(_) | NameError::Unknown(_) | NameError::NoAlias(_) => Refusal::Changed,
+        error => refused(error),
     }
 }
 
@@ -141,12 +143,11 @@ fn step_name(kind: &NameStepKind) -> &NameId {
 }
 
 impl VaultCore {
-    fn new(shown: Shown) -> Self {
+    fn new() -> Self {
         let temp = tempfile::tempdir().expect("a temp folder");
         let vault = Vault::open(temp.path().join("vault"), &KEY).expect("a Vault");
         VaultCore {
             vault,
-            shown,
             places: BTreeMap::new(),
             docs: BTreeMap::new(),
             replies: BTreeMap::new(),
@@ -373,12 +374,9 @@ impl NamesCore for VaultCore {
                     (door.name_wordings(&[(category(of), &wording)])).map_err(refused)?;
                 match named.remove(0) {
                     Named::One(reference) => reference,
-                    // The user picks; the model's pick is a new name.
-                    Named::Several(_) => {
-                        let mut new =
-                            (door.new_name(category(of), &[&wording], None)).map_err(refused)?;
-                        new.remove(0)
-                    }
+                    // Decision 46: the user picks; the random test makes
+                    // no name and leaves the occurrences unmarked.
+                    Named::Several(_) => return Err(Refusal::Several),
                 }
             }
         };
@@ -437,6 +435,16 @@ impl NamesCore for VaultCore {
             return Err(Refusal::NotApplicable);
         }
         let step = self.door_for(at, place)?.unmerge(&id);
+        self.push_step(at, step.map_err(refused)?);
+        Ok(())
+    }
+
+    fn set_category(&mut self, at: &At, to: model::Category) -> Outcome {
+        let (place, root) = self.row_at(at)?;
+        if view(&self.views(place), &root).category == category(to) {
+            return Err(Refusal::NotApplicable);
+        }
+        let step = self.door_for(at, place)?.set_category(&root, category(to));
         self.push_step(at, step.map_err(refused)?);
         Ok(())
     }
@@ -511,20 +519,17 @@ impl NamesCore for VaultCore {
             }
             // An opposite the table refuses is skipped with a notice, and
             // the step goes (docs/specs/names-actions.md).
-            Step::Table(mut step) => match entry.door.undo(&mut step) {
-                Ok(()) => {
-                    let name = step_name(&step.kind);
-                    for other in &mut entry.undo {
-                        if let Step::Table(other) = other
-                            && step_name(&other.kind) == name
-                        {
-                            other.at = step.at;
-                        }
+            Step::Table(mut step) => {
+                entry.door.undo(&mut step).map_err(undo_refused)?;
+                let name = step_name(&step.kind);
+                for other in &mut entry.undo {
+                    if let Step::Table(other) = other
+                        && step_name(&other.kind) == name
+                    {
+                        other.at = step.at;
                     }
                 }
-                Err(NameError::Store(error)) => panic!("the store failed: {error}"),
-                Err(_) => {}
-            },
+            }
         }
         Ok(())
     }
@@ -534,12 +539,38 @@ impl NamesCore for VaultCore {
         for slot in slots {
             let alias = self.shown_alias(doc, *slot).ok_or(Refusal::NotApplicable)?;
             let door = &self.docs[&doc].door;
-            tokens.push(door.alias_holder(&alias).expect("a shown alias is held"));
+            let holder = door.alias_holder(&alias).expect("a shown alias is held");
+            tokens.push((alias, holder));
         }
         if tokens.is_empty() {
             return Err(Refusal::NotApplicable);
         }
         self.replies.insert(reply, (doc, tokens));
+        Ok(())
+    }
+
+    /// Decisions 59, 76: a token whose alias the reply already binds keeps
+    /// that name; only an alias new to the reply is read from the table.
+    /// An edit may leave no alias: the reply keeps its id all the same.
+    fn edit_reply(&mut self, reply: ReplyId, doc: DocId, slots: &[usize]) -> Outcome {
+        let Some((of, held)) = self.replies.get(&reply) else {
+            return Err(Refusal::NotApplicable);
+        };
+        if *of != doc {
+            return Err(Refusal::NotApplicable);
+        }
+        let door = &self.docs[&doc].door;
+        let mut tokens = Vec::new();
+        for slot in slots {
+            let alias = self.shown_alias(doc, *slot).ok_or(Refusal::NotApplicable)?;
+            let bound = held.iter().find(|(was, _)| *was == alias);
+            let name = match bound {
+                Some((_, id)) => id.clone(),
+                None => door.alias_holder(&alias).expect("a shown alias is held"),
+            };
+            tokens.push((alias, name));
+        }
+        self.replies.get_mut(&reply).expect("a reply").1 = tokens;
         Ok(())
     }
 
@@ -555,13 +586,8 @@ impl NamesCore for VaultCore {
     fn shown_alias(&self, doc: DocId, slot: usize) -> Option<String> {
         let entry = self.docs.get(&doc)?;
         let reference = entry.refs.get(slot)?.as_ref()?;
-        match self.shown {
-            Shown::Spec => entry.door.shown(&reference.name).map(|view| view.alias),
-            Shown::Model => {
-                let views = self.views(entry.place);
-                Some(view(&views, &root(&views, &reference.name)).alias.clone())
-            }
-        }
+        // The door's own: a forgotten name shows as itself (names.md).
+        entry.door.shown(&reference.name).map(|view| view.alias)
     }
 
     fn restore(&self, doc: DocId, slot: usize) -> Restored {
@@ -582,7 +608,7 @@ impl NamesCore for VaultCore {
 
     fn reply_names(&self, reply: ReplyId) -> Vec<Option<u32>> {
         let tokens = &self.replies[&reply].1;
-        tokens.iter().map(|id| Some(self.intern(id))).collect()
+        tokens.iter().map(|(_, id)| Some(self.intern(id))).collect()
     }
 
     /// docs/specs/names-replies.md: the fullest wording of the name the
@@ -592,7 +618,7 @@ impl NamesCore for VaultCore {
         let (doc, tokens) = &self.replies[&reply];
         let door = &self.docs[doc].door;
         (tokens.iter())
-            .map(|id| {
+            .map(|(_, id)| {
                 let Some(shown) = door
                     .shown(id)
                     .filter(|_| door.name(id).is_some_and(|named| !named.forgotten))
@@ -643,11 +669,10 @@ fn without_moves(seed: u64) -> Vec<Op> {
 }
 
 /// The model's sequences from `seeds`, its moves left out, through the
-/// harness with an occurrence of a forgotten merged name showing its
-/// group's alias as the model has it (Decision 22; the spec differs, see
-/// `survey`). Shrinks the first that fails.
+/// harness, each alias shown as the door's `shown` gives it. Shrinks the
+/// first that fails.
 fn keeps_the_model_rules(seeds: Range<u64>) {
-    let run = |ops: &[Op]| check::run(VaultCore::new(Shown::Model), ops).map(drop);
+    let run = |ops: &[Op]| check::run(VaultCore::new(), ops).map(drop);
     let mut ran = 0;
     for seed in seeds.clone() {
         let ops = without_moves(seed);
@@ -690,18 +715,13 @@ fn the_door_keeps_the_model_rules_4() {
 #[ignore = "a report for #1589, not a check"]
 fn survey() {
     type Check = fn(&[Op]) -> Result<(), Failure>;
-    let modes: [(&str, Check); 4] = [
-        ("run, shown as the spec", |ops| {
-            check::run(VaultCore::new(Shown::Spec), ops).map(drop)
-        }),
-        ("run, shown as the model", |ops| {
-            check::run(VaultCore::new(Shown::Model), ops).map(drop)
-        }),
+    let modes: [(&str, Check); 3] = [
+        ("run", |ops| check::run(VaultCore::new(), ops).map(drop)),
         ("against the model, no aliases", |ops| {
-            check::run_against(VaultCore::new(Shown::Model), ops, false)
+            check::run_against(VaultCore::new(), ops, false)
         }),
         ("against the model, aliases", |ops| {
-            check::run_against(VaultCore::new(Shown::Model), ops, true)
+            check::run_against(VaultCore::new(), ops, true)
         }),
     ];
     let threads = std::thread::available_parallelism().map_or(4, usize::from) as u64;
