@@ -3,6 +3,7 @@
 //! through `.lock`, held only for the write (#1091 Decision 20). A handle
 //! never writes a revision older than the last it wrote.
 mod activity;
+mod commit;
 mod deliveries;
 mod export;
 mod moves;
@@ -47,6 +48,7 @@ use std::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
     },
+    thread::ThreadId,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -73,6 +75,11 @@ pub enum Stage {
     BeforeRename,
     /// The target was replaced.
     AfterRename,
+    /// A commit's sealed file is written and synced in `commit/`; nothing
+    /// is published.
+    Staged,
+    /// A commit removed the target.
+    Removed,
 }
 
 /// One point in a write, as a [`FaultHook`] sees it.
@@ -121,10 +128,6 @@ pub enum Saved {
 pub struct Vault {
     root: PathBuf,
     access: Access,
-    state: Mutex<State>,
-    /// The tables of names this handle has read, by owner: one each, which
-    /// every window of the process shares.
-    names: Mutex<HashMap<Owner, Arc<VaultNames>>>,
     opened: ManifestCheck,
     /// `false` for a [`ReplyHandle`]: the manifest is checked and kept in
     /// memory but never written, not at open, on flush or on drop.
@@ -150,16 +153,32 @@ pub(crate) struct Access {
     pub(crate) lock_file: Arc<Mutex<File>>,
     hook: Option<FaultHook>,
     crashed: Arc<AtomicBool>,
+    /// The thread holding `.lock` through this handle, if any.
+    holder: Arc<Mutex<Option<ThreadId>>>,
+    /// What a commit this handle finishes notes, whoever took `.lock`.
+    shared: Arc<Shared>,
+}
+
+/// The handle's summaries and tables of names, which a commit finished
+/// under any of its locks notes (docs/specs/names-commit.md).
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    /// The tables of names this handle has read, by owner: one each, which
+    /// every window of the process shares.
+    names: Mutex<HashMap<Owner, Arc<VaultNames>>>,
 }
 
 /// `.lock`, held: in this process through the mutex, across handles and
 /// processes through the OS lock.
 pub(crate) struct WriteLock<'a> {
     file: MutexGuard<'a, File>,
+    holder: &'a Mutex<Option<ThreadId>>,
 }
 
 impl Drop for WriteLock<'_> {
     fn drop(&mut self) {
+        *self.holder.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let _ = self.file.unlock();
     }
 }
@@ -205,17 +224,19 @@ impl Vault {
             lock_file: Arc::new(Mutex::new(lock_file)),
             hook,
             crashed: Arc::default(),
+            holder: Arc::default(),
+            shared: Arc::default(),
         };
         let mut vault = Self {
             root,
             access,
-            state: Mutex::default(),
-            names: Mutex::default(),
             opened: ManifestCheck::Current,
             writes_manifest,
         };
         vault.opened = {
-            let _lock = vault.write_lock()?;
+            // Not finished on taking it: a commit that does not open waits
+            // for the key check below.
+            let lock = vault.access.raw_lock()?;
             // Every write holds the lock, so a temp file now is one a dead
             // write left.
             // A ReplyHandle removes nothing: the app sweeps.
@@ -224,7 +245,19 @@ impl Vault {
                 sweep_orphans(&vault.root);
                 sweep_orphan_names(&vault.root);
                 staging::sweep_staging(&vault.root);
+                commit::sweep_unlisted(&vault.root);
             }
+            // Finished before the check, which then reads what it published.
+            let unopened = match commit::finish_found(&vault.access, &lock) {
+                Err(VaultError::Damaged {
+                    kind: ObjectKind::Commit,
+                    ..
+                }) => true,
+                result => {
+                    result?;
+                    false
+                }
+            };
             let (mut manifest, mut opened) =
                 match Manifest::read(&vault.access.sealer, &vault.manifest_path()) {
                     Ok(Some(manifest)) => (manifest, ManifestCheck::Current),
@@ -240,6 +273,9 @@ impl Vault {
             );
             if opened != ManifestCheck::Current && !any_opened && any_rejected {
                 return Err(VaultError::WrongKey);
+            }
+            if unopened {
+                return Err(commit::damaged());
             }
             if opened == ManifestCheck::Current && checked.changed {
                 opened = ManifestCheck::Stale;
@@ -326,8 +362,17 @@ impl Vault {
     }
 
     /// Pick up what other handles wrote: check the summaries against the
-    /// object files again. `true` when anything changed.
+    /// object files again, under `.lock` and after finishing a commit, so
+    /// it never lists half of one. `true` when anything changed.
     pub fn refresh(&self) -> Result<bool, VaultError> {
+        // A commit finished on taking the lock is noted, not found again.
+        let pending = commit::pending(&self.root)?;
+        let _lock = self.held_lock()?;
+        Ok(self.rescan()? | pending)
+    }
+
+    /// [`Self::refresh`] without taking `.lock`.
+    fn rescan(&self) -> Result<bool, VaultError> {
         let mut state = self.state();
         let changed = state
             .manifest
@@ -631,7 +676,7 @@ impl Vault {
             return Err(VaultError::InvalidId);
         }
         let lock = self.write_lock()?;
-        self.refresh()?;
+        self.rescan()?;
         for id in ids {
             match self.load_record::<Document>(id) {
                 Ok(document) if document.project.is_some() => return Ok(false),
@@ -771,7 +816,7 @@ impl Vault {
     }
 
     fn name_doors(&self) -> MutexGuard<'_, HashMap<Owner, Arc<VaultNames>>> {
-        self.names.lock().unwrap_or_else(|e| e.into_inner())
+        self.access.name_doors()
     }
 
     /// The user-wide Always and Never lists; empty ones when none were
@@ -915,6 +960,7 @@ impl Vault {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
+        self.access.before_read()?;
         match load::<R>(&self.access.sealer, &R::path(&self.root, id), id) {
             Ok((mut record, _)) => {
                 record.keyed(&|project| {
@@ -1021,7 +1067,7 @@ impl Vault {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.access.state()
     }
 
     fn manifest_path(&self) -> PathBuf {
@@ -1044,6 +1090,18 @@ impl Access {
         plain: &[u8],
     ) -> Result<Stamp, VaultError> {
         self.check_alive()?;
+        let bytes = self.seal_within(kind, id, plain)?;
+        self.write_sealed(kind, id, path, &bytes)
+    }
+
+    /// `plain` sealed for `kind` and `id`; [`VaultError::TooLarge`] when
+    /// the Vault would not read it back.
+    pub(crate) fn seal_within(
+        &self,
+        kind: ObjectKind,
+        id: &str,
+        plain: &[u8],
+    ) -> Result<Vec<u8>, VaultError> {
         let bytes = self.sealer.seal(kind, id, plain)?;
         if bytes.len() as u64 > MAX_FILE {
             return Err(VaultError::TooLarge {
@@ -1051,7 +1109,20 @@ impl Access {
                 id: id.to_string(),
             });
         }
-        let temp = temp_beside(path, &bytes)?;
+        Ok(bytes)
+    }
+
+    /// Replace `path` with `bytes`, sealed for `kind` and `id`, through a
+    /// synced temp file and a rename.
+    fn write_sealed(
+        &self,
+        kind: ObjectKind,
+        id: &str,
+        path: &Path,
+        bytes: &[u8],
+    ) -> Result<Stamp, VaultError> {
+        self.check_alive()?;
+        let temp = temp_beside(path, bytes)?;
         if self.fault(kind, id, Stage::BeforeRename) {
             let _ = temp.into_temp_path().keep();
             return Err(VaultError::Crashed);
@@ -1061,7 +1132,7 @@ impl Access {
             return Err(VaultError::Crashed);
         }
         let metadata = std::fs::metadata(path)?;
-        Ok(Stamp::of(&metadata, &bytes).unwrap_or_default())
+        Ok(Stamp::of(&metadata, bytes).unwrap_or_default())
     }
 
     /// `true` when the hook makes this step a crash.
@@ -1091,11 +1162,49 @@ impl Access {
     }
 
     /// The write lock, held for a read that must see one moment's records
-    /// (#1198); a crashed handle still reads, as it did without it.
+    /// (#1198); a crashed handle still reads, as it did without it. A
+    /// commit another handle left is finished first, except by a crashed
+    /// handle, which writes nothing.
     pub(crate) fn held_lock(&self) -> Result<WriteLock<'_>, VaultError> {
+        let lock = self.raw_lock()?;
+        if !self.crashed() {
+            commit::finish_found(self, &lock)?;
+        }
+        Ok(lock)
+    }
+
+    /// `.lock`, taken as it is: a commit left is not looked at.
+    fn raw_lock(&self) -> Result<WriteLock<'_>, VaultError> {
         let file = self.lock_file.lock().unwrap_or_else(|e| e.into_inner());
         file.lock()?;
-        Ok(WriteLock { file })
+        let holder = &*self.holder;
+        *holder.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::thread::current().id());
+        Ok(WriteLock { file, holder })
+    }
+
+    /// Before a read of a Project, Document, Reply or table: a commit left
+    /// is finished under `.lock`, unless this thread holds it already
+    /// (it finished one on taking it) or the handle crashed.
+    pub(crate) fn before_read(&self) -> Result<(), VaultError> {
+        let held = *self.holder.lock().unwrap_or_else(|e| e.into_inner())
+            == Some(std::thread::current().id());
+        if held || self.crashed() || !commit::pending(&self.root)? {
+            return Ok(());
+        }
+        drop(self.held_lock()?);
+        Ok(())
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        (self.shared.state)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn name_doors(&self) -> MutexGuard<'_, HashMap<Owner, Arc<VaultNames>>> {
+        (self.shared.names)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn crashed(&self) -> bool {
@@ -1104,12 +1213,13 @@ impl Access {
 }
 
 impl Drop for Vault {
-    /// Write a manifest the debounce held back.
+    /// Write a manifest the debounce held back, and let go of the tables of
+    /// names, which hold the handle's access in turn.
     fn drop(&mut self) {
-        if !self.writes_manifest || self.access.crashed() || !self.state().dirty {
-            return;
+        if self.writes_manifest && !self.access.crashed() && self.state().dirty {
+            let _ = self.flush();
         }
-        let _ = self.flush();
+        self.name_doors().clear();
     }
 }
 

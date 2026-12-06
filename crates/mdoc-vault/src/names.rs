@@ -368,6 +368,11 @@ impl VaultNames {
         Ok(changed)
     }
 
+    /// Takes `table`, which a commit just wrote under `.lock`.
+    pub(crate) fn took(&self, table: NamesTable) {
+        *self.memory() = Arc::new(table);
+    }
+
     fn memory(&self) -> MutexGuard<'_, Arc<NamesTable>> {
         self.table.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -522,6 +527,7 @@ fn place_of(access: &Access, id: &str) -> Result<Option<String>, VaultError> {
 
 /// Record `id`, opened and authenticated under this Vault's key.
 fn loaded<R: Record>(access: &Access, id: &str) -> Result<R, VaultError> {
+    access.before_read()?;
     match load::<R>(&access.sealer, &R::path(&access.root, id), id) {
         Ok((record, _)) => Ok(record),
         Err(LoadError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(VaultError::NotFound {
@@ -553,6 +559,7 @@ pub(crate) fn read_table(access: &Access, owner: &Owner) -> Result<NamesTable, V
         kind: ObjectKind::Names,
         id: id.to_string(),
     };
+    access.before_read()?;
     let mut file = match File::open(names_path(&access.root, id)) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(NamesTable::default()),

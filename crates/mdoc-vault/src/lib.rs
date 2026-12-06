@@ -13,6 +13,8 @@
 //!   replies/<id>.enc         AI Reply record
 //!   activity/<id>.enc        a Project's AI activity, by the Project's id
 //!   names/<id>.enc           a table of names, by its Project's or Unfiled Document's id
+//!   commit.enc               a commit of several records, until it is finished
+//!   commit/<kind>-<id>.enc   a record a commit stages, until it is published
 //!   staging/.import-*        an import sealed, not yet published
 //! ```
 //!
@@ -67,6 +69,8 @@ pub enum ObjectKind {
     Activity,
     /// A table of names (`names/<owner id>.enc`).
     Names,
+    /// What a commit of several records publishes (`commit.enc`).
+    Commit,
 }
 
 impl ObjectKind {
@@ -81,6 +85,7 @@ impl ObjectKind {
             Self::Original => 6,
             Self::Activity => 7,
             Self::Names => 8,
+            Self::Commit => 9,
         }
     }
 
@@ -94,6 +99,7 @@ impl ObjectKind {
             Self::Original => "original",
             Self::Activity => "AI activity",
             Self::Names => "names",
+            Self::Commit => "commit",
         }
     }
 }
