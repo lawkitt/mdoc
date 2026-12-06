@@ -174,8 +174,9 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
 - A hub run expecting 3 or more core or iOS-area PRs a day lands them as
   one rollup PR from a wave (the `fleet` skill's `hub.md`;
   `wave/<milestone>-<n>`, capped by `[wave]`;
-  [#1609](https://github.com/lawkitt/mdoc/issues/1609)). Merge `main` into
-  a wave (`gh pr merge <N> --merge`) only when the rollup is `CONFLICTING`.
+  [#1609](https://github.com/lawkitt/mdoc/issues/1609)). An uncapped
+  integration branch ([#1153](https://github.com/lawkitt/mdoc/issues/1153))
+  keeps its privacy and data-loss review every 2 or 3 merges.
 - A test quarantined by [ci.md](specs/ci.md#quarantine) gets an issue. The
   list is capped at 16: adding a test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).
@@ -233,8 +234,8 @@ fragment = "add `changes/{slug}.md`, or `changes/ios/{slug}.md` / `changes/andro
 [ci]
 scarce = { macos = { slots = 5, labels = ["macos-26", "xcode-27"] } }
 shadow = "they pass a shadow run on `ci-shadow/main/<name>` before the hub enqueues them (`docs/specs/ci.md`, Changing CI). A change that adds or alters a red path also needs a deliberately broken twin that must fail. Delete both branches afterwards."
-targets = "`scripts/ci/ci-stats.sh` (the nightly's CI targets): a core change's queue median 30 minutes or less; missing it at the 2026-12-20 check narrows the iOS UI shards a core change runs (#1609)."
-runners = { windows = '`fleet run windows -- powershell -NoProfile -Command "Get-Content E:\ci\out\queue-windows\status.txt"`: its `heartbeat:` line is from the last 5 minutes' }
+targets = "`scripts/ci/ci-stats.sh` (the nightly's CI targets): a core change's queue median 30 minutes or less, and no entry failed with `no macOS runner`; missing either at the 2026-12-20 check narrows the iOS UI shards a core change runs (#1609)."
+runners = { windows = '`fleet run windows -- powershell -NoProfile -Command "Get-Content E:\ci\out\queue-windows\status.txt"`: its `heartbeat:` line is from the last 5 minutes and it has no `offline:` line' }
 notes = [
   "`docs/specs/ci.md` has a 500-word ceiling (docs-lint; count with `LC_ALL=en_US.UTF-8`): make room by tightening lines that restate the code, never by raising it.",
   "On the Mac, reproduce a hosted iOS failure with Xcode 27.2 (ADR 0124): a queue or branch failure on the iOS 26.2 Simulator runtime (the default), a nightly one with `MDOC_XCODE=builds` (iOS 27.2).",

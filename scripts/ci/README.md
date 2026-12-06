@@ -8,8 +8,8 @@ what each piece does; this page says how they fit and why.
 
 - GitHub's merge queue (ruleset 26419046) builds one entry at a time, on
   `main` plus the PRs ahead of it, and squash-merges up to 4 green PRs at
-  once (minimum 1, 5-minute wait); a check silent for 120 minutes fails
-  its entry.
+  once (minimum 1, 5-minute wait); a required check with no conclusion
+  after 120 minutes fails its entry.
 - One diff decides every job: what a queue commit brings onto its merge
   base with `main`, routed by the commit's own `ci-areas.txt` (except a
   queue commit whose own change is docs only: see
@@ -80,8 +80,8 @@ Two copies of `../queue-runner.sh`, one per job; `queue-runner-setup.ps1`'s
 header names their tasks, homes and output folders.
 
 - **Check:** `status.txt` in each output folder has a `heartbeat:` line
-  from the last 5 minutes; `queue-runner.sh status` on the PC also checks
-  that the tailnet serves `/ci`.
+  from the last 5 minutes and no `offline:` line; `queue-runner.sh status`
+  on the PC also checks that the tailnet serves `/ci`.
 - **Install or update at once:** in PowerShell, not as admin, from a
   checkout of current `main`:
   `powershell -ExecutionPolicy Bypass -File scripts\ci\queue-runner-setup.ps1`.
