@@ -343,10 +343,20 @@ impl NamesTable {
     pub(crate) fn undo(&mut self, step: &NameStep) -> Result<(), NameError> {
         self.unchanged_since(step)?;
         match &step.kind {
-            NameStepKind::Rename { name, from, to } => {
+            // The step's own `custom` comes back (Decision 86).
+            NameStepKind::Rename {
+                name,
+                from,
+                to,
+                from_custom,
+                ..
+            } => {
                 self.alias_is(name, to)?;
-                self.rename(name, from).map(drop)
+                self.rename(name, from)?;
+                self.set_custom(name, *from_custom)
             }
+            // A category with no alias left refuses it, as `Changed`
+            // would (Decision 85).
             NameStepKind::Category { name, from, to } => {
                 self.group_is(name, from.iter().map(|(id, _)| (id, *to)))?;
                 for (id, category) in from {
@@ -370,9 +380,16 @@ impl NamesTable {
     pub(crate) fn redo(&mut self, step: &NameStep) -> Result<(), NameError> {
         self.unchanged_since(step)?;
         match &step.kind {
-            NameStepKind::Rename { name, from, to } => {
+            NameStepKind::Rename {
+                name,
+                from,
+                to,
+                to_custom,
+                ..
+            } => {
                 self.alias_is(name, from)?;
-                self.rename(name, to).map(drop)
+                self.rename(name, to)?;
+                self.set_custom(name, *to_custom)
             }
             NameStepKind::Category { name, from, to } => {
                 self.group_is(name, from.iter().map(|(id, category)| (id, *category)))?;
@@ -398,22 +415,35 @@ impl NamesTable {
         }
     }
 
-    /// `Changed` when a name the step checks changed after `at`; a name
-    /// forgotten since is `Forgotten`, unknown `Unknown`.
+    /// `Changed` when a name the step checks changed after the revision
+    /// the step accepts for it; a name forgotten since is `Forgotten`,
+    /// unknown `Unknown`.
     fn unchanged_since(&self, step: &NameStep) -> Result<(), NameError> {
-        let checked: Vec<&NameId> = match &step.kind {
-            NameStepKind::Rename { name, .. }
-            | NameStepKind::Merge { name, .. }
-            | NameStepKind::Unmerge { name, .. } => vec![name],
-            NameStepKind::Category { from, .. } => from.iter().map(|(id, _)| id).collect(),
-        };
-        for id in checked {
+        for id in step.kind.names() {
             let at = self.live(id)?;
-            if self.names[at].changed > step.at {
+            let accepted = step.at(id).ok_or(NameError::Changed)?;
+            if self.names[at].changed > accepted {
                 return Err(NameError::Changed);
             }
         }
         Ok(())
+    }
+
+    /// Gives `name` back the `custom` a step kept (Decision 86).
+    fn set_custom(&mut self, name: &str, custom: bool) -> Result<(), NameError> {
+        let at = self.live(name)?;
+        self.names[at].custom = custom;
+        Ok(())
+    }
+
+    /// The `changed` of each name `kind` checks, in its order.
+    pub(crate) fn changed_of(&self, kind: &NameStepKind) -> Vec<(NameId, u64)> {
+        (kind.names().into_iter())
+            .map(|id| {
+                let changed = self.name(id).map_or(0, |name| name.changed);
+                (id.clone(), changed)
+            })
+            .collect()
     }
 
     fn alias_is(&self, name: &str, alias: &str) -> Result<(), NameError> {

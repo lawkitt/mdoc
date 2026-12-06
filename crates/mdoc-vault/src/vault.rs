@@ -743,6 +743,8 @@ impl Vault {
     /// nothing reads and the next open removes ([`sweep_orphan_names`]).
     fn delete_names_locked(&self, _lock: &WriteLock<'_>, owner: &Owner) -> Result<(), VaultError> {
         self.check_alive()?;
+        // Its door goes with its record, whether or not the table follows.
+        self.name_doors().remove(owner);
         // A test stops a delete here, its record gone and its table kept.
         if self
             .access
@@ -751,7 +753,20 @@ impl Vault {
             return Err(VaultError::Crashed);
         }
         remove_sealed(&names_path(&self.root, owner.id()))?;
-        self.name_doors().remove(owner);
+        Ok(())
+    }
+
+    /// Remove `id`'s table when neither a Project nor a Document record
+    /// owns it: what a delete whose table's removal failed left, as open
+    /// sweeps ([`sweep_orphan_names`]).
+    fn delete_orphan_names(&self, _lock: &WriteLock<'_>, id: &str) -> Result<(), VaultError> {
+        self.check_alive()?;
+        if project_path(&self.root, id).try_exists()?
+            || document_path(&self.root, id).try_exists()?
+        {
+            return Ok(());
+        }
+        remove_sealed(&names_path(&self.root, id))?;
         Ok(())
     }
 

@@ -96,16 +96,59 @@ impl std::error::Error for NameError {}
 /// A name action a document's Undo takes back (docs/specs/names-actions.md).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NameStep {
-    /// The revision the action, or the `undo` or `redo` since, wrote.
-    pub at: u64,
+    /// One per name the step checks, which its `undo` and `redo` change.
+    pub checks: Vec<NameCheck>,
     pub kind: NameStepKind,
 }
+
+/// A name a step checks (Decisions 52, 84).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NameCheck {
+    pub name: NameId,
+    /// The name's `changed` before the step's last write: the action's,
+    /// or that of the `undo` or `redo` since.
+    pub before: u64,
+    /// The revision past which a change of the name blocks the step: that
+    /// write's, or a later one [`NameStep::follow`] gave it.
+    pub at: u64,
+}
+
+impl NameStep {
+    /// The revision the step accepts for `name`.
+    pub fn at(&self, name: &str) -> Option<u64> {
+        (self.checks.iter())
+            .find(|check| check.name == name)
+            .map(|check| check.at)
+    }
+
+    /// After `replayed`, another step of the same document, was undone or
+    /// done again, having checked `crossed` before: this step accepts the
+    /// revision `replayed` wrote for each name the two share where its own
+    /// `at` is at or past that name's `before` in `crossed`, so the write
+    /// took back or did again only what this step had seen (Decision 84).
+    /// Elsewhere it keeps its `at`, so another document's change in
+    /// between still blocks it (Decisions 52, 89).
+    pub fn follow(&mut self, crossed: &[NameCheck], replayed: &NameStep) {
+        for check in &mut self.checks {
+            let seen =
+                (crossed.iter()).any(|other| other.name == check.name && other.before <= check.at);
+            if let Some(at) = replayed.at(&check.name).filter(|_| seen) {
+                check.at = at;
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NameStepKind {
+    /// `from_custom` and `to_custom`: the name's `custom` before and
+    /// after, which `undo` and `redo` give back (Decision 86).
     Rename {
         name: NameId,
         from: String,
         to: String,
+        from_custom: bool,
+        to_custom: bool,
     },
     /// `from`: every name the action changed, with the category it had.
     Category {
@@ -121,6 +164,18 @@ pub enum NameStepKind {
         name: NameId,
         from: NameId,
     },
+}
+
+impl NameStepKind {
+    /// The names the step checks, which its `undo` and `redo` change.
+    pub fn names(&self) -> Vec<&NameId> {
+        match self {
+            Self::Rename { name, .. } | Self::Merge { name, .. } | Self::Unmerge { name, .. } => {
+                vec![name]
+            }
+            Self::Category { from, .. } => from.iter().map(|(id, _)| id).collect(),
+        }
+    }
 }
 
 /// What a move maps: each incoming id and each incoming wording to one of
@@ -167,9 +222,10 @@ pub trait Names: Send + Sync {
     fn unmerge(&self, name: &str) -> Result<NameStep, NameError>;
     fn forget(&self, name: &str) -> Result<(), NameError>;
     /// Issues the step's opposite while the table is as the step left it,
-    /// and sets `step.at` to the revision it wrote.
+    /// and sets `step.checks` to the write it made.
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError>;
-    /// Issues the step again while the table is as the step found it.
+    /// Issues the step again while the table is as the step found it, and
+    /// sets `step.checks` to the write it made.
     fn redo(&self, step: &mut NameStep) -> Result<(), NameError>;
 }
 

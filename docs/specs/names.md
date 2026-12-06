@@ -156,8 +156,8 @@ impl VaultNames {
 }
 ```
 
-- `Vault::reply_names` and `ReplyHandle::names_table`, which read a table
-  with what it is read for, are in [names-commit.md](names-commit.md).
+- `Vault::reply_names` and `ReplyHandle::names_table` are in
+  [names-commit.md](names-commit.md).
 - `mdoc-pii` owns the door's types and trait; `mdoc-vault` owns the table,
   `VaultNames` and `admit`; the reference model and the names list's
   stand-in implement `Names`.
@@ -191,8 +191,8 @@ impl VaultNames {
 - `rename`: `InvalidAlias` unless `valid_replacement`; the name's own alias
   changes nothing; its own earlier alias is taken back; another name's
   alias, current or earlier, is `AliasHeld` (Decision 27). The old alias
-  joins `earlier`. `custom` is false only for an alias taken back that
-  parses as generated.
+  joins `earlier`. An alias taken back that parses as generated is not
+  `custom`, but Undo and Redo restore the step's (Decision 86).
 - `set_category` is an action, with its opposite (Decision 47). It
   changes the name `name` shows as and every name whose links pass
   through that one, as Forget does (Decision 16), so a group's live names

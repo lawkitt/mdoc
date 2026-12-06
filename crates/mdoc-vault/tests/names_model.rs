@@ -21,7 +21,7 @@ use mdoc_names_model::{
 };
 use mdoc_pii::{
     Category,
-    names::{NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names},
+    names::{NameCheck, NameError, NameId, NameRef, NameStep, NameView, Named, Names},
 };
 use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
 use std::{
@@ -54,6 +54,8 @@ struct Doc {
     text: Vec<Occurrence>,
     refs: Vec<Option<NameRef>>,
     undo: Vec<Step>,
+    /// The steps its Undo took back, last on top; any new step clears it.
+    redo: Vec<Step>,
     /// Per slot whose mark an Undo took back, the name it had (Decision 71).
     undone: BTreeMap<usize, NameId>,
     door: Arc<dyn Names>,
@@ -132,17 +134,6 @@ fn fullest(view: &NameView) -> Option<String> {
         }
     }
     best.map(String::from)
-}
-
-/// The names a step's `undo` and `redo` check, and change
-/// (docs/specs/names-actions.md).
-fn checked(kind: &NameStepKind) -> Vec<&NameId> {
-    match kind {
-        NameStepKind::Rename { name, .. }
-        | NameStepKind::Merge { name, .. }
-        | NameStepKind::Unmerge { name, .. } => vec![name],
-        NameStepKind::Category { from, .. } => from.iter().map(|(id, _)| id).collect(),
-    }
 }
 
 impl VaultCore {
@@ -269,6 +260,7 @@ impl VaultCore {
             doc.refs[*slot] = Some(reference);
         }
         doc.undo.push(Step::Marks(step));
+        doc.redo.clear();
     }
 
     /// A name action at an occurrence leaves its step in that document's
@@ -277,11 +269,30 @@ impl VaultCore {
         if let At::Occurrence { doc, .. } = at {
             let doc = self.docs.get_mut(doc).expect("a document");
             doc.undo.push(Step::Table(step));
+            doc.redo.clear();
         }
     }
 
     fn live(views: &[NameView], id: &str) -> bool {
         views.iter().any(|view| view.id == id && !view.forgotten)
+    }
+
+    /// An Undo or a Redo of a mark moves an occurrence only between live
+    /// names, or from none (Decision 52).
+    fn both_live(views: &[NameView], before: Option<&NameRef>, set: &NameRef) -> bool {
+        before.is_none_or(|before| Self::live(views, &before.name)) && Self::live(views, &set.name)
+    }
+
+    /// Each other step, in Undo and in Redo, follows a replayed write for a
+    /// name where that write moved past only what the step had seen
+    /// (Decision 84), so only another document's later action blocks it
+    /// (Decision 52).
+    fn follow(entry: &mut Doc, crossed: &[NameCheck], replayed: &NameStep) {
+        for other in entry.undo.iter_mut().chain(&mut entry.redo) {
+            if let Step::Table(other) = other {
+                other.follow(crossed, replayed);
+            }
+        }
     }
 }
 
@@ -338,6 +349,7 @@ impl NamesCore for VaultCore {
                 text,
                 refs,
                 undo: Vec::new(),
+                redo: Vec::new(),
                 undone: BTreeMap::new(),
                 door,
             },
@@ -365,30 +377,39 @@ impl NamesCore for VaultCore {
         } = self.one_unmarked_wording(doc, slots)?;
         let entry = &self.docs[&doc];
         let door = Arc::clone(&entry.door);
-        // Decision 71: an occurrence marked again takes back the name an
+        // Decision 71: each occurrence marked again takes back the name an
         // Undo took from it, while that name holds the wording.
-        let undone = slots
-            .iter()
-            .find_map(|slot| entry.undone.get(slot).cloned());
-        let again = undone.filter(|id| {
+        let holds = |id: &NameId| {
             door.name(id).is_some_and(|view| {
                 !view.forgotten && view.wordings.iter().any(|(_, held)| **held == *wording)
             })
-        });
-        let reference = match again {
-            Some(id) => door.add_wording(&id, &wording).map_err(refused)?,
-            None => {
+        };
+        let again: BTreeMap<usize, NameId> = (slots.iter())
+            .filter_map(|slot| Some((*slot, entry.undone.get(slot)?.clone())))
+            .filter(|(_, id)| holds(id))
+            .collect();
+        let rest = match slots.iter().any(|slot| !again.contains_key(slot)) {
+            true => {
                 let mut named =
                     (door.name_wordings(&[(category(of), &wording)])).map_err(refused)?;
                 match named.remove(0) {
-                    Named::One(reference) => reference,
+                    Named::One(reference) => Some(reference),
                     // Decision 46: the user picks; the random test makes
                     // no name and leaves the occurrences unmarked.
                     Named::Several(_) => return Err(Refusal::Several),
                 }
             }
+            false => None,
         };
-        self.set_refs(doc, slots, |_| reference.clone());
+        let mut references = BTreeMap::new();
+        for slot in slots {
+            let reference = match again.get(slot) {
+                Some(id) => door.add_wording(id, &wording).map_err(refused)?,
+                None => rest.clone().expect("named"),
+            };
+            references.insert(*slot, reference);
+        }
+        self.set_refs(doc, slots, |slot| references[&slot].clone());
         Ok(())
     }
 
@@ -524,40 +545,63 @@ impl NamesCore for VaultCore {
         match step {
             // An occurrence of a name forgotten since stays (Decision 52).
             Step::Marks(slots) => {
+                let mut taken = Vec::new();
                 for (slot, before, set) in slots.into_iter().rev() {
-                    if entry.refs[slot].as_ref() == Some(&set) && Self::live(&views, &set.name) {
+                    if entry.refs[slot].as_ref() == Some(&set)
+                        && Self::both_live(&views, before.as_ref(), &set)
+                    {
                         entry.refs[slot] = before.clone();
                         if before.is_none() {
-                            entry.undone.insert(slot, set.name);
+                            entry.undone.insert(slot, set.name.clone());
                         }
+                        taken.push((slot, before, set));
                     }
+                }
+                if !taken.is_empty() {
+                    taken.reverse();
+                    entry.redo.push(Step::Marks(taken));
                 }
             }
             // An opposite the table refuses is skipped with a notice, and
             // the step goes (docs/specs/names-actions.md).
             Step::Table(mut step) => {
+                let crossed = step.checks.clone();
                 entry.door.undo(&mut step).map_err(undo_refused)?;
-                // Each other step that checks a name the undo changed
-                // takes its revision (Decision 52), unless another name it
-                // checks changed since: one `at` stands for all its names,
-                // and that change must still block it, as the model's
-                // per-name checks do.
-                let owner = self.places[&place].owner.as_ref().expect("a table");
-                let table = self.vault.names(owner).expect("a table").table();
-                let changed_at = |id: &NameId| {
-                    (table.names.iter().find(|name| &name.id == id)).map_or(0, |name| name.changed)
-                };
-                let changed = checked(&step.kind);
-                for other in &mut entry.undo {
-                    if let Step::Table(other) = other {
-                        let checks = checked(&other.kind);
-                        let shares = checks.iter().any(|id| changed.contains(id));
-                        let untouched = (checks.iter()).filter(|id| !changed.contains(id));
-                        if shares && untouched.into_iter().all(|id| changed_at(id) <= other.at) {
-                            other.at = step.at;
-                        }
+                Self::follow(entry, &crossed, &step);
+                entry.redo.push(Step::Table(step));
+            }
+        }
+        Ok(())
+    }
+
+    fn redo(&mut self, doc: DocId) -> Outcome {
+        let place = self.docs.get(&doc).ok_or(Refusal::NotApplicable)?.place;
+        let views = self.views(place);
+        let entry = self.docs.get_mut(&doc).expect("a document");
+        let step = entry.redo.pop().ok_or(Refusal::NotApplicable)?;
+        match step {
+            // An occurrence stays whose name, before or after the action,
+            // was forgotten since.
+            Step::Marks(slots) => {
+                let mut again = Vec::new();
+                for (slot, before, set) in slots {
+                    if entry.refs[slot] == before && Self::both_live(&views, before.as_ref(), &set)
+                    {
+                        entry.refs[slot] = Some(set.clone());
+                        again.push((slot, before, set));
                     }
                 }
+                if !again.is_empty() {
+                    entry.undo.push(Step::Marks(again));
+                }
+            }
+            // The action again, only while the table is as the step found
+            // it; refused, the step goes (docs/specs/names-actions.md).
+            Step::Table(mut step) => {
+                let crossed = step.checks.clone();
+                entry.door.redo(&mut step).map_err(undo_refused)?;
+                Self::follow(entry, &crossed, &step);
+                entry.undo.push(Step::Table(step));
             }
         }
         Ok(())
@@ -858,6 +902,166 @@ fn an_undo_does_not_hide_another_rename_of_a_name_its_step_checks() {
     let outcomes = undo_after_another_rename(VaultCore::new());
     assert_eq!(outcomes.last(), Some(&Err(Refusal::Changed)));
     assert_eq!(outcomes, undo_after_another_rename(Model::new()));
+}
+
+/// Rollup #1617 review: one document merges Boris into Anna, changes the
+/// group's category, renames Anna and unmerges Boris, then undoes three
+/// steps. Each undo moves the steps before it for the names it changed
+/// only (Decision 84), so the rename and the unmerge undo and the category
+/// still does.
+fn undo_a_chain_of_one_document<C: NamesCore>(mut core: C) -> (Vec<Outcome>, Table) {
+    let boris = two_merged(&mut core);
+    let anna = At::Occurrence {
+        doc: DocId(1),
+        slot: 0,
+    };
+    let mut outcomes = vec![core.set_category(&boris, model::Category::Organization)];
+    outcomes.push(core.rename(&anna, "CLIENT"));
+    outcomes.push(core.unmerge(&boris));
+    for _ in 0..3 {
+        outcomes.push(core.undo(DocId(1)));
+    }
+    (outcomes, table(&core))
+}
+
+#[test]
+fn undoing_a_chain_of_one_document_follows_each_name() {
+    let (outcomes, rows) = undo_a_chain_of_one_document(VaultCore::new());
+    assert_eq!(outcomes, vec![Ok(()); 6]);
+    let (model_outcomes, model_rows) = undo_a_chain_of_one_document(Model::new());
+    assert_eq!(model_outcomes, outcomes);
+    assert_eq!(rows, model_rows, "the door's table is the model's");
+}
+
+/// names-actions.md: a document renames Anna twice, changes the group's
+/// category and unmerges Boris, undoes all four and redoes all four. Each
+/// replay moves the other steps' checks in Undo and in Redo for the names
+/// it changed (Decision 84), so every Redo acts, and a fifth has nothing.
+fn redo_a_chain_of_one_document<C: NamesCore>(mut core: C) -> (Vec<Outcome>, Table) {
+    let boris = two_merged(&mut core);
+    let anna = At::Occurrence {
+        doc: DocId(1),
+        slot: 0,
+    };
+    let mut outcomes = vec![core.rename(&anna, "B")];
+    outcomes.push(core.rename(&anna, "C"));
+    outcomes.push(core.set_category(&boris, model::Category::Organization));
+    outcomes.push(core.unmerge(&boris));
+    for _ in 0..4 {
+        outcomes.push(core.undo(DocId(1)));
+    }
+    for _ in 0..5 {
+        outcomes.push(core.redo(DocId(1)));
+    }
+    (outcomes, table(&core))
+}
+
+#[test]
+fn redoing_a_chain_of_one_document_does_each_step_again() {
+    let (outcomes, rows) = redo_a_chain_of_one_document(VaultCore::new());
+    let mut expected = vec![Ok(()); 12];
+    expected.push(Err(Refusal::NotApplicable));
+    assert_eq!(outcomes, expected);
+    let (model_outcomes, model_rows) = redo_a_chain_of_one_document(Model::new());
+    assert_eq!(model_outcomes, outcomes);
+    assert_eq!(rows, model_rows, "the door's table is the model's");
+    assert!(rows.iter().any(|row| row.0 == "C"), "two Redos give C");
+}
+
+/// Decision 52: document 1 undoes its rename; document 2 renames the name
+/// away and back. Document 1's Redo is then `Changed`, and the step goes.
+fn redo_after_another_rename<C: NamesCore>(mut core: C) -> (Vec<Outcome>, Option<String>) {
+    let boris = || Occurrence {
+        wording: "Boris".to_string(),
+        category: model::Category::Person,
+    };
+    core.create_place(PlaceId(1), PlaceKind::Project);
+    core.add_document(DocId(1), PlaceId(1), vec![boris()]);
+    core.add_document(DocId(2), PlaceId(1), vec![boris()]);
+    let at = |doc| At::Occurrence { doc, slot: 0 };
+    let mut outcomes = vec![core.name_wording(DocId(1), &[0])];
+    outcomes.push(core.name_wording(DocId(2), &[0]));
+    outcomes.push(core.rename(&at(DocId(1)), "WITNESS"));
+    outcomes.push(core.undo(DocId(1)));
+    outcomes.push(core.rename(&at(DocId(2)), "CLIENT"));
+    outcomes.push(core.rename(&at(DocId(2)), "PERSON_1"));
+    outcomes.push(core.redo(DocId(1)));
+    outcomes.push(core.redo(DocId(1)));
+    (outcomes, core.shown_alias(DocId(1), 0))
+}
+
+#[test]
+fn a_redo_never_takes_back_another_documents_later_rename() {
+    let (outcomes, shown) = redo_after_another_rename(VaultCore::new());
+    let mut expected = vec![Ok(()); 6];
+    expected.extend([Err(Refusal::Changed), Err(Refusal::NotApplicable)]);
+    assert_eq!(outcomes, expected);
+    assert_eq!(shown.as_deref(), Some("PERSON_1"));
+    assert_eq!((outcomes, shown), redo_after_another_rename(Model::new()));
+}
+
+/// Two occurrences of Boris named together, then one given a new alias;
+/// Undo joins them again and Redo parts them, in the door as in the model.
+fn redo_a_new_alias<C: NamesCore>(mut core: C) -> (Vec<Outcome>, Vec<Option<String>>, bool) {
+    let boris = || Occurrence {
+        wording: "Boris".to_string(),
+        category: model::Category::Person,
+    };
+    core.create_place(PlaceId(1), PlaceKind::Project);
+    core.add_document(DocId(1), PlaceId(1), vec![boris(), boris()]);
+    let mut outcomes = vec![core.name_wording(DocId(1), &[0, 1])];
+    outcomes.push(core.new_alias(DocId(1), &[1]));
+    outcomes.push(core.undo(DocId(1)));
+    let joined = core.reference(DocId(1), 0) == core.reference(DocId(1), 1);
+    outcomes.push(core.redo(DocId(1)));
+    let parted = core.reference(DocId(1), 0) != core.reference(DocId(1), 1);
+    let shown = (0..2)
+        .map(|slot| core.shown_alias(DocId(1), slot))
+        .collect();
+    (outcomes, shown, joined && parted)
+}
+
+#[test]
+fn a_redo_of_a_new_alias_parts_the_occurrences_again() {
+    let (outcomes, shown, parted) = redo_a_new_alias(VaultCore::new());
+    assert_eq!(outcomes, vec![Ok(()); 4]);
+    assert!(parted, "Undo joins the two occurrences and Redo parts them");
+    assert_ne!(shown[0], shown[1], "two names again after the Redo");
+    assert_eq!((outcomes, shown, parted), redo_a_new_alias(Model::new()));
+}
+
+/// Decision 71, per occurrence: the first Anna named, then given a new
+/// alias, the second added to that new name; three undos take back both
+/// marks, and the two marked together each take back their own name, as
+/// the model does.
+fn mark_again_two_undone<C: NamesCore>(mut core: C) -> (Vec<Outcome>, Vec<Option<String>>) {
+    let person = Occurrence {
+        wording: "Anna".to_string(),
+        category: model::Category::Person,
+    };
+    core.create_place(PlaceId(1), PlaceKind::Project);
+    core.add_document(DocId(1), PlaceId(1), vec![person.clone(), person]);
+    let first = At::Occurrence {
+        doc: DocId(1),
+        slot: 0,
+    };
+    let mut outcomes = vec![core.name_wording(DocId(1), &[0])];
+    outcomes.push(core.new_alias(DocId(1), &[0]));
+    outcomes.push(core.add_wording(DocId(1), &[1], &first));
+    for _ in 0..3 {
+        outcomes.push(core.undo(DocId(1)));
+    }
+    outcomes.push(core.name_wording(DocId(1), &[0, 1]));
+    let shown = (0..2).map(|slot| core.shown_alias(DocId(1), slot));
+    (outcomes, shown.collect())
+}
+
+#[test]
+fn occurrences_marked_again_each_take_back_their_own_name() {
+    let (outcomes, shown) = mark_again_two_undone(VaultCore::new());
+    assert_eq!(outcomes, vec![Ok(()); 7]);
+    assert_ne!(shown[0], shown[1], "two names, as before the undos");
+    assert_eq!((outcomes, shown), mark_again_two_undone(Model::new()));
 }
 
 /// A name that holds "Peter" and "Peter Jackson": a reply made from the

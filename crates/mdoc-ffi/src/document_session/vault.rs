@@ -53,7 +53,7 @@ pub(super) struct FromVault {
     pub document: mdoc_vault::Document,
     pub project: Option<Project>,
     /// Its mapping's numbering, shared by the handle's sessions.
-    pub numbers: Arc<mdoc_pii::numbering::Numbers>,
+    pub numbers: Arc<mdoc_pii::local_names::LocalNames>,
 }
 
 /// Where `save_into_vault` put the document.
@@ -742,10 +742,12 @@ fn open_review(
     review: &mut super::review::ReviewText,
     stored: &mdoc_vault::Document,
     project: Option<&Project>,
-    numbers: Option<Arc<mdoc_pii::numbering::Numbers>>,
+    numbers: Option<Arc<mdoc_pii::local_names::LocalNames>>,
 ) {
     let mapping: &Mapping = project.map_or(&stored.mapping, |p| &p.mapping);
-    review.set_numbers(numbers.unwrap_or_else(|| Arc::new(mapping.numbers(0))));
+    review.set_numbers(numbers.unwrap_or_else(|| {
+        mdoc_pii::local_names::LocalNames::seeded(&mapping.numbers(0), &mapping.exported())
+    }));
     let restored = (stored.review.clone()).is_some_and(|saved| review.reopen(saved).is_ok());
     // Every retired alias stays retired, this document's own Not a name's
     // too: Undo starts afresh, so nothing here can give it back.

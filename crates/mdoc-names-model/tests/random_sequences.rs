@@ -134,6 +134,14 @@ fn a_rename_that_rebinds_a_reply_to_a_homonym_is_caught() {
 }
 
 #[test]
+fn an_undo_or_redo_that_rebinds_another_document_is_caught() {
+    let flaws = Flaws {
+        replay_rebinds_other_documents: true,
+        ..Flaws::default()
+    };
+    assert_eq!(caught(flaws), "an Undo or a Redo changes no other document");
+}
+#[test]
 fn a_move_that_leaves_the_document_is_caught() {
     let flaws = Flaws {
         move_leaves_document: true,
@@ -162,7 +170,9 @@ fn a_core_compared_with_the_model() {
         panic!("{found}");
     }
     // A core with a fault is caught by the comparison: on the sequence its
-    // own checks failed, and on the steps before that failure.
+    // own checks failed, and on the steps before that failure. Aliases are
+    // compared, so the steps point where they did there: without, no step
+    // points at a row.
     let flawed = Flaws {
         move_keeps_wording_numbers: true,
         ..Flaws::default()
@@ -170,7 +180,7 @@ fn a_core_compared_with_the_model() {
     let own = |ops: &[Op]| run(Model::with_flaws(flawed), ops).map(|_| ());
     let found = search(FLAW_SEEDS, None, own).expect_err("the fault is caught");
     let compared =
-        run_against(Model::with_flaws(flawed), &found.ops, false).expect_err("and compared");
+        run_against(Model::with_flaws(flawed), &found.ops, true).expect_err("and compared");
     assert!(compared.step <= found.failure.step, "{compared}");
 }
 
@@ -221,6 +231,7 @@ fn every_action_is_reached() {
         "unmerge",
         "forget",
         "undo",
+        "redo",
         "add a wording",
         "set category",
     ];
@@ -236,6 +247,7 @@ fn every_action_is_reached() {
         "new alias",
         "move",
         "undo",
+        "redo",
         "reply",
         "row",
         "set category",

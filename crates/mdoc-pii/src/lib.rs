@@ -9,6 +9,7 @@ mod edited;
 pub mod fix_words;
 pub mod handoff;
 mod identities;
+pub mod local_names;
 mod manual;
 pub mod merge_hints;
 pub mod mrz;
@@ -199,12 +200,13 @@ pub struct Review {
     candidates: Candidates,
     tracking: Tracking,
     identities: identities::IdentityStore,
-    occupied_tokens: HashSet<String>,
-    reserved_tokens: HashSet<String>,
+    /// Generated aliases its text holds, as discovery last read it: the
+    /// door gives none of them to a new identity.
+    text_tokens: HashSet<String>,
     discovery_version: u64,
-    /// Gives new identities their id and alias: the review keeps no alias
-    /// counters of its own.
-    numbering: Source,
+    /// The door to its owner's names, which gives new identities their id
+    /// and alias and knows every alias held (docs/specs/names.md).
+    names: Door,
     next_id: u64,
     /// Last manual-addition priority handed out; see `Variant::priority`.
     manual_priority: u64,
@@ -225,13 +227,25 @@ pub struct Review {
     merges_sent: HashSet<String>,
 }
 
-/// A review's [`numbering::Numbering`]; a numbering of its own until its
-/// document's Project or mapping gives one ([`Review::set_numbering`]).
+/// A review's door: a table of its own until its document's owner gives
+/// one ([`Review::set_names`], [`local_names::LocalNames::attach`]).
 #[derive(Clone)]
-struct Source(Arc<dyn numbering::Numbering>);
-impl Default for Source {
+struct Door {
+    names: Arc<dyn names::Names>,
+    /// The same table when it is a [`local_names::LocalNames`], which takes
+    /// names and aliases the review brings from its mapping by hand.
+    local: Option<Arc<local_names::LocalNames>>,
+    /// The table is the review's alone, not its owner's.
+    own: bool,
+}
+impl Default for Door {
     fn default() -> Self {
-        Self(Arc::new(numbering::Numbers::default()))
+        let local = local_names::LocalNames::new();
+        Self {
+            names: local.clone(),
+            local: Some(local),
+            own: true,
+        }
     }
 }
 
@@ -736,7 +750,7 @@ impl Review {
             if let Some((_, id)) = own.iter().find(|(w, _)| w == wording) {
                 return *id;
             }
-            let id = review.new_identity(category);
+            let id = review.new_identity_for(category, wording);
             own.push((wording.clone(), id));
             id
         };
@@ -1025,15 +1039,7 @@ impl Review {
             mentions.retain(|range| self.occurrence_identity(variant.id, range).is_some());
         }
         self.awaiting_discovery = false;
-        self.occupied_tokens = result.tokens;
-        self.occupied_tokens
-            .extend(self.reserved_tokens.iter().cloned());
-        self.occupied_tokens.extend(
-            self.candidates
-                .variants
-                .iter()
-                .map(|g| g.replacement.clone()),
-        );
+        self.text_tokens = result.tokens;
         self.candidates.set_mentions(result.mentions);
         true
     }
@@ -1403,11 +1409,10 @@ impl Review {
             .or(link.filter(|id| self.identity(*id).is_some_and(|i| i.category == category)));
         let (key, replacement) = match normalized.and_then(|id| self.identity(id)) {
             Some(identity) => (identity.key.clone(), identity.alias.clone()),
-            None => self.issue(category),
+            None => self.issue(category, Some(original)),
         };
         self.next_id += 1;
         let id = self.next_id;
-        self.occupied_tokens.insert(replacement.clone());
         let identity = normalized.unwrap_or(id);
         if normalized.is_none() {
             self.identities.add(Identity {
@@ -1419,8 +1424,7 @@ impl Review {
                 owner: None,
             });
         }
-        self.identities
-            .remember_normalized(original, category, identity);
+        self.remember_normalized(original, category, identity);
         self.candidates.push(Variant {
             id,
             original: original.into(),
@@ -1487,9 +1491,8 @@ impl Review {
         }
         let id = self.add_seed(original, category);
         if silenced {
-            let fresh = self.new_identity(category);
-            self.identities
-                .remember_normalized(original, category, fresh);
+            let fresh = self.new_identity_for(category, original);
+            self.remember_normalized(original, category, fresh);
             self.assign_variant(id, fresh)?;
         }
         self.manual_priority += 1;

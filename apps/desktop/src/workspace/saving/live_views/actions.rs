@@ -34,8 +34,8 @@ pub(in crate::workspace) struct VaultLoaded {
     left_out: Option<String>,
     /// An Unfiled document's own names, for a load without its review.
     names: Option<LocalNames>,
-    /// An Unfiled document's numbering, from its own mapping.
-    numbers: Option<std::sync::Arc<mdoc_pii::numbering::Numbers>>,
+    /// An Unfiled document's door to its names, from its own mapping.
+    numbers: Option<std::sync::Arc<mdoc_pii::local_names::LocalNames>>,
     /// Its private notes.
     notes: String,
     /// The AI Reply it was promoted from.
@@ -94,8 +94,12 @@ pub(in crate::workspace) fn load_from_vault(
         reserved: stored.mapping.reserved_aliases_for(&stored.id),
         not_names: stored.mapping.not_names_of(&stored.id),
     });
-    let numbers =
-        (stored.project.is_none()).then(|| std::sync::Arc::new(stored.mapping.numbers(0)));
+    let numbers = (stored.project.is_none()).then(|| {
+        mdoc_pii::local_names::LocalNames::seeded(
+            &stored.mapping.numbers(0),
+            &stored.mapping.exported(),
+        )
+    });
     let mut document = Document::in_vault(id, stored.markdown);
     document.review = stored.review;
     document.ready = stored.ready_fingerprint.is_some();

@@ -2071,8 +2071,7 @@ impl Review {
                 continue;
             }
             // Into the name's identity now, even after a merge moved it.
-            self.identities
-                .remember_normalized(&wording, Category::Person, owner);
+            self.remember_normalized(&wording, Category::Person, owner);
             let id = self.add_seed(&wording, Category::Person);
             if let Some(variant) = self.candidates.variant_mut(id) {
                 variant.recognizer = Some(Recognizer::Propagation);
@@ -2254,7 +2253,7 @@ impl Review {
                 });
             let desired = match desired.or(own) {
                 Some(identity) => identity,
-                None => self.new_identity(Category::Person),
+                None => self.new_identity_for(Category::Person, &original),
             };
             let Some(variant) = self.candidates.variant_mut(id) else {
                 continue;
@@ -2270,8 +2269,7 @@ impl Review {
             } else if let Some(variant) = self.candidates.variant_mut(id) {
                 variant.identity = desired;
             }
-            self.identities
-                .remember_normalized(&original, Category::Person, desired);
+            self.remember_normalized(&original, Category::Person, desired);
         }
         self.sync_identity_variants();
     }
