@@ -2,8 +2,8 @@
 #
 # The merge-queue runners on the PC. -Jobs defaults to windows: Android is
 # paused (#1610) and the merge gate no longer reads ci/android, so a bare
-# run never installs or restarts it; `-Jobs android -Stop` stops a runner an
-# earlier setup left. For each job makes its home E:\ci\queue-<job> with its own CI checkout (a clone
+# run never installs or restarts it. A bare -Stop or -Uninstall takes every
+# installed job, the Android one an earlier setup left included. For each job makes its home E:\ci\queue-<job> with its own CI checkout (a clone
 # at E:\ci\queue-<job>\mdoc, on the Dev Drive), copies the runner from this
 # repository to E:\ci\queue-<job>\runner\scripts, writes
 # E:\ci\queue-<job>\runner.env and registers a Task Scheduler task (at logon,
@@ -110,6 +110,15 @@ function Stop-Web {
     Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" |
         Where-Object { $_.CommandLine -like $web } |
         ForEach-Object { Invoke-Quietly taskkill.exe '/F', '/T', '/PID', $_.ProcessId }
+}
+
+# -Stop and -Uninstall without -Jobs: every installed job, so a paused
+# Android runner does not stay behind.
+if (($Stop -or $Uninstall) -and -not $PSBoundParameters.ContainsKey('Jobs')) {
+    $installed = @('windows', 'android' | Where-Object {
+            Get-ScheduledTask -TaskName (Get-TaskName $_) -ErrorAction SilentlyContinue
+        })
+    if ($installed.Count -gt 0) { $Jobs = $installed }
 }
 
 if ($Stop -or $Start) {
