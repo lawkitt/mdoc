@@ -15,6 +15,11 @@ pub struct Step {
     pub after: Arc<str>,
     pub category: Category,
     pub predecessor: Option<Arc<Step>>,
+    /// The name whose wording `original` is, as the door numbered it when
+    /// this step was taken: what a save by name restores it to, even once
+    /// that name is forgotten. Kept in memory only; format 2 does not
+    /// write it.
+    pub name: Option<crate::names::NameRef>,
 }
 impl Step {
     pub fn original(&self) -> &str {
@@ -543,6 +548,7 @@ impl Tracking {
             .iter()
             .map(|plan| {
                 let predecessor = self.at(&plan.range).map(|o| o.step.clone());
+                let name = predecessor.as_ref().and_then(|p| p.name.clone());
                 let key = (
                     plan.before.clone(),
                     plan.after.clone(),
@@ -559,6 +565,7 @@ impl Tracking {
                             after: plan.after.clone(),
                             category: plan.category,
                             predecessor,
+                            name,
                         })
                     })
                     .clone();
@@ -606,7 +613,8 @@ impl Tracking {
     /// Identity correction retains the original, rather than adding an alias as
     /// another restoration layer. Undo still retains the previous exact Step.
     pub(crate) fn prepare_corrections(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
-        type CorrectionKey = (Arc<str>, Arc<str>, Category, u64);
+        type Name = Option<crate::names::NameRef>;
+        type CorrectionKey = (Arc<str>, Arc<str>, Category, u64, Name);
         let mut shared: HashMap<CorrectionKey, Arc<Step>> = HashMap::new();
         let added = self.prepare(plans);
         added
@@ -619,6 +627,7 @@ impl Tracking {
                         a.step.after.clone(),
                         a.step.category,
                         a.step.identity,
+                        a.step.name.clone(),
                     );
                     a.step = shared
                         .entry(key)
@@ -629,6 +638,7 @@ impl Tracking {
                                 after: a.step.after.clone(),
                                 category: a.step.category,
                                 predecessor: None,
+                                name: a.step.name.clone(),
                             })
                         })
                         .clone();

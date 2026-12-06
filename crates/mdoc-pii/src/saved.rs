@@ -336,6 +336,7 @@ impl Review {
                 after: step.after.into(),
                 category: step.category,
                 predecessor,
+                name: None,
             }));
         }
         let applied = saved

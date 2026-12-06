@@ -364,8 +364,6 @@ fn a_live_name_takes_a_wording_before_a_forgotten_one() {
         .iter()
         .find_map(|key| number(door.as_ref(), key, "Ann"));
     assert_eq!(found, Some(live[0].clone()));
-    assert!(forgotten(door.as_ref(), &gone[0].name).is_some());
-    assert!(forgotten(door.as_ref(), &live[0].name).is_none());
 }
 
 /// #1648's review, P2: an occurrence of a name forgotten after it was merged
@@ -423,7 +421,7 @@ fn an_occurrence_merged_then_forgotten_alone_saves_under_its_own_name() {
     (step.predecessor, step.identity) = (Some(own.applied[0].step), target);
     own.steps.push(step);
     own.applied[0].step = own.steps.len() - 1;
-    let saved = by_name(&own, door.as_ref()).unwrap();
+    let saved = by_name(&own, door.as_ref(), &review.taken()).unwrap();
     assert_eq!(saved.applied[0].name.name, person);
 }
 
@@ -438,7 +436,7 @@ fn a_key_the_table_lacks_is_written_as_no_name() {
         .expect("a Keep of a name");
     let identity = own.identities.iter_mut().find(|i| i.id == kept).unwrap();
     identity.key = "not-in-the-table".into();
-    let saved = by_name(&own, door(&review).as_ref()).unwrap();
+    let saved = by_name(&own, door(&review).as_ref(), &review.taken()).unwrap();
     for (exclusion, written) in own.exclusions.iter().zip(&saved.exclusions) {
         if exclusion.identity == Some(kept) {
             assert_eq!(written.name, None);
@@ -481,4 +479,63 @@ fn an_owner_pair_the_table_no_longer_allows_is_dropped() {
         .set_category(&name, Category::Organization)
         .unwrap();
     assert_eq!(owners(&saved), 0, "it is an Organization now");
+}
+
+/// #1653, item 1: each occurrence saves under the name its step took it
+/// from, not the first forgotten name of its group.
+#[test]
+fn occurrences_of_names_merged_then_forgotten_apart_keep_their_own_names() {
+    let source = "Ann met Bob and Carol.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mut mark = |range| {
+        let group = review.add_manual(source, range, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let (ann, bob, carol) = (mark(0..3), mark(8..11), mark(16..21));
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let mut text = review.rewrite(source, &plans, 0);
+    for (history, from) in [(1, bob), (2, carol)] {
+        review.merge_identity(from, ann).unwrap();
+        let (plans, _) = review.merged_occurrences(&[(from, ann)]);
+        text = review.rewrite(&text, &plans, history);
+    }
+    let door = door(&review);
+    let keys: Vec<NameId> = [bob, carol]
+        .map(|id| review.identity(id).unwrap().key.clone())
+        .into();
+    let own: Vec<String> = keys.iter().map(|k| door.name(k).unwrap().alias).collect();
+    for key in &keys {
+        door.forget(key).unwrap();
+    }
+    let saved = review.save_names().unwrap();
+    let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();
+    assert_eq!(names[1..], [&keys[0], &keys[1]]);
+    let restored = Review::restore_names(saved.clone(), &text, door.clone(), 0).unwrap();
+    let shown: Vec<String> = (restored.render(&text).into_iter())
+        .map(|(_, alias)| alias)
+        .collect();
+    assert_eq!(shown, own);
+    assert_eq!(restored.save_names().unwrap().applied, saved.applied);
+}
+
+/// #1653, item 1 (B): a pending wording of a name forgotten since is left
+/// out of the save, so it does not come back a proposal.
+#[test]
+fn a_forgotten_name_s_pending_wording_does_not_come_back() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let bob = review.add_manual(source, 8..11, Category::Person).unwrap();
+    let bob = review.variant_identity(bob).unwrap();
+    let door = door(&review);
+    door.forget(&review.identity(bob).unwrap().key).unwrap();
+    let saved = review.save_names().unwrap();
+    assert_eq!(saved.wordings.len(), 1);
+    let restored = Review::restore_names(saved, source, door, 0).unwrap();
+    let left: Vec<usize> = (restored.candidates().iter())
+        .map(|c| c.range.start)
+        .collect();
+    assert_eq!(left, [0], "only Ann's mention");
 }

@@ -1084,6 +1084,7 @@ impl Review {
             })
             .collect();
         let added = self.tracking.prepare(&plans);
+        let added = self.name_steps(added);
         let count = added.len();
         self.tracking.commit(history, added);
         count
