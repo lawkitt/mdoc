@@ -10,13 +10,14 @@ use crate::{
     manifest::{
         Entry as Summarized, Record, document_path, load, names_path, project_path, reply_path,
     },
-    names::read_table,
+    names::{Owner, read_table},
     records::{Document, Project, Reply},
-    seal::read_limited,
+    seal::{Unseal, read_limited, temp_beside},
 };
+use durable::{retire, sync_dir};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     fs::File,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -101,11 +102,27 @@ impl Vault {
                 return Err(VaultError::Crashed);
             }
         }
-        // Each step's renames are durable before the next begins.
+        // Each step is durable before the next begins: on Windows the
+        // staged files' `sync_all` is `FlushFileBuffers`.
         sync_dir(&self.root.join(STAGED))?;
+        self.check_alive()?;
         let path = commit_path(&self.root);
-        (self.access).write_sealed(ObjectKind::Commit, COMMIT_ID, &path, &list)?;
-        sync_dir(&self.root)?;
+        let temp = temp_beside(&path, &list)?.into_temp_path();
+        if self
+            .access
+            .fault(ObjectKind::Commit, COMMIT_ID, Stage::BeforeRename)
+        {
+            let _ = temp.keep();
+            return Err(VaultError::Crashed);
+        }
+        durable::rename(&temp, &path)?;
+        let _ = temp.keep();
+        if self
+            .access
+            .fault(ObjectKind::Commit, COMMIT_ID, Stage::AfterRename)
+        {
+            return Err(VaultError::Crashed);
+        }
         finish(&self.access, lock, &listed, false)?;
         self.write_manifest_debounced(&mut self.state())
     }
@@ -135,9 +152,7 @@ pub(super) fn finish_found(access: &Access, lock: &WriteLock<'_>) -> Result<(), 
     {
         return Err(damaged());
     }
-    finish(access, lock, &listed, true)?;
-    access.state().finished = true;
-    Ok(())
+    finish(access, lock, &listed, true)
 }
 
 /// `commit.enc` that does not open: what every read and write answers
@@ -150,18 +165,25 @@ pub(super) fn damaged() -> VaultError {
 }
 
 /// Publish each listed entry, note them in the handle, and remove
-/// `commit.enc`; `found`: a commit another handle left. A staged file
-/// already gone was published, so finishing twice gives the same files.
+/// `commit.enc`; `found`: a commit another handle left. The writer and a
+/// recovery take this one path. A staged file already gone was published,
+/// so finishing twice gives the same files; every folder an entry's file
+/// lies in, from the root down, is synced whether this call renamed it or
+/// an earlier one did, so no rename is left undurable when `commit.enc`
+/// goes.
 fn finish(
     access: &Access,
     _lock: &WriteLock<'_>,
     listed: &[Listed],
     found: bool,
 ) -> Result<(), VaultError> {
-    let mut dirs = HashSet::from([access.root.join(STAGED)]);
+    // `commit.enc`'s rename is durable before any record is replaced.
+    sync_dir(&access.root)?;
+    let mut dirs = BTreeSet::from([access.root.join(STAGED)]);
     for item in listed {
         access.check_alive()?;
         let to = destination(&access.root, item.kind, &item.id).ok_or_else(damaged)?;
+        dirs.extend(folders(&access.root, &to));
         let stage = if item.put {
             let from = staged_path(&access.root, item.kind, &item.id);
             if !from.try_exists()? {
@@ -170,12 +192,10 @@ fn finish(
             if let Some(dir) = to.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            std::fs::rename(&from, &to)?;
-            dirs.extend(to.parent().map(Path::to_path_buf));
+            durable::rename(&from, &to)?;
             Stage::AfterRename
         } else {
-            dirs.extend(to.parent().map(Path::to_path_buf));
-            remove_sealed(&to)?;
+            retire(&to)?;
             Stage::Removed
         };
         if access.fault(item.kind, &item.id, stage) {
@@ -188,11 +208,59 @@ fn finish(
     }
     // Noted before `commit.enc` goes: a failed removal finishes it again.
     note(access, listed, found);
-    remove_sealed(&commit_path(&access.root))?;
+    // Durable before `commit/` is used again.
+    retire(&commit_path(&access.root))?;
     if access.fault(ObjectKind::Commit, COMMIT_ID, Stage::Removed) {
         return Err(VaultError::Crashed);
     }
     Ok(())
+}
+
+/// Each folder from `root` down to the one `file` lies in.
+fn folders(root: &Path, file: &Path) -> Vec<PathBuf> {
+    (file.ancestors().skip(1))
+        .take_while(|dir| dir.starts_with(root))
+        .map(Path::to_path_buf)
+        .collect()
+}
+
+/// Read-only, for the key check at open when `commit.enc` does not open:
+/// how many of `commit.enc` and the files staged beside it open with this
+/// key, and how many are sealed but rejected. So a Vault whose only
+/// records are still staged tells another key from damage.
+pub(super) fn probe(access: &Access) -> (usize, usize) {
+    let mut files = vec![(
+        ObjectKind::Commit,
+        COMMIT_ID.to_string(),
+        commit_path(&access.root),
+    )];
+    if let Ok(entries) = std::fs::read_dir(access.root.join(STAGED)) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let staged = (name.to_str())
+                .and_then(|name| name.strip_suffix(".enc"))
+                .and_then(|name| name.split_once('-'))
+                .and_then(|(slug, id)| Some((kind::of_slug(slug)?, id.to_string())));
+            if let Some((kind, id)) = staged.filter(|(_, id)| is_id(id)) {
+                files.push((kind, id, entry.path()));
+            }
+        }
+    }
+    let (mut opened, mut rejected) = (0, 0);
+    for (kind, id, path) in files {
+        let Ok(mut file) = File::open(&path) else {
+            continue;
+        };
+        let Ok(bytes) = read_limited(&mut file) else {
+            continue;
+        };
+        match access.sealer.open(kind, &id, &bytes) {
+            Ok(_) => opened += 1,
+            Err(Unseal::Rejected) => rejected += 1,
+            Err(_) => {}
+        }
+    }
+    (opened, rejected)
 }
 
 /// Note each entry in the handle's summaries, written revisions and tables
@@ -200,6 +268,8 @@ fn finish(
 /// read back now is left to the next check.
 fn note(access: &Access, listed: &[Listed], found: bool) {
     let mut state = access.state();
+    // Taken by `refresh` only once its scan has succeeded.
+    state.finished |= found;
     for item in listed {
         let id = item.id.as_str();
         match (item.kind, item.put) {
@@ -215,17 +285,28 @@ fn note(access: &Access, listed: &[Listed], found: bool) {
                 let Some(owner) = doors.keys().find(|owner| owner.id() == id).cloned() else {
                     continue;
                 };
-                if !put {
+                // A table removed with its owner goes with the door; one
+                // removed while the owner stays reads as the empty table it
+                // now is, in the door every open review holds.
+                if !put && !owner_stays(&access.root, &owner) {
                     doors.remove(&owner);
                 } else if let (Some(door), Ok(table)) =
                     (doors.get(&owner), read_table(access, &owner))
                 {
-                    door.took(table, found);
+                    door.took(table, found || !put);
                 }
             }
             _ => {}
         }
     }
+}
+
+fn owner_stays(root: &Path, owner: &Owner) -> bool {
+    let path = match owner {
+        Owner::Project(id) => project_path(root, id),
+        Owner::Document(id) => document_path(root, id),
+    };
+    path.try_exists().unwrap_or(true)
 }
 
 fn note_put<R: Record>(access: &Access, state: &mut State, id: &str, marks: bool) {
@@ -278,20 +359,6 @@ fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-/// Make the renames and removals in `dir` durable. Windows offers no
-/// sync of a folder: NTFS journals them.
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    match File::open(dir) {
-        Ok(dir) => dir.sync_all()?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
-    #[cfg(not(unix))]
-    let _ = dir;
-    Ok(())
-}
-
 fn commit_path(root: &Path) -> PathBuf {
     root.join("commit.enc")
 }
@@ -328,12 +395,7 @@ mod kind {
         }
     }
 
-    pub(super) fn serialize<S: Serializer>(kind: &ObjectKind, to: S) -> Result<S::Ok, S::Error> {
-        to.serialize_str(slug(*kind).ok_or_else(|| serde::ser::Error::custom("not listed"))?)
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<ObjectKind, D::Error> {
-        let name = String::deserialize(from)?;
+    pub(super) fn of_slug(name: &str) -> Option<ObjectKind> {
         [
             ObjectKind::Project,
             ObjectKind::Document,
@@ -341,10 +403,19 @@ mod kind {
             ObjectKind::Names,
         ]
         .into_iter()
-        .find(|kind| slug(*kind) == Some(name.as_str()))
-        .ok_or_else(|| D::Error::custom("not a listed kind"))
+        .find(|kind| slug(*kind) == Some(name))
+    }
+
+    pub(super) fn serialize<S: Serializer>(kind: &ObjectKind, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(slug(*kind).ok_or_else(|| serde::ser::Error::custom("not listed"))?)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<ObjectKind, D::Error> {
+        let name = String::deserialize(from)?;
+        of_slug(&name).ok_or_else(|| D::Error::custom("not a listed kind"))
     }
 }
 
+mod durable;
 #[cfg(test)]
 mod tests;

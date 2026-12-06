@@ -470,3 +470,124 @@ fn a_finished_removal_skips_an_old_copy() {
     assert_eq!(reader.save_document(&old).unwrap(), Saved::Skipped);
     assert!(!crate::manifest::document_path(&root, &ids.document).exists());
 }
+
+fn crash_where(stage: Stage, kind: ObjectKind) -> FaultHook {
+    Arc::new(move |step: &WriteStep<'_>| {
+        if (step.kind, step.stage) == (kind, stage) {
+            Fault::Crash
+        } else {
+            Fault::Continue
+        }
+    })
+}
+
+/// A table removed while its Project stays: the door every open review
+/// holds now reads as the empty table, reports it on `reload`, and stays
+/// the Project's one door.
+#[test]
+fn a_removed_table_empties_the_door_its_owner_keeps() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let owner = Owner::Project(ids.project.clone());
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let door = reader.names(&owner).unwrap();
+    assert_eq!(door.table().revision, 1);
+    let crashing = Vault::open_with_hook(
+        &root,
+        &KEY,
+        crash_where(Stage::AfterRename, ObjectKind::Commit),
+    )
+    .unwrap();
+    let lock = crashing.write_lock().unwrap();
+    let remove = Entry::Remove {
+        kind: ObjectKind::Names,
+        id: ids.project.clone(),
+    };
+    assert!(matches!(
+        crashing.commit(&lock, vec![remove]),
+        Err(VaultError::Crashed)
+    ));
+    drop(lock);
+    drop(crashing);
+    reader.refresh().unwrap();
+    assert_eq!(*door.table(), NamesTable::default());
+    assert!(Arc::ptr_eq(&door, &reader.names(&owner).unwrap()));
+    assert!(door.reload().unwrap());
+    assert!(!door.reload().unwrap());
+}
+
+/// A commit a read finished is reported by the next `refresh` whose scan
+/// succeeds, not lost to one that fails.
+#[cfg(unix)]
+#[test]
+fn refresh_reports_a_finished_commit_once_its_scan_succeeds() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let point = (ObjectKind::Commit, "commit".to_string(), Stage::AfterRename);
+    drop(crash_at(&root, &ids, &point));
+    assert_eq!(reader.document(&ids.document).unwrap().title, "Brief 2");
+    let projects = root.join("projects");
+    let mode = |mode| std::fs::set_permissions(&projects, std::fs::Permissions::from_mode(mode));
+    mode(0o000).unwrap();
+    let failed = reader.refresh();
+    mode(0o755).unwrap();
+    // Run as root, the folder still lists: then this refresh reports it.
+    if let Ok(changed) = failed {
+        assert!(changed);
+        return;
+    }
+    assert!(reader.refresh().unwrap());
+    assert!(!reader.refresh().unwrap());
+}
+
+/// A Vault whose only records are staged behind a real `commit.enc`, with
+/// no manifest: another key is `WrongKey`, not damage, and its own key
+/// finishes the commit.
+#[test]
+fn another_key_is_told_from_damage_when_the_records_are_staged() {
+    let temp = tempfile::tempdir().unwrap();
+    let ids = base(&temp.path().join("source"));
+    let source = Vault::open(temp.path().join("source"), &KEY).unwrap();
+    let project = source.project(&ids.project).unwrap();
+    let root = temp.path().join("vault");
+    let crashing = Vault::open_with_hook(
+        &root,
+        &KEY,
+        crash_where(Stage::AfterRename, ObjectKind::Commit),
+    )
+    .unwrap();
+    let lock = crashing.write_lock().unwrap();
+    let entries = vec![put(ObjectKind::Project, &project.id, &project)];
+    assert!(matches!(
+        crashing.commit(&lock, entries),
+        Err(VaultError::Crashed)
+    ));
+    drop(lock);
+    drop(crashing);
+    let _ = std::fs::remove_file(root.join("manifest.enc"));
+    assert!(commit_path(&root).exists());
+    assert!(matches!(
+        Vault::open(&root, &[8; 32]).map(drop),
+        Err(VaultError::WrongKey)
+    ));
+    assert!(commit_path(&root).exists());
+    let vault = Vault::open(&root, &KEY).unwrap();
+    assert_eq!(vault.project(&project.id).unwrap().name, "Lease");
+    assert_clean(&root);
+}
+
+/// Every folder from the root down to a record's, a new one included, is
+/// synced before `commit.enc` goes.
+#[test]
+fn the_folders_synced_run_from_the_root_down() {
+    let root = Path::new("/vault");
+    let folders = super::folders(root, Path::new("/vault/docs/abc/document.enc"));
+    assert_eq!(
+        folders,
+        [Path::new("/vault/docs/abc"), Path::new("/vault/docs"), root]
+    );
+}

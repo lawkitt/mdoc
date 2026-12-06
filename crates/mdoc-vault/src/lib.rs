@@ -23,7 +23,8 @@
 //! No AI text is stored: [`Vault::text_for_ai`] computes it from a
 //! Document's Markdown on every outbound read, after checking it against
 //! its Project's names as they are then ([`Readiness`]).
-#![forbid(unsafe_code)]
+// Windows writes the commit through `MoveFileExW` (vault::commit::durable).
+#![cfg_attr(not(windows), forbid(unsafe_code))]
 
 mod clock;
 mod manifest;

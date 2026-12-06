@@ -273,9 +273,15 @@ impl Vault {
             let checked = manifest.check(&vault.access.sealer, &vault.root)?;
             // The user-wide lists are an object too, kept outside the manifest.
             let lists = vault.user_lists_open();
+            // A commit that does not open counts with the files it staged,
+            // which may be the only records there are.
+            let (staged_opened, staged_rejected) = match unopened {
+                true => commit::probe(&vault.access),
+                false => (0, 0),
+            };
             let (any_opened, any_rejected) = (
-                checked.opened > 0 || lists == Some(true),
-                checked.rejected > 0 || lists == Some(false),
+                checked.opened > 0 || lists == Some(true) || staged_opened > 0,
+                checked.rejected > 0 || lists == Some(false) || staged_rejected > 0,
             );
             if opened != ManifestCheck::Current && !any_opened && any_rejected {
                 return Err(VaultError::WrongKey);
@@ -372,9 +378,10 @@ impl Vault {
     /// it never lists half of one. `true` when anything changed.
     pub fn refresh(&self) -> Result<bool, VaultError> {
         let _lock = self.held_lock()?;
-        // A commit finished on taking a lock is noted, not found again.
-        let finished = std::mem::take(&mut self.state().finished);
-        Ok(self.rescan()? | finished)
+        let changed = self.rescan()?;
+        // A commit another handle left, finished on taking a lock, is
+        // noted rather than found again; reported once a scan succeeds.
+        Ok(changed | std::mem::take(&mut self.state().finished))
     }
 
     /// [`Self::refresh`] without taking `.lock`.
@@ -967,14 +974,25 @@ impl Vault {
             return Err(VaultError::InvalidId);
         }
         self.access.before_read()?;
+        let mut record = self.load_file::<R>(id)?;
+        // One that reads its Project is read again with it under one
+        // `.lock`, so no commit falls between the two.
+        let _lock = match record.reads_project() {
+            true => self.access.lock_unless_held()?,
+            false => None,
+        };
+        if _lock.is_some() {
+            record = self.load_file::<R>(id)?;
+        }
+        record.keyed(&|project| {
+            (self.load_record::<crate::records::Project>(project)).map(|project| project.mapping)
+        })?;
+        Ok(record)
+    }
+
+    fn load_file<R: Record>(&self, id: &str) -> Result<R, VaultError> {
         match load::<R>(&self.access.sealer, &R::path(&self.root, id), id) {
-            Ok((mut record, _)) => {
-                record.keyed(&|project| {
-                    (self.load_record::<crate::records::Project>(project))
-                        .map(|project| project.mapping)
-                })?;
-                Ok(record)
-            }
+            Ok((record, _)) => Ok(record),
             Err(LoadError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(not_found::<R>(id)),
             Err(LoadError::Io(e)) => Err(e.into()),
             Err(LoadError::Rejected | LoadError::Damaged) => Err(VaultError::Damaged {
@@ -1191,6 +1209,14 @@ impl Access {
     /// Before a read of a Project, Document, Reply or table: a commit left
     /// is finished under `.lock`, unless this thread holds it already
     /// (it finished one on taking it) or the handle crashed.
+    /// `.lock` as [`Self::held_lock`] takes it, unless this thread holds
+    /// it already.
+    pub(crate) fn lock_unless_held(&self) -> Result<Option<WriteLock<'_>>, VaultError> {
+        let held = *self.holder.lock().unwrap_or_else(|e| e.into_inner())
+            == Some(std::thread::current().id());
+        Ok(if held { None } else { Some(self.held_lock()?) })
+    }
+
     pub(crate) fn before_read(&self) -> Result<(), VaultError> {
         let held = *self.holder.lock().unwrap_or_else(|e| e.into_inner())
             == Some(std::thread::current().id());

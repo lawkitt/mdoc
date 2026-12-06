@@ -158,6 +158,10 @@ pub(crate) trait Record: Clone + Serialize + DeserializeOwned {
     /// As read from its file, before anyone sees it: fill in what an older
     /// build left out.
     fn loaded(&mut self) {}
+    /// [`Self::keyed`] will read a Project.
+    fn reads_project(&self) -> bool {
+        false
+    }
     /// After [`Self::loaded`]: give a review saved before identity ids
     /// the ids of its mapping, which `project` reads for a Project's id. A
     /// Project that can't be read is an error, never an empty mapping.
@@ -236,6 +240,13 @@ impl Record for Document {
         self.created = stored.created;
         self.revision = revision;
         self.updated = now;
+    }
+    fn reads_project(&self) -> bool {
+        self.project.is_some()
+            && self
+                .review
+                .as_ref()
+                .is_some_and(|review| review.lacks_keys())
     }
     /// A Document imported before `unconverted` existed says so here, so a
     /// write that changes something else keeps it waiting.

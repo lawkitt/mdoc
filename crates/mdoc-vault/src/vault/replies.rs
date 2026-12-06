@@ -439,7 +439,7 @@ impl Vault {
     /// bound to; `None` when one of them may be a reply that does not open.
     pub fn reply_bound(&self, document: &str) -> Option<HashSet<String>> {
         // Held through the reads, so no commit is half seen.
-        let _lock = self.held_lock().ok()?;
+        let _lock = self.access.lock_unless_held().ok()?;
         let (replies, unopened) = self.current_replies().ok()?;
         if unopened {
             return None;
