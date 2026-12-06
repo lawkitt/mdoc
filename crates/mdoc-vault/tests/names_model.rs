@@ -1158,8 +1158,11 @@ fn breaks(ops: &[Op]) -> Result<(), Failure> {
 /// table of its own the door has not (#1638). As #1637 leaves such moves
 /// out of `compare_moving`.
 fn possible(ops: &[Op]) -> Vec<Op> {
+    // Resolved as `compare_moving` resolves them: aliases aside, a step
+    // points at the same occurrence or row.
     let replay = |ops: &[Op]| {
         let mut harness = check::Harness::new(Model::new());
+        harness.same_aliases = false;
         for (step, op) in ops.iter().enumerate() {
             if let Some(action) = harness.resolve(op) {
                 let _ = harness.apply(step, &action);
@@ -1216,6 +1219,24 @@ fn the_long_run_leaves_out_a_move_from_unfiled_to_unfiled() {
     without.remove(2);
     assert_eq!(possible(&ops), without);
     breaks(&ops).expect("keeps the rules");
+}
+
+/// A move to Unfiled after an Undo it depends on is kept: the Undo takes
+/// back the rename, not the move into the Project, when the steps resolve
+/// as `compare_moving` resolves them (#1640's review).
+#[test]
+fn the_long_run_keeps_a_move_the_product_can_make() {
+    use generate::op;
+    let ops = [
+        op(Kind::NewProject, 0, 0, 0),
+        op(Kind::AddDocument, 1, 55160, 0),
+        op(Kind::Name, 0, 0, 0),
+        op(Kind::MoveToProject, 0, 0, 0),
+        op(Kind::Rename, 0, 0, 0),
+        op(Kind::Undo, 0, 0, 0),
+        op(Kind::MoveToUnfiled, 0, 0, 0),
+    ];
+    assert_eq!(possible(&ops), ops);
 }
 
 /// The nightly's long run (`just names-core`, #1635): the model's
