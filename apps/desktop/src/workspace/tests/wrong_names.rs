@@ -3845,6 +3845,7 @@ fn a_search_without_the_outbound_check_finds_a_leak() {
     assert!(leaked);
 }
 
+mod held_alias;
 mod merges;
 mod replies;
 

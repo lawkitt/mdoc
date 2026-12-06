@@ -233,6 +233,26 @@ impl DocumentView {
         self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
         self.pii.error.take().map_or(Ok(()), Err)
     }
+    /// Rename `id` from the mapping panel's header to `alias` (tests); `Err`
+    /// with the message the panel shows when refused, the header still open.
+    #[cfg(test)]
+    pub(crate) fn rename_from_header(
+        &mut self,
+        id: u64,
+        alias: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.edit_header_alias(id, alias.to_string(), window, cx);
+        self.commit_header_alias(id, window, cx);
+        match self.pii.error.clone() {
+            Some(error) => {
+                assert_eq!(self.pii.mapping.header_edit, Some(id), "the header stays");
+                Err(error)
+            }
+            None => Ok(()),
+        }
+    }
     pub(super) fn change_mapping(&mut self, action: MappingAction, cx: &mut Context<Self>) {
         self.change_mapping_with_apply(action, Applying::Nothing, cx);
     }
@@ -391,6 +411,11 @@ impl DocumentView {
         action: &MappingAction,
         source: &str,
     ) -> Result<MappingChange, String> {
+        // A tab out of its Project refuses only what its own mapping holds.
+        let names: &[_] = match self.project.link() {
+            Some(_) => self.project.names(),
+            None => &[],
+        };
         let review = &mut self.pii.review;
         let mut assignments = Vec::new();
         let mut changed: std::collections::HashMap<u64, u64> = Default::default();
@@ -430,7 +455,10 @@ impl DocumentView {
                     review.recategorize_identity(target, category)?;
                 }
                 if let Some(alias) = alias {
-                    review.rename_identity(target, alias)?;
+                    refuse_held(names, review, target, alias)?;
+                    review
+                        .rename_identity(target, alias)
+                        .map_err(|e| text::held_or(e, alias))?;
                 }
                 for c in review.candidates() {
                     if ranges.contains(&(c.range.start, c.range.end))
@@ -452,7 +480,10 @@ impl DocumentView {
                 }
             }
             MappingAction::Rename(id, ref alias) => {
-                review.rename_identity(id, alias)?;
+                refuse_held(names, review, id, alias)?;
+                review
+                    .rename_identity(id, alias)
+                    .map_err(|e| text::held_or(e, alias))?;
                 changed.insert(id, id);
             }
             MappingAction::Category(id, category) => {
@@ -720,5 +751,28 @@ impl DocumentView {
             });
         }));
         cx.notify();
+    }
+}
+
+/// Decision 27: an alias another of the Project's names holds, or held
+/// before, stays its own; a rename to it is refused with the reason. The
+/// name's own alias, or one it held before, is not refused.
+fn refuse_held(
+    names: &[mdoc_pii::restore::ExportedIdentity],
+    review: &mdoc_pii::Review,
+    id: u64,
+    alias: &str,
+) -> Result<(), String> {
+    let Some(key) = review.identity(id).map(|i| i.key.as_str()) else {
+        return Ok(());
+    };
+    let held = names.iter().any(|name| {
+        name.id != key
+            && !name.absorbed.iter().any(|a| a == key)
+            && (name.alias == alias || name.previous.iter().any(|p| p == alias))
+    });
+    match held {
+        true => Err(text::alias_held(alias)),
+        false => Ok(()),
     }
 }
