@@ -4186,3 +4186,51 @@ fn two_forgotten_aliases_stay_two_where_one_was_forgotten_as_the_other() {
     let words: Vec<&str> = moved.trim_end_matches('.').split(" met ").collect();
     assert_ne!(words[0], words[1], "{moved:?}");
 }
+
+/// `exported` finds each group once (#1653 item 10) and gives what
+/// `export_of` gives each identity: chains of merges, a loop and walks
+/// into it before and after it, a merge into a missing id, a repeated id
+/// and a group whose root has no wording left.
+#[test]
+fn exported_is_export_of_each_identity() {
+    let raw = |id: &str, originals: &[&str], into: Option<&str>| Identity {
+        id: id.into(),
+        alias: format!("PERSON_{}", id.len()),
+        previous: vec![format!("P_{id}")],
+        category: "PERSON".into(),
+        custom: false,
+        originals: originals.iter().map(|o| o.to_string()).collect(),
+        not_a_name_by: None,
+        folded: vec![format!("f{id}")],
+        merged_into: into.map(Into::into),
+    };
+    let mapping = Mapping {
+        identities: vec![
+            raw("i", &["Ivo"], Some("e")),
+            raw("c", &["Cy"], Some("b")),
+            raw("a", &[], None),
+            raw("b", &["Bo", "Cy"], Some("a")),
+            raw("d", &["Di"], Some("e")),
+            raw("e", &["Ed"], Some("d")),
+            raw("f", &["Fa"], Some("missing")),
+            raw("a", &["Second a"], None),
+            raw("g", &["Gi"], Some("g")),
+            raw("h", &["Hal"], Some("d")),
+        ],
+        ..Mapping::default()
+    };
+    let one_by_one: Vec<_> = (mapping.identities.iter())
+        .filter_map(|identity| mapping.export_of(&identity.id))
+        .collect();
+    assert_eq!(mapping.exported(), one_by_one);
+    let ids: Vec<_> = one_by_one.iter().map(|e| e.id.as_str()).collect();
+    // The loop's walk stops after one step per identity, an even count
+    // here, so d and e each end on themselves; a repeated id exports the
+    // first record of it.
+    assert_eq!(ids, ["a", "d", "e", "f", "a", "g"]);
+    assert_eq!(
+        one_by_one[0].originals.len(),
+        2,
+        "a's wordings are its group's"
+    );
+}
