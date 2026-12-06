@@ -232,7 +232,7 @@ impl Review {
                 step: save_step(&applied.step, &mut steps, &mut step_index),
             })
             .collect();
-        let (identities, policy, normalized) = self.identities.saved();
+        let (identities, policy, normalized) = self.identities.saved(self.names.names.as_ref());
         let mut annotation_counters: Vec<_> = self
             .candidates
             .counters()

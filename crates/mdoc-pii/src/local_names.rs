@@ -476,10 +476,15 @@ impl Table {
         }
         let from_custom = self.names[at].custom;
         if from != alias {
+            // An alias another name holds (one it was adopted with) was
+            // never its own: it keeps no claim to it.
+            let own = self.aliases.get(&from) == Some(&at);
             let name = &mut self.names[at];
             let taken_back = name.earlier.iter().any(|a| a == alias);
             name.earlier.retain(|a| a != alias);
-            name.earlier.push(from.clone());
+            if own {
+                name.earlier.push(from.clone());
+            }
             name.alias = alias.to_string();
             name.custom = !(taken_back && parse_alias(alias).is_some());
             self.aliases.insert(alias.to_string(), at);

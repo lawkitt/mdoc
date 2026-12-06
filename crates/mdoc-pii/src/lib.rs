@@ -457,7 +457,9 @@ impl Review {
         self.settle_scanned();
         let unchanged_source = self.source.as_ref() == source;
         if self.tracking.on_transaction(transaction) {
+            let before = self.identities.log();
             self.identities.on_transaction(transaction);
+            self.replay(&before);
             self.sync_identity_variants();
             self.source = source.into();
             self.discovery_version += 1;

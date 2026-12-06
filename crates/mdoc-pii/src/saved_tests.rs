@@ -103,8 +103,13 @@ fn a_review_with_every_kind_of_decision_comes_back_as_it_was() {
     assert_eq!(review.assignments().len(), 1);
     assert!(review.remaining() >= 3, "Ann twice and Bob stay proposed");
     let saved = review.save();
-    let restored = Review::restore(round_trip(&saved), SOURCE, 0).unwrap();
+    let mut restored = Review::restore(round_trip(&saved), SOURCE, 0).unwrap();
     assert_eq!(restored.save(), saved);
+    // Its names are its owner's, which it takes again, as a host gives a
+    // reopened document its Project's or Unfiled mapping's: a name's
+    // earlier aliases are the door's, not the saved review's (#1621).
+    let door = review.names.local.clone().expect("its own names");
+    door.attach(&mut restored);
     assert_eq!(shown(&restored), shown(&review));
     // It carries on as the original does: discovery finds the same mentions.
     let (mut review, mut restored) = (review, restored);

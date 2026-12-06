@@ -1010,7 +1010,13 @@ impl ReviewText {
                     .then(|| (id, new.alias.clone(), new.category, new.custom))
             })
             .collect();
-        if !std::sync::Arc::ptr_eq(&old, &self.review.identity_snapshot()) || !changes.is_empty() {
+        // A shared door shows another member's rename at once: its text
+        // follows all the same.
+        let behind = (self.review.alias_corrections(&self.text)).is_ok_and(|p| !p.is_empty());
+        if !std::sync::Arc::ptr_eq(&old, &self.review.identity_snapshot())
+            || !changes.is_empty()
+            || behind
+        {
             self.follow_since(old, &changes, &merged, &moved)?;
         }
         let missing: Vec<_> = (identities.iter())
