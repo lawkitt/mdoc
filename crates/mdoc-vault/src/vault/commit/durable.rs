@@ -81,13 +81,29 @@ mod windows {
         MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
     };
 
-    fn wide(path: &Path) -> Vec<u16> {
-        path.as_os_str().encode_wide().chain(Some(0)).collect()
+    /// `path` as an absolute extended-length Win32 path, NUL-terminated:
+    /// `\\?\` before a drive path, `\\?\UNC\` for a share, so `MoveFileExW`
+    /// takes it past `MAX_PATH`. A path already in a device form is kept.
+    pub(super) fn extended(path: &Path) -> io::Result<Vec<u16>> {
+        let path: Vec<u16> = std::path::absolute(path)?
+            .as_os_str()
+            .encode_wide()
+            .collect();
+        let starts = |prefix: &str| path.starts_with(&prefix.encode_utf16().collect::<Vec<_>>());
+        let (prefix, rest) = if starts(r"\\?\") || starts(r"\\.\") {
+            ("", &path[..])
+        } else if starts(r"\\") {
+            (r"\\?\UNC\", &path[2..])
+        } else {
+            (r"\\?\", &path[..])
+        };
+        let prefix = prefix.encode_utf16();
+        Ok(prefix.chain(rest.iter().copied()).chain(Some(0)).collect())
     }
 
     /// Replace `to` with `from`, returning once the move is on the disk.
     pub(super) fn move_through(from: &Path, to: &Path) -> io::Result<()> {
-        let (from, to) = (wide(from), wide(to));
+        let (from, to) = (extended(from)?, extended(to)?);
         let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
         // SAFETY: both are NUL-terminated UTF-16 paths that outlive the call.
         let moved = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), flags) };
@@ -120,5 +136,30 @@ mod tests {
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
         retire(&to).unwrap();
         sync_dir(&temp.path().join("absent")).unwrap();
+    }
+
+    /// A drive path takes `\\?\`, a share `\\?\UNC\`; one already in a
+    /// device form, and a relative one made absolute, keep their text.
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_take_the_extended_form() {
+        use std::path::Path;
+        let extended = |path: &str| {
+            let mut wide = super::windows::extended(Path::new(path)).unwrap();
+            assert_eq!(wide.pop(), Some(0));
+            String::from_utf16(&wide).unwrap()
+        };
+        assert_eq!(extended(r"C:\vault\commit.enc"), r"\\?\C:\vault\commit.enc");
+        assert_eq!(
+            extended(r"C:/vault/a/../commit.enc"),
+            r"\\?\C:\vault\commit.enc"
+        );
+        assert_eq!(
+            extended(r"\\server\share\vault"),
+            r"\\?\UNC\server\share\vault"
+        );
+        assert_eq!(extended(r"\\?\C:\vault"), r"\\?\C:\vault");
+        let here = std::env::current_dir().unwrap().join("vault");
+        assert_eq!(extended("vault"), format!(r"\\?\{}", here.display()));
     }
 }
