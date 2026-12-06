@@ -15,6 +15,11 @@ use std::time::{Duration, Instant};
 
 const SEEDS: std::ops::Range<u64> = 1..3001;
 
+/// Where a fault is looked for. The search stops at the first sequence that
+/// fails, so a wide range costs only for a fault few sequences reach: a move
+/// that keeps wording numbers fails about one sequence in 1,500.
+const FLAW_SEEDS: std::ops::Range<u64> = 1..30_001;
+
 fn model(ops: &[Op]) -> Result<(), Failure> {
     run(Model::new(), ops).map(|_| ())
 }
@@ -59,7 +64,7 @@ fn found_sequences_keep_the_rules() {
 /// The rule the first failing sequence breaks with `flaws` on.
 fn caught(flaws: Flaws) -> &'static str {
     let check = |ops: &[Op]| run(Model::with_flaws(flaws), ops).map(|_| ());
-    match search(SEEDS, None, check) {
+    match search(FLAW_SEEDS, None, check) {
         Ok(_) => panic!("{flaws:?} passed every sequence"),
         Err(found) => {
             eprintln!("{found}");
@@ -163,7 +168,7 @@ fn a_core_compared_with_the_model() {
         ..Flaws::default()
     };
     let own = |ops: &[Op]| run(Model::with_flaws(flawed), ops).map(|_| ());
-    let found = search(SEEDS, None, own).expect_err("the fault is caught");
+    let found = search(FLAW_SEEDS, None, own).expect_err("the fault is caught");
     let compared =
         run_against(Model::with_flaws(flawed), &found.ops, false).expect_err("and compared");
     assert!(compared.step <= found.failure.step, "{compared}");
@@ -201,6 +206,9 @@ fn every_action_is_reached() {
         "21: a group, held in one group, the rest linked to it",
         "21: a group, held apart, comes apart",
         "3: a name new there links by its wording",
+        // Not "73: another category there, arrives unlinked": it needs a
+        // group held in two places and recategorized in one, rarely met at
+        // random; decision_73 in tests/decisions.rs covers it.
     ] {
         assert!(
             hits.get(rule).copied().unwrap_or(0) >= 3,
@@ -214,6 +222,7 @@ fn every_action_is_reached() {
         "forget",
         "undo",
         "add a wording",
+        "set category",
     ];
     for action in [
         "add document",
@@ -229,6 +238,8 @@ fn every_action_is_reached() {
         "undo",
         "reply",
         "row",
+        "set category",
+        "edit reply",
     ] {
         assert!(
             counts.get(&(action, true)).copied().unwrap_or(0) >= 20,

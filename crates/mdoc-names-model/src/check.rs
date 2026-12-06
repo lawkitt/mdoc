@@ -5,7 +5,8 @@
 //! a row of occurrences the test wrote, so an occurrence restores to what
 //! was written there or, once its name is forgotten, to nothing.
 use crate::core::{
-    At, DocId, NameView, NamesCore, Occurrence, Outcome, PlaceId, PlaceKind, ReplyId, Restored,
+    At, Category, DocId, NameView, NamesCore, Occurrence, Outcome, PlaceId, PlaceKind, ReplyId,
+    Restored,
 };
 use crate::generate::{Kind, Op, text};
 use crate::model::Model;
@@ -61,6 +62,16 @@ pub enum Action {
         doc: DocId,
         slots: Vec<usize>,
     },
+    SetCategory {
+        name: At,
+        category: Category,
+    },
+    /// A reply's later edit: it now quotes `slots` of its document.
+    EditReply {
+        reply: ReplyId,
+        doc: DocId,
+        slots: Vec<usize>,
+    },
 }
 
 impl Action {
@@ -79,6 +90,8 @@ impl Action {
             Action::Move { .. } => "move",
             Action::Undo(_) => "undo",
             Action::Reply { .. } => "reply",
+            Action::SetCategory { .. } => "set category",
+            Action::EditReply { .. } => "edit reply",
         }
     }
 }
@@ -142,6 +155,8 @@ pub struct Harness<C: NamesCore> {
     before_move: Option<(DocId, PlaceId, Shown)>,
     /// Each reply's place and bound names when last checked.
     bindings: BTreeMap<ReplyId, Binding<C::Name>>,
+    /// The aliases each reply's tokens were written with.
+    reply_aliases: BTreeMap<ReplyId, Vec<String>>,
     /// Whether the core numbers aliases as the model does. When it does
     /// not, no step points at a row by alias or renames to another name's
     /// alias, which mean other names in each core.
@@ -166,6 +181,26 @@ fn root<N: Copy + Eq>(views: &[NameView<N>], id: N) -> N {
     at
 }
 
+/// Whether `id`'s links in a table's views pass through `through`, `id`
+/// itself included.
+fn passes<N: Copy + Eq>(views: &[NameView<N>], id: N, through: N) -> bool {
+    let mut at = id;
+    for _ in 0..=views.len() {
+        if at == through {
+            return true;
+        }
+        match views
+            .iter()
+            .find(|view| view.id == at)
+            .and_then(|view| view.link)
+        {
+            Some(next) => at = next,
+            None => return false,
+        }
+    }
+    false
+}
+
 fn fail<T>(step: usize, rule: &'static str, detail: String) -> Result<T, Failure> {
     Err(Failure { step, rule, detail })
 }
@@ -183,6 +218,7 @@ impl<C: NamesCore> Harness<C> {
             forgotten_tokens: BTreeSet::new(),
             before_move: None,
             bindings: BTreeMap::new(),
+            reply_aliases: BTreeMap::new(),
             same_aliases: true,
             counts: BTreeMap::new(),
         }
@@ -422,6 +458,30 @@ impl<C: NamesCore> Harness<C> {
                     slots,
                 }
             }
+            Kind::SetCategory => Action::SetCategory {
+                name: Self::pick(&self.targets(None, self.wants_row(step.a)), step.a)?,
+                category: if step.b.is_multiple_of(2) {
+                    Category::Person
+                } else {
+                    Category::Organization
+                },
+            },
+            Kind::EditReply => {
+                let replies: Vec<(ReplyId, DocId)> =
+                    self.replies.iter().map(|(r, d)| (*r, *d)).collect();
+                let (reply, doc) = Self::pick(&replies, step.a)?;
+                let marked = self.marked(doc);
+                let mut slots: Vec<usize> = (marked.iter().enumerate())
+                    .filter(|(i, _)| step.b >> (i % 16) & 1 == 1)
+                    .map(|(_, s)| *s)
+                    .collect();
+                // One edit in four that quotes nothing stays empty: a reply
+                // edited to plain text keeps its id.
+                if slots.is_empty() && !step.c.is_multiple_of(4) {
+                    slots.push(*marked.first()?);
+                }
+                Action::EditReply { reply, doc, slots }
+            }
         };
         Some(action)
     }
@@ -557,9 +617,14 @@ impl<C: NamesCore> Harness<C> {
         if let Action::Forget(at) = action
             && let Some((place, name)) = self.target(at)
         {
+            // Decision 16: the name given and every name whose links pass
+            // through it; a row gives the name it shows as.
             let views = &before.names[&place];
-            let target = root(views, name);
-            let in_group = |id: Option<C::Name>| id.is_some_and(|id| root(views, id) == target);
+            let target = match at {
+                At::Row { .. } => root(views, name),
+                At::Occurrence { .. } => name,
+            };
+            let in_group = |id: Option<C::Name>| id.is_some_and(|id| passes(views, id, target));
             for (doc, (doc_place, refs)) in &before.refs {
                 for (slot, id) in refs.iter().enumerate() {
                     if *doc_place == place && in_group(*id) {
@@ -581,6 +646,19 @@ impl<C: NamesCore> Harness<C> {
             Action::Move { doc, .. } => Some((*doc, self.core.place_of(*doc), self.shown(*doc))),
             _ => None,
         };
+        // An edit of a reply: the aliases its tokens hold, and their names.
+        let reply_before: Option<Vec<(String, Option<C::Name>)>> = match action {
+            Action::EditReply { reply, .. } if self.replies.contains_key(reply) => {
+                let aliases = self.reply_aliases.get(reply).cloned().unwrap_or_default();
+                Some(
+                    aliases
+                        .into_iter()
+                        .zip(self.core.reply_names(*reply))
+                        .collect(),
+                )
+            }
+            _ => None,
+        };
         let all_shown = self.observe().shown;
         for handle in [action_handle(action)].into_iter().flatten() {
             self.next_handle = self.next_handle.max(handle + 1);
@@ -591,9 +669,10 @@ impl<C: NamesCore> Harness<C> {
             .entry((action.name(), outcome.is_ok()))
             .or_default() += 1;
         let row = match action {
-            Action::Rename { name, .. } | Action::Unmerge(name) | Action::Forget(name) => {
-                Some(name)
-            }
+            Action::Rename { name, .. }
+            | Action::Unmerge(name)
+            | Action::Forget(name)
+            | Action::SetCategory { name, .. } => Some(name),
             Action::Merge { name, into } => [name, into]
                 .into_iter()
                 .find(|at| matches!(at, At::Row { .. })),
@@ -639,10 +718,13 @@ impl<C: NamesCore> Harness<C> {
                 self.forgotten_tokens
                     .retain(|(reply, _)| self.replies.get(reply) != Some(doc));
                 self.replies.retain(|_, d| d != doc);
+                let replies = &self.replies;
+                self.reply_aliases
+                    .retain(|reply, _| replies.contains_key(reply));
             }
             Action::Undo(_) => expected = marked_after.clone(),
             Action::Forget(_) => {
-                self.forgotten_slots.extend(forgetting);
+                self.forgotten_slots.extend(forgetting.iter().copied());
                 self.forgotten_tokens.extend(forgetting_tokens);
             }
             _ => {}
@@ -661,6 +743,13 @@ impl<C: NamesCore> Harness<C> {
         }
         if let Action::Reply { reply, doc, slots } = action {
             self.check_new_reply(step, *reply, *doc, slots)?;
+            let aliases = (slots.iter())
+                .map(|slot| self.core.shown_alias(*doc, *slot).unwrap_or_default())
+                .collect();
+            self.reply_aliases.insert(*reply, aliases);
+        }
+        if let (Action::EditReply { reply, doc, slots }, Some(old)) = (action, reply_before) {
+            self.check_edited_reply(step, *reply, *doc, slots, &old)?;
         }
         let moved_to = match action {
             Action::Move { doc, to, .. } => Some((*doc, *to)),
@@ -672,12 +761,35 @@ impl<C: NamesCore> Harness<C> {
         if let Some((doc, to)) = moved_to {
             self.check_move_keeps_names(step, &before, doc, to)?;
         }
-        if matches!(action, Action::Forget(_)) && self.observe().shown != all_shown {
-            return fail(
-                step,
-                "a Forget leaves every alias the text shows (Decision 22)",
-                format!("{action:?}"),
-            );
+        if matches!(action, Action::Forget(_)) {
+            for ((doc, slot), was) in &all_shown {
+                let now = self.core.shown_alias(*doc, *slot);
+                if !forgetting.contains(&(*doc, *slot)) {
+                    if now != *was {
+                        return fail(
+                            step,
+                            "a Forget leaves every alias the text shows (Decision 22)",
+                            format!("{action:?}: {doc:?} slot {slot} showed {was:?}, now {now:?}"),
+                        );
+                    }
+                    continue;
+                }
+                // A forgotten name shows as itself, a merged one too
+                // (names.md, names-saved.md). One the Forget spared is
+                // caught where it still restores.
+                let views = self.core.names(self.core.place_of(*doc));
+                let own = (self.core.reference(*doc, *slot))
+                    .and_then(|id| views.into_iter().find(|view| view.id == id));
+                if let Some(view) = own.filter(|view| view.forgotten)
+                    && now.as_ref() != Some(&view.alias)
+                {
+                    return fail(
+                        step,
+                        "a forgotten name shows its own alias",
+                        format!("{doc:?} slot {slot} shows {now:?}, its name {view:?}"),
+                    );
+                }
+            }
         }
         for (doc, (place, _)) in &before.refs {
             let now = self
@@ -769,6 +881,8 @@ impl<C: NamesCore> Harness<C> {
                 }
                 outcome
             }
+            Action::SetCategory { name, category } => core.set_category(name, *category),
+            Action::EditReply { reply, doc, slots } => core.edit_reply(*reply, *doc, slots),
         }
     }
 
@@ -800,6 +914,7 @@ impl<C: NamesCore> Harness<C> {
                     .find(|other| other.id == view.id)
                     .is_some_and(|other| {
                         other.alias == view.alias
+                            && other.category == view.category
                             && other.link == view.link
                             && other.forgotten == view.forgotten
                             && view
@@ -858,6 +973,70 @@ impl<C: NamesCore> Harness<C> {
                 );
             }
         }
+        Ok(())
+    }
+
+    /// A reply just edited: a token whose alias the reply held keeps its
+    /// name, a new one names the alias's holder, and within the reply an
+    /// alias names one name (Decisions 59, 76).
+    fn check_edited_reply(
+        &mut self,
+        step: usize,
+        reply: ReplyId,
+        doc: DocId,
+        slots: &[usize],
+        old: &[(String, Option<C::Name>)],
+    ) -> Result<(), Failure> {
+        let views = self.core.names(self.core.place_of(doc));
+        let bound = self.core.reply_names(reply);
+        if bound.len() != slots.len() {
+            return fail(
+                step,
+                "a reply restores each name",
+                format!(
+                    "{reply:?}: {} tokens for {} slots",
+                    bound.len(),
+                    slots.len()
+                ),
+            );
+        }
+        let aliases: Vec<String> = (slots.iter())
+            .map(|slot| self.core.shown_alias(doc, *slot).unwrap_or_default())
+            .collect();
+        let mut forgotten = BTreeSet::new();
+        for (i, alias) in aliases.iter().enumerate() {
+            let kept = old.iter().position(|(held, _)| held == alias);
+            let want = match kept {
+                Some(j) => {
+                    if self.forgotten_tokens.contains(&(reply, j)) {
+                        forgotten.insert((reply, i));
+                    }
+                    old[j].1
+                }
+                None => {
+                    if self.forgotten_slots.contains(&(doc, slots[i])) {
+                        forgotten.insert((reply, i));
+                    }
+                    (views.iter())
+                        .find(|view| view.aliases.contains(alias))
+                        .map(|view| view.id)
+                }
+            };
+            if bound[i] != want {
+                return fail(
+                    step,
+                    "an edited reply keeps the names its aliases named (Decision 76)",
+                    format!(
+                        "{reply:?} token {i} ({alias}) is bound to {:?}, not {want:?}",
+                        bound[i]
+                    ),
+                );
+            }
+        }
+        self.forgotten_tokens.retain(|(r, _)| *r != reply);
+        self.forgotten_tokens.extend(forgotten);
+        self.reply_aliases.insert(reply, aliases);
+        self.bindings.remove(&reply);
         Ok(())
     }
 
@@ -956,8 +1135,12 @@ impl<C: NamesCore> Harness<C> {
                         .iter()
                         .find(|view| view.aliases.contains(&shown))
                         .map(|view| view.id);
-                    let agrees =
-                        holder.is_some_and(|holder| root(views, holder) == root(views, name.id));
+                    // A forgotten name shows as itself (names.md).
+                    let agrees = if name.forgotten {
+                        shown == name.alias
+                    } else {
+                        holder.is_some_and(|holder| root(views, holder) == root(views, name.id))
+                    };
                     if !agrees {
                         return fail(
                             step,
@@ -984,22 +1167,27 @@ impl<C: NamesCore> Harness<C> {
                 );
             }
             for (token, restored) in self.core.restore_reply(*reply).into_iter().enumerate() {
-                let group: Vec<&NameView<C::Name>> = match bound.get(token).copied().flatten() {
+                let id = bound.get(token).copied().flatten();
+                let group: Vec<&NameView<C::Name>> = match id {
                     Some(id) => views
                         .iter()
                         .filter(|view| root(views, view.id) == root(views, id))
                         .collect(),
                     None => Vec::new(),
                 };
+                // A forgotten name shows as itself, so its token restores
+                // nothing whatever it was merged into (names-replies.md).
+                let live = id.is_some_and(|id| views.iter().any(|v| v.id == id && !v.forgotten));
                 let forgotten = self.forgotten_tokens.contains(&(*reply, token));
                 let right = match &restored {
                     Restored::Wording(wording) => {
                         !forgotten
+                            && live
                             && group
                                 .iter()
                                 .any(|view| !view.forgotten && view.wordings.contains(wording))
                     }
-                    Restored::Nowhere => group.iter().all(|view| view.forgotten),
+                    Restored::Nowhere => !live || group.iter().all(|view| view.forgotten),
                     Restored::Unmarked => false,
                 };
                 if !right {
@@ -1014,6 +1202,34 @@ impl<C: NamesCore> Harness<C> {
                             "{reply:?} token {token} restores {restored:?}, bound to {:?}",
                             bound.get(token)
                         ),
+                    );
+                }
+            }
+        }
+        for (place, views) in &tables {
+            for view in views.iter().filter(|view| !view.forgotten) {
+                let Some(link) = view.link else {
+                    continue;
+                };
+                let Some(target) = views.iter().find(|other| other.id == link) else {
+                    return fail(
+                        step,
+                        "a live name's links pass only live names (Decision 16)",
+                        format!("{place:?}: {view:?} links to no name"),
+                    );
+                };
+                if target.forgotten {
+                    return fail(
+                        step,
+                        "a live name's links pass only live names (Decision 16)",
+                        format!("{place:?}: {view:?} links to {target:?}"),
+                    );
+                }
+                if target.category != view.category {
+                    return fail(
+                        step,
+                        "a group is one category (Decision 72)",
+                        format!("{place:?}: {view:?} links to {target:?}"),
                     );
                 }
             }

@@ -67,6 +67,18 @@ pub enum Refusal {
     /// The action does not apply to what it points at (an unmarked or
     /// forgotten occurrence, a name with no link, an empty Undo, ...).
     NotApplicable,
+    /// Decision 48: a merge of two names of different categories; the user
+    /// changes a category first. Also an Undo of an Unmerge whose two names
+    /// differ in category since.
+    OtherCategory,
+    /// Decision 52: an Undo whose opposite finds the table not as its step
+    /// left it, or a name it checks changed since, or forgotten. The step
+    /// goes all the same.
+    Changed,
+    /// Decision 46: two holders of the wording that show apart. No name is
+    /// made and the occurrences stay unmarked. Which names they are is not
+    /// carried: ids are each core's own.
+    Several,
 }
 
 pub type Outcome = Result<(), Refusal>;
@@ -118,7 +130,13 @@ pub trait NamesCore {
     fn merge(&mut self, name: &At, into: &At) -> Outcome;
     /// Unlink the very name at `name` from the group it is merged into.
     fn unmerge(&mut self, name: &At) -> Outcome;
-    /// Forget the group of the name at `name` (Decision 16).
+    /// Change the category of the group of the name at `name`: the name it
+    /// shows as and every name whose links pass through that one
+    /// (Decisions 47, 72).
+    fn set_category(&mut self, name: &At, category: Category) -> Outcome;
+    /// Forget the name at `name` and every name whose links pass through it
+    /// (Decision 16). A row passes the name it shows as, so its whole group
+    /// goes; an occurrence of a merged name passes that name alone.
     fn forget(&mut self, name: &At) -> Outcome;
     /// "New alias" for some occurrences of one name in one document.
     fn new_alias(&mut self, doc: DocId, slots: &[usize]) -> Outcome;
@@ -127,6 +145,11 @@ pub trait NamesCore {
     fn undo(&mut self, doc: DocId) -> Outcome;
     /// An AI reply made at once from the aliases the occurrences show.
     fn make_reply(&mut self, reply: ReplyId, doc: DocId, slots: &[usize]) -> Outcome;
+    /// The reply box's later edit: the reply now holds the aliases the
+    /// occurrences show. A token whose alias the reply already binds keeps
+    /// that name; only an alias new to the reply is read from the table
+    /// (Decisions 59, 76).
+    fn edit_reply(&mut self, reply: ReplyId, doc: DocId, slots: &[usize]) -> Outcome;
 
     fn place_of(&self, doc: DocId) -> PlaceId;
     /// The name the occurrence refers to, if it is marked.
