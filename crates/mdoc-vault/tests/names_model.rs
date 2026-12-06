@@ -134,12 +134,14 @@ fn fullest(view: &NameView) -> Option<String> {
     best.map(String::from)
 }
 
-fn step_name(kind: &NameStepKind) -> &NameId {
+/// The names a step's `undo` and `redo` check, and change
+/// (docs/specs/names-actions.md).
+fn checked(kind: &NameStepKind) -> Vec<&NameId> {
     match kind {
         NameStepKind::Rename { name, .. }
-        | NameStepKind::Category { name, .. }
         | NameStepKind::Merge { name, .. }
-        | NameStepKind::Unmerge { name, .. } => name,
+        | NameStepKind::Unmerge { name, .. } => vec![name],
+        NameStepKind::Category { from, .. } => from.iter().map(|(id, _)| id).collect(),
     }
 }
 
@@ -223,6 +225,11 @@ impl VaultCore {
     fn row_at(&self, at: &At) -> Result<(PlaceId, NameId), Refusal> {
         let (place, id) = self.name_at(at)?;
         let views = self.views(place);
+        // An occurrence of a name forgotten alone keeps its link, and
+        // passes nothing.
+        if view(&views, &id).forgotten {
+            return Err(Refusal::NotApplicable);
+        }
         let root = root(&views, &id);
         if view(&views, &root).forgotten {
             return Err(Refusal::NotApplicable);
@@ -530,10 +537,12 @@ impl NamesCore for VaultCore {
             // the step goes (docs/specs/names-actions.md).
             Step::Table(mut step) => {
                 entry.door.undo(&mut step).map_err(undo_refused)?;
-                let name = step_name(&step.kind);
+                // Each other step that checks a name the undo changed
+                // (Decision 52).
+                let changed = checked(&step.kind);
                 for other in &mut entry.undo {
                     if let Step::Table(other) = other
-                        && step_name(&other.kind) == name
+                        && checked(&other.kind).iter().any(|id| changed.contains(id))
                     {
                         other.at = step.at;
                     }
@@ -732,6 +741,81 @@ fn the_door_keeps_the_model_rules_3() {
 #[test]
 fn the_door_keeps_the_model_rules_4() {
     keeps_the_model_rules(226..301);
+}
+
+/// A Project with one document of two Person wordings, each named, the
+/// second merged into the first.
+fn two_merged<C: NamesCore>(core: &mut C) -> At {
+    let person = |wording: &str| Occurrence {
+        wording: wording.to_string(),
+        category: model::Category::Person,
+    };
+    core.create_place(PlaceId(1), PlaceKind::Project);
+    core.add_document(DocId(1), PlaceId(1), vec![person("Anna"), person("Boris")]);
+    assert_eq!(core.name_wording(DocId(1), &[0]), Ok(()));
+    assert_eq!(core.name_wording(DocId(1), &[1]), Ok(()));
+    let at = |slot| At::Occurrence {
+        doc: DocId(1),
+        slot,
+    };
+    assert_eq!(core.merge(&at(1), &at(0)), Ok(()));
+    at(1)
+}
+
+/// Each name's alias, category, whether it is merged and whether it is
+/// forgotten: what two cores can compare.
+type Table = Vec<(String, model::Category, bool, bool)>;
+
+fn table<C: NamesCore>(core: &C) -> Table {
+    let mut rows: Vec<_> = (core.names(PlaceId(1)).into_iter())
+        .map(|view| {
+            (
+                view.alias,
+                view.category,
+                view.link.is_some(),
+                view.forgotten,
+            )
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// Codex on #1618: a category change at an occurrence of a merged name
+/// forgotten alone passes nothing, rather than the group it was linked to.
+fn category_at_a_forgotten_occurrence<C: NamesCore>(mut core: C) -> (Outcome, Table) {
+    let boris = two_merged(&mut core);
+    assert_eq!(core.forget(&boris), Ok(()));
+    let outcome = core.set_category(&boris, model::Category::Organization);
+    (outcome, table(&core))
+}
+
+#[test]
+fn a_category_change_at_a_forgotten_occurrence_does_nothing() {
+    let (outcome, rows) = category_at_a_forgotten_occurrence(VaultCore::new());
+    assert_eq!(outcome, Err(Refusal::NotApplicable));
+    let (model_outcome, model_rows) = category_at_a_forgotten_occurrence(Model::new());
+    assert_eq!(model_outcome, outcome);
+    assert_eq!(rows, model_rows, "the door's table is the model's");
+}
+
+/// Codex on #1618: undoing a category change refreshes the merge step
+/// before it, whose name the undo changed (docs/specs/names-actions.md).
+fn undo_a_category_then_its_merge<C: NamesCore>(mut core: C) -> (Vec<Outcome>, Table) {
+    let boris = two_merged(&mut core);
+    let mut outcomes = vec![core.set_category(&boris, model::Category::Organization)];
+    outcomes.push(core.undo(DocId(1)));
+    outcomes.push(core.undo(DocId(1)));
+    (outcomes, table(&core))
+}
+
+#[test]
+fn undoing_a_category_change_then_its_merge_restores_both() {
+    let (outcomes, rows) = undo_a_category_then_its_merge(VaultCore::new());
+    assert_eq!(outcomes, vec![Ok(()); 3]);
+    let (model_outcomes, model_rows) = undo_a_category_then_its_merge(Model::new());
+    assert_eq!(model_outcomes, outcomes);
+    assert_eq!(rows, model_rows, "the door's table is the model's");
 }
 
 /// Every way the door is run, how many of the model's 3000 sequences
