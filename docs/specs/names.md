@@ -195,14 +195,13 @@ impl VaultNames {
   parses as generated.
 - `set_category` is an action, with its opposite (Decision 47). It
   changes the name `name` shows as and every name whose links pass
-  through that one, as Forget reaches a group (Decision 16), so a group's
-  live names share one category; its
-  `NameStep`'s opposite carries the whole group back (Decision 72),
-  tested on a linked name.
+  through that one, as Forget does (Decision 16), so a group's live names
+  share one category; its opposite carries the whole group back
+  (Decision 72), tested on a linked name.
 - Members already forgotten stay (Decision 83).
-- Each name it changes that has a generated alias takes its latest
-  earlier generated alias of that category, else a new one; a custom
-  alias stays.
+- Each changed name with a generated alias takes its current or latest
+  earlier generated alias of that category (the one it showed last;
+  Decisions 87, 88), else a new one; a custom alias stays.
 - `merge`: `Merged` unless `name` shows as itself, `SameGroup` when `into`
   shows as `name`, `Forgotten` for either, and `OtherCategory` when the
   two differ in category: the user changes its category first
@@ -213,7 +212,7 @@ impl VaultNames {
   one; ids, aliases and links stay. A name merged into another and
   forgotten alone then shows its own alias, not the group's.
 - Every other action on a forgotten name is `Forgotten`: none adds a
-  wording to it, renames it or moves its link.
+  wording, renames it or moves its link.
 - Every action takes the name given, linked or not. The names list's row
   is a group and acts on the name it shows as: its Rename, category,
   Merge and Forget pass that name, its Unmerge one linked name

@@ -17,6 +17,7 @@ use mdoc_names_model::{
         ReplyId, Restored,
     },
     generate::{self, Kind, Op},
+    model::Model,
 };
 use mdoc_pii::{
     Category,
@@ -31,17 +32,6 @@ use std::{
 };
 
 const KEY: [u8; 32] = [7; 32];
-
-/// Which alias an occurrence of a forgotten merged name shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shown {
-    /// The spec: the door's `shown`, which is the forgotten name itself
-    /// (docs/specs/names.md, docs/specs/names-saved.md).
-    Spec,
-    /// The model: the end of its links, forgotten or not (Decision 22 as
-    /// the model reads it).
-    Model,
-}
 
 struct Place {
     kind: PlaceKind,
@@ -71,10 +61,11 @@ struct Doc {
 
 struct VaultCore {
     vault: Vault,
-    shown: Shown,
     places: BTreeMap<PlaceId, Place>,
     docs: BTreeMap<DocId, Doc>,
-    replies: BTreeMap<ReplyId, (DocId, Vec<NameId>)>,
+    /// Each reply's document and tokens: the alias a token holds and the
+    /// name it is bound to.
+    replies: BTreeMap<ReplyId, (DocId, Vec<(String, NameId)>)>,
     /// The model compares names by a small `Copy` id.
     ids: RefCell<(HashMap<NameId, u32>, Vec<NameId>)>,
     _temp: tempfile::TempDir,
@@ -99,8 +90,20 @@ fn model_category(category: Category) -> model::Category {
 fn refused(error: NameError) -> Refusal {
     match error {
         NameError::AliasHeld { .. } => Refusal::AliasTaken,
+        NameError::OtherCategory => Refusal::OtherCategory,
+        NameError::Changed => Refusal::Changed,
         NameError::Store(error) => panic!("the store failed: {error}"),
         _ => Refusal::NotApplicable,
+    }
+}
+
+/// The door's refusal of an Undo's opposite as the model's: a name the
+/// step checks that is forgotten since, or a category with no alias left
+/// (Decision 85), is a table not as the step left it (Decision 52).
+fn undo_refused(error: NameError) -> Refusal {
+    match error {
+        NameError::Forgotten(_) | NameError::Unknown(_) | NameError::NoAlias(_) => Refusal::Changed,
+        error => refused(error),
     }
 }
 
@@ -131,22 +134,23 @@ fn fullest(view: &NameView) -> Option<String> {
     best.map(String::from)
 }
 
-fn step_name(kind: &NameStepKind) -> &NameId {
+/// The names a step's `undo` and `redo` check, and change
+/// (docs/specs/names-actions.md).
+fn checked(kind: &NameStepKind) -> Vec<&NameId> {
     match kind {
         NameStepKind::Rename { name, .. }
-        | NameStepKind::Category { name, .. }
         | NameStepKind::Merge { name, .. }
-        | NameStepKind::Unmerge { name, .. } => name,
+        | NameStepKind::Unmerge { name, .. } => vec![name],
+        NameStepKind::Category { from, .. } => from.iter().map(|(id, _)| id).collect(),
     }
 }
 
 impl VaultCore {
-    fn new(shown: Shown) -> Self {
+    fn new() -> Self {
         let temp = tempfile::tempdir().expect("a temp folder");
         let vault = Vault::open(temp.path().join("vault"), &KEY).expect("a Vault");
         VaultCore {
             vault,
-            shown,
             places: BTreeMap::new(),
             docs: BTreeMap::new(),
             replies: BTreeMap::new(),
@@ -221,6 +225,11 @@ impl VaultCore {
     fn row_at(&self, at: &At) -> Result<(PlaceId, NameId), Refusal> {
         let (place, id) = self.name_at(at)?;
         let views = self.views(place);
+        // An occurrence of a name forgotten alone keeps its link, and
+        // passes nothing.
+        if view(&views, &id).forgotten {
+            return Err(Refusal::NotApplicable);
+        }
         let root = root(&views, &id);
         if view(&views, &root).forgotten {
             return Err(Refusal::NotApplicable);
@@ -373,12 +382,9 @@ impl NamesCore for VaultCore {
                     (door.name_wordings(&[(category(of), &wording)])).map_err(refused)?;
                 match named.remove(0) {
                     Named::One(reference) => reference,
-                    // The user picks; the model's pick is a new name.
-                    Named::Several(_) => {
-                        let mut new =
-                            (door.new_name(category(of), &[&wording], None)).map_err(refused)?;
-                        new.remove(0)
-                    }
+                    // Decision 46: the user picks; the random test makes
+                    // no name and leaves the occurrences unmarked.
+                    Named::Several(_) => return Err(Refusal::Several),
                 }
             }
         };
@@ -441,9 +447,27 @@ impl NamesCore for VaultCore {
         Ok(())
     }
 
-    fn forget(&mut self, at: &At) -> Outcome {
+    fn set_category(&mut self, at: &At, to: model::Category) -> Outcome {
         let (place, root) = self.row_at(at)?;
-        self.door_for(at, place)?.forget(&root).map_err(refused)
+        if view(&self.views(place), &root).category == category(to) {
+            return Err(Refusal::NotApplicable);
+        }
+        let step = self.door_for(at, place)?.set_category(&root, category(to));
+        self.push_step(at, step.map_err(refused)?);
+        Ok(())
+    }
+
+    /// A row passes the name it shows as, so its whole group goes; an
+    /// occurrence passes the very name it refers to (Decision 16).
+    fn forget(&mut self, at: &At) -> Outcome {
+        let (place, id) = match at {
+            At::Row { .. } => self.row_at(at)?,
+            At::Occurrence { .. } => self.name_at(at)?,
+        };
+        if !Self::live(&self.views(place), &id) {
+            return Err(Refusal::NotApplicable);
+        }
+        self.door_for(at, place)?.forget(&id).map_err(refused)
     }
 
     fn new_alias(&mut self, doc: DocId, slots: &[usize]) -> Outcome {
@@ -511,20 +535,30 @@ impl NamesCore for VaultCore {
             }
             // An opposite the table refuses is skipped with a notice, and
             // the step goes (docs/specs/names-actions.md).
-            Step::Table(mut step) => match entry.door.undo(&mut step) {
-                Ok(()) => {
-                    let name = step_name(&step.kind);
-                    for other in &mut entry.undo {
-                        if let Step::Table(other) = other
-                            && step_name(&other.kind) == name
-                        {
+            Step::Table(mut step) => {
+                entry.door.undo(&mut step).map_err(undo_refused)?;
+                // Each other step that checks a name the undo changed
+                // takes its revision (Decision 52), unless another name it
+                // checks changed since: one `at` stands for all its names,
+                // and that change must still block it, as the model's
+                // per-name checks do.
+                let owner = self.places[&place].owner.as_ref().expect("a table");
+                let table = self.vault.names(owner).expect("a table").table();
+                let changed_at = |id: &NameId| {
+                    (table.names.iter().find(|name| &name.id == id)).map_or(0, |name| name.changed)
+                };
+                let changed = checked(&step.kind);
+                for other in &mut entry.undo {
+                    if let Step::Table(other) = other {
+                        let checks = checked(&other.kind);
+                        let shares = checks.iter().any(|id| changed.contains(id));
+                        let untouched = (checks.iter()).filter(|id| !changed.contains(id));
+                        if shares && untouched.into_iter().all(|id| changed_at(id) <= other.at) {
                             other.at = step.at;
                         }
                     }
                 }
-                Err(NameError::Store(error)) => panic!("the store failed: {error}"),
-                Err(_) => {}
-            },
+            }
         }
         Ok(())
     }
@@ -534,12 +568,38 @@ impl NamesCore for VaultCore {
         for slot in slots {
             let alias = self.shown_alias(doc, *slot).ok_or(Refusal::NotApplicable)?;
             let door = &self.docs[&doc].door;
-            tokens.push(door.alias_holder(&alias).expect("a shown alias is held"));
+            let holder = door.alias_holder(&alias).expect("a shown alias is held");
+            tokens.push((alias, holder));
         }
         if tokens.is_empty() {
             return Err(Refusal::NotApplicable);
         }
         self.replies.insert(reply, (doc, tokens));
+        Ok(())
+    }
+
+    /// Decisions 59, 76: a token whose alias the reply already binds keeps
+    /// that name; only an alias new to the reply is read from the table.
+    /// An edit may leave no alias: the reply keeps its id all the same.
+    fn edit_reply(&mut self, reply: ReplyId, doc: DocId, slots: &[usize]) -> Outcome {
+        let Some((of, held)) = self.replies.get(&reply) else {
+            return Err(Refusal::NotApplicable);
+        };
+        if *of != doc {
+            return Err(Refusal::NotApplicable);
+        }
+        let door = &self.docs[&doc].door;
+        let mut tokens = Vec::new();
+        for slot in slots {
+            let alias = self.shown_alias(doc, *slot).ok_or(Refusal::NotApplicable)?;
+            let bound = held.iter().find(|(was, _)| *was == alias);
+            let name = match bound {
+                Some((_, id)) => id.clone(),
+                None => door.alias_holder(&alias).expect("a shown alias is held"),
+            };
+            tokens.push((alias, name));
+        }
+        self.replies.get_mut(&reply).expect("a reply").1 = tokens;
         Ok(())
     }
 
@@ -555,13 +615,8 @@ impl NamesCore for VaultCore {
     fn shown_alias(&self, doc: DocId, slot: usize) -> Option<String> {
         let entry = self.docs.get(&doc)?;
         let reference = entry.refs.get(slot)?.as_ref()?;
-        match self.shown {
-            Shown::Spec => entry.door.shown(&reference.name).map(|view| view.alias),
-            Shown::Model => {
-                let views = self.views(entry.place);
-                Some(view(&views, &root(&views, &reference.name)).alias.clone())
-            }
-        }
+        // The door's own: a forgotten name shows as itself (names.md).
+        entry.door.shown(&reference.name).map(|view| view.alias)
     }
 
     fn restore(&self, doc: DocId, slot: usize) -> Restored {
@@ -582,7 +637,7 @@ impl NamesCore for VaultCore {
 
     fn reply_names(&self, reply: ReplyId) -> Vec<Option<u32>> {
         let tokens = &self.replies[&reply].1;
-        tokens.iter().map(|id| Some(self.intern(id))).collect()
+        tokens.iter().map(|(_, id)| Some(self.intern(id))).collect()
     }
 
     /// docs/specs/names-replies.md: the fullest wording of the name the
@@ -592,7 +647,7 @@ impl NamesCore for VaultCore {
         let (doc, tokens) = &self.replies[&reply];
         let door = &self.docs[doc].door;
         (tokens.iter())
-            .map(|id| {
+            .map(|(_, id)| {
                 let Some(shown) = door
                     .shown(id)
                     .filter(|_| door.name(id).is_some_and(|named| !named.forgotten))
@@ -642,12 +697,31 @@ fn without_moves(seed: u64) -> Vec<Op> {
         .collect()
 }
 
-/// The model's sequences from `seeds`, its moves left out, through the
-/// harness with an occurrence of a forgotten merged name showing its
-/// group's alias as the model has it (Decision 22; the spec differs, see
-/// `survey`). Shrinks the first that fails.
+/// How many reply edits the model applies in `ops`.
+fn reply_edits(ops: &[Op], aliases: bool) -> usize {
+    let mut model = check::Harness::new(Model::new());
+    model.same_aliases = aliases;
+    for (step, op) in ops.iter().enumerate() {
+        if let Some(action) = model.resolve(op) {
+            let _ = model
+                .apply(step, &action)
+                .expect("the model keeps its rules");
+        }
+    }
+    model
+        .counts
+        .get(&("edit reply", true))
+        .copied()
+        .unwrap_or(0)
+}
+
+/// The model's sequences from `seeds`, its moves left out, side by side
+/// with the model: each outcome and restoration the same, and the rules
+/// kept. The names list's rows and the aliases shown are left to the
+/// survey: the model keeps an Unfiled table its document's delete takes
+/// away (#1589). Shrinks the first that fails.
 fn keeps_the_model_rules(seeds: Range<u64>) {
-    let run = |ops: &[Op]| check::run(VaultCore::new(Shown::Model), ops).map(drop);
+    let run = |ops: &[Op]| check::run_against(VaultCore::new(), ops, false);
     let mut ran = 0;
     for seed in seeds.clone() {
         let ops = without_moves(seed);
@@ -682,6 +756,186 @@ fn the_door_keeps_the_model_rules_4() {
     keeps_the_model_rules(226..301);
 }
 
+/// A Project with one document of two Person wordings, each named, the
+/// second merged into the first.
+fn two_merged<C: NamesCore>(core: &mut C) -> At {
+    let person = |wording: &str| Occurrence {
+        wording: wording.to_string(),
+        category: model::Category::Person,
+    };
+    core.create_place(PlaceId(1), PlaceKind::Project);
+    core.add_document(DocId(1), PlaceId(1), vec![person("Anna"), person("Boris")]);
+    assert_eq!(core.name_wording(DocId(1), &[0]), Ok(()));
+    assert_eq!(core.name_wording(DocId(1), &[1]), Ok(()));
+    let at = |slot| At::Occurrence {
+        doc: DocId(1),
+        slot,
+    };
+    assert_eq!(core.merge(&at(1), &at(0)), Ok(()));
+    at(1)
+}
+
+/// Each name's alias, category, whether it is merged and whether it is
+/// forgotten: what two cores can compare.
+type Table = Vec<(String, model::Category, bool, bool)>;
+
+fn table<C: NamesCore>(core: &C) -> Table {
+    let mut rows: Vec<_> = (core.names(PlaceId(1)).into_iter())
+        .map(|view| {
+            (
+                view.alias,
+                view.category,
+                view.link.is_some(),
+                view.forgotten,
+            )
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// Codex on #1618: a category change at an occurrence of a merged name
+/// forgotten alone passes nothing, rather than the group it was linked to.
+fn category_at_a_forgotten_occurrence<C: NamesCore>(mut core: C) -> (Outcome, Table) {
+    let boris = two_merged(&mut core);
+    assert_eq!(core.forget(&boris), Ok(()));
+    let outcome = core.set_category(&boris, model::Category::Organization);
+    (outcome, table(&core))
+}
+
+#[test]
+fn a_category_change_at_a_forgotten_occurrence_does_nothing() {
+    let (outcome, rows) = category_at_a_forgotten_occurrence(VaultCore::new());
+    assert_eq!(outcome, Err(Refusal::NotApplicable));
+    let (model_outcome, model_rows) = category_at_a_forgotten_occurrence(Model::new());
+    assert_eq!(model_outcome, outcome);
+    assert_eq!(rows, model_rows, "the door's table is the model's");
+}
+
+/// Codex on #1618: undoing a category change refreshes the merge step
+/// before it, whose name the undo changed (docs/specs/names-actions.md).
+fn undo_a_category_then_its_merge<C: NamesCore>(mut core: C) -> (Vec<Outcome>, Table) {
+    let boris = two_merged(&mut core);
+    let mut outcomes = vec![core.set_category(&boris, model::Category::Organization)];
+    outcomes.push(core.undo(DocId(1)));
+    outcomes.push(core.undo(DocId(1)));
+    (outcomes, table(&core))
+}
+
+#[test]
+fn undoing_a_category_change_then_its_merge_restores_both() {
+    let (outcomes, rows) = undo_a_category_then_its_merge(VaultCore::new());
+    assert_eq!(outcomes, vec![Ok(()); 3]);
+    let (model_outcomes, model_rows) = undo_a_category_then_its_merge(Model::new());
+    assert_eq!(model_outcomes, outcomes);
+    assert_eq!(rows, model_rows, "the door's table is the model's");
+}
+
+/// One document merges Boris into Anna and changes the group's category;
+/// the names list renames Anna; the document unmerges Boris and undoes
+/// that. The category's Undo is then `Changed`: undoing the unmerge
+/// changed Boris alone, and must not hide Anna's rename (Decision 52).
+fn undo_after_another_rename<C: NamesCore>(mut core: C) -> Vec<Outcome> {
+    let boris = two_merged(&mut core);
+    let mut outcomes = vec![core.set_category(&boris, model::Category::Organization)];
+    let anna = (core.names(PlaceId(1)).into_iter())
+        .find(|view| view.link.is_none())
+        .expect("the group's root")
+        .alias;
+    let row = At::Row {
+        place: PlaceId(1),
+        alias: anna,
+    };
+    outcomes.push(core.rename(&row, "CLIENT"));
+    outcomes.push(core.unmerge(&boris));
+    outcomes.push(core.undo(DocId(1)));
+    outcomes.push(core.undo(DocId(1)));
+    outcomes
+}
+
+#[test]
+fn an_undo_does_not_hide_another_rename_of_a_name_its_step_checks() {
+    let outcomes = undo_after_another_rename(VaultCore::new());
+    assert_eq!(outcomes.last(), Some(&Err(Refusal::Changed)));
+    assert_eq!(outcomes, undo_after_another_rename(Model::new()));
+}
+
+/// A name that holds "Peter" and "Peter Jackson": a reply made from the
+/// short occurrence restores the fullest wording, the group's primary
+/// one (names-replies.md). The gate compares a token by its group's
+/// wordings only, so the very wording is compared here.
+fn restore_a_two_wording_reply<C: NamesCore>(mut core: C) -> Vec<Restored> {
+    let person = |wording: &str| Occurrence {
+        wording: wording.to_string(),
+        category: model::Category::Person,
+    };
+    core.create_place(PlaceId(1), PlaceKind::Project);
+    core.add_document(
+        DocId(1),
+        PlaceId(1),
+        vec![person("Peter"), person("Peter Jackson")],
+    );
+    assert_eq!(core.name_wording(DocId(1), &[0]), Ok(()));
+    let peter = At::Occurrence {
+        doc: DocId(1),
+        slot: 0,
+    };
+    assert_eq!(core.add_wording(DocId(1), &[1], &peter), Ok(()));
+    assert_eq!(core.make_reply(ReplyId(1), DocId(1), &[0, 1]), Ok(()));
+    core.restore_reply(ReplyId(1))
+}
+
+#[test]
+fn a_reply_restores_a_name_s_fullest_wording_as_the_model_does() {
+    let restored = restore_a_two_wording_reply(VaultCore::new());
+    let full = Restored::Wording("Peter Jackson".to_string());
+    assert_eq!(restored, vec![full.clone(), full]);
+    assert_eq!(restored, restore_a_two_wording_reply(Model::new()));
+}
+
+/// Seed 189 of the survey, shrunk: a name renamed back to a generated
+/// alias of another category keeps it when its category turns to that
+/// one, as the model does (Decision 87).
+#[test]
+fn a_category_change_keeps_a_current_alias_as_the_model_does() {
+    use generate::op;
+    let ops = [
+        op(Kind::AddDocument, 2, 35704, 0),
+        op(Kind::Name, 20312, 55422, 38054),
+        op(Kind::SetCategory, 38744, 8955, 19263),
+        op(Kind::Rename, 7332, 52775, 46727),
+        op(Kind::Name, 13266, 42913, 60045),
+        op(Kind::Undo, 47367, 26269, 13400),
+        op(Kind::SetCategory, 20760, 56140, 15680),
+    ];
+    check::run_against(VaultCore::new(), &ops, true).expect("the model's restorations");
+}
+
+/// Decision 88: a category change undone takes back the generated alias
+/// the name left last, PERSON_1, not the one it took last, PERSON_8
+/// (survey seed 2295 shrunk). The model still reads it the other way
+/// (#1589), so the door runs alone.
+#[test]
+fn undoing_a_category_change_takes_back_the_alias_shown_last() {
+    use generate::op;
+    let ops = [
+        op(Kind::AddDocument, 0, 872, 0),
+        op(Kind::AddDocument, 1, 47911, 0),
+        op(Kind::AddDocument, 2, 17995, 0),
+        op(Kind::Name, 48595, 7626, 7008),
+        op(Kind::Rename, 41591, 24442, 33374),
+        op(Kind::AddDocument, 27185, 22084, 61760),
+        op(Kind::Undo, 39945, 0, 0),
+        op(Kind::SetCategory, 22291, 56117, 42841),
+        op(Kind::Undo, 57173, 38158, 52479),
+    ];
+    let harness = check::run(VaultCore::new(), &ops).expect("the rules");
+    assert_eq!(
+        harness.core.shown_alias(DocId(4), 3).as_deref(),
+        Some("PERSON_1")
+    );
+}
+
 /// Every way the door is run, how many of the model's 3000 sequences
 /// pass, and each rule that fails with how often and its first seed
 /// shrunk; it outlasts nextest's timeout: `cargo test -p mdoc-vault --test
@@ -690,23 +944,20 @@ fn the_door_keeps_the_model_rules_4() {
 #[ignore = "a report for #1589, not a check"]
 fn survey() {
     type Check = fn(&[Op]) -> Result<(), Failure>;
-    let modes: [(&str, Check); 4] = [
-        ("run, shown as the spec", |ops| {
-            check::run(VaultCore::new(Shown::Spec), ops).map(drop)
+    let modes: [(&str, bool, Check); 3] = [
+        ("run", true, |ops| {
+            check::run(VaultCore::new(), ops).map(drop)
         }),
-        ("run, shown as the model", |ops| {
-            check::run(VaultCore::new(Shown::Model), ops).map(drop)
+        ("against the model, no aliases", false, |ops| {
+            check::run_against(VaultCore::new(), ops, false)
         }),
-        ("against the model, no aliases", |ops| {
-            check::run_against(VaultCore::new(Shown::Model), ops, false)
-        }),
-        ("against the model, aliases", |ops| {
-            check::run_against(VaultCore::new(Shown::Model), ops, true)
+        ("against the model, aliases", true, |ops| {
+            check::run_against(VaultCore::new(), ops, true)
         }),
     ];
     let threads = std::thread::available_parallelism().map_or(4, usize::from) as u64;
     let seeds = 3000;
-    for (mode, check) in modes {
+    for (mode, aliases, check) in modes {
         let outcomes: Vec<(u64, Option<&'static str>)> = std::thread::scope(|scope| {
             let workers: Vec<_> = (0..threads)
                 .map(|worker| {
@@ -724,6 +975,11 @@ fn survey() {
                 .collect()
         });
         let passed = outcomes.iter().filter(|(_, rule)| rule.is_none()).count();
+        let edited: Vec<usize> = (outcomes.iter())
+            .filter(|(_, rule)| rule.is_none())
+            .map(|(seed, _)| reply_edits(&without_moves(*seed), aliases))
+            .filter(|edits| *edits > 0)
+            .collect();
         let mut failed: BTreeMap<&'static str, (u64, u64)> = BTreeMap::new();
         for (seed, rule) in outcomes {
             if let Some(rule) = rule {
@@ -732,7 +988,11 @@ fn survey() {
                 entry.1 = entry.1.min(seed);
             }
         }
-        println!("== {mode}: {passed} of {seeds} passed");
+        println!(
+            "== {mode}: {passed} of {seeds} passed; {} of them edit a reply, {} edits in all",
+            edited.len(),
+            edited.iter().sum::<usize>()
+        );
         for (rule, (count, seed)) in failed {
             let fails = |ops: &[Op]| check(ops).is_err_and(|failure| failure.rule == rule);
             let ops = check::shrink(&without_moves(seed), fails);
