@@ -7,7 +7,8 @@
 //! - **A failure** prints its seed and its shortest sequence, ready to paste
 //!   into [`FOUND`], where it stays as a fixed test.
 use mdoc_names_model::{
-    check::{Failure, run, run_against, search},
+    check::{Action, Failure, Harness, actions_against, run, run_against, search},
+    core::{At, Category, DocId, Occurrence, PlaceId},
     generate::{Kind, Op, op, sequence},
     model::{Flaws, Model},
 };
@@ -133,6 +134,18 @@ fn a_move_that_merges_names_held_apart_is_caught() {
 }
 
 #[test]
+fn a_delete_that_keeps_an_unfiled_table_is_caught() {
+    let flaws = Flaws {
+        delete_keeps_unfiled_table: true,
+        ..Flaws::default()
+    };
+    assert_eq!(
+        caught(flaws),
+        "a deleted document's Unfiled table is gone (Decision 66)"
+    );
+}
+
+#[test]
 fn a_rename_that_rebinds_a_reply_to_a_homonym_is_caught() {
     let flaws = Flaws {
         rename_rebinds_replies: true,
@@ -190,6 +203,107 @@ fn a_core_compared_with_the_model() {
     let compared =
         run_against(Model::with_flaws(flawed), &found.ops, true).expect_err("and compared");
     assert!(compared.step <= found.failure.step, "{compared}");
+}
+
+#[test]
+fn a_redo_onto_another_name_is_caught_by_the_comparison() {
+    // #1628's review: a Redo that leaves an occurrence on another name of
+    // its group restores and shows the same; only which name it refers to
+    // tells it apart.
+    let flaws = Flaws {
+        redo_marks_the_root: true,
+        ..Flaws::default()
+    };
+    let compared = |ops: &[Op]| run_against(Model::with_flaws(flaws), ops, true);
+    let found = search(FLAW_SEEDS, None, compared).expect_err("the comparison catches it");
+    assert_eq!(found.failure.rule, "the same names as the model", "{found}");
+    // Without the same aliases too, where no other occurrence shares the
+    // name: one Peter, renamed by New alias, undone, its new name merged
+    // into the old one from the names list, then redone. Which name of
+    // the core each name of the model is, held since the New alias, tells
+    // the root apart from the merged name.
+    let a = DocId(1);
+    let place = PlaceId(1);
+    let row = |alias: &str| At::Row {
+        place,
+        alias: alias.to_owned(),
+    };
+    let actions = [
+        Action::NewProject(place),
+        Action::AddDocument {
+            doc: a,
+            place,
+            new_unfiled: false,
+            text: vec![Occurrence {
+                wording: "Peter".to_owned(),
+                category: Category::Person,
+            }],
+        },
+        Action::Name {
+            doc: a,
+            slots: vec![0],
+        },
+        Action::NewAlias {
+            doc: a,
+            slots: vec![0],
+        },
+        Action::Undo(a),
+        Action::Merge {
+            name: row("PERSON_2"),
+            into: row("PERSON_1"),
+        },
+        Action::Redo(a),
+    ];
+    actions_against(Model::new(), &actions, false).expect("the model agrees with itself");
+    let failure = actions_against(Model::with_flaws(flaws), &actions, false)
+        .expect_err("the comparison catches it");
+    assert_eq!(failure.step, 6, "{failure}");
+    assert_eq!(failure.rule, "the same names as the model", "{failure}");
+}
+
+#[test]
+fn a_kept_unfiled_table_is_caught_whatever_its_rows_show() {
+    // #1620's review: a row that already shows the probe's alias would
+    // refuse a rename to it as no change; the probe takes one no name holds.
+    let flaws = Flaws {
+        delete_keeps_unfiled_table: true,
+        ..Flaws::default()
+    };
+    let mut harness = Harness::new(Model::with_flaws(flaws));
+    let (doc, place) = (DocId(1), PlaceId(2));
+    let row = |alias: &str| At::Row {
+        place,
+        alias: alias.to_owned(),
+    };
+    let actions = [
+        Action::AddDocument {
+            doc,
+            place,
+            new_unfiled: true,
+            text: vec![Occurrence {
+                wording: "Boris".to_owned(),
+                category: Category::Person,
+            }],
+        },
+        Action::Name {
+            doc,
+            slots: vec![0],
+        },
+        Action::Rename {
+            name: row("PERSON_1"),
+            alias: "GONE0".to_owned(),
+        },
+    ];
+    for (step, action) in actions.iter().enumerate() {
+        assert_eq!(harness.apply(step, action).expect("the rules"), Ok(()));
+    }
+    let failure = harness
+        .apply(3, &Action::DeleteDocument(doc))
+        .expect_err("the kept table is caught");
+    assert_eq!(
+        failure.rule,
+        "a deleted document's Unfiled table is gone (Decision 66)"
+    );
 }
 
 /// Every action is reached, applied and refused, so no rule is checked
