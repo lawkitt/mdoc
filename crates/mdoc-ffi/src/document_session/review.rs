@@ -92,7 +92,7 @@ pub(crate) struct ReviewText {
     /// Where the review's new identities get their id and alias: its
     /// Project's mapping, or its own while Unfiled. A review that replaces
     /// this one asks it too.
-    numbers: Arc<mdoc_pii::numbering::Numbers>,
+    numbers: Arc<mdoc_pii::local_names::LocalNames>,
     /// Following or joining the Project merged again names this review's
     /// Undo took apart, and no save has told the app yet
     /// (`SavedVaultChange::names_stay_merged`).
@@ -154,8 +154,8 @@ impl ReviewText {
     }
 
     /// The review asks `numbers` for new identities from now on.
-    pub(crate) fn set_numbers(&mut self, numbers: Arc<mdoc_pii::numbering::Numbers>) {
-        self.review.set_numbering(numbers.clone());
+    pub(crate) fn set_numbers(&mut self, numbers: Arc<mdoc_pii::local_names::LocalNames>) {
+        numbers.attach(&mut self.review);
         self.numbers = numbers;
     }
 

@@ -4,7 +4,7 @@
 
 use crate::app::clock;
 use mdoc_pii::{
-    numbering::Numbers,
+    local_names::LocalNames,
     restore::{ExportedIdentity, RestoreMap},
 };
 use mdoc_vault::{Colour, Mapping, Project, ProjectSummary};
@@ -48,9 +48,9 @@ pub(in crate::workspace) struct Projects {
     /// generation: an older load ending is not the reload.
     pub(in crate::workspace) reloading:
         std::collections::HashMap<mdoc_store::document_id::VaultId, u64>,
-    /// Each Project's numbering, which its open members' reviews ask for
-    /// new identities ([`Mapping::numbers`]).
-    numbers: std::collections::HashMap<String, std::sync::Arc<Numbers>>,
+    /// Each Project's door to its names, which its open members' reviews
+    /// ask for new identities: a stand-in for the Vault's table until #1597.
+    numbers: std::collections::HashMap<String, std::sync::Arc<LocalNames>>,
 }
 
 impl Projects {
@@ -90,24 +90,26 @@ impl Projects {
         self.projects.is_empty()
     }
 
-    /// Project `id`'s numbering, made from its mapping the first time.
-    pub(in crate::workspace) fn numbers(&mut self, id: &str) -> Option<std::sync::Arc<Numbers>> {
+    /// Project `id`'s door, made from its mapping the first time.
+    pub(in crate::workspace) fn numbers(&mut self, id: &str) -> Option<std::sync::Arc<LocalNames>> {
         if let Some(numbers) = self.numbers.get(id) {
             return Some(numbers.clone());
         }
-        let numbers = std::sync::Arc::new(self.project(id)?.mapping.numbers(0));
+        let mapping = &self.project(id)?.mapping;
+        let numbers = LocalNames::seeded(&mapping.numbers(0), &mapping.exported());
         self.numbers.insert(id.to_string(), numbers.clone());
         Some(numbers)
     }
 
-    /// Project `id`'s mapping changed: its numbering learns its aliases,
-    /// and the mapping keeps what the numbering gave.
+    /// Project `id`'s mapping changed: its door learns its names and
+    /// aliases, and the mapping keeps what the door gave.
     pub(in crate::workspace) fn numbered(&mut self, id: &str) {
         let Some(numbers) = self.numbers.get(id).cloned() else {
             return;
         };
         if let Some(project) = self.projects.iter_mut().find(|p| p.id == id) {
-            numbers.learn_all(
+            numbers.adopt(&project.mapping.exported());
+            numbers.learn(
                 (project.mapping.identities.iter())
                     .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.clone())),
             );
