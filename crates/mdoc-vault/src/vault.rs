@@ -1110,6 +1110,10 @@ thread_local! {
     /// no `commit.enc` and before it reads.
     pub(crate) static AFTER_PROBE: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::Cell::new(None) };
+    /// Run once by this thread's next record read, with the file open and
+    /// before its bytes are read.
+    pub(crate) static AFTER_OPEN: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
 }
 
 impl Access {
@@ -1232,8 +1236,10 @@ impl Access {
     /// `read` of a Project, Document, Reply or table, as no pending commit
     /// has it: with no `commit.enc` before it or after it, every commit it
     /// may have seen part of was whole by then. One found is finished under
-    /// `.lock`, which is held for `read` again. A thread that holds `.lock`
-    /// already finished one on taking it; a crashed handle reads as it is.
+    /// `.lock`, which is held for `read` again; so is a `read` that found
+    /// its file damaged, as one zeroed by a removal while it was open reads.
+    /// A thread that holds `.lock` already finished one on taking it; a
+    /// crashed handle reads as it is.
     pub(crate) fn settled<T>(
         &self,
         read: impl Fn() -> Result<T, VaultError>,
@@ -1247,7 +1253,8 @@ impl Access {
                 paused();
             }
             let read = read();
-            if !commit::pending(&self.root)? {
+            let damaged = matches!(read, Err(VaultError::Damaged { .. }));
+            if !damaged && !commit::pending(&self.root)? {
                 return read;
             }
         }

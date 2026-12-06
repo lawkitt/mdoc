@@ -301,6 +301,34 @@ fn a_read_that_found_no_commit_finishes_one_made_before_it_reads() {
     assert_eq!(seen_by(&reader, &ids), seen(AFTER));
 }
 
+/// A read paused with its reply open, while another handle commits that
+/// reply's removal, which zeroes the file: no `commit.enc` is left to find,
+/// and the read, which found the bytes damaged, reads again under `.lock`.
+#[test]
+fn a_read_of_a_record_removed_while_open_finds_it_gone() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let (at, gone) = (root.clone(), ids.gone.clone());
+    crate::vault::AFTER_OPEN.set(Some(Box::new(move || {
+        let writer = Vault::open(&at, &KEY).unwrap();
+        let lock = writer.write_lock().unwrap();
+        let remove = Entry::Remove {
+            kind: ObjectKind::Reply,
+            id: gone,
+        };
+        writer.commit(&lock, vec![remove]).unwrap();
+        assert!(!commit_path(&at).exists());
+    })));
+    assert!(matches!(
+        reader.reply(&ids.gone),
+        Err(VaultError::NotFound { .. })
+    ));
+    assert!(crate::vault::AFTER_OPEN.take().is_none(), "never paused");
+    assert_clean(&root);
+}
+
 /// A handle open before another stopped after the commit point finishes
 /// the commit at its next read, and notes it in its summaries.
 #[test]
