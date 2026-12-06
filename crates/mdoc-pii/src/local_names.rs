@@ -42,7 +42,7 @@ impl Name {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Table {
     revision: u64,
     names: Vec<Name>,
@@ -137,6 +137,26 @@ impl LocalNames {
         self.lock().retired.contains(alias)
     }
 
+    /// A new name holding `alias` and no wording, unless a name holds it.
+    pub fn claim(&self, category: Category, alias: &str) -> Result<NameId, NameError> {
+        self.act(|table| {
+            if let Some(&by) = table.aliases.get(alias) {
+                let by = table.names[by].id.clone();
+                return Err(NameError::AliasHeld {
+                    alias: alias.to_string(),
+                    by,
+                });
+            }
+            let id = super::new_key();
+            table.push(Name {
+                id: id.clone(),
+                custom: false,
+                ..Name::alias_only(alias.to_string(), category)
+            });
+            Ok(id)
+        })
+    }
+
     /// The aliases its mapping retired.
     pub fn reserved(&self) -> Vec<String> {
         let mut aliases: Vec<String> = self.lock().retired.iter().cloned().collect();
@@ -187,21 +207,30 @@ impl LocalNames {
     /// `review` asks this table from now on, which first takes every name
     /// and alias the review holds, as it was asking before.
     pub fn attach(self: &Arc<Self>, review: &mut Review) {
+        self.attach_as(review, false);
+    }
+
+    /// [`Self::attach`]; `own`: the table is the review's alone (one it
+    /// was restored or moved with), whose names the next table it takes
+    /// learns too. A shared table's other names stay with their owner.
+    pub(crate) fn attach_as(self: &Arc<Self>, review: &mut Review, own: bool) {
         self.adopt(&review.held_names());
-        let before = review.names.names.names();
-        self.adopt(&(before.iter().map(exported).collect::<Vec<_>>()));
         self.learn(review.text_tokens.iter().cloned());
-        if let Some(local) = &review.names.local {
+        if review.names.own
+            && let Some(local) = &review.names.local
+        {
+            let before = local.names();
+            self.adopt(&(before.iter().map(exported).collect::<Vec<_>>()));
+            let given = (before.iter())
+                .flat_map(|n| std::iter::once(&n.alias).chain(&n.earlier))
+                .filter_map(|alias| parse_alias(alias));
+            self.learn_given(given.collect::<Vec<_>>());
             self.reserve(local.reserved());
         }
-        let given = (before
-            .iter()
-            .flat_map(|n| std::iter::once(&n.alias).chain(&n.earlier)))
-        .filter_map(|alias| parse_alias(alias));
-        self.learn_given(given.collect::<Vec<_>>());
         review.set_door(super::Door {
             names: self.clone(),
             local: Some(self.clone()),
+            own,
         });
     }
 
@@ -218,6 +247,33 @@ impl LocalNames {
         let answer = rule(&mut table)?;
         table.revision += 1;
         Ok(answer)
+    }
+
+    /// [`Self::act`] for a rule that may be refused after it changed some
+    /// of the table: it runs on a copy, kept only when it answers `Ok`.
+    fn staged<T>(
+        &self,
+        rule: impl FnOnce(&mut Table) -> Result<T, NameError>,
+    ) -> Result<T, NameError> {
+        self.act(|table| {
+            let mut copy = table.clone();
+            let answer = rule(&mut copy)?;
+            *table = copy;
+            Ok(answer)
+        })
+    }
+
+    fn staged_step(
+        &self,
+        kind: impl FnOnce(&mut Table) -> Result<NameStepKind, NameError>,
+    ) -> Result<NameStep, NameError> {
+        self.staged(|table| {
+            let kind = kind(table)?;
+            Ok(NameStep {
+                at: table.revision + 1,
+                kind,
+            })
+        })
     }
 
     fn step(
@@ -482,7 +538,7 @@ impl Names for LocalNames {
         self.lock().next_alias(category)
     }
     fn name_wordings(&self, asked: &[(Category, &str)]) -> Result<Vec<Named>, NameError> {
-        self.act(|table| {
+        self.staged(|table| {
             let mut answers = Vec::with_capacity(asked.len());
             for &(category, wording) in asked {
                 let holders: Vec<(usize, u32)> = (0..table.names.len())
@@ -557,7 +613,7 @@ impl Names for LocalNames {
         self.step(|table| table.rename(name, alias))
     }
     fn set_category(&self, name: &str, category: Category) -> Result<NameStep, NameError> {
-        self.step(|table| {
+        self.staged_step(|table| {
             let at = table.live(name)?;
             let members = table.group(at);
             let from = (members.iter())
@@ -692,7 +748,7 @@ impl LocalNames {
         to: Category,
         again: bool,
     ) -> Result<u64, NameError> {
-        self.act(|table| {
+        self.staged(|table| {
             let at = table.live(name)?;
             let members = table.group(at);
             let ids: Vec<&NameId> = members.iter().map(|&m| &table.names[m].id).collect();
@@ -822,5 +878,32 @@ mod tests {
         assert_eq!(names.name(&b).unwrap().category, Category::Person);
         names.redo(&mut step).unwrap();
         assert_eq!(names.name(&a).unwrap().alias, "ORG_1");
+    }
+
+    #[test]
+    fn a_batch_refused_part_way_leaves_the_table_as_it_was() {
+        let names = LocalNames::new();
+        names.learn_given([(Category::Person, MAX_ALIAS_NUMBER - 1)]);
+        let asked = [(Category::Person, "Ann"), (Category::Person, "Bob")];
+        let before = names.revision();
+        assert_eq!(
+            names.name_wordings(&asked),
+            Err(NameError::NoAlias(Category::Person))
+        );
+        assert!(names.names().is_empty());
+        assert_eq!(names.revision(), before);
+    }
+
+    #[test]
+    fn a_claimed_alias_is_refused_to_the_next_claim() {
+        let names = LocalNames::new();
+        let first = names.claim(Category::Person, "PERSON_1").unwrap();
+        assert_eq!(
+            names.claim(Category::Person, "PERSON_1"),
+            Err(NameError::AliasHeld {
+                alias: "PERSON_1".into(),
+                by: first
+            })
+        );
     }
 }

@@ -384,7 +384,7 @@ impl Review {
         // Its own door, until its document's owner gives one, holds every
         // alias it holds or was given to keep.
         let names = super::local_names::LocalNames::new();
-        names.attach(&mut review);
+        names.attach_as(&mut review, true);
         names.learn(saved.occupied_tokens);
         names.reserve(saved.reserved_tokens);
         // Saved from this text: it counts as scanned, unless the caller

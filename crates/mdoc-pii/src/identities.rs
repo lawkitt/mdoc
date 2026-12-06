@@ -669,6 +669,8 @@ impl Review {
     /// Forget the Project's identity `key` here: each identity with that
     /// key now or at any point of undo history.
     pub fn forget_project_identity(&mut self, key: &str) {
+        // Its door keeps its id and aliases and no wording of it.
+        let _ = self.names.names.forget(key);
         let store = &self.identities;
         // The key an identity shows in a state: its edit there, else as
         // created. One rekeyed in every state (a move's new id, #1569) no
@@ -1147,8 +1149,8 @@ impl Review {
     }
     pub fn rename_identity(&mut self, id: u64, alias: &str) -> Result<(), String> {
         self.revision.advance();
-        if self.retired_alias(alias) {
-            return Err("That alias was retired by the Project. Choose another alias.".into());
+        if let Some(refusal) = self.alias_refusal(id, alias) {
+            return Err(refusal.into());
         }
         if !valid_replacement(alias) {
             return Err("Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".into());
@@ -1726,21 +1728,52 @@ impl Review {
                 .any(|retired| retired.iter().any(|a| a == alias))
             || (self.candidates.variants.iter()).any(|variant| variant.replacement == alias)
     }
-    /// Whether `alias` was retired by the Project: its door was given it
-    /// to keep ([`Self::reserve_aliases`]).
-    fn retired_alias(&self, alias: &str) -> bool {
-        (self.names.local.as_ref()).is_some_and(|local| local.retired(alias))
+    /// Why identity `id` may not take `alias` that its door holds: the
+    /// Project retired it ([`Self::reserve_aliases`]), or a name that is no
+    /// identity here holds it (#1527 Decision 27). The identity's own
+    /// aliases, now or earlier, and a token of its text are no refusal.
+    fn alias_refusal(&self, id: u64, alias: &str) -> Option<&'static str> {
+        let holder = self.names.names.alias_holder(alias)?;
+        let identity = self.identity(id)?;
+        if identity.key == holder
+            || identity.alias == alias
+            || self
+                .identities
+                .retired_aliases(id)
+                .iter()
+                .any(|a| a == alias)
+            || self.text_tokens.contains(alias)
+        {
+            return None;
+        }
+        if (self.names.local.as_ref()).is_some_and(|local| local.retired(alias)) {
+            return Some("That alias was retired by the Project. Choose another alias.");
+        }
+        let here = (self.identities.ids()).any(|other| {
+            self.identities.get(other).is_some_and(|i| {
+                i.key == holder
+                    || i.alias == alias
+                    || self
+                        .identities
+                        .retired_aliases(other)
+                        .iter()
+                        .any(|a| a == alias)
+            })
+        });
+        (!here).then_some("That alias belongs to another identity. Use Assign or Merge instead.")
     }
     /// Preview without reserving a token or mutating policy on every render:
     /// the door's next alias, or the first after it nothing here takes.
     pub fn next_alias(&self, category: Category) -> String {
+        // Past the last number a generated alias takes, as the numbering
+        // did: never one held, so a new name never waits for one.
         let from = (self.names.names.next_alias(category))
             .and_then(|alias| parse_alias(&alias))
-            .map_or(MAX_ALIAS_NUMBER, |(_, number)| number);
-        (from..=MAX_ALIAS_NUMBER)
+            .map_or(MAX_ALIAS_NUMBER + 1, |(_, number)| number);
+        (from..)
             .map(|number| format!("{}_{number}", category.token()))
             .find(|alias| !self.alias_taken(alias))
-            .unwrap_or_else(|| format!("{}_{MAX_ALIAS_NUMBER}", category.token()))
+            .expect("a number no alias takes")
     }
     /// A new identity's id and alias from its door, a name holding
     /// `wording` (or, with none, only the alias): the alias is its for good.
@@ -1751,11 +1784,7 @@ impl Review {
                 (Some(wording), _) => (self.names.names)
                     .new_name(category, &[wording], Some(&alias))
                     .map(|made| made[0].name.clone()),
-                (None, Some(local)) => {
-                    let id = super::new_key();
-                    local.adopt(&[held(&id, &alias, category, false, Vec::new())]);
-                    Ok(id)
-                }
+                (None, Some(local)) => local.claim(category, &alias),
                 (None, None) => Err(NameError::NoWording),
             };
             match made {
@@ -1845,12 +1874,16 @@ impl Review {
     /// A Vault move's numbering: the review numbers past it, as a door of
     /// its own, until #1595 moves documents through the table.
     pub fn set_numbering(&mut self, numbering: Arc<super::numbering::Numbers>) {
-        super::local_names::LocalNames::from_numbers(&numbering).attach(self);
+        super::local_names::LocalNames::from_numbers(&numbering).attach_as(self, true);
     }
     /// Where this review's new identities get their id and alias: its
     /// owner's names (docs/specs/names.md).
     pub fn set_names(&mut self, names: Arc<dyn Names>) {
-        self.set_door(super::Door { names, local: None });
+        self.set_door(super::Door {
+            names,
+            local: None,
+            own: false,
+        });
     }
     /// Its door is `door` from now on; the index takes each wording the
     /// door holds of its identities, where it has none for it.

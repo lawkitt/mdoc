@@ -4378,3 +4378,83 @@ fn the_index_reads_its_names_wordings_from_the_door() {
         (key.as_str(), "PERSON_4")
     );
 }
+
+/// Review of #1626, finding 1: a custom alias at the last generated number
+/// leaves the next new name an alias past it, never a wait.
+#[test]
+fn a_new_name_after_the_last_number_takes_one_past_it() {
+    let mut review = Review::default();
+    let ann = (review.add_manual("Ann met Bob.", 0..3, Category::Person)).unwrap();
+    let ann = review.variant_identity(ann).unwrap();
+    let last = format!("PERSON_{}", crate::restore::MAX_ALIAS_NUMBER);
+    review.rename_identity(ann, &last).unwrap();
+    let bob = (review.add_manual("Ann met Bob.", 8..11, Category::Person)).unwrap();
+    let bob = review.variant_identity(bob).unwrap();
+    let alias = &review.identity(bob).unwrap().alias;
+    assert_eq!(
+        *alias,
+        format!("PERSON_{}", crate::restore::MAX_ALIAS_NUMBER + 1)
+    );
+}
+
+/// Review of #1626, finding 2: a review that leaves a shared door for
+/// another takes its own names there, not the other names of the first.
+#[test]
+fn a_review_takes_only_its_own_names_to_its_next_door() {
+    let first = crate::local_names::LocalNames::new();
+    let mut other = Review::default();
+    first.attach(&mut other);
+    (other.add_manual("Zed paid.", 0..3, Category::Person)).unwrap();
+    let mut review = Review::default();
+    first.attach(&mut review);
+    let ann = (review.add_manual("Ann signed.", 0..3, Category::Person)).unwrap();
+    let ann = review
+        .identity(review.variant_identity(ann).unwrap())
+        .unwrap()
+        .key
+        .clone();
+    let next = crate::local_names::LocalNames::new();
+    next.attach(&mut review);
+    assert!(next.name(&ann).is_some());
+    assert!(!(next.names().iter()).any(|name| name.wordings.iter().any(|(_, w)| &**w == "Zed")));
+}
+
+/// Review of #1626, findings 4 and 5: a rename to an alias another
+/// member's name holds is refused, and one retired for the Project too,
+/// but a name takes back its own earlier alias.
+#[test]
+fn a_rename_is_refused_an_alias_another_members_name_holds() {
+    let shared = crate::local_names::LocalNames::new();
+    let (mut first, mut second) = (Review::default(), Review::default());
+    shared.attach(&mut first);
+    shared.attach(&mut second);
+    let ann = (first.add_manual("Ann signed.", 0..3, Category::Person)).unwrap();
+    let ann = first.variant_identity(ann).unwrap();
+    first.rename_identity(ann, "CLIENT").unwrap();
+    let bob = (second.add_manual("Bob paid.", 0..3, Category::Person)).unwrap();
+    let bob = second.variant_identity(bob).unwrap();
+    assert!(second.rename_identity(bob, "CLIENT").is_err());
+    second.reserve_aliases(&["CLIENT".to_string()]);
+    first.rename_identity(ann, "BUYER").unwrap();
+    first.rename_identity(ann, "CLIENT").unwrap();
+    assert!(second.rename_identity(bob, "BUYER").is_err());
+}
+
+/// Review of #1626, finding 6: a Project's Forget leaves no wording of the
+/// name in the door, which keeps its id and alias.
+#[test]
+fn a_project_forget_erases_the_names_wordings_in_the_door() {
+    let mut review = Review::default();
+    let ann = (review.add_manual("Ann signed.", 0..3, Category::Person)).unwrap();
+    let identity = review
+        .identity(review.variant_identity(ann).unwrap())
+        .unwrap()
+        .clone();
+    review.forget_project_identity(&identity.key);
+    let name = review.names().name(&identity.key).unwrap();
+    assert!(name.forgotten && name.wordings.is_empty());
+    assert_eq!(
+        review.names().alias_holder(&identity.alias),
+        Some(identity.key)
+    );
+}

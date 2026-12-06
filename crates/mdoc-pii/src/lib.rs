@@ -235,6 +235,8 @@ struct Door {
     /// The same table when it is a [`local_names::LocalNames`], which takes
     /// names and aliases the review brings from its mapping by hand.
     local: Option<Arc<local_names::LocalNames>>,
+    /// The table is the review's alone, not its owner's.
+    own: bool,
 }
 impl Default for Door {
     fn default() -> Self {
@@ -242,6 +244,7 @@ impl Default for Door {
         Self {
             names: local.clone(),
             local: Some(local),
+            own: true,
         }
     }
 }
