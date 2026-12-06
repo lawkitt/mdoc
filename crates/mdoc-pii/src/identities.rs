@@ -2070,6 +2070,24 @@ impl Review {
     }
 }
 
+/// A name as a door takes it: under `id`, with `alias`.
+fn held(
+    id: &str,
+    alias: &str,
+    category: Category,
+    custom: bool,
+    originals: Vec<Arc<str>>,
+) -> ExportedIdentity {
+    ExportedIdentity {
+        id: id.to_string(),
+        absorbed: Vec::new(),
+        alias: alias.to_string(),
+        previous: Vec::new(),
+        category,
+        custom,
+        originals,
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2210,24 +2228,5 @@ mod tests {
         assert_eq!(surname("Ms Maya Bennett").as_deref(), Some("bennett"));
         assert_eq!(surname("Павлова М.С."), None);
         assert_eq!(surname("Bennett"), None);
-    }
-}
-
-/// A name as a door takes it: under `id`, with `alias`.
-fn held(
-    id: &str,
-    alias: &str,
-    category: Category,
-    custom: bool,
-    originals: Vec<Arc<str>>,
-) -> ExportedIdentity {
-    ExportedIdentity {
-        id: id.to_string(),
-        absorbed: Vec::new(),
-        alias: alias.to_string(),
-        previous: Vec::new(),
-        category,
-        custom,
-        originals,
     }
 }
