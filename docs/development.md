@@ -3,10 +3,9 @@
 ## Build from source
 
 All dependencies are public:
-`git clone https://github.com/lawkitt/mdoc.git`, `cd mdoc`, then `cargo run`
-(or `cargo run -- path/to/document.pdf`). Development commands are
-[just](https://just.systems) recipes that CI runs too; `just --list`
-describes each.
+`git clone https://github.com/lawkitt/mdoc.git`, `cd mdoc`, then `cargo run`.
+Development commands are [just](https://just.systems) recipes that CI runs
+too.
 
 **The repository gate.** Before a PR is ready, run `just lint` and the tests
 of what it changes: `cargo nextest run -p <crate>`, the app's with
@@ -50,8 +49,7 @@ choices. [privacy.md](privacy.md) is for users.
   `CLAUDE.md`.
 - Survey or before-and-after PNGs go in the PR. Evidence stays only while a
   rerun script reads it; acceptance results go in the release's issue.
-- A PR that trims rules lists each one it dropped, with a reason, for its
-  reviewers.
+- A PR that trims rules lists each one it dropped, with a reason.
 - `just lint` runs `scripts/dev/docs-lint.sh` (its header lists the rules).
 
 ### Roadmap upkeep
@@ -170,15 +168,16 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
   Release builds ignore it. Without it, a debug build uses the real profile
   and the one a test run leaves in `target/debug` panics.
 - **Real model check:** `scripts/dev/connector-real-model.sh`, by hand on
-  macOS and never in CI (it spends Claude usage); its header says how.
+  macOS, never in CI (it spends Claude usage).
 - A hub run expecting 3+ core or iOS-area PRs a day lands them as one
   rollup PR from a wave (the `fleet` skill's `hub.md`;
   `wave/<milestone>-<n>`, capped by `[wave]`;
   [#1609](https://github.com/lawkitt/mdoc/issues/1609)). Sync `main` into
   a wave with `gh pr merge <N> --merge`, never squash, only when the rollup
   is `CONFLICTING`. An uncapped integration branch
-  ([#1153](https://github.com/lawkitt/mdoc/issues/1153)) keeps its privacy
-  and data-loss review every 2–3 merges.
+  ([#1153](https://github.com/lawkitt/mdoc/issues/1153)) keeps `main`'s
+  required checks and, every 2–3 merges, a non-blocking privacy and
+  data-loss review whose findings go to a running fix list.
 - A test quarantined by [ci.md](specs/ci.md#quarantine) gets an issue. The
   list is capped at 16: adding a test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).
@@ -236,7 +235,7 @@ fragment = "add `changes/{slug}.md`, or `changes/ios/{slug}.md` / `changes/andro
 [ci]
 scarce = { macos = { slots = 5, labels = ["macos-26", "xcode-27"] } }
 shadow = "they pass a shadow run on `ci-shadow/main/<name>` before the hub enqueues them (`docs/specs/ci.md`, Changing CI). A change that adds or alters a red path also needs a deliberately broken twin that must fail. Delete both branches afterwards."
-targets = "`scripts/ci/ci-stats.sh` (the nightly's CI targets): a core change's queue median 30 minutes or less, and no entry failed with `no macOS runner`; missing either at the 2026-12-20 check narrows the iOS UI shards a core change runs (#1609)."
+targets = "Since the rollout (#1611 merged, 2026-12-06T08:06:48Z): `scripts/ci/ci-stats.sh --since 2026-12-06T08:06:48Z` gives a core change's queue median of 30 minutes or less, and no failed `merge-gate` status on a queue commit in that window names `no macOS runner` (read every one, not only the script's drop summary, which leaves out drops the PR also caused); missing either at the 2026-12-20 check narrows the iOS UI shards a core change runs (#1609)."
 runners = { windows = '`fleet run windows -- powershell -NoProfile -Command "Get-Content E:\ci\out\queue-windows\status.txt"`: its `heartbeat:` line is from the last 5 minutes and it has no `offline:` line' }
 notes = [
   "`docs/specs/ci.md` has a 500-word ceiling (docs-lint; count with `LC_ALL=en_US.UTF-8`): make room by tightening lines that restate the code, never by raising it.",
