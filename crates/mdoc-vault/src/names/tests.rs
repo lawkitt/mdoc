@@ -4,7 +4,7 @@ use crate::{
     DocumentOrigin, NewDocument, NewProject, ProjectDocuments, SourceKind, Vault,
     manifest::names_path,
 };
-use mdoc_pii::names::NameStepKind;
+use mdoc_pii::names::{NameCheck, NameStepKind};
 
 const KEY: [u8; 32] = [7; 32];
 
@@ -334,35 +334,122 @@ fn forget_erases_the_group_and_keeps_its_aliases() {
 }
 
 /// docs/specs/names-actions.md, Undo: A→B→C, two Undos give A, two Redos
-/// give C, when each undo or redo sets its `at` on the document's other
-/// steps that check the name (Decision 52).
+/// give C, when the history has each other step follow an undo or redo of
+/// the name (Decisions 52, 84).
 #[test]
 fn undo_and_redo_walk_a_chain_of_renames() {
     let door = MemoryNames::new();
     let a = named(&*door, Category::Person, "Ann");
+    let made = door.revision();
     let mut first = door.rename(&a, "B").unwrap();
     let mut second = door.rename(&a, "C").unwrap();
     assert_eq!(
-        (first.kind.clone(), second.at),
+        (first.kind.clone(), first.checks.clone()),
         (
             NameStepKind::Rename {
                 name: a.clone(),
                 from: "PERSON_1".into(),
                 to: "B".into(),
+                from_custom: false,
+                to_custom: true,
             },
-            door.revision()
+            vec![NameCheck {
+                name: a.clone(),
+                before: made,
+                at: made + 1,
+            }]
         )
     );
+    assert_eq!(second.at(&a), Some(door.revision()));
     // The earlier step is older than the name's last change.
     assert_eq!(door.undo(&mut first.clone()), Err(NameError::Changed));
+    let crossed = second.checks.clone();
     door.undo(&mut second).unwrap();
-    first.at = second.at;
+    first.follow(&crossed, &second);
     door.undo(&mut first).unwrap();
     assert_eq!(alias(&*door, &a), "PERSON_1");
+    let crossed = first.checks.clone();
     door.redo(&mut first).unwrap();
-    second.at = first.at;
+    second.follow(&crossed, &first);
     door.redo(&mut second).unwrap();
     assert_eq!(alias(&*door, &a), "C");
+}
+
+/// Decision 84: a step follows an undo only where the undone write moved
+/// past what the step had seen. Here another document renamed the name
+/// between, and back: the earlier step keeps its `at` and stays blocked
+/// (Decision 52).
+#[test]
+fn an_undo_moves_no_step_past_another_documents_change() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Ann");
+    let mut first = door.rename(&a, "B").unwrap();
+    // Another document: B to C, and back.
+    door.rename(&a, "C").unwrap();
+    door.rename(&a, "B").unwrap();
+    let mut second = door.rename(&a, "D").unwrap();
+    let crossed = second.checks.clone();
+    door.undo(&mut second).unwrap();
+    let kept = first.clone();
+    first.follow(&crossed, &second);
+    assert_eq!(first, kept);
+    assert_eq!(alias(&*door, &a), "B");
+    assert_eq!(door.undo(&mut first), Err(NameError::Changed));
+    assert_eq!(alias(&*door, &a), "B");
+}
+
+/// Decision 86: Undo and Redo give a rename's `custom` back from the
+/// step, not from the alias's shape: a custom `PERSON_7` stays custom, and
+/// a category change keeps it.
+#[test]
+fn undo_and_redo_of_a_rename_give_back_its_custom() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Ann");
+    let mut step = door.rename(&a, "PERSON_7").unwrap();
+    assert!(door.name(&a).unwrap().custom);
+    let crossed = step.checks.clone();
+    door.undo(&mut step).unwrap();
+    assert!(!door.name(&a).unwrap().custom);
+    assert_eq!(step.checks[0].before, crossed[0].at);
+    door.redo(&mut step).unwrap();
+    assert_eq!(
+        (alias(&*door, &a), door.name(&a).unwrap().custom),
+        ("PERSON_7".into(), true)
+    );
+    door.set_category(&a, Category::Organization).unwrap();
+    assert_eq!(alias(&*door, &a), "PERSON_7");
+}
+
+/// Decision 85: a category's Undo that needs a new alias where the
+/// category has none left is refused, and nothing is written.
+#[test]
+fn a_category_undo_with_no_alias_left_is_refused() {
+    let door = MemoryNames::new();
+    // Bo is a person who never held a person's generated alias.
+    let bo = door
+        .new_name(Category::Person, &["Bo"], Some("ORG_3"))
+        .unwrap()[0]
+        .name
+        .clone();
+    door.rename(&bo, "Y").unwrap();
+    door.rename(&bo, "ORG_3").unwrap();
+    assert!(!door.name(&bo).unwrap().custom);
+    let mut step = door.set_category(&bo, Category::Organization).unwrap();
+    assert_eq!(alias(&*door, &bo), "ORG_3");
+    let ann = named(&*door, Category::Person, "Ann");
+    let last = format!("PERSON_{}", mdoc_pii::restore::MAX_ALIAS_NUMBER);
+    door.rename(&ann, &last).unwrap();
+    let revision = door.revision();
+    assert_eq!(
+        door.undo(&mut step),
+        Err(NameError::NoAlias(Category::Person))
+    );
+    assert_eq!(door.revision(), revision);
+    let view = door.name(&bo).unwrap();
+    assert_eq!(
+        (view.alias, view.category),
+        ("ORG_3".into(), Category::Organization)
+    );
 }
 
 #[test]
@@ -696,7 +783,9 @@ fn a_step_holds_the_alias_its_write_replaced() {
         NameStepKind::Rename {
             name: ann.clone(),
             from: "Client".into(),
-            to: "Witness".into()
+            to: "Witness".into(),
+            from_custom: true,
+            to_custom: true,
         }
     );
     tab_a.undo(&mut step).unwrap();

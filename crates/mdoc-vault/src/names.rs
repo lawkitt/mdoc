@@ -22,7 +22,8 @@ use crate::{
 use mdoc_pii::{
     Category,
     names::{
-        NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names, WordingNo,
+        NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names,
+        WordingNo,
     },
     restore::MAX_ALIAS_NUMBER,
 };
@@ -171,8 +172,43 @@ trait Door {
         &self,
         rule: impl FnOnce(&mut NamesTable) -> Result<NameStepKind, NameError>,
     ) -> Result<NameStep, NameError> {
-        let (kind, at) = self.act(|table, _| rule(table))?;
-        Ok(NameStep { at, kind })
+        let ((kind, before), at) = self.act(|table, _| {
+            let changed: Vec<u64> = table.names.iter().map(|name| name.changed).collect();
+            let kind = rule(table)?;
+            let before = (kind.names().into_iter())
+                .map(|id| {
+                    let index = table.names.iter().position(|name| &name.id == id);
+                    (id.clone(), index.and_then(|at| changed.get(at)).copied())
+                })
+                .collect::<Vec<_>>();
+            Ok((kind, before))
+        })?;
+        let checks = (before.into_iter())
+            .map(|(name, before)| NameCheck {
+                name,
+                before: before.unwrap_or(0),
+                at,
+            })
+            .collect();
+        Ok(NameStep { checks, kind })
+    }
+
+    /// `undo` or `redo` of `step` by `rule`; the step's checks become the
+    /// write it made (Decision 84).
+    fn replay(
+        &self,
+        step: &mut NameStep,
+        rule: impl FnOnce(&mut NamesTable, &NameStep) -> Result<(), NameError>,
+    ) -> Result<(), NameError> {
+        let (before, at) = self.act(|table, _| {
+            let before = table.changed_of(&step.kind);
+            rule(table, step)?;
+            Ok(before)
+        })?;
+        step.checks = (before.into_iter())
+            .map(|(name, before)| NameCheck { name, before, at })
+            .collect();
+        Ok(())
     }
 }
 
@@ -218,11 +254,16 @@ macro_rules! door {
             }
             fn rename(&self, name: &str, alias: &str) -> Result<NameStep, NameError> {
                 self.step(|table| {
+                    let custom =
+                        |table: &NamesTable| table.name(name).is_some_and(|name| name.custom);
+                    let from_custom = custom(table);
                     let from = table.rename(name, alias)?;
                     Ok(NameStepKind::Rename {
                         name: name.to_string(),
                         from,
                         to: alias.to_string(),
+                        from_custom,
+                        to_custom: custom(table),
                     })
                 })
             }
@@ -258,14 +299,10 @@ macro_rules! door {
                 self.act(|table, _| table.forget(name)).map(drop)
             }
             fn undo(&self, step: &mut NameStep) -> Result<(), NameError> {
-                let ((), at) = self.act(|table, _| table.undo(step))?;
-                step.at = at;
-                Ok(())
+                self.replay(step, NamesTable::undo)
             }
             fn redo(&self, step: &mut NameStep) -> Result<(), NameError> {
-                let ((), at) = self.act(|table, _| table.redo(step))?;
-                step.at = at;
-                Ok(())
+                self.replay(step, NamesTable::redo)
             }
         }
     };
