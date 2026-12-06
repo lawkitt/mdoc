@@ -949,19 +949,28 @@ enum Point {
 }
 
 /// `ops`, moves and all, side by side with the model as
-/// `check::run_against` runs them, aliases aside, to the first step the two
-/// part at. With it, the points of the first move (or its Undo) where the
-/// two bring names apart, before that step: empty, no such move explains it.
+/// `check::run_against` runs them, aliases aside: the first step the two
+/// part at, or a rule broken. With it, the points of the first move (or its
+/// Undo) where the two bring names apart, before that step: empty, no such
+/// move explains it.
 fn with_moves(ops: &[Op]) -> (BTreeSet<Point>, Result<(), Failure>) {
     let mut points = BTreeSet::new();
-    let result = compare_moving(ops, &mut points);
+    let result = compare_moving(ops, &mut points, &mut 0);
     (points, result)
 }
 
-fn compare_moving(ops: &[Op], points: &mut BTreeSet<Point>) -> Result<(), Failure> {
+/// [`with_moves`]: a parting such a move explains is returned once every
+/// step has run, each harness checking its rules to the last; `applied`
+/// counts the steps both applied.
+fn compare_moving(
+    ops: &[Op],
+    points: &mut BTreeSet<Point>,
+    applied: &mut usize,
+) -> Result<(), Failure> {
     let mut reference = check::Harness::new(Model::new());
     reference.same_aliases = false;
     let mut other = check::Harness::new(VaultCore::new());
+    let mut parted = None;
     for (step, op) in ops.iter().enumerate() {
         let Some(action) = reference.resolve(op) else {
             continue;
@@ -997,31 +1006,52 @@ fn compare_moving(ops: &[Op], points: &mut BTreeSet<Point>) -> Result<(), Failur
             ..failure
         })?;
         let got = other.apply(step, &action)?;
-        if got != expected {
-            let detail = format!("{action:?}: {got:?}, model {expected:?}");
-            return Err(Failure {
-                step,
-                rule: OUTCOME,
-                detail,
-            });
+        *applied += 1;
+        if parted.is_some() {
+            continue;
         }
-        let (mut want, mut have) = (reference.observe(), other.observe());
-        if want.places != have.places {
-            return Err(Failure {
-                step,
-                rule: "the same places as the model",
-                detail: format!("model {:?}\ncore {:?}", want.places, have.places),
-            });
+        if let Err(failure) = compared(step, &action, (&got, &expected), (&other, &reference)) {
+            if !explained(points, &failure) {
+                return Err(failure);
+            }
+            parted = Some(failure);
         }
-        want.shown.clear();
-        have.shown.clear();
-        if want != have {
-            return Err(Failure {
-                step,
-                rule: RESTORATIONS,
-                detail: format!("model {want:?}\ncore {have:?}"),
-            });
-        }
+    }
+    parted.map_or(Ok(()), Err)
+}
+
+/// One step of [`compare_moving`]: where the documents are, then the
+/// outcome, then what each occurrence restores and each reply holds.
+fn compared(
+    step: usize,
+    action: &Action,
+    (got, expected): (&Outcome, &Outcome),
+    (other, reference): (&check::Harness<VaultCore>, &check::Harness<Model>),
+) -> Result<(), Failure> {
+    let (mut want, mut have) = (reference.observe(), other.observe());
+    if want.places != have.places {
+        return Err(Failure {
+            step,
+            rule: "the same places as the model",
+            detail: format!("model {:?}\ncore {:?}", want.places, have.places),
+        });
+    }
+    if got != expected {
+        let detail = format!("{action:?}: {got:?}, model {expected:?}");
+        return Err(Failure {
+            step,
+            rule: OUTCOME,
+            detail,
+        });
+    }
+    want.shown.clear();
+    have.shown.clear();
+    if want != have {
+        return Err(Failure {
+            step,
+            rule: RESTORATIONS,
+            detail: format!("model {want:?}\ncore {have:?}"),
+        });
     }
     Ok(())
 }
@@ -1372,6 +1402,22 @@ fn a_difference_explains_only_what_reads_the_names_it_brought() {
     ] {
         assert!(!explained(&apart, &failure(rule)), "{rule}");
     }
+}
+
+/// A parting a move explains leaves the rest of its sequence to run, each
+/// harness checking its rules at every later step.
+#[test]
+fn a_parting_a_move_explains_runs_every_later_step() {
+    // It parts at step 28 of 77, and both harnesses apply 72 steps.
+    let seed = 46;
+    let (mut points, mut applied) = (BTreeSet::new(), 0);
+    let failure =
+        compare_moving(&generate::sequence(seed), &mut points, &mut applied).expect_err("parts");
+    assert!(explained(&points, &failure), "{failure}");
+    assert!(
+        applied > failure.step + 1,
+        "seed {seed}: stopped at {failure}"
+    );
 }
 
 /// Seed 66 shrunk: an Unfiled document moved to a new Unfiled place, a
