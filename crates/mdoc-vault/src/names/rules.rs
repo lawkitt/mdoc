@@ -270,16 +270,16 @@ impl NamesTable {
         Ok(from)
     }
 
-    /// One name to `category`: a generated alias becomes its latest
-    /// earlier generated alias of that category, else a new one.
+    /// One name to `category`: a generated alias stays when it is already
+    /// of that category (Decision 87), else becomes its latest earlier
+    /// generated alias of that category, else a new one.
     fn recategorize(&mut self, at: usize, category: Category) -> Result<(), NameError> {
         let changed = self.next();
-        if !self.names[at].custom {
+        let of = |alias: &str| parse_alias(alias).is_some_and(|(of, _)| of == category);
+        if !self.names[at].custom && !of(&self.names[at].alias) {
             let earlier = &self.names[at].earlier;
-            let taken_back = (earlier
-                .iter()
-                .rposition(|alias| parse_alias(alias).is_some_and(|(of, _)| of == category)))
-            .map(|index| self.names[at].earlier.remove(index));
+            let taken_back = (earlier.iter().rposition(|alias| of(alias)))
+                .map(|index| self.names[at].earlier.remove(index));
             let alias = match taken_back {
                 Some(alias) => alias,
                 None => self.give_alias(category)?,

@@ -200,9 +200,9 @@ impl VaultNames {
   `NameStep`'s opposite carries the whole group back (Decision 72),
   tested on a linked name.
 - Members already forgotten stay (Decision 83).
-- Each name it changes that has a generated alias takes its latest
-  earlier generated alias of that category, else a new one; a custom
-  alias stays.
+- Each name it changes that has a generated alias takes its current or
+  latest earlier one of that category, else a new one (Decision 87); a
+  custom alias stays.
 - `merge`: `Merged` unless `name` shows as itself, `SameGroup` when `into`
   shows as `name`, `Forgotten` for either, and `OtherCategory` when the
   two differ in category: the user changes its category first

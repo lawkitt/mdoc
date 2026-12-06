@@ -211,6 +211,26 @@ fn set_category_moves_the_whole_group_and_back() {
     assert_eq!(alias(&*door, &c), "Carrier");
 }
 
+/// A name renamed back to a generated alias of another category keeps
+/// it when its category turns to that one: no number is spent
+/// (Decision 87).
+#[test]
+fn a_category_change_keeps_a_current_alias_of_that_category() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Boris");
+    door.set_category(&a, Category::Organization).unwrap();
+    assert_eq!(alias(&*door, &a), "ORG_1");
+    door.rename(&a, "PERSON_1").unwrap();
+    door.set_category(&a, Category::Person).unwrap();
+    let view = door.name(&a).unwrap();
+    assert_eq!(
+        (view.category, view.alias.as_str()),
+        (Category::Person, "PERSON_1")
+    );
+    let b = named(&*door, Category::Person, "Peter");
+    assert_eq!(alias(&*door, &b), "PERSON_2");
+}
+
 /// A member forgotten before a category change keeps its category and
 /// alias, and is no part of the step: Undo and Redo both act
 /// (Decision 83).

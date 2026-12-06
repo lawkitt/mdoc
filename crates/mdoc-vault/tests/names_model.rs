@@ -704,11 +704,13 @@ fn reply_edits(ops: &[Op], aliases: bool) -> usize {
         .unwrap_or(0)
 }
 
-/// The model's sequences from `seeds`, its moves left out, through the
-/// harness, each alias shown as the door's `shown` gives it. Shrinks the
-/// first that fails.
+/// The model's sequences from `seeds`, its moves left out, side by side
+/// with the model: each outcome and restoration the same, and the rules
+/// kept. The names list's rows and the aliases shown are left to the
+/// survey: the model keeps an Unfiled table its document's delete takes
+/// away (#1589). Shrinks the first that fails.
 fn keeps_the_model_rules(seeds: Range<u64>) {
-    let run = |ops: &[Op]| check::run(VaultCore::new(), ops).map(drop);
+    let run = |ops: &[Op]| check::run_against(VaultCore::new(), ops, false);
     let mut ran = 0;
     for seed in seeds.clone() {
         let ops = without_moves(seed);
@@ -816,6 +818,24 @@ fn undoing_a_category_change_then_its_merge_restores_both() {
     let (model_outcomes, model_rows) = undo_a_category_then_its_merge(Model::new());
     assert_eq!(model_outcomes, outcomes);
     assert_eq!(rows, model_rows, "the door's table is the model's");
+}
+
+/// Seed 189 of the survey, shrunk: a name renamed back to a generated
+/// alias of another category keeps it when its category turns to that
+/// one, as the model does (Decision 87).
+#[test]
+fn a_category_change_keeps_a_current_alias_as_the_model_does() {
+    use generate::op;
+    let ops = [
+        op(Kind::AddDocument, 2, 35704, 0),
+        op(Kind::Name, 20312, 55422, 38054),
+        op(Kind::SetCategory, 38744, 8955, 19263),
+        op(Kind::Rename, 7332, 52775, 46727),
+        op(Kind::Name, 13266, 42913, 60045),
+        op(Kind::Undo, 47367, 26269, 13400),
+        op(Kind::SetCategory, 20760, 56140, 15680),
+    ];
+    check::run_against(VaultCore::new(), &ops, true).expect("the model's restorations");
 }
 
 /// Every way the door is run, how many of the model's 3000 sequences
