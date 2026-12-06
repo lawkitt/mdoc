@@ -4228,5 +4228,9 @@ fn exported_is_export_of_each_identity() {
     // here, so d and e each end on themselves; a repeated id exports the
     // first record of it.
     assert_eq!(ids, ["a", "d", "e", "f", "a", "g"]);
-    assert_eq!(one_by_one[0].originals.len(), 2, "a's wordings are its group's");
+    assert_eq!(
+        one_by_one[0].originals.len(),
+        2,
+        "a's wordings are its group's"
+    );
 }

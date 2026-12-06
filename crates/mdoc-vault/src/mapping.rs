@@ -565,7 +565,9 @@ impl Mapping {
                 ends[at] = Some(end.map_or_else(|| (bounded(at), false), |end| (end, true)));
             }
         }
-        ends.into_iter().map(|end| end.map_or(0, |(end, _)| end)).collect()
+        ends.into_iter()
+            .map(|end| end.map_or(0, |(end, _)| end))
+            .collect()
     }
 
     /// What each alias token of `reply` means in this mapping, read as a

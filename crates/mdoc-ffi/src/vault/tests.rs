@@ -159,7 +159,10 @@ fn a_project_page_reads_a_large_mapping_linearly() {
         let page = vault.project_page(project.id).unwrap();
         let took = started.elapsed();
         let bound = load * 4 + std::time::Duration::from_millis(50);
-        assert!(took < bound, "{shape}: {names} names read in {took:?}, loaded in {load:?}");
+        assert!(
+            took < bound,
+            "{shape}: {names} names read in {took:?}, loaded in {load:?}"
+        );
         page.names
     };
 
