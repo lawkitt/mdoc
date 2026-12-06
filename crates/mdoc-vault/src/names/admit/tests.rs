@@ -516,6 +516,33 @@ fn a_reply_restores_the_primary_of_the_group_it_joins() {
     assert_eq!(table.primary("ann"), Some(at("lee", 0)));
 }
 
+/// With `back`, the id a name had is claimed before another incoming name
+/// of that id can take it (review of #1631): two incoming names never
+/// become one, and the one `back` maps returns to its own.
+#[test]
+fn back_claims_the_ids_it_gives_first() {
+    let from = table(vec![
+        name("x", "PERSON_1", Person, &["Peter"]),
+        name("y", "PERSON_2", Person, &["Anna"]),
+    ]);
+    let to = table(vec![name("x", "PERSON_1", Person, &["Anna"])]);
+    let back = Translation {
+        names: [("y".to_string(), "x".to_string())].into(),
+        wordings: [(at("y", 0), at("x", 0))].into(),
+    };
+    let uses = Uses {
+        refs: &refs(&[("x", 0), ("y", 0)]),
+        ..Uses::default()
+    };
+    let (table, translation) = moved(&from, &uses, &to, Some(&back));
+    assert_eq!(translation.names["y"], "x");
+    assert_eq!(translation.wordings[&at("y", 0)], at("x", 0));
+    let x = &translation.names["x"];
+    assert_ne!(x, "x");
+    assert_eq!(wordings_of(&table, x), some(&["Peter"]));
+    assert_eq!(wordings_of(&table, "x"), some(&["Anna"]));
+}
+
 /// A document using X, moved from A into a table that links X to Y, then
 /// moved back: A's table as it was.
 #[test]
@@ -679,6 +706,33 @@ fn admit_names_writes_the_table_joined_and_its_door_shows_it() {
     assert!(
         matches!(refused, Err(VaultError::AlreadyThere)),
         "{refused:?}"
+    );
+}
+
+/// An admit that changes nothing still shows its door the ids it answers
+/// with, though another handle wrote them (review of #1631).
+#[test]
+fn admit_names_shows_its_door_what_another_handle_wrote() {
+    let temp = tempfile::tempdir().unwrap();
+    let vault = vault_at(&temp.path().join("vault"));
+    let (a, b) = (project(&vault), project(&vault));
+    let document = document(&vault, Some(a.id()));
+    let ann = wording(&*vault.names(&a).unwrap(), Person, "Ann Lee");
+    let door = vault.names(&b).unwrap();
+    let uses = [ann.clone()];
+    let uses = Uses {
+        refs: &uses,
+        ..Uses::default()
+    };
+    let other = vault_at(&temp.path().join("vault"));
+    other.admit_names(&document, &a, &b, &uses, None).unwrap();
+    assert_eq!(door.table().revision, 0);
+    let translation = vault.admit_names(&document, &a, &b, &uses, None).unwrap();
+    assert_eq!(door.table().revision, 1);
+    assert!(
+        door.table()
+            .name(&translation.wordings[&ann].name)
+            .is_some()
     );
 }
 

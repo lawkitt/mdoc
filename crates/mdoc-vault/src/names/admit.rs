@@ -52,8 +52,9 @@ impl NamesTable {
 
 /// The fullest wording `names` hold: most characters as read, then one
 /// with no line-end hyphen, then the earliest name and the lowest number.
-// TODO(#1595 part c): an NFC reading and the NFC tie-break, which want
-// `unicode-normalization` in this crate or the rule in mdoc-pii.
+// TODO(#1595 part c): read as mdoc-pii's primary wording does, with
+// `view::wording` (markup such as ordinal tags) and the NFC count and
+// tie-break: the rule belongs in mdoc-pii, where both are.
 fn fullest<'a>(names: impl Iterator<Item = &'a Name>) -> Option<NameRef> {
     let mut best: Option<((usize, bool), NameRef)> = None;
     for name in names {
@@ -366,18 +367,25 @@ fn fates(
     back: Option<&Translation>,
     new_id: NewId<'_>,
 ) -> Result<Vec<Fate>, NameError> {
+    // With `back`: the id each had, where that stands as it does here,
+    // claimed before any other arrival can take it.
     let mut claimed: HashSet<NameId> = HashSet::new();
+    let backed: Vec<Option<NameId>> = (incoming.names.iter())
+        .map(|name| {
+            let wanted = if name.forgotten {
+                Standing::Forgotten
+            } else {
+                Standing::Live
+            };
+            let id = (back.and_then(|back| back.names.get(&name.id)))
+                .filter(|id| before.standing(id) == wanted && !claimed.contains(*id))?;
+            claimed.insert(id.clone());
+            Some(id.clone())
+        })
+        .collect();
     let mut fates = Vec::with_capacity(incoming.names.len());
-    for name in &incoming.names {
+    for (name, backed) in incoming.names.iter().zip(backed) {
         let standing = before.standing(&name.id);
-        let wanted = if name.forgotten {
-            Standing::Forgotten
-        } else {
-            Standing::Live
-        };
-        // With `back`: the id it had, where that stands as it does here.
-        let backed = (back.and_then(|back| back.names.get(&name.id)))
-            .filter(|id| before.standing(id) == wanted && !claimed.contains(*id));
         let fate = if let Some(id) = backed {
             if name.forgotten {
                 Fate::HeldForgotten(id.clone())

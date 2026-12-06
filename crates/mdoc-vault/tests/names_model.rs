@@ -948,21 +948,16 @@ enum Point {
 }
 
 /// `ops`, moves and all, side by side with the model as
-/// `check::run_against` runs them, aliases aside. A move (or its Undo)
-/// where the two bring names apart stops the run before it, its points the
-/// answer, unless that move differs at `past` alone: then every step after
-/// it is compared all the same.
-fn with_moves(ops: &[Op], past: Option<Point>) -> (BTreeSet<Point>, Result<(), Failure>) {
+/// `check::run_against` runs them, aliases aside, to the first step the two
+/// part at. With it, the points of the first move (or its Undo) where the
+/// two bring names apart, before that step: empty, no such move explains it.
+fn with_moves(ops: &[Op]) -> (BTreeSet<Point>, Result<(), Failure>) {
     let mut points = BTreeSet::new();
-    let result = compare_moving(ops, past, &mut points);
+    let result = compare_moving(ops, &mut points);
     (points, result)
 }
 
-fn compare_moving(
-    ops: &[Op],
-    past: Option<Point>,
-    points: &mut BTreeSet<Point>,
-) -> Result<(), Failure> {
+fn compare_moving(ops: &[Op], points: &mut BTreeSet<Point>) -> Result<(), Failure> {
     let mut reference = check::Harness::new(Model::new());
     reference.same_aliases = false;
     let mut other = check::Harness::new(VaultCore::new());
@@ -979,14 +974,10 @@ fn compare_moving(
             },
             _ => None,
         };
-        if let Some((doc, to, back)) = moving {
-            let found = core.differs(doc, to, back);
-            if !found.is_empty() && points.is_empty() {
-                *points = found;
-                if past.is_none_or(|point| *points != BTreeSet::from([point])) {
-                    return Ok(());
-                }
-            }
+        if let Some((doc, to, back)) = moving
+            && points.is_empty()
+        {
+            *points = core.differs(doc, to, back);
         }
         let expected = reference.apply(step, &action).map_err(|failure| Failure {
             rule: "the reference model keeps the rules",
@@ -1016,30 +1007,35 @@ fn compare_moving(
     Ok(())
 }
 
-/// The model's sequences from `seeds`, moves and all, against the model up
-/// to the first move the two bring apart. Shrinks the first that fails.
+/// Whether `ops` part from the model where no move brought names apart
+/// before.
+fn unexplained(ops: &[Op]) -> bool {
+    matches!(with_moves(ops), (points, Err(_)) if points.is_empty())
+}
+
+/// The model's sequences from `seeds`, moves and all, against the model:
+/// every step after a move the two bring apart is compared too, and only
+/// a parting no such move explains fails. Shrinks the first that does.
 fn keeps_the_model_rules_moving(seeds: Range<u64>) {
     for seed in seeds {
         let ops = generate::sequence(seed);
-        if with_moves(&ops, None).1.is_err() {
-            let ops = check::shrink(&ops, |ops| with_moves(ops, None).1.is_err());
-            let failure = with_moves(&ops, None).1.expect_err("still fails");
+        if unexplained(&ops) {
+            let ops = check::shrink(&ops, unexplained);
+            let failure = with_moves(&ops).1.expect_err("still fails");
             panic!("seed {seed}: {failure}\n{}", generate::rust(&ops));
         }
     }
 }
 
 /// The first 150 sequences whose first move brought apart differs at
-/// `point` alone, compared whole: each that fails, its seed and why.
+/// `point` alone and that part from the model: their seeds and why.
 fn differences(point: Point) -> Vec<(u64, Failure)> {
     let alone = BTreeSet::from([point]);
     (1..=150)
-        .filter_map(
-            |seed| match with_moves(&generate::sequence(seed), Some(point)) {
-                (points, Err(failure)) if points == alone => Some((seed, failure)),
-                _ => None,
-            },
-        )
+        .filter_map(|seed| match with_moves(&generate::sequence(seed)) {
+            (points, Err(failure)) if points == alone => Some((seed, failure)),
+            _ => None,
+        })
         .collect()
 }
 

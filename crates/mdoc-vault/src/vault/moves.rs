@@ -235,6 +235,11 @@ impl Vault {
         let translation = admit(&incoming, &mut table, back, &mut new_id)
             .map_err(|error| VaultError::Names(error.to_string()))?;
         if table == stored {
+            // The door shows the ids the answer names, though another
+            // handle wrote them.
+            if let Some(door) = self.name_doors().get(to) {
+                door.publish(stored);
+            }
             return Ok(translation);
         }
         table.revision = stored.revision + 1;
