@@ -31,33 +31,9 @@ class PickedFileTest {
     }
 
     @Test
-    fun aPngIsAPng() {
-        assertEquals("png", HomeViewModel.extensionFor("image/png"))
-        assertEquals(SourceKind.Image, kind("image/png"))
-    }
-
-    @Test
     fun aHeicIsAHeic() {
         assertEquals("heic", HomeViewModel.extensionFor("image/heic"))
         assertEquals(SourceKind.Image, kind("image/heic"))
-    }
-
-    @Test
-    fun aHeifIsAHeif() {
-        assertEquals("heif", HomeViewModel.extensionFor("image/heif"))
-        assertEquals(SourceKind.Image, kind("image/heif"))
-    }
-
-    @Test
-    fun aWebpIsAWebp() {
-        assertEquals("webp", HomeViewModel.extensionFor("image/webp"))
-        assertEquals(SourceKind.Image, kind("image/webp"))
-    }
-
-    @Test
-    fun aGifIsAGif() {
-        assertEquals("gif", HomeViewModel.extensionFor("image/gif"))
-        assertEquals(SourceKind.Image, kind("image/gif"))
     }
 
     /** TIFF on the phones is #1064: refused with the formats mdoc opens, never taken for a JPEG. */

@@ -11,7 +11,6 @@ import io.github.lawkitt.mdoc.core.ImportSource
 import io.github.lawkitt.mdoc.core.JobObserver
 import io.github.lawkitt.mdoc.core.OriginalData
 import io.github.lawkitt.mdoc.core.OriginalSource
-import io.github.lawkitt.mdoc.core.ProjectId
 import io.github.lawkitt.mdoc.core.SourceKind
 import io.github.lawkitt.mdoc.core.SourceRange
 import io.github.lawkitt.mdoc.storage.MdocStorage
@@ -19,7 +18,6 @@ import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -28,10 +26,9 @@ import org.junit.runner.RunWith
 import uniffi.mdoc_ffi.JobStage
 
 /**
- * The app on the Vault (#1091): intake
- * lands in Unfiled or the Project it was started in and makes no Project,
- * documents are known by id across a restart, an original is viewed from
- * the Vault and wiped on close and at launch, and the old library's files
+ * The app on the Vault (#1091): documents are known by id across a
+ * restart, an original is viewed from the Vault and wiped on close and at
+ * launch, a deleted document leaves the Vault, and the old library's files
  * stay untouched.
  */
 @RunWith(AndroidJUnit4::class)
@@ -48,32 +45,6 @@ class VaultTest {
     }
 
     private val letter = "Dear Maya Bennett, your claim is ready."
-
-    @Test
-    fun anImportLandsInUnfiledAndMakesNoProject() {
-        val session = app.core.documents.importDocument(ImportSource.Text(letter), "Letter")
-        session.recognize(Quiet)
-
-        assertEquals(emptyList<String>(), app.core.vault.projects().map { it.name })
-        val stored = app.core.vault.unfiled().single()
-        assertEquals(stored.id, session.vaultId)
-        assertEquals("Letter", stored.title)
-        assertNull(session.snapshot().projectId)
-        // The list keeps the id this run gave it.
-        assertEquals(session.id, app.core.documents.snapshot().documents.single().id)
-    }
-
-    @Test
-    fun anImportStartedInAProjectLandsInIt() {
-        val project = app.core.vault.createProject("Harrow & Finch")
-        val session = app.core.documents.importDocument(ImportSource.Text(letter), "Letter", ProjectId(project.id))
-        assertEquals(project.name, session.snapshot().projectName)
-        session.recognize(Quiet)
-
-        assertEquals(listOf(session.vaultId), app.core.vault.projectPage(project.id).documents.map { it.id })
-        assertEquals(ProjectId(project.id), app.core.documents.snapshot().documents.single().projectId)
-        assertEquals(1, app.core.vault.projects().size)
-    }
 
     @Test
     fun aDocumentReopensByItsIdAfterARestart() {

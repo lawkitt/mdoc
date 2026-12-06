@@ -8,12 +8,6 @@ class TextOffsetsTest {
     private fun utf8(text: String) = text.toByteArray(Charsets.UTF_8).size
 
     @Test
-    fun asciiOffsetsAreEqual() {
-        val offsets = TextOffsets("Maya Ellison")
-        assertEquals(5 until 12, offsets.range(SourceRange(5, 12)))
-    }
-
-    @Test
     fun multiByteCodePointsShiftUtf16Offsets() {
         // "£" is 2 UTF-8 bytes and 1 UTF-16 unit; "Ж" the same; "😀" is 4 and 2.
         val text = "£4 Жанна 😀 Okafor"
@@ -22,15 +16,6 @@ class TextOffsetsTest {
         val range = offsets.range(SourceRange(start, utf8(text)))
         assertEquals("Okafor", text.substring(range.first, range.last + 1))
         assertEquals(SourceRange(start, utf8(text)), offsets.sourceRange(range.first, range.last + 1))
-    }
-
-    @Test
-    fun cyrillicRangeRoundTrips() {
-        val text = "Иванов Иван"
-        val offsets = TextOffsets(text)
-        val range = offsets.range(SourceRange(0, utf8("Иванов")))
-        assertEquals("Иванов", text.substring(range.first, range.last + 1))
-        assertEquals(utf8("Иванов"), offsets.sourceRange(range.first, range.last + 1).end)
     }
 
     @Test

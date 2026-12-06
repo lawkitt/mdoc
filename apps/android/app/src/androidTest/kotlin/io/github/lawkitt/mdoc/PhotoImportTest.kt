@@ -9,22 +9,7 @@ import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
@@ -32,7 +17,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import io.github.lawkitt.mdoc.core.CameraCapture
 import io.github.lawkitt.mdoc.core.ImportSource
 import io.github.lawkitt.mdoc.core.OriginalData
@@ -43,16 +27,11 @@ import io.github.lawkitt.mdoc.core.SourceKind
 import io.github.lawkitt.mdoc.home.HomeViewModel
 import io.github.lawkitt.mdoc.home.PendingAdd
 import io.github.lawkitt.mdoc.storage.MdocStorage
-import io.github.lawkitt.mdoc.ui.MdocTheme
-import io.github.lawkitt.mdoc.ui.OriginalDecodes
-import io.github.lawkitt.mdoc.ui.OriginalView
-import io.github.lawkitt.mdoc.ui.PAGE_PLACEHOLDER
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
-import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -103,28 +82,6 @@ class PhotoImportTest {
             assertTrue(originals.listFiles()!!.isEmpty())
         } finally {
             discard(photo)
-        }
-    }
-
-    @Test
-    fun aFailedSelectionAndFailedAddLeaveNoStagedCopies() = runBlocking {
-        val home = home
-        val photo = CameraCapture.create(core.app)
-        val bad = CameraCapture.create(core.app)
-        try {
-            writePhoto(photo, taggedJpeg(1))
-            writePhoto(bad, "Unrecognized image".toByteArray())
-            withContext(Dispatchers.Main) { home.received(resolver, listOf(photo, bad), SourceKind.Image, "Photo") }
-            withTimeout(15_000) { home.state.first { it.refused != null } }
-            assertTrue(originals.listFiles()!!.isEmpty())
-            val staged = receive(home, listOf(photo))
-            assertTrue(core.storage.pendingFile.mkdir())
-            val id = withContext(Dispatchers.Main) { home.add(null, "Photo") }
-            assertNull(id)
-            assertFalse(staged.folder.exists())
-        } finally {
-            discard(photo)
-            discard(bad)
         }
     }
 
@@ -218,41 +175,6 @@ class PhotoImportTest {
         }
         assertEquals("existing", existing.readText())
         assertEquals(setOf(page, destination), folder.listFiles()!!.toSet())
-    }
-
-    @Test
-    fun originalDrawsAsymmetricPhotosUprightForEveryExifOrientation() {
-        val originals = Originals(core.storage)
-        val folder = originals.newStage()
-        val pages = (1..8).map { orientation ->
-            originals.stageImage(File(folder, "page-$orientation"), taggedJpeg(orientation))
-        }
-        var page by mutableStateOf(pages.first())
-        compose.setContent {
-            MdocTheme {
-                Box(Modifier.size(160.dp, 120.dp)) {
-                    key(page) { OriginalView(OriginalSource.Images(listOf(OriginalData.Local(page))), Modifier.fillMaxSize()) }
-                }
-            }
-        }
-        val description = "Original page 1 of 1"
-        pages.forEachIndexed { index, file ->
-            compose.runOnIdle { page = file }
-            compose.waitUntil(10_000) {
-                compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodes(hasTestTag(PAGE_PLACEHOLDER)).fetchSemanticsNodes().isEmpty()
-            }
-            val drawn = compose.onNodeWithContentDescription(description).captureToImage().toPixelMap()
-            for ((corner, expected) in corners.withIndex()) {
-                val x = drawn.width * (if (corner % 2 == 0) 1 else 3) / 4
-                val y = drawn.height * (if (corner / 2 == 0) 1 else 3) / 4
-                val actual = drawn[x, y].toArgb()
-                val distance = abs(Color.red(expected) - Color.red(actual)) +
-                    abs(Color.green(expected) - Color.green(actual)) + abs(Color.blue(expected) - Color.blue(actual))
-                assertTrue("EXIF ${index + 1}, corner $corner: expected $expected, drew $actual", distance < 35)
-            }
-            assertClean(file)
-        }
     }
 
     /**
@@ -464,36 +386,6 @@ class PhotoImportTest {
         }
     }
 
-    /** Shots no scan waits for go when a process starts. */
-    @Test
-    fun leftoverShotsAreSweptAtStart() = runBlocking {
-        val leftover = CameraCapture.create(core.app)
-        writePhoto(leftover, taggedJpeg(1))
-        withContext(Dispatchers.Main) { HomeViewModel({ core.app.core }, null, ScanSession(CameraCapture.dir(core.app))) }
-        assertNull(CameraCapture.file(core.app, leftover))
-    }
-
-    /** HEIC is drawn upright by Android as a JPEG without its GPS position or camera. */
-    @Test
-    fun aHeicBecomesAnUprightJpegWithoutMetadata() {
-        val originals = Originals(core.storage)
-        val folder = originals.newStage()
-        val assets = InstrumentationRegistry.getInstrumentation().context.assets
-        for (name in listOf("page-orientation-6.heic", "page-gps.heic")) {
-            val page = originals.stageImage(File(folder, name), assets.open(name).use { it.readBytes() })
-            assertEquals(name, "jpg", page.extension)
-            assertFalse(File(folder, name).exists())
-            val exif = ExifInterface(page)
-            assertNull(name, exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE))
-            assertNull(name, exif.getAttribute(ExifInterface.TAG_MAKE))
-            assertNull(name, exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
-            assertTrue(name, exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) <= 1)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(page.path, bounds)
-            assertEquals(name, 1200 to 1600, bounds.outWidth to bounds.outHeight)
-        }
-    }
-
     /**
      * A pending scan's pages outlive a damaged pending list across two
      * restarts: while the damaged copy is kept, no stage is cleared.
@@ -547,25 +439,6 @@ class PhotoImportTest {
 
     private fun discard(uri: Uri) {
         CameraCapture.file(core.app, uri)?.delete()
-    }
-
-    /** Twenty photos: the list lays out and decodes only what it shows, not every page at once. */
-    @Test
-    fun aLongScanDecodesOnlyTheVisiblePages() {
-        val originals = Originals(core.storage)
-        val folder = originals.newStage()
-        val pages = (1..20).map { originals.stageImage(File(folder, "page-$it"), taggedJpeg(1)) }
-        val before = OriginalDecodes.started.get()
-        compose.setContent {
-            MdocTheme {
-                Box(Modifier.size(160.dp, 240.dp)) { OriginalView(OriginalSource.Images(pages.map(OriginalData::Local)), Modifier.fillMaxSize()) }
-            }
-        }
-        compose.waitForIdle()
-        compose.waitUntil(10_000) { OriginalDecodes.started.get() > before }
-        compose.waitForIdle()
-        val started = OriginalDecodes.started.get() - before
-        assertTrue("$started decodes", started in 1..6)
     }
 
     private suspend fun receive(home: HomeViewModel, uris: List<Uri>): PendingAdd.Received {

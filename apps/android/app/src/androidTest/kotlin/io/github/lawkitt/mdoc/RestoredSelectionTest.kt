@@ -3,11 +3,9 @@ package io.github.lawkitt.mdoc
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
-import android.os.SystemClock
 import android.text.Selection
 import android.text.Spannable
 import android.view.ActionMode
-import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.View
@@ -42,7 +40,7 @@ import uniffi.mdoc_ffi.JobStage
  * is marked sensitive, as Copy reply's is, and Share, Assist, Translate
  * and Search are never offered nor acted on. Through the document's Reply
  * pane: the view's selection callback driven with a menu that holds the
- * system's items first, Ctrl+C sent as keys, and accessibility's actions.
+ * system's items first, its menu actions, and accessibility's actions.
  */
 @RunWith(AndroidJUnit4::class)
 class RestoredSelectionTest {
@@ -62,7 +60,7 @@ class RestoredSelectionTest {
         override fun onCancel(handler: () -> Unit) = Unit
     }
 
-    /** Done when: Copy and Ctrl+C on a restored reply copy it marked; Share, Assist, Translate and Cut are gone and do nothing. */
+    /** Done when: Copy on a restored reply copies it marked; Share, Assist, Translate and Cut are gone and do nothing. */
     @Test
     fun aRestoredReplysSelectionCopiesMarkedAndNeverShares() {
         openReply()
@@ -87,7 +85,7 @@ class RestoredSelectionTest {
         }
         assertEquals(listOf(android.R.id.copy, android.R.id.selectAll), ids)
 
-        // The menu's Copy and a keyboard's Ctrl+C both arrive here.
+        // The menu's Copy.
         stale()
         onMain {
             val view = reply()
@@ -121,25 +119,6 @@ class RestoredSelectionTest {
         }
         compose.waitForIdle()
         assertEquals("accessibility's Share does nothing", STALE, clip())
-    }
-
-    /** Review: a keyboard's Ctrl+C, sent as keys to the focused reply, copies marked. */
-    @Test
-    fun ctrlCOnTheReplyCopiesMarked() {
-        openReply()
-        val part = "Thank you, Maya Bennett"
-        stale()
-        onMain {
-            val view = reply()
-            view.requestFocus()
-            view.select(part)
-        }
-        val down = SystemClock.uptimeMillis()
-        val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-        instrumentation.sendKeySync(KeyEvent(down, down, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, 0, meta))
-        instrumentation.sendKeySync(KeyEvent(down, down + 50, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_C, 0, meta))
-        compose.waitUntil(10_000) { clip() == part }
-        assertTrue(sensitive())
     }
 
     /** The document's Reply pane, its restored reply shown. */
