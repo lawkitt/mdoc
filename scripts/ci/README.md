@@ -6,9 +6,10 @@ what each piece does; this page says how they fit and why.
 
 ## How the pieces fit
 
-- GitHub's merge queue (repository settings) builds groups of 1 to 4 PRs
-  after a 5-minute wait, two groups at a time, each on `main` plus the PRs
-  ahead of it.
+- GitHub's merge queue (ruleset 26419046) builds one entry at a time, on
+  `main` plus the PRs ahead of it, and squash-merges up to 4 green PRs at
+  once (minimum 1, 5-minute wait); a check silent for 120 minutes fails
+  its entry.
 - One diff decides every job: what a queue commit brings onto its merge
   base with `main`, routed by the commit's own `ci-areas.txt` (except a
   queue commit whose own change is docs only: see

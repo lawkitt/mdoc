@@ -161,6 +161,9 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
 - Other machines: the maintainer's `fleet` skill.
 - A lane stops and reports before adding a dependency, vendoring code,
   patching `vendor/` or a GPUI platform crate, or editing outside its item.
+- Android is frozen while its CI is paused
+  ([#1610](https://github.com/lawkitt/mdoc/issues/1610)): stop and report
+  before editing it.
 - A GUI check runs a debug build with `MDOC_DEV_PROFILE=<new folder>`
   (macOS and Windows): the profile and a plain Vault key file live there,
   the Keychain and DPAPI are never asked, and the title says "dev profile".
@@ -168,14 +171,15 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
   and the one a test run leaves in `target/debug` panics.
 - **Real model check:** `scripts/dev/connector-real-model.sh`, by hand on
   macOS and never in CI (it spends Claude usage); its header says how.
-- An integration branch keeps `main`'s required checks. After every two or
-  three items merged into it, one cross-provider review of the whole branch
-  runs, limited to the privacy and data-loss rules. It never blocks a merge
-  into the branch; its findings go to a running fix list
-  ([#1153](https://github.com/lawkitt/mdoc/issues/1153)).
-- A test that takes two unrelated PRs out of the merge queue is quarantined,
-  with an issue; a hub does this without asking. The list is capped at 16:
-  adding a test means fixing or deleting one
+- A hub run expecting 3 or more core or iOS-area PRs within a day lands
+  them as one rollup PR from a
+  [wave](https://github.com/tebriz91/config/blob/main/.agents/skills/fleet/hub.md#waves)
+  (`wave/<milestone>-<n>`, capped by `[wave]`;
+  [#1609](https://github.com/lawkitt/mdoc/issues/1609)). Sync `main` into a
+  wave with `gh pr merge <N> --merge`, never squash, only when the rollup
+  is `CONFLICTING`.
+- A test quarantined by [ci.md](specs/ci.md#quarantine) gets an issue. The
+  list is capped at 16: adding a test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).
 
 **Profile.** The fleet tools in the maintainer's config repository read
@@ -198,7 +202,19 @@ checks = ["lint (ubuntu)", "merge-gate"]
 rules = [
   "Never run the app against the real profile (`~/Library/Application Support/mdoc`, `%LOCALAPPDATA%\\mdoc`) or touch the real Keychain key; tests use injected stores, and a GUI row runs a debug build with `MDOC_DEV_PROFILE=<new scratch folder>`.",
   "Stop and report to the hub before adding a dependency, vendoring code, patching `vendor/` or a GPUI platform crate, or editing outside the item's area.",
+  "Android code is frozen while its CI is paused (#1610): stop and report to the hub before editing `apps/android/**` or `scripts/android/**`.",
 ]
+
+[wave]
+prefix = "wave/"
+max_prs = 8
+max_lines = 3000
+max_hours = 24
+checks = ["lint (ubuntu)", "merge-gate"]
+midwave = "`gh workflow run ci-desktop.yml --ref {wave} -f os=windows`"
+midwave_every = 3
+keep_days = 14
+trigger = "a hub run expecting 3 or more core or iOS-area PRs within a day"
 
 [disk]
 per_worktree_gib = 30
@@ -219,7 +235,8 @@ fragment = "add `changes/{slug}.md`, or `changes/ios/{slug}.md` / `changes/andro
 [ci]
 scarce = { macos = { slots = 5, labels = ["macos-26", "xcode-27"] } }
 shadow = "they pass a shadow run on `ci-shadow/main/<name>` before the hub enqueues them (`docs/specs/ci.md`, Changing CI). A change that adds or alters a red path also needs a deliberately broken twin that must fail. Delete both branches afterwards."
-targets = "`scripts/ci/ci-stats.sh` (the nightly's CI targets): a core change's queue median 30 minutes or less; missing it reopens a self-hosted Mac (#1041)."
+targets = "`scripts/ci/ci-stats.sh` (the nightly's CI targets): a core change's queue median 30 minutes or less; missing it at the 2026-12-20 check narrows the iOS UI shards a core change runs (#1609)."
+runners = { windows = '`fleet run windows -- powershell -NoProfile -Command "Get-Content E:\ci\out\queue-windows\status.txt"`: its `heartbeat:` line is under 10 minutes old' }
 notes = [
   "`docs/specs/ci.md` has a 500-word ceiling (docs-lint; count with `LC_ALL=en_US.UTF-8`): make room by tightening lines that restate the code, never by raising it.",
   "On the Mac, reproduce a hosted iOS failure with Xcode 27.2 (ADR 0124): a queue or branch failure on the iOS 26.2 Simulator runtime (the default), a nightly one with `MDOC_XCODE=builds` (iOS 27.2).",
@@ -227,7 +244,7 @@ notes = [
 
 [machines.macbook-air]
 setup = "Never set `CARGO_TARGET_DIR`: this worktree builds into its own `target/` (a shared one gives stale builds). First build is cold."
-builds = ["rust", "macos", "ios", "android"]
+builds = ["rust", "macos", "ios"]
 
 [machines.windows]
 disk_check = "`Get-PSDrive E` (not `just disk`, which fails while another lane builds)"
