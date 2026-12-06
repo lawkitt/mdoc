@@ -550,6 +550,30 @@ fn names_in_use_reads_the_owners_summaries() {
     assert!(matches!(invalid, Err(VaultError::InvalidId)));
 }
 
+/// The names in use are the union of the owner's documents' names, each
+/// once, and no other owner's.
+#[test]
+fn names_in_use_is_the_union_of_the_owners_documents() {
+    let (_temp, vault, project, first) = vault();
+    let second = document(&vault, Some(&project));
+    let other = (vault.create_project(NewProject::default()).unwrap()).id;
+    let elsewhere = document(&vault, Some(&other));
+    let unfiled = document(&vault, None);
+    vault.set_names_in_use(&first, &["n1", "n2"]);
+    vault.set_names_in_use(&second, &["n2", "n3"]);
+    vault.set_names_in_use(&elsewhere, &["n4"]);
+    vault.set_names_in_use(&unfiled, &["n5"]);
+    let set = |names: &[&str]| -> std::collections::HashSet<NameId> {
+        names.iter().map(|name| name.to_string()).collect()
+    };
+    let used = |owner: Owner| vault.names_in_use(&owner).unwrap();
+    assert_eq!(used(Owner::Project(project)), set(&["n1", "n2", "n3"]));
+    assert_eq!(used(Owner::Project(other)), set(&["n4"]));
+    assert_eq!(used(Owner::Document(unfiled)), set(&["n5"]));
+    // A Project's document is no Unfiled owner.
+    assert!(used(Owner::Document(first)).is_empty());
+}
+
 #[test]
 fn a_dismissed_hint_is_a_pair_of_ids_either_way_round() {
     let temp = tempfile::tempdir().unwrap();
@@ -592,6 +616,9 @@ fn a_delete_stopped_before_its_table_leaves_no_owner() {
             Owner::Document(document(&vault, None))
         };
         named(&*vault.names(&owner).unwrap(), Category::Person, "Ann");
+        // A door another handle kept from before the delete.
+        let kept = Vault::open_inner(root.clone(), &KEY, None, false).unwrap();
+        let kept_door = kept.names(&owner).unwrap();
         armed.store(true, Ordering::SeqCst);
         let deleted = match &owner {
             Owner::Project(id) => vault
@@ -603,6 +630,10 @@ fn a_delete_stopped_before_its_table_leaves_no_owner() {
         drop(vault);
         let table = names_path(&root, owner.id());
         assert!(table.exists(), "the stop kept the table");
+        // Its reload shows no orphan.
+        let reloaded = kept_door.reload();
+        assert!(matches!(reloaded, Err(VaultError::NotFound { .. })));
+        drop((kept_door, kept));
         // Another handle on the folder reads no owner, never an empty table.
         let reader = Vault::open_inner(root.clone(), &KEY, None, false).unwrap();
         assert!(matches!(
@@ -645,6 +676,53 @@ fn a_step_holds_the_alias_its_write_replaced() {
     assert_eq!(alias(&*tab_a, &ann), "Client");
     tab_b.reload().unwrap();
     assert_eq!(alias(&*tab_b, &ann), "Client");
+}
+
+/// A write that fails leaves the door showing the table as stored: another
+/// handle's rename since, not the table the door last read.
+#[test]
+fn a_failed_write_shows_the_table_as_stored() {
+    use crate::Fault;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let armed = Arc::new(AtomicBool::new(false));
+    let stop = armed.clone();
+    let hook = Arc::new(move |step: &crate::WriteStep<'_>| {
+        if step.kind == crate::ObjectKind::Names && stop.load(Ordering::SeqCst) {
+            Fault::Crash
+        } else {
+            Fault::Continue
+        }
+    });
+    let a_vault = Vault::open_with_hook(&root, &KEY, hook).unwrap();
+    let owner = Owner::Project((a_vault.create_project(NewProject::default()).unwrap()).id);
+    let tab_a = a_vault.names(&owner).unwrap();
+    let ann = named(&*tab_a, Category::Person, "Ann");
+    let b_vault = Vault::open(&root, &KEY).unwrap();
+    (b_vault.names(&owner).unwrap()).rename(&ann, "Client").unwrap();
+    armed.store(true, Ordering::SeqCst);
+    let failed = tab_a.rename(&ann, "Witness");
+    assert!(matches!(failed, Err(NameError::Store(_))), "{failed:?}");
+    assert_eq!(alias(&*tab_a, &ann), "Client");
+}
+
+/// A door kept across its owner's delete reloads to `NotFound`, never to an
+/// empty table.
+#[test]
+fn a_kept_door_reloads_no_deleted_owner() {
+    let (_temp, vault, project, _) = vault();
+    let unfiled = document(&vault, None);
+    for owner in [Owner::Project(project.clone()), Owner::Document(unfiled.clone())] {
+        let door = vault.names(&owner).unwrap();
+        named(&*door, Category::Person, "Ann");
+        match &owner {
+            Owner::Project(id) => vault.delete_project(id, ProjectDocuments::Delete).unwrap(),
+            Owner::Document(id) => vault.delete_document(id).unwrap(),
+        }
+        assert!(matches!(door.reload(), Err(VaultError::NotFound { .. })));
+        assert_eq!(door.rename("nobody", "Client"), Err(NameError::Gone));
+    }
 }
 
 /// An Unfiled document filed and unfiled again finds the door it had: one

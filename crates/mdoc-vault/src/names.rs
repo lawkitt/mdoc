@@ -319,9 +319,11 @@ impl VaultNames {
 
     /// Reads the table as stored; `true` when its revision differs from
     /// the one in memory. Publishes it under `.lock`, as an action does,
-    /// so an older table never replaces a newer one.
+    /// so an older table never replaces a newer one. `NotFound` when the
+    /// owner is gone or filed: a deleted owner's table is never shown.
     pub fn reload(&self) -> Result<bool, VaultError> {
         let _lock = self.access.held_lock()?;
+        check_owner(&self.access, &self.owner, None)?;
         let stored = read_table(&self.access, &self.owner)?;
         let mut memory = self.memory();
         let changed = memory.revision != stored.revision;
@@ -351,7 +353,14 @@ impl VaultNames {
         };
         let table = match changed {
             Some(table) => {
-                write_table(&self.access, &self.owner, &table).map_err(store_error)?;
+                if let Err(error) = write_table(&self.access, &self.owner, &table) {
+                    // The memory shows what is stored, whether or not the
+                    // write landed before it failed.
+                    if let Ok(now) = read_table(&self.access, &self.owner) {
+                        *self.memory() = Arc::new(now);
+                    }
+                    return Err(store_error(error));
+                }
                 table
             }
             None => stored,

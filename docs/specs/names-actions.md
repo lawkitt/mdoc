@@ -121,7 +121,8 @@ pub enum NameStepKind {
   name the action changed (Decision 72); a member already forgotten is
   not one, and keeps its category and alias (Decision 83). The test:
   merge B into A, forget B alone, `set_category(A)`; Undo and Redo both
-  act, and B never changes.
+  act, and B never changes. A step with an empty `from` changed nothing:
+  the history keeps none.
 - Each checks and acts under one lock. `undo` acts only while the table
   is as the step left it: the alias is `to`; `name`'s group, leaving out
   its names already forgotten, is the names of `from`, each of category
