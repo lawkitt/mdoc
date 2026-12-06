@@ -4188,8 +4188,9 @@ fn two_forgotten_aliases_stay_two_where_one_was_forgotten_as_the_other() {
 }
 
 /// `exported` finds each group once (#1653 item 10) and gives what
-/// `export_of` gives each identity: chains of merges, a loop, a merge into
-/// a missing id, a repeated id and a group whose root has no wording left.
+/// `export_of` gives each identity: chains of merges, a loop and walks
+/// into it before and after it, a merge into a missing id, a repeated id
+/// and a group whose root has no wording left.
 #[test]
 fn exported_is_export_of_each_identity() {
     let raw = |id: &str, originals: &[&str], into: Option<&str>| Identity {
@@ -4205,6 +4206,7 @@ fn exported_is_export_of_each_identity() {
     };
     let mapping = Mapping {
         identities: vec![
+            raw("i", &["Ivo"], Some("e")),
             raw("c", &["Cy"], Some("b")),
             raw("a", &[], None),
             raw("b", &["Bo", "Cy"], Some("a")),
@@ -4213,6 +4215,7 @@ fn exported_is_export_of_each_identity() {
             raw("f", &["Fa"], Some("missing")),
             raw("a", &["Second a"], None),
             raw("g", &["Gi"], Some("g")),
+            raw("h", &["Hal"], Some("d")),
         ],
         ..Mapping::default()
     };

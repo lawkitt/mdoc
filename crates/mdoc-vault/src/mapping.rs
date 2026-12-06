@@ -364,19 +364,14 @@ impl Mapping {
     }
 
     /// The identity `identity` shows as: the end of its merge links.
-    fn root<'a>(&'a self, identity: &'a Identity) -> &'a Identity {
-        self.root_by(identity, |id| self.identity(id))
-    }
-
-    /// [`Self::root`], each link followed by `find`.
-    fn root_by<'a>(
-        &'a self,
-        mut identity: &'a Identity,
-        find: impl Fn(&str) -> Option<&'a Identity>,
-    ) -> &'a Identity {
+    fn root<'a>(&'a self, mut identity: &'a Identity) -> &'a Identity {
         // At most one step per identity: a cycle stops.
         for _ in 0..self.identities.len() {
-            match identity.merged_into.as_deref().and_then(&find) {
+            match identity
+                .merged_into
+                .as_deref()
+                .and_then(|into| self.identity(into))
+            {
                 Some(into) if into.id != identity.id => identity = into,
                 _ => break,
             }
@@ -437,7 +432,7 @@ impl Mapping {
     /// in: [`Self::export_of`]'s.
     fn export_group<'a>(
         &self,
-        root: &Identity,
+        root: &'a Identity,
         linked: impl Iterator<Item = &'a Identity>,
     ) -> Option<ExportedIdentity> {
         // Its own record even with no wording left: the group shows while
@@ -454,19 +449,23 @@ impl Mapping {
                 .map(|o| Arc::from(o.as_str()))
                 .collect(),
         };
+        // What each list holds so far, so a large group adds in one pass.
+        let seen = |own: &'a [String]| own.iter().map(String::as_str).collect::<HashSet<_>>();
+        let (mut previous, mut originals) = (seen(&root.previous), seen(&root.originals));
+        let mut absorbed = seen(&root.folded);
         for linked in linked {
             for alias in std::iter::once(&linked.alias).chain(&linked.previous) {
-                if *alias != exported.alias && !exported.previous.contains(alias) {
+                if *alias != exported.alias && previous.insert(alias) {
                     exported.previous.push(alias.clone());
                 }
             }
             for original in &linked.originals {
-                if !exported.originals.iter().any(|o| o.as_ref() == original) {
+                if originals.insert(original) {
                     exported.originals.push(Arc::from(original.as_str()));
                 }
             }
             for id in linked.ids() {
-                if !exported.absorbed.contains(id) {
+                if absorbed.insert(id) {
                     exported.absorbed.push(id.clone());
                 }
             }
@@ -497,31 +496,76 @@ impl Mapping {
 
     /// The identities that still restore, as a review takes them: each
     /// with those merged into it ([`Self::export_of`]).
-    /// [`Self::export_of`] for each identity in order, each one's root
-    /// found once by id (#1653 item 10): linear in the mapping, not a scan
-    /// of every identity per identity.
+    /// [`Self::export_of`] for each identity in order, in time linear in
+    /// the mapping (#1653 item 10): each root found once, each group
+    /// gathered once.
     pub fn exported(&self) -> Vec<ExportedIdentity> {
         // By id, the first of an id as `identity` finds it.
-        let mut by_id = HashMap::with_capacity(self.identities.len());
-        for identity in &self.identities {
-            by_id.entry(identity.id.as_str()).or_insert(identity);
+        let mut first = HashMap::with_capacity(self.identities.len());
+        for (at, identity) in self.identities.iter().enumerate() {
+            first.entry(identity.id.as_str()).or_insert(at);
         }
-        let find = |id: &str| by_id.get(id).copied();
-        let mut linked: HashMap<&str, Vec<&Identity>> = HashMap::new();
-        for identity in &self.identities {
-            let root = self.root_by(identity, find);
-            if identity.id != root.id {
-                linked.entry(root.id.as_str()).or_default().push(identity);
+        let roots = self.roots(&first);
+        let mut linked = vec![Vec::new(); self.identities.len()];
+        for (identity, &root) in self.identities.iter().zip(&roots) {
+            if identity.id != self.identities[root].id {
+                linked[root].push(identity);
             }
         }
         (self.identities.iter())
             .filter_map(|identity| {
-                let root = by_id[identity.id.as_str()];
-                (self.root_by(root, find).id == root.id).then_some(root)?;
-                let group = linked.get(root.id.as_str()).into_iter().flatten();
-                self.export_group(root, group.copied())
+                let at = first[identity.id.as_str()];
+                let root = &self.identities[at];
+                (self.identities[roots[at]].id == root.id).then_some(())?;
+                self.export_group(root, linked[at].iter().copied())
             })
             .collect()
+    }
+
+    /// Where [`Self::root`] ends for each identity, by place in the
+    /// mapping, each link followed once: a walk stops at an identity whose
+    /// end is known. A walk that meets a loop takes `root`'s own bounded
+    /// walk instead, whose end depends on where it starts.
+    fn roots(&self, first: &HashMap<&str, usize>) -> Vec<usize> {
+        let identities = &self.identities;
+        let next = |at: usize| {
+            let into = *first.get(identities[at].merged_into.as_deref()?)?;
+            (identities[into].id != identities[at].id).then_some(into)
+        };
+        let bounded = |mut at: usize| {
+            for _ in 0..identities.len() {
+                match next(at) {
+                    Some(into) => at = into,
+                    None => break,
+                }
+            }
+            at
+        };
+        // Each identity's end, and whether another walk may take it.
+        let mut ends: Vec<Option<(usize, bool)>> = vec![None; identities.len()];
+        let mut on_path = vec![false; identities.len()];
+        for start in 0..identities.len() {
+            let (mut path, mut at) = (Vec::new(), start);
+            let end = loop {
+                if let Some((end, shared)) = ends[at] {
+                    break shared.then_some(end);
+                }
+                if on_path[at] {
+                    break None;
+                }
+                on_path[at] = true;
+                path.push(at);
+                match next(at) {
+                    Some(into) => at = into,
+                    None => break Some(at),
+                }
+            };
+            for at in path {
+                on_path[at] = false;
+                ends[at] = Some(end.map_or_else(|| (bounded(at), false), |end| (end, true)));
+            }
+        }
+        ends.into_iter().map(|end| end.map_or(0, |(end, _)| end)).collect()
     }
 
     /// What each alias token of `reply` means in this mapping, read as a
