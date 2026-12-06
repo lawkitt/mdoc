@@ -263,6 +263,41 @@ pub(crate) const FORGET_IDENTITY: &str = "Forget Identity";
 pub(crate) const NO_NAMES: &str =
     "No names yet. Names replaced in this Project's documents appear here.";
 pub(crate) const NO_NAMES_MATCH: &str = "No names match.";
+/// A name no document of the Project refers to (Decision 34).
+pub(crate) const UNUSED: &str = "Unused";
+/// Another name that shows apart and holds a wording of this one
+/// (Decision 25), with its category when that differs (Decision 75).
+pub(crate) fn same_name_as(alias: &str, category: Option<&str>) -> String {
+    match category {
+        Some(category) => format!("Same name as {alias} ({category})"),
+        None => format!("Same name as {alias}"),
+    }
+}
+pub(crate) const MERGE: &str = "Merge";
+/// A name linked into the row's, with its Unmerge.
+pub(crate) fn merged_name(alias: &str, wording: &str) -> String {
+    format!("Merged: {alias} · {wording}")
+}
+pub(crate) const UNMERGE: &str = "Unmerge";
+pub(crate) const RENAME_NAME: &str = "Rename";
+pub(crate) const NEW_ALIAS: &str = "New alias";
+pub(crate) const SAVE_ALIAS: &str = "Save";
+/// A rename to an alias another name holds or held (Decision 27).
+pub(crate) fn alias_held(alias: &str) -> String {
+    format!("{alias} is another name's alias, given to it or used before. Choose another alias.")
+}
+pub(crate) const INVALID_ALIAS: &str =
+    "An alias starts with a letter and holds only letters, digits, - and _.";
+/// Merge refused across categories (Decision 48): the user changes one first.
+pub(crate) fn other_category(theirs: &str) -> String {
+    format!("That name's category is {theirs}. Give this one the same category first, then merge.")
+}
+/// Gives the row's name the other's category.
+pub(crate) fn make_it(category: &str) -> String {
+    format!("Change to {category}")
+}
+/// Any other refusal: the list changed under the action.
+pub(crate) const NAME_CHANGED: &str = "That name changed meanwhile. Try again.";
 /// The categories to detect.
 pub(crate) const CATEGORIES_NOTE: &str =
     "Scans skip categories that are off. Names you mark yourself are still replaced.";

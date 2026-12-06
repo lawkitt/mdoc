@@ -152,6 +152,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let (id, identity, alias) = (id.to_string(), identity.to_string(), alias.to_string());
+        // The names the question is about: a name that joins them while
+        // it asks is not erased with them, and Forget asks again.
+        let mut asked = self.name_group(&id, &identity);
+        asked.sort();
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
             &text::forget_identity_question(&alias),
@@ -162,7 +166,24 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             if answer.await.ok() == Some(0) {
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.forget_project_identity(&id, &identity, cx);
+                    let mut group = this.name_group(&id, &identity);
+                    group.sort();
+                    if group != asked {
+                        this.project_names_changed(&id, cx);
+                        this.confirm_forget_project_identity(&id, &identity, &alias, window, cx);
+                        return;
+                    }
+                    // The mapping forgets each name's saved group with it:
+                    // only the names asked about, or nothing.
+                    if !this.forgets_only(&id, &group) {
+                        this.project_names_changed(&id, cx);
+                        return;
+                    }
+                    // A merge made in the names list goes with it too.
+                    for name in group {
+                        this.forget_project_identity(&id, &name, cx);
+                    }
+                    this.forget_project_name(&id, &identity, cx);
                     if let Some(page) = this.project_ui.page.as_ref().filter(|page| page.id == id) {
                         window.focus(&page.add.read(cx).focus_handle(cx), cx);
                     }
@@ -170,6 +191,19 @@ impl Workspace {
             }
         })
         .detach();
+    }
+
+    /// Whether forgetting `group` in Project `id`'s mapping erases no name
+    /// outside it: each name's saved links take the names merged into it.
+    fn forgets_only(&self, id: &str, group: &[String]) -> bool {
+        let Some(project) = self.projects.project(id) else {
+            return false;
+        };
+        let mapping = &project.mapping;
+        (group.iter())
+            .flat_map(|name| mapping.linked_ids(name))
+            .filter(|linked| (mapping.identity(linked)).is_some_and(|i| !mapping.is_forgotten(i)))
+            .all(|linked| group.contains(&linked))
     }
 
     /// Forget identity `identity` of Project `id`, by its id.
@@ -258,6 +292,8 @@ impl Workspace {
             color_focus: cx.focus_handle().tab_index(0).tab_stop(true),
             category_focus: cx.focus_handle().tab_index(0).tab_stop(true),
             controls: RefCell::new(HashMap::new()),
+            renaming: None,
+            refusal: None,
             _filter_changes: changes,
         };
         let focus = match place {

@@ -2,9 +2,12 @@
 //! menu they open and Ask's Unfiled card with no Project, one and a shared
 //! one, a move into a Project with its toast,
 //! the Project page's three segments and its ⋯ menu,
+//! its names list with an unused name, a duplicate, Unmerge, the alias
+//! refusal and Forget's question,
 //! the Project page with its rename, categories and lists, the Keychain
 //! explainer, and the delete question.
 pub(super) mod folder_sheet;
+pub(super) mod names_list;
 pub(super) mod new_project;
 use super::{Driver, Result, expect::ensure};
 use crate::workspace::projects::project_page::{Place, Segment};
@@ -84,6 +87,7 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
     d.capture_with("project-page-replies", json!({"project_page": true}))?;
     d.change(|w, _, cx| w.show_project_segment(Segment::Names, cx))?;
     d.capture_with("project-page-names", json!({"project_page": true}))?;
+    names_list::scenes(d, &id)?;
     // The header's ⋯ menu, opened under its button.
     d.change(|w, window, cx| {
         w.show_project_segment(Segment::Documents, cx);

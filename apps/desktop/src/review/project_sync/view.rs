@@ -2,7 +2,7 @@
 //! this document doesn't mention, and the field that adds one.
 use crate::review::text;
 use crate::{document::DocumentView, ui};
-use gpui::{AnyElement, Context, div, prelude::*, px};
+use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 impl DocumentView {
     /// Project names this document doesn't mention, folded under the panel
@@ -17,6 +17,7 @@ impl DocumentView {
             .iter()
             .filter(|c| !self.project_alias_is_present(&c.alias, cx))
             .collect();
+        let unused = self.project.unused();
         let open = self.project_names_open;
         Some(
             div()
@@ -81,6 +82,28 @@ impl DocumentView {
                                                 .truncate()
                                                 .child(c.wording().to_string()),
                                         )
+                                        .when(unused.contains(&c.id), |v| {
+                                            v.child(
+                                                div()
+                                                    .id(SharedString::from(format!(
+                                                        "project-name-unused-{}",
+                                                        c.alias
+                                                    )))
+                                                    .when(cfg!(test), {
+                                                        let alias = c.alias.clone();
+                                                        move |v| {
+                                                            v.debug_selector(move || {
+                                                                format!(
+                                                                    "project-name-unused-{alias}"
+                                                                )
+                                                            })
+                                                        }
+                                                    })
+                                                    .flex_shrink_0()
+                                                    .text_color(palette.header_muted)
+                                                    .child(text::UNUSED),
+                                            )
+                                        })
                                         .child(
                                             div()
                                                 .flex_shrink_0()

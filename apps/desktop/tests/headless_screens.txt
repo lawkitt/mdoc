@@ -62,6 +62,12 @@ project-move-toast
 project-page
 project-page-replies
 project-page-names
+project-names-unused
+project-names-duplicate
+project-names-merge-category
+project-names-merged
+project-names-alias-held
+confirm-forget-project-name
 project-page-menu
 rename-project
 project-categories

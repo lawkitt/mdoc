@@ -10,9 +10,6 @@ mod commands;
 mod document;
 #[cfg(test)]
 mod exits;
-// Temporary: no screen reads the names list until the Project page's
-// list (#1615) does, and the tests skip some of it; #1615 removes this.
-#[allow(dead_code, unused_imports)]
 mod names;
 #[cfg(test)]
 mod perf_tests;
