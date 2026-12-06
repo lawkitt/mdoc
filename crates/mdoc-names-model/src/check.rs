@@ -132,9 +132,6 @@ pub struct Observation {
     pub restored: BTreeMap<(DocId, usize), Restored>,
     pub replies: BTreeMap<ReplyId, Vec<Option<Group>>>,
     pub shown: BTreeMap<(DocId, usize), Option<String>>,
-    /// For each marked occurrence, every occurrence of its place that refers
-    /// to the very same name: which name it is, as two cores can compare it.
-    pub same_name: BTreeMap<(DocId, usize), BTreeSet<(DocId, usize)>>,
     /// For each marked occurrence, the own alias of the name it refers to,
     /// which no other name of its table holds (Decision 27).
     pub own_alias: BTreeMap<(DocId, usize), String>,
@@ -144,8 +141,12 @@ pub struct Observation {
 /// to it, and its wordings.
 pub type Group = (BTreeSet<(DocId, usize)>, BTreeSet<String>);
 
-/// One occurrence: a document and a slot of its text.
-type Slot = (DocId, usize);
+/// What refers to a name: an occurrence, or a token of a reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Bound {
+    Occurrence(DocId, usize),
+    Token(ReplyId, usize),
+}
 
 /// A reply's place and the name each token is bound to.
 type Binding<N> = (PlaceId, Vec<Option<N>>);
@@ -159,7 +160,8 @@ pub struct Harness<C: NamesCore> {
     unfiled: BTreeMap<PlaceId, DocId>,
     /// The live rows of the Unfiled tables a delete just took away: each
     /// must answer nothing (Decision 66).
-    gone_rows: Vec<At>,
+    /// With each, an alias no name of its table holds or held.
+    gone_rows: Vec<(At, String)>,
     docs: BTreeMap<DocId, Vec<Occurrence>>,
     replies: BTreeMap<ReplyId, DocId>,
     next_handle: u32,
@@ -576,17 +578,38 @@ impl<C: NamesCore> Harness<C> {
         (aliases, restored)
     }
 
+    /// Every marked occurrence and bound reply token, with the place and
+    /// the name it refers to.
+    fn bound(&self) -> BTreeMap<Bound, (PlaceId, C::Name)> {
+        let mut bound = BTreeMap::new();
+        for (doc, text) in &self.docs {
+            let place = self.core.place_of(*doc);
+            for slot in 0..text.len() {
+                if let Some(id) = self.core.reference(*doc, slot) {
+                    bound.insert(Bound::Occurrence(*doc, slot), (place, id));
+                }
+            }
+        }
+        for (reply, doc) in &self.replies {
+            let place = self.core.place_of(*doc);
+            for (token, id) in self.core.reply_names(*reply).into_iter().enumerate() {
+                if let Some(id) = id {
+                    bound.insert(Bound::Token(*reply, token), (place, id));
+                }
+            }
+        }
+        bound
+    }
+
     pub fn observe(&self) -> Observation {
         let mut observation = Observation {
             places: BTreeMap::new(),
             restored: BTreeMap::new(),
             replies: BTreeMap::new(),
             shown: BTreeMap::new(),
-            same_name: BTreeMap::new(),
             own_alias: BTreeMap::new(),
         };
         let mut tables: BTreeMap<PlaceId, Vec<NameView<C::Name>>> = BTreeMap::new();
-        let mut referring: BTreeMap<(PlaceId, C::Name), BTreeSet<Slot>> = BTreeMap::new();
         for (doc, text) in &self.docs {
             observation.places.insert(*doc, self.core.place_of(*doc));
             for slot in 0..text.len() {
@@ -604,16 +627,7 @@ impl<C: NamesCore> Harness<C> {
                             .own_alias
                             .insert((*doc, slot), view.alias.clone());
                     }
-                    referring
-                        .entry((place, id))
-                        .or_default()
-                        .insert((*doc, slot));
                 }
-            }
-        }
-        for occurrences in referring.values() {
-            for at in occurrences {
-                observation.same_name.insert(*at, occurrences.clone());
             }
         }
         for (reply, doc) in &self.replies {
@@ -736,8 +750,8 @@ impl<C: NamesCore> Harness<C> {
         }
         // Decision 66: a deleted document's Unfiled table is gone, so an
         // action at a row it showed is refused.
-        for row in std::mem::take(&mut self.gone_rows) {
-            let answer = self.core.rename(&row, "GONE");
+        for (row, probe) in std::mem::take(&mut self.gone_rows) {
+            let answer = self.core.rename(&row, &probe);
             if answer != Err(Refusal::NotApplicable) {
                 return fail(
                     step,
@@ -933,11 +947,22 @@ impl<C: NamesCore> Harness<C> {
                     .collect();
                 self.gone_rows = (gone.iter())
                     .flat_map(|place| {
-                        let views = core.names(*place).into_iter();
-                        views.filter(|view| !view.forgotten).map(|view| At::Row {
-                            place: *place,
-                            alias: view.alias,
+                        let views = core.names(*place);
+                        let held: BTreeSet<&String> =
+                            views.iter().flat_map(|view| &view.aliases).collect();
+                        let probe = (0..)
+                            .map(|n| format!("GONE{n}"))
+                            .find(|probe| !held.contains(probe))
+                            .expect("an alias no name holds");
+                        let live = views.into_iter().filter(|view| !view.forgotten);
+                        live.map(move |view| {
+                            let row = At::Row {
+                                place: *place,
+                                alias: view.alias,
+                            };
+                            (row, probe.clone())
                         })
+                        .collect::<Vec<_>>()
                     })
                     .collect();
                 core.delete_document(*doc);
@@ -1364,19 +1389,64 @@ pub fn run<C: NamesCore>(core: C, ops: &[Op]) -> Result<Harness<C>, Failure> {
 /// rules on both, and the same outcome and restorations after every step;
 /// with `aliases`, the same aliases shown too.
 pub fn run_against<C: NamesCore>(candidate: C, ops: &[Op], aliases: bool) -> Result<(), Failure> {
-    let mut reference = Harness::new(Model::new());
-    reference.same_aliases = aliases;
-    let mut other = Harness::new(candidate);
+    let mut compare = Compare::new(candidate, aliases);
     for (step, op) in ops.iter().enumerate() {
-        let Some(action) = reference.resolve(op) else {
+        let Some(action) = compare.reference.resolve(op) else {
             continue;
         };
-        let expected = reference.apply(step, &action).map_err(|failure| Failure {
-            rule: "the reference model keeps the rules",
-            detail: failure.to_string(),
-            ..failure
-        })?;
-        let got = other.apply(step, &action)?;
+        compare.step(step, &action)?;
+    }
+    Ok(())
+}
+
+/// [`run_against`] for fixed actions rather than a generated sequence.
+pub fn actions_against<C: NamesCore>(
+    candidate: C,
+    actions: &[Action],
+    aliases: bool,
+) -> Result<(), Failure> {
+    let mut compare = Compare::new(candidate, aliases);
+    for (step, action) in actions.iter().enumerate() {
+        compare.step(step, action)?;
+    }
+    Ok(())
+}
+
+/// The reference model and a candidate, compared step by step.
+struct Compare<C: NamesCore> {
+    reference: Harness<Model>,
+    other: Harness<C>,
+    aliases: bool,
+    /// Which name of the candidate each name of the model is, in each
+    /// place, as the steps so far paired them: one to one, for the whole
+    /// run.
+    ids: BTreeMap<(PlaceId, u64), C::Name>,
+    back: BTreeMap<(PlaceId, C::Name), u64>,
+}
+
+impl<C: NamesCore> Compare<C> {
+    fn new(candidate: C, aliases: bool) -> Self {
+        let mut reference = Harness::new(Model::new());
+        reference.same_aliases = aliases;
+        Compare {
+            reference,
+            other: Harness::new(candidate),
+            aliases,
+            ids: BTreeMap::new(),
+            back: BTreeMap::new(),
+        }
+    }
+
+    fn step(&mut self, step: usize, action: &Action) -> Result<(), Failure> {
+        let expected = self
+            .reference
+            .apply(step, action)
+            .map_err(|failure| Failure {
+                rule: "the reference model keeps the rules",
+                detail: failure.to_string(),
+                ..failure
+            })?;
+        let got = self.other.apply(step, action)?;
         if got != expected {
             return fail(
                 step,
@@ -1384,30 +1454,44 @@ pub fn run_against<C: NamesCore>(candidate: C, ops: &[Op], aliases: bool) -> Res
                 format!("{action:?}: {got:?}, model {expected:?}"),
             );
         }
-        let (mut want, mut have) = (reference.observe(), other.observe());
-        if !aliases {
+        let (mut want, mut have) = (self.reference.observe(), self.other.observe());
+        if !self.aliases {
             want.shown.clear();
             have.shown.clear();
             want.own_alias.clear();
             have.own_alias.clear();
         }
-        // Which name each occurrence refers to: a core may restore and show
-        // the same and still hold an occurrence on another name. Without the
-        // same aliases, only which occurrences share a name is compared.
-        let name_of = |observation: &Observation, at: &(DocId, usize)| {
-            let shared = observation.same_name.get(at).cloned();
-            (shared, observation.own_alias.get(at).cloned())
-        };
-        let other_name = (want.same_name.keys().chain(have.same_name.keys()))
-            .find(|at| name_of(&want, at) != name_of(&have, at))
-            .map(|at| {
+        // Which name each occurrence and token refers to: a core may restore
+        // and show the same and still hold one on another name. A name of
+        // the model is one name of the core in a place, step after step; with
+        // the same aliases, each also has the same own alias.
+        let mut other_name = None;
+        let theirs = self.other.bound();
+        for (at, (place, id)) in self.reference.bound() {
+            let Some(&(_, core_id)) = theirs.get(&at) else {
+                continue;
+            };
+            let paired = *self.ids.entry((place, id)).or_insert(core_id);
+            let paired_back = *self.back.entry((place, core_id)).or_insert(id);
+            if paired != core_id || paired_back != id {
+                other_name = Some(format!(
+                    "{action:?}: {at:?} refers to the model's {id} (the core's {paired:?}) \
+                     and to the core's {core_id:?} (the model's {paired_back})"
+                ));
+                break;
+            }
+        }
+        if other_name.is_none() && want.own_alias != have.own_alias {
+            let at = (want.own_alias.keys().chain(have.own_alias.keys()))
+                .find(|at| want.own_alias.get(at) != have.own_alias.get(at));
+            other_name = at.map(|at| {
                 format!(
-                    "{action:?}: {at:?} refers to: model {:?}, core {:?}",
-                    name_of(&want, at),
-                    name_of(&have, at)
+                    "{action:?}: {at:?} refers to the name whose own alias is: model {:?}, core {:?}",
+                    want.own_alias.get(at),
+                    have.own_alias.get(at)
                 )
             });
-        (want.same_name, have.same_name) = (BTreeMap::new(), BTreeMap::new());
+        }
         (want.own_alias, have.own_alias) = (BTreeMap::new(), BTreeMap::new());
         if want != have {
             return fail(
@@ -1416,11 +1500,11 @@ pub fn run_against<C: NamesCore>(candidate: C, ops: &[Op], aliases: bool) -> Res
                 first_difference(&want, &have),
             );
         }
-        if let Some(detail) = other_name {
-            return fail(step, "the same names as the model", detail);
+        match other_name {
+            Some(detail) => fail(step, "the same names as the model", detail),
+            None => Ok(()),
         }
     }
-    Ok(())
 }
 
 fn first_difference(want: &Observation, have: &Observation) -> String {
