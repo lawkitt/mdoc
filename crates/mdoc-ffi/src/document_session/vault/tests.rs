@@ -1797,11 +1797,12 @@ fn a_save_follows_its_mapping_before_it_is_written() {
     );
 }
 
-/// Two members mark the same wording for two people before either saves:
-/// the second save, retried against the Project, matches by id only and
-/// stays its own person.
+/// Two members mark the same wording before either saves: their scans ask
+/// the Project's names (`name_wordings`), so the second takes the name
+/// the first made, one person under one alias (#1633; Decisions 24, 46).
+/// Saving matches by id only, so the Project holds that one name.
 #[test]
-fn a_retried_save_never_merges_by_wording() {
+fn two_members_scanning_one_wording_name_one_person() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let project = vault.create_project("Lease".into()).unwrap();
@@ -1811,14 +1812,14 @@ fn a_retried_save_never_merges_by_wording() {
     first.replace_all().unwrap();
     propose(&second, &["Alex Smith"]);
     second.replace_all().unwrap();
+    assert_eq!(second.snapshot().unwrap().text, "PERSON_1 paid.");
     first.save_into_vault(vault.clone()).unwrap();
     second.save_into_vault(vault.clone()).unwrap();
     let mapping = vault.store().project(&project.id).unwrap().mapping;
     let holders: Vec<_> = (mapping.identities.iter())
         .filter(|i| i.originals.iter().any(|o| o == "Alex Smith"))
         .collect();
-    assert_eq!(holders.len(), 2, "{:?}", mapping.identities);
-    assert_ne!(holders[0].alias, holders[1].alias);
+    assert_eq!(holders.len(), 1, "{:?}", mapping.identities);
 }
 
 /// Review of #1528, round 2, finding 4, and #1527 Decision 19: a merge the

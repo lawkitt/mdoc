@@ -4905,3 +4905,78 @@ fn a_split_alias_past_a_word_of_the_text_stays_generated() {
     let name = review.names().name(&key).unwrap();
     assert!(!name.custom && name.alias != "PERSON_2", "{name:?}");
 }
+
+/// Two reviews of one owner, attached to its names for good.
+fn two_members(first: &str, second: &str) -> (Review, Review, Arc<crate::local_names::LocalNames>) {
+    let door = crate::local_names::LocalNames::new();
+    let open = |source: &str| {
+        let mut review = Review::default();
+        review.refresh(source);
+        door.attach(&mut review);
+        review
+    };
+    (open(first), open(second), door)
+}
+
+/// #1633 (missed requirement 1 of #1626): a scan names its wording
+/// through the door, so a wording another member's name holds takes that
+/// name and its alias.
+#[test]
+fn a_scan_takes_the_name_another_member_gave_its_wording() {
+    let (first, second) = ("Ann Lee signed.", "Then Ann Lee paid.");
+    let (mut one, mut two, _) = two_members(first, second);
+    one.ingest(first, vec![detection(0..7, Category::Person)])
+        .unwrap();
+    two.ingest(second, vec![detection(5..12, Category::Person)])
+        .unwrap();
+    let identity = |review: &Review| {
+        let id = review.variant_identity(review.variants()[0].id).unwrap();
+        review.identity(id).unwrap().clone()
+    };
+    let (ann, also) = (identity(&one), identity(&two));
+    assert_eq!((also.key, also.alias), (ann.key, ann.alias));
+}
+
+/// Rollup #1630, finding 3: a wording another member gives a name is
+/// found in an open review at its next refresh, without reopening.
+#[test]
+fn an_open_review_finds_a_wording_another_member_added() {
+    let source = "Ann Lee signed.";
+    let (mut one, _, door) = two_members(source, "");
+    one.ingest(source, vec![detection(0..7, Category::Person)])
+        .unwrap();
+    let ann = one.variant_identity(one.variants()[0].id).unwrap();
+    let key = one.identity(ann).unwrap().key.clone();
+    door.add_wording(&key, "Anna Lee").unwrap();
+    one.refresh(source);
+    assert_eq!(
+        one.identities
+            .normalized_identity("Anna Lee", Category::Person),
+        Some(ann)
+    );
+}
+
+/// Rollup #1630, finding 2: a forgotten name takes no wording back when
+/// its door adopts the name again (a member's review that still had it).
+#[test]
+fn a_forgotten_name_adopted_again_stays_forgotten() {
+    let door = crate::local_names::LocalNames::new();
+    let made = door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
+    let key = made[0].name.clone();
+    door.forget(&key).unwrap();
+    let alias = door.name(&key).unwrap().alias;
+    door.adopt(&[crate::restore::ExportedIdentity {
+        id: key.clone(),
+        absorbed: Vec::new(),
+        alias,
+        previous: Vec::new(),
+        category: Category::Person,
+        custom: false,
+        originals: vec!["Ann Lee".into()],
+    }]);
+    assert!(door.name(&key).unwrap().forgotten);
+    let named = door
+        .name_wordings(&[(Category::Person, "Ann Lee")])
+        .unwrap();
+    assert!(matches!(&named[0], crate::names::Named::One(r) if r.name != key));
+}

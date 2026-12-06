@@ -86,8 +86,9 @@ impl LocalNames {
     }
 
     /// `names` under their ids, each with its aliases and wordings; an id
-    /// held already takes the aliases and wordings it lacks. The ids
-    /// merged into one are linked into it.
+    /// held already takes the aliases and wordings it lacks, but for a
+    /// forgotten one, which takes no wording. The ids merged into a name
+    /// new to it are linked into it.
     pub fn adopt(&self, names: &[ExportedIdentity]) {
         let mut table = self.lock();
         let mut new = HashSet::new();
@@ -109,6 +110,11 @@ impl LocalNames {
             };
             for alias in std::iter::once(&name.alias).chain(&name.previous) {
                 table.hold(at, alias);
+            }
+            // A forgotten name stays forgotten: no wording of it comes
+            // back (rollup #1630, finding 2).
+            if table.names[at].forgotten() {
+                continue;
             }
             for wording in &name.originals {
                 if table.names[at].number_of(wording).is_none() {

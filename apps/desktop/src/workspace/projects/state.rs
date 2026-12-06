@@ -101,6 +101,17 @@ impl Projects {
         Some(numbers)
     }
 
+    /// Project `id` forgot the names `forgotten`: its door, held for the
+    /// members open now or later, hands no wording of them out again
+    /// (rollup #1630, finding 2).
+    pub(in crate::workspace) fn forget_names(&mut self, id: &str, forgotten: &[String]) {
+        if let Some(numbers) = self.numbers.get(id) {
+            for name in forgotten {
+                let _ = mdoc_pii::names::Names::forget(numbers.as_ref(), name);
+            }
+        }
+    }
+
     /// Project `id`'s mapping changed: its door learns its names and
     /// aliases, and the mapping keeps what the door gave.
     pub(in crate::workspace) fn numbered(&mut self, id: &str) {

@@ -1424,9 +1424,17 @@ impl Review {
             .identities
             .normalized_identity(original, category)
             .or(link.filter(|id| self.identity(*id).is_some_and(|i| i.category == category)));
-        let (key, replacement) = match normalized.and_then(|id| self.identity(id)) {
-            Some(identity) => (identity.key.clone(), identity.alias.clone()),
-            None => self.issue(category, Some(original)),
+        // One the index lacks is asked of the door, which names it: a
+        // name of another member that holds it, else a new one (#1633).
+        let named = match normalized {
+            Some(_) => None,
+            None => self.name_wording(original, category),
+        };
+        let normalized = normalized.or(named.as_ref().and_then(|(_, _, here)| *here));
+        let (key, replacement) = match (normalized.and_then(|id| self.identity(id)), named) {
+            (Some(identity), _) => (identity.key.clone(), identity.alias.clone()),
+            (None, Some((key, alias, _))) => (key, alias),
+            (None, None) => self.issue(category, Some(original)),
         };
         self.next_id += 1;
         let id = self.next_id;

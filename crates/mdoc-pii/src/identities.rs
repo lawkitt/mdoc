@@ -105,6 +105,8 @@ pub(super) struct IdentityStore {
     refused: Vec<NameError>,
     /// A saved review's primary wordings, for the door it takes them to.
     pins: HashMap<u64, Arc<str>>,
+    /// The door revision whose wordings the index holds.
+    indexed: Option<u64>,
 }
 impl IdentityStore {
     /// Definitions as they read now, the current policy and the wording
@@ -944,10 +946,26 @@ impl Review {
         let number = store.last_step;
         Arc::make_mut(&mut store.policy).log.push(number);
     }
-    /// Each identity reads its name in the door as it stands now.
+    /// Each identity reads its name in the door as it stands now, and the
+    /// index takes the wordings its names gained since, another member's
+    /// too (rollup #1630, finding 3).
     pub(super) fn show_names(&mut self) {
         let door = self.names.names.clone();
         self.identities.show(door.as_ref());
+        let revision = door.revision();
+        if self.identities.indexed == Some(revision) {
+            return;
+        }
+        self.identities.indexed = Some(revision);
+        let known: Vec<(u64, String, Category)> = (self.identities.ids())
+            .filter_map(|id| (self.identities.get(id)).map(|i| (id, i.key.clone(), i.category)))
+            .filter(|(_, key, _)| !key.is_empty())
+            .collect();
+        for (id, key, category) in known {
+            for (_, wording) in door.name(&key).map(|n| n.wordings).unwrap_or_default() {
+                self.identities.index_wording(&wording, category, id, true);
+            }
+        }
     }
     pub fn commit_identity_snapshot(&mut self, before: u64, after: u64, old: IdentitySnapshot) {
         self.revision.advance();
@@ -2148,6 +2166,29 @@ impl Review {
             }
         }
     }
+    /// The name its door gives `wording` of `category` (`name_wordings`):
+    /// its id, its alias and this review's identity of it, if any. `None`
+    /// when two names that show apart hold it (`Several`: a name of its
+    /// own, until #1622 leaves it unpicked) or the door refuses.
+    pub(super) fn name_wording(
+        &mut self,
+        wording: &str,
+        category: Category,
+    ) -> Option<(String, String, Option<u64>)> {
+        // An alias-shaped word of the text is no alias the door gives.
+        self.learn_aliases(self.text_tokens.iter().cloned().collect::<Vec<_>>());
+        let door = self.names.names.clone();
+        let named = door.name_wordings(&[(category, wording)]).ok()?;
+        let Some(super::names::Named::One(named)) = named.into_iter().next() else {
+            return None;
+        };
+        let name = door.name(&named.name)?;
+        if name.category != category {
+            return None;
+        }
+        let here = self.identity_by_key(&named.name);
+        Some((named.name, name.alias, here))
+    }
     /// Aliases its door may not know of: never given to a new identity.
     pub(super) fn learn_aliases(&mut self, aliases: impl IntoIterator<Item = String>) {
         if let Some(local) = &self.names.local {
@@ -2227,12 +2268,10 @@ impl Review {
     pub(super) fn set_door(&mut self, door: super::Door) {
         self.revision.advance();
         self.names = door;
+        // Its names show at the next refresh: here they are only indexed.
+        self.identities.indexed = None;
         let known: Vec<(u64, String, Category)> = (self.identities.ids())
-            .filter_map(|id| {
-                self.identities
-                    .get(id)
-                    .map(|i| (id, i.key.clone(), i.category))
-            })
+            .filter_map(|id| (self.identities.get(id)).map(|i| (id, i.key.clone(), i.category)))
             .filter(|(_, key, _)| !key.is_empty())
             .collect();
         for (id, key, category) in known {
