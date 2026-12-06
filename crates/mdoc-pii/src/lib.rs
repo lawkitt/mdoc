@@ -1178,8 +1178,16 @@ impl Review {
                 .by_original(text)
                 .filter(|id| self.cancellable_mark(*id) || self.cancelled_mark(*id))
             {
-                let mark = self.set_aside_mark(id, detection.category, None);
-                marks.push(mark.map_err(|e| e.to_string())?);
+                match self.set_aside_mark(id, detection.category, None) {
+                    Ok(mark) => marks.push(mark),
+                    Err(refused) => {
+                        for mark in marks {
+                            self.put_back_mark(mark);
+                        }
+                        self.refresh(source);
+                        return Err(refused.to_string());
+                    }
+                }
                 found.insert(id);
             }
         }
@@ -1309,50 +1317,74 @@ impl Review {
             })
             .map(|detection| &source[detection.range.clone()])
             .collect();
-        for detection in selected {
-            let text = &source[detection.range.clone()];
-            // A surname with initials waits only for a full name: beside
-            // none it is a name of its own, whose surname spreads (#749).
-            let joins = detection.category == Category::Person
-                && propagation::parse_form(text).is_some_and(|form| {
-                    people.candidates(&form).target.is_some_and(|target| {
-                        people.is_full(target)
-                            || !matches!(form, propagation::Form::Initials { .. })
-                    })
-                });
-            if joins {
-                forms.push(detection);
-            } else {
-                let id = (self.add_seed(text, detection.category)).map_err(|e| e.to_string())?;
-                self.recognized(id, first, &found, detection.recognizer);
-                if (detection.category, detection.recognizer)
-                    != (Category::Address, Recognizer::Context)
-                {
-                    self.count_outside_cells(id);
-                }
-                if unlimited.contains(text) {
-                    if let Some(variant) = self.candidates.variant_mut(id) {
-                        variant.cues = None;
-                    }
-                } else if detection.category == Category::Date {
-                    let cue = if detection.recognizer == Recognizer::ContextAfter {
-                        discovery::Cue::After(discovery::cue_after(source, detection.range.end))
-                    } else {
-                        discovery::Cue::Before(discovery::cue_before(source, detection.range.start))
+        // A name its door refuses leaves the review as the scan found it
+        // (P2-3 of the review on #1654).
+        let policy = self.identity_snapshot();
+        let refused = 'naming: {
+            for detection in selected {
+                let text = &source[detection.range.clone()];
+                // A surname with initials waits only for a full name: beside
+                // none it is a name of its own, whose surname spreads (#749).
+                let joins = detection.category == Category::Person
+                    && propagation::parse_form(text).is_some_and(|form| {
+                        people.candidates(&form).target.is_some_and(|target| {
+                            people.is_full(target)
+                                || !matches!(form, propagation::Form::Initials { .. })
+                        })
+                    });
+                if joins {
+                    forms.push(detection);
+                } else {
+                    let id = match self.add_seed(text, detection.category) {
+                        Ok(id) => id,
+                        Err(refused) => break 'naming Some(refused),
                     };
-                    self.cued(id, first, &found, cue);
+                    self.recognized(id, first, &found, detection.recognizer);
+                    if (detection.category, detection.recognizer)
+                        != (Category::Address, Recognizer::Context)
+                    {
+                        self.count_outside_cells(id);
+                    }
+                    if unlimited.contains(text) {
+                        if let Some(variant) = self.candidates.variant_mut(id) {
+                            variant.cues = None;
+                        }
+                    } else if detection.category == Category::Date {
+                        let cue = if detection.recognizer == Recognizer::ContextAfter {
+                            discovery::Cue::After(discovery::cue_after(source, detection.range.end))
+                        } else {
+                            discovery::Cue::Before(discovery::cue_before(
+                                source,
+                                detection.range.start,
+                            ))
+                        };
+                        self.cued(id, first, &found, cue);
+                    }
                 }
             }
-        }
-        if !forms.is_empty() {
+            if !forms.is_empty() {
+                self.refresh(source);
+            }
+            for detection in forms {
+                let text = &source[detection.range];
+                let target = self.propagation_target(text);
+                let id = match self.seed_form(text, target) {
+                    Ok(id) => id,
+                    Err(refused) => break 'naming Some(refused),
+                };
+                self.recognized(id, first, &found, detection.recognizer);
+                self.count_outside_cells(id);
+            }
+            None
+        };
+        if let Some(refused) = refused {
+            self.take_back_scan(first, policy);
+            for mark in marks {
+                self.put_back_mark(mark);
+            }
+            self.show_marks(hidden);
             self.refresh(source);
-        }
-        for detection in forms {
-            let text = &source[detection.range];
-            let target = self.propagation_target(text);
-            let id = self.seed_form(text, target).map_err(|e| e.to_string())?;
-            self.recognized(id, first, &found, detection.recognizer);
-            self.count_outside_cells(id);
+            return Err(refused.to_string());
         }
         // Variants this scan seeded, including the name forms derived from
         // them; marked first, so propagation can link this scan's own lone
@@ -1428,7 +1460,7 @@ impl Review {
             return Ok(id);
         }
         let normalized = (self.identities.normalized_identity(original, category))
-            .filter(|_| !self.several_hold(original, category))
+            .filter(|id| !self.several_hold(original, category) && !self.forgotten_here(*id))
             .or(link.filter(|id| self.identity(*id).is_some_and(|i| i.category == category)));
         // One the index lacks is asked of the door, which names it: a
         // name of another member that holds it, else a new one (#1633).

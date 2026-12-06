@@ -155,6 +155,17 @@ impl ReviewText {
             self.redo = redo;
             return result;
         }
+        // A refused change makes no step: the text and the review go back
+        // to where it started, and Redo stays (P2-7 of the review on #1654).
+        if result.is_err() {
+            let failed = self.history;
+            self.text = base.text;
+            self.ids.restore(base.ids);
+            self.text_revision = base.text_revision;
+            self.redo = redo;
+            self.travel(failed, base.history);
+            return result;
+        }
         if step.after == Focus::default() {
             step.after = Focus {
                 range: step
@@ -233,22 +244,34 @@ impl ReviewText {
 
     /// After travel its names refused a step of (another document changed
     /// a name since, Decision 52): the text takes the names' aliases at
-    /// once, as a step of its own, and the snapshot says why (#1645,
-    /// item 2). Nothing refused leaves it as it is.
+    /// once, and the snapshot says why (#1645, item 2).
+    ///
+    /// Every travel corrects, as a state another travel reaches may hold
+    /// text from before a refusal. The correction is no step: it takes the
+    /// place of the state Undo or Redo reached, so Undo goes on to the step
+    /// before. Redo's states past it go: their text is from before the
+    /// names changed, a refused step is retired and does nothing again,
+    /// and the review follows one line of history. A text that is the
+    /// names' already finds nothing to correct, and keeps Redo.
     fn reconcile(&mut self) {
-        self.refused = None;
-        if self.review.take_name_refusals().is_empty() {
+        let refused = !self.review.take_name_refusals().is_empty();
+        self.refused = refused.then(|| REFUSED.to_owned());
+        let plans = (self.review.alias_corrections(&self.text)).unwrap_or_default();
+        if plans.is_empty() {
             return;
         }
-        let plans = self
-            .review
-            .alias_corrections(&self.text)
-            .unwrap_or_default();
-        if !plans.is_empty() {
-            let step = Step::new(StepKind::Rename, "", Focus::default());
-            let _ = self.step(step, |document, _| document.commit_plans(&plans, None));
-        }
-        self.refused = Some(REFUSED.to_owned());
+        self.redo.clear();
+        self.sync_ids();
+        self.base = Some(Saved {
+            history: self.history,
+            text: self.text.clone(),
+            step: self.step.clone(),
+            ids: self.ids.saved(),
+            text_revision: self.text_revision,
+        });
+        self.edits.clear();
+        let _ = self.commit_plans(&plans, None);
+        self.base = None;
     }
 
     /// The review follows the editor to state `after`, whose text is set.

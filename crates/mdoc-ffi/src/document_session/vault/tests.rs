@@ -1962,6 +1962,16 @@ fn a_refused_undo_leaves_the_text_as_the_names_have_it() {
     assert!(undone.refused.is_some());
     let next = first.snapshot().unwrap();
     assert_eq!(next.text, "WITNESS met PERSON_2.");
+    // The correction is no step: Undo goes on to the step before, and
+    // Redo comes back to the names as they are; the refused rename has
+    // nothing left to redo (P1-2 of the review on #1654).
+    assert!(!next.can_redo);
+    assert_eq!(first.undo().unwrap().text, "Ann Lee met Bob Hart.");
+    let redone = first.redo().unwrap();
+    assert_eq!(redone.text, "WITNESS met PERSON_2.");
+    assert!(redone.refused.is_none() && !redone.can_redo);
+    assert_eq!(first.undo().unwrap().text, "Ann Lee met Bob Hart.");
+    assert_eq!(first.redo().unwrap().text, "WITNESS met PERSON_2.");
     let mapping = vault.store().project(&project.id).unwrap().mapping;
     let door = vault.numbers(&project.id, &mapping);
     use mdoc_pii::names::Names;
@@ -1969,9 +1979,64 @@ fn a_refused_undo_leaves_the_text_as_the_names_have_it() {
     assert_eq!(door.name(&key).unwrap().alias, "WITNESS");
 }
 
+/// P1-1 of the review on #1654, answered: after a refused Undo the text is
+/// the names as this review shows them, each by its own name, and a merge
+/// another document made shows once this review follows it, as at any
+/// other time (the PERSON_6 class, #1568 and #1602, is where a review
+/// would show it at once).
+#[test]
+fn a_refused_undo_shows_another_documents_merge_once_followed() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    let alias = |alias: &str| second.identity_with_alias(alias.into()).unwrap().unwrap();
+    second.link(alias("PERSON_1"), alias("PERSON_2")).unwrap();
+    second.save_pending_into_vault(vault.clone()).unwrap();
+    let undone = first.undo().unwrap();
+    assert!(undone.refused.is_some());
+    assert_eq!(undone.text, "CLIENT met PERSON_2.");
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
+}
+
+/// #1645, item 2, for Redo: a Redo the names refuse leaves the text as
+/// they have it, and an Undo after it reaches a text from before the
+/// refusal, which takes the names' aliases too.
+#[test]
+fn a_refused_redo_leaves_the_text_as_the_names_have_it() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    assert_eq!(first.undo().unwrap().text, "PERSON_1 met PERSON_2.");
+    let ann = second.snapshot().unwrap().mentions[0].range;
+    second.rename(ann, Scope::All, "WITNESS".into()).unwrap();
+    let redone = first.redo().unwrap();
+    assert_eq!(redone.text, "WITNESS met PERSON_2.");
+    assert!(redone.refused.is_some());
+    let undone = first.undo().unwrap();
+    assert_eq!(undone.text, "WITNESS met PERSON_2.");
+    assert!(undone.refused.is_none());
+    let undone = first.undo().unwrap();
+    assert_eq!(undone.text, "Ann Lee met Bob Hart.");
+    assert_eq!(first.redo().unwrap().text, "WITNESS met PERSON_2.");
+}
+
 /// #1645, item 4: a mark its Project's names refuse (no alias left past
 /// a custom one at the last number) comes back refused, and leaves the
-/// text and the names as they were: no name is made here instead.
+/// text, the names and Undo and Redo as they were: no name is made here
+/// instead.
 #[test]
 fn a_mark_the_projects_names_refuse_changes_nothing() {
     let scratch = Scratch::new();
@@ -1987,7 +2052,13 @@ fn a_mark_the_projects_names_refuse_changes_nothing() {
     let ann = first.snapshot().unwrap().mentions[0].range;
     let last = format!("PERSON_{}", mdoc_pii::restore::MAX_ALIAS_NUMBER);
     first.rename(ann, Scope::All, last.clone()).unwrap();
+    // A step to redo, which the refused mark leaves (P2-7 of the review
+    // on #1654).
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    first.undo().unwrap();
     let before = first.snapshot().unwrap();
+    assert!(before.can_redo);
     let mapping = vault.store().project(&project.id).unwrap().mapping;
     let door = vault.numbers(&project.id, &mapping);
     use mdoc_pii::names::Names;
@@ -1997,7 +2068,9 @@ fn a_mark_the_projects_names_refuse_changes_nothing() {
     let after = first.snapshot().unwrap();
     assert_eq!(after.text, before.text);
     assert_eq!(after.mentions.len(), before.mentions.len());
+    assert_eq!((after.can_undo, after.can_redo), (before.can_undo, true));
     assert_eq!(door.names().len(), names);
+    assert!(first.redo().unwrap().text.starts_with("CLIENT"));
 }
 
 /// #1632's review, round 2, finding 2: an accepted rename writes its

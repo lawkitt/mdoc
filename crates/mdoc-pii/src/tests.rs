@@ -5126,6 +5126,39 @@ fn an_undo_refuses_a_name_another_member_changed_since() {
     );
 }
 
+/// #1645, item 2 (P1-2 of the review on #1654): a refused Undo retires its
+/// step, and travel past it after (Undo again, Redo, Redo) asks the door
+/// nothing more and refuses nothing again: the log keeps no step for it.
+#[test]
+fn travel_after_a_refused_undo_refuses_nothing_again() {
+    let source = "Ann signed.";
+    let (mut one, mut two, door) = two_members(source, source);
+    let start = one.identity_snapshot();
+    let ann = one.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = one.variant_identity(ann).unwrap();
+    let key = one.identity(ann).unwrap().key.clone();
+    let before = one.identity_snapshot();
+    let log = one.identities.log();
+    one.rename_identity(ann, "CLIENT").unwrap();
+    let after = one.identity_snapshot();
+    two.refresh(source);
+    let there = two.identity_by_key(&key).unwrap_or_else(|| {
+        let group = two.add_manual(source, 0..3, Category::Person).unwrap();
+        two.variant_identity(group).unwrap()
+    });
+    two.rename_identity(there, "WITNESS").unwrap();
+    let revision = door.revision();
+    one.restore_identity_snapshot(before.clone());
+    assert_eq!(one.take_name_refusals(), [NameError::Changed]);
+    assert_eq!(one.identities.log(), log);
+    for snapshot in [start, before, after] {
+        one.restore_identity_snapshot(snapshot);
+        assert!(one.take_name_refusals().is_empty());
+    }
+    assert_eq!(door.revision(), revision);
+    assert_eq!(one.identity(ann).unwrap().alias, "WITNESS");
+}
+
 /// #1645, item 1 (Decision 52): Redo refuses a rename too once another
 /// member acted on that name since its Undo, though the alias it reads
 /// is back as it was, and leaves the name as that member has it.
@@ -5200,4 +5233,71 @@ fn a_mark_or_a_scan_its_door_refuses_names_nothing() {
     let scan = one.ingest(source, vec![detection(0..7, Category::Person)]);
     assert_eq!(scan, Err(refused));
     assert!(one.variants().is_empty());
+}
+
+/// P2-5 of the review on #1654: a wording this review indexes under a name
+/// another member forgot since is no proposal of that name: the door
+/// names it anew.
+#[test]
+fn a_wording_of_a_name_forgotten_since_is_named_anew() {
+    let source = "Ann Lee met Anna Lee.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let ann = review.add_manual(source, 0..7, Category::Person).unwrap();
+    let ann = review.variant_identity(ann).unwrap();
+    let key = review.identity(ann).unwrap().key.clone();
+    let door = review.names();
+    door.add_wording(&key, "Anna Lee").unwrap();
+    review.refresh(source);
+    door.forget(&key).unwrap();
+    let anna = review.add_manual(source, 12..20, Category::Person).unwrap();
+    let anna = review.variant_identity(anna).unwrap();
+    assert_ne!(review.identity(anna).unwrap().key, key);
+    assert!(
+        !door
+            .name(&review.identity(anna).unwrap().key)
+            .unwrap()
+            .forgotten
+    );
+}
+
+/// P2-3 of the review on #1654: a scan whose door refuses its second name
+/// (one Person alias left) leaves the review as it found it: the first
+/// name's proposal goes, and a mark the scan set aside is back in place.
+#[test]
+fn a_scan_refused_part_way_leaves_the_review_as_it_was() {
+    let source = "Kim met Ann, Bob and Cy.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = review.add_manual(source, 8..11, Category::Person).unwrap();
+    let ann = review.variant_identity(ann).unwrap();
+    let last = format!("PERSON_{}", crate::restore::MAX_ALIAS_NUMBER - 1);
+    review.rename_identity(ann, &last).unwrap();
+    let state = |review: &Review| {
+        let mut state: Vec<_> = (review.variants().iter())
+            .map(|v| {
+                let alias = review
+                    .variant_identity(v.id)
+                    .map(|id| review.identity(id).unwrap().alias.clone());
+                (v.original.to_string(), alias, v.detected)
+            })
+            .collect();
+        state.sort();
+        let pending: Vec<_> = (pending(review).into_iter())
+            .map(|(w, c)| (w.to_string(), c))
+            .collect();
+        (state, pending)
+    };
+    let before = state(&review);
+    let scan = review.ingest(
+        source,
+        vec![
+            detection(0..3, Category::Person),
+            detection(13..16, Category::Person),
+            detection(21..23, Category::Person),
+        ],
+    );
+    assert_eq!(scan, Err(NameError::NoAlias(Category::Person).to_string()));
+    assert_eq!(state(&review), before);
 }

@@ -1190,11 +1190,15 @@ impl Review {
             (false, Some(original)) => {
                 // A wording the index lacks is asked of the door, as a
                 // scan asks it (#1650's review, missed requirement 1).
-                let known = link.or(self.identities.normalized_identity(original, category));
+                let known = (link.or(self.identities.normalized_identity(original, category)))
+                    .filter(|id| !self.forgotten_here(*id));
                 // Its refusal comes back before anything is set aside
                 // (#1645, item 4).
                 let id = match known {
-                    Some(id) => id,
+                    Some(id) => {
+                        self.hold_wording(id, original)?;
+                        id
+                    }
                     None => match self.name_wording(original, category)? {
                         Some((key, alias, here)) => here.unwrap_or_else(|| {
                             self.add_identity(category, Some(original.to_string()), key, alias)
@@ -2221,10 +2225,33 @@ impl Review {
         else {
             return Ok(());
         };
+        // One forgotten takes no wording (P2-5 of the review on #1654).
         match self.names.names.add_wording(&key, wording) {
-            Ok(_) | Err(NameError::Unknown(_) | NameError::Forgotten(_)) => Ok(()),
+            Ok(_) | Err(NameError::Unknown(_)) => Ok(()),
             Err(refused) => Err(refused),
         }
+    }
+    /// What a scan seeded past `first` goes, and its identities' policy is
+    /// `policy` again: a scan its door refused part-way.
+    pub(super) fn take_back_scan(&mut self, first: u64, policy: IdentitySnapshot) {
+        let made: HashSet<u64> = (self.variants().iter())
+            .map(|v| v.id)
+            .filter(|id| *id > first)
+            .collect();
+        self.candidates.forget(&made);
+        let store = &mut self.identities;
+        store.definitions.retain(|id, _| *id <= first);
+        store.shown.retain(|id, _| *id <= first);
+        store.index.retain(|_, id| *id <= first);
+        store.policy = policy;
+        self.sync_identity_variants();
+    }
+    /// Whether the door forgot the name of identity `id`: its wordings
+    /// name nothing here any more, and are asked of the door again.
+    pub(super) fn forgotten_here(&self, id: u64) -> bool {
+        (self.identity(id).filter(|i| !i.key.is_empty()))
+            .and_then(|i| self.names.names.name(&i.key))
+            .is_some_and(|name| name.forgotten)
     }
     /// Whether two names of `category` that show apart hold `wording` in
     /// its door (`Several`), read without a write: the index's one hit
