@@ -301,11 +301,15 @@ enum Step {
     /// Marks, Add wording and New alias: each slot's reference before and
     /// the one the action set.
     Marks(Vec<(usize, Option<Ref>, Ref)>),
-    /// A name step (Decision 52), with the checks of its Undo.
+    /// A name step (Decision 52), with the checks of its Undo. It keeps
+    /// whether each alias was the user's own, for Undo and Redo to give
+    /// back (Decision 86).
     Rename {
         name: Id,
         from: String,
         to: String,
+        from_custom: bool,
+        to_custom: bool,
         checks: Checks,
     },
     Merge {
@@ -351,6 +355,9 @@ struct Doc {
     text: Vec<Occurrence>,
     refs: Vec<Option<Ref>>,
     undo: Vec<Step>,
+    /// The steps its Undo took back, last on top: each `redo` does one
+    /// again. A new step of the document, or a move, clears it.
+    redo: Vec<Step>,
     /// Decision 6a: the name each occurrence had when its mark was undone,
     /// so marking it again gives the same name back. A move forgets them.
     undone: BTreeMap<usize, Id>,
@@ -382,6 +389,9 @@ pub struct Flaws {
     pub move_links_held_apart: bool,
     /// A rename binds the reply tokens of the renamed name to a homonym.
     pub rename_rebinds_replies: bool,
+    /// An Undo or a Redo moves other documents' occurrences to their
+    /// group's root, where it holds the same wording.
+    pub replay_rebinds_other_documents: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -541,12 +551,66 @@ impl Model {
             doc.refs[*slot] = Some(reference);
         }
         doc.undo.push(Step::Marks(step));
+        doc.redo.clear();
     }
 
     /// A step in the acting document's Undo; a row has none.
     fn push_step(&mut self, at: &At, step: Step) {
         if let At::Occurrence { doc, .. } = at {
-            self.docs.get_mut(doc).expect("a document").undo.push(step);
+            let doc = self.docs.get_mut(doc).expect("a document");
+            doc.undo.push(step);
+            doc.redo.clear();
+        }
+    }
+
+    /// Writes the names a name step's Undo or Redo changed, and moves the
+    /// step to the other stack with this write as its checks.
+    ///
+    /// So only another document's later action blocks this document's other
+    /// steps (Decision 52): a step accepts this revision for a name only
+    /// where nothing changed that name between what the step accepts and
+    /// the write this one took back or did again.
+    fn replay(&mut self, doc: DocId, mut step: Step, changed: &[Id], how: Replayed) {
+        let place = self.docs[&doc].place;
+        let table = self.places.get_mut(&place).expect("a place");
+        let written = table.write(changed);
+        let revision = table.revision;
+        let stored = std::mem::replace(step.checks().expect("a name step"), written);
+        let current = self.docs.get_mut(&doc).expect("a document");
+        for other in current.undo.iter_mut().chain(&mut current.redo) {
+            let Some(checks) = other.checks() else {
+                continue;
+            };
+            for (id, (_, at)) in &mut checks.0 {
+                if stored.0.get(id).is_some_and(|(before, _)| before <= at) {
+                    *at = revision;
+                }
+            }
+        }
+        match how {
+            Replayed::Undo => current.redo.push(step),
+            Replayed::Redo => current.undo.push(step),
+        }
+        if self.flaws.replay_rebinds_other_documents {
+            // The fault: other documents' occurrences move to their group's
+            // root where it holds the same wording, so each still restores
+            // and shows as before.
+            let table = &self.places[&place];
+            for (other, held) in &mut self.docs {
+                if *other == doc || held.place != place {
+                    continue;
+                }
+                for (id, k) in held.refs.iter_mut().flatten() {
+                    let root = table.root(*id);
+                    let Some(wording) = table.names[id].wordings.get(*k) else {
+                        continue;
+                    };
+                    let wordings = &table.names[&root].wordings;
+                    if let Some(n) = wordings.iter().position(|w| w == wording) {
+                        (*id, *k) = (root, n);
+                    }
+                }
+            }
         }
     }
 
@@ -638,6 +702,7 @@ impl Model {
         doc.refs = moved;
         doc.place = to;
         doc.undone.clear();
+        doc.redo.clear();
         translation
     }
 
@@ -790,6 +855,66 @@ impl Model {
     }
 }
 
+/// Which way a name step was replayed.
+enum Replayed {
+    Undo,
+    Redo,
+}
+
+/// Decision 52: `id` is live and nothing changed it after `at`.
+fn unchanged(table: &Table, id: Id, at: u64) -> bool {
+    table.live(id) && table.names[&id].changed <= at
+}
+
+/// Gap 10, Decision 52: a marks step's Undo or Redo moves an occurrence
+/// only while neither name it moves between was forgotten since. So Undo
+/// and Redo point no occurrence away from a forgotten name, nor at one.
+fn both_live(table: &Table, before: Option<Ref>, set: Ref) -> bool {
+    before.is_none_or(|reference| table.live(reference.0)) && table.live(set.0)
+}
+
+/// Links `name` into `into`'s group, refused as a merge is.
+fn relink(table: &mut Table, name: Id, into: Id) -> Outcome {
+    if !table.live(into) {
+        return Err(Refusal::Changed);
+    }
+    if table.root(into) == name {
+        return Err(Refusal::NotApplicable);
+    }
+    if table.names[&name].category != table.names[&into].category {
+        return Err(Refusal::OtherCategory);
+    }
+    table.names.get_mut(&name).expect("a name").link = Some(into);
+    Ok(())
+}
+
+/// Decision 72: the live names of `name`'s group, while they are those of
+/// `from`, unchanged since `checks`, each in the category `category_of`
+/// gives it. Otherwise `Changed`.
+fn group_as(
+    table: &Table,
+    name: Id,
+    from: &[(Id, Category)],
+    checks: &Checks,
+    category_of: impl Fn(Id) -> Category,
+) -> Result<Vec<Id>, Refusal> {
+    let ids: BTreeSet<Id> = from.iter().map(|(id, _)| *id).collect();
+    let as_left = table.live(name)
+        && table.root(name) == name
+        && (table.group(name).into_iter())
+            .filter(|id| table.live(*id))
+            .collect::<BTreeSet<_>>()
+            == ids
+        && (ids.iter()).all(|id| {
+            unchanged(table, *id, checks.at(*id)) && table.names[id].category == category_of(*id)
+        });
+    if as_left {
+        Ok(ids.into_iter().collect())
+    } else {
+        Err(Refusal::Changed)
+    }
+}
+
 /// A name new to `destination`, with its own record (Gap 3). It keeps
 /// `custom` only with the alias it brings (Decision 64).
 fn insert_arrival(destination: &mut Table, from: &Name, id: Id, link: Option<Id>, forgotten: bool) {
@@ -829,6 +954,7 @@ impl NamesCore for Model {
                 text,
                 refs,
                 undo: Vec::new(),
+                redo: Vec::new(),
                 undone: BTreeMap::new(),
             },
         );
@@ -932,6 +1058,7 @@ impl NamesCore for Model {
                 .map(|(id, _)| *id)
         });
         let name = table.names.get_mut(&root).expect("a name");
+        let from_custom = name.custom;
         let earlier = name.aliases.iter().any(|held| held == alias);
         let from = std::mem::replace(&mut name.alias, alias.to_owned());
         if !earlier {
@@ -940,6 +1067,7 @@ impl NamesCore for Model {
         // Only an alias taken back that has a generated one's shape is not
         // the user's own (names.md, rename).
         name.custom = !(earlier && generated(alias).is_some());
+        let to_custom = name.custom;
         if name.custom {
             table.take_custom(alias);
         }
@@ -967,6 +1095,8 @@ impl NamesCore for Model {
                 name: root,
                 from,
                 to: alias.to_owned(),
+                from_custom,
+                to_custom,
                 checks,
             },
         );
@@ -1160,69 +1290,70 @@ impl NamesCore for Model {
         // Decision 52: a name step's opposite acts only while the table is
         // as the step left it and no name it checks changed since, nor was
         // forgotten. Otherwise it is refused, and the step goes all the same.
-        let unchanged =
-            |table: &Table, id: Id, at: u64| table.live(id) && table.names[&id].changed <= at;
-        let (changed, undone): (Vec<Id>, Checks) = match step {
-            // Gap 10: an occurrence whose name was forgotten since stays.
+        let changed: Vec<Id> = match &step {
+            // Gap 10: an occurrence stays whose name, before or after the
+            // action, was forgotten since.
             Step::Marks(slots) => {
                 let current = self.docs.get_mut(&doc).expect("a document");
-                for (slot, before, set) in slots.into_iter().rev() {
-                    if current.refs[slot] == Some(set) && table.live(set.0) {
+                let mut taken = Vec::new();
+                for &(slot, before, set) in slots.iter().rev() {
+                    if current.refs[slot] == Some(set) && both_live(table, before, set) {
                         current.refs[slot] = before;
                         if before.is_none() {
                             current.undone.insert(slot, set.0);
                         }
+                        taken.push((slot, before, set));
                     }
+                }
+                if !taken.is_empty() {
+                    taken.reverse();
+                    current.redo.push(Step::Marks(taken));
                 }
                 return Ok(());
             }
-            // Decision 37: a move back, never refused.
+            // Decision 37: a move back, never refused. The move clears the
+            // document's Redo, so a move is never done again from there.
             Step::Move { from, back } => {
-                self.transfer(doc, from, Some(&back));
+                self.transfer(doc, *from, Some(back));
                 self.docs.get_mut(&doc).expect("a document").undo.clear();
                 return Ok(());
             }
             // The opposite is `rename` to `from`: the name's own earlier
-            // alias, taken back.
+            // alias, taken back. It gives back the step's own `custom`
+            // rather than one read from the alias's shape (Decision 86).
             Step::Rename {
                 name,
                 from,
                 to,
+                from_custom,
+                to_custom: _,
                 checks,
             } => {
-                if !unchanged(table, name, checks.at(name)) || table.names[&name].alias != to {
+                if !unchanged(table, *name, checks.at(*name)) || table.names[name].alias != *to {
                     return Err(Refusal::Changed);
                 }
-                let record = table.names.get_mut(&name).expect("a name");
-                record.custom = generated(&from).is_none();
-                record.alias = from;
-                (vec![name], checks)
+                let record = table.names.get_mut(name).expect("a name");
+                record.custom = *from_custom;
+                record.alias = from.clone();
+                vec![*name]
             }
             // The opposite is `unmerge(name)`.
             Step::Merge { name, into, checks } => {
-                if !unchanged(table, name, checks.at(name)) || table.names[&name].link != Some(into)
+                if !unchanged(table, *name, checks.at(*name))
+                    || table.names[name].link != Some(*into)
                 {
                     return Err(Refusal::Changed);
                 }
-                table.names.get_mut(&name).expect("a name").link = None;
-                (vec![name], checks)
+                table.names.get_mut(name).expect("a name").link = None;
+                vec![*name]
             }
             // The opposite is `merge(name, from)`, refused as a merge is.
             Step::Unmerge { name, from, checks } => {
-                if !unchanged(table, name, checks.at(name))
-                    || table.names[&name].link.is_some()
-                    || !table.live(from)
-                {
+                if !unchanged(table, *name, checks.at(*name)) || table.names[name].link.is_some() {
                     return Err(Refusal::Changed);
                 }
-                if table.root(from) == name {
-                    return Err(Refusal::NotApplicable);
-                }
-                if table.names[&name].category != table.names[&from].category {
-                    return Err(Refusal::OtherCategory);
-                }
-                table.names.get_mut(&name).expect("a name").link = Some(from);
-                (vec![name], checks)
+                relink(table, *name, *from)?;
+                vec![*name]
             }
             // The opposite carries the whole group back (Decision 72).
             Step::Category {
@@ -1231,40 +1362,93 @@ impl NamesCore for Model {
                 to,
                 checks,
             } => {
-                let ids: BTreeSet<Id> = from.iter().map(|(id, _)| *id).collect();
-                let as_left = table.live(name)
-                    && table.root(name) == name
-                    && (table.group(name).into_iter())
-                        .filter(|id| table.live(*id))
-                        .collect::<BTreeSet<_>>()
-                        == ids
-                    && (ids.iter()).all(|id| {
-                        unchanged(table, *id, checks.at(*id)) && table.names[id].category == to
-                    });
-                if !as_left {
-                    return Err(Refusal::Changed);
-                }
-                for (id, category) in &from {
+                let ids = group_as(table, *name, from, checks, |_| *to)?;
+                for (id, category) in from {
                     table.recategorize(*id, *category);
                 }
-                (ids.into_iter().collect(), checks)
+                ids
             }
         };
-        let revision = table.touch(&changed);
-        // So only another document's later action blocks this document's
-        // earlier steps (Decision 52): an earlier step accepts this Undo's
-        // revision for a name only where nothing changed that name between
-        // what the step accepts and the action this Undo took back.
-        for step in &mut self.docs.get_mut(&doc).expect("a document").undo {
-            let Some(checks) = step.checks() else {
-                continue;
-            };
-            for (id, (_, at)) in &mut checks.0 {
-                if undone.0.get(id).is_some_and(|(before, _)| before <= at) {
-                    *at = revision;
+        self.replay(doc, step, &changed, Replayed::Undo);
+        Ok(())
+    }
+
+    fn redo(&mut self, doc: DocId) -> Outcome {
+        let step = (self.docs.get_mut(&doc))
+            .and_then(|doc| doc.redo.pop())
+            .ok_or(Refusal::NotApplicable)?;
+        let place = self.docs[&doc].place;
+        let table = self.places.get_mut(&place).expect("a place");
+        // names-actions.md: the action again, only while the table is as the
+        // step found it and no name it checks changed since the Undo, nor
+        // was forgotten (Decision 52). Otherwise refused, and the step goes.
+        let changed: Vec<Id> = match &step {
+            // An occurrence stays whose name, before or after the action,
+            // was forgotten since.
+            Step::Marks(slots) => {
+                let current = self.docs.get_mut(&doc).expect("a document");
+                let mut again = Vec::new();
+                for &(slot, before, set) in slots {
+                    if current.refs[slot] == before && both_live(table, before, set) {
+                        current.refs[slot] = Some(set);
+                        again.push((slot, before, set));
+                    }
                 }
+                if !again.is_empty() {
+                    current.undo.push(Step::Marks(again));
+                }
+                return Ok(());
             }
-        }
+            Step::Move { .. } => unreachable!("a move's Undo clears the document's Redo"),
+            Step::Rename {
+                name,
+                from,
+                to,
+                from_custom: _,
+                to_custom,
+                checks,
+            } => {
+                if !unchanged(table, *name, checks.at(*name)) || table.names[name].alias != *from {
+                    return Err(Refusal::Changed);
+                }
+                // `to` is the name's own earlier alias now, taken back.
+                let record = table.names.get_mut(name).expect("a name");
+                record.custom = *to_custom;
+                record.alias = to.clone();
+                vec![*name]
+            }
+            // `merge(name, into)` again, refused as a merge is.
+            Step::Merge { name, into, checks } => {
+                if !unchanged(table, *name, checks.at(*name)) || table.names[name].link.is_some() {
+                    return Err(Refusal::Changed);
+                }
+                relink(table, *name, *into)?;
+                vec![*name]
+            }
+            Step::Unmerge { name, from, checks } => {
+                if !unchanged(table, *name, checks.at(*name))
+                    || table.names[name].link != Some(*from)
+                {
+                    return Err(Refusal::Changed);
+                }
+                table.names.get_mut(name).expect("a name").link = None;
+                vec![*name]
+            }
+            Step::Category {
+                name,
+                from,
+                to,
+                checks,
+            } => {
+                let found: BTreeMap<Id, Category> = from.iter().copied().collect();
+                let ids = group_as(table, *name, from, checks, |id| found[&id])?;
+                for id in &ids {
+                    table.recategorize(*id, *to);
+                }
+                ids
+            }
+        };
+        self.replay(doc, step, &changed, Replayed::Redo);
         Ok(())
     }
 

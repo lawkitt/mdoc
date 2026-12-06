@@ -57,6 +57,7 @@ pub enum Action {
         new_unfiled: bool,
     },
     Undo(DocId),
+    Redo(DocId),
     Reply {
         reply: ReplyId,
         doc: DocId,
@@ -89,6 +90,7 @@ impl Action {
             Action::NewAlias { .. } => "new alias",
             Action::Move { .. } => "move",
             Action::Undo(_) => "undo",
+            Action::Redo(_) => "redo",
             Action::Reply { .. } => "reply",
             Action::SetCategory { .. } => "set category",
             Action::EditReply { .. } => "edit reply",
@@ -442,6 +444,7 @@ impl<C: NamesCore> Harness<C> {
                 new_unfiled: true,
             },
             Kind::Undo => Action::Undo(doc?),
+            Kind::Redo => Action::Redo(doc?),
             Kind::Reply => {
                 let doc = doc?;
                 let marked = self.marked(doc);
@@ -692,6 +695,23 @@ impl<C: NamesCore> Harness<C> {
             }
             return self.check(step).map(|()| outcome);
         }
+        // An Undo or a Redo leaves every other document's references as
+        // they were, by id: a name it held can be forgotten later alone.
+        if let Action::Undo(doc) | Action::Redo(doc) = action {
+            let after = self.snapshot().refs;
+            for (other, refs) in &before.refs {
+                if other != doc && after.get(other) != Some(refs) {
+                    return fail(
+                        step,
+                        "an Undo or a Redo changes no other document",
+                        format!(
+                            "{action:?}: {other:?} referred to {refs:?}, now {:?}",
+                            after.get(other)
+                        ),
+                    );
+                }
+            }
+        }
         let marked_before: BTreeSet<(DocId, usize)> = (before.refs.iter())
             .flat_map(|(doc, (_, refs))| {
                 (refs.iter().enumerate())
@@ -722,7 +742,11 @@ impl<C: NamesCore> Harness<C> {
                 self.reply_aliases
                     .retain(|reply, _| replies.contains_key(reply));
             }
-            Action::Undo(_) => expected = marked_after.clone(),
+            // Only the acting document's marks may change.
+            Action::Undo(doc) | Action::Redo(doc) => {
+                expected.retain(|(d, _)| d != doc);
+                expected.extend(marked_after.iter().filter(|(d, _)| d == doc));
+            }
             Action::Forget(_) => {
                 self.forgotten_slots.extend(forgetting.iter().copied());
                 self.forgotten_tokens.extend(forgetting_tokens);
@@ -874,6 +898,7 @@ impl<C: NamesCore> Harness<C> {
                 core.move_document(*doc, *to)
             }
             Action::Undo(doc) => core.undo(*doc),
+            Action::Redo(doc) => core.redo(*doc),
             Action::Reply { reply, doc, slots } => {
                 let outcome = core.make_reply(*reply, *doc, slots);
                 if outcome.is_ok() {
