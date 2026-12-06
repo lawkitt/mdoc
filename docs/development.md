@@ -19,7 +19,8 @@ to fix, not a limit to raise; tests never retry.
 The code is the record of what mdoc does. Read this file and your area's
 spec: [desktop](specs/desktop.md), [mobile](specs/mobile.md),
 [originals](specs/originals.md), [recognition](specs/recognition.md),
-[projects and privacy](specs/projects-and-privacy.md), [CI](specs/ci.md) or
+[projects and privacy](specs/projects-and-privacy.md),
+[names](specs/names.md), [CI](specs/ci.md) or
 [release](specs/release.md). [ROADMAP.md](../ROADMAP.md) is the plan,
 [Issues](https://github.com/lawkitt/mdoc/issues) the work,
 [CONTEXT.md](../CONTEXT.md) terms, and [adr/](adr/) the few hard-to-reverse
