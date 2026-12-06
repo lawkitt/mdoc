@@ -59,7 +59,7 @@ pub fn resolve(choice: ThemeChoice, appearance: gpui::WindowAppearance) -> Theme
 /// The appearance native panels, alerts and menus draw in (macOS):
 /// Light or Dark as chosen; System clears the app's own, so they follow
 /// macOS.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 pub fn app_appearance(choice: ThemeChoice) -> Option<gpui::WindowAppearance> {
     match choice {
         ThemeChoice::System => None,
