@@ -101,9 +101,11 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 
 ```rust
 // crates/mdoc-pii/src/names.rs
-pub struct NameStep { pub at: u64, pub kind: NameStepKind } // a revision
+pub struct NameStep { pub checks: Vec<NameCheck>, pub kind: NameStepKind }
+pub struct NameCheck { pub name: NameId, pub before: u64, pub at: u64 }
 pub enum NameStepKind {
-    Rename { name: NameId, from: String, to: String },
+    Rename { name: NameId, from: String, to: String,
+        from_custom: bool, to_custom: bool },
     Category { name: NameId, from: Vec<(NameId, Category)>, to: Category },
     Merge { name: NameId, into: NameId },
     Unmerge { name: NameId, from: NameId },
@@ -115,9 +117,10 @@ pub enum NameStepKind {
   it, built under the lock from the table as stored and the revision
   written, never from the window's copy: after another tab's rename,
   `from` is that tab's alias.
-- `Names::undo` issues the opposite: `rename` to `from`, each name of
-  `from` back to its category, `unmerge(name)`, `merge(name, from)`;
-  `redo` issues the action again. A `Category` step's `from` is every
+- `Names::undo` issues the opposite: `rename` to `from` and
+  `from_custom`, each name of `from` back to its category,
+  `unmerge(name)`, `merge(name, from)`; `redo` issues the action again,
+  with `to_custom` (Decision 86). A `Category` step's `from` is every
   name the action changed (Decision 72); a member already forgotten is
   not one, and keeps its category and alias (Decision 83). The test:
   merge B into A, forget B alone, `set_category(A)`; Undo and Redo both
@@ -129,33 +132,34 @@ pub enum NameStepKind {
   `to` (Decision 83);
   `name` is linked to `into`; `name` has no link. `redo` acts only while
   it is as the step found it. Each also acts only while no name it
-  checks has `changed` above `at`, the revision the action, or the
-  `undo` or `redo` since, wrote, and sets `at` to its own. Otherwise
-  `Changed`, and nothing is written: an Undo never takes back another
-  document's later rename or merge, even one renamed back since
-  (Decision 52).
-- The history then sets that `at` on each of the document's other steps
-  that checks a name the `undo` or `redo` changed, so only another
-  document's later action blocks a step (Decision 52). The test: a
-  document renames A to B, then B to C; two Undos give A, two Redos C.
+  checks has `changed` above its `at`, the revision the action, or the
+  `undo` or `redo` since, wrote; each write sets each `at` to its
+  revision, `before` to the prior `changed`. Otherwise `Changed`, and
+  nothing is written: an Undo never takes back another document's later
+  rename or merge, even one renamed back since (Decision 52).
+- The history then moves another step's `at` for a name the `undo` or
+  `redo` changed, only where that step's `at` for it is at or above the
+  `before` of that write, so only another document's later action
+  blocks it (Decisions 52, 84, 89). The test: a document renames A to
+  B, then B to C; two Undos give A, two Redos C.
 - The text a name action changes is made by `render`, in the acting
   document too, and is never replayed from history.
 - Undo and Redo bring back a snapshot of the text (`review/history.rs`;
   the desktop editor's history), which may show an alias its name no
   longer has: the host applies `render` after every one, outside Undo as
   at open.
-- An opposite the table refuses, `Changed` included, is skipped with a
-  notice, and the step goes.
+- An opposite the table refuses, `Changed` and a `Category` Undo's
+  `NoAlias` included, is skipped with a notice, and the step goes
+  (Decision 85).
 - A rename undone leaves the alias with its name, spent (Decision 27).
 - Naming a wording, `add_wording` and `new_name` leave no `NameStep`: Undo
   takes back the document's references, and the name stays.
 - New alias for some occurrences is `new_name` and those references
   pointed at it; its Undo points them back.
 - Forget asks first, leaves no step and has no opposite.
-- A `NameStep` whose name was forgotten since is skipped with a notice,
-  and Undo leaves
-  an occurrence of a name forgotten since where it is: it points none
-  back to a name that still restores (Decision 52).
+- A `NameStep` whose name was forgotten since is skipped with a notice;
+  Undo leaves an occurrence of a name forgotten since where it is
+  (Decision 52).
 - A move ends the `NameStep`s before it: their ids are the table's the
   document left. The move's own Undo stays (Decision 53).
 - While the document's window is open, until a move, the review keeps,

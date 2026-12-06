@@ -4,7 +4,7 @@ use crate::{
     DocumentOrigin, NewDocument, NewProject, ProjectDocuments, SourceKind, Vault,
     manifest::names_path,
 };
-use mdoc_pii::names::NameStepKind;
+use mdoc_pii::names::{NameCheck, NameStepKind};
 
 const KEY: [u8; 32] = [7; 32];
 
@@ -334,35 +334,142 @@ fn forget_erases_the_group_and_keeps_its_aliases() {
 }
 
 /// docs/specs/names-actions.md, Undo: A→B→C, two Undos give A, two Redos
-/// give C, when each undo or redo sets its `at` on the document's other
-/// steps that check the name (Decision 52).
+/// give C, when the history has each other step follow an undo or redo of
+/// the name (Decisions 52, 84).
 #[test]
 fn undo_and_redo_walk_a_chain_of_renames() {
     let door = MemoryNames::new();
     let a = named(&*door, Category::Person, "Ann");
+    let made = door.revision();
     let mut first = door.rename(&a, "B").unwrap();
     let mut second = door.rename(&a, "C").unwrap();
     assert_eq!(
-        (first.kind.clone(), second.at),
+        (first.kind.clone(), first.checks.clone()),
         (
             NameStepKind::Rename {
                 name: a.clone(),
                 from: "PERSON_1".into(),
                 to: "B".into(),
+                from_custom: false,
+                to_custom: true,
             },
-            door.revision()
+            vec![NameCheck {
+                name: a.clone(),
+                before: made,
+                at: made + 1,
+            }]
         )
     );
+    assert_eq!(second.at(&a), Some(door.revision()));
     // The earlier step is older than the name's last change.
     assert_eq!(door.undo(&mut first.clone()), Err(NameError::Changed));
+    let crossed = second.checks.clone();
     door.undo(&mut second).unwrap();
-    first.at = second.at;
+    first.follow(&crossed, &second);
     door.undo(&mut first).unwrap();
     assert_eq!(alias(&*door, &a), "PERSON_1");
+    let crossed = first.checks.clone();
     door.redo(&mut first).unwrap();
-    second.at = first.at;
+    second.follow(&crossed, &first);
     door.redo(&mut second).unwrap();
     assert_eq!(alias(&*door, &a), "C");
+}
+
+/// Decision 84: a step follows an undo only where the undone write moved
+/// past what the step had seen. Here another document renamed the name
+/// between, and back: the earlier step keeps its `at` and stays blocked
+/// (Decision 52).
+#[test]
+fn an_undo_moves_no_step_past_another_documents_change() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Ann");
+    let mut first = door.rename(&a, "B").unwrap();
+    // Another document: B to C, and back.
+    door.rename(&a, "C").unwrap();
+    door.rename(&a, "B").unwrap();
+    let mut second = door.rename(&a, "D").unwrap();
+    let crossed = second.checks.clone();
+    door.undo(&mut second).unwrap();
+    let kept = first.clone();
+    first.follow(&crossed, &second);
+    assert_eq!(first, kept);
+    assert_eq!(alias(&*door, &a), "B");
+    assert_eq!(door.undo(&mut first), Err(NameError::Changed));
+    assert_eq!(alias(&*door, &a), "B");
+}
+
+/// Decision 86: Undo and Redo give a rename's `custom` back from the
+/// step, not from the alias's shape: a custom `PERSON_7` stays custom, and
+/// a category change keeps it.
+#[test]
+fn undo_and_redo_of_a_rename_give_back_its_custom() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Ann");
+    let mut step = door.rename(&a, "PERSON_7").unwrap();
+    assert!(door.name(&a).unwrap().custom);
+    let crossed = step.checks.clone();
+    door.undo(&mut step).unwrap();
+    assert!(!door.name(&a).unwrap().custom);
+    assert_eq!(step.checks[0].before, crossed[0].at);
+    door.redo(&mut step).unwrap();
+    assert_eq!(
+        (alias(&*door, &a), door.name(&a).unwrap().custom),
+        ("PERSON_7".into(), true)
+    );
+    door.set_category(&a, Category::Organization).unwrap();
+    assert_eq!(alias(&*door, &a), "PERSON_7");
+}
+
+/// Decision 86 through the Vault's door, the survey's seed 2121: a custom
+/// `ORG_8` renamed away and undone is custom again, so a category change
+/// keeps it rather than giving a generated alias.
+#[test]
+fn an_undone_rename_to_a_custom_alias_keeps_it_through_a_category_change() {
+    let (_temp, vault, project, _) = vault();
+    let door = vault.names(&Owner::Project(project)).unwrap();
+    let a = named(&*door, Category::Address, "Main Street");
+    door.rename(&a, "ORG_8").unwrap();
+    assert!(door.name(&a).unwrap().custom);
+    let mut step = door.rename(&a, "WITNESS").unwrap();
+    door.undo(&mut step).unwrap();
+    assert_eq!(
+        (alias(&*door, &a), door.name(&a).unwrap().custom),
+        ("ORG_8".into(), true)
+    );
+    door.set_category(&a, Category::Person).unwrap();
+    assert_eq!(alias(&*door, &a), "ORG_8");
+}
+
+/// Decision 85: a category's Undo that needs a new alias where the
+/// category has none left is refused, and nothing is written.
+#[test]
+fn a_category_undo_with_no_alias_left_is_refused() {
+    let door = MemoryNames::new();
+    // Bo is a person who never held a person's generated alias.
+    let bo = door
+        .new_name(Category::Person, &["Bo"], Some("ORG_3"))
+        .unwrap()[0]
+        .name
+        .clone();
+    door.rename(&bo, "Y").unwrap();
+    door.rename(&bo, "ORG_3").unwrap();
+    assert!(!door.name(&bo).unwrap().custom);
+    let mut step = door.set_category(&bo, Category::Organization).unwrap();
+    assert_eq!(alias(&*door, &bo), "ORG_3");
+    let ann = named(&*door, Category::Person, "Ann");
+    let last = format!("PERSON_{}", mdoc_pii::restore::MAX_ALIAS_NUMBER);
+    door.rename(&ann, &last).unwrap();
+    let revision = door.revision();
+    assert_eq!(
+        door.undo(&mut step),
+        Err(NameError::NoAlias(Category::Person))
+    );
+    assert_eq!(door.revision(), revision);
+    let view = door.name(&bo).unwrap();
+    assert_eq!(
+        (view.alias, view.category),
+        ("ORG_3".into(), Category::Organization)
+    );
 }
 
 #[test]
@@ -619,6 +726,70 @@ fn a_dismissed_hint_is_a_pair_of_ids_either_way_round() {
     assert!(read.dismissed_hint_ids.is_empty());
 }
 
+/// Rollup #1617 review: a Project delete whose table could not be removed
+/// has still deleted the Project, in memory too; deleting again, once the
+/// folder is writable, removes the table without reopening the Vault.
+#[cfg(unix)]
+#[test]
+fn a_project_delete_whose_table_failed_is_finished_by_deleting_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let (temp, vault, project, _) = vault();
+    let owner = Owner::Project(project.clone());
+    named(&*vault.names(&owner).unwrap(), Category::Person, "Ann");
+    let root = temp.path().join("vault");
+    let table = names_path(&root, &project);
+    let names = table.parent().unwrap().to_path_buf();
+    let mode = |mode| std::fs::set_permissions(&names, std::fs::Permissions::from_mode(mode));
+    mode(0o555).unwrap();
+    let deleted = vault.delete_project(&project, ProjectDocuments::Delete);
+    mode(0o755).unwrap();
+    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
+    assert!(table.exists(), "the failure kept the table");
+    assert!(vault.projects().iter().all(|summary| summary.id != project));
+    assert!(matches!(
+        vault.names(&owner),
+        Err(VaultError::NotFound { .. })
+    ));
+    let again = vault.delete_project(&project, ProjectDocuments::Delete);
+    assert!(
+        matches!(again, Err(VaultError::NotFound { .. })),
+        "{again:?}"
+    );
+    assert!(!table.exists(), "deleting again removed the table");
+}
+
+/// #1625 review: a Project delete whose record's removal failed after the
+/// record was renamed away has gone in memory too once deleting again
+/// finds no record, its door and its table with it.
+#[cfg(unix)]
+#[test]
+fn a_project_delete_whose_record_removal_failed_is_finished_by_deleting_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let (temp, vault, project, _) = vault();
+    let owner = Owner::Project(project.clone());
+    named(&*vault.names(&owner).unwrap(), Category::Person, "Ann");
+    let root = temp.path().join("vault");
+    let record = crate::manifest::project_path(&root, &project);
+    let table = names_path(&root, &project);
+    // Renamed away, the record cannot be opened to be zeroed.
+    std::fs::set_permissions(&record, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let deleted = vault.delete_project(&project, ProjectDocuments::Delete);
+    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
+    assert!(!record.exists(), "the record went");
+    assert!(table.exists(), "the failure kept the table");
+    let again = vault.delete_project(&project, ProjectDocuments::Delete);
+    assert!(
+        matches!(again, Err(VaultError::NotFound { .. })),
+        "{again:?}"
+    );
+    assert!(vault.projects().iter().all(|summary| summary.id != project));
+    assert!(matches!(
+        vault.names(&owner),
+        Err(VaultError::NotFound { .. })
+    ));
+    assert!(!table.exists(), "deleting again removed the table");
+}
+
 /// A delete stopped after its owner's record and before its table: the
 /// table is no live owner's, and the next open removes it.
 #[test]
@@ -677,6 +848,29 @@ fn a_delete_stopped_before_its_table_leaves_no_owner() {
     }
 }
 
+/// Rollup #1617 review: a Project sealed under another key is `Damaged`
+/// to the door, which neither opens nor writes its table, though the
+/// Project's file is there.
+#[test]
+fn the_door_writes_nothing_for_a_project_under_another_key() {
+    const OTHER_KEY: [u8; 32] = [9; 32];
+    let (temp, vault, project, _) = vault();
+    let other = Vault::open(temp.path().join("other"), &OTHER_KEY).unwrap();
+    let foreign = (other.create_project(NewProject::default()).unwrap()).id;
+    let root = temp.path().join("vault");
+    let copied = Project::path(&root, &foreign);
+    std::fs::copy(Project::path(&temp.path().join("other"), &foreign), &copied).unwrap();
+    let owner = Owner::Project(foreign.clone());
+    assert!(matches!(
+        vault.names(&owner),
+        Err(VaultError::Damaged { kind: ObjectKind::Project, id }) if id == foreign
+    ));
+    assert!(!names_path(&root, &foreign).exists());
+    // The Project of this key still opens its door.
+    let door = vault.names(&Owner::Project(project)).unwrap();
+    named(&*door, Category::Person, "Ann");
+}
+
 /// Two tabs on one Project: A read PERSON_1, B renamed it Client, A
 /// renamed it Witness. A's step holds what A's write replaced, so its Undo
 /// puts back Client.
@@ -696,7 +890,9 @@ fn a_step_holds_the_alias_its_write_replaced() {
         NameStepKind::Rename {
             name: ann.clone(),
             from: "Client".into(),
-            to: "Witness".into()
+            to: "Witness".into(),
+            from_custom: true,
+            to_custom: true,
         }
     );
     tab_a.undo(&mut step).unwrap();
