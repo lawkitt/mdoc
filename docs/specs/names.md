@@ -2,8 +2,8 @@
 
 One table of names per Project and one door to it
 ([ADR 0134](../adr/0134-names-belong-to-the-project.md);
-[#1527](https://github.com/lawkitt/mdoc/issues/1527), Decisions 24 to 74;
-45 to 74 settle what the earlier ones left open).
+[#1527](https://github.com/lawkitt/mdoc/issues/1527), Decisions 24 to 77;
+45 to 77 settle what the earlier ones left open).
 This file has the table and the door. The rest of the spec:
 
 - [names-actions.md](names-actions.md): transactions, ordering, unused

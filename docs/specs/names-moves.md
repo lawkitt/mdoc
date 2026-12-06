@@ -13,7 +13,6 @@ calls it too, in [names-converter.md](names-converter.md).
 pub struct Translation {
     pub names: HashMap<NameId, NameId>,
     pub wordings: HashMap<NameRef, NameRef>,
-    pub apart: bool,
 }
 impl SavedReview {
     /// `alias`: the alias a name shows where the document goes.
@@ -121,22 +120,21 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
   - none: its new names keep their links to each other;
   - one: each of its new names is linked to that name, and shows its
     alias;
-  - several: each new name is linked to its own match, else unlinked,
-    and `apart` is set.
+  - several: each new name is linked to its own match, else unlinked.
 - So a match arrives linked, a name of its own that Unmerge parts, and
   a merged group counts as one holder (Decision 63).
-- No new name is linked into a group of another category (Decision 73):
-  not to a match whose holder's category changed since, nor to a `Live`
-  root the destination recategorized. It arrives unlinked, keeps its
-  category, and `apart` is set. A wording it shares with that group is
-  then held by one name of each category: `name_wordings` answers each
-  ask with the holder of the category asked, and the names list shows
-  the two as a duplicate (Decision 25), which the user resolves by
-  changing a category and merging. The test: such an arrival, then that
+- No new name is linked into a group of another category (Decision 73),
+  such as a `Live` root the destination recategorized. It arrives
+  unlinked and keeps its category. A wording it shares with that group is
+  then held by one name of each category, never `Several`:
+  `name_wordings` answers each ask with the holder of the category
+  asked, and the names list shows the two as a duplicate (Decision 25),
+  which the user resolves by changing a category and merging
+  (Decision 75). The test: such an arrival, then that
   wording asked under each category.
-- A new name keeps its alias when no name of `to` holds or held it and it
-  is not a generated alias at or below `given`; otherwise it takes a new
-  generated one and `custom` is false. It brings no earlier alias
+- A new name, under a fresh id too (Decision 60), keeps its alias when
+  no name of `to` holds or held it; otherwise it takes a new generated
+  one and `custom` is false. It brings no earlier alias
   (Decision 64).
 - A new name that arrives linked shows another's alias and still takes
   its own, shown after an Unmerge (Decision 65).

@@ -117,7 +117,7 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   replaces it, as today (`not_names_of`). It is the only wording of its
   table a document sends written out by the user's word.
 - `left_off` lists the wordings whose mark here Undo took back, until the
-  document names one again: today's `Mapping::leave_off`, as references.
+  document names one again, as references (Decision 55).
 - A `left_off` wording is not counted only while no other document of the
   owner refers to a name of its group and no reply of this document names
   one. That is read at `readiness` and at every outbound read, under the
@@ -127,7 +127,7 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   never stored.
 - So a save that changes a document's or a reply's `names` writes the
   manifest before it releases the lock, not later with the debounced
-  writes. The test: two handles, the second saving a document that uses
+  writes (Decision 77). The test: two handles, the second saving a document that uses
   a wording the first's document left off, then the first's outbound
   read and `record_ai_read`.
 - So once another document replaces that wording, or a reply restores

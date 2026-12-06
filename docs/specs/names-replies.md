@@ -84,7 +84,7 @@ pub struct ReplyToken {
 - A token whose alias the stored reply already binds takes that id:
   after a move that is the translated one, whatever the destination
   gives its alias (Decision 59). So within one reply an alias names one
-  name, and which of two such tokens an edit kept does not matter. Only
+  name (Decision 76), and which of two such tokens an edit kept does not matter. Only
   an alias new to the reply is read from the owner's table, as a new
   save reads it. The tests: a reply moved into a table where another
   name holds its token's alias, then edited elsewhere; and an edit there

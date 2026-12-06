@@ -101,8 +101,8 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 
 ```rust
 // crates/mdoc-pii/src/names.rs
-pub struct NameStep { pub at: u64, pub kind: StepKind } // at: a revision
-pub enum StepKind {
+pub struct NameStep { pub at: u64, pub kind: NameStepKind } // a revision
+pub enum NameStepKind {
     Rename { name: NameId, from: String, to: String },
     Category { name: NameId, from: Vec<(NameId, Category)>, to: Category },
     Merge { name: NameId, into: NameId },
@@ -126,6 +126,10 @@ pub enum StepKind {
   `Changed`, and nothing is written: an Undo never takes back another
   document's later rename or merge, even one renamed back since
   (Decision 52).
+- The history then sets that `at` on each of the document's other steps
+  that checks a name the `undo` or `redo` changed, so only another
+  document's later action blocks a step (Decision 52). The test: a
+  document renames A to B, then B to C; two Undos give A, two Redos C.
 - The text a name action changes is made by `render`, in the acting
   document too, and is never replayed from history.
 - Undo and Redo bring back a snapshot of the text (`review/history.rs`;
@@ -140,7 +144,8 @@ pub enum StepKind {
 - New alias for some occurrences is `new_name` and those references
   pointed at it; its Undo points them back.
 - Forget asks first, leaves no step and has no opposite.
-- A `NameStep` whose name was forgotten since is skipped, and Undo leaves
+- A `NameStep` whose name was forgotten since is skipped with a notice,
+  and Undo leaves
   an occurrence of a name forgotten since where it is: it points none
   back to a name that still restores (Decision 52).
 - A move ends the `NameStep`s before it: their ids are the table's the

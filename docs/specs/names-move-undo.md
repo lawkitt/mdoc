@@ -21,7 +21,6 @@ pub struct Moved {
     pub project: Option<Project>,
     pub from: Owner,
     pub back: Translation, // this move's, inverted
-    pub apart: bool,
     pub renumbered: usize, // names applied in its text whose alias changed
 }
 impl Vault {

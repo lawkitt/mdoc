@@ -114,7 +114,7 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
 - Nor does another document's save that starts using a name this text
   sends as a `left_off` wording ([names-saved.md](names-saved.md)). So
   `record_ai_read` reads again, under its lock and from the stored
-  manifest, whether each such wording is still excused, and answers
+  manifest (Decision 77), whether each such wording is still excused, and answers
   `Ok(None)` when one is not.
 
 ## The owner check

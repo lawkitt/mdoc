@@ -98,9 +98,10 @@ pub struct ConvertedOwner { pub table: NamesTable, pub project: Option<Project>,
   it.
 - An id `folded` into an identity reads as that identity's, in reviews
   and replies.
-- A Not a name note of the mapping becomes its document's `left_off`
-  reference, and goes when its name no longer holds that wording; the
-  document's Not a name marks convert with its review, as exclusions.
+- A Not a name note of the mapping is its document's mark (Decision 49):
+  it becomes that document's Not a name mark, an exclusion, as the
+  review's own marks do. `left_off` starts empty: it holds only marks
+  Undo took back (Decision 55).
 - A Project's dismissed hints become pairs of the ids of the names whose
   primary wordings they were; a pair that names none is dropped, so no
   wording stays in the Project's record.
