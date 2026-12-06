@@ -1,11 +1,12 @@
 //! A v0.4.0 owner and a current dev owner, built here as their versions
 //! wrote them: mapping and review JSON from the writers still in the tree,
 //! v0.4.0's shapes made from them as `mdoc-vault`'s own tests make them.
-use super::{Failed, OwnerJson, OwnerNames, Reason, admit_owner, old};
+use super::{Admitted, Failed, OwnerJson, OwnerNames, Reason, admit_owner, old};
 use mdoc_pii::{
     Category,
     names::{NameError, NameRef},
     restore::ExportedIdentity,
+    saved::v3,
 };
 use mdoc_vault::{Identity, Mapping, NamesTable, names::Name};
 use serde_json::{Value, json};
@@ -154,6 +155,11 @@ fn admitted(owner: &OwnerJson) -> OwnerNames {
     })
 }
 
+/// What admitting document `d`'s review gave.
+fn admission(answer: &OwnerNames, d: usize) -> &Admitted {
+    answer.documents[d].1.admitted.as_ref().expect("a review")
+}
+
 fn name<'a>(table: &'a NamesTable, id: &str) -> &'a Name {
     table
         .name(id)
@@ -220,7 +226,7 @@ fn a_dev_projects_documents_are_admitted_oldest_first() {
         some(&["Boris Ivanov", "B. Ivanov"])
     );
     assert_eq!(answer.table.names.len(), 2);
-    let (_, d2) = &answer.documents[1];
+    let d2 = admission(&answer, 1);
     let at = |name: &str, wording: u32| NameRef {
         name: name.into(),
         wording,
@@ -228,7 +234,7 @@ fn a_dev_projects_documents_are_admitted_oldest_first() {
     assert_eq!(d2.name(local(&later, "PERSON_1")), Some(&"a".to_string()));
     let anna = d2.wording(local(&later, "PERSON_1"), "Anna Petrova");
     assert_eq!(anna, Some(&at("a", 0)));
-    let (_, d1) = &answer.documents[0];
+    let d1 = admission(&answer, 0);
     let short = d1.wording(local(&first, "PERSON_2"), "B. Ivanov");
     assert_eq!(short, Some(&at("b", 1)));
 }
@@ -377,7 +383,7 @@ fn a_forgotten_names_wordings_come_as_erased_slots() {
     let f = name(&answer.table, "f");
     assert!(f.forgotten(), "{f:?}");
     assert_eq!(f.wordings, vec![None, None]);
-    let (_, d1) = &answer.documents[0];
+    let d1 = admission(&answer, 0);
     let slot = d1.wording(local(&saved, "PERSON_3"), "F. Orlov");
     assert_eq!(slot.map(|at| at.name.as_str()), Some("f"));
 }
@@ -410,7 +416,7 @@ fn a_name_the_mapping_never_held_comes_unlinked() {
     );
     let answer = admitted(&owner);
     assert_eq!(answer.failed, []);
-    let (_, d1) = &answer.documents[0];
+    let d1 = admission(&answer, 0);
     assert!(d1.incoming.names.iter().all(|n| n.merged_into.is_none()));
     assert_eq!(name(&answer.table, "n1").merged_into, Some("a".into()));
     assert_eq!(name(&answer.table, "n2").merged_into, None);
@@ -459,7 +465,7 @@ fn a_v0_4_0_project_is_admitted() {
     );
     let answer = admitted(&owner);
     assert_eq!(answer.failed, []);
-    let (_, d1) = &answer.documents[0];
+    let d1 = admission(&answer, 0);
     // Both of the merge's names read as the survivor.
     assert_eq!(d1.name(local(&saved, "PERSON_1")), Some(&"b".to_string()));
     assert_eq!(d1.name(local(&saved, "PERSON_2")), Some(&"b".to_string()));
@@ -575,15 +581,33 @@ fn an_unfiled_document_admits_into_its_own_names() {
     );
 }
 
-/// A document with no review waits for format 3's rules.
+/// A document with no review gets a fresh one: each token that is a
+/// generated alias of the table a replaced occurrence of its name's first
+/// wording, discovery waiting for its first open; the table is unchanged.
 #[test]
-fn a_document_with_no_review_is_listed() {
+fn a_document_with_no_review_reads_its_tokens() {
     let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
     let mut record = document("d1", Some("p"), 1, "PERSON_1 called.", Value::Null);
     record.as_object_mut().unwrap().remove("review");
     let answer = admitted(&owner(Some(project(&names, &[])), &[record], &[]));
-    assert_eq!((answer.failed.len(), answer.documents.len()), (0, 0));
-    assert_eq!(answer.unreviewed, ["d1"]);
+    assert_eq!(answer.failed, []);
+    let (_, d1) = &answer.documents[0];
+    assert!(d1.admitted.is_none());
+    assert_eq!(d1.markdown, "PERSON_1 called.");
+    let review = &d1.review;
+    assert_eq!(review.format, v3::FORMAT);
+    assert!(review.awaiting_discovery);
+    assert_eq!(review.applied.len(), 1);
+    assert_eq!(review.applied[0].range, 0..8);
+    assert_eq!(
+        review.applied[0].name,
+        NameRef {
+            name: "a".into(),
+            wording: 0
+        }
+    );
+    assert_eq!(review.provenance_id, 1);
+    assert_eq!(wordings(&answer.table, "a"), some(&["Anna Petrova"]));
 }
 
 /// A document that cannot be read, whose review is newer or does not fit
@@ -823,7 +847,7 @@ fn a_pinned_mention_gives_its_identity_the_wording() {
     );
     let answer = admitted(&owner);
     assert_eq!(answer.failed, []);
-    let (_, d1) = &answer.documents[0];
+    let d1 = admission(&answer, 0);
     let pinned = d1
         .wording(other, "Ann Lee")
         .expect("the pinned mention's wording");
@@ -832,7 +856,7 @@ fn a_pinned_mention_gives_its_identity_the_wording() {
 
 /// The review identity number of the first name `d` read.
 fn local_number(answer: &OwnerNames, d: usize) -> u64 {
-    answer.documents[d].1.ids[0].0
+    admission(answer, d).ids[0].0
 }
 
 /// A wording every mention of which was taken off as Not a name names
@@ -900,24 +924,33 @@ fn an_emptied_record_gives_way_to_its_replacement() {
     );
     let answer = admitted(&owner);
     assert_eq!(answer.failed, []);
-    let (_, d1) = &answer.documents[0];
+    let d1 = admission(&answer, 0);
     assert_eq!(d1.name(local(&saved, "PERSON_4")), Some(&"n".to_string()));
     assert_eq!(answer.replies[0].tokens, [(0..8, Some("n".to_string()))]);
 }
 
-/// A review of a newer shape is newer, not unreadable.
+/// A review of a shape newer than format 3 is newer, not unreadable; one
+/// of format 3 was converted before and is left as it is.
 #[test]
 fn a_newer_review_shape_is_newer() {
     let names = mapping(vec![person("a", "PERSON_1", &["Anna"])]);
-    let record = document(
-        "d1",
-        Some("p"),
-        1,
-        "PERSON_1.",
-        json!({"format": 3, "names": []}),
-    );
-    let answer = admitted(&owner(Some(project(&names, &[])), &[record], &[]));
-    assert_eq!(answer.failed[0].reason, Reason::Newer(3));
+    let record = |id: &str, format: u32| {
+        document(
+            id,
+            Some("p"),
+            1,
+            "PERSON_1.",
+            json!({"format": format, "names": []}),
+        )
+    };
+    let answer = admitted(&owner(
+        Some(project(&names, &[])),
+        &[record("d1", 4), record("d2", 3)],
+        &[],
+    ));
+    assert_eq!(answer.failed[0].reason, Reason::Newer(4));
+    assert_eq!(answer.current, ["d2"]);
+    assert!(answer.documents.is_empty());
 }
 
 /// A Project record of no Project's shape does not open.
@@ -975,7 +1008,7 @@ fn an_unused_identity_does_not_come() {
     );
     let answer = admitted(&owner);
     assert_eq!(answer.failed, []);
-    assert_eq!(answer.documents[0].1.incoming.names.len(), 1);
+    assert_eq!(admission(&answer, 0).incoming.names.len(), 1);
     assert_eq!(answer.table.names.len(), 1);
 }
 
@@ -1053,7 +1086,7 @@ fn a_v0_4_0_alias_held_twice_names_by_its_wordings() {
         &[],
     );
     let answer = admitted(&owner);
-    let (_, d1) = &answer.documents[0];
+    let d1 = admission(&answer, 0);
     assert_eq!(d1.name(local(&yuri, "PERSON_5")), Some(&"y".to_string()));
     assert_eq!(wordings(&answer.table, "x"), some(&["Xenia"]));
     assert_eq!(
@@ -1119,3 +1152,5 @@ fn a_retried_reply_reads_the_stored_tables_ids() {
     let answer = admitted(&retry);
     assert_eq!(answer.replies[0].tokens, [(0..8, Some("a".to_string()))]);
 }
+
+mod write;

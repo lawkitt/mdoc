@@ -2,7 +2,7 @@
 name = "mdoc-convert"
 version = "0.1.0"
 edition = "2024"
-description = "The one-time converter of 0.5.0 (#1601): reads the old names formats and admits each document's names into its owner's table. Removed in the version after 0.5.0 (#1603)."
+description = "The one-time converter of 0.5.0 (#1601): reads the old names formats, admits each document's names into its owner's table and writes its review in format 3. Removed in the version after 0.5.0 (#1603)."
 license = "MIT"
 publish = false
 repository = "https://github.com/lawkitt/mdoc"

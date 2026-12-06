@@ -144,6 +144,11 @@ impl Mapping {
         }
     }
 
+    /// Whether two identities or more held `alias`, now or before.
+    pub fn held_twice(&self, alias: &str) -> bool {
+        self.identities.iter().filter(|i| i.names(alias)).count() > 1
+    }
+
     /// The identity `identity` shows as: the end of its merge links.
     pub fn root<'a>(&'a self, mut identity: &'a Identity) -> &'a Identity {
         // At most one step per identity: a cycle stops.
@@ -526,6 +531,53 @@ impl SavedReview {
             && ordered(self.exclusions.iter().map(|e| &e.range).collect())
     }
 
+    /// Take off as Not a name each pending mention that a note names, as
+    /// `mdoc_pii::Review::leave_off` does when its document opens: a note
+    /// is (id, wording), and a mention is named when its wording is the
+    /// note's and the identity it goes to has, as `read` reads its key, the
+    /// note's id. Each becomes a silent exclusion of that identity, and is
+    /// no longer a mention of its variant.
+    pub fn leave_off(&mut self, notes: &[(String, String)], read: impl Fn(&str) -> String) {
+        if notes.is_empty() {
+            return;
+        }
+        let mut taken: Vec<(u64, Range<usize>, String, u64)> = Vec::new();
+        for candidate in &self.pending {
+            let Some(variant) = self.variants.iter().find(|v| v.id == candidate.variant) else {
+                continue;
+            };
+            if !variant.mentions.contains(&candidate.range) {
+                continue;
+            }
+            let Some(identity) = self.occurrence_identity(candidate.variant, &candidate.range)
+            else {
+                continue;
+            };
+            let Some(key) = self.identity(identity).map(|i| read(&i.key)) else {
+                continue;
+            };
+            if (notes.iter()).any(|(id, wording)| *wording == variant.original && *id == key) {
+                let original = variant.original.clone();
+                taken.push((variant.id, candidate.range.clone(), original, identity));
+            }
+        }
+        (self.pending).retain(|c| !taken.iter().any(|(_, range, _, _)| *range == c.range));
+        for (variant, range, original, identity) in taken {
+            if let Some(variant) = self.variants.iter_mut().find(|v| v.id == variant) {
+                variant.mentions.retain(|mention| *mention != range);
+            }
+            self.provenance_id += 1;
+            self.exclusions.push(SavedExclusion {
+                id: self.provenance_id,
+                range,
+                original,
+                identity: Some(identity),
+                silent: true,
+            });
+        }
+        self.exclusions.sort_by_key(|e| e.range.start);
+    }
+
     /// Identity `id` as it stands: its edit's, else as created.
     pub fn identity(&self, id: u64) -> Option<&ReviewIdentity> {
         (self.policy.edited.iter().find(|e| e.id == id))
@@ -535,11 +587,16 @@ impl SavedReview {
     /// The wording an applied occurrence of step `step` replaced: the
     /// `before` of the first step of its chain. `None` past a broken chain.
     pub fn original_of(&self, step: usize) -> Option<&str> {
+        self.first_step(step).map(|first| first.before.as_str())
+    }
+
+    /// The first step of step `step`'s chain. `None` past a broken chain.
+    pub fn first_step(&self, step: usize) -> Option<&SavedStep> {
         let mut at = self.steps.get(step)?;
         for _ in 0..self.steps.len() {
             match at.predecessor {
                 Some(index) => at = self.steps.get(index)?,
-                None => return Some(&at.before),
+                None => return Some(at),
             }
         }
         None
