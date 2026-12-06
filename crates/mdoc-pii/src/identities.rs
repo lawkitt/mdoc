@@ -75,6 +75,7 @@ pub(super) struct SetAside {
     assigned: Option<u64>,
     automatic: bool,
 }
+const IN_TEXT: &str = "That alias is already present in the document. Choose a different alias.";
 /// `HashMap` entries sorted by key.
 fn sorted_pairs<V: Clone>(map: &HashMap<u64, V>) -> Vec<(u64, V)> {
     let mut pairs: Vec<_> = map.iter().map(|(id, value)| (*id, value.clone())).collect();
@@ -882,6 +883,15 @@ impl Review {
         self.replay(&before);
         self.sync_identity_variants();
     }
+    /// The review shows `snapshot` while a host stages a text commit
+    /// around an action its door has done: the door is not asked again,
+    /// so another document's action in between cannot come between the
+    /// two (#1632's review, round 2, finding 2).
+    pub fn stage_identity_snapshot(&mut self, snapshot: IdentitySnapshot) {
+        self.revision.advance();
+        self.identities.policy = snapshot;
+        self.sync_identity_variants();
+    }
     /// After the policy moved from one whose step log was `before`: undo
     /// the steps it no longer has, newest first, and do again those it
     /// gained, oldest first. One the door refuses is left as the door has
@@ -1340,19 +1350,8 @@ impl Review {
         if identity.alias == alias && identity.custom_alias {
             return Ok(());
         }
-        if identity.alias != alias
-            && self.source.match_indices(alias).any(|(start, _)| {
-                let token = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-                !self.source[..start].chars().next_back().is_some_and(token)
-                    && !self.source[start + alias.len()..]
-                        .chars()
-                        .next()
-                        .is_some_and(token)
-            })
-        {
-            return Err(
-                "That alias is already present in the document. Choose a different alias.".into(),
-            );
+        if identity.alias != alias && self.in_text(alias) {
+            return Err(IN_TEXT.into());
         }
         // An identity no mention uses keeps its alias all the same: one
         // alias names one name for good (Decision 27).
@@ -1447,14 +1446,21 @@ impl Review {
     }
     /// Give identity `id`'s name, and every name it shows as one with,
     /// `category` (Decision 72). A generated alias follows the category.
-    pub fn recategorize_identity(&mut self, id: u64, category: Category) -> Result<(), String> {
+    /// Its door changes the category of `id`'s whole group (Decision 72).
+    /// Returns the identities whose names it changed, each to be shown
+    /// anew (#1632's review, round 2, finding 5).
+    pub fn recategorize_identity(
+        &mut self,
+        id: u64,
+        category: Category,
+    ) -> Result<Vec<u64>, String> {
         self.revision.advance();
         let identity = self
             .identity(id)
             .ok_or("Identity is no longer available.")?
             .clone();
         if identity.category == category {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let alias = match identity.custom_alias {
             true => identity.alias.clone(),
@@ -1503,7 +1509,7 @@ impl Review {
                 self.set_owner(dependent, None)?;
             }
         }
-        Ok(())
+        Ok(moved)
     }
     /// The identity whose key is `key`, preferring one with mentions.
     pub fn identity_by_key(&self, key: &str) -> Option<u64> {
@@ -1610,17 +1616,37 @@ impl Review {
                 .cloned(),
         );
         for id in idle {
-            self.renumber(id);
+            // One its door refuses keeps its alias; the join follows.
+            let _ = self.renumber(id);
         }
         self.sync_identity_variants();
     }
-    /// A fresh generated alias for identity `id`, through its door.
-    fn renumber(&mut self, id: u64) {
+    /// Whether `alias` stands in the text as a whole word.
+    fn in_text(&self, alias: &str) -> bool {
+        self.source.match_indices(alias).any(|(start, _)| {
+            let token = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+            !self.source[..start].chars().next_back().is_some_and(token)
+                && !self.source[start + alias.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(token)
+        })
+    }
+    /// A fresh generated alias for identity `id`, through its door: the
+    /// next is tried while the door holds each, any other refusal comes
+    /// back (#1632's review, round 2, finding 6).
+    fn renumber(&mut self, id: u64) -> Result<(), String> {
         let Some(identity) = self.identity(id).cloned() else {
-            return;
+            return Ok(());
         };
+        let mut tried = None;
         loop {
             let alias = self.next_alias(identity.category);
+            if tried.as_ref() == Some(&alias) {
+                let token = identity.category.token();
+                return Err(format!("No {token} alias could be given."));
+            }
+            tried = Some(alias.clone());
             let renamed = self.name_action(
                 id,
                 |door, key| door.rename(key, &alias),
@@ -1630,11 +1656,15 @@ impl Review {
                 },
             );
             match renamed {
-                // Held since: the next one.
+                // Held since: the next one. Any other refusal comes back.
+                Err(e) if self.names.names.alias_holder(&alias).is_none() => return Err(e),
                 Err(_) => self.learn_aliases([alias]),
-                Ok(None) => return self.learn_aliases([alias]),
+                Ok(None) => {
+                    self.learn_aliases([alias]);
+                    return Ok(());
+                }
                 // Custom, as the door reads a rename to a new alias.
-                Ok(Some(_)) => return,
+                Ok(Some(_)) => return Ok(()),
             }
         }
     }
@@ -1912,7 +1942,7 @@ impl Review {
             })
             .collect();
         for id in idle {
-            self.renumber(id);
+            self.renumber(id)?;
         }
         // Each through its door; one the door will not take keeps the
         // mapping's here (goes with #1624).
@@ -2154,12 +2184,19 @@ impl Review {
         (self.identities.ids())
             .filter_map(|id| {
                 let identity = self.identities.get(id)?;
+                let mut taught = wordings.remove(&id).unwrap_or_default();
+                // A saved pin first: the door's first wording is the
+                // primary (round 2, missed requirement 2).
+                if let Some(pin) = self.identities.pins.get(&id) {
+                    taught.retain(|wording| wording != pin);
+                    taught.insert(0, pin.clone());
+                }
                 let mut name = held(
                     &identity.key,
                     &identity.alias,
                     identity.category,
                     identity.custom_alias,
-                    wordings.remove(&id).unwrap_or_default(),
+                    taught,
                 );
                 name.previous = self.identities.retired_aliases(id).to_vec();
                 Some(name)
@@ -2228,6 +2265,10 @@ impl Review {
         alias: Option<&str>,
     ) -> Result<u64, String> {
         self.revision.advance();
+        // A word of the text is no alias a name takes (round 2, finding 1).
+        if alias.is_some_and(|alias| self.in_text(alias)) {
+            return Err(IN_TEXT.into());
+        }
         let refused = |e: NameError| {
             match e {
             NameError::AliasHeld { .. } => {
@@ -2287,6 +2328,71 @@ impl Review {
     /// error leaves the identities as they were.
     pub fn merge_identity(&mut self, from: u64, target: u64) -> Result<(), String> {
         self.merge_identity_as(from, target, true)
+    }
+    /// Its door unlinks `id`'s name from the one it was merged into; the
+    /// names merged into it stay with it (docs/specs/names.md). Its
+    /// wordings, the ids merged into it and their earlier aliases come
+    /// back to it here; Undo merges it again (#1632's review, round 2).
+    pub fn unmerge_identity(&mut self, id: u64) -> Result<(), String> {
+        self.revision.advance();
+        let key = (self.identity(id))
+            .ok_or("Identity is no longer available.")?
+            .key
+            .clone();
+        let door = self.names.names.clone();
+        let root = (self.identities.ids())
+            .find(|r| self.identities.absorbed(*r).contains(&key))
+            .or_else(|| self.identity_by_key(&door.shown(&key)?.id))
+            .filter(|r| *r != id);
+        let step = door.unmerge(&key).map_err(|e| match e {
+            NameError::NotMerged => "That name is not merged into another.".to_string(),
+            e => e.to_string(),
+        })?;
+        self.record(step);
+        // What shows as `id` now goes back to it.
+        let shows_here = |k: &str| door.shown(k).is_some_and(|n| n.id == key);
+        if let Some(root) = root {
+            let policy = Arc::make_mut(&mut self.identities.policy);
+            let (back, stay): (Vec<String>, Vec<String>) = (policy.absorbed.remove(&root))
+                .unwrap_or_default()
+                .into_iter()
+                .partition(|k| shows_here(k));
+            if !stay.is_empty() {
+                policy.absorbed.insert(root, stay);
+            }
+            let own = door.name(&key).map(|n| n.alias);
+            let (earlier, stay): (Vec<String>, Vec<String>) = (policy.retired.remove(&root))
+                .unwrap_or_default()
+                .into_iter()
+                .partition(|a| door.alias_holder(a).is_some_and(|h| shows_here(&h)));
+            if !stay.is_empty() {
+                policy.retired.insert(root, stay);
+            }
+            let earlier: Vec<String> = (earlier.into_iter())
+                .filter(|a| Some(a) != own.as_ref())
+                .collect();
+            if !earlier.is_empty() {
+                policy.retired.entry(id).or_default().extend(earlier);
+            }
+            self.identities.absorb(id, back);
+            let mut wordings: Vec<Arc<str>> = Vec::new();
+            for k in std::iter::once(&key).chain(self.identities.absorbed(id)) {
+                let name = door.name(k).map(|n| n.wordings).unwrap_or_default();
+                wordings.extend(name.into_iter().map(|(_, w)| w));
+            }
+            let groups: Vec<u64> = (self.variants().iter())
+                .filter(|g| self.variant_identity(g.id) == Some(root))
+                .filter(|g| wordings.contains(&g.original))
+                .map(|g| g.id)
+                .collect();
+            for group in groups {
+                self.assign_variant(group, id)?;
+            }
+        }
+        self.merged_away.remove(&key);
+        self.merges_sent.remove(&key);
+        self.sync_identity_variants();
+        Ok(())
     }
     /// [`Self::merge_identity`] made elsewhere and followed here (another
     /// member's merge, a join, a move): not this review's to send to the

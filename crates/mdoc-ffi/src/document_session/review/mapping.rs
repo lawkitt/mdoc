@@ -446,8 +446,11 @@ impl ReviewText {
                     }
                 }
             }
+            // Each name of the group shows anew (round 2, finding 5).
             Mapping::Category(id, category) => {
-                review.recategorize_identity(id, category)?;
+                for moved in review.recategorize_identity(id, category)? {
+                    identities.insert(moved, moved);
+                }
                 identities.insert(id, id);
             }
             Mapping::Owner(id, owner) => {

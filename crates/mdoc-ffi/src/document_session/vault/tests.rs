@@ -1939,6 +1939,105 @@ fn a_stale_phone_merge_never_moves_a_name_the_project_linked() {
     assert_eq!(restore("PERSON_3."), "Kim Ray.");
 }
 
+/// #1632's review, round 2, finding 2: an accepted rename writes its
+/// Project's names once. Staging its text commit asks the door nothing
+/// more, so another member's rename cannot fall between an Undo and a
+/// Redo of it and leave the text and the names apart.
+#[test]
+fn a_rename_writes_the_projects_names_once() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob Hart.",
+        &["Ann Lee", "Bob Hart"],
+        "One",
+    );
+    let mapping = vault.store().project(&project.id).unwrap().mapping;
+    let door = vault.numbers(&project.id, &mapping);
+    use mdoc_pii::names::Names;
+    let before = door.revision();
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    let text = first.rename(ann, Scope::All, "CLIENT".into()).unwrap().text;
+    assert_eq!(text, "CLIENT met PERSON_2.");
+    assert_eq!(door.revision(), before + 1, "one write");
+    let ann = mapping.identity_named("PERSON_1").unwrap().id.clone();
+    assert_eq!(door.name(&ann).unwrap().alias, "CLIENT");
+}
+
+/// #1632's review, round 2, finding 4: a fresh Vault handle's door holds
+/// the Project's links, so Ann, linked into Mia, cannot be merged into
+/// Kim, and a category change of Mia takes Ann too.
+#[test]
+fn a_fresh_handle_keeps_the_projects_links() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Mia Fox and Kim Ray.",
+        &["Ann Lee", "Mia Fox", "Kim Ray"],
+        "One",
+    );
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    first.link(alias("PERSON_1"), alias("PERSON_2")).unwrap();
+    first.save_pending_into_vault(vault.clone()).unwrap();
+    let fresh = self::vault(&scratch);
+    let mapping = fresh.store().project(&project.id).unwrap().mapping;
+    let id = |alias: &str| mapping.identity_named(alias).unwrap().id.clone();
+    let (ann, mia, kim) = (id("PERSON_1"), id("PERSON_2"), id("PERSON_3"));
+    let door = fresh.numbers(&project.id, &mapping);
+    use mdoc_pii::names::{NameError, Names};
+    assert_eq!(door.shown(&ann).unwrap().id, mia);
+    assert!(matches!(door.merge(&ann, &kim), Err(NameError::Merged(_))));
+    door.set_category(&mia, mdoc_pii::Category::Organization)
+        .unwrap();
+    let category = door.name(&ann).unwrap().category;
+    assert_eq!(category, mdoc_pii::Category::Organization);
+}
+
+/// #1632's review, round 2, finding 5: a category change takes the name's
+/// whole group, so a member that has not followed another's merge yet
+/// shows each of the group's mentions under its new alias.
+#[test]
+fn a_category_change_rewrites_every_name_of_the_group() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Mia Fox", "Kim Ray"];
+    let (first, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Mia Fox and Kim Ray.",
+        &names,
+        "One",
+    );
+    let (second, _) = saved(
+        &vault,
+        Some(&project.id),
+        "Kim Ray, Mia Fox and Ann Lee.",
+        &names,
+        "Two",
+    );
+    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
+    first.link(alias("PERSON_1"), alias("PERSON_2")).unwrap();
+    let text = second.snapshot().unwrap().text;
+    assert_eq!(text, "PERSON_3, PERSON_2 and PERSON_1.");
+    let ann = at(&text, "PERSON_1", 0);
+    let after = second
+        .set_category(ann, Scope::All, Category::Organization)
+        .unwrap()
+        .text;
+    assert!(
+        !after.contains("PERSON_2") && !after.contains("PERSON_1"),
+        "{after}"
+    );
+    assert!(after.starts_with("PERSON_3, ORG_"), "{after}");
+}
+
 /// Review of #1542, round 3, finding 3, answered by #1527 Decision 19: a
 /// phone member that followed a merge into a name it lacks keeps it when
 /// the member that made it undoes it.

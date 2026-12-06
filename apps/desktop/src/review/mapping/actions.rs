@@ -456,7 +456,10 @@ impl DocumentView {
                 changed.insert(id, id);
             }
             MappingAction::Category(id, category) => {
-                review.recategorize_identity(id, category)?;
+                // Each name of the group shows anew (round 2, finding 5).
+                for moved in review.recategorize_identity(id, category)? {
+                    changed.insert(moved, moved);
+                }
                 changed.insert(id, id);
             }
             MappingAction::Owner(id, owner) => {

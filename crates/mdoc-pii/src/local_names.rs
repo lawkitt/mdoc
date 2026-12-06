@@ -86,7 +86,8 @@ impl LocalNames {
     }
 
     /// `names` under their ids, each with its aliases and wordings; an id
-    /// held already takes the aliases and wordings it lacks.
+    /// held already takes the aliases and wordings it lacks. The ids
+    /// merged into one are linked into it.
     pub fn adopt(&self, names: &[ExportedIdentity]) {
         let mut table = self.lock();
         for name in names.iter().filter(|name| !name.id.is_empty()) {
@@ -109,6 +110,31 @@ impl LocalNames {
                 if table.names[at].number_of(wording).is_none() {
                     table.names[at].wordings.push(Some(wording.clone()));
                 }
+            }
+        }
+        // The names merged into each: linked into it, as its mapping
+        // links them, a fresh table too (#1632's review, round 2,
+        // finding 4).
+        for name in names.iter().filter(|name| !name.id.is_empty()) {
+            let Some(&root) = table.at.get(&name.id) else {
+                continue;
+            };
+            for absorbed in name.absorbed.iter().filter(|id| !id.is_empty()) {
+                if !table.at.contains_key(absorbed) {
+                    let held = &table.names[root];
+                    let linked = Name {
+                        id: absorbed.clone(),
+                        alias: held.alias.clone(),
+                        custom: held.custom,
+                        earlier: Vec::new(),
+                        category: held.category,
+                        wordings: Vec::new(),
+                        merged_into: None,
+                    };
+                    table.push(linked);
+                }
+                // One it shows apart in another group or category stays.
+                let _ = table.link(absorbed, &name.id);
             }
         }
     }
@@ -792,14 +818,24 @@ impl LocalNames {
         again: bool,
     ) -> Result<u64, NameError> {
         self.staged(|table| {
+            // The group is exactly the step's names, each as the step
+            // left it (Undo) or found it (Redo), as `VaultNames` checks
+            // (Decision 83; #1632's review, round 2, finding 3).
             let at = table.live(name)?;
-            let members = table.group(at);
-            let ids: Vec<&NameId> = members.iter().map(|&m| &table.names[m].id).collect();
-            let as_left = from.iter().all(|(id, _)| ids.contains(&id))
-                && members
-                    .iter()
-                    .all(|&m| (table.names[m].category == to) != again);
-            if !as_left {
+            let mut reached: Vec<&str> = (table.group(at).into_iter())
+                .map(|m| table.names[m].id.as_str())
+                .collect();
+            let mut expected = Vec::new();
+            for (id, category) in from {
+                let at = table.live(id)?;
+                if table.names[at].category != if again { *category } else { to } {
+                    return Err(NameError::Changed);
+                }
+                expected.push(id.as_str());
+            }
+            reached.sort_unstable();
+            expected.sort_unstable();
+            if reached != expected {
                 return Err(NameError::Changed);
             }
             for (id, category) in from {

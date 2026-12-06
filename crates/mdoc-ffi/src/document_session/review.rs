@@ -310,9 +310,11 @@ impl ReviewText {
     ) -> Result<(), CoreError> {
         let before = self.history;
         let review = &mut self.review;
+        // Staged without asking the door again: it did the action once,
+        // and keeps it (round 2, finding 2).
         let staged = policy_before.as_ref().map(|old| {
             let next = review.identity_snapshot();
-            review.restore_identity_snapshot(old.clone());
+            review.stage_identity_snapshot(old.clone());
             next
         });
         let added = review.prepare_replacements(plans);
@@ -321,14 +323,16 @@ impl ReviewText {
             .map(|p| (p.range.clone(), p.after.to_string()))
             .collect();
         if let Err(error) = self.commit_edits(&edits) {
-            if let Some(old) = policy_before {
+            // Not committed: the door takes the action back.
+            if let (Some(old), Some(next)) = (policy_before, staged) {
+                self.review.stage_identity_snapshot(next);
                 self.review.restore_identity_snapshot(old);
             }
             return Err(error);
         }
         let review = &mut self.review;
         if let (Some(old), Some(next)) = (policy_before, staged) {
-            review.restore_identity_snapshot(next);
+            review.stage_identity_snapshot(next);
             review.commit_identity_snapshot(before, self.history, old);
         }
         review.commit_replacements(self.history, added);
