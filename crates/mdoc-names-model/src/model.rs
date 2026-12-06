@@ -301,11 +301,15 @@ enum Step {
     /// Marks, Add wording and New alias: each slot's reference before and
     /// the one the action set.
     Marks(Vec<(usize, Option<Ref>, Ref)>),
-    /// A name step (Decision 52), with the checks of its Undo.
+    /// A name step (Decision 52), with the checks of its Undo. It keeps
+    /// whether each alias was the user's own, for Undo and Redo to give
+    /// back (Decision 86).
     Rename {
         name: Id,
         from: String,
         to: String,
+        from_custom: bool,
+        to_custom: bool,
         checks: Checks,
     },
     Merge {
@@ -1054,6 +1058,7 @@ impl NamesCore for Model {
                 .map(|(id, _)| *id)
         });
         let name = table.names.get_mut(&root).expect("a name");
+        let from_custom = name.custom;
         let earlier = name.aliases.iter().any(|held| held == alias);
         let from = std::mem::replace(&mut name.alias, alias.to_owned());
         if !earlier {
@@ -1062,6 +1067,7 @@ impl NamesCore for Model {
         // Only an alias taken back that has a generated one's shape is not
         // the user's own (names.md, rename).
         name.custom = !(earlier && generated(alias).is_some());
+        let to_custom = name.custom;
         if name.custom {
             table.take_custom(alias);
         }
@@ -1089,6 +1095,8 @@ impl NamesCore for Model {
                 name: root,
                 from,
                 to: alias.to_owned(),
+                from_custom,
+                to_custom,
                 checks,
             },
         );
@@ -1311,18 +1319,21 @@ impl NamesCore for Model {
                 return Ok(());
             }
             // The opposite is `rename` to `from`: the name's own earlier
-            // alias, taken back.
+            // alias, taken back. It gives back the step's own `custom`
+            // rather than one read from the alias's shape (Decision 86).
             Step::Rename {
                 name,
                 from,
                 to,
+                from_custom,
+                to_custom: _,
                 checks,
             } => {
                 if !unchanged(table, *name, checks.at(*name)) || table.names[name].alias != *to {
                     return Err(Refusal::Changed);
                 }
                 let record = table.names.get_mut(name).expect("a name");
-                record.custom = generated(from).is_none();
+                record.custom = *from_custom;
                 record.alias = from.clone();
                 vec![*name]
             }
@@ -1393,6 +1404,8 @@ impl NamesCore for Model {
                 name,
                 from,
                 to,
+                from_custom: _,
+                to_custom,
                 checks,
             } => {
                 if !unchanged(table, *name, checks.at(*name)) || table.names[name].alias != *from {
@@ -1400,7 +1413,7 @@ impl NamesCore for Model {
                 }
                 // `to` is the name's own earlier alias now, taken back.
                 let record = table.names.get_mut(name).expect("a name");
-                record.custom = generated(to).is_none();
+                record.custom = *to_custom;
                 record.alias = to.clone();
                 vec![*name]
             }
