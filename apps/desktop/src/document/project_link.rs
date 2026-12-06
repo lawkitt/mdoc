@@ -34,6 +34,9 @@ pub(crate) struct ProjectState {
     /// What this tab's Keeps and manual marks have put on the Project's
     /// lists, as last saved into the Project.
     listed: Lists,
+    /// The ids of the Project's names no document refers to, for the
+    /// panel's Unused mark.
+    unused: HashSet<String>,
 }
 
 impl ProjectState {
@@ -49,6 +52,15 @@ impl ProjectState {
 
     pub(crate) fn names(&self) -> &[ExportedIdentity] {
         &self.names
+    }
+
+    /// The ids of the Project's names no document refers to.
+    pub(crate) fn unused(&self) -> &HashSet<String> {
+        &self.unused
+    }
+
+    pub(crate) fn set_unused(&mut self, unused: HashSet<String>) {
+        self.unused = unused;
     }
 
     pub(crate) fn skip(&self) -> &HashSet<Category> {
@@ -138,6 +150,7 @@ impl ProjectState {
         self.skip.clear();
         self.lists = Lists::default();
         self.listed = Lists::default();
+        self.unused.clear();
         (self.link.take(), ProjectEffect::CancelSave)
     }
 }

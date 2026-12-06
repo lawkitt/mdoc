@@ -224,6 +224,7 @@ impl Workspace {
             return;
         };
         let link = ProjectLink::of(project);
+        let link_id = link.id.clone();
         let identities = project.mapping.exported();
         let reserved = project.mapping.reserved_aliases();
         let skip = project.skipped();
@@ -252,6 +253,7 @@ impl Workspace {
                 view.owe_if_left_mid_edit(cx);
             }
         });
+        self.project_names_changed(&link_id, cx);
         // Loaded in the AI project: it entered it (#1164 Decision 5).
         self.scan_on_entry(cx);
         cx.notify();
@@ -443,11 +445,16 @@ impl Workspace {
                 self.notices.post(text::NAMES_STAY_MERGED);
             }
         }
+        // A save that changes no name still tells which names it uses.
+        self.note_names_used(&link.id, &view, cx);
         let Some((renames, added, exported, lists)) = folded else {
+            self.project_names_changed(&link.id, cx);
             return Ok(());
         };
         self.projects.numbered(&link.id);
         view.update(cx, |view, _| view.project.set_names(exported.clone()));
+        self.note_names_used(&link.id, &view, cx);
+        self.project_names_changed(&link.id, cx);
         self.write_project(&link.id, cx);
         if let Some(lists) = lists {
             self.project_lists_changed(&link.id, &lists, cx);
@@ -572,6 +579,8 @@ impl Workspace {
         let Some(numbers) = self.projects.numbers(project_id) else {
             return;
         };
+        // A name added now is unused until a member refers to it.
+        let _ = self.project_names(project_id);
         let Some(exported) = self.projects.edit(project_id, |project| {
             if term.is_empty()
                 || (project.mapping.identities.iter())
@@ -606,7 +615,7 @@ impl Workspace {
                 });
             }
         }
-        cx.notify();
+        self.project_names_changed(project_id, cx);
     }
 
     /// Save Project `id` through the writer, as it is when its write runs.

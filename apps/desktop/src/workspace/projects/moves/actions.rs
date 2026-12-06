@@ -498,6 +498,7 @@ impl Workspace {
                 id.to_string(),
             ));
         self.projects.remove(id);
+        self.project_ui.names.remove(id);
         self.ai_project_gone(id, cx);
         self.tree.forget_project(id);
     }
