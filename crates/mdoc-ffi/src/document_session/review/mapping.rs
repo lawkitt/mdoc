@@ -415,7 +415,11 @@ impl ReviewText {
                     let wording = (ranges.iter())
                         .find_map(|(start, end)| review.mention_wording(&(*start..*end)))
                         .ok_or("Entity is no longer available.")?;
-                    review.split_identity(category.unwrap_or(current.category), &wording, alias.as_deref())?
+                    review.split_identity(
+                        category.unwrap_or(current.category),
+                        &wording,
+                        alias.as_deref(),
+                    )?
                 };
                 if let Some(category) = category {
                     review.recategorize_identity(target, category)?;
@@ -508,7 +512,11 @@ impl ReviewText {
                     .clone();
                 let target = match target {
                     Some(target) => target,
-                    None => review.split_identity(selected.step.category, selected.step.original(), None)?,
+                    None => review.split_identity(
+                        selected.step.category,
+                        selected.step.original(),
+                        None,
+                    )?,
                 };
                 review
                     .identity(target)

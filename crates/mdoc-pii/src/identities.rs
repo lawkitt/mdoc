@@ -205,7 +205,11 @@ impl IdentityStore {
     }
     /// Identity `identity`'s primary wording: its name's first, else the
     /// one a saved review gave it.
-    pub(super) fn primary_wording(&self, identity: &Identity, door: &dyn Names) -> Option<Arc<str>> {
+    pub(super) fn primary_wording(
+        &self,
+        identity: &Identity,
+        door: &dyn Names,
+    ) -> Option<Arc<str>> {
         (!identity.key.is_empty())
             .then(|| door.name(&identity.key))
             .flatten()
@@ -884,7 +888,9 @@ impl Review {
     /// it and noted ([`Self::take_name_refusals`]).
     pub(super) fn replay(&mut self, before: &[u64]) {
         let now = self.identities.policy.log.clone();
-        let same = (before.iter().zip(&now)).take_while(|(a, b)| a == b).count();
+        let same = (before.iter().zip(&now))
+            .take_while(|(a, b)| a == b)
+            .count();
         let undone = before[same..].iter().rev().map(|step| (*step, false));
         let redone = now[same..].iter().map(|step| (*step, true));
         for (number, again) in undone.chain(redone).collect::<Vec<_>>() {
@@ -1359,10 +1365,14 @@ impl Review {
                 "That alias belongs to another identity. Use Assign or Merge instead.".into(),
             );
         }
-        self.name_action(id, |door, key| door.rename(key, alias), |unheld| {
-            unheld.0 = alias.to_string();
-            unheld.2 = true;
-        })?;
+        self.name_action(
+            id,
+            |door, key| door.rename(key, alias),
+            |unheld| {
+                unheld.0 = alias.to_string();
+                unheld.2 = true;
+            },
+        )?;
         self.sync_identity_variants();
         Ok(())
     }
@@ -1376,7 +1386,10 @@ impl Review {
         act: impl Fn(&dyn Names, &str) -> Result<super::names::NameStep, NameError>,
         edit: impl FnOnce(&mut (String, Category, bool)),
     ) -> Result<Option<super::names::NameStep>, String> {
-        let identity = self.identity(id).ok_or("Identity is no longer available.")?.clone();
+        let identity = self
+            .identity(id)
+            .ok_or("Identity is no longer available.")?
+            .clone();
         let door = self.names.names.clone();
         let mut done = act(door.as_ref(), &identity.key);
         if let (Err(NameError::Unknown(_)), Some(local)) = (&done, &self.names.local)
@@ -1391,7 +1404,9 @@ impl Review {
             );
             name.previous = self.identities.retired_aliases(id).to_vec();
             local.adopt(&[name]);
-            Arc::make_mut(&mut self.identities.policy).unheld.remove(&id);
+            Arc::make_mut(&mut self.identities.policy)
+                .unheld
+                .remove(&id);
             done = act(door.as_ref(), &identity.key);
         }
         match done {
@@ -1447,10 +1462,14 @@ impl Review {
         };
         // An alias-shaped word of the text is no alias the door gives.
         self.learn_aliases(self.text_tokens.iter().cloned().collect::<Vec<_>>());
-        let step = self.name_action(id, |door, key| door.set_category(key, category), |unheld| {
-            unheld.0 = alias;
-            unheld.1 = category;
-        })?;
+        let step = self.name_action(
+            id,
+            |door, key| door.set_category(key, category),
+            |unheld| {
+                unheld.0 = alias;
+                unheld.1 = category;
+            },
+        )?;
         // The identities whose names changed category lose their owner.
         let changed: Vec<String> = match step.map(|step| step.kind) {
             Some(super::names::NameStepKind::Category { from, .. }) => {
@@ -1460,7 +1479,10 @@ impl Review {
         };
         let moved: Vec<u64> = (self.identities.ids())
             .filter(|other| {
-                *other == id || self.identity(*other).is_some_and(|i| changed.contains(&i.key))
+                *other == id
+                    || self
+                        .identity(*other)
+                        .is_some_and(|i| changed.contains(&i.key))
             })
             .collect();
         let policy = Arc::make_mut(&mut self.identities.policy);
@@ -1473,7 +1495,8 @@ impl Review {
                 .active_identities()
                 .into_iter()
                 .filter(|target| {
-                    (self.identity(*target)).is_some_and(|i| i.owner.is_some_and(|o| moved.contains(&o)))
+                    (self.identity(*target))
+                        .is_some_and(|i| i.owner.is_some_and(|o| moved.contains(&o)))
                 })
                 .collect();
             for dependent in dependents {
@@ -1598,10 +1621,14 @@ impl Review {
         };
         loop {
             let alias = self.next_alias(identity.category);
-            let renamed = self.name_action(id, |door, key| door.rename(key, &alias), |unheld| {
-                unheld.0 = alias.clone();
-                unheld.2 = false;
-            });
+            let renamed = self.name_action(
+                id,
+                |door, key| door.rename(key, &alias),
+                |unheld| {
+                    unheld.0 = alias.clone();
+                    unheld.2 = false;
+                },
+            );
             match renamed {
                 // Held since: the next one.
                 Err(_) => self.learn_aliases([alias]),
@@ -1894,7 +1921,8 @@ impl Review {
             let identity = self.identity(*id).unwrap().clone();
             if identity.category != *category {
                 demoted.insert(*id);
-                let _ = self.name_action(*id, |door, key| door.set_category(key, *category), |_| {});
+                let _ =
+                    self.name_action(*id, |door, key| door.set_category(key, *category), |_| {});
             }
             let named = self.name_action(*id, |door, key| door.rename(key, alias), |_| {});
             let now = self.identity(*id).unwrap();
@@ -1932,7 +1960,9 @@ impl Review {
             })
             .collect();
         for id in dependents {
-            Arc::make_mut(&mut self.identities.policy).owners.insert(id, None);
+            Arc::make_mut(&mut self.identities.policy)
+                .owners
+                .insert(id, None);
         }
         self.sync_identity_variants();
         Ok(())
@@ -2053,7 +2083,10 @@ impl Review {
         custom: Option<&str>,
     ) -> Result<(String, String), NameError> {
         if let (Some(alias), Some(wording)) = (custom, wording) {
-            let made = self.names.names.new_name(category, &[wording], Some(alias))?;
+            let made = self
+                .names
+                .names
+                .new_name(category, &[wording], Some(alias))?;
             return Ok((made[0].name.clone(), alias.to_string()));
         }
         loop {
@@ -2195,12 +2228,14 @@ impl Review {
         alias: Option<&str>,
     ) -> Result<u64, String> {
         self.revision.advance();
-        let refused = |e: NameError| match e {
+        let refused = |e: NameError| {
+            match e {
             NameError::AliasHeld { .. } => {
                 "That alias belongs to another identity. Use Assign or Merge instead.".to_string()
             }
             NameError::InvalidAlias => "Use an ASCII alias with letters, digits, underscores or hyphens (up to 128 characters).".to_string(),
             e => e.to_string(),
+        }
         };
         let (key, alias) = (self.named_as(category, Some(wording), alias)).map_err(refused)?;
         let id = self.add_identity(category, Some(wording.into()), key, alias);

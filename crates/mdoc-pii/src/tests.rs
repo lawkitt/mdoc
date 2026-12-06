@@ -4526,9 +4526,14 @@ fn a_category_change_takes_the_names_group() {
     let (mut review, ann, bob) = ann_and_bob();
     review.merge_identity(bob, ann).unwrap();
     let before = review.identity_snapshot();
-    review.recategorize_identity(ann, Category::Organization).unwrap();
+    review
+        .recategorize_identity(ann, Category::Organization)
+        .unwrap();
     for id in [ann, bob] {
-        assert_eq!(review.identity(id).unwrap().category, Category::Organization);
+        assert_eq!(
+            review.identity(id).unwrap().category,
+            Category::Organization
+        );
     }
     review.restore_identity_snapshot(before);
     for id in [ann, bob] {
@@ -4544,7 +4549,9 @@ fn a_split_off_identity_is_a_name_of_a_given_door() {
     let (mut review, _, _) = ann_and_bob();
     let door = crate::local_names::LocalNames::new();
     review.set_names(door.clone());
-    let split = review.split_identity(Category::Person, "Ann", None).unwrap();
+    let split = review
+        .split_identity(Category::Person, "Ann", None)
+        .unwrap();
     let key = review.identity(split).unwrap().key.clone();
     let name = door.name(&key).expect("a name of its door");
     assert_eq!(name.alias, review.identity(split).unwrap().alias);
@@ -4563,7 +4570,12 @@ fn two_renames_undo_and_redo_in_turn() {
         states.push(review.identity_snapshot());
     }
     let alias = |review: &Review| review.identity(ann).unwrap().alias.clone();
-    for (at, expected) in [(1, "CLIENT"), (0, "PERSON_1"), (1, "CLIENT"), (2, "COUNSEL")] {
+    for (at, expected) in [
+        (1, "CLIENT"),
+        (0, "PERSON_1"),
+        (1, "CLIENT"),
+        (2, "COUNSEL"),
+    ] {
         review.restore_identity_snapshot(states[at].clone());
         assert_eq!(alias(&review), expected);
     }

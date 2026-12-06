@@ -878,7 +878,9 @@ impl Review {
                         .nfc()
                         .count()
                 };
-                let pinned = self.identities.primary_wording(identity, self.names.names.as_ref());
+                let pinned = self
+                    .identities
+                    .primary_wording(identity, self.names.names.as_ref());
                 let primary = entry
                     .originals
                     .iter()
