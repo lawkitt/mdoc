@@ -323,33 +323,53 @@ impl Review {
             .collect()
     }
 
+    /// The keys of identity `identity`'s names: its own, then those merged
+    /// into it.
+    fn group_keys(&self, identity: u64) -> Vec<&str> {
+        let own = self.identity(identity).map(|i| i.key.as_str());
+        (own.into_iter())
+            .chain(self.absorbed_keys(identity).iter().map(String::as_str))
+            .filter(|key| !key.is_empty())
+            .collect()
+    }
+
     /// The live name whose wording `original` is, for a step to identity
-    /// `identity`: that identity's or one merged into it, else the
-    /// wording's own identity's.
+    /// `identity`: that identity's or one merged into it, else its own name
+    /// taking the wording (a pinned mention's), else the wording's own
+    /// identity's.
     fn own_name(&self, identity: u64, original: &str) -> Option<NameRef> {
         let door = self.names.names.as_ref();
-        let key = |id: u64| self.identity(id).map(|i| i.key.as_str());
-        let group = key(identity).into_iter();
-        let keys = group.chain(self.absorbed_keys(identity).iter().map(String::as_str));
+        let keys = self.group_keys(identity);
         let seed = || {
             let variant = self.variant(self.candidates.by_original(original)?)?;
-            number(door, key(variant.identity)?, original)
+            let key = self.identity(variant.identity)?.key.as_str();
+            number(door, key, original)
         };
-        (keys.filter(|key| !key.is_empty()))
-            .find_map(|key| number(door, key, original))
+        let pinned = || door.add_wording(keys.first()?, original).ok();
+        (keys.iter().find_map(|key| number(door, key, original)))
+            .or_else(pinned)
             .or_else(seed)
     }
 
     /// `added`'s steps, each with the name it takes its occurrence from,
     /// read while that name is live: a step carried over keeps its own
-    /// unless its identity's names hold the wording now.
+    /// while it is live and one of its identity's names, else takes one
+    /// of them holding the wording.
     pub(crate) fn name_steps(&self, mut added: Vec<Applied>) -> Vec<Applied> {
         let mut named: HashMap<*const Step, Arc<Step>> = HashMap::new();
         for applied in &mut added {
             let step = &applied.step;
             let found = named.entry(Arc::as_ptr(step)).or_insert_with(|| {
-                let live = self.own_name(step.identity, step.original());
-                let name = live.or_else(|| step.name.clone());
+                let door = self.names.names.as_ref();
+                let kept = (step.name.as_ref()).filter(|name| {
+                    self.group_keys(step.identity).contains(&name.name.as_str())
+                        && number(door, &name.name, step.original()).as_ref() == Some(name)
+                });
+                let name = match kept {
+                    Some(name) => Some(name.clone()),
+                    None => (self.own_name(step.identity, step.original()))
+                        .or_else(|| step.name.clone()),
+                };
                 if name == step.name {
                     return step.clone();
                 }
@@ -382,12 +402,15 @@ impl Review {
             .collect();
         let saved = saved.format_2(text, names.as_ref())?;
         // The proposals, which have no name yet, with their wordings.
-        let proposals: Vec<(u64, Category, String)> = (saved.identities.iter())
+        let proposals: Vec<(u64, Category, Vec<String>)> = (saved.identities.iter())
             .filter(|identity| identity.key.is_empty())
-            .filter_map(|identity| {
-                let variant = (saved.variants.iter()).find(|v| v.identity == identity.id)?;
-                Some((identity.id, identity.category, variant.original.clone()))
+            .map(|identity| {
+                let wordings = (saved.variants.iter())
+                    .filter(|v| v.identity == identity.id)
+                    .map(|v| v.original.clone());
+                (identity.id, identity.category, wordings.collect::<Vec<_>>())
             })
+            .filter(|(_, _, wordings)| !wordings.is_empty())
             .collect();
         let mut review = Self::restore_over(saved, text, Some(names), history)?;
         // Each step is its occurrence's own.
@@ -398,8 +421,10 @@ impl Review {
         }
         // Each proposal takes a name, as discovery names a wording it
         // finds (#1653, item 6).
-        for (id, category, original) in &proposals {
-            let (key, alias) = review.issue(*category, Some(original));
+        // Each spelling it has is the name's wording, as discovery
+        // remembers a spelling it finds of a known identity.
+        for (id, category, wordings) in &proposals {
+            let (key, alias) = review.issue(*category, Some(&wordings[0]));
             review.identities.add(Identity {
                 id: *id,
                 key,
@@ -408,6 +433,9 @@ impl Review {
                 owner: None,
                 custom_alias: false,
             });
+            for wording in &wordings[1..] {
+                review.remember_normalized(wording, *category, *id);
+            }
         }
         if !proposals.is_empty() {
             review.sync_identity_variants();
