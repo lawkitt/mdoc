@@ -1010,7 +1010,9 @@ impl<C: NamesCore> Harness<C> {
 
     /// Decision 21: a move adds names to its destination and never changes
     /// one it holds (its alias, link or forgetting; wordings may only grow,
-    /// Gap 1); no other place changes at all.
+    /// Gap 1); no other place changes at all. Between two Unfiled places
+    /// the document takes its own table along (Decision 66), so the names
+    /// the destination holds are those it held where it was.
     fn check_move_keeps_names(
         &self,
         step: usize,
@@ -1018,6 +1020,15 @@ impl<C: NamesCore> Harness<C> {
         doc: DocId,
         to: PlaceId,
     ) -> Result<(), Failure> {
+        let unfiled = |place: PlaceId| {
+            (self.places.iter()).any(|(p, kind)| *p == place && *kind == PlaceKind::Unfiled)
+        };
+        let from = before.refs[&doc].0;
+        let held = if unfiled(from) && unfiled(to) {
+            from
+        } else {
+            to
+        };
         for (place, views) in &before.names {
             let now = self.core.names(*place);
             if *place != to {
@@ -1030,7 +1041,7 @@ impl<C: NamesCore> Harness<C> {
                 }
                 continue;
             }
-            for view in views {
+            for view in before.names.get(&held).unwrap_or(views) {
                 let kept = now
                     .iter()
                     .find(|other| other.id == view.id)

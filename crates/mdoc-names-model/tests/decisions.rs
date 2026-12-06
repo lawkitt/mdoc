@@ -208,8 +208,10 @@ fn decision_22_a_forgotten_alias_stays_reserved_where_it_goes() {
     model.forget(&at(A, 1)).unwrap();
     assert_eq!(shown(&model, A, 1), "PERSON_2");
     model.move_document(A, Q).unwrap();
-    // Q gave PERSON_2 to Anna: Boris's slot shows one Q never gave (its
-    // Peter Jackson, linked to Q's by the wording, took PERSON_4 as its own).
+    // Q gave PERSON_2 to Anna: Boris's slot shows one Q never gave. Its
+    // Peter Jackson, linked to Q's by the wording, comes first in A's
+    // table and took PERSON_3 as its own (names-moves.md: in the source's
+    // order).
     assert_eq!(
         (shown(&model, B, 1), model.restore(B, 1)),
         ("PERSON_2".to_owned(), wording("Anna"))
@@ -220,7 +222,7 @@ fn decision_22_a_forgotten_alias_stays_reserved_where_it_goes() {
     );
     assert_eq!(
         (shown(&model, A, 1), model.restore(A, 1)),
-        ("PERSON_3".to_owned(), Restored::Nowhere)
+        ("PERSON_4".to_owned(), Restored::Nowhere)
     );
     model.add_document(DocId(3), Q, text(&["Boris"]));
     model.name_wording(DocId(3), &[0]).unwrap();
@@ -1318,4 +1320,64 @@ fn decision_88_a_redone_category_takes_the_alias_shown_last() {
     assert_eq!(shown(&model, A, 0), "ORG_1");
     assert_eq!(model.redo(A), Ok(()));
     assert_eq!(shown(&model, A, 0), "ORG_7");
+}
+
+#[test]
+fn a_move_decides_each_arrival_s_alias_by_the_table_before_it() {
+    // names-moves.md: `admit` decides everything before it changes `to`; a
+    // new name keeps its alias when no name of `to` holds or held it. Acme
+    // Corp keeps ORG_2, which the move gave no one before; Acme, whose
+    // ORG_1 Q holds, takes the next one.
+    let mut model = model();
+    model.add_document(A, P, text(&["Acme", "Acme Corp"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    model.add_document(B, Q, text(&["Acme Ltd"]));
+    model.name_wording(B, &[0]).unwrap();
+    model.move_document(A, Q).unwrap();
+    assert_eq!(
+        [shown(&model, A, 0), shown(&model, A, 1)],
+        ["ORG_3", "ORG_2"]
+    );
+}
+
+#[test]
+fn decision_66_back_in_unfiled_a_document_has_its_own_table() {
+    // names-move-undo.md: an Unfiled document's table belongs to it for
+    // good; entering Unfiled admits into it, empty the first time. Its
+    // earlier alias PERSON_1 stays held there, so the next name is PERSON_2.
+    let mut model = model();
+    model.add_document(A, U, text(&["Anna", "Boris", "Peter"]));
+    model.name_wording(A, &[0]).unwrap();
+    model.rename(&at(A, 0), "WITNESS").unwrap();
+    let v = PlaceId(4);
+    model.create_place(v, PlaceKind::Unfiled);
+    model.move_document(A, v).unwrap();
+    model.name_wording(A, &[1]).unwrap();
+    assert_eq!(shown(&model, A, 1), "PERSON_2");
+    // Through a Project and into Unfiled again: the same table.
+    model.move_document(A, P).unwrap();
+    let w = PlaceId(5);
+    model.create_place(w, PlaceKind::Unfiled);
+    model.move_document(A, w).unwrap();
+    model.name_wording(A, &[2]).unwrap();
+    assert_eq!(shown(&model, A, 2), "PERSON_3");
+}
+
+#[test]
+fn decision_66_the_unfiled_place_a_document_left_keeps_no_table() {
+    // The table went with its document: the rows the place it left still
+    // shows refuse, so nothing changes a table no document is in.
+    let mut model = model();
+    model.add_document(A, U, text(&["Anna"]));
+    model.name_wording(A, &[0]).unwrap();
+    let v = PlaceId(4);
+    model.create_place(v, PlaceKind::Unfiled);
+    model.move_document(A, v).unwrap();
+    let left = row(U, "PERSON_1");
+    assert_eq!(model.forget(&left), Err(Refusal::NotApplicable));
+    assert_eq!(model.rename(&left, "WITNESS"), Err(Refusal::NotApplicable));
+    // Back by the Undo: the document's table answers there again.
+    model.undo(A).unwrap();
+    assert_eq!(model.rename(&left, "WITNESS"), Ok(()));
 }

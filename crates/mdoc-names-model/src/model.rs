@@ -257,8 +257,6 @@ impl Table {
         Some(root)
     }
 
-    /// Gap 3: an arriving name keeps its alias where this table never gave
-    /// it, else it gets a fresh one.
     /// names.md: the numbering rises with every custom alias of a
     /// generated one's shape, and names-moves.md with every alias a move
     /// adds, so it never gives a number below one taken.
@@ -275,11 +273,28 @@ impl Table {
         }
     }
 
-    fn alias_for_arrival(&mut self, alias: &str, category: Category) -> String {
-        if self.alias_holder(alias).is_none() {
-            alias.to_owned()
-        } else {
-            self.number(category)
+    /// Gap 3, names-moves.md: `admit` decides before it changes the table. Each
+    /// name a move added (`arrivals`, in the source's order) keeps the
+    /// alias it brought when no name of the table `before` the move holds
+    /// or held it, the numbering rising over each kept; then each other
+    /// takes a generated one, so none is taken by a name the same move
+    /// added.
+    fn name_arrivals(&mut self, before: &Table, arrivals: &[Id]) {
+        let mut renumbered = Vec::new();
+        for id in arrivals {
+            let alias = self.names[id].alias.clone();
+            if before.alias_holder(&alias).is_none() {
+                self.rise_over(&alias);
+            } else {
+                renumbered.push(*id);
+            }
+        }
+        for id in renumbered {
+            let alias = self.number(self.names[&id].category);
+            let name = self.names.get_mut(&id).expect("an arrival");
+            name.alias = alias.clone();
+            name.aliases = vec![alias];
+            name.custom = false;
         }
     }
 
@@ -420,6 +435,10 @@ pub struct Model {
     places: BTreeMap<PlaceId, Table>,
     docs: BTreeMap<DocId, Doc>,
     replies: BTreeMap<ReplyId, Reply>,
+    /// The Unfiled place each document's own table was last at: it
+    /// belongs to the document for good (Decision 66), wherever it enters
+    /// Unfiled again.
+    unfiled: BTreeMap<DocId, PlaceId>,
     last_id: Id,
     pub flaws: Flaws,
     /// How often each rule of a move was taken, to show the random test
@@ -517,6 +536,15 @@ impl Model {
             }
             At::Row { place, alias } => {
                 let table = self.places.get(place).ok_or(Refusal::NotApplicable)?;
+                // Decision 66: an Unfiled table goes with its document, so
+                // the place it left keeps only a view, whose rows refuse.
+                let left = table.kind == PlaceKind::Unfiled
+                    && table
+                        .owner
+                        .is_some_and(|owner| self.unfiled.get(&owner) != Some(place));
+                if left {
+                    return Err(Refusal::NotApplicable);
+                }
                 let found = table.names.iter().find(|(_, name)| name.alias == *alias);
                 found
                     .map(|(id, _)| (*place, *id))
@@ -653,10 +681,6 @@ impl Model {
         back: Option<&BTreeMap<Id, Id>>,
     ) -> BTreeMap<Id, Id> {
         let from = self.docs[&doc].place;
-        let source = self.places[&from].clone();
-        // Decision 3's wording links read the destination as it stood
-        // before the move, never names this move brought.
-        let before = self.places[&to].clone();
         let mut brought: BTreeSet<Id> = self.docs[&doc]
             .refs
             .iter()
@@ -666,6 +690,27 @@ impl Model {
         for reply in self.replies.values().filter(|reply| reply.doc == doc) {
             brought.extend(reply.tokens.iter().map(|(_, id)| *id));
         }
+        // Decision 66: an Unfiled document's table is its own for good, so
+        // it enters Unfiled again into that table, empty only the first
+        // time (names-move-undo.md). From Unfiled, nothing is admitted.
+        if self.places[&to].kind == PlaceKind::Unfiled
+            && let Some(own) = self.unfiled.get(&doc).copied().filter(|own| *own != to)
+        {
+            let table = self.places[&own].clone();
+            self.places.insert(to, table);
+            self.unfiled.insert(doc, to);
+            if own == from {
+                let doc = self.docs.get_mut(&doc).expect("a document");
+                doc.place = to;
+                doc.undone.clear();
+                doc.redo.clear();
+                return brought.into_iter().map(|id| (id, id)).collect();
+            }
+        }
+        let source = self.places[&from].clone();
+        // Decision 3's wording links read the destination as it stood
+        // before the move, never names this move brought.
+        let before = self.places[&to].clone();
         let mut translation = BTreeMap::new();
         for id in &brought {
             let Some(original) = back.and_then(|back| back.get(id)) else {
@@ -696,6 +741,10 @@ impl Model {
                 self.admit_live_group(&source, &before, &members, to, &mut translation);
             }
         }
+        let arrivals: Vec<Id> = (translation.values().copied())
+            .filter(|id| !before.names.contains_key(id))
+            .collect();
+        self.table_mut(to).name_arrivals(&before, &arrivals);
         let keep_numbers = self.flaws.move_keeps_wording_numbers;
         let refs = self.docs[&doc].refs.clone();
         let destination = self.places.get_mut(&to).expect("a place");
@@ -722,6 +771,7 @@ impl Model {
         let destination = self.table_mut(to);
         if destination.kind == PlaceKind::Unfiled {
             destination.owner.get_or_insert(doc);
+            self.unfiled.insert(doc, to);
         }
         let doc = self.docs.get_mut(&doc).expect("a document");
         doc.refs = moved;
@@ -955,15 +1005,19 @@ fn group_as(
 /// A name new to `destination`, with its own record (Gap 3). It keeps
 /// `custom` only with the alias it brings (Decision 64).
 fn insert_arrival(destination: &mut Table, from: &Name, id: Id, link: Option<Id>, forgotten: bool) {
-    let alias = destination.alias_for_arrival(&from.alias, from.category);
     let wordings = if forgotten {
         Vec::new()
     } else {
         from.wordings.clone()
     };
-    let mut name = Name::new(from.category, alias.clone(), wordings, destination.revision);
-    name.custom = from.custom && alias == from.alias;
-    destination.rise_over(&alias);
+    // The alias it brings, until `Table::name_arrivals` decides.
+    let mut name = Name::new(
+        from.category,
+        from.alias.clone(),
+        wordings,
+        destination.revision,
+    );
+    name.custom = from.custom;
     name.link = link;
     name.forgotten = forgotten;
     destination.names.insert(id, name);
@@ -978,8 +1032,8 @@ impl NamesCore for Model {
 
     fn add_document(&mut self, doc: DocId, place: PlaceId, text: Vec<Occurrence>) {
         let table = self.table_mut(place);
-        if table.kind == PlaceKind::Unfiled {
-            table.owner.get_or_insert(doc);
+        if table.kind == PlaceKind::Unfiled && *table.owner.get_or_insert(doc) == doc {
+            self.unfiled.insert(doc, place);
         }
         let refs = vec![None; text.len()];
         self.docs.insert(
@@ -1003,6 +1057,7 @@ impl NamesCore for Model {
         if self.flaws.delete_keeps_unfiled_table {
             return;
         }
+        self.unfiled.remove(&doc);
         self.places
             .retain(|_, table| !(table.kind == PlaceKind::Unfiled && table.owner == Some(doc)));
     }
