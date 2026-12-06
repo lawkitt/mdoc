@@ -173,8 +173,9 @@ final class LibraryModel {
     /// Moved by each name action, so the list reads its names again.
     private var namesChanged = 0
 
-    /// A Project's names, through the door.
-    func names(of project: ProjectID) -> any ProjectNames {
+    /// A Project's names, through the door: from `details` when the page
+    /// has read them already, so it reads them once.
+    func names(of project: ProjectID, details: ProjectDetails? = nil) -> any ProjectNames {
         _ = snapshot
         _ = namesChanged
         #if DEBUG
@@ -182,7 +183,7 @@ final class LibraryModel {
             return standIn
         }
         #endif
-        return library.projectNames(project)
+        return library.projectNames(project, details: details ?? self.details(of: project))
     }
 
     /// The names list's rows: one per group, with its unused marker,

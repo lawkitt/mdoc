@@ -76,9 +76,10 @@ protocol Library: AnyObject, Sendable {
     func createProject(named name: String) throws -> ProjectSummary
     /// A Project page's names and its Always and Never lists.
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails
-    /// A Project's names for its page's list: read-only, as `projectDetails`
-    /// gives them, until #1642 puts them on the Vault's table.
-    func projectNames(_ projectID: ProjectID) -> any ProjectNames
+    /// A Project's names for its page's list: read-only, from the
+    /// `projectDetails` the page read already, until #1642 puts them on
+    /// the Vault's table.
+    func projectNames(_ projectID: ProjectID, details: ProjectDetails) -> any ProjectNames
     /// Deletes a Project with its own AI replies; its documents go to
     /// Unfiled or are deleted, as `documents` says. A document open in
     /// this run follows: moved, it opens again in Unfiled; deleted, nothing
@@ -123,8 +124,8 @@ extension Library {
     func discardIfEmpty(_ document: DocumentID) throws -> Bool { false }
     func createProject(named name: String) throws -> ProjectSummary { throw CoreError.noProject }
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails { throw CoreError.noProject }
-    func projectNames(_ projectID: ProjectID) -> any ProjectNames {
-        ReadOnlyNames((try? projectDetails(projectID))?.names ?? [])
+    func projectNames(_ projectID: ProjectID, details: ProjectDetails) -> any ProjectNames {
+        ReadOnlyNames(details.names)
     }
     func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion) throws { throw CoreError.noProject }
     func deleteDocuments(_ documents: [DocumentID]) throws {

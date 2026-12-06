@@ -84,6 +84,26 @@ final class ProjectNamesTests: XCTestCase {
         XCTAssertThrowsError(try names.forget("PERSON_1")) { XCTAssertEqual($0 as? NameRefusal, .readOnly) }
     }
 
+    /// The real core's names come from the details the page read already
+    /// (#1653), and building them is linear: thousands of aliases, each
+    /// held by several rows, read at once.
+    func testTheRealCoresNamesAreReadOnceAndLinearly() throws {
+        let seeded = try Fixture.seeded()
+        let library = Fixture.app(seeded).library
+        let read = ProjectDetails(
+            names: [ProjectNameRow(alias: "PERSON_9", category: .person, originals: ["Read once"])], always: [], never: [])
+        XCTAssertEqual(library.names(of: seeded.ellison, details: read).names().map(\.alias), ["PERSON_9"])
+
+        let many = (1...20_000).flatMap { number in
+            (1...3).map { ProjectNameRow(alias: "PERSON_\(number)", category: .person, originals: ["Name \(number)", "N\($0)"]) }
+        }
+        let started = Date()
+        let names = ReadOnlyNames(many)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2, "linear in the names")
+        XCTAssertEqual(names.names().count, 20_000)
+        XCTAssertEqual(names.names()[0].wordings, ["Name 1", "N1", "N2", "N3"])
+    }
+
     // MARK: The door's rules
 
     /// Rename: an alias another name holds or held is refused (Decision
@@ -172,6 +192,37 @@ final class ProjectNamesTests: XCTestCase {
         try other.rename("b", to: "PERSON_9223372036854775807")
         try other.setCategory("c", to: .person)
         XCTAssertEqual(try view(other, "c").alias, "PERSON_4", "a custom number counts for nothing")
+    }
+
+    /// A category round trip keeps a generated alias already of the
+    /// category it comes to (Decision 87).
+    func testACategoryRoundTripKeepsItsAlias() throws {
+        let names = StandInNames.sample()
+        try names.setCategory("a", to: .organization)
+        XCTAssertEqual(try view(names, "a").alias, "ORG_2")
+        try names.rename("a", to: "PERSON_1")
+        try names.setCategory("a", to: .person)
+        XCTAssertEqual(try view(names, "a").alias, "PERSON_1")
+        XCTAssertEqual(try view(names, "a").category, .person)
+    }
+
+    /// Past the last generated alias of a category, a category change is
+    /// refused, and no name of the group changes.
+    func testNoAliasPastTheLastNumber() throws {
+        func name(_ id: String, _ alias: String, _ category: mdoc.Category, earlier: [String] = [], into: String? = nil) -> StandInNames.Name {
+            StandInNames.Name(
+                view: NameView(id: id, alias: alias, category: category, wordings: [id], mergedInto: into), earlier: earlier)
+        }
+        let names = StandInNames([
+            name("a", "PERSON_999999999", .person),
+            name("b", "ORG_1", .organization, earlier: ["PERSON_5"]),
+            name("c", "ORG_2", .organization, into: "b"),
+        ], used: [])
+        let before = names.names()
+        XCTAssertThrowsError(try names.setCategory("b", to: .person)) {
+            XCTAssertEqual($0 as? NameRefusal, .noAlias(.person))
+        }
+        XCTAssertEqual(names.names(), before, "b took back PERSON_5, then c found none left")
     }
 
     /// Forget erases the wordings of the name and of each name merged into

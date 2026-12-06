@@ -57,9 +57,9 @@ final class NamesListModel {
         self.projectID = projectID
     }
 
-    /// The names, and their rows, read once.
-    func read() -> (names: any ProjectNames, rows: [NameRow]) {
-        let names = library.names(of: projectID)
+    /// The names, and their rows, read once from the page's `details`.
+    func read(_ details: ProjectDetails) -> (names: any ProjectNames, rows: [NameRow]) {
+        let names = library.names(of: projectID, details: details)
         return (names, NameRow.rows(names.names(), inUse: names.namesInUse()))
     }
 
