@@ -2335,6 +2335,56 @@ fn panel_projection_reuses_rows_and_invalidates_on_keep_history_filter_and_query
     });
 }
 
+#[gpui::test]
+#[ignore = "expanded 2 MiB / 20,000 mention panel projection; run serially"]
+fn expanded_panel_projection_performance(cx: &mut gpui::TestAppContext) {
+    use std::time::Instant;
+    let (app, cx) = crate::document::tests::boot(cx);
+    let names: Vec<_> = (0..64).map(|i| format!("Client{i:04}")).collect();
+    let mut source: String = (0..20_000)
+        .map(|i| format!("{} agrees to the terms.\n", names[i % names.len()]))
+        .collect();
+    source.push_str(&" ".repeat(2_097_152 - source.len()));
+    app.update(cx, |app, cx| {
+        app.editor
+            .update(cx, |e, cx| e.set_text(source.clone(), cx));
+        let detections = names
+            .iter()
+            .map(|name| {
+                let at = source.find(name).unwrap();
+                mdoc_pii::Detection {
+                    range: at..at + name.len(),
+                    category: Category::Person,
+                    score: 0.9,
+                    recognizer: mdoc_pii::Recognizer::Model,
+                }
+            })
+            .collect();
+        app.pii.review.ingest(&source, detections).unwrap();
+        app.pii
+            .mapping
+            .expanded
+            .extend(app.pii.review.active_identities());
+        app.review_changed(cx);
+        let start = Instant::now();
+        let entries = app.replacement_entries(cx);
+        let cold = start.elapsed().as_secs_f64() * 1000.;
+        assert_eq!(entries.len(), 20_000 + 64 + 1);
+        let mut warm = Vec::new();
+        for _ in 0..100 {
+            let start = Instant::now();
+            assert!(Arc::ptr_eq(&entries, &app.replacement_entries(cx)));
+            warm.push(start.elapsed().as_secs_f64() * 1000.);
+        }
+        warm.sort_by(f64::total_cmp);
+        eprintln!(
+            "PANEL_PERF bytes={} mentions=20000 entities=64 cold_ms={cold:.3} warm_median_ms={:.6}",
+            source.len(),
+            warm[50]
+        );
+    });
+}
+
 /// Propose every "Anna" in `source` as one person.
 fn seed_anna(app: &mut DocumentView, source: &str, cx: &mut Context<DocumentView>) -> Vec<u64> {
     app.editor.update(cx, |e, cx| e.set_text(source, cx));

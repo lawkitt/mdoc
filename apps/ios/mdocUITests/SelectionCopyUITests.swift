@@ -188,6 +188,35 @@ final class SelectionCopyUITests: XCTestCase {
         expectMarked(false)
         expectPastes(MdocUITest.email, restored: 1, app)
     }
+    /// A name kept as written: Copy with names alone, and the copy is
+    /// marked.
+    @MainActor
+    func testAKnownNameWrittenOutCopiesWithNamesMarked() throws {
+        let app = open(MdocUITest.defaultSeed, title: MdocUITest.title)
+        let text = app.textViews["document-text"]
+        let email = text.links[MdocUITest.email].firstMatch
+        XCTAssertTrue(email.waitForExistence(timeout: 30))
+        MdocUITest.tapAboveBottomBar(email, in: text, app)
+        let keep = app.buttons["review-keep"]
+        XCTAssertTrue(keep.waitForExistence(timeout: MdocUITest.timeout))
+        keep.tap()
+        if app.buttons["review-end"].exists { app.buttons["review-end"].tap() }
+
+        selectFirstWord(app)
+        _ = item("hide-name", app)
+        selectAll(app)
+        let copy = item("copy-with-names", app)
+        XCTAssertEqual(copy.label, "Copy with names")
+        XCTAssertFalse(menuElement("replace-and-copy", app).exists)
+        XCTAssertFalse(menuElement("copy-selection", app).exists)
+        expectNothingSendsOn(app)
+
+        clearClipboard()
+        copy.tap()
+        expectCopied()
+        expectMarked(true)
+    }
+
 
     /// Replace N on the bar: every name replaced, so the document is Ready
     /// and its bar has Paste.

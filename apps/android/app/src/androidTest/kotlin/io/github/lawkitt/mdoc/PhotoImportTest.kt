@@ -86,6 +86,28 @@ class PhotoImportTest {
     }
 
     @Test
+    fun aFailedSelectionAndFailedAddLeaveNoStagedCopies() = runBlocking {
+        val home = home
+        val photo = CameraCapture.create(core.app)
+        val bad = CameraCapture.create(core.app)
+        try {
+            writePhoto(photo, taggedJpeg(1))
+            writePhoto(bad, "Unrecognized image".toByteArray())
+            withContext(Dispatchers.Main) { home.received(resolver, listOf(photo, bad), SourceKind.Image, "Photo") }
+            withTimeout(15_000) { home.state.first { it.refused != null } }
+            assertTrue(originals.listFiles()!!.isEmpty())
+            val staged = receive(home, listOf(photo))
+            assertTrue(core.storage.pendingFile.mkdir())
+            val id = withContext(Dispatchers.Main) { home.add(null, "Photo") }
+            assertNull(id)
+            assertFalse(staged.folder.exists())
+        } finally {
+            discard(photo)
+            discard(bad)
+        }
+    }
+
+    @Test
     fun extensionlessPhotosKeepTheirContentTypeAndOwnedPagesSurviveRestart() = runBlocking {
         val home = home
         val jpeg = CameraCapture.create(core.app)
@@ -384,6 +406,15 @@ class PhotoImportTest {
             restored.finishScan("Scan")
             restored.cancelAdd()
         }
+    }
+
+    /** Shots no scan waits for go when a process starts. */
+    @Test
+    fun leftoverShotsAreSweptAtStart() = runBlocking {
+        val leftover = CameraCapture.create(core.app)
+        writePhoto(leftover, taggedJpeg(1))
+        withContext(Dispatchers.Main) { HomeViewModel({ core.app.core }, null, ScanSession(CameraCapture.dir(core.app))) }
+        assertNull(CameraCapture.file(core.app, leftover))
     }
 
     /**

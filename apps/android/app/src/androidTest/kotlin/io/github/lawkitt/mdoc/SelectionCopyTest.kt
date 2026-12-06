@@ -55,6 +55,33 @@ class SelectionCopyTest {
     private val app get() = core.app
 
     /**
+     * Done when: a proposal in the selection offers Replace 1 and copy,
+     * then Copy with names; Copy with names copies the name as written,
+     * marked; Replace 1 and copy replaces it and copies the alias, clean.
+     */
+    @Test
+    fun namesNotReplacedOfferReplaceAndCopy() {
+        val note = compose.note(app.core.documents)
+        compose.openDocument(note.snapshot().title)
+        val part = "Write to $EMAIL"
+
+        val menu = compose.selectionMenu(part)
+        assertEquals(listOf("Replace 1 and copy", "Copy with names", "Replace…", "Select all"), menu.titles())
+        compose.tapMenu(menu, "Copy with names")
+        compose.waitForClip(part)
+        assertTrue("a copy with names is marked", sensitive())
+        assertEquals("nothing replaced", 1, note.snapshot().pendingCount)
+
+        stale()
+        compose.tapMenu(compose.selectionMenu(part), "Replace 1 and copy")
+        compose.waitUntil(10_000) { note.snapshot().pendingCount == 0 }
+        val alias = note.snapshot().candidates.single().alias
+        compose.waitForClip("Write to $alias")
+        assertFalse("replaced, the copy is clean", sensitive())
+        assertEquals(0, note.snapshot().pendingCount)
+    }
+
+    /**
      * Done when: a keyboard's Ctrl+C and TalkBack's Copy copy as written,
      * marked unless clean; Share and Assist are never listed nor acted on,
      * and the system's own unmarked Copy is gone from the menu.
@@ -263,6 +290,14 @@ private fun OpenMenu.titles(): List<String> {
     var titles = emptyList<String>()
     instrumentation.runOnMainSync { titles = (0 until menu.size()).map { menu.getItem(it).title.toString() } }
     return titles
+}
+
+private fun SelectionRule.tapMenu(open: OpenMenu, title: String) {
+    onMain {
+        val item = (0 until open.menu.size()).map(open.menu::getItem).single { it.title.toString() == title }
+        assertTrue(open.callback.onActionItemClicked(open.mode, item))
+    }
+    waitForIdle()
 }
 
 /** A clipboard that holds something else first, so a stale clip can't pass for the copy. */

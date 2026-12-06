@@ -145,6 +145,101 @@ fn pruned_history_releases_invalidated_original_but_retains_active_provenance() 
 }
 
 #[test]
+#[ignore = "20,000 occurrence metadata/history stress; run on an idle machine"]
+fn metadata_history_stress_retains_shared_originals_and_prunes_reversible_deltas() {
+    let mut tracking = Tracking::default();
+    let original: Arc<str> = "Анна".into();
+    let marker: Arc<str> = "PERSON".into();
+    let original_weak = Arc::downgrade(&original);
+    let plans: Vec<_> = (0..20_000)
+        .map(|n| plan(14 * n..14 * n + 8, original.clone(), marker.clone()))
+        .collect();
+    let added = tracking.prepare(&plans);
+    let weak = Arc::downgrade(&added[0].step);
+    assert!(added.iter().all(|o| Arc::ptr_eq(&o.step, &added[0].step)));
+    tracking.on_transaction(&EditorTransaction {
+        revision: 1,
+        changes: vec![HistoryChange {
+            before: 0,
+            after: 1,
+            edits: plans
+                .iter()
+                .map(|p| SourceEdit {
+                    range: p.range.clone(),
+                    new_len: p.after.len(),
+                })
+                .collect(),
+        }],
+        retained: vec![0, 1],
+    });
+    tracking.commit(1, added);
+    drop(plans);
+    drop(original);
+    for id in 2u64..=301 {
+        let retained: Vec<_> = (id.saturating_sub(255)..=id).collect();
+        edit(
+            &mut tracking,
+            id,
+            id - 1,
+            id,
+            (2_057_152 + (id as usize - 2))..(2_057_152 + (id as usize - 2)),
+            1,
+            &retained,
+        );
+    }
+    assert_eq!(tracking.applied.len(), 20_000);
+    assert!(tracking.journal.len() <= 255);
+    assert!(weak.upgrade().is_some());
+    let occurrence_bytes = tracking.applied.capacity() * std::mem::size_of::<Applied>();
+    let delta_bytes: usize = tracking
+        .journal
+        .values()
+        .map(|d| {
+            std::mem::size_of::<Delta>()
+                + d.edits.capacity() * std::mem::size_of::<SourceEdit>()
+                + (d.removed.capacity() + d.added.capacity()) * std::mem::size_of::<Applied>()
+                + (d.removed_keeps.capacity() + d.added_keeps.capacity())
+                    * std::mem::size_of::<Exclusion>()
+        })
+        .sum();
+    eprintln!(
+        "PII_STORAGE occurrences=20000 shared_steps=1 retained_deltas={} occurrence_capacity_bytes={occurrence_bytes} delta_capacity_bytes={delta_bytes} lookup_capacity={} (excludes hash buckets/allocator overhead)",
+        tracking.journal.len(),
+        tracking.lookup.capacity()
+    );
+    edit(
+        &mut tracking,
+        302,
+        301,
+        302,
+        0..2_057_452,
+        0,
+        &(47..=302).collect::<Vec<_>>(),
+    );
+    assert!(tracking.applied.is_empty());
+    assert!(
+        weak.upgrade().is_some(),
+        "undo history still owns originals"
+    );
+    for id in 303..=559 {
+        edit(
+            &mut tracking,
+            id,
+            id - 1,
+            id,
+            0..0,
+            1,
+            &(id - 255..=id).collect::<Vec<_>>(),
+        );
+    }
+    assert!(
+        weak.upgrade().is_none(),
+        "pruned history releases original steps"
+    );
+    assert!(original_weak.upgrade().is_none());
+}
+
+#[test]
 fn coalesced_adjacent_typing_and_deletion_compact_without_losing_invalidated_fields() {
     let mut t = Tracking::default();
     replace(&mut t, "Anna", "PERSON", 10..14, 1, 0, 1);
