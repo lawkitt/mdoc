@@ -2,9 +2,9 @@ use super::*;
 use crate::{Detection, restore::ExportedIdentity};
 use std::collections::HashSet;
 
-const SOURCE: &str = "PERSON_1 met Ann and Bob. Ann left. Carl stayed. Dana came.";
+pub(super) const SOURCE: &str = "PERSON_1 met Ann and Bob. Ann left. Carl stayed. Dana came.";
 
-fn at(wording: &str, nth: usize) -> Range<usize> {
+pub(super) fn at(wording: &str, nth: usize) -> Range<usize> {
     let start = SOURCE.match_indices(wording).nth(nth).unwrap().0;
     start..start + wording.len()
 }
@@ -21,7 +21,7 @@ fn person(wording: &str, nth: usize) -> Detection {
 /// A review holding every kind of decision: an applied replacement, pending
 /// proposals, a Keep, a Not a name, an occurrence override and a renamed
 /// identity.
-fn decided() -> Review {
+pub(super) fn decided() -> Review {
     let mut review = Review::default();
     let known = [ExportedIdentity {
         id: String::new(),
