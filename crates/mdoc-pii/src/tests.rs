@@ -4696,7 +4696,8 @@ fn a_split_never_takes_an_alias_the_text_or_another_name_holds() {
 }
 
 /// A door whose store refuses the actions it names; `new_name:<wording>`
-/// refuses a new name only for that wording.
+/// refuses a new name only for that wording, and `new_name:once` only the
+/// first new name its test asks for.
 struct Refusing(Arc<dyn Names>, &'static [&'static str]);
 
 impl Refusing {
@@ -4745,6 +4746,12 @@ impl Names for Refusing {
         alias: Option<&str>,
     ) -> Result<Vec<crate::names::NameRef>, NameError> {
         self.refuses("new_name")?;
+        static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if self.1.contains(&"new_name:once")
+            && !ASKED.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(NameError::Store("read-only".into()));
+        }
         for wording in wordings {
             self.refuses(&format!("new_name:{wording}"))?;
         }
@@ -5425,5 +5432,73 @@ fn a_shared_wording_its_door_refuses_a_name_is_not_proposed() {
             .iter()
             .all(|v| v.original.as_ref() != "Acme")
     );
+    assert!(all_in_the_door(&review));
+}
+
+/// #1662's review, finding 3: a wording two names a mapping brings hold
+/// is asked of its door once per seed: one it refused stays unproposed
+/// though the door would take it when asked again.
+#[test]
+fn a_shared_wording_its_door_refused_once_is_not_asked_again() {
+    let source = "Acme signed.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.set_names(Arc::new(Refusing(review.names(), &["new_name:once"])));
+    review.seed(&two_holders("Acme", Category::Organization), source);
+    assert!(
+        review
+            .variants()
+            .iter()
+            .all(|v| v.original.as_ref() != "Acme")
+    );
+}
+
+/// #1662's review, missed requirement 1: Fix the words whose new wording
+/// its store refuses (`Store`) leaves the review as it was: the error comes
+/// back, the old wording's Keep stays, and no proposal of the new one.
+#[test]
+fn fixed_words_its_store_refuses_leave_the_review_as_it_was() {
+    let source = "Acme Holdings signed. Acme Holdings paid.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let group = (review.add_manual(source, 0..13, Category::Organization)).unwrap();
+    review.keep(group, Some(22..35));
+    review.refresh(source);
+    let identity = review.variant_identity(group);
+    let kept = review.kept_mentions();
+    let variants = review.variants().len();
+    review.set_names(Arc::new(Refusing(
+        review.names(),
+        &["add_wording", "new_name"],
+    )));
+    let change = crate::fix_words::WordsChange::new(source, &(0..13), &(0..4));
+    let fixed = review.fix_words(source, &change, identity, Category::Organization, true);
+    assert_eq!(fixed, Err(NameError::Store("read-only".into()).to_string()));
+    assert_eq!(review.kept_mentions(), kept);
+    assert_eq!(review.variants().len(), variants);
+    assert!(
+        review
+            .variants()
+            .iter()
+            .all(|v| v.original.as_ref() != "Acme")
+    );
+}
+
+/// #1662's review, missed requirement 2: one kept mention of a wording two
+/// Project names hold stays kept, with its owner, when its door refuses
+/// the wording a name of its own.
+#[test]
+fn a_kept_mention_its_door_refuses_a_name_stays_kept() {
+    let source = "Acme signed. Acme paid.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let acme = (review.add_manual(source, 0..4, Category::Organization)).unwrap();
+    review.keep(acme, Some(13..17));
+    review.refresh(source);
+    let kept = review.kept_mentions();
+    assert_eq!(kept.len(), 1);
+    review.set_names(Arc::new(Refusing(review.names(), &["new_name"])));
+    review.repropose_kept(&two_holders("Acme", Category::Organization), 1);
+    assert_eq!(review.kept_mentions(), kept);
     assert!(all_in_the_door(&review));
 }

@@ -296,3 +296,37 @@ fn a_reopened_chain_of_merges_unmerges_link_by_link() {
         assert_eq!(door.shown(&ann).unwrap().id, bob);
     }
 }
+
+/// #1662's review, finding 1: a name unmerged from a chain of merges
+/// leaves every name of the chain, so a reopened review never links it
+/// back into the group.
+#[test]
+fn a_name_unmerged_from_a_chain_stays_apart_when_reopened() {
+    let source = "Ann met Bob and Mia.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let ids: Vec<u64> = [0..3, 8..11, 16..19]
+        .into_iter()
+        .map(|range| {
+            let group = review.add_manual(source, range, Category::Person).unwrap();
+            review.variant_identity(group).unwrap()
+        })
+        .collect();
+    let (ann, bob, mia) = (ids[0], ids[1], ids[2]);
+    review.merge_identity(ann, bob).unwrap();
+    review.merge_identity(bob, mia).unwrap();
+    review.unmerge_identity(ann).unwrap();
+    let saved = review.save();
+    let restored = Review::restore(round_trip(&saved), source, 0).unwrap();
+    let ann = restored.identity(ann).unwrap().key.clone();
+    let mut held = restored.held_names();
+    for order in [false, true] {
+        if order {
+            held.reverse();
+        }
+        let door = crate::local_names::LocalNames::new();
+        door.adopt(&held);
+        use crate::names::Names;
+        assert_eq!(door.name(&ann).unwrap().merged_into, None);
+    }
+}

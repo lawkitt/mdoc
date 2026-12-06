@@ -2244,7 +2244,7 @@ impl Review {
             Err(refused) => Err(refused),
         }
     }
-    /// The review as a scan starts to change it: what
+    /// The review as a scan, or Fix the words, starts to change it: what
     /// [`Self::take_back_scan`] puts back.
     pub(super) fn scan_start(&self) -> ScanStart {
         ScanStart {
@@ -2534,6 +2534,13 @@ impl Review {
             if !stay.is_empty() {
                 policy.absorbed.insert(root, stay);
             }
+            // Every name of a chain it was merged through lets it go too,
+            // and what goes back with it (#1662's review, finding 1).
+            let gone: HashSet<&String> = std::iter::once(&key).chain(&back).collect();
+            for absorbed in policy.absorbed.values_mut() {
+                absorbed.retain(|k| !gone.contains(k));
+            }
+            policy.absorbed.retain(|_, absorbed| !absorbed.is_empty());
             let own = door.name(&key).map(|n| n.alias);
             let (earlier, stay): (Vec<String>, Vec<String>) = (policy.retired.remove(&root))
                 .unwrap_or_default()

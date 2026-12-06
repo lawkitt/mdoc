@@ -478,6 +478,32 @@ mod tests {
         assert_eq!(kept(&document), before);
     }
 
+    /// #1662's review, finding 2: a refused Fix the words whose new words
+    /// are a mark undone since leaves that mark for Redo.
+    #[test]
+    fn fixed_words_its_door_refuses_leave_an_undone_mark_to_redo() {
+        let text = "Acme Holdings signed. Acme paid.";
+        let mut document = document(text, &[(0..13, Category::Organization)]);
+        document.replace_all().unwrap();
+        let replaced = document.text.clone();
+        let acme = at(&replaced, "Acme", 0);
+        (document.add_selection(acme.clone(), Some(Category::Organization))).unwrap();
+        let marked = mentions(&document);
+        assert!(document.undo());
+        // Another document forgot the names: the door takes no wording.
+        let door = document.review.names();
+        for name in door.names() {
+            door.forget(&name.id).unwrap();
+        }
+        let alias = 0..replaced.find(' ').unwrap();
+        let draft = document.draft(&alias).unwrap();
+        let words = at(&draft.text, "Acme", 0);
+        assert!(document.fix_words(alias, words).is_err());
+        assert_eq!(document.text, replaced);
+        assert!(document.redo());
+        assert_eq!(mentions(&document), marked);
+    }
+
     #[test]
     fn widened_words_leave_the_old_wording_where_they_do_not_fit() {
         let text = "Ann signed. Ann Lee paid. Ann left.";
