@@ -567,7 +567,7 @@ impl NamesCore for VaultCore {
         // not, forgotten stubs only or not: removed, not only refusing.
         let stored = self.table_file(&entry.id);
         assert!(
-            !stored.exists(),
+            matches!(stored.try_exists(), Ok(false)),
             "a deleted document's Unfiled table is gone (Decision 66): {stored:?}"
         );
         self.replies.retain(|_, (of, _)| *of != doc);
@@ -2304,9 +2304,15 @@ fn deleting_removes_the_unfiled_table(then: impl FnOnce(&mut VaultCore, DocId)) 
     assert_eq!(core.name_wording(doc, &[0]), Ok(()));
     then(&mut core, doc);
     let stored = core.table_file(&core.docs[&doc].id);
-    assert!(stored.exists(), "the Unfiled table is stored: {stored:?}");
+    assert!(
+        matches!(stored.try_exists(), Ok(true)),
+        "the Unfiled table is stored: {stored:?}"
+    );
     core.delete_document(doc);
-    assert!(!stored.exists(), "the Unfiled table is gone: {stored:?}");
+    assert!(
+        matches!(stored.try_exists(), Ok(false)),
+        "the Unfiled table is gone: {stored:?}"
+    );
 }
 
 #[test]
