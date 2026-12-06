@@ -3,8 +3,8 @@ import XCTest
 /// A Project page's names list on the stand-in names (#1599,
 /// `MDOC_STAND_IN_NAMES=1`), until #1642 puts it on the Vault's table:
 /// Unused, Merge from "Same name as …" across categories after Change,
-/// Unmerge, Rename refused for an alias another name holds, and Forget's
-/// question. The rules behind them
+/// Unmerge, Rename refused for an alias another name holds and saved for
+/// a free one, and Forget's question. The rules behind them
 /// are ProjectNamesTests'.
 final class ProjectNamesUITests: XCTestCase {
     override func setUp() {
@@ -48,7 +48,7 @@ final class ProjectNamesUITests: XCTestCase {
     }
 
     @MainActor
-    func testTheNamesListMergesUnmergesRefusesAHeldAliasAndAsksBeforeForgetting() {
+    func testTheNamesListMergesUnmergesRenamesAndAsksBeforeForgetting() {
         let app = launch()
         let acme = row(app, "ORG_1")
         XCTAssertTrue(acme.waitForExistence(timeout: MdocUITest.timeout), "the unused duplicate")
@@ -90,13 +90,21 @@ final class ProjectNamesUITests: XCTestCase {
         XCTAssertTrue(refusal.waitForExistence(timeout: MdocUITest.timeout))
         XCTAssertEqual(refusal.label, "PERSON_2 is another name's alias, given to it or used before. Choose another alias.")
 
+        // A free alias is saved.
+        menu(app, "PERSON_4", "Rename…")
+        XCTAssertTrue(field.waitForExistence(timeout: MdocUITest.timeout))
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "CLIENT")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(row(app, "CLIENT").waitForExistence(timeout: MdocUITest.timeout))
+        XCTAssertFalse(row(app, "PERSON_4").exists)
+
         // Forget asks first, then the row goes.
-        menu(app, "PERSON_4", "Forget identity…")
+        menu(app, "CLIENT", "Forget identity…")
         let forget = app.buttons["Forget Identity"].firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: MdocUITest.timeout), "Forget's question")
-        XCTAssertTrue(app.staticTexts["Forget identity “PERSON_4”?"].exists)
+        XCTAssertTrue(app.staticTexts["Forget identity “CLIENT”?"].exists)
         forget.tap()
-        XCTAssertTrue(row(app, "PERSON_4").waitForNonExistence(timeout: MdocUITest.timeout))
+        XCTAssertTrue(row(app, "CLIENT").waitForNonExistence(timeout: MdocUITest.timeout))
         XCTAssertTrue(row(app, "PERSON_1").exists)
     }
 }

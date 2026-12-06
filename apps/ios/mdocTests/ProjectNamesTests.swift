@@ -150,6 +150,30 @@ final class ProjectNamesTests: XCTestCase {
         XCTAssertEqual(try view(names, "b").alias, "PERSON_2", "its earlier alias of that category")
     }
 
+    /// A rename gives a custom alias, whatever its shape, unless it takes
+    /// back one of the name's generated aliases; a custom one stays through
+    /// a category change, and its number never counts (Decision 87).
+    func testARenamedAliasIsCustomUnlessTakenBack() throws {
+        let names = StandInNames.sample()
+        try names.rename("a", to: "PERSON_7")
+        try names.setCategory("a", to: .organization)
+        XCTAssertEqual(try view(names, "a").alias, "PERSON_7", "custom, though of generated shape")
+        try names.rename("b", to: "Bob")
+        try names.rename("b", to: "PERSON_2")
+        try names.setCategory("b", to: .organization)
+        XCTAssertEqual(try view(names, "b").alias, "ORG_2", "taken back, so generated")
+        XCTAssertEqual(try view(names, "d").alias, "ORG_3")
+        try names.setCategory("b", to: .person)
+        XCTAssertEqual(try view(names, "d").alias, "PERSON_3")
+        XCTAssertEqual(StandInNames.number(of: "PERSON_999999999", in: .person), 999_999_999)
+        XCTAssertNil(StandInNames.number(of: "PERSON_1000000000", in: .person), "nine digits at most")
+
+        let other = StandInNames.sample()
+        try other.rename("b", to: "PERSON_9223372036854775807")
+        try other.setCategory("c", to: .person)
+        XCTAssertEqual(try view(other, "c").alias, "PERSON_4", "a custom number counts for nothing")
+    }
+
     /// Forget erases the wordings of the name and of each name merged into
     /// it; its row leaves the list, and the forgotten name refuses actions.
     func testForgetErasesTheGroupsWordings() throws {

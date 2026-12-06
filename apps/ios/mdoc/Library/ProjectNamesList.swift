@@ -9,11 +9,12 @@ import SwiftUI
 /// on the real core not before #1642.
 struct ProjectNamesList: View {
     let names: NamesListModel
-    let query: String
+    /// The rows matching the search, read once by the page.
+    let groups: [(Category, [NameRow])]
+    let changes: Bool
 
     var body: some View {
-        let changes = names.names.canChange
-        ForEach(NameRow.grouped(names.rows, matching: query), id: \.0) { category, rows in
+        ForEach(groups, id: \.0) { category, rows in
             Section(category.label) {
                 ForEach(rows) { row in
                     ProjectNameRowView(row: row, canChange: changes, refusal: names.refusals[row.id]) {
@@ -56,8 +57,11 @@ final class NamesListModel {
         self.projectID = projectID
     }
 
-    var names: any ProjectNames { library.names(of: projectID) }
-    var rows: [NameRow] { library.nameRows(of: projectID) }
+    /// The names, and their rows, read once.
+    func read() -> (names: any ProjectNames, rows: [NameRow]) {
+        let names = library.names(of: projectID)
+        return (names, NameRow.rows(names.names(), inUse: names.namesInUse()))
+    }
 
     func act(on row: NameRow, _ action: ProjectNameRowView.Action) {
         switch action {
@@ -82,9 +86,13 @@ final class NamesListModel {
         act(on: name.id) { try $0.forget(name.id) }
     }
 
+    /// A refusal stays under its row until an action is done: then every
+    /// refusal may be out of date, and they all go.
     private func act(on row: String, _ action: (any ProjectNames) throws -> Void) {
-        refusals[row] = library.changeNames(of: projectID, action)
-        if refusals[row] == nil {
+        if let refusal = library.changeNames(of: projectID, action) {
+            refusals[row] = refusal
+        } else {
+            refusals = [:]
             Haptics.decision()
         }
     }
@@ -165,7 +173,9 @@ struct ProjectNameRowView: View {
                     .font(Typography.caption)
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("project-name-refusal")
-                if case .otherCategory(let theirs) = refusal, canChange {
+                // Only while a duplicate of that category is still apart.
+                if case .otherCategory(let theirs) = refusal, canChange, theirs != row.name.category,
+                   row.duplicates.contains(where: { $0.other.category == theirs }) {
                     Button("Change to \(theirs.label)") { act(.changeCategory(theirs)) }
                         .font(Typography.caption)
                         .buttonStyle(.borderless)

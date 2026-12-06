@@ -202,7 +202,7 @@ struct ProjectPage: View {
     @ViewBuilder
     private var names: some View {
         let details = library.details(of: projectID)
-        let rows = namesList.rows
+        let (projectNames, rows) = namesList.read()
         let groups = NameRow.grouped(rows, matching: query)
         let always = details.always.filter { !LibraryModel.wordings([$0.wording], matching: query).isEmpty }
         let never = LibraryModel.wordings(details.never, matching: query)
@@ -216,7 +216,7 @@ struct ProjectPage: View {
             ContentUnavailableView.search(text: query)
                 .listRowBackground(Color.clear)
         }
-        ProjectNamesList(names: namesList, query: query)
+        ProjectNamesList(names: namesList, groups: groups, changes: projectNames.canChange)
         if query.isEmpty || !always.isEmpty {
             Section("Always replace") {
                 if always.isEmpty {

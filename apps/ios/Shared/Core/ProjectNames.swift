@@ -93,32 +93,53 @@ struct NameRow: Identifiable, Hashable, Sendable {
     }
 
     /// The rows of `names`, in the order of the names they show as;
-    /// forgotten names have none (desktop's `names::list::rows`).
+    /// forgotten names have none (desktop's `names::list::rows`). Linear
+    /// in the names and their shared wordings.
     static func rows(_ names: [NameView], inUse: Set<String>) -> [NameRow] {
         let byID = Dictionary(names.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var shownAs: [String: String] = [:]
         func shown(_ name: NameView) -> String {
+            if let known = shownAs[name.id] { return known }
             var at = name
+            var path: [String] = []
             var seen: Set<String> = []
             while !at.forgotten, let next = at.mergedInto.flatMap({ byID[$0] }), seen.insert(at.id).inserted {
+                path.append(at.id)
+                if let known = shownAs[next.id] {
+                    at = byID[known] ?? next
+                    break
+                }
                 at = next
             }
+            for id in path { shownAs[id] = at.id }
+            shownAs[name.id] = at.id
             return at.id
         }
+        var members: [String: [NameView]] = [:]
+        for name in names where !name.forgotten {
+            let root = shown(name)
+            if root != name.id { members[root, default: []].append(name) }
+        }
         var rows = names.filter { !$0.forgotten && shown($0) == $0.id }.map { root in
-            NameRow(
-                name: root,
-                members: names.filter { $0.id != root.id && !$0.forgotten && shown($0) == root.id },
-                unused: false, duplicates: [])
+            NameRow(name: root, members: members[root.id] ?? [], unused: false, duplicates: [])
         }
         let wordings = rows.map(\.wordings)
+        var holders: [String: [Int]] = [:]
+        for (index, group) in wordings.enumerated() {
+            for wording in Set(group) { holders[wording, default: []].append(index) }
+        }
         for index in rows.indices {
             let ids = [rows[index].name.id] + rows[index].members.map(\.id)
             rows[index].unused = !ids.contains { inUse.contains($0) }
-            rows[index].duplicates = wordings.indices.compactMap { other in
-                guard other != index,
-                      let wording = wordings[index].first(where: { wordings[other].contains($0) }) else { return nil }
-                return Duplicate(other: rows[other].name, wording: wording)
+            // Each other group's first wording shared with this one, in the
+            // other groups' order.
+            var shared: [Int: String] = [:]
+            for wording in wordings[index] {
+                for other in holders[wording] ?? [] where other != index && shared[other] == nil {
+                    shared[other] = wording
+                }
             }
+            rows[index].duplicates = shared.keys.sorted().map { Duplicate(other: rows[$0].name, wording: shared[$0]!) }
         }
         return rows
     }

@@ -33,7 +33,9 @@ final class StandInNames: ProjectNames {
         if let holder = holder(of: alias), holder != name {
             throw NameRefusal.aliasHeld(alias: alias, by: holder)
         }
-        give(alias, to: at)
+        // Custom, unless it takes back one of its own generated aliases.
+        let takenBack = table[at].earlier.contains(alias)
+        give(alias, to: at, custom: !(takenBack && Category.allCases.contains { Self.number(of: alias, in: $0) != nil }))
     }
 
     func setCategory(_ name: String, to category: Category) throws {
@@ -44,7 +46,7 @@ final class StandInNames: ProjectNames {
             if !table[at].custom {
                 // The alias it showed last in that category, else a new one.
                 let back = table[at].earlier.last { Self.number(of: $0, in: category) != nil && holder(of: $0) == table[at].view.id }
-                give(back ?? nextAlias(category), to: at)
+                give(back ?? nextAlias(category), to: at, custom: false)
             }
         }
     }
@@ -113,11 +115,11 @@ final class StandInNames: ProjectNames {
 
     /// `alias` for name `at`: its old one joins its earlier aliases, and
     /// one of its earlier ones is taken back.
-    private func give(_ alias: String, to at: Int) {
+    private func give(_ alias: String, to at: Int, custom: Bool) {
         table[at].earlier.removeAll { $0 == alias }
         table[at].earlier.append(table[at].view.alias)
         table[at].view.alias = alias
-        table[at].custom = Self.number(of: alias, in: table[at].view.category) == nil
+        table[at].custom = custom
     }
 
     /// The next generated alias of `category`: one past the highest held
@@ -142,10 +144,13 @@ final class StandInNames: ProjectNames {
             && alias.unicodeScalars.allSatisfy { allowed.contains($0) }
     }
 
-    /// The number of a generated alias of `category`, as `PERSON_3`.
+    /// The number of a generated alias of `category`, as `PERSON_3`: at
+    /// most nine digits, as the core's parser reads them.
     static func number(of alias: String, in category: Category) -> Int? {
         let prefix = "\(token(category))_"
-        guard alias.hasPrefix(prefix), let number = Int(alias.dropFirst(prefix.count)), number > 0 else { return nil }
+        let digits = alias.dropFirst(prefix.count)
+        guard alias.hasPrefix(prefix), (1...9).contains(digits.count), digits.allSatisfy(\.isASCII),
+              let number = Int(digits), number > 0 else { return nil }
         return number
     }
 
