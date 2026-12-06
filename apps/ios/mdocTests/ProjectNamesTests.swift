@@ -223,6 +223,14 @@ final class ProjectNamesTests: XCTestCase {
             XCTAssertEqual($0 as? NameRefusal, .noAlias(.person))
         }
         XCTAssertEqual(names.names(), before, "b took back PERSON_5, then c found none left")
+
+        // PERSON_0 is a generated alias, as the core reads one, so it comes back.
+        let zero = StandInNames([name("a", "PERSON_999999999", .person), name("b", "ORG_1", .organization)], used: [])
+        try zero.rename("b", to: "PERSON_0")
+        try zero.rename("b", to: "ORG_1")
+        try zero.setCategory("b", to: .person)
+        XCTAssertEqual(try view(zero, "b").alias, "PERSON_0")
+        XCTAssertNil(StandInNames.number(of: "PERSON_+5", in: .person), "digits only")
     }
 
     /// Forget erases the wordings of the name and of each name merged into

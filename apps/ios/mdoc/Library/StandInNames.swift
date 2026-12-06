@@ -163,14 +163,15 @@ final class StandInNames: ProjectNames {
     /// mdoc-pii's `MAX_ALIAS_NUMBER`: the last generated alias's number.
     static let lastNumber = 999_999_999
 
-    /// The number of a generated alias of `category`, as `PERSON_3`: at
-    /// most nine digits, as the core's parser reads them.
+    /// The number of a generated alias of `category`, as `PERSON_3`: one
+    /// to nine ASCII digits, zero too, as the core's `parse_alias` reads
+    /// them.
     static func number(of alias: String, in category: Category) -> Int? {
         let prefix = "\(token(category))_"
         let digits = alias.dropFirst(prefix.count)
-        guard alias.hasPrefix(prefix), (1...9).contains(digits.count), digits.allSatisfy(\.isASCII),
-              let number = Int(digits), number > 0 else { return nil }
-        return number
+        guard alias.hasPrefix(prefix), (1...9).contains(digits.count), digits.allSatisfy({ ("0"..."9").contains($0) })
+        else { return nil }
+        return Int(digits)
     }
 
     /// mdoc-pii's `Category::token`.
