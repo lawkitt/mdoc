@@ -1181,6 +1181,8 @@ fn decision_66_deleting_an_unfiled_document_removes_its_table() {
     model.name_wording(A, &[0]).unwrap();
     model.delete_document(A);
     assert!(model.names(U).is_empty());
+    assert!(model.unused(U).is_empty());
+    assert!(model.duplicates(U).is_empty());
     assert_eq!(
         model.rename(&row(U, "PERSON_1"), "WITNESS"),
         Err(Refusal::NotApplicable)
@@ -1211,6 +1213,17 @@ fn decision_87_a_category_change_keeps_a_current_generated_alias_of_it() {
     // No number was spent.
     model.name_wording(A, &[1]).unwrap();
     assert_eq!(shown(&model, A, 1), "PERSON_2");
+    // The current alias comes first, though PERSON_8 was shown since.
+    let mut model = self::model();
+    model.add_document(A, P, text(&["Boris"]));
+    model.name_wording(A, &[0]).unwrap();
+    model
+        .set_category(&at(A, 0), Category::Organization)
+        .unwrap();
+    model.rename(&at(A, 0), "PERSON_8").unwrap();
+    model.rename(&at(A, 0), "PERSON_1").unwrap();
+    model.set_category(&at(A, 0), Category::Person).unwrap();
+    assert_eq!(shown(&model, A, 0), "PERSON_1");
 }
 
 #[test]

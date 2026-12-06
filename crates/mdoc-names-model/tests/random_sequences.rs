@@ -125,6 +125,18 @@ fn a_move_that_merges_names_held_apart_is_caught() {
 }
 
 #[test]
+fn a_delete_that_keeps_an_unfiled_table_is_caught() {
+    let flaws = Flaws {
+        delete_keeps_unfiled_table: true,
+        ..Flaws::default()
+    };
+    assert_eq!(
+        caught(flaws),
+        "a deleted document's Unfiled table is gone (Decision 66)"
+    );
+}
+
+#[test]
 fn a_rename_that_rebinds_a_reply_to_a_homonym_is_caught() {
     let flaws = Flaws {
         rename_rebinds_replies: true,

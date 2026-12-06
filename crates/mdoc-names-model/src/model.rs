@@ -407,6 +407,8 @@ pub struct Flaws {
     /// An Undo or a Redo moves other documents' occurrences to their
     /// group's root, where it holds the same wording.
     pub replay_rebinds_other_documents: bool,
+    /// A delete leaves the Unfiled table its document owns (not Decision 66).
+    pub delete_keeps_unfiled_table: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -436,11 +438,13 @@ impl Model {
     /// The live names no document of `place` refers to (Decision 34).
     /// Gap 15: a saved reply does not count as a use.
     pub fn unused(&self, place: PlaceId) -> Vec<Id> {
+        let Some(table) = self.places.get(&place) else {
+            return Vec::new();
+        };
         let used: BTreeSet<Id> = (self.docs.values())
             .filter(|doc| doc.place == place)
             .flat_map(|doc| doc.refs.iter().flatten().map(|(id, _)| *id))
             .collect();
-        let table = &self.places[&place];
         table
             .names
             .iter()
@@ -454,7 +458,9 @@ impl Model {
     /// the user resolves one of each by a change of category and a merge
     /// (Decision 75).
     pub fn duplicates(&self, place: PlaceId) -> Vec<(Id, Id)> {
-        let table = &self.places[&place];
+        let Some(table) = self.places.get(&place) else {
+            return Vec::new();
+        };
         let mut pairs = BTreeSet::new();
         for name in table.names.values().filter(|name| !name.forgotten) {
             for wording in &name.wordings {
@@ -980,6 +986,9 @@ impl NamesCore for Model {
     fn delete_document(&mut self, doc: DocId) {
         self.docs.remove(&doc);
         self.replies.retain(|_, reply| reply.doc != doc);
+        if self.flaws.delete_keeps_unfiled_table {
+            return;
+        }
         self.places
             .retain(|_, table| !(table.kind == PlaceKind::Unfiled && table.owner == Some(doc)));
     }

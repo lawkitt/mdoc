@@ -5,8 +5,8 @@
 //! a row of occurrences the test wrote, so an occurrence restores to what
 //! was written there or, once its name is forgotten, to nothing.
 use crate::core::{
-    At, Category, DocId, NameView, NamesCore, Occurrence, Outcome, PlaceId, PlaceKind, ReplyId,
-    Restored,
+    At, Category, DocId, NameView, NamesCore, Occurrence, Outcome, PlaceId, PlaceKind, Refusal,
+    ReplyId, Restored,
 };
 use crate::generate::{Kind, Op, text};
 use crate::model::Model;
@@ -148,6 +148,9 @@ pub struct Harness<C: NamesCore> {
     /// Each Unfiled place's document: its table goes when that document is
     /// deleted (Decision 66), and the place with it.
     unfiled: BTreeMap<PlaceId, DocId>,
+    /// The live rows of the Unfiled tables a delete just took away: each
+    /// must answer nothing (Decision 66).
+    gone_rows: Vec<At>,
     docs: BTreeMap<DocId, Vec<Occurrence>>,
     replies: BTreeMap<ReplyId, DocId>,
     next_handle: u32,
@@ -216,6 +219,7 @@ impl<C: NamesCore> Harness<C> {
             core,
             places: Vec::new(),
             unfiled: BTreeMap::new(),
+            gone_rows: Vec::new(),
             docs: BTreeMap::new(),
             replies: BTreeMap::new(),
             next_handle: 1,
@@ -699,6 +703,18 @@ impl<C: NamesCore> Harness<C> {
             }
             return self.check(step).map(|()| outcome);
         }
+        // Decision 66: a deleted document's Unfiled table is gone, so an
+        // action at a row it showed is refused.
+        for row in std::mem::take(&mut self.gone_rows) {
+            let answer = self.core.rename(&row, "GONE");
+            if answer != Err(Refusal::NotApplicable) {
+                return fail(
+                    step,
+                    "a deleted document's Unfiled table is gone (Decision 66)",
+                    format!("{row:?}: a rename gives {answer:?}"),
+                );
+            }
+        }
         // An Undo or a Redo leaves every other document's references as
         // they were, by id: a name it held can be forgotten later alone.
         if let Action::Undo(doc) | Action::Redo(doc) = action {
@@ -880,12 +896,21 @@ impl<C: NamesCore> Harness<C> {
                 Ok(())
             }
             Action::DeleteDocument(doc) => {
-                core.delete_document(*doc);
-                self.docs.remove(doc);
                 let gone: BTreeSet<PlaceId> = (self.unfiled.iter())
                     .filter(|(_, owner)| *owner == doc)
                     .map(|(place, _)| *place)
                     .collect();
+                self.gone_rows = (gone.iter())
+                    .flat_map(|place| {
+                        let views = core.names(*place).into_iter();
+                        views.filter(|view| !view.forgotten).map(|view| At::Row {
+                            place: *place,
+                            alias: view.alias,
+                        })
+                    })
+                    .collect();
+                core.delete_document(*doc);
+                self.docs.remove(doc);
                 self.unfiled.retain(|place, _| !gone.contains(place));
                 self.places.retain(|(place, _)| !gone.contains(place));
                 self.seen.retain(|(place, _), _| !gone.contains(place));
