@@ -10,7 +10,8 @@
 use super::{
     Category, Review,
     names::{
-        NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names, valid_alias,
+        NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names,
+        valid_alias,
     },
     numbering::Numbers,
     restore::{ExportedIdentity, MAX_ALIAS_NUMBER, parse_alias},
@@ -269,10 +270,7 @@ impl LocalNames {
     ) -> Result<NameStep, NameError> {
         self.staged(|table| {
             let kind = kind(table)?;
-            Ok(NameStep {
-                at: table.revision + 1,
-                kind,
-            })
+            Ok(step_at(kind, table.revision + 1))
         })
     }
 
@@ -282,12 +280,30 @@ impl LocalNames {
     ) -> Result<NameStep, NameError> {
         self.act(|table| {
             let kind = kind(table)?;
-            Ok(NameStep {
-                at: table.revision + 1,
-                kind,
-            })
+            Ok(step_at(kind, table.revision + 1))
         })
     }
+}
+
+/// A step its action wrote at revision `at`. This table keeps no
+/// `changed` per name, so each check's `before` is 0.
+fn step_at(kind: NameStepKind, at: u64) -> NameStep {
+    let checks = (kind.names().into_iter())
+        .map(|name| NameCheck {
+            name: name.clone(),
+            before: 0,
+            at,
+        })
+        .collect();
+    NameStep { checks, kind }
+}
+
+/// `step` was undone or done again at revision `at`.
+fn wrote(step: &mut NameStep, at: u64) -> Result<(), NameError> {
+    for check in &mut step.checks {
+        check.at = at;
+    }
+    Ok(())
 }
 
 /// A view as `adopt` takes it.
@@ -458,6 +474,7 @@ impl Table {
             }
             _ => {}
         }
+        let from_custom = self.names[at].custom;
         if from != alias {
             let name = &mut self.names[at];
             let taken_back = name.earlier.iter().any(|a| a == alias);
@@ -474,6 +491,8 @@ impl Table {
             name: id.to_string(),
             from,
             to: alias.to_string(),
+            from_custom,
+            to_custom: self.names[at].custom,
         })
     }
     /// The group `at` shows in, its names not forgotten.
@@ -677,10 +696,18 @@ impl Names for LocalNames {
     }
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError> {
         let opposite = match &step.kind {
-            NameStepKind::Rename { name, from, to } => NameStepKind::Rename {
+            NameStepKind::Rename {
+                name,
+                from,
+                to,
+                from_custom,
+                to_custom,
+            } => NameStepKind::Rename {
                 name: name.clone(),
                 from: to.clone(),
                 to: from.clone(),
+                from_custom: *to_custom,
+                to_custom: *from_custom,
             },
             NameStepKind::Merge { name, into } => NameStepKind::Unmerge {
                 name: name.clone(),
@@ -691,21 +718,21 @@ impl Names for LocalNames {
                 into: from.clone(),
             },
             NameStepKind::Category { name, from, to } => {
-                step.at = self.recategorize(name, from, *to, false)?;
-                return Ok(());
+                let at = self.recategorize(name, from, *to, false)?;
+                return wrote(step, at);
             }
         };
-        step.at = self.apply(&opposite)?;
-        Ok(())
+        let at = self.apply(&opposite)?;
+        wrote(step, at)
     }
     fn redo(&self, step: &mut NameStep) -> Result<(), NameError> {
         if let NameStepKind::Category { name, from, to } = &step.kind {
-            step.at = self.recategorize(name, from, *to, true)?;
-            return Ok(());
+            let at = self.recategorize(name, from, *to, true)?;
+            return wrote(step, at);
         }
         let kind = step.kind.clone();
-        step.at = self.apply(&kind)?;
-        Ok(())
+        let at = self.apply(&kind)?;
+        wrote(step, at)
     }
 }
 
@@ -714,12 +741,19 @@ impl LocalNames {
     fn apply(&self, kind: &NameStepKind) -> Result<u64, NameError> {
         self.act(|table| {
             match kind {
-                NameStepKind::Rename { name, from, to } => {
+                NameStepKind::Rename {
+                    name,
+                    from,
+                    to,
+                    to_custom,
+                    ..
+                } => {
                     let at = table.live(name)?;
                     if table.names[at].alias != *from {
                         return Err(NameError::Changed);
                     }
                     table.rename(name, to)?;
+                    table.names[at].custom = *to_custom;
                 }
                 NameStepKind::Merge { name, into } => {
                     let at = table.live(name)?;
