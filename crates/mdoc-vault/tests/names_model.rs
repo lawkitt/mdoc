@@ -683,7 +683,7 @@ fn reply_edits(ops: &[Op], aliases: bool) -> usize {
     model.same_aliases = aliases;
     for (step, op) in ops.iter().enumerate() {
         if let Some(action) = model.resolve(op) {
-            model
+            let _ = model
                 .apply(step, &action)
                 .expect("the model keeps its rules");
         }
