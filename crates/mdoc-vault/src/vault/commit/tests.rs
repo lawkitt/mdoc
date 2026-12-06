@@ -591,3 +591,48 @@ fn the_folders_synced_run_from_the_root_down() {
         [Path::new("/vault/docs/abc"), Path::new("/vault/docs"), root]
     );
 }
+
+/// Admitting names takes `.lock` and so finishes a commit another handle
+/// left first: the Project that commit made is there to take them, and
+/// the reads under the lock neither wait on it nor skip the commit.
+#[test]
+fn admitting_names_finishes_a_commit_first() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let source = Vault::open(temp.path().join("source"), &KEY).unwrap();
+    let new = NewProject {
+        name: "Lease 3".into(),
+        ..NewProject::default()
+    };
+    let project = source.create_project(new).unwrap();
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let crashing = Vault::open_with_hook(
+        &root,
+        &KEY,
+        crash_where(Stage::AfterRename, ObjectKind::Commit),
+    )
+    .unwrap();
+    let lock = crashing.write_lock().unwrap();
+    let entries = vec![put(ObjectKind::Project, &project.id, &project)];
+    assert!(matches!(
+        crashing.commit(&lock, entries),
+        Err(VaultError::Crashed)
+    ));
+    drop(lock);
+    drop(crashing);
+    let (from, to) = (
+        Owner::Project(ids.project.clone()),
+        Owner::Project(project.id.clone()),
+    );
+    let uses = crate::names::Uses {
+        refs: &[],
+        assigned: &[],
+        replies: &[],
+    };
+    reader
+        .admit_names(&ids.document, &from, &to, &uses, None)
+        .unwrap();
+    assert_eq!(reader.project(&project.id).unwrap().name, "Lease 3");
+    assert_clean(&root);
+}
