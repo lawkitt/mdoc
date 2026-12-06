@@ -3048,10 +3048,7 @@ fn amount_guards_keep_grouped_identifiers_beside_money() {
         ("021 000 021", "bank_account", "BANK"),
         ("202 555 019", "phone_number", "PHONE"),
     ] {
-        for source in [
-            format!("{value} 500 руб."),
-            format!("$500 {value}"),
-        ] {
+        for source in [format!("{value} 500 руб."), format!("$500 {value}")] {
             assert_eq!(
                 shown(&source, &[(value, label)]),
                 pairs(&[(value, category)]),
