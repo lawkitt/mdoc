@@ -2267,9 +2267,14 @@ impl Review {
                         .normalized_identity(&variant.original, Category::Person)
                         .filter(|own| !theirs(own))
                 });
+            // One its door refuses a name stays as it is (round 2, P2-7
+            // of the review on #1654).
             let desired = match desired.or(own) {
                 Some(identity) => identity,
-                None => self.new_identity_for(Category::Person, &original),
+                None => match self.named_identity_for(Category::Person, &original) {
+                    Ok(identity) => identity,
+                    Err(_) => continue,
+                },
             };
             let Some(variant) = self.candidates.variant_mut(id) else {
                 continue;

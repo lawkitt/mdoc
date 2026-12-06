@@ -4695,7 +4695,8 @@ fn a_split_never_takes_an_alias_the_text_or_another_name_holds() {
     assert_eq!(review.names().names().len(), names, "no new name");
 }
 
-/// A door whose store refuses the actions it names.
+/// A door whose store refuses the actions it names; `new_name:<wording>`
+/// refuses a new name only for that wording.
 struct Refusing(Arc<dyn Names>, &'static [&'static str]);
 
 impl Refusing {
@@ -4744,6 +4745,9 @@ impl Names for Refusing {
         alias: Option<&str>,
     ) -> Result<Vec<crate::names::NameRef>, NameError> {
         self.refuses("new_name")?;
+        for wording in wordings {
+            self.refuses(&format!("new_name:{wording}"))?;
+        }
         self.0.new_name(category, wordings, alias)
     }
     fn rename(&self, name: &str, alias: &str) -> Result<crate::names::NameStep, NameError> {
@@ -5263,13 +5267,13 @@ fn a_wording_of_a_name_forgotten_since_is_named_anew() {
 
 /// P2-3 of the review on #1654: a scan whose door refuses its second name
 /// (one Person alias left) leaves the review as it found it: the first
-/// name's proposal goes, and a mark the scan set aside is back in place.
+/// name's proposal goes, and a mark the scan set aside is back in place,
+/// so taking it back proposes nothing.
 #[test]
 fn a_scan_refused_part_way_leaves_the_review_as_it_was() {
     let source = "Kim met Ann, Bob and Cy.";
     let mut review = Review::default();
-    review.refresh(source);
-    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let kim = mark(&mut review, source, "Kim", Category::Person);
     let ann = review.add_manual(source, 8..11, Category::Person).unwrap();
     let ann = review.variant_identity(ann).unwrap();
     let last = format!("PERSON_{}", crate::restore::MAX_ALIAS_NUMBER - 1);
@@ -5300,4 +5304,66 @@ fn a_scan_refused_part_way_leaves_the_review_as_it_was() {
     );
     assert_eq!(scan, Err(NameError::NoAlias(Category::Person).to_string()));
     assert_eq!(state(&review), before);
+    // Kim's mark taken back is no proposal either (round 2, P2-5).
+    take_back(&mut review, source, kim);
+    assert!(pending(&review).iter().all(|(w, _)| *w != "Kim"));
+}
+
+/// Round 2, P2-6 of the review on #1654: past the last Person number, a
+/// wording two names hold (`Several`) is refused `NoAlias`, not given an
+/// alias past the last number as a custom one.
+#[test]
+fn a_wording_two_names_hold_past_the_last_number_is_refused() {
+    let source = "Ann met Zed.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let door = review.names();
+    door.new_name(Category::Person, &["Zed"], None).unwrap();
+    door.new_name(Category::Person, &["Zed"], None).unwrap();
+    let ann = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let ann = review.variant_identity(ann).unwrap();
+    let last = format!("PERSON_{}", crate::restore::MAX_ALIAS_NUMBER);
+    review.rename_identity(ann, &last).unwrap();
+    let names = door.names().len();
+    let scan = review.ingest(source, vec![detection(8..11, Category::Person)]);
+    assert_eq!(scan, Err(NameError::NoAlias(Category::Person).to_string()));
+    assert_eq!(door.names().len(), names);
+}
+
+/// Round 2, P2-7 of the review on #1654: a form that needs a name of its
+/// own once another full name comes ("J. Penrow" beside James Penrow)
+/// stays as it is when its door refuses one: no name is made here.
+#[test]
+fn a_form_its_door_refuses_a_name_stays_as_it_is() {
+    let source = "John Penrow met J. Penrow and James Penrow.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review
+        .ingest(source, vec![detection(0..11, Category::Person)])
+        .unwrap();
+    let door = review.names();
+    door.new_name(Category::Person, &["James Penrow"], None)
+        .unwrap();
+    let state = |review: &Review| {
+        let mut state: Vec<_> = (review.variants().iter())
+            .map(|v| {
+                let id = review.variant_identity(v.id);
+                (
+                    v.original.to_string(),
+                    id.map(|id| review.identity(id).unwrap().key.clone()),
+                )
+            })
+            .collect();
+        state.sort();
+        state
+    };
+    let before = state(&review);
+    review.set_names(Arc::new(Refusing(review.names(), &["new_name:J. Penrow"])));
+    review
+        .ingest(source, vec![detection(30..42, Category::Person)])
+        .unwrap();
+    assert!(state(&review).iter().any(|(w, _)| w == "James Penrow"));
+    let penrow = state(&review).into_iter().find(|(w, _)| w == "J. Penrow");
+    let was = before.iter().find(|(w, _)| w == "J. Penrow").cloned();
+    assert_eq!(penrow, was);
 }

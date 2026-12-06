@@ -145,14 +145,14 @@ impl ReviewText {
             ids: self.ids.saved(),
             text_revision: self.text_revision,
         });
-        let redo = std::mem::take(&mut self.redo);
+        // Redo's states stay retained while the change runs, so one it
+        // refuses finds them whole (round 2, P1-1 of the review on #1654).
         self.edits.clear();
         let result = change(self, &mut step);
         let base = self.base.take().expect("the step in progress");
         // Typing after any other step starts a step of its own.
         self.typing = super::typing::Run::None;
         if self.history == base.history {
-            self.redo = redo;
             return result;
         }
         // A refused change makes no step: the text and the review go back
@@ -162,10 +162,10 @@ impl ReviewText {
             self.text = base.text;
             self.ids.restore(base.ids);
             self.text_revision = base.text_revision;
-            self.redo = redo;
             self.travel(failed, base.history);
             return result;
         }
+        self.redo.clear();
         if step.after == Focus::default() {
             step.after = Focus {
                 range: step
@@ -246,16 +246,19 @@ impl ReviewText {
     /// a name since, Decision 52): the text takes the names' aliases at
     /// once, and the snapshot says why (#1645, item 2).
     ///
-    /// Every travel corrects, as a state another travel reaches may hold
-    /// text from before a refusal. The correction is no step: it takes the
-    /// place of the state Undo or Redo reached, so Undo goes on to the step
-    /// before. Redo's states past it go: their text is from before the
-    /// names changed, a refused step is retired and does nothing again,
-    /// and the review follows one line of history. A text that is the
-    /// names' already finds nothing to correct, and keeps Redo.
+    /// The correction is no step: it takes the place of the state Undo or
+    /// Redo reached, so Undo goes on to the step before, and a travel after
+    /// it finds nothing more to correct. The review follows one line of
+    /// history, so Redo's states past a corrected one go: after a refusal
+    /// they redo a retired step. Without one, a travel corrects only where
+    /// no Redo would go (review of #1654, round 2, P2-3); elsewhere the
+    /// text follows the names at the next sync, as it does between steps.
     fn reconcile(&mut self) {
         let refused = !self.review.take_name_refusals().is_empty();
         self.refused = refused.then(|| REFUSED.to_owned());
+        if !refused && !self.redo.is_empty() {
+            return;
+        }
         let plans = (self.review.alias_corrections(&self.text)).unwrap_or_default();
         if plans.is_empty() {
             return;

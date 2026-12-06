@@ -66,6 +66,14 @@ pub struct IdentityPolicy {
     log: Vec<u64>,
 }
 pub type IdentitySnapshot = Arc<IdentityPolicy>;
+/// A review as a scan found it ([`Review::scan_start`]).
+pub(super) struct ScanStart {
+    next_id: u64,
+    variants: Vec<crate::Variant>,
+    policy: IdentitySnapshot,
+    history: HashMap<u64, IdentitySnapshot>,
+}
+
 /// A mark's policy while a scan reads as if it was not made.
 pub(super) struct SetAside {
     group: u64,
@@ -2161,6 +2169,11 @@ impl Review {
             let alias = self.next_alias(category);
             // The door's own next alias is a generated one, not custom.
             let generated = self.names.names.next_alias(category).as_ref() == Some(&alias);
+            // Past the last number none is left (round 2, P2-6 of the
+            // review on #1654): no custom alias stands in for one.
+            if !generated && super::restore::parse_alias(&alias).is_none() {
+                return Err(NameError::NoAlias(category));
+            }
             let asked = (!generated).then_some(alias.as_str());
             let made = match (wording, &self.names.local) {
                 (Some(wording), _) => (self.names.names)
@@ -2231,19 +2244,34 @@ impl Review {
             Err(refused) => Err(refused),
         }
     }
-    /// What a scan seeded past `first` goes, and its identities' policy is
-    /// `policy` again: a scan its door refused part-way.
-    pub(super) fn take_back_scan(&mut self, first: u64, policy: IdentitySnapshot) {
+    /// The review as a scan starts to change it: what
+    /// [`Self::take_back_scan`] puts back.
+    pub(super) fn scan_start(&self) -> ScanStart {
+        ScanStart {
+            next_id: self.next_id,
+            variants: self.candidates.variants.clone(),
+            policy: self.identities.policy.clone(),
+            history: self.identities.history.clone(),
+        }
+    }
+    /// A scan its door refused part-way (P2-3 and round 2's P2-5 of the
+    /// review on #1654): its variants, identities and their policy, now
+    /// and in history, are as `start` had them, and what it made goes.
+    pub(super) fn take_back_scan(&mut self, start: ScanStart) {
+        let first = start.next_id;
         let made: HashSet<u64> = (self.variants().iter())
             .map(|v| v.id)
             .filter(|id| *id > first)
             .collect();
+        self.candidates.variants = start.variants;
         self.candidates.forget(&made);
         let store = &mut self.identities;
         store.definitions.retain(|id, _| *id <= first);
         store.shown.retain(|id, _| *id <= first);
         store.index.retain(|_, id| *id <= first);
-        store.policy = policy;
+        store.policy = start.policy;
+        store.history = start.history;
+        self.discovery_version += 1;
         self.sync_identity_variants();
     }
     /// Whether the door forgot the name of identity `id`: its wordings

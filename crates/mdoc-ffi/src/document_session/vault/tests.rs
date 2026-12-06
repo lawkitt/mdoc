@@ -2025,12 +2025,36 @@ fn a_refused_redo_leaves_the_text_as_the_names_have_it() {
     let redone = first.redo().unwrap();
     assert_eq!(redone.text, "WITNESS met PERSON_2.");
     assert!(redone.refused.is_some());
+    // Undo keeps its Redo: the text there follows the names at the next
+    // sync, as between steps (round 2, P2-3).
     let undone = first.undo().unwrap();
-    assert_eq!(undone.text, "WITNESS met PERSON_2.");
-    assert!(undone.refused.is_none());
-    let undone = first.undo().unwrap();
-    assert_eq!(undone.text, "Ann Lee met Bob Hart.");
+    assert_eq!(undone.text, "PERSON_1 met PERSON_2.");
+    assert!(undone.refused.is_none() && undone.can_redo);
     assert_eq!(first.redo().unwrap().text, "WITNESS met PERSON_2.");
+}
+
+/// Round 2, P2-3 of the review on #1654: Undo of typing after another
+/// document renamed a name keeps the typing to redo; the text takes the
+/// name at the next sync.
+#[test]
+fn an_undo_of_typing_keeps_its_redo_when_a_name_changed() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let end = first.snapshot().unwrap().text.len() as u64;
+    let end = TextRange { start: end, end };
+    first.type_text(end, " Then they left.".into()).unwrap();
+    first.end_typing();
+    let ann = second.snapshot().unwrap().mentions[0].range;
+    second.rename(ann, Scope::All, "WITNESS".into()).unwrap();
+    let undone = first.undo().unwrap();
+    assert!(undone.can_redo);
+    let redone = first.redo().unwrap();
+    assert!(redone.text.ends_with(" Then they left."));
 }
 
 /// #1645, item 4: a mark its Project's names refuse (no alias left past
@@ -2070,7 +2094,23 @@ fn a_mark_the_projects_names_refuse_changes_nothing() {
     assert_eq!(after.mentions.len(), before.mentions.len());
     assert_eq!((after.can_undo, after.can_redo), (before.can_undo, true));
     assert_eq!(door.names().len(), names);
-    assert!(first.redo().unwrap().text.starts_with("CLIENT"));
+    // Redo's state is whole: its text, the replacement it records and
+    // the shared name (round 2, P1-1).
+    let redone = first.redo().unwrap();
+    assert!(redone.text.starts_with("CLIENT"));
+    let client = (redone.mentions.iter())
+        .find(|m| m.range.start == 0)
+        .unwrap();
+    assert_eq!(client.state, MentionState::Replaced);
+    assert_eq!(
+        (client.original.as_str(), client.alias.as_deref()),
+        ("Ann Lee", Some("CLIENT"))
+    );
+    let client = door.name(&door.names()[0].id).unwrap();
+    assert_eq!(
+        (door.names().len(), client.alias.as_str()),
+        (names, "CLIENT")
+    );
 }
 
 /// #1632's review, round 2, finding 2: an accepted rename writes its

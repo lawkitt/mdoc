@@ -1171,6 +1171,7 @@ impl Review {
         // what it proposes stands when a mark is taken back.
         let mut marks = Vec::new();
         let mut found = HashSet::new();
+        let start = self.scan_start();
         for detection in &selected {
             let text = &source[detection.range.clone()];
             if let Some(id) = self
@@ -1181,9 +1182,7 @@ impl Review {
                 match self.set_aside_mark(id, detection.category, None) {
                     Ok(mark) => marks.push(mark),
                     Err(refused) => {
-                        for mark in marks {
-                            self.put_back_mark(mark);
-                        }
+                        self.take_back_scan(start);
                         self.refresh(source);
                         return Err(refused.to_string());
                     }
@@ -1319,7 +1318,6 @@ impl Review {
             .collect();
         // A name its door refuses leaves the review as the scan found it
         // (P2-3 of the review on #1654).
-        let policy = self.identity_snapshot();
         let refused = 'naming: {
             for detection in selected {
                 let text = &source[detection.range.clone()];
@@ -1378,11 +1376,7 @@ impl Review {
             None
         };
         if let Some(refused) = refused {
-            self.take_back_scan(first, policy);
-            for mark in marks {
-                self.put_back_mark(mark);
-            }
-            self.show_marks(hidden);
+            self.take_back_scan(start);
             self.refresh(source);
             return Err(refused.to_string());
         }
