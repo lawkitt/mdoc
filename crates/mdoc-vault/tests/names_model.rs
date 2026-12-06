@@ -17,6 +17,7 @@ use mdoc_names_model::{
         ReplyId, Restored,
     },
     generate::{self, Kind, Op},
+    model::Model,
 };
 use mdoc_pii::{
     Category,
@@ -449,9 +450,17 @@ impl NamesCore for VaultCore {
         Ok(())
     }
 
+    /// A row passes the name it shows as, so its whole group goes; an
+    /// occurrence passes the very name it refers to (Decision 16).
     fn forget(&mut self, at: &At) -> Outcome {
-        let (place, root) = self.row_at(at)?;
-        self.door_for(at, place)?.forget(&root).map_err(refused)
+        let (place, id) = match at {
+            At::Row { .. } => self.row_at(at)?,
+            At::Occurrence { .. } => self.name_at(at)?,
+        };
+        if !Self::live(&self.views(place), &id) {
+            return Err(Refusal::NotApplicable);
+        }
+        self.door_for(at, place)?.forget(&id).map_err(refused)
     }
 
     fn new_alias(&mut self, doc: DocId, slots: &[usize]) -> Outcome {
@@ -668,6 +677,24 @@ fn without_moves(seed: u64) -> Vec<Op> {
         .collect()
 }
 
+/// How many reply edits the model applies in `ops`.
+fn reply_edits(ops: &[Op], aliases: bool) -> usize {
+    let mut model = check::Harness::new(Model::new());
+    model.same_aliases = aliases;
+    for (step, op) in ops.iter().enumerate() {
+        if let Some(action) = model.resolve(op) {
+            model
+                .apply(step, &action)
+                .expect("the model keeps its rules");
+        }
+    }
+    model
+        .counts
+        .get(&("edit reply", true))
+        .copied()
+        .unwrap_or(0)
+}
+
 /// The model's sequences from `seeds`, its moves left out, through the
 /// harness, each alias shown as the door's `shown` gives it. Shrinks the
 /// first that fails.
@@ -715,18 +742,20 @@ fn the_door_keeps_the_model_rules_4() {
 #[ignore = "a report for #1589, not a check"]
 fn survey() {
     type Check = fn(&[Op]) -> Result<(), Failure>;
-    let modes: [(&str, Check); 3] = [
-        ("run", |ops| check::run(VaultCore::new(), ops).map(drop)),
-        ("against the model, no aliases", |ops| {
+    let modes: [(&str, bool, Check); 3] = [
+        ("run", true, |ops| {
+            check::run(VaultCore::new(), ops).map(drop)
+        }),
+        ("against the model, no aliases", false, |ops| {
             check::run_against(VaultCore::new(), ops, false)
         }),
-        ("against the model, aliases", |ops| {
+        ("against the model, aliases", true, |ops| {
             check::run_against(VaultCore::new(), ops, true)
         }),
     ];
     let threads = std::thread::available_parallelism().map_or(4, usize::from) as u64;
     let seeds = 3000;
-    for (mode, check) in modes {
+    for (mode, aliases, check) in modes {
         let outcomes: Vec<(u64, Option<&'static str>)> = std::thread::scope(|scope| {
             let workers: Vec<_> = (0..threads)
                 .map(|worker| {
@@ -744,6 +773,11 @@ fn survey() {
                 .collect()
         });
         let passed = outcomes.iter().filter(|(_, rule)| rule.is_none()).count();
+        let edited: Vec<usize> = (outcomes.iter())
+            .filter(|(_, rule)| rule.is_none())
+            .map(|(seed, _)| reply_edits(&without_moves(*seed), aliases))
+            .filter(|edits| *edits > 0)
+            .collect();
         let mut failed: BTreeMap<&'static str, (u64, u64)> = BTreeMap::new();
         for (seed, rule) in outcomes {
             if let Some(rule) = rule {
@@ -752,7 +786,11 @@ fn survey() {
                 entry.1 = entry.1.min(seed);
             }
         }
-        println!("== {mode}: {passed} of {seeds} passed");
+        println!(
+            "== {mode}: {passed} of {seeds} passed; {} of them edit a reply, {} edits in all",
+            edited.len(),
+            edited.iter().sum::<usize>()
+        );
         for (rule, (count, seed)) in failed {
             let fails = |ops: &[Op]| check(ops).is_err_and(|failure| failure.rule == rule);
             let ops = check::shrink(&without_moves(seed), fails);
