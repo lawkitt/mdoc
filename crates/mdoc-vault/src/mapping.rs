@@ -7,7 +7,11 @@ use mdoc_pii::{
     restore::{ExportedIdentity, RestoreMap, RestoredText, parse_alias},
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, ops::Range, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+    sync::Arc,
+};
 
 /// One person, organization or other named thing and the aliases it has
 /// had. Its id never changes, so a saved reply can name it whatever its
@@ -360,14 +364,19 @@ impl Mapping {
     }
 
     /// The identity `identity` shows as: the end of its merge links.
-    fn root<'a>(&'a self, mut identity: &'a Identity) -> &'a Identity {
+    fn root<'a>(&'a self, identity: &'a Identity) -> &'a Identity {
+        self.root_by(identity, |id| self.identity(id))
+    }
+
+    /// [`Self::root`], each link followed by `find`.
+    fn root_by<'a>(
+        &'a self,
+        mut identity: &'a Identity,
+        find: impl Fn(&str) -> Option<&'a Identity>,
+    ) -> &'a Identity {
         // At most one step per identity: a cycle stops.
         for _ in 0..self.identities.len() {
-            match identity
-                .merged_into
-                .as_deref()
-                .and_then(|into| self.identity(into))
-            {
+            match identity.merged_into.as_deref().and_then(&find) {
                 Some(into) if into.id != identity.id => identity = into,
                 _ => break,
             }
@@ -421,6 +430,16 @@ impl Mapping {
     /// into another (that one carries it).
     pub fn export_of(&self, id: &str) -> Option<ExportedIdentity> {
         let root = self.identity(id).filter(|i| self.is_root(i))?;
+        self.export_group(root, self.linked_into(root))
+    }
+
+    /// `root`'s record with `linked`, the identities merged into it, poured
+    /// in: [`Self::export_of`]'s.
+    fn export_group<'a>(
+        &self,
+        root: &Identity,
+        linked: impl Iterator<Item = &'a Identity>,
+    ) -> Option<ExportedIdentity> {
         // Its own record even with no wording left: the group shows while
         // any identity merged into it has one (round 3, finding 1).
         let category = *Category::ALL.iter().find(|c| c.token() == root.category)?;
@@ -435,7 +454,7 @@ impl Mapping {
                 .map(|o| Arc::from(o.as_str()))
                 .collect(),
         };
-        for linked in self.linked_into(root) {
+        for linked in linked {
             for alias in std::iter::once(&linked.alias).chain(&linked.previous) {
                 if *alias != exported.alias && !exported.previous.contains(alias) {
                     exported.previous.push(alias.clone());
@@ -478,9 +497,30 @@ impl Mapping {
 
     /// The identities that still restore, as a review takes them: each
     /// with those merged into it ([`Self::export_of`]).
+    /// [`Self::export_of`] for each identity in order, each one's root
+    /// found once by id (#1653 item 10): linear in the mapping, not a scan
+    /// of every identity per identity.
     pub fn exported(&self) -> Vec<ExportedIdentity> {
+        // By id, the first of an id as `identity` finds it.
+        let mut by_id = HashMap::with_capacity(self.identities.len());
+        for identity in &self.identities {
+            by_id.entry(identity.id.as_str()).or_insert(identity);
+        }
+        let find = |id: &str| by_id.get(id).copied();
+        let mut linked: HashMap<&str, Vec<&Identity>> = HashMap::new();
+        for identity in &self.identities {
+            let root = self.root_by(identity, find);
+            if identity.id != root.id {
+                linked.entry(root.id.as_str()).or_default().push(identity);
+            }
+        }
         (self.identities.iter())
-            .filter_map(|identity| self.export_of(&identity.id))
+            .filter_map(|identity| {
+                let root = by_id[identity.id.as_str()];
+                (self.root_by(root, find).id == root.id).then_some(root)?;
+                let group = linked.get(root.id.as_str()).into_iter().flatten();
+                self.export_group(root, group.copied())
+            })
             .collect()
     }
 

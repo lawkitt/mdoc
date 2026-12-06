@@ -117,3 +117,45 @@ fn removing_a_wording_not_listed_writes_nothing() {
         "a Project that is not there is refused"
     );
 }
+
+/// A Project page reads its names in time linear in the mapping
+/// (#1653 item 10): each name's group is found once, not by a scan of
+/// every name per name. 4,000 names, one in five merged into the name
+/// before it: about 10 ms in a debug build, against 10 s when each group
+/// scanned the mapping.
+#[test]
+fn a_project_page_reads_a_large_mapping_linearly() {
+    const NAMES: usize = 4_000;
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Large".into()).unwrap();
+    let id = |n: usize| format!("{n:032x}");
+    vault
+        .store()
+        .update_project(&project.id, |project| {
+            project.mapping.identities = (0..NAMES)
+                .map(|n| mdoc_vault::Identity {
+                    id: id(n),
+                    alias: format!("PERSON_{}", n + 1),
+                    previous: Vec::new(),
+                    category: "PERSON".into(),
+                    custom: false,
+                    originals: vec![format!("Name {n}")],
+                    not_a_name_by: None,
+                    folded: Vec::new(),
+                    merged_into: (n % 5 == 4).then(|| id(n - 1)),
+                })
+                .collect();
+        })
+        .unwrap();
+
+    let started = std::time::Instant::now();
+    let page = vault.project_page(project.id).unwrap();
+    let took = started.elapsed();
+    assert_eq!(page.names.len(), NAMES / 5 * 4, "one row per group");
+    let merged = (page.names.iter())
+        .find(|name| name.alias == "PERSON_4")
+        .unwrap();
+    assert_eq!(merged.originals, ["Name 3", "Name 4"]);
+    assert!(took.as_secs_f64() < 1.0, "{NAMES} names read in {took:?}");
+}
