@@ -28,6 +28,7 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -82,7 +83,7 @@ struct VaultCore {
     /// A fault the harness's own tests give the door, to show a comparison
     /// catches it.
     fault: Option<Fault>,
-    _temp: tempfile::TempDir,
+    temp: tempfile::TempDir,
 }
 
 /// What [`VaultCore`] refuses, for a test of the comparison only.
@@ -168,8 +169,14 @@ impl VaultCore {
             replies: BTreeMap::new(),
             ids: RefCell::new((HashMap::new(), Vec::new())),
             fault: None,
-            _temp: temp,
+            temp,
         }
+    }
+
+    /// Where the Vault stores the table of names of the document `id`.
+    fn table_file(&self, id: &str) -> PathBuf {
+        let names = self.temp.path().join("vault").join("names");
+        names.join(format!("{id}.enc"))
     }
 
     fn intern(&self, id: &str) -> u32 {
@@ -550,12 +557,19 @@ impl NamesCore for VaultCore {
             return;
         };
         if self.places[&entry.place].kind == PlaceKind::Unfiled {
-            // The spec removes an Unfiled document's table with it; the
-            // model keeps it. Its rows stay readable, and refuse.
+            // The Vault removes the table (asserted below); the harness
+            // keeps its rows readable, and they refuse.
             let views = self.views(entry.place);
             self.places.get_mut(&entry.place).expect("a place").frozen = Some(views);
         }
         self.vault.delete_document(&entry.id).expect("deleted");
+        // Decision 66: an Unfiled document's table goes with it, filed or
+        // not, forgotten stubs only or not: removed, not only refusing.
+        let stored = self.table_file(&entry.id);
+        assert!(
+            !stored.exists(),
+            "a deleted document's Unfiled table is gone (Decision 66): {stored:?}"
+        );
         self.replies.retain(|_, (of, _)| *of != doc);
     }
 
@@ -2273,4 +2287,39 @@ fn survey() {
             );
         }
     }
+}
+
+/// Decision 66 (#1649 item 3): deleting an Unfiled document removes its
+/// stored table, not only refuses its rows, whether `then` filed it or left
+/// it with forgotten stubs only.
+fn deleting_removes_the_unfiled_table(then: impl FnOnce(&mut VaultCore, DocId)) {
+    let mut core = VaultCore::new();
+    let (doc, unfiled) = (DocId(1), PlaceId(1));
+    core.create_place(unfiled, PlaceKind::Unfiled);
+    let boris = Occurrence {
+        wording: "Boris".to_owned(),
+        category: model::Category::Person,
+    };
+    core.add_document(doc, unfiled, vec![boris]);
+    assert_eq!(core.name_wording(doc, &[0]), Ok(()));
+    then(&mut core, doc);
+    let stored = core.table_file(&core.docs[&doc].id);
+    assert!(stored.exists(), "the Unfiled table is stored: {stored:?}");
+    core.delete_document(doc);
+    assert!(!stored.exists(), "the Unfiled table is gone: {stored:?}");
+}
+
+#[test]
+fn deleting_a_filed_document_removes_its_unfiled_table() {
+    deleting_removes_the_unfiled_table(|core, doc| {
+        core.create_place(PlaceId(2), PlaceKind::Project);
+        assert_eq!(core.move_document(doc, PlaceId(2)), Ok(()));
+    });
+}
+
+#[test]
+fn deleting_a_document_of_forgotten_stubs_removes_its_unfiled_table() {
+    deleting_removes_the_unfiled_table(|core, doc| {
+        assert_eq!(core.forget(&At::Occurrence { doc, slot: 0 }), Ok(()));
+    });
 }
