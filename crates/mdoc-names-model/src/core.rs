@@ -65,15 +65,16 @@ pub enum Refusal {
     /// Decision 27: the alias another name holds or held.
     AliasTaken,
     /// The action does not apply to what it points at (an unmarked or
-    /// forgotten occurrence, a name with no link, an empty Undo, ...).
+    /// forgotten occurrence, a name with no link, an empty Undo or Redo,
+    /// ...).
     NotApplicable,
     /// Decision 48: a merge of two names of different categories; the user
-    /// changes a category first. Also an Undo of an Unmerge whose two names
-    /// differ in category since.
+    /// changes a category first. Also an Undo of an Unmerge, or a Redo of a
+    /// Merge, whose two names differ in category since.
     OtherCategory,
     /// Decision 52: an Undo whose opposite finds the table not as its step
-    /// left it, or a name it checks changed since, or forgotten. The step
-    /// goes all the same.
+    /// left it, or a Redo that finds it not as its step found it, or a name
+    /// it checks changed since, or forgotten. The step goes all the same.
     Changed,
     /// Decision 46: two holders of the wording that show apart. No name is
     /// made and the occurrences stay unmarked. Which names they are is not
@@ -143,6 +144,10 @@ pub trait NamesCore {
     fn move_document(&mut self, doc: DocId, to: PlaceId) -> Outcome;
     /// The last step of the document's Undo (Decision 39).
     fn undo(&mut self, doc: DocId) -> Outcome;
+    /// The step the document's last Undo took back, done again
+    /// (names-actions.md 115–131). Any new step of the document, or a move,
+    /// clears what Redo holds.
+    fn redo(&mut self, doc: DocId) -> Outcome;
     /// An AI reply made at once from the aliases the occurrences show.
     fn make_reply(&mut self, reply: ReplyId, doc: DocId, slots: &[usize]) -> Outcome;
     /// The reply box's later edit: the reply now holds the aliases the
