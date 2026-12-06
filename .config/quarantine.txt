@@ -7,15 +7,11 @@
 #
 # scripts/dev/test.sh leaves the Rust ones out of every tier, and `scripts/dev/test.sh
 # --tier quarantined` runs them alone without failing. The Android job
-# (scripts/android/android-check.sh) and `just ios-test` skip the app UI ones. A line past its date fails
-# the scripts tier (scripts/ci/quarantine.sh check): fix the test and remove the
-# line, or renew the date in a PR that says why. Add a line by PR, with its
-# issue; the hub may add one.
-
-# The app UI tests the merge queue dropped PRs on, 2026-11-03. Renewed
-# 2026-12-04 for a week: #537 is open and the PC's Android runner was stopped
-# from 2026-12-03 (#1554), so no run could show it fixed.
-android:io.github.lawkitt.mdoc.OriginalTest#aPdfShowsItsOriginalPage  #537  2026-12-11
+# (scripts/android/android-check.sh, paused: #1610) and `just ios-test` skip
+# the app UI ones. A line past its date fails the scripts tier
+# (scripts/ci/quarantine.sh check): fix the test and remove the line, or renew
+# the date in a PR that says why. Add a line by PR, with its issue; the hub may
+# add one.
 
 # Flaked twice on unrelated changes, 2026-11-05/06 (#640), and on hosted
 # ci/ios in the merge queue, 2026-11-07/08 (#700). Their Find waits are
@@ -31,19 +27,6 @@ ios:mdocUITests/ReviewToolsUITests/testFindMarkAndTheBarsTools  #700  2026-12-20
 
 # Flaked twice on unrelated changes, 2026-11-07/08: the job service race
 # crashes the process in the next test (#689).
-
-# Failed the PC's Android job on unrelated queue commits at least 5 times,
-# 2026-11-11/12 (ADR 0112's sweep).
-
-# Failed the PC's Android job on two unrelated queue commits, 2026-11-11/12
-# (ADR 0112: the same failure on another PR's queue commit within 14 days).
-android:io.github.lawkitt.mdoc.ReviewFlowTest#openReviewShareRestore  #827  2026-12-10
-
-# Dropped #1224 and #1203 from the queue on the PC runner, 2026-11-25.
-android:io.github.lawkitt.mdoc.AskAiTest#theBannerRestoresAPastedReply  #1233  2026-12-25
-
-# Dropped #1241 and #1246 from the queue on the PC runner, 2026-11-25; its
-# sibling aPdfShowsItsOriginalPage is quarantined under #537.
 
 # Failed ci/ios (unit) on two unrelated queue commits, #1483 and #1485,
 # 2026-11-30 (desktop render code only).

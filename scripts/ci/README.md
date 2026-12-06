@@ -19,8 +19,9 @@ what each piece does; this page says how they fit and why.
   copy, never PR code, so test a change to it with `test-merge-gate.sh` and
   a dry run against shadow commits, not a shadow run's own `merge-gate`.
 
-The hosted jobs are the `ci-*.yml` workflows. The PC posts `ci/windows`
-and `ci/android`; `merge-gate.sh` dispatches their hosted fallbacks.
+The hosted jobs are the `ci-*.yml` workflows. The PC posts `ci/windows`;
+`merge-gate.sh` dispatches its hosted fallback. Android is paused (#1610):
+no job runs for it, and the gate names it paused.
 
 ## Hosted iOS
 

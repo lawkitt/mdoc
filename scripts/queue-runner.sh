@@ -5,7 +5,9 @@
 # QUEUE_CI_JOB=windows posts ci/windows (scripts/setup.sh, just lint, just
 # test-tier rust: the Rust tests and doctests, not the script suites, which
 # hosted Linux and macOS run), QUEUE_CI_JOB=android posts
-# ci/android (scripts/setup.sh, just android). The PC runs both side by side, each in its own home
+# ci/android (scripts/setup.sh, just android). Android is paused (#1610):
+# the PC runs only the windows job and merge-gate waits for no ci/android;
+# the android job stays for its revival. Each job has its own home
 # ($LOCAL_CI_HOME/queue-<job>, E:\ci\queue-<job>) with its own CI checkout,
 # target/ and state. It tests only queue commits, the branches under
 # gh-readonly-queue/main/ and ci-shadow/main/ (the shadow trial), never PR

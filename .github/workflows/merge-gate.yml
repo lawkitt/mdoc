@@ -2,10 +2,10 @@ name: Merge gate
 
 # Posts the `merge-gate` status (ADR 0095) on PR heads (the fast tier) and on
 # merge-queue commits (every job their areas need, each named with where it
-# ran), and dispatches the hosted Windows and Android fallbacks when the PC
-# is silent. The rules are in scripts/ci/merge-gate.sh. Runs main's copy of the
-# script with this workflow's token and never checks out or runs PR code;
-# pull_request_target runs this file as it is on main.
+# ran), and dispatches the hosted Windows fallback when the PC is silent
+# (Android is paused, #1610). The rules are in scripts/ci/merge-gate.sh. Runs
+# main's copy of the script with this workflow's token and never checks out
+# or runs PR code; pull_request_target runs this file as it is on main.
 #
 # Re-check the gate with `gh workflow run merge-gate.yml`, never by re-running
 # a PR's pull_request_target run (ADR 0100). A pass that hit an error or left
@@ -16,7 +16,7 @@ on:
     # GitHub may start a scheduled run late; the PC's 10-minute limits allow
     # for it.
     - cron: "*/5 * * * *"
-  # The PC posts ci/windows and ci/android with the maintainer's token, which
+  # The PC posts ci/windows with the maintainer's token, which
   # starts this; this workflow's own statuses (GITHUB_TOKEN) do not.
   status:
   workflow_run:

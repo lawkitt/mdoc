@@ -266,7 +266,8 @@ changed_areas() { # table-text
 affects() { [[ " $2 " == *" $1 "* ]]; }
 
 # The jobs a queue commit needs, from its areas: macos, windows, ios,
-# android, detection, scripts. merge-gate.sh waits for
+# detection, scripts. Android is paused (#1610): an android-area change
+# needs no job, and merge-gate.sh names it paused. merge-gate.sh waits for
 # these and queue.yml (scripts/ci/ci-areas.sh --queue) starts them, so the two
 # agree. The fixtures alone need only the detection gate; it decides itself
 # whether recognition changed. App-only desktop changes skip detection.
@@ -276,7 +277,6 @@ needed_jobs() { # areas
   local a=$1 out=''
   if affects desktop "$a"; then out+=' macos windows'; fi
   if affects ios "$a"; then out+=' ios'; fi
-  if affects android "$a"; then out+=' android'; fi
   if affects recognition "$a"; then out+=' detection'; fi
   if affects ci "$a" && ! affects desktop "$a"; then out+=' scripts'; fi
   echo "${out# }"

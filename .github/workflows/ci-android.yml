@@ -1,5 +1,8 @@
 name: CI Android
 
+# Paused (#1610): merge-gate.sh no longer dispatches it and nightly.yml no
+# longer calls it; it stays, with `just android`, for Android's revival.
+#
 # The Android job on a hosted runner (ADR 0091, ADR 0095, ADR 0100):
 # `MDOC_ANDROID_JOB=always just android` on ubuntu-latest with KVM, the same
 # job the PC's queue runner posts as ci/android. merge-gate.sh dispatches it

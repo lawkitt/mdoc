@@ -21,9 +21,10 @@
 # onto main, from main's merge base (origin/main, fetched), the same diff
 # merge-gate reads. It writes `areas=<list>`, `jobs=<list>` (needed_jobs)
 # and `<job>=true|false` for macos, ios, detection and scripts, the hosted
-# jobs queue.yml starts. Windows and Android run on the PC. A queue commit
-# whose own change, against its one parent, is docs only (docs_only in
-# lib.sh) needs no job, whatever the entries ahead of it bring.
+# jobs queue.yml starts. Windows runs on the PC; Android is paused. A
+# queue commit whose own change, against its one parent, is docs only
+# (docs_only in lib.sh) needs no job, whatever the entries ahead of it
+# bring.
 source "$(dirname "$0")/../lib.sh"
 
 every='core desktop recognition ios android ci'
