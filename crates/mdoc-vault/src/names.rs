@@ -8,6 +8,7 @@
 //! stored, applies one rule ([`rules`]) and writes the table only when it
 //! changed. [`MemoryNames`] applies the same rules to a table in memory,
 //! for a review begun before the Vault.
+mod admit;
 mod rules;
 #[cfg(test)]
 mod tests;
@@ -19,6 +20,7 @@ use crate::{
     seal::{Unseal, read_limited},
     vault::Access,
 };
+pub use admit::{Incoming, IncomingName, Standing, Uses, admit};
 use mdoc_pii::{
     Category,
     names::{
@@ -370,6 +372,11 @@ impl VaultNames {
 
     fn memory(&self) -> MutexGuard<'_, Arc<NamesTable>> {
         self.table.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Shows `table`, which a Vault transaction wrote under `.lock`.
+    pub(crate) fn publish(&self, table: NamesTable) {
+        *self.memory() = Arc::new(table);
     }
 
     /// One transaction for `document` (`None`: for no document).

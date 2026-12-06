@@ -6,13 +6,14 @@ use crate::{
     clock::now,
     is_id,
     mapping::{Identity, Mapping},
-    names::Owner,
+    names::{self, Incoming, Owner, Uses, admit},
     records::{Document, NewProject, Project, Reply, ReplyOwner},
 };
 use std::{collections::HashSet, sync::Arc};
 
 use mdoc_pii::{
     Category, Review,
+    names::{NameError, Translation},
     numbering::Numbers,
     restore::{ExportedIdentity, Linking, RestoreMap, plan_join_past, sole_holder},
     saved::RestoreError,
@@ -194,6 +195,64 @@ impl Vault {
             None => Target::Unfiled(undo.mapping.clone()),
         };
         self.move_locked(&lock, &undo.document, target, &undo.added)
+    }
+
+    /// Admits `document`'s names from `from`'s table into `to`'s
+    /// (docs/specs/names-moves.md): what `uses` names comes, and `to`'s
+    /// table takes it in one transaction under `.lock`, written whole or
+    /// not at all, and shown by its door. `back`: for the Undo of a move,
+    /// that move's translation, inverted. `from` must hold `document` now;
+    /// `to` must stand, unless it is the document's own Unfiled table,
+    /// which stays for good (#1527 Decision 66). The answer maps every
+    /// incoming id and wording.
+    // TODO(#1595 part b): the staged commit writes the table joined with
+    // the Document and the table it leaves as one step; this writes the
+    // table joined alone, on today's write path.
+    pub fn admit_names(
+        &self,
+        document: &str,
+        from: &Owner,
+        to: &Owner,
+        uses: &Uses<'_>,
+        back: Option<&Translation>,
+    ) -> Result<Translation, VaultError> {
+        if ![document, from.id(), to.id()].into_iter().all(is_id) {
+            return Err(VaultError::InvalidId);
+        }
+        if from == to {
+            return Err(VaultError::AlreadyThere);
+        }
+        let _lock = self.write_lock()?;
+        names::check_owner(&self.access, from, Some(document))?;
+        if *to != Owner::Document(document.to_string()) {
+            names::check_owner(&self.access, to, None)?;
+        }
+        let source = names::read_table(&self.access, from)?;
+        let stored = names::read_table(&self.access, to)?;
+        let incoming = Incoming::of(&source, uses, back);
+        let mut table = stored.clone();
+        let mut new_id = || crate::new_id().map_err(|e| NameError::Store(e.to_string()));
+        let translation = admit(&incoming, &mut table, back, &mut new_id)
+            .map_err(|error| VaultError::Names(error.to_string()))?;
+        if table == stored {
+            return Ok(translation);
+        }
+        table.revision = stored.revision + 1;
+        if let Err(error) = names::write_table(&self.access, to, &table) {
+            // The door shows what is stored, whether or not the write
+            // landed before it failed.
+            if let (Some(door), Ok(now)) = (
+                self.name_doors().get(to),
+                names::read_table(&self.access, to),
+            ) {
+                door.publish(now);
+            }
+            return Err(error);
+        }
+        if let Some(door) = self.name_doors().get(to) {
+            door.publish(table);
+        }
+        Ok(translation)
     }
 
     /// Whether the names the move left behind still stand (Decision 20),

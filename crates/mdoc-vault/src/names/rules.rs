@@ -55,7 +55,7 @@ impl NamesTable {
     }
 
     /// A new generated alias of `category`, and `given` raised to it.
-    fn give_alias(&mut self, category: Category) -> Result<String, NameError> {
+    pub(super) fn give_alias(&mut self, category: Category) -> Result<String, NameError> {
         let alias = (self.next_alias(category)).ok_or(NameError::NoAlias(category))?;
         if let Some((_, number)) = parse_alias(&alias) {
             self.raise_given(category, number);
@@ -71,7 +71,7 @@ impl NamesTable {
     }
 
     /// `given` rises with every alias of the generated shape a name takes.
-    fn note_alias(&mut self, alias: &str) {
+    pub(super) fn note_alias(&mut self, alias: &str) {
         if let Some((category, number)) = parse_alias(alias) {
             self.raise_given(category, number);
         }
