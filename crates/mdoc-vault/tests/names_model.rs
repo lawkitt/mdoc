@@ -1192,7 +1192,8 @@ fn the_door_keeps_the_model_rules_long() {
     }
 }
 
-/// An open issue's sequence that passes is fixed: take it out of `OPEN`.
+/// An open issue's sequence that passes is fixed: move it to
+/// [`open::FOUND`].
 #[test]
 fn every_open_sequence_still_fails() {
     for (seed, rule, ops) in open::OPEN {
@@ -1204,13 +1205,42 @@ fn every_open_sequence_still_fails() {
     }
 }
 
-/// The sequences that break a rule while their issue is open, as the
-/// long run writes them: (seed, the rule broken, the shortest steps).
+/// Every sequence found and fixed still keeps the rules.
+#[test]
+fn every_found_sequence_passes() {
+    for (seed, ops) in open::FOUND {
+        if let Err(failure) = breaks(ops) {
+            panic!("seed {seed}: {failure}\n{}", generate::rust(ops));
+        }
+    }
+}
+
+/// The long run's sequences, as it writes them: (seed, the rule broken,
+/// the shortest steps).
 mod open {
     #[allow(unused_imports)]
     use mdoc_names_model::generate::{Kind::*, Op, op};
 
-    pub const OPEN: &[(u64, &str, &[Op])] = &[];
+    /// The ones that break a rule while their issue is open; the long run
+    /// skips their seeds.
+    pub const OPEN: &[(u64, &str, &[Op])] = &[
+        // #1638: undoing a move to Unfiled carries a name forgotten there
+        // back into the Project.
+        (
+            37000395,
+            "a move never changes a name the destination holds (Decision 21)",
+            &[
+                op(AddDocument, 2, 55160, 0),
+                op(Name, 2354, 34680, 14633),
+                op(MoveToUnfiled, 55847, 7289, 20291),
+                op(Forget, 25483, 6662, 34323),
+                op(Undo, 179, 0, 0),
+            ],
+        ),
+    ];
+
+    /// The ones fixed since, as they failed without their fix.
+    pub const FOUND: &[(u64, &[Op])] = &[];
 }
 
 #[test]
