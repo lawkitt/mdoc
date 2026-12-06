@@ -79,6 +79,10 @@ impl Vault {
   nothing) is a forgotten name with one erased slot and no link. Any
   other with no wording is a name with no slot: a merge root that
   Not a name emptied is not forgotten, and still names its group.
+- An old group of several categories is split (Decision 74): a member
+  whose category differs from its root's loses its link and shows as
+  itself. No notice: each occurrence restores its own wording
+  (Decision 4).
 - An alias two identities of an old mapping held stays with the one
   whose current alias it is, else with the earliest, and the other loses
   it.

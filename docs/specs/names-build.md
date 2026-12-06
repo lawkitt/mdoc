@@ -94,7 +94,9 @@ handles.
 37. A reply edited keeps its id and the ids of the tokens it left as
     they were; a token it adds or changes is one a new save would read.
 38. Every name of a linked group has one category: `merge` refuses two
-    of different categories, and `set_category` changes the whole group.
+    of different categories, `set_category` changes the whole group,
+    `admit` links no name across categories, and the converter splits
+    an old group of several.
 39. Within a window's session, until a move, a mark undone and made
     again names the occurrence as before.
 
