@@ -967,6 +967,17 @@ fn compare_moving(ops: &[Op], points: &mut BTreeSet<Point>) -> Result<(), Failur
             continue;
         };
         let core = &other.core;
+        // An Unfiled document moves nowhere Unfiled (desktop.md): its table
+        // is its own, where the model gives it a new one the door has not.
+        if let Action::Move {
+            doc,
+            new_unfiled: true,
+            ..
+        } = &action
+            && core.places[&core.place_of(*doc)].kind == PlaceKind::Unfiled
+        {
+            continue;
+        }
         let moving = match &action {
             Action::Move { doc, to, .. } if core.place_of(*doc) != *to => Some((*doc, *to, None)),
             Action::Undo(doc) => match core.docs.get(doc).and_then(|entry| entry.undo.last()) {
@@ -990,17 +1001,24 @@ fn compare_moving(ops: &[Op], points: &mut BTreeSet<Point>) -> Result<(), Failur
             let detail = format!("{action:?}: {got:?}, model {expected:?}");
             return Err(Failure {
                 step,
-                rule: "the same outcome as the model",
+                rule: OUTCOME,
                 detail,
             });
         }
         let (mut want, mut have) = (reference.observe(), other.observe());
+        if want.places != have.places {
+            return Err(Failure {
+                step,
+                rule: "the same places as the model",
+                detail: format!("model {:?}\ncore {:?}", want.places, have.places),
+            });
+        }
         want.shown.clear();
         have.shown.clear();
         if want != have {
             return Err(Failure {
                 step,
-                rule: "the same restorations as the model",
+                rule: RESTORATIONS,
                 detail: format!("model {want:?}\ncore {have:?}"),
             });
         }
@@ -1008,15 +1026,29 @@ fn compare_moving(ops: &[Op], points: &mut BTreeSet<Point>) -> Result<(), Failur
     Ok(())
 }
 
+const OUTCOME: &str = "the same outcome as the model";
+const RESTORATIONS: &str = "the same restorations as the model";
+
+/// Whether a move that brought names apart at `points` explains `failure`:
+/// only a later outcome or restoration, which read the names it brought.
+/// A rule either harness checks, or where a document is, it never does.
+fn explained(points: &BTreeSet<Point>, failure: &Failure) -> bool {
+    !points.is_empty() && [OUTCOME, RESTORATIONS].contains(&failure.rule)
+}
+
 /// Whether `ops` part from the model where no move brought names apart
-/// before.
+/// before, or break a rule.
 fn unexplained(ops: &[Op]) -> bool {
-    matches!(with_moves(ops), (points, Err(_)) if points.is_empty())
+    match with_moves(ops) {
+        (_, Ok(())) => false,
+        (points, Err(failure)) => !explained(&points, &failure),
+    }
 }
 
 /// The model's sequences from `seeds`, moves and all, against the model:
-/// every step after a move the two bring apart is compared too, and only
-/// a parting no such move explains fails. Shrinks the first that does.
+/// every step after a move the two bring apart is compared too, and a
+/// rule broken, or a parting no such move explains, fails. Shrinks the
+/// first that does.
 fn keeps_the_model_rules_moving(seeds: Range<u64>) {
     for seed in seeds {
         let ops = generate::sequence(seed);
@@ -1315,6 +1347,49 @@ mod open {
 
     /// The ones fixed since, as they failed without their fix.
     pub const FOUND: &[(u64, &[Op])] = &[];
+}
+
+/// A move the two bring apart explains a later outcome or restoration
+/// that differs; never a rule broken, by the door or the model, nor a
+/// document somewhere else; and nothing without such a move.
+#[test]
+fn a_difference_explains_only_what_reads_the_names_it_brought() {
+    let failure = |rule| Failure {
+        step: 3,
+        rule,
+        detail: String::new(),
+    };
+    let apart = BTreeSet::from([Point::Names]);
+    for rule in [OUTCOME, RESTORATIONS] {
+        assert!(explained(&apart, &failure(rule)), "{rule}");
+        assert!(!explained(&BTreeSet::new(), &failure(rule)), "{rule}");
+    }
+    for rule in [
+        "the reference model keeps the rules",
+        "a move changes only its destination",
+        "every document restores each name where it stood",
+        "the same places as the model",
+    ] {
+        assert!(!explained(&apart, &failure(rule)), "{rule}");
+    }
+}
+
+/// Seed 66 shrunk: an Unfiled document moved to a new Unfiled place, a
+/// name forgotten there, then the move undone. The model's second table,
+/// which the door has not, kept the name its Undo returns to.
+#[test]
+fn a_move_from_unfiled_to_unfiled_is_left_out() {
+    use generate::op;
+    let ops = [
+        op(Kind::AddDocument, 2, 49141, 0),
+        op(Kind::Name, 27236, 49713, 23186),
+        op(Kind::MoveToUnfiled, 13470, 10099, 32015),
+        op(Kind::Forget, 19756, 20990, 42129),
+        op(Kind::Undo, 30666, 0, 0),
+    ];
+    let (points, result) = with_moves(&ops);
+    assert!(points.is_empty());
+    result.expect("the same as the model");
 }
 
 #[test]
