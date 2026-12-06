@@ -23,8 +23,8 @@ spec: [desktop](specs/desktop.md), [mobile](specs/mobile.md),
 [projects and privacy](specs/projects-and-privacy.md), [CI](specs/ci.md) or
 [release](specs/release.md). [ROADMAP.md](../ROADMAP.md) is the plan,
 [Issues](https://github.com/lawkitt/mdoc/issues) the work,
-[CONTEXT.md](../CONTEXT.md) terms, and [adr/](adr/) the few choices that are
-hard to reverse. [privacy.md](privacy.md) is for users.
+[CONTEXT.md](../CONTEXT.md) terms, and [adr/](adr/) the few hard-to-reverse
+choices. [privacy.md](privacy.md) is for users.
 
 ### Writing docs
 
@@ -45,13 +45,13 @@ hard to reverse. [privacy.md](privacy.md) is for users.
 - **CONTEXT.md** keeps a term only if it fixes a word users see, forbids a
   synonym, or names a domain idea with no type in the code.
 - A grill's record goes in its PR or an issue; its output is the spec or
-  code change. Documentation of one script or module lives beside it, in its
-  header or a folder README. Agent guidance lives here: no `AGENTS.md` or
+  code change. Docs for one script or module live beside it, in its header
+  or folder README. Agent guidance lives here: no `AGENTS.md` or
   `CLAUDE.md`.
 - Survey or before-and-after PNGs go in the PR. Evidence stays only while a
   rerun script reads it; acceptance results go in the release's issue.
-- A PR that trims rules lists each one it dropped, with a reason, for the
-  cross-provider reviewer and the maintainer.
+- A PR that trims rules lists each one it dropped, with a reason, for its
+  reviewers.
 - `just lint` runs `scripts/dev/docs-lint.sh` (its header lists the rules).
 
 ### Roadmap upkeep
@@ -147,12 +147,12 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
 ## Build cache
 
 - A dependency gets its own dev `opt-level` (2) only when a profile shows it
-  hot and the cold test build grows no more than about 30% on both macOS and
+  hot and the cold test build grows no more than about 30% on macOS and
   Windows.
 - Never override profiles or `RUSTFLAGS` through environment variables, or
   share a `CARGO_TARGET_DIR` between worktrees: both invalidate artifacts,
   and a shared one tested stale code.
-- Cargo never deletes superseded artifacts: after a toolchain bump or a
+- Cargo never deletes superseded artifacts: after a toolchain bump or
   large dependency update, run `cargo clean --profile dev`; `just disk` and
   `just retire-worktree <path>` manage worktrees' `target/`.
 
@@ -171,18 +171,20 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
   and the one a test run leaves in `target/debug` panics.
 - **Real model check:** `scripts/dev/connector-real-model.sh`, by hand on
   macOS and never in CI (it spends Claude usage); its header says how.
-- A hub run expecting 3 or more core or iOS-area PRs a day lands them as
-  one rollup PR from a wave (the `fleet` skill's `hub.md`;
+- A hub run expecting 3+ core or iOS-area PRs a day lands them as one
+  rollup PR from a wave (the `fleet` skill's `hub.md`;
   `wave/<milestone>-<n>`, capped by `[wave]`;
-  [#1609](https://github.com/lawkitt/mdoc/issues/1609)). An uncapped
-  integration branch ([#1153](https://github.com/lawkitt/mdoc/issues/1153))
-  keeps its privacy and data-loss review every 2 or 3 merges.
+  [#1609](https://github.com/lawkitt/mdoc/issues/1609)). Sync `main` into
+  a wave with `gh pr merge <N> --merge`, never squash, only when the rollup
+  is `CONFLICTING`. An uncapped integration branch
+  ([#1153](https://github.com/lawkitt/mdoc/issues/1153)) keeps its privacy
+  and data-loss review every 2–3 merges.
 - A test quarantined by [ci.md](specs/ci.md#quarantine) gets an issue. The
   list is capped at 16: adding a test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).
 
-**Profile.** The fleet tools in the maintainer's config repository read
-this block; change it with the rules above.
+**Profile.** The maintainer's `fleet` tools read this block; change it
+with the rules above.
 
 ```toml fleet-profile
 version = 1
