@@ -97,6 +97,7 @@ impl Projects {
         }
         let mapping = &self.project(id)?.mapping;
         let numbers = LocalNames::seeded(&mapping.numbers(0), &door_names(mapping));
+        numbers.hold_forgotten(&forgotten_names(mapping));
         self.numbers.insert(id.to_string(), numbers.clone());
         Some(numbers)
     }
@@ -105,7 +106,9 @@ impl Projects {
     /// members open now or later, hands no wording of them out again
     /// (rollup #1630, finding 2).
     pub(in crate::workspace) fn forget_names(&mut self, id: &str, forgotten: &[String]) {
-        if let Some(numbers) = self.numbers.get(id) {
+        // Made now if none is held yet: a door made later takes the
+        // mapping's names, its forgotten ones too (#1650's review, 1).
+        if let Some(numbers) = self.numbers(id) {
             for name in forgotten {
                 let _ = mdoc_pii::names::Names::forget(numbers.as_ref(), name);
             }
@@ -242,6 +245,20 @@ pub(super) fn count_renumbered(
             (aliases[*index].as_ref()).is_some_and(|alias| *alias != names[*index].alias)
         })
         .count()
+}
+
+/// The names `mapping` forgot, for its door to hold forgotten.
+pub(in crate::workspace) fn forgotten_names(
+    mapping: &mdoc_vault::Mapping,
+) -> Vec<(String, String, mdoc_pii::Category)> {
+    (mapping.identities.iter())
+        .filter(|identity| identity.originals.is_empty())
+        .filter_map(|identity| {
+            let category =
+                (mdoc_pii::Category::ALL.iter()).find(|c| c.token() == identity.category)?;
+            Some((identity.id.clone(), identity.alias.clone(), *category))
+        })
+        .collect()
 }
 
 /// A mapping's names for its door: each with its own aliases and

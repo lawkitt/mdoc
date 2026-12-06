@@ -1188,9 +1188,18 @@ impl Review {
         let target = match (same, &original) {
             (true, _) | (_, None) => base,
             (false, Some(original)) => {
-                let id = link
-                    .or_else(|| self.identities.normalized_identity(original, category))
-                    .unwrap_or_else(|| self.new_identity_for(category, original));
+                // A wording the index lacks is asked of the door, as a
+                // scan asks it (#1650's review, missed requirement 1).
+                let known = link.or(self.identities.normalized_identity(original, category));
+                let named = match known {
+                    Some(id) => Some(id),
+                    None => (self.name_wording(original, category)).map(|(key, alias, here)| {
+                        here.unwrap_or_else(|| {
+                            self.add_identity(category, Some(original.to_string()), key, alias)
+                        })
+                    }),
+                };
+                let id = named.unwrap_or_else(|| self.new_identity_for(category, original));
                 self.remember_normalized(original, category, id);
                 Some(id)
             }
@@ -2188,6 +2197,20 @@ impl Review {
         }
         let here = self.identity_by_key(&named.name);
         Some((named.name, name.alias, here))
+    }
+    /// Whether two names of `category` that show apart hold `wording` in
+    /// its door (`Several`), read without a write: the index's one hit
+    /// does not pick between them (#1650's review, finding 2).
+    pub(super) fn several_hold(&self, wording: &str, category: Category) -> bool {
+        let door = &self.names.names;
+        let mut shown = HashSet::new();
+        for name in door.names() {
+            let holds = name.wordings.iter().any(|(_, w)| w.as_ref() == wording);
+            if name.category == category && !name.forgotten && holds {
+                shown.insert(door.shown(&name.id).map_or(name.id, |root| root.id));
+            }
+        }
+        shown.len() > 1
     }
     /// Aliases its door may not know of: never given to a new identity.
     pub(super) fn learn_aliases(&mut self, aliases: impl IntoIterator<Item = String>) {

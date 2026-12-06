@@ -1420,9 +1420,8 @@ impl Review {
         if let Some(id) = self.candidates.by_original(original) {
             return id;
         }
-        let normalized = self
-            .identities
-            .normalized_identity(original, category)
+        let normalized = (self.identities.normalized_identity(original, category))
+            .filter(|_| !self.several_hold(original, category))
             .or(link.filter(|id| self.identity(*id).is_some_and(|i| i.category == category)));
         // One the index lacks is asked of the door, which names it: a
         // name of another member that holds it, else a new one (#1633).
