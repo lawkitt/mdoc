@@ -272,6 +272,70 @@ fn a_translated_review_reads_in_its_new_table() {
     }
 }
 
+/// #1653, item 7: a translated review opens in its new table, where each
+/// name's id, wording numbers and alias differ, and its replaced
+/// occurrences revert to the wordings they replaced.
+#[test]
+fn a_translated_review_reopens_and_reverts_in_its_new_table() {
+    let review = decided();
+    let saved = review.save_names().unwrap();
+    let here = door(&review);
+    let there = crate::local_names::LocalNames::new();
+    let mut referred: Vec<NameId> = (saved.wordings.iter())
+        .flat_map(|w| w.name.iter().chain(&w.own).map(|r| r.name.clone()))
+        .chain(saved.applied.iter().map(|a| a.name.name.clone()))
+        .chain(saved.assignments.iter().map(|a| a.name.clone()))
+        .chain(saved.exclusions.iter().filter_map(|e| e.name.clone()))
+        .collect();
+    referred.sort();
+    referred.dedup();
+    // Each name moves to a new id, under a new alias, with a filler first
+    // so each of its wordings takes a new number.
+    let mut by = Translation::default();
+    let mut aliases: HashMap<NameId, String> = HashMap::new();
+    for (n, id) in referred.iter().enumerate() {
+        let view = here.name(id).unwrap();
+        let filler = format!("Filler{n}");
+        let alias = format!("THERE_{n}");
+        let wordings: Vec<&str> = std::iter::once(filler.as_str())
+            .chain(view.wordings.iter().map(|(_, w)| w.as_ref()))
+            .collect();
+        let made = (there.new_name(view.category, &wordings, Some(&alias))).unwrap();
+        assert_ne!(made[0].name, *id);
+        by.names.insert(id.clone(), made[0].name.clone());
+        for ((number, _), new) in view.wordings.iter().zip(&made[1..]) {
+            assert_ne!(new.wording, *number);
+            let old = NameRef {
+                name: id.clone(),
+                wording: *number,
+            };
+            by.wordings.insert(old, new.clone());
+        }
+        assert_ne!(view.alias, alias);
+        aliases.insert(made[0].name.clone(), alias);
+    }
+    let (moved, text) = saved.translated(SOURCE, &by, &|id| aliases.get(id).cloned());
+    assert_ne!(text, SOURCE);
+    let restored = Review::restore_names(round_trip(&moved), &text, there.clone(), 0).unwrap();
+    assert_eq!(restored.render(&text), []);
+    let reverted = |review: &Review, text: &str| {
+        let ids: std::collections::HashSet<u64> = review.applied().iter().map(|a| a.id).collect();
+        let mut edits = review.reversion_edits(text, &ids).unwrap();
+        assert_eq!(edits.len(), ids.len());
+        edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        let mut text = text.to_owned();
+        for (range, wording) in edits {
+            text.replace_range(range, &wording);
+        }
+        text
+    };
+    assert_eq!(reverted(&restored, &text), reverted(&review, SOURCE));
+    assert_eq!(
+        reverted(&restored, &text),
+        SOURCE.replacen("PERSON_1", "Alice Moss", 1)
+    );
+}
+
 /// What the converter does: a format 3 review built from its public fields
 /// over a table it filled opens, and saves again as it was.
 #[test]
