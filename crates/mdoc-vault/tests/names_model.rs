@@ -949,24 +949,44 @@ enum Point {
 }
 
 /// `ops`, moves and all, side by side with the model as
-/// `check::run_against` runs them, aliases aside, to the first step the two
-/// part at. With it, the points of the first move (or its Undo) where the
-/// two bring names apart, before that step: empty, no such move explains it.
+/// `check::run_against` runs them, aliases aside: the first step the two
+/// part at, or a rule broken. With it, the points of the first move (or its
+/// Undo) where the two bring names apart, before that step: empty, no such
+/// move explains it.
 fn with_moves(ops: &[Op]) -> (BTreeSet<Point>, Result<(), Failure>) {
     let mut points = BTreeSet::new();
-    let result = compare_moving(ops, &mut points);
+    let result = compare_moving(ops, &mut points, &mut 0);
     (points, result)
 }
 
-fn compare_moving(ops: &[Op], points: &mut BTreeSet<Point>) -> Result<(), Failure> {
+/// [`with_moves`]: a parting such a move explains is returned once every
+/// step has run, each harness checking its rules to the last; `applied`
+/// counts the steps both applied.
+fn compare_moving(
+    ops: &[Op],
+    points: &mut BTreeSet<Point>,
+    applied: &mut usize,
+) -> Result<(), Failure> {
     let mut reference = check::Harness::new(Model::new());
     reference.same_aliases = false;
     let mut other = check::Harness::new(VaultCore::new());
+    let mut parted = None;
     for (step, op) in ops.iter().enumerate() {
         let Some(action) = reference.resolve(op) else {
             continue;
         };
         let core = &other.core;
+        // An Unfiled document moves nowhere Unfiled (desktop.md): its table
+        // is its own, where the model gives it a new one the door has not.
+        if let Action::Move {
+            doc,
+            new_unfiled: true,
+            ..
+        } = &action
+            && core.places[&core.place_of(*doc)].kind == PlaceKind::Unfiled
+        {
+            continue;
+        }
         let moving = match &action {
             Action::Move { doc, to, .. } if core.place_of(*doc) != *to => Some((*doc, *to, None)),
             Action::Undo(doc) => match core.docs.get(doc).and_then(|entry| entry.undo.last()) {
@@ -986,37 +1006,79 @@ fn compare_moving(ops: &[Op], points: &mut BTreeSet<Point>) -> Result<(), Failur
             ..failure
         })?;
         let got = other.apply(step, &action)?;
-        if got != expected {
-            let detail = format!("{action:?}: {got:?}, model {expected:?}");
-            return Err(Failure {
-                step,
-                rule: "the same outcome as the model",
-                detail,
-            });
+        *applied += 1;
+        if parted.is_some() {
+            continue;
         }
-        let (mut want, mut have) = (reference.observe(), other.observe());
-        want.shown.clear();
-        have.shown.clear();
-        if want != have {
-            return Err(Failure {
-                step,
-                rule: "the same restorations as the model",
-                detail: format!("model {want:?}\ncore {have:?}"),
-            });
+        if let Err(failure) = compared(step, &action, (&got, &expected), (&other, &reference)) {
+            if !explained(points, &failure) {
+                return Err(failure);
+            }
+            parted = Some(failure);
         }
+    }
+    parted.map_or(Ok(()), Err)
+}
+
+/// One step of [`compare_moving`]: where the documents are, then the
+/// outcome, then what each occurrence restores and each reply holds.
+fn compared(
+    step: usize,
+    action: &Action,
+    (got, expected): (&Outcome, &Outcome),
+    (other, reference): (&check::Harness<VaultCore>, &check::Harness<Model>),
+) -> Result<(), Failure> {
+    let (mut want, mut have) = (reference.observe(), other.observe());
+    if want.places != have.places {
+        return Err(Failure {
+            step,
+            rule: "the same places as the model",
+            detail: format!("model {:?}\ncore {:?}", want.places, have.places),
+        });
+    }
+    if got != expected {
+        let detail = format!("{action:?}: {got:?}, model {expected:?}");
+        return Err(Failure {
+            step,
+            rule: OUTCOME,
+            detail,
+        });
+    }
+    want.shown.clear();
+    have.shown.clear();
+    if want != have {
+        return Err(Failure {
+            step,
+            rule: RESTORATIONS,
+            detail: format!("model {want:?}\ncore {have:?}"),
+        });
     }
     Ok(())
 }
 
+const OUTCOME: &str = "the same outcome as the model";
+const RESTORATIONS: &str = "the same restorations as the model";
+
+/// Whether a move that brought names apart at `points` explains `failure`:
+/// only a later outcome or restoration, which read the names it brought.
+/// A rule either harness checks, or where a document is, it never does.
+fn explained(points: &BTreeSet<Point>, failure: &Failure) -> bool {
+    !points.is_empty() && [OUTCOME, RESTORATIONS].contains(&failure.rule)
+}
+
 /// Whether `ops` part from the model where no move brought names apart
-/// before.
+/// before, or break a rule.
 fn unexplained(ops: &[Op]) -> bool {
-    matches!(with_moves(ops), (points, Err(_)) if points.is_empty())
+    match with_moves(ops) {
+        (_, Ok(())) => false,
+        (points, Err(failure)) => !explained(&points, &failure),
+    }
 }
 
 /// The model's sequences from `seeds`, moves and all, against the model:
-/// every step after a move the two bring apart is compared too, and only
-/// a parting no such move explains fails. Shrinks the first that does.
+/// every step after a move the two bring apart is compared too, and a
+/// rule broken, or a parting no such move explains, fails. Shrinks the
+/// first that does.
 fn keeps_the_model_rules_moving(seeds: Range<u64>) {
     for seed in seeds {
         let ops = generate::sequence(seed);
@@ -1315,6 +1377,65 @@ mod open {
 
     /// The ones fixed since, as they failed without their fix.
     pub const FOUND: &[(u64, &[Op])] = &[];
+}
+
+/// A move the two bring apart explains a later outcome or restoration
+/// that differs; never a rule broken, by the door or the model, nor a
+/// document somewhere else; and nothing without such a move.
+#[test]
+fn a_difference_explains_only_what_reads_the_names_it_brought() {
+    let failure = |rule| Failure {
+        step: 3,
+        rule,
+        detail: String::new(),
+    };
+    let apart = BTreeSet::from([Point::Names]);
+    for rule in [OUTCOME, RESTORATIONS] {
+        assert!(explained(&apart, &failure(rule)), "{rule}");
+        assert!(!explained(&BTreeSet::new(), &failure(rule)), "{rule}");
+    }
+    for rule in [
+        "the reference model keeps the rules",
+        "a move changes only its destination",
+        "every document restores each name where it stood",
+        "the same places as the model",
+    ] {
+        assert!(!explained(&apart, &failure(rule)), "{rule}");
+    }
+}
+
+/// A parting a move explains leaves the rest of its sequence to run, each
+/// harness checking its rules at every later step.
+#[test]
+fn a_parting_a_move_explains_runs_every_later_step() {
+    // It parts at step 28 of 77, and both harnesses apply 72 steps.
+    let seed = 46;
+    let (mut points, mut applied) = (BTreeSet::new(), 0);
+    let failure =
+        compare_moving(&generate::sequence(seed), &mut points, &mut applied).expect_err("parts");
+    assert!(explained(&points, &failure), "{failure}");
+    assert!(
+        applied > failure.step + 1,
+        "seed {seed}: stopped at {failure}"
+    );
+}
+
+/// Seed 66 shrunk: an Unfiled document moved to a new Unfiled place, a
+/// name forgotten there, then the move undone. The model's second table,
+/// which the door has not, kept the name its Undo returns to.
+#[test]
+fn a_move_from_unfiled_to_unfiled_is_left_out() {
+    use generate::op;
+    let ops = [
+        op(Kind::AddDocument, 2, 49141, 0),
+        op(Kind::Name, 27236, 49713, 23186),
+        op(Kind::MoveToUnfiled, 13470, 10099, 32015),
+        op(Kind::Forget, 19756, 20990, 42129),
+        op(Kind::Undo, 30666, 0, 0),
+    ];
+    let (points, result) = with_moves(&ops);
+    assert!(points.is_empty());
+    result.expect("the same as the model");
 }
 
 #[test]

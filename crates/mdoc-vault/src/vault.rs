@@ -80,6 +80,8 @@ pub enum Stage {
     Staged,
     /// A commit removed the target.
     Removed,
+    /// A commit renamed `commit.enc` away; its folder is not yet synced.
+    Unsynced,
 }
 
 /// One point in a write, as a [`FaultHook`] sees it.
@@ -973,8 +975,7 @@ impl Vault {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
-        self.access.before_read()?;
-        let mut record = self.load_file::<R>(id)?;
+        let mut record = self.access.settled(|| self.load_file::<R>(id))?;
         // One that reads its Project is read again with it under one
         // `.lock`, so no commit falls between the two.
         let _lock = match record.reads_project() {
@@ -1103,6 +1104,18 @@ impl Vault {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Run once by this thread's next [`Access::settled`], after it found
+    /// no `commit.enc` and before it reads.
+    pub(crate) static AFTER_PROBE: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+    /// Run once by this thread's next record read, with the file open and
+    /// before its bytes are read.
+    pub(crate) static AFTER_OPEN: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+}
+
 impl Access {
     /// Replace `path` with `plain` sealed for `kind` and `id`; the new
     /// file's stamp.
@@ -1206,25 +1219,47 @@ impl Access {
         Ok(WriteLock { file, holder })
     }
 
-    /// Before a read of a Project, Document, Reply or table: a commit left
-    /// is finished under `.lock`, unless this thread holds it already
-    /// (it finished one on taking it) or the handle crashed.
     /// `.lock` as [`Self::held_lock`] takes it, unless this thread holds
     /// it already.
     pub(crate) fn lock_unless_held(&self) -> Result<Option<WriteLock<'_>>, VaultError> {
-        let held = *self.holder.lock().unwrap_or_else(|e| e.into_inner())
-            == Some(std::thread::current().id());
-        Ok(if held { None } else { Some(self.held_lock()?) })
+        Ok(if self.holds() {
+            None
+        } else {
+            Some(self.held_lock()?)
+        })
     }
 
-    pub(crate) fn before_read(&self) -> Result<(), VaultError> {
-        let held = *self.holder.lock().unwrap_or_else(|e| e.into_inner())
-            == Some(std::thread::current().id());
-        if held || self.crashed() || !commit::pending(&self.root)? {
-            return Ok(());
+    fn holds(&self) -> bool {
+        *self.holder.lock().unwrap_or_else(|e| e.into_inner()) == Some(std::thread::current().id())
+    }
+
+    /// `read` of a Project, Document, Reply or table, as no pending commit
+    /// has it: with no `commit.enc` before it or after it, every commit it
+    /// may have seen part of was whole by then. One found is finished under
+    /// `.lock`, which is held for `read` again; so is a `read` that found
+    /// its file damaged, as one zeroed by a removal while it was open reads.
+    /// A thread that holds `.lock` already finished one on taking it; a
+    /// crashed handle reads as it is.
+    pub(crate) fn settled<T>(
+        &self,
+        read: impl Fn() -> Result<T, VaultError>,
+    ) -> Result<T, VaultError> {
+        if self.holds() || self.crashed() {
+            return read();
         }
-        drop(self.held_lock()?);
-        Ok(())
+        if !commit::pending(&self.root)? {
+            #[cfg(test)]
+            if let Some(paused) = AFTER_PROBE.take() {
+                paused();
+            }
+            let read = read();
+            let damaged = matches!(read, Err(VaultError::Damaged { .. }));
+            if !damaged && !commit::pending(&self.root)? {
+                return read;
+            }
+        }
+        let _lock = self.held_lock()?;
+        read()
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
