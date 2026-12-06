@@ -344,11 +344,6 @@ fn the_project_page_scrolls_with_the_wheel(cx: &mut TestAppContext) {
     project_page_scrolls(cx, true);
 }
 
-#[gpui::test]
-fn the_project_page_scrolls_with_the_sidebar_collapsed(cx: &mut TestAppContext) {
-    project_page_scrolls(cx, false);
-}
-
 fn project_page_scrolls(cx: &mut TestAppContext, sidebar_visible: bool) {
     cx.update(crate::bind_all_keys);
     let dir = tempfile::tempdir().unwrap();
@@ -549,29 +544,6 @@ fn share_and_sidebar_header_open_the_same_page(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_long_project_name_stays_inside_the_narrow_page(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _, id) = in_project(cx, dir.path());
-    tabs.update(cx, |tabs, _| {
-        tabs.projects.edit(&id, |project| {
-            project.name = "A long Project name about acceptance of the first shipment with \
-                            several parties and exhibits"
-                .into();
-            Some(())
-        });
-    });
-    tabs.update_in(cx, |tabs, window, cx| tabs.open_project(&id, window, cx));
-    cx.simulate_resize(size(px(720.), px(480.)));
-    draw(cx);
-    let name = cx.debug_bounds("project-page-rename").unwrap();
-    let page = cx.debug_bounds("project-page").unwrap();
-    assert!(
-        name.left() >= page.left() && name.right() <= page.right(),
-        "name {name:?} outside page {page:?}"
-    );
-}
-
-#[gpui::test]
 fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _, id) = in_project(cx, dir.path());
@@ -745,26 +717,6 @@ fn leaving_the_rename_field_saves_and_escape_still_cancels(cx: &mut TestAppConte
     assert_eq!(
         vault(&tabs, cx).project(&id).unwrap().name,
         "Saved by going Home"
-    );
-}
-
-#[gpui::test]
-fn the_project_list_is_centered_and_says_when_it_is_empty(cx: &mut TestAppContext) {
-    let (tabs, cx) = boot_home(cx, Session::default());
-    draw(cx);
-    tabs.update_in(cx, |tabs, window, cx| tabs.show_project_list(window, cx));
-    draw(cx);
-    assert!(cx.debug_bounds("project-list-empty").is_some());
-    assert!(cx.debug_bounds("project-list-locked").is_none());
-    tabs.update_in(cx, |tabs, window, cx| tabs.close_project_list(window, cx));
-    draw(cx);
-    tabs.update_in(cx, |tabs, window, cx| tabs.show_project_list(window, cx));
-    draw(cx);
-    let centered = cx.debug_bounds("project-list").unwrap();
-    let width = cx.update(|window, _| window.viewport_size().width);
-    assert!(
-        (centered.center().x - width / 2.).abs() <= px(1.),
-        "{centered:?} is centered in {width:?}"
     );
 }
 

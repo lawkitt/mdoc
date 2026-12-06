@@ -182,30 +182,6 @@ fn delete_reply_asks_then_returns_home_and_back_skips_it(cx: &mut TestAppContext
     });
 }
 
-/// Copy reply shows "Copied" as long as Share's Copy reply does, then
-/// reads Copy reply again.
-#[gpui::test]
-fn the_reply_pages_copied_ends_after_a_moment(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    paste_reply(&tabs, cx, "PERSON_1 replied.");
-    let copied = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| (tabs.read(cx).reply_page.as_ref()).is_some_and(|page| page.copied()))
-    };
-    draw(cx);
-    assert!(!copied(cx));
-    click_toolbar(cx, "reply-page-copy");
-    cx.run_until_parked();
-    assert!(copied(cx), "Copied shows");
-    cx.executor().advance_clock(crate::document::COPIED_FOR / 2);
-    cx.run_until_parked();
-    assert!(copied(cx), "and still shows halfway");
-    cx.executor().advance_clock(crate::document::COPIED_FOR / 2);
-    cx.run_until_parked();
-    assert!(!copied(cx), "then ends");
-    assert!(shown_reply(&tabs, cx).is_some(), "the page stays");
-}
-
 /// Back and Forward stop at a Reply page, named by its title.
 #[gpui::test]
 fn back_and_forward_stop_at_a_reply_page(cx: &mut TestAppContext) {

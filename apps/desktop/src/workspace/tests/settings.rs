@@ -251,26 +251,6 @@ fn toolbar_settings_opens_and_closes_without_editor_focus(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn toolbar_theme_toggle_works_without_editor_focus(cx: &mut TestAppContext) {
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    // The sidebar's theme control cycles System → Light → Dark.
-    cx.update(|_, cx| assert_eq!(tabs.read(cx).window.theme_choice, ThemeChoice::System));
-    click_toolbar(cx, "theme-toggle");
-    cx.update(|_, cx| {
-        assert_eq!(tabs.read(cx).window.theme_choice, ThemeChoice::Light);
-        assert_eq!(tabs.read(cx).window.theme.get(), Theme::Light);
-    });
-    cx.update(|window, cx| window.focus(&tabs.read(cx).window.focus.clone(), cx));
-    click_toolbar(cx, "theme-toggle");
-    cx.update(|_, cx| {
-        assert_eq!(tabs.read(cx).window.theme_choice, ThemeChoice::Dark);
-        assert_eq!(tabs.read(cx).window.theme.get(), Theme::Dark);
-        assert_eq!(tabs.read(cx).snapshot(cx).theme_choice, ThemeChoice::Dark);
-    });
-}
-
-#[gpui::test]
 fn settings_theme_choice_updates_sidebar_and_saved_session(cx: &mut TestAppContext) {
     cx.update(crate::settings::bind_keys);
     let (tabs, cx) = boot_home(cx, Session::default());

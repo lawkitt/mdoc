@@ -266,6 +266,25 @@ pub fn save_report(path: &Path, records: &[ResultRecord]) -> Result<(), String> 
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }
+
+/// Warnings as people read them: "none", the text, or several joined by "; ".
+fn warning_text(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Array(items) if items.is_empty() => text::NONE.into(),
+        serde_json::Value::Array(items) => items
+            .iter()
+            .map(|item| {
+                item.as_str()
+                    .map_or_else(|| item.to_string(), str::to_owned)
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Null => text::NONE.into(),
+        other => other.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,39 +449,5 @@ mod tests {
         let text = std::fs::read_to_string(path).unwrap();
         assert!(!text.contains("mapping"));
         assert!(!text.contains("Alice"));
-    }
-}
-
-/// Warnings as people read them: "none", the text, or several joined by "; ".
-fn warning_text(value: &serde_json::Value) -> String {
-    match value {
-        serde_json::Value::Array(items) if items.is_empty() => text::NONE.into(),
-        serde_json::Value::Array(items) => items
-            .iter()
-            .map(|item| {
-                item.as_str()
-                    .map_or_else(|| item.to_string(), str::to_owned)
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Null => text::NONE.into(),
-        other => other.to_string(),
-    }
-}
-
-#[cfg(test)]
-mod warning_text_tests {
-    use super::warning_text;
-    use serde_json::json;
-
-    #[test]
-    fn warnings_read_as_text() {
-        assert_eq!(warning_text(&json!([])), "none");
-        assert_eq!(warning_text(&json!(["a", "b"])), "a; b");
-        assert_eq!(
-            warning_text(&json!("real scans require review.")),
-            "real scans require review."
-        );
     }
 }

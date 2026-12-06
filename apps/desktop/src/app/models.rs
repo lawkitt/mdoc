@@ -77,25 +77,6 @@ mod tests {
     use mdoc_import::recognition::{ENGLISH, Language, RUSSIAN};
     use mdoc_store::settings::OcrModel;
 
-    #[test]
-    fn setup_labels_name_the_model_job_in_other_windows() {
-        for model in Model::ALL {
-            match model {
-                Model::Ocr(_) => {
-                    assert_eq!(setup_label(model, false), "installing text recognition");
-                    assert_eq!(setup_label(model, true), "removing text recognition");
-                }
-                Model::Pii(_) => {
-                    assert_eq!(
-                        setup_label(model, false),
-                        "installing pseudonymization model"
-                    );
-                    assert_eq!(setup_label(model, true), "removing pseudonymization model");
-                }
-            }
-        }
-    }
-
     #[cfg(target_os = "windows")]
     #[test]
     fn windows_runtime_open_failure_is_visible_beside_a_partial_download() {

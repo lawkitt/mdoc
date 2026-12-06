@@ -57,7 +57,7 @@ use palette::PaletteDown;
 use palette::PaletteUp;
 pub(crate) use saving::quit_flow::CloseWatch;
 #[cfg(test)]
-use sidebar::state::{REVEAL_SLIDE, Reveal};
+use sidebar::state::Reveal;
 mod shelf_source;
 pub(crate) use self::bind_keys as bind_shell_keys;
 pub(crate) use home::ShowHome;

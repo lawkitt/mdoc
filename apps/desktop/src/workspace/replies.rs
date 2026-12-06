@@ -67,12 +67,6 @@ impl ReplyPage {
         &self.restored
     }
 
-    /// Whether Copy reply shows "Copied".
-    #[cfg(test)]
-    pub(super) fn copied(&self) -> bool {
-        self.copied.is_some()
-    }
-
     #[cfg(test)]
     pub(super) fn test_controls(&self) -> Vec<(&'static str, FocusHandle)> {
         let mut controls = vec![

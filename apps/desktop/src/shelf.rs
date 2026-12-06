@@ -23,7 +23,7 @@ use {
     crate::workspace::ProjectLink,
     mdoc_pii::restore::{ExportedIdentity, RestoreMap},
     mdoc_store::document_id::VaultId,
-    preview::{LINE_MARK, PARAGRAPH_BYTES, PREVIEW_CHARS, preview_lines},
+    preview::{PARAGRAPH_BYTES, PREVIEW_CHARS, preview_lines},
     std::time::SystemTime,
     text::neutral_name,
 };

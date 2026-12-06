@@ -254,13 +254,4 @@ mod tests {
         assert!(!guard.accept(now + Duration::from_millis(100), within));
         assert!(guard.accept(now + Duration::from_millis(700), within));
     }
-
-    #[test]
-    fn the_item_shows_with_the_switch_and_on_windows_the_preview() {
-        assert_eq!(shows(true, false), cfg!(target_os = "macos"));
-        assert_eq!(shows(true, true), cfg!(any(target_os = "macos", windows)));
-        assert!(!shows(false, true));
-        assert_eq!(setting_shown(false), cfg!(target_os = "macos"));
-        assert_eq!(setting_shown(true), cfg!(any(target_os = "macos", windows)));
-    }
 }

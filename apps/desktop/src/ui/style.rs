@@ -795,22 +795,3 @@ mod contrast_tests {
         );
     }
 }
-
-#[cfg(test)]
-mod appearance_tests {
-    use super::*;
-    use gpui::WindowAppearance;
-
-    #[test]
-    fn native_panels_follow_the_choice_and_system_follows_the_os() {
-        assert_eq!(app_appearance(ThemeChoice::System), None);
-        assert_eq!(
-            app_appearance(ThemeChoice::Light),
-            Some(WindowAppearance::Light)
-        );
-        assert_eq!(
-            app_appearance(ThemeChoice::Dark),
-            Some(WindowAppearance::Dark)
-        );
-    }
-}

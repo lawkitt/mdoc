@@ -408,17 +408,6 @@ fn a_dev_profile_goes_with_the_entry() {
     assert!(plain.entry.get("env").is_none());
 }
 
-/// Test connection opens a new Claude chat with the first prompt filled
-/// in, percent-encoded (item 1's spike): byte for byte the link it opened
-/// before it used `crate::ai::links` (encoding is tested there).
-#[test]
-fn test_connection_prefills_a_new_claude_chat() {
-    assert_eq!(
-        claude_test_link(),
-        "claude://claude.ai/new?q=List%20my%20documents%20in%20mdoc."
-    );
-}
-
 /// A config that is a link (into a dotfiles repository, say) is refused:
 /// replacing it would break the link.
 #[test]

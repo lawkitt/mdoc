@@ -502,10 +502,3 @@ impl Drop for DocumentView {
         }
     }
 }
-
-#[cfg(test)]
-thread_local! {
-    /// How many times a document view rendered on this thread: tests use it
-    /// to see the workspace reuse a cached frame.
-    pub(crate) static RENDERS: Cell<usize> = const { Cell::new(0) };
-}

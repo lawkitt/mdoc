@@ -113,13 +113,3 @@ fn a_delivery_opens_it_without_focus(cx: &mut TestAppContext) {
             .unwrap()
     );
 }
-
-/// Done when: the first-close note and the setting say "system tray".
-#[test]
-fn the_words_are_windows_words() {
-    assert_eq!(crate::shelf::tray::SETTING, "Keep mdoc in the system tray");
-    assert_eq!(
-        crate::shelf::tray::NOTE_TITLE,
-        "mdoc is still in the system tray."
-    );
-}

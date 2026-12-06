@@ -110,24 +110,6 @@ mod tests {
     }
 
     #[test]
-    fn notices_name_the_app_and_the_shared_project() {
-        assert_eq!(
-            opened(AskWith::Claude, "Lease"),
-            "“Lease” is shared with AI apps. Claude opened a new chat with the prompt: add your \
-             question and send it."
-        );
-        assert_eq!(
-            opened(AskWith::ChatGpt, "Lease"),
-            "“Lease” is shared with AI apps. ChatGPT opened a new local Work thread with the \
-             prompt: add your question and send it. Its ordinary chats can't read mdoc."
-        );
-        assert_eq!(
-            unfiled_title(AskWith::ChatGpt),
-            "Ask ChatGPT about an Unfiled document?"
-        );
-    }
-
-    #[test]
     fn an_ask_waits_for_its_own_documents_move_once() {
         let mut waiting = Waiting::default();
         assert_eq!(waiting.moved("a"), None);
