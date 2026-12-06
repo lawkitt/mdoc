@@ -576,3 +576,39 @@ fn a_pinned_mention_of_a_name_merged_since_applies_its_group_s_alias() {
         ]
     );
 }
+
+/// #1653, item 6: a wording saved with no name, and no other spelling of
+/// it, comes back as a proposal from its saved mentions and category; the
+/// text does not find it again.
+#[test]
+fn a_proposal_with_no_name_comes_back_from_its_mentions_and_category() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let mut saved = review.save_names().unwrap();
+    assert_eq!(saved.wordings.len(), 1);
+    let wording = &mut saved.wordings[0];
+    wording.name = None;
+    wording.category = Some(Category::Person);
+    let door = crate::local_names::LocalNames::new();
+    let restored = Review::restore_names(round_trip(&saved), source, door.clone(), 0).unwrap();
+    let left: Vec<_> = (restored.candidates().iter())
+        .map(|c| c.range.clone())
+        .collect();
+    assert_eq!(left, std::slice::from_ref(&(0..3)));
+    let variant = restored.candidates()[0].variant;
+    let identity = (restored.variant_identity(variant))
+        .and_then(|id| restored.identity(id))
+        .unwrap();
+    assert_eq!(identity.category, Category::Person);
+    let name = door.name(&identity.key).expect("a name of the table");
+    assert_eq!(name.alias, identity.alias);
+    assert!(name.wordings.iter().any(|(_, w)| w.as_ref() == "Ann"));
+    let plans = restored.pending_plans(source, &HashMap::new()).unwrap();
+    assert_eq!(plans.len(), 1);
+    assert_eq!(plans[0].after.as_ref(), identity.alias);
+    // Saved again, it is a name's wording.
+    let again = restored.save_names().unwrap();
+    assert!(again.wordings[0].name.is_some());
+}
