@@ -1,0 +1,763 @@
+//! Format 3 of a saved review (docs/specs/names-saved.md, #1622): positions
+//! and references only. Every alias and wording is read from the owner's
+//! names table, or from the text at a position; the saved value holds
+//! neither. A format 2 review converts to this one through
+//! [`super::SavedReview::converted`]; this one opens through
+//! [`Review::restore_names`], as format 2 over its owner's door.
+use super::{
+    FORMAT as FORMAT_2, RestoreError, SavedApplied as Applied2,
+    SavedAssignment as Assignment2, SavedCandidate, SavedExclusion as Exclusion2, SavedPolicy,
+    SavedReview as Saved2, SavedStep, SavedVariant, fits,
+};
+use crate::{
+    Category, Identity, Recognizer, Review,
+    discovery::Cue,
+    identities::normalization_key,
+    names::{NameId, NameRef, NameView, Names, Translation},
+    valid_replacement,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::Range,
+    sync::Arc,
+};
+
+/// The format this module writes.
+pub const FORMAT: u32 = 3;
+
+/// One document's review, saved as positions and references.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedReview {
+    pub format: u32,
+    pub wordings: Vec<SavedWording>,
+    /// In source order.
+    pub pending: Vec<SavedMention>,
+    /// In source order.
+    pub applied: Vec<SavedApplied>,
+    pub assignments: Vec<SavedAssignment>,
+    /// Keep and Not a name, in source order.
+    pub exclusions: Vec<SavedExclusion>,
+    /// A mark here that Undo took back.
+    pub left_off: Vec<NameRef>,
+    /// A name, the name it belongs to.
+    pub owners: Vec<(NameId, NameId)>,
+    pub annotation_counters: Vec<(u64, u64)>,
+    pub provenance_id: u64,
+    pub next_id: u64,
+    pub manual_priority: u64,
+    pub awaiting_discovery: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedWording {
+    pub id: u64,
+    /// `None`: no name was picked for it yet.
+    pub name: Option<NameRef>,
+    /// Set while `name` is `None`.
+    pub category: Option<Category>,
+    pub mentions: Vec<Range<usize>>,
+    /// The spelling it came from.
+    pub source: Option<u64>,
+    pub keep: Option<bool>,
+    pub keep_default: bool,
+    pub priority: u64,
+    pub detected: bool,
+    pub recognizer: Option<Recognizer>,
+    pub mid_sentence: bool,
+    /// Crate-wide: its type is discovery's own.
+    pub(crate) cues: Option<Vec<Cue>>,
+    pub managed: bool,
+    pub own: Option<NameRef>,
+    pub automatic: bool,
+    pub every_mention: bool,
+    pub surname: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedMention {
+    pub id: u64,
+    pub wording: u64,
+    pub range: Range<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedApplied {
+    pub id: u64,
+    pub range: Range<usize>,
+    pub name: NameRef,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedAssignment {
+    pub id: u64,
+    pub range: Range<usize>,
+    pub name: NameId,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedExclusion {
+    pub id: u64,
+    pub range: Range<usize>,
+    /// The name whose wording it is, if any.
+    pub name: Option<NameId>,
+    /// Not a name; a Keep otherwise.
+    pub silent: bool,
+}
+
+impl Saved2 {
+    /// This format 2 review as format 3, its identities read as the names
+    /// of `names`, the table their ids are names of. A wording the table
+    /// does not hold under its name is added there (`add_wording`); one the
+    /// table refuses is kept with no name. What names no name of the table
+    /// (an identity without an id, or a replacement made with none) is
+    /// left out.
+    pub fn converted(&self, names: &dyn Names) -> SavedReview {
+        let identities: HashMap<u64, &Identity> =
+            self.identities.iter().map(|i| (i.id, i)).collect();
+        let key = |id: u64| {
+            (identities.get(&id))
+                .map(|i| i.key.as_str())
+                .filter(|key| !key.is_empty())
+        };
+        let links: HashMap<u64, u64> = self.policy.variants.iter().copied().collect();
+        let absorbed: HashMap<u64, &[String]> = (self.policy.absorbed.iter())
+            .map(|(id, keys)| (*id, keys.as_slice()))
+            .collect();
+        let kept: HashMap<u64, bool> = self.policy.kept.iter().copied().collect();
+        let variants: HashMap<u64, &SavedVariant> =
+            self.variants.iter().map(|v| (v.id, v)).collect();
+        // The identity a wording names: a link of its own or of the
+        // spelling it came from, else its seed.
+        let named = |variant: &SavedVariant| {
+            let mut at = Some(variant);
+            for _ in 0..=variants.len() {
+                let Some(current) = at else { break };
+                if let Some(&target) = links.get(&current.id) {
+                    return target;
+                }
+                at = (current.source_variant).and_then(|id| variants.get(&id).copied());
+            }
+            variant.identity
+        };
+        // The keys to look for `text` under: an identity's own, then those
+        // merged into it.
+        let keys_of = |id: u64| -> Vec<&str> {
+            key(id)
+                .into_iter()
+                .chain(absorbed.get(&id).into_iter().flat_map(|keys| keys.iter()).map(String::as_str))
+                .collect()
+        };
+        let refer = |keys: &[&str], text: &str| -> Option<NameRef> {
+            keys.iter()
+                .find_map(|key| number(names, key, text))
+                .or_else(|| names.add_wording(keys.first()?, text).ok())
+        };
+        let wordings = (self.variants.iter())
+            .map(|variant| {
+                let mut keys = keys_of(named(variant));
+                keys.extend(key(variant.identity));
+                let name = refer(&keys, &variant.original);
+                let own = variant.own.and_then(key).map(|own| {
+                    number(names, own, &variant.original).unwrap_or(NameRef {
+                        name: own.to_owned(),
+                        wording: 0,
+                    })
+                });
+                SavedWording {
+                    id: variant.id,
+                    category: name.is_none().then_some(variant.category),
+                    name,
+                    mentions: variant.mentions.clone(),
+                    source: variant.source_variant,
+                    keep: kept.get(&variant.id).copied(),
+                    keep_default: variant.keep_default,
+                    priority: variant.priority,
+                    detected: variant.detected,
+                    recognizer: variant.recognizer,
+                    mid_sentence: variant.mid_sentence,
+                    cues: variant.cues.clone(),
+                    managed: variant.managed,
+                    own,
+                    automatic: self.policy.automatic.contains(&variant.id),
+                    every_mention: self.policy.every_mention.contains(&variant.id),
+                    surname: variant.surname,
+                }
+            })
+            .collect();
+        // An occurrence restores to the wording its first step replaced,
+        // of the name its last step gave it.
+        let applied = (self.applied.iter())
+            .filter_map(|applied| {
+                let last = self.steps.get(applied.step)?;
+                let mut first = last;
+                for _ in 0..self.steps.len() {
+                    match first.predecessor.and_then(|at| self.steps.get(at)) {
+                        Some(step) => first = step,
+                        None => break,
+                    }
+                }
+                let identity = if last.identity != 0 {
+                    last.identity
+                } else {
+                    first.identity
+                };
+                Some(SavedApplied {
+                    id: applied.id,
+                    range: applied.range.clone(),
+                    name: refer(&keys_of(identity), &first.before)?,
+                })
+            })
+            .collect();
+        let mut owners: Vec<(NameId, NameId)> = (self.identities.iter())
+            .filter_map(|identity| {
+                let owner = key(identity.owner?)?;
+                Some((key(identity.id)?.to_owned(), owner.to_owned()))
+            })
+            .collect();
+        owners.sort_unstable();
+        owners.dedup();
+        SavedReview {
+            format: FORMAT,
+            wordings,
+            pending: (self.pending.iter())
+                .map(|candidate| SavedMention {
+                    id: candidate.id,
+                    wording: candidate.variant,
+                    range: candidate.range.clone(),
+                })
+                .collect(),
+            applied,
+            assignments: (self.assignments.iter())
+                .filter_map(|assignment| {
+                    Some(SavedAssignment {
+                        id: assignment.id,
+                        range: assignment.range.clone(),
+                        name: key(assignment.identity)?.to_owned(),
+                    })
+                })
+                .collect(),
+            exclusions: (self.exclusions.iter())
+                .map(|exclusion| SavedExclusion {
+                    id: exclusion.id,
+                    range: exclusion.range.clone(),
+                    name: exclusion.identity.and_then(key).map(str::to_owned),
+                    silent: exclusion.silent,
+                })
+                .collect(),
+            left_off: Vec::new(),
+            owners,
+            annotation_counters: self.annotation_counters.clone(),
+            provenance_id: self.provenance_id,
+            next_id: self.next_id,
+            manual_priority: self.manual_priority,
+            awaiting_discovery: self.awaiting_discovery,
+        }
+    }
+}
+
+/// The number name `key` holds `text` under; any number of a forgotten
+/// name, whose wordings are erased.
+fn number(names: &dyn Names, key: &str, text: &str) -> Option<NameRef> {
+    let view = names.name(key)?;
+    let wording = if view.forgotten {
+        0
+    } else {
+        view.wordings.iter().find(|(_, w)| **w == *text)?.0
+    };
+    Some(NameRef {
+        name: key.to_owned(),
+        wording,
+    })
+}
+
+impl Review {
+    /// This review as its document keeps it, in format 3: its identities'
+    /// ids are names of its door.
+    pub fn save_names(&self) -> SavedReview {
+        self.save().converted(self.names.names.as_ref())
+    }
+
+    /// The review `saved` holds, over `text`, the text it was saved with,
+    /// its names read from `names`, the table of its document's owner;
+    /// otherwise as [`Review::restore`].
+    ///
+    /// A name the table forgot holds no wording here: its wordings and
+    /// their mentions, occurrence overrides and owner pairs are dropped, as
+    /// a Forget drops them from an open review. Its replaced occurrences
+    /// stay, and restore to their alias.
+    pub fn restore_names(
+        saved: SavedReview,
+        text: &str,
+        names: Arc<dyn Names>,
+        history: u64,
+    ) -> Result<Self, RestoreError> {
+        let saved = saved.format_2(text, names.as_ref())?;
+        Self::restore_over(saved, text, Some(names), history)
+    }
+
+    /// For each replaced occurrence whose text is not the alias of the
+    /// name it shows as, the edit that makes it so. A forgotten name shows
+    /// as itself.
+    pub fn render(&self, text: &str) -> Vec<(Range<usize>, String)> {
+        let door = self.names.names.as_ref();
+        (self.tracking.applied.iter())
+            .filter_map(|applied| {
+                let mut first = applied.step.as_ref();
+                while let Some(step) = first.predecessor.as_deref() {
+                    first = step;
+                }
+                let id = match applied.step.identity {
+                    0 => first.identity,
+                    id => id,
+                };
+                let identity = self.identity(id)?;
+                let alias = door.shown(&identity.key)?.alias;
+                (text.get(applied.range.clone())? != alias).then(|| (applied.range.clone(), alias))
+            })
+            .collect()
+    }
+}
+
+impl SavedReview {
+    /// Every range lies on `text`'s character boundaries, each list is in
+    /// source order, replaced occurrences do not overlap and each holds an
+    /// alias, and wordings are one each and their spellings end.
+    fn check(&self, text: &str) -> Result<(), RestoreError> {
+        let ordered = |ranges: Vec<&Range<usize>>| {
+            ranges.iter().all(|range| fits(text, range))
+                && ranges.windows(2).all(|pair| pair[0].start <= pair[1].start)
+        };
+        let wordings: HashMap<u64, &SavedWording> =
+            self.wordings.iter().map(|w| (w.id, w)).collect();
+        let source_ends = |wording: &SavedWording| {
+            let mut at = wording.source;
+            for _ in 0..wordings.len() {
+                match at.and_then(|id| wordings.get(&id)) {
+                    Some(seed) => at = seed.source,
+                    None => return true,
+                }
+            }
+            false
+        };
+        let ok = wordings.len() == self.wordings.len()
+            && self.wordings.iter().all(|wording| {
+                source_ends(wording) && wording.mentions.iter().all(|range| fits(text, range))
+            })
+            && self.pending.iter().all(|m| wordings.contains_key(&m.wording))
+            && ordered(self.pending.iter().map(|m| &m.range).collect())
+            && ordered(self.applied.iter().map(|a| &a.range).collect())
+            && ordered(self.assignments.iter().map(|a| &a.range).collect())
+            && ordered(self.exclusions.iter().map(|e| &e.range).collect())
+            && (self.applied.windows(2)).all(|pair| pair[0].range.end <= pair[1].range.start)
+            && (self.applied.iter())
+                .all(|applied| text.get(applied.range.clone()).is_some_and(valid_replacement));
+        ok.then_some(()).ok_or(RestoreError::Mismatch)
+    }
+
+    /// Format 2 over `names`: an identity for each name it refers to and
+    /// each name those show as, numbered from `next_id`.
+    fn format_2(self, text: &str, names: &dyn Names) -> Result<Saved2, RestoreError> {
+        if self.format > FORMAT {
+            return Err(RestoreError::Newer(self.format));
+        }
+        if self.format < FORMAT {
+            return Err(RestoreError::Unconverted);
+        }
+        self.check(text)?;
+        let at = |range: &Range<usize>| text[range.clone()].to_owned();
+        // Every id is a name of the table.
+        let mut views: HashMap<NameId, NameView> = HashMap::new();
+        let referred = (self.wordings.iter())
+            .flat_map(|w| w.name.iter().chain(&w.own).map(|r| &r.name))
+            .chain(self.applied.iter().map(|a| &a.name.name))
+            .chain(self.assignments.iter().map(|a| &a.name))
+            .chain(self.exclusions.iter().filter_map(|e| e.name.as_ref()))
+            .chain(self.owners.iter().flat_map(|(a, b)| [a, b]))
+            .chain(self.left_off.iter().map(|r| &r.name));
+        for id in referred {
+            if !views.contains_key(id) {
+                let view = names
+                    .name(id)
+                    .ok_or_else(|| RestoreError::UnknownName(id.clone()))?;
+                views.insert(id.clone(), view);
+            }
+        }
+        let live = |id: &NameId| views.get(id).is_some_and(|v| !v.forgotten);
+        let wording_of = |r: &NameRef| -> Result<String, RestoreError> {
+            let view = &views[&r.name];
+            (view.wordings.iter())
+                .find(|(n, _)| *n == r.wording)
+                .map(|(_, w)| w.to_string())
+                .ok_or(RestoreError::Mismatch)
+        };
+        let mut store = Store {
+            names,
+            referred: &views,
+            read: HashMap::new(),
+            roots: HashMap::new(),
+            ids: BTreeMap::new(),
+            next_id: self.next_id,
+        };
+        let mut awaiting_discovery = self.awaiting_discovery;
+        // The wordings it keeps, with their text: the text at their first
+        // mention, else their name's. One of a forgotten name is dropped;
+        // one with no name is found again by discovery.
+        let mut kept: Vec<(&SavedWording, String)> = Vec::new();
+        for wording in &self.wordings {
+            let Some(name) = &wording.name else {
+                awaiting_discovery |= !wording.mentions.is_empty();
+                continue;
+            };
+            if !live(&name.name) {
+                continue;
+            }
+            let original = match wording.mentions.first() {
+                Some(range) => at(range),
+                None => wording_of(name)?,
+            };
+            if !(wording.mentions.iter()).all(|range| text[range.clone()] == original) {
+                return Err(RestoreError::Mismatch);
+            }
+            kept.push((wording, original));
+        }
+        let texts: HashMap<u64, &str> = kept.iter().map(|(w, t)| (w.id, t.as_str())).collect();
+        let pending: Vec<SavedCandidate> = (self.pending.iter())
+            .filter(|m| texts.contains_key(&m.wording))
+            .map(|m| SavedCandidate {
+                id: m.id,
+                variant: m.wording,
+                range: m.range.clone(),
+            })
+            .collect();
+        if !(pending.iter()).all(|c| text[c.range.clone()] == *texts[&c.variant]) {
+            return Err(RestoreError::Mismatch);
+        }
+        // Each kept wording names its own name's identity; one whose name
+        // shows as another, or that propagation linked, follows the policy
+        // to the identity it shows as, as a merge leaves it.
+        let mut policy = SavedPolicy {
+            edited: Vec::new(),
+            variants: Vec::new(),
+            kept: Vec::new(),
+            retired: Vec::new(),
+            primary: Vec::new(),
+            automatic: Vec::new(),
+            every_mention: Vec::new(),
+            absorbed: Vec::new(),
+            dropped: Vec::new(),
+        };
+        let mut variants = Vec::new();
+        let mut targets: HashMap<u64, (u64, u64)> = HashMap::new();
+        let mut absorbed: BTreeMap<u64, Vec<String>> = BTreeMap::new();
+        for (wording, original) in &kept {
+            let name = wording.name.as_ref().expect("kept wordings have a name");
+            let own = store.identity(&name.name);
+            let root = store.root(&name.name);
+            let target = store.identity(&root);
+            if target != own {
+                let keys = absorbed.entry(target).or_default();
+                if !keys.contains(&name.name) {
+                    keys.push(name.name.clone());
+                }
+            }
+            targets.insert(wording.id, (own, target));
+            let shown = store.view(&root);
+            variants.push(SavedVariant {
+                id: wording.id,
+                original: original.clone(),
+                identity: own,
+                category: shown.category,
+                replacement: shown.alias.clone(),
+                mentions: wording.mentions.clone(),
+                source_variant: wording.source,
+                kept: wording.keep.unwrap_or(wording.keep_default),
+                keep_default: wording.keep_default,
+                priority: wording.priority,
+                detected: wording.detected,
+                recognizer: wording.recognizer,
+                mid_sentence: wording.mid_sentence,
+                cues: wording.cues.clone(),
+                managed: wording.managed,
+                own: (wording.own.as_ref())
+                    .filter(|own| live(&own.name))
+                    .map(|own| store.identity(&own.name)),
+                surname: wording.surname,
+            });
+            if let Some(keep) = wording.keep {
+                policy.kept.push((wording.id, keep));
+            }
+            if wording.automatic {
+                policy.automatic.push(wording.id);
+            }
+            if wording.every_mention {
+                policy.every_mention.push(wording.id);
+            }
+        }
+        policy.variants = links(&kept, &targets);
+        policy.absorbed = absorbed.into_iter().collect();
+        // A replaced occurrence restores to its name's wording, or, the
+        // name forgotten, to its alias.
+        let mut steps = Vec::new();
+        let mut applied = Vec::new();
+        for occurrence in &self.applied {
+            let alias = at(&occurrence.range);
+            let before = if live(&occurrence.name.name) {
+                wording_of(&occurrence.name)?
+            } else {
+                alias.clone()
+            };
+            let identity = store.identity(&occurrence.name.name);
+            steps.push(SavedStep {
+                identity,
+                before,
+                after: alias,
+                category: views[&occurrence.name.name].category,
+                predecessor: None,
+            });
+            applied.push(Applied2 {
+                id: occurrence.id,
+                range: occurrence.range.clone(),
+                step: steps.len() - 1,
+            });
+        }
+        let assignments = (self.assignments.iter())
+            .filter(|a| live(&a.name))
+            .map(|a| Assignment2 {
+                id: a.id,
+                range: a.range.clone(),
+                identity: store.identity(&a.name),
+            })
+            .collect();
+        let exclusions = (self.exclusions.iter())
+            .map(|e| Exclusion2 {
+                id: e.id,
+                range: e.range.clone(),
+                original: at(&e.range),
+                identity: (e.name.as_ref())
+                    .filter(|name| live(name))
+                    .map(|name| store.identity(name)),
+                silent: e.silent,
+            })
+            .collect();
+        // An owner reads as the name it shows as.
+        let mut owners: HashMap<u64, u64> = HashMap::new();
+        for (name, owner) in &self.owners {
+            if live(name) && live(owner) {
+                let id = store.identity(name);
+                let root = store.root(owner);
+                owners.insert(id, store.identity(&root));
+            }
+        }
+        let mut normalized: Vec<(Category, String, u64)> = (variants.iter())
+            .map(|v| {
+                let (_, target) = targets[&v.id];
+                (v.category, normalization_key(&v.original, v.category), target)
+            })
+            .collect();
+        normalized.sort_by(|a, b| (a.0 as u8, &a.1, a.2).cmp(&(b.0 as u8, &b.1, b.2)));
+        normalized.dedup();
+        let ids = std::mem::take(&mut store.ids);
+        let identities = (ids.into_iter())
+            .map(|(id, key)| {
+                let view = store.view(&key);
+                Identity {
+                    id,
+                    alias: view.alias,
+                    category: view.category,
+                    owner: owners.get(&id).copied(),
+                    key,
+                    custom_alias: view.custom,
+                }
+            })
+            .collect();
+        Ok(Saved2 {
+            format: FORMAT_2,
+            variants,
+            pending,
+            annotation_counters: self.annotation_counters,
+            steps,
+            applied,
+            assignments,
+            exclusions,
+            provenance_id: self.provenance_id,
+            identities,
+            policy,
+            normalized,
+            occupied_tokens: Vec::new(),
+            reserved_tokens: Vec::new(),
+            next_id: store.next_id,
+            manual_priority: self.manual_priority,
+            awaiting_discovery,
+        })
+    }
+
+    /// This review moved by `by` into a table where `alias` gives a name's
+    /// alias, with `text`, the text it was saved with, as it reads there:
+    /// each reference mapped, each replaced occurrence given its name's
+    /// alias there and later positions moved by the difference. A Keep or
+    /// Not a name whose name did not come keeps no name, an owner pair
+    /// stays only when both its names came, and nothing is left off.
+    pub fn translated(
+        mut self,
+        text: &str,
+        by: &Translation,
+        alias: &dyn Fn(&str) -> Option<String>,
+    ) -> (SavedReview, String) {
+        let name = |id: &NameId| by.names.get(id).cloned().unwrap_or_else(|| id.clone());
+        let reference = |r: &NameRef| {
+            (by.wordings.get(r).cloned()).unwrap_or_else(|| NameRef {
+                name: name(&r.name),
+                wording: r.wording,
+            })
+        };
+        for wording in &mut self.wordings {
+            wording.name = wording.name.as_ref().map(reference);
+            wording.own = wording.own.as_ref().map(reference);
+        }
+        // Each occurrence's new text, in source order.
+        let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+        for applied in &mut self.applied {
+            applied.name = reference(&applied.name);
+            if let Some(alias) = alias(&applied.name.name)
+                && text.get(applied.range.clone()) != Some(alias.as_str())
+            {
+                edits.push((applied.range.clone(), alias));
+            }
+        }
+        for assignment in &mut self.assignments {
+            assignment.name = name(&assignment.name);
+        }
+        for exclusion in &mut self.exclusions {
+            exclusion.name = (exclusion.name.as_ref()).and_then(|id| by.names.get(id).cloned());
+        }
+        self.owners.retain(|(a, b)| by.names.contains_key(a) && by.names.contains_key(b));
+        for (a, b) in &mut self.owners {
+            *a = name(a);
+            *b = name(b);
+        }
+        self.left_off.clear();
+        let mut moved = String::with_capacity(text.len());
+        let mut from = 0;
+        for (range, alias) in &edits {
+            moved.push_str(&text[from..range.start]);
+            moved.push_str(alias);
+            from = range.end;
+        }
+        moved.push_str(&text[from..]);
+        let lengths: Vec<(Range<usize>, usize)> =
+            (edits.iter()).map(|(range, alias)| (range.clone(), alias.len())).collect();
+        let shift = |range: &mut Range<usize>| {
+            *range = moved_to(&lengths, range.start, false)..moved_to(&lengths, range.end, true);
+        };
+        for wording in &mut self.wordings {
+            wording.mentions.iter_mut().for_each(shift);
+        }
+        self.pending.iter_mut().for_each(|m| shift(&mut m.range));
+        self.applied.iter_mut().for_each(|a| shift(&mut a.range));
+        self.assignments.iter_mut().for_each(|a| shift(&mut a.range));
+        self.exclusions.iter_mut().for_each(|e| shift(&mut e.range));
+        (self, moved)
+    }
+}
+
+/// Where position `at` lands after `edits` (ranges in source order, with
+/// their new lengths): moved by every edit before it; inside one, at its
+/// start, or its end for the `end` of a range.
+fn moved_to(edits: &[(Range<usize>, usize)], at: usize, end: bool) -> usize {
+    let mut delta = 0isize;
+    for (range, len) in edits {
+        if range.end <= at {
+            delta += *len as isize - range.len() as isize;
+        } else if at <= range.start {
+            break;
+        } else {
+            let start = range.start.saturating_add_signed(delta);
+            return if end { start + len } else { start };
+        }
+    }
+    at.saturating_add_signed(delta)
+}
+
+/// The policy's links: a wording's own where the identity its spelling
+/// leads to is not the one it shows as, or where propagation made it.
+/// Seeds come before the spellings that follow them.
+fn links(kept: &[(&SavedWording, String)], targets: &HashMap<u64, (u64, u64)>) -> Vec<(u64, u64)> {
+    let sources: HashMap<u64, Option<u64>> = kept.iter().map(|(w, _)| (w.id, w.source)).collect();
+    let depth = |id: u64| {
+        std::iter::successors(Some(id), |id| sources.get(id).copied().flatten())
+            .take(sources.len() + 1)
+            .count()
+    };
+    let mut order: Vec<&SavedWording> = kept.iter().map(|(w, _)| *w).collect();
+    order.sort_by_key(|w| (depth(w.id), w.id));
+    let mut links: BTreeMap<u64, u64> = BTreeMap::new();
+    for wording in order {
+        let (own, target) = targets[&wording.id];
+        // What the policy gives it now: the first link along its spelling.
+        let followed = std::iter::successors(Some(wording.id), |id| sources.get(id).copied().flatten())
+            .take(sources.len() + 1)
+            .find_map(|id| links.get(&id).copied())
+            .unwrap_or(own);
+        if followed != target || wording.automatic {
+            links.insert(wording.id, target);
+        }
+    }
+    links.into_iter().collect()
+}
+
+/// The identities a restore makes: one per name, numbered from the saved
+/// review's next id in the order they are asked for.
+struct Store<'a> {
+    names: &'a dyn Names,
+    /// The names the saved review refers to.
+    referred: &'a HashMap<NameId, NameView>,
+    /// Others read since: the names those show as.
+    read: HashMap<NameId, NameView>,
+    /// A name → the name it shows as.
+    roots: HashMap<NameId, NameId>,
+    ids: BTreeMap<u64, NameId>,
+    next_id: u64,
+}
+
+impl Store<'_> {
+    fn identity(&mut self, name: &NameId) -> u64 {
+        if let Some((id, _)) = self.ids.iter().find(|(_, key)| *key == name) {
+            return *id;
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.ids.insert(id, name.clone());
+        id
+    }
+
+    /// The name `name` shows as.
+    fn root(&mut self, name: &NameId) -> NameId {
+        if let Some(root) = self.roots.get(name) {
+            return root.clone();
+        }
+        let root = match self.names.shown(name) {
+            Some(view) => {
+                let root = view.id.clone();
+                self.read.entry(root.clone()).or_insert(view);
+                root
+            }
+            None => name.clone(),
+        };
+        self.roots.insert(name.clone(), root.clone());
+        root
+    }
+
+    /// `name` as the table holds it: one the review refers to, or one
+    /// another shows as.
+    fn view(&self, name: &NameId) -> NameView {
+        (self.referred.get(name))
+            .or_else(|| self.read.get(name))
+            .cloned()
+            .expect("a name the table answered for")
+    }
+}
+
+#[cfg(test)]
+#[path = "saved3_tests.rs"]
+mod tests;

@@ -11,6 +11,11 @@ use super::{
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, fmt, ops::Range, sync::Arc};
 
+/// Format 3: positions and references into the owner's names table
+/// (docs/specs/names-saved.md). Nothing saves it yet (#1622).
+#[path = "saved3.rs"]
+pub mod v3;
+
 /// The format this build writes. A newer one is refused, never guessed at.
 /// Format 2 gives each identity its mapping id; a review of format 1 gets
 /// them at load ([`Review::fill_keys`]).
@@ -197,6 +202,11 @@ pub enum RestoreError {
     Newer(u32),
     /// Its ranges or references do not fit the text it was given.
     Mismatch,
+    /// Of format 1 or 2, where format 3 was asked for: only the converter
+    /// reads it.
+    Unconverted,
+    /// It refers to this name, which the table it was opened with lacks.
+    UnknownName(crate::names::NameId),
 }
 
 impl fmt::Display for RestoreError {
@@ -204,6 +214,10 @@ impl fmt::Display for RestoreError {
         match self {
             Self::Newer(_) => f.write_str("This review was saved by a newer mdoc."),
             Self::Mismatch => f.write_str("The saved review does not match the document."),
+            Self::Unconverted => f.write_str("This review was saved by an older mdoc."),
+            Self::UnknownName(_) => {
+                f.write_str("The saved review refers to a name its Project does not hold.")
+            }
         }
     }
 }
@@ -298,6 +312,17 @@ impl Review {
     /// discovery runs only for a review saved while it waited for discovery;
     /// undo starts afresh, as for a document just opened.
     pub fn restore(saved: SavedReview, source: &str, history: u64) -> Result<Self, RestoreError> {
+        Self::restore_over(saved, source, None, history)
+    }
+
+    /// As [`Review::restore`]; with `names`, its door is that table, which
+    /// holds its identities' ids, and the aliases shown are the table's.
+    fn restore_over(
+        saved: SavedReview,
+        source: &str,
+        names: Option<Arc<dyn crate::names::Names>>,
+        history: u64,
+    ) -> Result<Self, RestoreError> {
         if saved.format > FORMAT {
             return Err(RestoreError::Newer(saved.format));
         }
@@ -381,12 +406,20 @@ impl Review {
             merged_away: Default::default(),
             merges_sent: Default::default(),
         };
-        // Its own door, until its document's owner gives one, holds every
-        // alias it holds or was given to keep.
-        let names = super::local_names::LocalNames::new();
-        names.attach_as(&mut review, true);
-        names.learn(saved.occupied_tokens);
-        names.reserve(saved.reserved_tokens);
+        match names {
+            Some(names) => {
+                review.set_names(names);
+                review.sync_identity_variants();
+            }
+            // Its own door, until its document's owner gives one, holds
+            // every alias it holds or was given to keep.
+            None => {
+                let names = super::local_names::LocalNames::new();
+                names.attach_as(&mut review, true);
+                names.learn(saved.occupied_tokens);
+                names.reserve(saved.reserved_tokens);
+            }
+        }
         // Saved from this text: it counts as scanned, unless the caller
         // knows it may not be (`Review::owe_whole_text`).
         review.mark_scanned();
