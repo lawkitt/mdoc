@@ -838,6 +838,31 @@ fn a_category_change_keeps_a_current_alias_as_the_model_does() {
     check::run_against(VaultCore::new(), &ops, true).expect("the model's restorations");
 }
 
+/// Decision 88: a category change undone takes back the generated alias
+/// the name left last, PERSON_1, not the one it took last, PERSON_8
+/// (survey seed 2295 shrunk). The model still reads it the other way
+/// (#1589), so the door runs alone.
+#[test]
+fn undoing_a_category_change_takes_back_the_alias_shown_last() {
+    use generate::op;
+    let ops = [
+        op(Kind::AddDocument, 0, 872, 0),
+        op(Kind::AddDocument, 1, 47911, 0),
+        op(Kind::AddDocument, 2, 17995, 0),
+        op(Kind::Name, 48595, 7626, 7008),
+        op(Kind::Rename, 41591, 24442, 33374),
+        op(Kind::AddDocument, 27185, 22084, 61760),
+        op(Kind::Undo, 39945, 0, 0),
+        op(Kind::SetCategory, 22291, 56117, 42841),
+        op(Kind::Undo, 57173, 38158, 52479),
+    ];
+    let harness = check::run(VaultCore::new(), &ops).expect("the rules");
+    assert_eq!(
+        harness.core.shown_alias(DocId(4), 3).as_deref(),
+        Some("PERSON_1")
+    );
+}
+
 /// Every way the door is run, how many of the model's 3000 sequences
 /// pass, and each rule that fails with how often and its first seed
 /// shrunk; it outlasts nextest's timeout: `cargo test -p mdoc-vault --test
