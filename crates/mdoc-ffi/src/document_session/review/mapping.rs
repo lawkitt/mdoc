@@ -411,7 +411,11 @@ impl ReviewText {
                 } else if ranges.len() == review.identity_count(identity) && alias.is_some() {
                     identity
                 } else {
-                    review.new_identity(category.unwrap_or(current.category))
+                    // Split off: a new name holding the mentions' wording.
+                    let wording = (ranges.iter())
+                        .find_map(|(start, end)| review.mention_wording(&(*start..*end)))
+                        .ok_or("Entity is no longer available.")?;
+                    review.split_identity(category.unwrap_or(current.category), &wording)?
                 };
                 if let Some(category) = category {
                     review.recategorize_identity(target, category)?;
@@ -485,11 +489,11 @@ impl ReviewText {
                 let target = match target {
                     Some(target) => target,
                     None => {
-                        let category = review
+                        let variant = review
                             .variant(group)
-                            .ok_or("Variant is no longer available.")?
-                            .category;
-                        review.new_identity(category)
+                            .ok_or("Variant is no longer available.")?;
+                        let (category, wording) = (variant.category, variant.original.clone());
+                        review.split_identity(category, &wording)?
                     }
                 };
                 review
@@ -502,7 +506,10 @@ impl ReviewText {
                     .applied_occurrence(id)
                     .ok_or("Replacement is no longer available.")?
                     .clone();
-                let target = target.unwrap_or_else(|| review.new_identity(selected.step.category));
+                let target = match target {
+                    Some(target) => target,
+                    None => review.split_identity(selected.step.category, selected.step.original())?,
+                };
                 review
                     .identity(target)
                     .ok_or("Identity is no longer available.")?;

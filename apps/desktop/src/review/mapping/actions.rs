@@ -416,7 +416,11 @@ impl DocumentView {
                 } else if ranges.len() == review.identity_count(identity) && alias.is_some() {
                     identity
                 } else {
-                    review.new_identity(category.unwrap_or(current.category))
+                    // Split off: a new name holding the mentions' wording.
+                    let wording = (ranges.iter())
+                        .find_map(|(start, end)| review.mention_wording(&(*start..*end)))
+                        .ok_or(text::ENTITY_NO_LONGER_AVAILABLE)?;
+                    review.split_identity(category.unwrap_or(current.category), &wording)?
                 };
                 if let Some(category) = category {
                     review.recategorize_identity(target, category)?;
@@ -487,9 +491,14 @@ impl DocumentView {
                 }) {
                     return Err(text::CANDIDATE_CHANGED.into());
                 }
-                let target = target.unwrap_or_else(|| {
-                    review.new_identity(review.variant(group).unwrap().category)
-                });
+                let target = match target {
+                    Some(target) => target,
+                    None => {
+                        let variant = review.variant(group).unwrap();
+                        let (category, wording) = (variant.category, variant.original.clone());
+                        review.split_identity(category, &wording)?
+                    }
+                };
                 review
                     .identity(target)
                     .ok_or(text::IDENTITY_NO_LONGER_AVAILABLE)?;
@@ -500,7 +509,10 @@ impl DocumentView {
                     .applied_occurrence(id)
                     .ok_or(text::REPLACEMENT_NO_LONGER_AVAILABLE)?
                     .clone();
-                let target = target.unwrap_or_else(|| review.new_identity(selected.step.category));
+                let target = match target {
+                    Some(target) => target,
+                    None => review.split_identity(selected.step.category, selected.step.original())?,
+                };
                 review
                     .identity(target)
                     .ok_or(text::IDENTITY_NO_LONGER_AVAILABLE)?;

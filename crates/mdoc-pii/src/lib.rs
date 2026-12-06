@@ -622,6 +622,19 @@ impl Review {
     pub fn applied_occurrence(&self, id: u64) -> Option<&Applied> {
         self.tracking.get(id)
     }
+    /// The wording a mention at `range` stands for: its proposal's, or the
+    /// original its replacement restores.
+    pub fn mention_wording(&self, range: &Range<usize>) -> Option<Arc<str>> {
+        (self.candidates().iter())
+            .find(|c| c.range == *range)
+            .and_then(|c| self.variant(c.variant))
+            .map(|variant| variant.original.clone())
+            .or_else(|| {
+                (self.applied().iter())
+                    .find(|a| a.range == *range)
+                    .map(|a| a.step.original_shared().clone())
+            })
+    }
     pub fn assignments(&self) -> &[Assignment] {
         &self.tracking.assignments
     }

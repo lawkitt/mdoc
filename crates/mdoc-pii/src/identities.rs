@@ -2020,6 +2020,17 @@ impl Review {
     /// A new identity's id and alias from its door, a name holding
     /// `wording` (or, with none, only the alias): the alias is its for good.
     pub(super) fn issue(&mut self, category: Category, wording: Option<&str>) -> (String, String) {
+        // Refused for another reason (a failed write): the alias is held
+        // here only, for the Vault's own moves until #1595 c.
+        (self.named(category, wording))
+            .unwrap_or_else(|_| (super::new_key(), self.next_alias(category)))
+    }
+    /// [`Self::issue`], or the door's refusal.
+    fn named(
+        &mut self,
+        category: Category,
+        wording: Option<&str>,
+    ) -> Result<(String, String), NameError> {
         loop {
             let alias = self.next_alias(category);
             // The door's own next alias is a generated one, not custom.
@@ -2033,11 +2044,9 @@ impl Review {
                 (None, None) => Err(NameError::NoWording),
             };
             match made {
-                Ok(id) => return (id, alias),
+                Ok(id) => return Ok((id, alias)),
                 Err(NameError::AliasHeld { .. }) => continue,
-                // Refused for another reason (a failed write): the alias
-                // is held here only.
-                Err(_) => return (super::new_key(), alias),
+                Err(refused) => return Err(refused),
             }
         }
     }
@@ -2144,9 +2153,26 @@ impl Review {
     pub(super) fn new_identity_for(&mut self, category: Category, wording: &str) -> u64 {
         self.new_identity_with(category, Some(wording))
     }
+    /// A new identity that mentions of another split off to, its name
+    /// holding `wording` in the door; none when the door refuses it
+    /// (rollup #1630, finding 7).
+    pub fn split_identity(&mut self, category: Category, wording: &str) -> Result<u64, String> {
+        self.revision.advance();
+        let (key, alias) = (self.named(category, Some(wording))).map_err(|e| e.to_string())?;
+        Ok(self.add_identity(category, Some(wording.into()), key, alias))
+    }
     fn new_identity_with(&mut self, category: Category, wording: Option<&str>) -> u64 {
         self.revision.advance();
         let (key, alias) = self.issue(category, wording);
+        self.add_identity(category, wording.map(Into::into), key, alias)
+    }
+    fn add_identity(
+        &mut self,
+        category: Category,
+        wording: Option<String>,
+        key: String,
+        alias: String,
+    ) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.identities.add(Identity {
@@ -2158,7 +2184,7 @@ impl Review {
             custom_alias: false,
         });
         if let Some(wording) = wording {
-            self.identities.index_wording(wording, category, id, true);
+            self.identities.index_wording(&wording, category, id, true);
         }
         id
     }

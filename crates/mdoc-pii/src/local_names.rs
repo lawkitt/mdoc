@@ -500,6 +500,22 @@ impl Table {
             to_custom: self.names[at].custom,
         })
     }
+    /// Links `name` into `into`, as a merge checks them: both live, `name`
+    /// shown as itself, `into` not shown as `name`, one category.
+    fn link(&mut self, name: &str, into: &str) -> Result<(), NameError> {
+        let (at, target) = (self.live(name)?, self.live(into)?);
+        if self.shown(at) != at {
+            return Err(NameError::Merged(name.to_string()));
+        }
+        if self.shown(target) == at {
+            return Err(NameError::SameGroup);
+        }
+        if self.names[at].category != self.names[target].category {
+            return Err(NameError::OtherCategory);
+        }
+        self.names[at].merged_into = Some(into.to_string());
+        Ok(())
+    }
     /// The group `at` shows in, its names not forgotten.
     fn group(&self, at: usize) -> Vec<usize> {
         let root = self.shown(at);
@@ -654,17 +670,7 @@ impl Names for LocalNames {
     }
     fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError> {
         self.step(|table| {
-            let (at, target) = (table.live(name)?, table.live(into)?);
-            if table.shown(at) != at {
-                return Err(NameError::Merged(name.to_string()));
-            }
-            if table.shown(target) == at {
-                return Err(NameError::SameGroup);
-            }
-            if table.names[at].category != table.names[target].category {
-                return Err(NameError::OtherCategory);
-            }
-            table.names[at].merged_into = Some(into.to_string());
+            table.link(name, into)?;
             Ok(NameStepKind::Merge {
                 name: name.to_string(),
                 into: into.to_string(),
@@ -760,12 +766,10 @@ impl LocalNames {
                     table.rename(name, to)?;
                     table.names[at].custom = *to_custom;
                 }
+                // A merge done again passes the merge's checks: it never
+                // makes a cycle (rollup #1630, finding 5).
                 NameStepKind::Merge { name, into } => {
-                    let at = table.live(name)?;
-                    if table.names[at].merged_into.is_some() {
-                        return Err(NameError::Changed);
-                    }
-                    table.names[at].merged_into = Some(into.clone());
+                    table.link(name, into).map_err(|_| NameError::Changed)?;
                 }
                 NameStepKind::Unmerge { name, from } => {
                     let at = table.live(name)?;
@@ -944,5 +948,19 @@ mod tests {
                 by: first
             })
         );
+    }
+
+    /// Rollup #1630, finding 5: a merge done again passes the merge's
+    /// checks, so it never links two names into a cycle.
+    #[test]
+    fn a_merge_done_again_never_makes_a_cycle() {
+        let names = LocalNames::new();
+        let person = |wording| names.new_name(Category::Person, &[wording], None).unwrap();
+        let (ann, bob) = (person("Ann")[0].name.clone(), person("Bob")[0].name.clone());
+        let mut first = names.merge(&ann, &bob).unwrap();
+        names.undo(&mut first).unwrap();
+        names.merge(&bob, &ann).unwrap();
+        assert_eq!(names.redo(&mut first), Err(NameError::Changed));
+        assert_eq!(names.name(&ann).unwrap().merged_into, None);
     }
 }
