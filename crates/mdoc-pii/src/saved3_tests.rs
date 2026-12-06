@@ -662,6 +662,37 @@ fn occurrences_of_names_merged_then_forgotten_apart_keep_their_own_names() {
     assert_eq!(restored.save_names().unwrap().applied, saved.applied);
 }
 
+/// #1653, item 1, with one spelling: an occurrence of a name merged into
+/// another holding the same wording keeps its own name, and after that
+/// name is forgotten alone it shows as that name's alias.
+#[test]
+fn a_merged_name_s_occurrence_of_a_shared_wording_keeps_its_own_name() {
+    let source = "Alex met Alex.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let alex = review.add_manual(source, 0..4, Category::Person).unwrap();
+    let alex = review.variant_identity(alex).unwrap();
+    let other = review.new_identity(Category::Person);
+    review.commit_assignment(0, 9..13, other);
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    let door = door(&review);
+    let key = review.identity(other).unwrap().key.clone();
+    let own = door.name(&key).unwrap().alias;
+    review.merge_identity(other, alex).unwrap();
+    let (plans, _) = review.merged_occurrences(&[(other, alex)]);
+    let text = review.rewrite(&text, &plans, 1);
+    door.forget(&key).unwrap();
+    let saved = review.save_names().unwrap();
+    assert_eq!(saved.applied[1].name.name, key);
+    let restored = Review::restore_names(saved.clone(), &text, door.clone(), 0).unwrap();
+    let shown: Vec<String> = (restored.render(&text).into_iter())
+        .map(|(_, alias)| alias)
+        .collect();
+    assert_eq!(shown, [own]);
+    assert_eq!(restored.save_names().unwrap().applied, saved.applied);
+}
+
 /// #1653, item 1 (B): a pending wording of a name forgotten since is left
 /// out of the save, so it does not come back a proposal.
 #[test]
@@ -701,16 +732,14 @@ fn a_pinned_mention_of_a_name_merged_since_applies_its_group_s_alias() {
         review.identity(other).unwrap(),
     );
     door.merge(&other.key, &alex.key).unwrap();
-    let restored = Review::restore_names(saved, source, door.clone(), 0).unwrap();
-    let plans: Vec<_> = (restored
-        .pending_plans(source, &HashMap::new())
-        .unwrap()
-        .into_iter())
-    .map(|plan| {
-        let key = restored.identity(plan.identity).unwrap().key.clone();
-        (plan.range, plan.after.to_string(), key)
-    })
-    .collect();
+    let mut restored = Review::restore_names(saved, source, door.clone(), 0).unwrap();
+    let pending = restored.pending_plans(source, &HashMap::new()).unwrap();
+    let plans: Vec<_> = (pending.iter())
+        .map(|plan| {
+            let key = restored.identity(plan.identity).unwrap().key.clone();
+            (plan.range.clone(), plan.after.to_string(), key)
+        })
+        .collect();
     assert_eq!(
         plans,
         [
@@ -718,6 +747,13 @@ fn a_pinned_mention_of_a_name_merged_since_applies_its_group_s_alias() {
             (9..13, alex.alias.clone(), other.key.clone()),
         ]
     );
+    // Applied and saved, the pinned occurrence is still its own name's.
+    let text = restored.rewrite(source, &pending, 1);
+    let saved = restored.save_names().unwrap();
+    let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();
+    assert_eq!(names, [&alex.key, &other.key]);
+    let again = Review::restore_names(saved.clone(), &text, door, 0).unwrap();
+    assert_eq!(again.save_names().unwrap().applied, saved.applied);
 }
 
 /// #1653, item 6: a wording saved with no name, and no other spelling of
@@ -754,4 +790,47 @@ fn a_proposal_with_no_name_comes_back_from_its_mentions_and_category() {
     // Saved again, it is a name's wording.
     let again = restored.save_names().unwrap();
     assert!(again.wordings[0].name.is_some());
+}
+
+/// #1653, item 6, with two spellings of one proposal: both are its name's
+/// wordings, so both apply, save and revert.
+#[test]
+fn a_proposal_with_two_spellings_comes_back_holding_both() {
+    let source = "Ann met ANN.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    review.add_manual(source, 8..11, Category::Person).unwrap();
+    let mut saved = review.save_names().unwrap();
+    assert_eq!(saved.wordings.len(), 2);
+    for wording in &mut saved.wordings {
+        wording.name = None;
+        wording.category = Some(Category::Person);
+    }
+    let door = crate::local_names::LocalNames::new();
+    let mut restored = Review::restore_names(round_trip(&saved), source, door.clone(), 0).unwrap();
+    let identities: std::collections::HashSet<u64> = (restored.candidates().iter())
+        .filter_map(|c| restored.variant_identity(c.variant))
+        .collect();
+    assert_eq!(identities.len(), 1, "one proposal");
+    let identity = restored
+        .identity(*identities.iter().next().unwrap())
+        .unwrap();
+    let held: Vec<String> = (door.name(&identity.key).unwrap().wordings.iter())
+        .map(|(_, w)| w.to_string())
+        .collect();
+    assert_eq!(held, ["Ann", "ANN"]);
+    let plans = restored.pending_plans(source, &HashMap::new()).unwrap();
+    assert_eq!(plans.len(), 2);
+    let text = restored.rewrite(source, &plans, 1);
+    let again = restored.save_names().expect("both spellings saved");
+    assert_eq!(again.applied.len(), 2);
+    let ids: std::collections::HashSet<u64> = restored.applied().iter().map(|a| a.id).collect();
+    let mut edits = restored.reversion_edits(&text, &ids).unwrap();
+    edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    let mut reverted = text.clone();
+    for (range, wording) in edits {
+        reverted.replace_range(range, &wording);
+    }
+    assert_eq!(reverted, source);
 }
