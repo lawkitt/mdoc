@@ -538,13 +538,24 @@ impl NamesCore for VaultCore {
             Step::Table(mut step) => {
                 entry.door.undo(&mut step).map_err(undo_refused)?;
                 // Each other step that checks a name the undo changed
-                // (Decision 52).
+                // takes its revision (Decision 52), unless another name it
+                // checks changed since: one `at` stands for all its names,
+                // and that change must still block it, as the model's
+                // per-name checks do.
+                let owner = self.places[&place].owner.as_ref().expect("a table");
+                let table = self.vault.names(owner).expect("a table").table();
+                let changed_at = |id: &NameId| {
+                    (table.names.iter().find(|name| &name.id == id)).map_or(0, |name| name.changed)
+                };
                 let changed = checked(&step.kind);
                 for other in &mut entry.undo {
-                    if let Step::Table(other) = other
-                        && checked(&other.kind).iter().any(|id| changed.contains(id))
-                    {
-                        other.at = step.at;
+                    if let Step::Table(other) = other {
+                        let checks = checked(&other.kind);
+                        let shares = checks.iter().any(|id| changed.contains(id));
+                        let untouched = (checks.iter()).filter(|id| !changed.contains(id));
+                        if shares && untouched.into_iter().all(|id| changed_at(id) <= other.at) {
+                            other.at = step.at;
+                        }
                     }
                 }
             }
@@ -818,6 +829,35 @@ fn undoing_a_category_change_then_its_merge_restores_both() {
     let (model_outcomes, model_rows) = undo_a_category_then_its_merge(Model::new());
     assert_eq!(model_outcomes, outcomes);
     assert_eq!(rows, model_rows, "the door's table is the model's");
+}
+
+/// One document merges Boris into Anna and changes the group's category;
+/// the names list renames Anna; the document unmerges Boris and undoes
+/// that. The category's Undo is then `Changed`: undoing the unmerge
+/// changed Boris alone, and must not hide Anna's rename (Decision 52).
+fn undo_after_another_rename<C: NamesCore>(mut core: C) -> Vec<Outcome> {
+    let boris = two_merged(&mut core);
+    let mut outcomes = vec![core.set_category(&boris, model::Category::Organization)];
+    let anna = (core.names(PlaceId(1)).into_iter())
+        .find(|view| view.link.is_none())
+        .expect("the group's root")
+        .alias;
+    let row = At::Row {
+        place: PlaceId(1),
+        alias: anna,
+    };
+    outcomes.push(core.rename(&row, "CLIENT"));
+    outcomes.push(core.unmerge(&boris));
+    outcomes.push(core.undo(DocId(1)));
+    outcomes.push(core.undo(DocId(1)));
+    outcomes
+}
+
+#[test]
+fn an_undo_does_not_hide_another_rename_of_a_name_its_step_checks() {
+    let outcomes = undo_after_another_rename(VaultCore::new());
+    assert_eq!(outcomes.last(), Some(&Err(Refusal::Changed)));
+    assert_eq!(outcomes, undo_after_another_rename(Model::new()));
 }
 
 /// Seed 189 of the survey, shrunk: a name renamed back to a generated
