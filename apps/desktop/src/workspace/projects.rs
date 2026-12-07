@@ -79,7 +79,7 @@ pub(in crate::workspace) struct ProjectsState {
     pub(in crate::workspace) new_project: Option<new_project::NewProjectSheet>,
     pub(in crate::workspace) new_project_group: gpui::FocusHandle,
     /// Each Project's names as the names list reads and changes them: a
-    /// stand-in until #1594's door is on the wave.
+    /// stand-in until the desktop reads the Vault's table (#1597).
     pub(in crate::workspace) names: crate::names::StandInTables,
 }
 

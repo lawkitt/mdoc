@@ -3,8 +3,8 @@
 //! (`docs/specs/names*.md`), and the random test that holds a core to it.
 //!
 //! - [`core::NamesCore`]: the stand-in for the core. [`model::Model`] is one;
-//!   the Vault's table and move function (#1594, #1595) plug in from their
-//!   own tests and run the same sequences.
+//!   the Vault's door plugs in from its own test (`mdoc-vault`'s
+//!   `names_model`) and runs the same sequences.
 //! - [`generate`]: random action sequences, from a seed.
 //! - [`check`]: the rules checked after every step (no alias names two
 //!   names; every document and reply restores each name where it stood; an

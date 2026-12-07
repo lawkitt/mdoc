@@ -39,7 +39,7 @@ pub struct Project {
     pub dismissed_hints: Vec<(String, String)>,
     /// Dismissed merge hints as pairs of name ids (#1527 Decision 82): a
     /// Forget leaves no wording of the name here. Replaces
-    /// `dismissed_hints` (#1596, #1602).
+    /// `dismissed_hints`, which goes with the old procedures (#1602).
     #[serde(default)]
     pub dismissed_hint_ids: Vec<(NameId, NameId)>,
 }
@@ -359,7 +359,7 @@ pub struct DocumentSummary {
     pub counts: Option<ReviewCounts>,
     /// The names its saved review refers to (#1527 Decision 34), for
     /// [`crate::Vault::names_in_use`]. Empty until saved reviews refer to
-    /// names by id (#1596).
+    /// names by id (#1622).
     #[serde(default)]
     pub names: Vec<NameId>,
 }
