@@ -251,9 +251,10 @@ impl DocumentSession {
     }
 
     /// Move to New Project, through the Vault: the document saved here
-    /// goes into a new Project named `name`, which keeps the merge hints
-    /// dismissed here. An Unfiled document's are only in this review until
-    /// then. Save first: the host opens the moved document again.
+    /// goes into a new Project named `name`, which keeps the merge hints of
+    /// its own names dismissed here or in its Project, not its Project's
+    /// others. An Unfiled document's are only in this review until then.
+    /// Save first: the host opens the moved document again.
     pub fn move_to_new_project_in_vault(
         &self,
         vault: Arc<Vault>,
@@ -266,7 +267,7 @@ impl DocumentSession {
             let id = (document.vault.as_ref())
                 .and_then(|place| place.id.clone())
                 .ok_or_else(|| CoreError::project("Move the document once it is saved."))?;
-            (id, document.review.dismissed_ids())
+            (id, document.review.own_dismissed_ids())
         };
         vault.move_to_new_project(&id, &name, dismissed)
     }
