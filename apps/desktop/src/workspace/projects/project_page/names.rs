@@ -108,6 +108,7 @@ impl Workspace {
             if Some(&view) != opened {
                 view.update(cx, |view, cx| view.follow_names(cx));
             }
+            self.reread_box_reply(&view, cx);
         }
         let unused = self.unused_project_names(id, cx);
         for view in self.open_members_of(id, cx) {
@@ -137,12 +138,19 @@ impl Workspace {
                 Some(id) if !projects.contains(&id) => projects.push(id),
                 Some(_) => {}
                 // An Unfiled document's table is its own.
-                None => view.update(cx, |view, cx| {
-                    let names = view.pii.review().names();
-                    if names.reload().unwrap_or(false) {
-                        view.follow_names(cx);
+                None => {
+                    let reloaded = view.update(cx, |view, cx| {
+                        let names = view.pii.review().names();
+                        let reloaded = names.reload().unwrap_or(false);
+                        if reloaded {
+                            view.follow_names(cx);
+                        }
+                        reloaded
+                    });
+                    if reloaded {
+                        self.reread_box_reply(&view, cx);
                     }
-                }),
+                }
             }
         }
         for id in projects {

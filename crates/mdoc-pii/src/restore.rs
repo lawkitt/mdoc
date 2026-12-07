@@ -167,6 +167,7 @@ fn entries_of(names: &[crate::names::NameView]) -> Vec<Entry> {
 
 /// One alias a reply's tokens are read over; who holds it is the
 /// caller's to know.
+#[derive(Clone)]
 pub struct Spelling<'a> {
     pub alias: &'a str,
     pub category: Category,
@@ -271,35 +272,108 @@ impl RestoreMap {
     pub fn from_names(names: Vec<crate::names::NameView>) -> Self {
         Self::build(entries_of(&names), retired_of(&names))
     }
-    /// `text`, a reply, restored from a table's names: each alias token
-    /// read over every alias of the names, current and earlier, forgotten
-    /// names' included ([`read_spellings`]), then restored as
-    /// [`Self::from_names`] restores its name. A token of a forgotten name
-    /// stays as written, never read as a looser spelling of another's
-    /// alias (names-replies.md, Restoring).
+    /// `text`, a reply, restored from a table's names: its tokens read as
+    /// [`Self::read_reply`] reads them, with no stored reply, then each
+    /// restored as [`Self::restore_tokens`] restores it.
     pub fn restore_reply(names: &[crate::names::NameView], text: &str) -> RestoredText {
+        let read = Self::read_reply(names, text, &HashMap::new());
+        Self::restore_tokens(names, text, &read)
+    }
+    /// The alias tokens of `text`, a reply, read over every alias of
+    /// `names`, current and earlier, forgotten names' included
+    /// ([`read_spellings`]): each token's range and the id of the name
+    /// holding its alias, `None` for one naming none. `kept` is what a
+    /// stored reply binds, each alias as written and the id it names: a
+    /// token of one takes that id, so after a move it keeps the
+    /// translated one whatever `names` give its alias now, also a spelling
+    /// they no longer hold, and stands where it is written, before a
+    /// longer alias over it. Only an alias new to the reply is read from
+    /// `names` (names-replies.md, Changing a reply; #1527 Decision 59).
+    pub fn read_reply(
+        names: &[crate::names::NameView],
+        text: &str,
+        kept: &HashMap<&str, &str>,
+    ) -> Vec<(Range<usize>, Option<crate::names::NameId>)> {
         let map = Self::build(entries_of(names), retired_of(names));
         let at: HashMap<&str, usize> = (map.identities.iter().enumerate())
             .map(|(index, identity)| (identity.id.as_str(), index))
             .collect();
+        let wording = |id: &str, alias: &str| {
+            (at.get(id)).map_or_else(|| Arc::from(alias), |&index| map.wordings[index].clone())
+        };
+        let mut spelled: Vec<(&str, &str)> = (kept.iter()).map(|(a, id)| (*a, *id)).collect();
+        spelled.sort_unstable();
+        let spelled: Vec<(&str, Spelling<'_>)> = (spelled.into_iter())
+            .map(|(alias, id)| {
+                let category = (names.iter().find(|name| name.id == id))
+                    .map_or(Category::Person, |name| name.category);
+                let spelling = Spelling {
+                    alias,
+                    category,
+                    custom: true,
+                    wording: wording(id, alias),
+                };
+                (id, spelling)
+            })
+            .collect();
         let current = (names.iter()).map(|name| (name, name.alias.as_str(), name.custom));
         let earlier = (names.iter())
             .flat_map(|name| (name.earlier.iter()).map(move |alias| (name, alias.as_str(), false)));
-        let (held, spellings): (Vec<&str>, Vec<Spelling<'_>>) = (current.chain(earlier))
-            .map(|(name, alias, custom)| {
-                let wording = (at.get(name.id.as_str()))
-                    .map_or_else(|| Arc::from(alias), |&index| map.wordings[index].clone());
-                let spelling = Spelling {
-                    alias,
-                    category: name.category,
-                    custom,
-                    wording,
-                };
-                (name.id.as_str(), spelling)
+        let held = (current.chain(earlier)).map(|(name, alias, custom)| {
+            let spelling = Spelling {
+                alias,
+                category: name.category,
+                custom,
+                wording: wording(&name.id, alias),
+            };
+            (name.id.as_str(), spelling)
+        });
+        let read = |entries: &[(&str, Spelling<'_>)]| {
+            let spellings: Vec<Spelling<'_>> = (entries.iter())
+                .map(|(_, spelling)| spelling.clone())
+                .collect();
+            (read_spellings(text, &spellings).into_iter())
+                .map(|(range, read)| (range, read.map(|k| entries[k].0.to_owned())))
+                .collect::<Vec<_>>()
+        };
+        let written = |range: &Range<usize>| text.get(range.clone()).and_then(|t| kept.get(t));
+        // A spelling it binds is a token where it stands, before a longer
+        // alias over it (#1589 lane 1, finding 1).
+        let bound: Vec<_> = (read(&spelled).into_iter())
+            .filter(|(range, _)| written(range).is_some())
+            .collect();
+        let all: Vec<_> = spelled.into_iter().chain(held).collect();
+        let free = (read(&all).into_iter()).filter(|(range, _)| {
+            !(bound.iter()).any(|(b, _)| b.start < range.end && range.start < b.end)
+        });
+        let mut tokens: Vec<_> = bound.iter().cloned().chain(free).collect();
+        tokens.sort_by_key(|(range, _)| range.start);
+        (tokens.into_iter())
+            .map(|(range, name)| match written(&range) {
+                Some(id) => (range, Some(id.to_string())),
+                None => (range, name),
             })
-            .unzip();
-        let read: Vec<_> = (read_spellings(text, &spellings).into_iter())
-            .map(|(range, spelling)| (range, spelling.and_then(|k| at.get(held[k]).copied())))
+            .collect()
+    }
+    /// `text` restored from a table's names with its tokens as read, each
+    /// a range and the id it names: a token restores to the primary
+    /// wording of the group its name shows in, as [`Self::from_names`]
+    /// restores it; one of a forgotten or unknown name, or of a group with
+    /// no wording, stays as written, unrecognized.
+    pub fn restore_tokens(
+        names: &[crate::names::NameView],
+        text: &str,
+        tokens: &[(Range<usize>, Option<crate::names::NameId>)],
+    ) -> RestoredText {
+        let map = Self::from_names(names.to_vec());
+        let at: HashMap<&str, usize> = (map.identities.iter().enumerate())
+            .map(|(index, identity)| (identity.id.as_str(), index))
+            .collect();
+        let read: Vec<_> = (tokens.iter())
+            .map(|(range, id)| {
+                let index = id.as_deref().and_then(|id| at.get(id).copied());
+                (range.clone(), index)
+            })
             .collect();
         map.restore_read(text, &read)
     }

@@ -7,8 +7,8 @@ use crate::workspace::{
     saving::document_writer::Target,
     sidebar::navigation::{Arrival, Stop},
 };
-use crate::{review::SavedReplyRow, ui::style};
-use gpui::{Context, PromptLevel, Window, prelude::*};
+use crate::{document::DocumentView, review::SavedReplyRow, ui::style};
+use gpui::{Context, Entity, PromptLevel, Window, prelude::*};
 use mdoc_pii::restore::RestoredText;
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{Reply, ReplyOwner, SharedFrom, VaultError};
@@ -192,9 +192,7 @@ impl Workspace {
                         });
                         match result {
                             Ok(reply) => {
-                                view.update(cx, |view, _| {
-                                    view.reply.mark_saved(&reply.id, revision)
-                                });
+                                view.update(cx, |view, _| view.reply.mark_saved(&reply, revision));
                                 // Edited in place: its page shows it as saved,
                                 // which is what Promote takes.
                                 if let Some(page) = self.reply_page.as_mut()
@@ -245,6 +243,36 @@ impl Workspace {
             self.open_reply(&id, window, cx);
         }
         cx.notify();
+    }
+
+    /// `view`'s box reads its saved reply again, with its owner's table, as
+    /// the Vault holds them now: a move translated its tokens (#1527
+    /// Decision 59), or another handle changed the table. A reply deleted
+    /// since, with the Project that owned it, leaves the box's text
+    /// unsaved, as a deletion here does.
+    pub(in crate::workspace) fn reread_box_reply(
+        &mut self,
+        view: &Entity<DocumentView>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(vault) = self.vault.vault().cloned() else {
+            return;
+        };
+        let Some(saved) = view.read_with(cx, |view, _| view.reply.saved_id()) else {
+            return;
+        };
+        match vault.reply_names(&saved) {
+            Ok((reply, table)) => view.update(cx, |view, cx| {
+                view.reread_reply(reply, &table);
+                cx.notify();
+            }),
+            Err(VaultError::NotFound { .. }) => view.update(cx, |view, cx| {
+                view.reply.forget_saved(&saved);
+                cx.notify();
+            }),
+            // Its next save says why.
+            Err(_) => {}
+        }
     }
 
     /// A reply could not be saved: say why. A box keeps its text, and a
