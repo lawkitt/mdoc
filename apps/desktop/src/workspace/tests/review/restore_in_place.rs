@@ -728,14 +728,9 @@ fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     let view = active(&tabs, cx);
     let ids = |view: &Entity<DocumentView>, cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
-            (view
-                .read(cx)
-                .pii
-                .review()
-                .export_identities_with_ids()
-                .iter())
-            .map(|(id, identity)| (*id, identity.alias.clone()))
-            .collect::<Vec<_>>()
+            (view.read(cx).pii.review().export_identities().into_iter())
+                .map(|identity| (identity.id, identity.alias))
+                .collect::<Vec<_>>()
         })
     };
     let reply = "PERSON_2 signs by DATE_1, then writes to ORG_1 and ORG_2.";
