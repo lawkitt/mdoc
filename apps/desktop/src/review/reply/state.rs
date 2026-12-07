@@ -31,17 +31,16 @@ struct Read {
     written: String,
 }
 
-/// The identity `key` names among `identities`: its own, else the one it
-/// was merged into.
+/// The name `key` shows as among `identities`, a door's names: the one it
+/// is merged into, else its own (a merged name keeps its own alias in the
+/// table, for an Unmerge).
 fn resolve<'a>(
     identities: &'a [ExportedIdentity],
     key: &str,
 ) -> Option<(usize, &'a ExportedIdentity)> {
     (identities.iter().enumerate())
-        .find(|(_, e)| e.id == key)
-        .or_else(|| {
-            (identities.iter().enumerate()).find(|(_, e)| e.absorbed.iter().any(|a| a == key))
-        })
+        .find(|(_, e)| e.absorbed.iter().any(|a| a == key))
+        .or_else(|| (identities.iter().enumerate()).find(|(_, e)| e.id == key))
 }
 
 /// The tab's AI reply as pasted, and its restoration against the tab's
