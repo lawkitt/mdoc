@@ -286,13 +286,7 @@ impl Workspace {
         if table.revision() == before && confirmed.is_none() {
             return Forgot::Done;
         }
-        let exported = crate::names::exported(&table.table());
         let ids: Vec<String> = group.iter().map(|name| name.id.clone()).collect();
-        let aliases: Vec<&str> = (group.iter())
-            .flat_map(|name| {
-                std::iter::once(name.alias.as_str()).chain(name.earlier.iter().map(String::as_str))
-            })
-            .collect();
         let originals: Vec<String> = (group.iter())
             .flat_map(|name| name.wordings.iter().map(|(_, wording)| wording.to_string()))
             .collect();
@@ -301,7 +295,7 @@ impl Workspace {
                 if !view.project.is(id) {
                     return;
                 }
-                view.forget_project_identity(&ids, &aliases, &originals, &exported, cx);
+                view.forget_names(&ids, &originals, cx);
             });
         }
         // A reply on show restores with the names as they are now.

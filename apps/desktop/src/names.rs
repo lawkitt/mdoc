@@ -24,11 +24,9 @@ pub(crate) fn exported(table: &mdoc_vault::NamesTable) -> Vec<mdoc_pii::restore:
     groups
 }
 
-/// The aliases `table`'s forgotten names held: a document never gives them
-/// out again.
-pub(crate) fn retired_aliases(table: &mdoc_vault::NamesTable) -> Vec<String> {
-    (table.names.iter())
-        .filter(|name| name.forgotten())
-        .flat_map(|name| std::iter::once(name.alias.clone()).chain(name.earlier.iter().cloned()))
-        .collect()
+/// The identity of `review` that shows name `id`, one with mentions
+/// first: its door keys each identity by the name it shows.
+pub(crate) fn identity_of(review: &mdoc_pii::Review, id: &str) -> Option<u64> {
+    (review.active_identities().into_iter())
+        .find(|&identity| review.identity(identity).is_some_and(|i| i.key == id))
 }

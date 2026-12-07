@@ -306,7 +306,7 @@ impl Workspace {
                 }
                 let renumbered = moved.renumbered;
                 self.took_move(&moved, gone.as_deref());
-                self.sync_members(&vault, &moved, &document, cx);
+                self.sync_members(&moved, &document, cx);
                 // The Project an Ask waited for: the one made, or the
                 // shared one it moved into (#1312).
                 let (into, shared) = match moving {
@@ -473,30 +473,17 @@ impl Workspace {
         self.tree.forget_project(id);
     }
 
-    /// The other open members of the Projects a move wrote take their names
-    /// as the Project's table holds them now: a name the move brought is
-    /// known, and every alias the table gave is taken, before any of them
-    /// can hand that alias to someone else. A move links no two names a
-    /// table held (names-build.md, invariant 8), so there is no merge to
-    /// follow.
+    /// The other open members of the Projects a move wrote show their names
+    /// as the Project's table holds them now, through the door: a name the
+    /// move brought is known. A move links no two names a table held
+    /// (names-build.md, invariant 8), so there is no merge to follow.
     pub(in crate::workspace::projects) fn sync_members(
         &mut self,
-        vault: &mdoc_vault::Vault,
         moved: &Moved,
         document: &VaultId,
         cx: &mut Context<Self>,
     ) {
         for project in moved.project.iter().chain(&moved.left) {
-            let owner = mdoc_vault::Owner::Project(project.id.clone());
-            let Ok(names) = vault.names(&owner) else {
-                continue;
-            };
-            let table = names.table();
-            let exported = crate::names::exported(&table);
-            let reserved: Vec<String> = (table.names.iter())
-                .flat_map(|name| std::iter::once(&name.alias).chain(&name.earlier))
-                .cloned()
-                .collect();
             for tab in self.tabs.iter() {
                 let Some(view) = tab.view() else {
                     continue;
@@ -508,10 +495,7 @@ impl Workspace {
                         .document
                         .is(&DocumentId::Vault(document.clone()));
                 if member {
-                    view.update(cx, |view, cx| {
-                        view.pii.review_mut().reserve_aliases(&reserved);
-                        view.sync_project_identities(&exported, &exported, cx);
-                    });
+                    view.update(cx, |view, cx| view.follow_names(cx));
                 }
             }
         }

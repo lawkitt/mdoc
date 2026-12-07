@@ -55,8 +55,7 @@ impl DocumentView {
     pub(crate) fn known_identities(&self) -> Vec<ExportedIdentity> {
         let review = &self.pii.review;
         let off = self.left_off();
-        let mut names = review.export_identities();
-        names.extend(self.project.names().iter().cloned());
+        let mut names = review.known_names();
         for name in &mut names {
             let id = name.id.clone();
             name.originals.retain(|wording| !off(&id, wording));
@@ -287,11 +286,7 @@ impl DocumentView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let identities = if self.project.link().is_some() {
-            self.project.names().to_vec()
-        } else {
-            self.pii.review.export_identities()
-        };
+        let identities = self.pii.review.known_names();
         if identities.is_empty() {
             self.show_clipboard_notice(text::NO_NAMES_TO_REPLACE.into(), cx);
             cx.emit(crate::workspace::TabEvent::Project(
@@ -322,11 +317,7 @@ impl DocumentView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let identities = if self.project.link().is_some() {
-            self.project.names().to_vec()
-        } else {
-            self.pii.review.export_identities()
-        };
+        let identities = self.pii.review.known_names();
         if identities.is_empty() {
             self.show_clipboard_notice(text::NO_NAMES_TO_RESTORE.into(), cx);
             cx.emit(crate::workspace::TabEvent::Project(
@@ -399,7 +390,7 @@ impl DocumentView {
         action: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.pii.review.export_identities().is_empty() {
+        if !self.pii.review.known_names().is_empty() {
             return true;
         }
         self.error = Some(text::needs_aliases(action));

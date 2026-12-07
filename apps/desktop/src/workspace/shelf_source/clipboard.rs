@@ -113,7 +113,7 @@ impl Workspace {
                 None => ClipboardNames::Gone,
             },
             ClipboardSource::Tab { id, .. } => match self.tabs.get(*id).and_then(|t| t.view()) {
-                Some(view) => ClipboardNames::Names(view.read(cx).pii.review().export_identities()),
+                Some(view) => ClipboardNames::Names(view.read(cx).pii.review().known_names()),
                 None => ClipboardNames::Gone,
             },
         }

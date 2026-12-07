@@ -312,13 +312,7 @@ fn the_reply_box_restores_at_once_and_open_reply_shows_it_saved(cx: &mut TestApp
     cx.run_until_parked();
     source.update_in(cx, |view, window, cx| {
         view.set_view_mode(Some(CompareMode::Reply), window, cx);
-        view.forget_project_identity(
-            &[view.key_of("PERSON_1")],
-            &["PERSON_1"],
-            &["Anna Petrova".into()],
-            &[],
-            cx,
-        );
+        view.forget_names(&[view.key_of("PERSON_1")], &["Anna Petrova".into()], cx);
     });
     draw(cx);
     assert_eq!(
@@ -331,11 +325,9 @@ fn the_reply_box_restores_at_once_and_open_reply_shows_it_saved(cx: &mut TestApp
     // Reply is independent of the document's before/after views. Removing
     // the last applied identity must leave the reply readable and editable.
     source.update(cx, |view, cx| {
-        view.forget_project_identity(
+        view.forget_names(
             &[view.key_of("ORG_1")],
-            &["ORG_1"],
             &["Northwind Traders Ltd".into()],
-            &[],
             cx,
         );
     });
@@ -483,18 +475,10 @@ fn without_aliases_the_box_hides_and_a_left_reply_restores_nothing(cx: &mut Test
     cx.update(|_, cx| assert!(source.read(cx).reply.restorable()));
 
     source.update(cx, |view, cx| {
-        view.forget_project_identity(
-            &[view.key_of("PERSON_1")],
-            &["PERSON_1"],
-            &["Anna Petrova".into()],
-            &[],
-            cx,
-        );
-        view.forget_project_identity(
+        view.forget_names(&[view.key_of("PERSON_1")], &["Anna Petrova".into()], cx);
+        view.forget_names(
             &[view.key_of("ORG_1")],
-            &["ORG_1"],
             &["Northwind Traders Ltd".into()],
-            &[],
             cx,
         );
     });
@@ -844,8 +828,7 @@ fn a_reply_with_an_earlier_alias_keeps_its_name_through_a_move(cx: &mut TestAppC
     let rename = |view: &Entity<DocumentView>, alias: &str, cx: &mut VisualTestContext| {
         view.update(cx, |view, cx| {
             let anna = view.pii.review().identity_by_alias(alias).unwrap();
-            view.retag_identities(&[(anna, "WITNESS".into(), Person, true)], cx)
-                .unwrap();
+            view.rename_identity(anna, "WITNESS", cx).unwrap();
         });
         cx.run_until_parked();
     };
@@ -902,7 +885,6 @@ fn a_reply_with_an_earlier_alias_keeps_its_name_through_a_move(cx: &mut TestAppC
 /// reply follows the renamed identity.
 #[gpui::test]
 fn a_member_synced_after_another_member_renames_keeps_its_reply(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
     let dir = tempfile::tempdir().unwrap();
     let Swapped {
         tabs,
@@ -922,8 +904,7 @@ fn a_member_synced_after_another_member_renames_keeps_its_reply(cx: &mut TestApp
     });
     first_view.update(cx, |view, cx| {
         let anna = view.pii.review().identity_by_alias("PERSON_2").unwrap();
-        view.retag_identities(&[(anna, "BUYER".into(), Person, true)], cx)
-            .unwrap();
+        view.rename_identity(anna, "BUYER", cx).unwrap();
     });
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));

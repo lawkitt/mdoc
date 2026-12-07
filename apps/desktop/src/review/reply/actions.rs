@@ -77,8 +77,7 @@ impl DocumentView {
 
     fn bind_reply(&mut self) {
         let review = &self.pii.review;
-        self.reply
-            .bind(review.revision(), review.export_identities());
+        self.reply.bind(review.revision(), review.known_names());
     }
 
     /// Another review took this one's place, after a move or a reopen: the
@@ -106,7 +105,7 @@ impl DocumentView {
         let review = &self.pii.review;
         if !self
             .reply
-            .follow(review.revision(), || review.export_identities())
+            .follow(review.revision(), || review.known_names())
         {
             return;
         }
@@ -153,7 +152,7 @@ impl DocumentView {
     pub(crate) fn refresh_reply(&mut self) -> bool {
         let review = &self.pii.review;
         self.reply
-            .refresh(review.revision(), || review.export_identities())
+            .refresh(review.revision(), || review.known_names())
     }
 
     /// Copy reply: the restored text.

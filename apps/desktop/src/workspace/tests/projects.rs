@@ -495,8 +495,7 @@ fn a_move_renumbers_proposes_follows_renames_and_undoes(cx: &mut TestAppContext)
     let first_view = view_of(&tabs, cx, first);
     first_view.update(cx, |view, cx| {
         let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
-        view.retag_identities(&[(anna, "BUYER".into(), Person, true)], cx)
-            .unwrap();
+        view.rename_identity(anna, "BUYER", cx).unwrap();
     });
     settle(cx);
     assert_eq!(text_of(&first_view, cx), "BUYER met ORG_1.");
@@ -813,7 +812,7 @@ fn a_term_added_to_the_project_is_proposed_in_every_member(cx: &mut TestAppConte
         assert!((names.iter()).any(|i| i.originals == ["Project Bluebird"]));
         let view = view.read(cx);
         assert_eq!(view.pii.review().remaining(), 1, "the new term is proposed");
-        assert_eq!(view.project.names().len(), 2);
+        assert_eq!(view.name_groups().len(), 2);
     });
     assert_eq!(project_rows(&tabs, cx, &project).len(), 2);
 }
@@ -1213,8 +1212,7 @@ fn a_merge_reaches_another_member_and_a_rename_after_it(cx: &mut TestAppContext)
     // The unrelated trailing identity must still follow an ordinary rename.
     second_view.update(cx, |view, cx| {
         let org = view.pii.review().identity_by_alias("ORG_1").unwrap();
-        view.retag_identities(&[(org, "COMPANY".into(), Organization, true)], cx)
-            .unwrap();
+        view.rename_identity(org, "COMPANY", cx).unwrap();
     });
     tabs.update(cx, |tabs, cx| tabs.project_changed(second, cx));
     cx.run_until_parked();

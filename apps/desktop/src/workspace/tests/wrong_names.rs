@@ -1864,7 +1864,7 @@ impl Run<'_> {
             let (text, names) = view.read_with(self.cx, |view, cx| {
                 (
                     view.editor.read(cx).text().to_owned(),
-                    (view.project.link().is_some()).then(|| view.project.names().to_vec()),
+                    (view.project.link().is_some()).then(|| view.name_groups()),
                 )
             });
             if let Some(names) = names.filter(|_| !text.is_empty()) {

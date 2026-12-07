@@ -214,8 +214,7 @@ fn a_pending_rename_survives(cx: &mut TestAppContext) {
     let (first, second) = (m.first.clone(), m.second.clone());
     second.update(m.cx, |view, cx| {
         let org = view.pii.review().identity_by_alias("ORG_1").unwrap();
-        view.retag_identities(&[(org, "CLIENT".into(), Organization, true)], cx)
-            .unwrap();
+        view.rename_identity(org, "CLIENT", cx).unwrap();
         view.review_changed(cx);
     });
     m.mark(&second, "Boris Ivanov");
@@ -740,8 +739,7 @@ fn a_renamed_name_merged_and_saved_comes_apart_on_undo(cx: &mut TestAppContext) 
     assert_eq!(m.text(&first), "PERSON_1 met PERSON_2.");
     first.update(m.cx, |view, cx| {
         let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
-        view.retag_identities(&[(anna, "WITNESS".into(), Person, true)], cx)
-            .unwrap();
+        view.rename_identity(anna, "WITNESS", cx).unwrap();
         view.review_changed(cx);
     });
     m.settle();

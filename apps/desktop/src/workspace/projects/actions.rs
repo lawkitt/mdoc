@@ -248,9 +248,6 @@ impl Workspace {
         };
         let link = ProjectLink::of(project);
         let link_id = link.id.clone();
-        let table = self.project_table(&project.id).unwrap_or_default();
-        let identities = crate::names::exported(&table);
-        let reserved = crate::names::retired_aliases(&table);
         let skip = project.skipped();
         let lists = project.lists.clone();
         let dismissed = project.dismissed_hint_ids.clone();
@@ -263,18 +260,11 @@ impl Workspace {
             view.project.set_skip(skip);
             view.project.set_lists(lists);
             view.dismiss_project_hints(&dismissed, cx);
-            if restored {
-                // Its review came back as saved: each of its identities
-                // follows the Project's of its id, and it proposes the names
-                // it lacks.
-                // A forgotten name's alias stays reserved and restores no
-                // one here, not even as another's earlier alias (#1533).
-                view.pii.review_mut().reserve_aliases(&reserved);
-                view.pii.review_mut().drop_retired_aliases(&reserved);
-                view.project.attach(Some(link));
-                view.sync_project_identities(&identities, &identities, cx);
-            } else {
-                view.open_project_mapping(link, &identities, &reserved, cx);
+            // Its review came back as saved, or it has none: it shows its
+            // names as the table does, and proposes those it lacks.
+            view.project.attach(Some(link));
+            view.follow_names(cx);
+            if !restored {
                 // A member moved mid-edit opens with its review cleared.
                 view.owe_if_left_mid_edit(cx);
             }
@@ -376,13 +366,8 @@ impl Workspace {
         });
         // Every open member knows the Project's names now, a new wording of
         // a name included: a hand copy of it is marked and the shelf counts
-        // it as written out (#1209). The others show each name's alias as
-        // the table has it, as an edit in their own history, and propose
-        // the names they lack.
-        let exported = self.project_exported(&link.id);
-        view.update(cx, |view, cx| {
-            view.sync_project_identities(&exported, &exported, cx);
-        });
+        // it as written out (#1209). Each shows its names as the table has
+        // them, outside Undo, and proposes the names it lacks.
         self.project_names_changed(&link.id, cx);
         if let Some(changes) = lists
             && self.change_project(&link.id, ProjectChange::Lists(changes), cx)

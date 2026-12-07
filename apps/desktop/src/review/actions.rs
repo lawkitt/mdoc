@@ -18,24 +18,6 @@ impl DocumentView {
         (saved != Review::default().save()).then_some(saved)
     }
 
-    /// A document's saved review, back over the text it was saved with.
-    /// A review that no longer fits the text is dropped: the document then
-    /// opens as if never scanned.
-    pub(crate) fn restore_review(
-        &mut self,
-        saved: mdoc_pii::saved::SavedReview,
-        cx: &mut Context<Self>,
-    ) {
-        let editor = self.editor.read(cx);
-        let Ok(review) = Review::restore(saved, editor.text(), editor.history_id()) else {
-            return;
-        };
-        self.pii.replace_review(review);
-        self.pii.reviewing = true;
-        self.follow_replaced_review(cx);
-        self.review_changed(cx);
-    }
-
     /// A Vault document's stored review (format 3), back over the text it
     /// was saved with, its names read through its door, its owner's table.
     /// It is the review as last written, so it is no edit to save. A review
@@ -748,6 +730,10 @@ impl DocumentView {
             change.edits.is_empty() && path.steps_to(change.before).is_some_and(|steps| steps > 0)
         });
         let marks = undone.then(|| self.pii.review.marks());
+        // Before the review follows the travel: the occurrences of names
+        // forgotten since that it takes back are replaced again (#1698).
+        let travel = (transaction.changes.iter()).any(|change| change.edits.is_empty());
+        let forgotten = travel.then(|| self.pii.review.forgotten());
         self.pii
             .review
             .on_transaction(transaction, self.editor.read(cx).text());
@@ -769,6 +755,11 @@ impl DocumentView {
             self.pii.review.took_back(marks);
         }
         self.sync_annotations(cx);
+        // The text a travel brings back shows its names as the table does
+        // now: rendered outside Undo (names-saved.md).
+        if let Some(forgotten) = forgotten {
+            self.render_after_travel(forgotten, cx);
+        }
         // Text changes emit Changed next and get its one debounced request.
         if transaction.changes.iter().all(|change| {
             change.edits.is_empty()

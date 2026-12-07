@@ -24,7 +24,7 @@ pub(in crate::workspace::headless_renders) fn reply_view(
     d.settle()?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            let alias = v.pii.review().export_identities()[0].alias.clone();
+            let alias = v.pii.review().known_names()[0].alias.clone();
             let reply = format!(
                 "## Summary\n\n{alias} keeps the deposit. PERSON_99 is not named in \
                  the document, so the reply view leaves it marked.\n"
