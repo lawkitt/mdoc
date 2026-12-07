@@ -1381,6 +1381,15 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         return snapshot()
     }
 
+    /// The core reads the names through the door this session acts
+    /// through; what it changed saves as a tap's change does.
+    func followNames() throws -> DocumentSnapshot? {
+        reopenIfPending()
+        guard let followed = try core({ try ffi.followNames() }) else { return nil }
+        scheduleSave()
+        return snapshot(of: followed)
+    }
+
     func savedReadiness() -> SavedReadiness? {
         guard let vaultID else { return nil }
         #if DEBUG

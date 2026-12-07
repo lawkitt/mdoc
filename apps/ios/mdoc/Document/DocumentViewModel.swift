@@ -762,6 +762,15 @@ final class DocumentViewModel {
         checkSaved()
     }
 
+    /// The text shows the Project's names as they are now (#1696): a
+    /// change made since, here or elsewhere, applied as the core's snapshot
+    /// with Undo and the edits as they were. A table that can't be read
+    /// leaves the document as it shows; the names list says why.
+    func followNames() {
+        guard let followed = try? session.followNames() else { return }
+        applyReview(followed)
+    }
+
     /// The one change runner: runs a core change, shows the new snapshot
     /// (the review bar follows it) and, when the change made an undo step,
     /// mirrors it on the window's undo stack. A failure shows its message

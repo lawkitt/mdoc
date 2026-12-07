@@ -168,6 +168,9 @@ final class LibraryModel {
     /// Moved by each name action, so the list reads its names again.
     private var namesChanged = 0
 
+    /// After each name action here: the open documents follow it (#1696).
+    @ObservationIgnored var namesChangedHere: (@MainActor () -> Void)?
+
     /// A Project's names, through the door.
     func names(of project: ProjectID) -> any ProjectNames {
         _ = snapshot
@@ -230,6 +233,7 @@ final class LibraryModel {
         defer {
             reread(names, of: project)
             namesChanged += 1
+            namesChangedHere?()
         }
         do {
             try action(names)

@@ -174,6 +174,12 @@ protocol DocumentSession: AnyObject, Sendable {
     /// Saves now what review taps left for their save (ADR 0104): before
     /// the document is left for another, or mdoc leaves the foreground.
     func saveChanges() throws
+    /// The open document follows its Project's names as stored now: a
+    /// rename, merge, Unmerge or Forget made since, here or through another
+    /// handle such as the Restore extension, shows in its text as one edit
+    /// outside Undo; its edits, Undo and what it leaves off stay (#1696).
+    /// Nil when the names didn't change.
+    func followNames() throws -> DocumentSnapshot?
     /// Saves `reply` in the Vault as an AI Reply to text shared from this
     /// document (its Project's, or its own while Unfiled) and shows it in
     /// the Reply pane, restored.
@@ -326,6 +332,8 @@ struct Core: Sendable {
 
 extension DocumentSession {
     func takeUnlockedDocx() -> UnlockedDocx? { nil }
+
+    func followNames() throws -> DocumentSnapshot? { nil }
 
     func notes() -> String { "" }
 

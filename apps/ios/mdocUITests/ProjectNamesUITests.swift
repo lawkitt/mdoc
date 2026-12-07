@@ -4,8 +4,9 @@ import XCTest
 /// names `UITestSeed.reviewNames` makes:
 /// Merge from "Same name as …" across categories after Change,
 /// Unmerge, Rename refused for an alias another name holds and saved for
-/// a free one, and Forget's question. The rules behind them
-/// are ProjectNamesTests'.
+/// a free one, and Forget's question; the open letter follows them
+/// (#1696). The rules behind them are ProjectNamesTests' and
+/// FollowNamesTests'.
 final class ProjectNamesUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -116,5 +117,18 @@ final class ProjectNamesUITests: XCTestCase {
         forget.tap()
         XCTAssertTrue(row(app, "CLIENT").waitForNonExistence(timeout: MdocUITest.timeout))
         XCTAssertTrue(row(app, "PERSON_1").exists)
+
+        // The letter, open since the seed reviewed it, followed each
+        // action (#1696): the second Ann Lee shows CLIENT, its own alias
+        // once forgotten, and its wording stays out.
+        app.segmentedControls["project-segments"].buttons["Documents"].tap()
+        let letter = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'document-row' AND label BEGINSWITH %@", "Names letter,"))
+            .firstMatch
+        XCTAssertTrue(letter.waitUntilHittable(timeout: MdocUITest.timeout), "the letter")
+        letter.tap()
+        let text = app.textViews["document-text"]
+        XCTAssertTrue(text.waitForExistence(timeout: MdocUITest.timeout))
+        XCTAssertTrue(text.wait(until: NSPredicate(format: "value CONTAINS %@", "Later CLIENT wrote"), timeout: MdocUITest.timeout))
     }
 }
