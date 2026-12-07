@@ -739,7 +739,11 @@ impl Pending {
         let (revision, place) = (self.place.revision, self.place.project.clone());
         let saved = store
             .update_document_at(&id, place.as_deref(), revision, |record| {
-                record.title.clone_from(&self.title);
+                // A rename here is written as it is made: a title written
+                // since by another handle is the newer one (#1732).
+                if record.revision == revision {
+                    record.title.clone_from(&self.title);
+                }
                 record.origin = self.origin.into();
                 record.markdown.clone_from(&self.text);
                 record.notes.clone_from(&self.notes);
@@ -763,6 +767,7 @@ impl Pending {
                 error => error.into(),
             })?;
         self.place.revision = saved.revision;
+        self.title.clone_from(&saved.title);
         Ok(Written {
             id,
             project,

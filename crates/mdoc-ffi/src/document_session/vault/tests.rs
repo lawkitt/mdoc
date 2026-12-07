@@ -953,11 +953,11 @@ fn an_empty_document_with_newer_text_elsewhere_is_never_discarded() {
     assert!(session.snapshot().is_ok());
 }
 
-/// A save never overwrites a change another write made to the record since
-/// this session read it (a rename elsewhere): it is refused until the
-/// document is opened again.
+/// A rename made elsewhere since this session read the record is the
+/// newer title: the save writes its text and review, and keeps that title
+/// (#1732).
 #[test]
-fn a_save_never_overwrites_a_change_made_elsewhere() {
+fn a_save_keeps_a_title_renamed_elsewhere() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let (session, saved) = saved(&vault, None, "Ann Lee wrote.", &["Ann Lee"], "Letter");
@@ -966,13 +966,12 @@ fn a_save_never_overwrites_a_change_made_elsewhere() {
         .unwrap();
     let text = session.snapshot().unwrap().text;
     session.keep(at(&text, "PERSON_1", 0), Scope::This).unwrap();
-    assert!(matches!(
-        session.save_into_vault(vault.clone()),
-        Err(CoreError::Project { .. })
-    ));
+    let text = session.snapshot().unwrap().text;
+    session.save_into_vault(vault.clone()).unwrap();
     let stored = vault.store().document(&saved.id).unwrap();
     assert_eq!(stored.title, "Renamed elsewhere");
-    assert_eq!(stored.markdown, "PERSON_1 wrote.");
+    assert_eq!(stored.markdown, text);
+    assert_ne!(stored.markdown, "PERSON_1 wrote.");
 }
 
 /// A document opened from the Vault takes the names its Project changed
