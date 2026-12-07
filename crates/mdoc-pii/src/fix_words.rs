@@ -241,7 +241,8 @@ impl Review {
         let applied = self
             .applied()
             .iter()
-            .filter(|a| a.step.original() == old)
+            // As its name's table has it now, what the put-back writes (#1732).
+            .filter(|a| self.applied_wording(a).as_ref() == old)
             .filter(|a| fit(&a.range))
             .map(|a| a.id)
             .collect();

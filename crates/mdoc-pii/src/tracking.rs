@@ -33,6 +33,16 @@ impl Step {
             .as_ref()
             .map_or(&self.before, |step| step.original_shared())
     }
+    /// This step taken from another first wording: the same renames since
+    /// (#1732).
+    pub(crate) fn over(&self, original: Arc<str>) -> Arc<Self> {
+        let mut step = self.clone();
+        match &self.predecessor {
+            Some(predecessor) => step.predecessor = Some(predecessor.over(original)),
+            None => step.before = original,
+        }
+        Arc::new(step)
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Assignment {

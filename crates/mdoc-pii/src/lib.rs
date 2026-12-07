@@ -38,7 +38,7 @@ use std::{
     },
 };
 use syntax::{plain_text_span, protected_syntax};
-use tracking::{Applied, Assignment, ReplacementPlan, Tracking};
+use tracking::{Applied, Assignment, ReplacementPlan, Step, Tracking};
 
 /// Its variant names are part of a saved review's format (`saved`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -661,24 +661,55 @@ impl Review {
     ) -> Result<Vec<(Range<usize>, String)>, String> {
         (self.tracking.reversion_plan(source, ids)).map(|edits| self.erased_as_aliases(edits))
     }
-    /// An occurrence of a name its door holds forgotten restores as that
-    /// name's alias, never its wording (names-saved.md; Codex on #1699).
+    /// An occurrence restores as its name's table has it now, as a reopen
+    /// would: a forgotten name's as its alias, never its wording
+    /// (names-saved.md; Codex on #1699), and one whose wording a narrowing
+    /// erased as its group's primary wording (#1732).
     fn erased_as_aliases(
         &self,
         mut edits: Vec<(Range<usize>, String)>,
     ) -> Vec<(Range<usize>, String)> {
-        let door = &self.names.names;
         for (range, text) in &mut edits {
             let applied = self.tracking.applied.iter().find(|a| a.range == *range);
-            let name = applied.and_then(|a| a.step.name.as_ref());
-            if let Some(view) = name
-                .and_then(|n| door.name(&n.name))
-                .filter(|v| v.forgotten)
+            if let Some(applied) =
+                applied.filter(|a| self.of_forgotten_name(a) || *text == a.step.original())
             {
-                *text = view.alias.to_string();
+                *text = self.applied_wording(applied).to_string();
             }
         }
         edits
+    }
+    /// Whether `applied` replaced a name its door holds forgotten.
+    pub fn of_forgotten_name(&self, applied: &Applied) -> bool {
+        let door = &self.names.names;
+        (applied.step.name.as_ref())
+            .is_some_and(|n| door.name(&n.name).is_some_and(|v| v.forgotten))
+    }
+    /// `applied` as a reopen derives it from its name's table: a forgotten
+    /// name's from its alias, with no renames before; one whose wording a
+    /// narrowing erased from its group's primary wording (#1732).
+    fn following_table(&self, applied: &Applied) -> Applied {
+        let step = if self.of_forgotten_name(applied) {
+            Arc::new(Step {
+                before: self.applied_wording(applied),
+                predecessor: None,
+                ..Step::clone(&applied.step)
+            })
+        } else {
+            applied.step.over(self.applied_wording(applied))
+        };
+        Applied {
+            step,
+            ..applied.clone()
+        }
+    }
+    fn following_tables(
+        &self,
+        restored: Vec<(Applied, Range<usize>)>,
+    ) -> Vec<(Applied, Range<usize>)> {
+        (restored.into_iter())
+            .map(|(applied, range)| (self.following_table(&applied), range))
+            .collect()
     }
     /// Text edits returning these applied occurrences to their first
     /// originals, past every rename (Not a name).
@@ -693,18 +724,21 @@ impl Review {
     /// Record restorations committed as history state `history`; each becomes Keep.
     pub fn commit_restore(&mut self, history: u64, restored: Vec<(Applied, Range<usize>)>) {
         self.revision.advance();
+        let restored = self.following_tables(restored);
         self.tracking.commit_restore(history, restored, true, false);
     }
     /// Record restorations committed as `history` that are Not a name:
     /// excluded as Keep is, shown nowhere.
     pub fn commit_not_a_name(&mut self, history: u64, restored: Vec<(Applied, Range<usize>)>) {
         self.revision.advance();
+        let restored = self.following_tables(restored);
         self.tracking.commit_restore(history, restored, true, true);
     }
     /// Record reversions committed as `history` that become proposals again.
     /// A mention separated from its variant's identity stays pinned to it.
     pub fn commit_unapply(&mut self, history: u64, restored: Vec<(Applied, Range<usize>)>) {
         self.revision.advance();
+        let restored = self.following_tables(restored);
         for (old, range) in &restored {
             let separated = self
                 .candidates
@@ -727,13 +761,30 @@ impl Review {
     /// Its replaced occurrences of names its door holds forgotten: an Undo
     /// or a Redo leaves each where it is (#1698, Decision 52).
     pub fn forgotten_applied(&self) -> Vec<Applied> {
-        let door = &self.names.names;
-        let forgotten =
-            |name: &names::NameRef| door.name(&name.name).is_some_and(|view| view.forgotten);
         (self.tracking.applied.iter())
-            .filter(|applied| applied.step.name.as_ref().is_some_and(forgotten))
+            .filter(|applied| self.of_forgotten_name(applied))
             .cloned()
             .collect()
+    }
+    /// The wording `applied` stands for as its name's table has it now:
+    /// a forgotten name's alias (no wording comes back, Decision 52); the
+    /// group's primary wording when a narrowing erased its slot (#1717);
+    /// else the original it replaced (#1732).
+    pub fn applied_wording(&self, applied: &Applied) -> Arc<str> {
+        let original = applied.step.original_shared();
+        let door = &self.names.names;
+        let Some((name, view)) =
+            (applied.step.name.as_ref()).and_then(|name| Some((name, door.name(&name.name)?)))
+        else {
+            return original.clone();
+        };
+        if view.forgotten {
+            return view.alias.as_str().into();
+        }
+        let erased = (view.wordings.iter()).all(|(n, _)| *n != name.wording);
+        (erased.then(|| restore::group_primary(&door.names(), &name.name)))
+            .flatten()
+            .unwrap_or_else(|| original.clone())
     }
     /// After a travel from state `from`, whose replaced occurrences
     /// `before` named names forgotten since: each no longer replaced whose
