@@ -463,8 +463,11 @@ impl Review {
         let door = self.names.names.as_ref();
         let applied =
             (self.tracking.applied.iter()).filter_map(|applied| applied.step.name.clone());
+        // A mark an Undo took out of place keeps its priority: only one in
+        // place counts, though a seed gives its wording mentions again.
         let by_hand = (self.variants().iter())
-            .filter(|variant| variant.priority > 0 && !variant.kept && !variant.mentions.is_empty())
+            .filter(|variant| !variant.kept && !variant.mentions.is_empty())
+            .filter(|variant| self.mark_priority(variant) > 0)
             .filter_map(|variant| {
                 let key = &self.identity(variant.identity)?.key;
                 number(door, key, &variant.original)
