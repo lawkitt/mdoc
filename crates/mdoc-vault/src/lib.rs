@@ -144,6 +144,10 @@ pub enum VaultError {
     /// A record sealed larger than the Vault reads back; nothing was written.
     #[error("The {kind} {id} is too large to store.")]
     TooLarge { kind: ObjectKind, id: String },
+    /// A write for the document as it was in one place found it moved:
+    /// another handle moved it since; nothing was written (#1706).
+    #[error("The document was moved elsewhere since it opened.")]
+    Moved,
     /// A fault hook stopped a write; the handle writes nothing more.
     #[error("The Vault handle stopped at an injected fault.")]
     Crashed,

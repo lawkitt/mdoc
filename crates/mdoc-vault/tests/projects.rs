@@ -466,3 +466,35 @@ fn undoing_a_move_is_never_refused_for_a_move_since() {
     assert_eq!(home.document.project.as_deref(), Some(a.as_str()));
     assert_eq!(ids_in(&vault, Some(&a)), [document]);
 }
+
+/// #1706: a tab's write names the place its review read the names in,
+/// checked under the write lock. After another handle moved the document,
+/// the stale handle's write is refused as `Moved` and writes nothing; at
+/// the place it is in now it is written.
+#[test]
+fn a_write_after_another_handle_moved_the_document_is_refused() {
+    let folder = Folder::new();
+    let (mine, theirs) = (folder.open(), folder.open());
+    let lease = new_project(&mine, "Lease");
+    let brief = new_project(&mine, "Brief");
+    let id = new_document(&mine, Some(&lease.id), "Letter", "PERSON_1 wrote.");
+    theirs.move_document(&id, Some(&brief.id)).unwrap();
+    let before = mine.document(&id).unwrap();
+    let write = |place: Option<&str>| {
+        mine.update_document_at(&id, place, |d| d.markdown = "PERSON_1 wrote again.".into())
+    };
+    assert!(matches!(write(Some(&lease.id)), Err(VaultError::Moved)));
+    assert!(matches!(write(None), Err(VaultError::Moved)));
+    let after = mine.document(&id).unwrap();
+    assert_eq!(
+        (after.revision, &after.markdown),
+        (before.revision, &before.markdown)
+    );
+    assert_eq!(after.project.as_deref(), Some(brief.id.as_str()));
+
+    let written = write(Some(&brief.id)).unwrap();
+    assert_eq!(written.markdown, "PERSON_1 wrote again.");
+    theirs.move_document(&id, None).unwrap();
+    assert!(matches!(write(Some(&brief.id)), Err(VaultError::Moved)));
+    write(None).unwrap();
+}

@@ -670,6 +670,26 @@ impl Vault {
         self.update(id, change)
     }
 
+    /// [`Self::update_document`] of the document while it is in
+    /// `project` (`None`: Unfiled), checked under the write lock: `Moved`,
+    /// and nothing written, once another handle moved it (#1706).
+    pub fn update_document_at(
+        &self,
+        id: &str,
+        project: Option<&str>,
+        change: impl FnOnce(&mut Document),
+    ) -> Result<Document, VaultError> {
+        if !is_id(id) {
+            return Err(VaultError::InvalidId);
+        }
+        let lock = self.write_lock()?;
+        let stored: Document = self.load_record(id)?;
+        if stored.project.as_deref() != project {
+            return Err(VaultError::Moved);
+        }
+        self.update_locked(&lock, id, change)
+    }
+
     /// Replace Document `id`'s private notes (#1091 Decision 3) under the
     /// write lock; its text, review and place stay as stored.
     pub fn set_notes(&self, id: &str, notes: String) -> Result<Document, VaultError> {
