@@ -1762,6 +1762,29 @@ impl Review {
     pub fn split_merged(&mut self, key: &str) -> Option<(u64, u64)> {
         self.take_merged_out(key, None)
     }
+    /// Take out of each group here every name its door no longer shows
+    /// in that group: a merge followed here that the Project undid since
+    /// comes apart here too (#1527 Decision 39). Returns each identity
+    /// moved and the one it left, for [`Self::moved_occurrences`].
+    pub fn split_unlinked(&mut self) -> Vec<(u64, u64)> {
+        let mut moved = Vec::new();
+        for _ in 0..self.identities.ids().count() {
+            let door = self.names.names.as_ref();
+            let group = |key: &str| door.shown(key).map(|view| view.id.clone());
+            let apart = (self.identities.ids()).find_map(|id| {
+                let own = group(&self.identity(id)?.key)?;
+                (self.identities.absorbed(id).iter())
+                    .find(|key| group(key).is_some_and(|shown| shown != own))
+                    .cloned()
+            });
+            let Some(key) = apart else { break };
+            match self.split_merged(&key) {
+                Some(out) => moved.push(out),
+                None => break,
+            }
+        }
+        moved
+    }
     fn take_merged_out(&mut self, key: &str, target: Option<u64>) -> Option<(u64, u64)> {
         let absorbs = |id: u64, key: &str| self.identities.absorbed(id).iter().any(|k| k == key);
         // The group it is in here: the identity that took it in and that
@@ -1795,6 +1818,16 @@ impl Review {
             .filter(|v| v.identity == from && self.variant_identity(v.id) == Some(held))
             .map(|v| v.id)
             .collect();
+        // The aliases the names leaving hold, earlier ones included: the
+        // group they leave retires them no more.
+        let door = self.names.names.as_ref();
+        let leaving: Vec<String> = std::iter::once(alias)
+            .chain(
+                (keys.iter())
+                    .filter_map(|key| door.name(key))
+                    .flat_map(|name| std::iter::once(name.alias).chain(name.earlier)),
+            )
+            .collect();
         let policy = Arc::make_mut(&mut self.identities.policy);
         for group in &groups {
             policy.variants.remove(group);
@@ -1804,7 +1837,7 @@ impl Review {
             absorbed.retain(|k| !keys.contains(k));
         }
         if let Some(retired) = policy.retired.get_mut(&held) {
-            retired.retain(|a| *a != alias);
+            retired.retain(|a| !leaving.contains(a));
         }
         self.sync_identity_variants();
         if let Some(target) = target

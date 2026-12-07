@@ -177,6 +177,8 @@ impl DocumentView {
                 }
             }
         }
+        // A merge followed here that the Project undid comes apart here.
+        moved.extend(self.pii.review.split_unlinked());
         let review = &self.pii.review;
         let changes: Vec<_> = renames
             .iter()

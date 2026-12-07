@@ -1151,10 +1151,11 @@ impl Run<'_> {
             }
             merge.armed = false;
             if merge.folded {
-                // In a Project its merge stands: once the tab followed the
-                // Project back, in every member and in the Project.
+                // In a Project its Undo unmerges it there, unless the table
+                // refused it: once the tabs followed, every member shows
+                // the ids as the Project does (#1527 Decision 39).
                 self.settle();
-                return self.check_merge_stands(&ids, project.as_deref());
+                return self.check_members_follow(&ids, project.as_deref());
             }
             let now = self.claims_around(document);
             for (alias, id) in &self.world.merges[at].named {
@@ -1394,9 +1395,10 @@ impl Run<'_> {
         root(&ids.0) == root(&ids.1)
     }
 
-    /// A merge the Project took, after an Undo: the Project still joins
-    /// its ids, and no open member shows them apart.
-    fn check_merge_stands(
+    /// A merge the Project took, after an Undo: no open member shows its
+    /// ids apart while the Project joins them, or together once it does
+    /// not.
+    fn check_members_follow(
         &mut self,
         ids: &(String, String),
         project: Option<&str>,
@@ -1404,9 +1406,7 @@ impl Run<'_> {
         let Some(project) = project else {
             return Ok(());
         };
-        if !self.project_links(project, ids) {
-            return Err("after a folded merge and its Undo, the Project split it".into());
-        }
+        let linked = self.project_links(project, ids);
         for document in 0..DOCUMENTS.len() {
             let Some(view) = self.view(document) else {
                 continue;
@@ -1424,10 +1424,14 @@ impl Run<'_> {
                 (identities.iter()).position(|e| e.id == id || e.absorbed.iter().any(|a| a == id))
             };
             if let (Some(a), Some(b)) = (holder(&ids.0), holder(&ids.1))
-                && a != b
+                && (a != b) == linked
             {
+                let (shown, project) = match linked {
+                    true => ("apart", "joins"),
+                    false => ("together", "splits"),
+                };
                 return Err(format!(
-                    "after a folded merge and its Undo, document {document} shows {} and {} apart",
+                    "after a folded merge and its Undo, document {document} shows {} and {} {shown} where the Project {project} them",
                     identities[a].alias, identities[b].alias
                 ));
             }
