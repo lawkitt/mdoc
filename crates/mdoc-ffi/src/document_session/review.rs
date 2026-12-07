@@ -367,7 +367,7 @@ impl ReviewText {
             .filter_map(|(_, _, identity)| identity)
             .filter_map(|id| self.review.identity(id).map(|i| i.key.clone()))
             .collect();
-        let mut holders: Vec<ExportedIdentity> = (self.door_identities().into_iter())
+        let mut holders: Vec<ExportedIdentity> = (self.review.known_names().into_iter())
             .filter(|name| !own.contains(&name.id))
             .collect();
         // A wording several of them hold is not asked again: it stays kept
@@ -401,31 +401,8 @@ impl ReviewText {
     /// `left_off` names: a mark here Undo took back stays off until
     /// another document names it (#1527 Decision 55).
     pub(crate) fn propose_door_names_but(&mut self, left_off: &[mdoc_pii::names::NameRef]) {
-        let door = self.door.names();
-        let off: Vec<(String, Arc<str>)> = (left_off.iter())
-            .filter_map(|at| {
-                let view = door.name(&at.name)?;
-                let (_, wording) = view.wordings.iter().find(|(n, _)| *n == at.wording)?;
-                Some((at.name.clone(), wording.clone()))
-            })
-            .collect();
-        let lacking: Vec<ExportedIdentity> = (self.door_identities().into_iter())
-            .filter_map(|mut name| {
-                // A wording left off is excused in its own group only.
-                let group = |id: &String| *id == name.id || name.absorbed.contains(id);
-                let excused: Vec<Arc<str>> = (off.iter())
-                    .filter(|(id, _)| group(id))
-                    .map(|(_, w)| w.clone())
-                    .collect();
-                name.originals.retain(|w| !excused.contains(w));
-                (!name.originals.is_empty()).then_some(name)
-            })
-            .filter(|name| self.review.lacks(name))
-            .collect();
-        if !lacking.is_empty() {
-            let text = self.text.clone();
-            self.review.seed(&lacking, &text);
-            self.review.refresh(&text);
+        let text = self.text.clone();
+        if self.review.propose_known_but(&text, left_off) > 0 {
             self.sync_ids();
         }
     }
@@ -433,11 +410,6 @@ impl ReviewText {
     /// Every alias its door's names hold now or held.
     pub(crate) fn door_aliases(&self) -> Vec<String> {
         self.door.aliases()
-    }
-
-    /// Every name its door holds, as a restore map takes them.
-    pub(crate) fn door_identities(&self) -> Vec<mdoc_pii::restore::ExportedIdentity> {
-        self.door.identities()
     }
 
     /// Every mention's range, proposed, replaced or kept, in source order.

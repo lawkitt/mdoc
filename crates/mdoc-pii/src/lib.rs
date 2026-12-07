@@ -15,6 +15,7 @@ pub mod merge_hints;
 pub mod mrz;
 pub mod names;
 mod propagation;
+pub mod render;
 pub use identities::{Identity, IdentitySnapshot};
 pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials};
 pub mod restore;
@@ -27,6 +28,7 @@ pub mod web;
 use candidates::Candidates;
 pub use discovery::{DiscoveryInput, DiscoveryResult};
 pub use edited::EditedText;
+pub use render::{Forgotten, Rendering};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     ops::Range,

@@ -277,6 +277,10 @@ impl Tracking {
         self.lookup
             .extend(self.applied.iter().enumerate().map(|(i, o)| (o.id, i)));
     }
+    /// The editor history state it follows now.
+    pub(crate) fn current(&self) -> Option<u64> {
+        self.current
+    }
     pub fn matches_history(&self, history: u64) -> bool {
         self.current == Some(history)
     }

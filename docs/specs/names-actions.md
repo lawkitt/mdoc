@@ -148,6 +148,12 @@ pub enum NameStepKind {
   the desktop editor's history), which may show an alias its name no
   longer has: the host applies `render` after every one, outside Undo as
   at open.
+- Outside Undo, in an open document, is a history state of its own with
+  no undo point, Redo kept: `Review::rendering` reads the door and gives
+  the edits, the editor makes them (`Editor::replace_untracked`), and
+  `Review::on_render` follows that transaction. After an Undo or Redo,
+  `Review::forgotten`, read before it, gives `rendering_forgotten`: an
+  occurrence of a name forgotten since stays replaced (Decision 52).
 - An opposite the table refuses, `Changed` and a `Category` Undo's
   `NoAlias` included, is skipped with a notice, and the step goes
   (Decision 85).

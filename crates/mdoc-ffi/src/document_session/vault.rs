@@ -637,7 +637,7 @@ fn open_review(
         }
         // No review saved: its text's aliases relink to the door's names.
         None => {
-            let names = review.door_identities();
+            let names = review.review.known_names();
             let reserved = review.door_aliases();
             review.open_mapping(&names, &reserved);
         }

@@ -1,6 +1,6 @@
 //! Where a review finds its names (#1642): its owner's table in the Vault,
 //! or, for a document with no record yet, a table of its own in memory.
-use mdoc_pii::{Review, names::Names, restore::ExportedIdentity};
+use mdoc_pii::{Review, names::Names};
 use mdoc_vault::MemoryNames;
 use std::sync::Arc;
 
@@ -24,27 +24,6 @@ impl ReviewDoor {
     /// `review` asks this door from now on.
     pub(crate) fn attach(&self, review: &mut Review) {
         review.set_names(self.names());
-    }
-
-    /// Every name it holds with a wording, each with the ids linked into
-    /// it, as a restore map takes them.
-    pub(crate) fn identities(&self) -> Vec<ExportedIdentity> {
-        let names = self.names().names();
-        (names.iter())
-            .filter(|name| !name.wordings.is_empty())
-            .map(|name| ExportedIdentity {
-                id: name.id.clone(),
-                absorbed: (names.iter())
-                    .filter(|other| other.merged_into.as_ref() == Some(&name.id))
-                    .map(|other| other.id.clone())
-                    .collect(),
-                alias: name.alias.clone(),
-                previous: name.earlier.clone(),
-                category: name.category,
-                custom: name.custom,
-                originals: (name.wordings.iter()).map(|(_, w)| w.clone()).collect(),
-            })
-            .collect()
     }
 
     /// The door itself.
