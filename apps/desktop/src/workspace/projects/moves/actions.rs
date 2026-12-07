@@ -503,7 +503,7 @@ impl Workspace {
                 continue;
             };
             let table = names.table();
-            let exported = table.exported();
+            let exported = crate::names::exported(&table);
             let reserved: Vec<String> = (table.names.iter())
                 .flat_map(|name| std::iter::once(&name.alias).chain(&name.earlier))
                 .cloned()
@@ -521,7 +521,7 @@ impl Workspace {
                 if member {
                     view.update(cx, |view, cx| {
                         view.pii.review_mut().reserve_aliases(&reserved);
-                        view.sync_project_identities(&[], &exported, cx);
+                        view.sync_project_identities(&exported, &exported, cx);
                     });
                 }
             }

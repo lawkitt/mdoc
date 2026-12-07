@@ -88,9 +88,16 @@ impl Workspace {
             .collect()
     }
 
-    /// Project `id`'s names changed: its open members' panels mark the
-    /// unused ones again, and the page redraws.
+    /// Project `id`'s names changed: its open members follow its renames
+    /// and merges, each as an edit in its own history, their panels mark
+    /// the unused ones again, and the page redraws.
     pub(in crate::workspace) fn project_names_changed(&mut self, id: &str, cx: &mut Context<Self>) {
+        let exported = self.project_exported(id);
+        for view in self.open_members_of(id, cx) {
+            view.update(cx, |view, cx| {
+                view.sync_project_identities(&exported, &exported, cx);
+            });
+        }
         let unused = self.unused_project_names(id, cx);
         for view in self.open_members_of(id, cx) {
             view.update(cx, |view, cx| {

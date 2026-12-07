@@ -730,10 +730,16 @@ impl DocumentView {
         transaction: &mdoc_editor::EditorTransaction,
         cx: &mut Context<Self>,
     ) {
+        let path = self.editor.read(cx).history_path();
+        // An Undo travels to a state its Redo reaches back from: the marks
+        // it took back leave their wordings off (#1527 Decision 55).
+        let undone = (transaction.changes.iter()).any(|change| {
+            change.edits.is_empty() && path.steps_to(change.before).is_some_and(|steps| steps > 0)
+        });
+        let marks = undone.then(|| self.pii.review.marks());
         self.pii
             .review
             .on_transaction(transaction, self.editor.read(cx).text());
-        let path = self.editor.read(cx).history_path();
         self.pii.decisions.follow(&path);
         if transaction
             .changes
@@ -747,6 +753,9 @@ impl DocumentView {
                 self.pii.review.refresh(self.editor.read(cx).text());
             }
             self.sync_identity_selection_after_history(cx);
+        }
+        if let Some(marks) = marks {
+            self.pii.review.took_back(marks);
         }
         self.sync_annotations(cx);
         // Text changes emit Changed next and get its one debounced request.

@@ -92,7 +92,14 @@ impl Members<'_> {
         let vault = vault(&self.tabs, self.cx);
         (table_names(&vault, mdoc_vault::Owner::Project(self.project.clone())).into_iter())
         .map(|identity| {
-            let originals = identity.originals.iter().map(|o| o.to_string()).collect();
+            // A group's members may hold the same wording: a matched
+            // name arrives linked to its holder (names-moves.md).
+            let mut originals: Vec<String> = Vec::new();
+            for wording in &identity.originals {
+                if !originals.iter().any(|o| **o == **wording) {
+                    originals.push(wording.to_string());
+                }
+            }
             (identity.alias, originals)
         })
         .collect()
@@ -478,7 +485,7 @@ fn a_merge_made_unfiled_follows_the_project_that_merged_the_name_elsewhere(
         names,
         [
             pair("ORG_2", &["Elm Row LLP"]),
-            pair("ORG_3", &["Oak Hill Inc", "Northwind Ltd"]),
+            pair("ORG_3", &["Northwind Ltd", "Oak Hill Inc"]),
         ],
         "{texts:?}"
     );
@@ -536,9 +543,8 @@ fn a_closed_document_merged_unfiled_follows_the_project_that_merged_the_name_els
         .move_document(document.as_str(), Some(&project_id))
         .unwrap();
     assert_eq!(moved.document.markdown, "ORG_3, ORG_2 and ORG_3 paid.");
-    let exported = table_names(&vault, mdoc_vault::Owner::Project(project_id.clone()));
-    let mut names: Vec<_> = (exported.into_iter())
-        .map(|e| (e.alias, e.originals.len()))
+    let mut names: Vec<_> = (m.names().into_iter())
+        .map(|(alias, originals)| (alias, originals.len()))
         .collect();
     names.sort();
     assert_eq!(names, [("ORG_2".into(), 1), ("ORG_3".into(), 2)]);

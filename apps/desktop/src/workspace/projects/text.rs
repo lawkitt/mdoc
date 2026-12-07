@@ -27,6 +27,10 @@ pub(crate) fn quoted(title: impl std::fmt::Display) -> String {
 /// What an export lists when the Project's names wait to be saved.
 pub(crate) const ITS_NAMES: &str = "its names";
 
+/// An Undo crossed a merge the Project already has (#1527 Decision 19).
+pub(crate) const NAMES_STAY_MERGED: &str =
+    "These names stay merged: Undo can't separate names once the Project has merged them.";
+
 /// Why an export did not start: these could not be saved first.
 pub(crate) fn unsaved_notice(name: &str, unsaved: &[String]) -> String {
     format!(

@@ -256,7 +256,7 @@ impl Workspace {
         if table.revision() == before && !confirmed {
             return;
         }
-        let exported = table.table().exported();
+        let exported = crate::names::exported(&table.table());
         let ids: Vec<String> = group.iter().map(|name| name.id.clone()).collect();
         let aliases: Vec<&str> = (group.iter())
             .flat_map(|name| {

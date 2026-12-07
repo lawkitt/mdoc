@@ -12,6 +12,7 @@ use crate::{
 };
 use gpui::{App, Context, Window};
 use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
+use std::sync::Arc;
 
 /// Unresolved-token annotations: bit 62 plus the token's start offset.
 pub(crate) const UNRESOLVED_ID: u64 = 1 << 62;
@@ -46,20 +47,46 @@ impl DocumentView {
     }
     /// Every name the tab knows: its mapping, its Project's names and every
     /// variant, pending and kept ones included, but not a mark taken back
-    /// (#1451). Any of them left in the text keeps the tab from being ready.
+    /// (#1451), nor a wording an Undo left off here, by group and wording
+    /// (#1527 Decision 55). Any of them left in the text keeps the tab from
+    /// being ready.
     pub(crate) fn known_identities(&self) -> Vec<ExportedIdentity> {
         let review = &self.pii.review;
+        let door = review.names();
+        let group = |key: &str| door.shown(key).map(|root| root.id);
+        let left_off: Vec<(String, Arc<str>)> = (review.left_off().iter())
+            .filter_map(|left| {
+                let wordings = door.name(&left.name)?.wordings;
+                let (_, wording) = wordings.into_iter().find(|(n, _)| *n == left.wording)?;
+                Some((group(&left.name)?, wording))
+            })
+            .collect();
+        let off = |key: &str, wording: &str| {
+            !left_off.is_empty()
+                && group(key).is_some_and(|shown| {
+                    (left_off.iter()).any(|(g, w)| *g == shown && **w == *wording)
+                })
+        };
         let mut names = review.export_identities();
         names.extend(self.project.names().iter().cloned());
-        names.extend(review.known_variants().map(|variant| ExportedIdentity {
-            id: String::new(),
-            absorbed: Vec::new(),
-            alias: variant.replacement.clone(),
-            previous: Vec::new(),
-            category: variant.category,
-            custom: false,
-            originals: vec![variant.original.clone()],
-        }));
+        for name in &mut names {
+            let id = name.id.clone();
+            name.originals.retain(|wording| !off(&id, wording));
+        }
+        names.extend((review.known_variants())
+            .filter(|variant| {
+                let key = review.identity(variant.identity).map(|i| i.key.as_str());
+                !key.is_some_and(|key| off(key, &variant.original))
+            })
+            .map(|variant| ExportedIdentity {
+                id: String::new(),
+                absorbed: Vec::new(),
+                alias: variant.replacement.clone(),
+                previous: Vec::new(),
+                category: variant.category,
+                custom: false,
+                originals: vec![variant.original.clone()],
+            }));
         names
     }
     /// How many known names the text still holds as written: what keeps an

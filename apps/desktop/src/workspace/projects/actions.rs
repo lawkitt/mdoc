@@ -243,7 +243,7 @@ impl Workspace {
         let link = ProjectLink::of(project);
         let link_id = link.id.clone();
         let table = self.project_table(&project.id).unwrap_or_default();
-        let identities = table.exported();
+        let identities = crate::names::exported(&table);
         let reserved = retired_aliases(&table);
         let skip = project.skipped();
         let lists = project.lists.clone();
@@ -299,7 +299,7 @@ impl Workspace {
 
     /// Project `id`'s names, one per group, as its members show them.
     pub(in crate::workspace) fn project_exported(&self, id: &str) -> Vec<ExportedIdentity> {
-        self.project_table(id).map_or_else(Vec::new, |table| table.exported())
+        self.project_table(id).map_or_else(Vec::new, |table| crate::names::exported(&table))
     }
 
     /// A member tab's names changed: its Project's lists take its Keeps
@@ -367,16 +367,13 @@ impl Workspace {
         // the table has it, as an edit in their own history, and propose
         // the names they lack.
         let exported = self.project_exported(&link.id);
-        view.update(cx, |view, _| view.project.set_names(exported.clone()));
-        let others: Vec<_> = (self.tabs.iter())
-            .filter(|tab| tab.id() != id)
-            .filter_map(|tab| tab.view().cloned())
-            .filter(|other| other.read(cx).project.is(&link.id))
-            .collect();
-        for other in others {
-            other.update(cx, |other, cx| {
-                other.sync_project_identities(&[], &exported, cx)
-            });
+        // A merge the Project has that this tab's Undo took back is made
+        // again here: the Project keeps it (#1527 Decision 19).
+        let merged = view.update(cx, |view, cx| {
+            view.sync_project_identities(&exported, &exported, cx)
+        });
+        if merged > 0 {
+            self.notices.post(text::NAMES_STAY_MERGED);
         }
         self.project_names_changed(&link.id, cx);
         if let Some(lists) = lists {
@@ -463,16 +460,6 @@ impl Workspace {
             self.notices.post(text::names_not_written(&error));
             cx.notify();
             return;
-        }
-        let exported = self.project_exported(project_id);
-        for tab in &self.tabs {
-            if let Some(view) = tab.view()
-                && view.read(cx).project.is(project_id)
-            {
-                view.update(cx, |view, cx| {
-                    view.sync_project_identities(&[], &exported, cx)
-                });
-            }
         }
         self.project_names_changed(project_id, cx);
     }
