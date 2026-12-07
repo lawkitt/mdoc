@@ -3741,18 +3741,10 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Merge, 2, 0, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The search skips their seeds.
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // Found by #1572's sweep: after a merge, a Forget and moves, a move
-    // gives a name its destination held (ORG_1, Elm Row) Northwind's
-    // wording, unlinked.
-    // #1551.
+    // Was open (#1551); passes since the desktop reads the
+    // Project's names table (#1589).
     (
         2098,
-        "a move changed",
         &[
             op(Mark, 1, 2, true),
             op(MoveNew, 0, 0, true),
@@ -3767,13 +3759,10 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 1, true),
         ],
     ),
-    // Merged names meeting a move. The move rule: an Undo of a move takes
-    // a document back into the Project it left, after a merge there, and a
-    // name held there (PERSON_1, Boris) takes Clara's wording, unlinked.
-    // #1551.
+    // Was open (#1551); passes since the desktop reads the
+    // Project's names table (#1589).
     (
         1947,
-        "a move changed",
         &[
             op(MoveNew, 0, 0, true),
             op(Move, 1, 1, true),
@@ -3786,13 +3775,10 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(UndoMove, 1, 0, true),
         ],
     ),
-    // Merged names meeting a move, the move rule: after a merge, a Forget
-    // and a Project delete, a move back into the first Project gives a name
-    // held there (ORG_2, Elm Row) Northwind's wording, unlinked.
-    // #1551.
+    // Was open (#1551); passes since the desktop reads the
+    // Project's names table (#1589).
     (
         1326,
-        "a move changed",
         &[
             op(Scan, 2, 0, true),
             op(MoveNew, 0, 0, true),
@@ -3808,6 +3794,39 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 3, true),
         ],
     ),
+    // Was open (#1547); passes since the desktop reads the
+    // Project's names table (#1589).
+    (
+        2937,
+        &[
+            op(Mark, 0, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Close, 0, 0, true),
+            op(Move, 0, 1, true),
+            op(Forget, 1, 0, true),
+            op(Scan, 1, 0, true),
+            op(Apply, 0, 0, true),
+        ],
+    ),
+    // Was open (#1568); passes since the desktop reads the
+    // Project's names table (#1589).
+    (
+        3219,
+        &[
+            op(Scan, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Scan, 2, 0, true),
+            op(UndoMove, 2, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+];
+
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The search skips their seeds.
+const OPEN: &[(u64, &str, &[Op])] = &[
     // Class C: two merges in one member, after another member left the
     // Project; one alias names two ids in the first member. The merged
     // names never move.
@@ -3826,39 +3845,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Mark, 2, 0, true),
             op(Mark, 2, 4, true),
             op(Merge, 2, 1, true),
-        ],
-    ),
-    // From the sweep of 2825-3624 (#1550's lane): a Forget while document
-    // 0 is closed, then it opens and one alias names two ids in it. Fails
-    // on main too; likely #1547 (a Forget does not reach a closed
-    // document), for the hub to confirm.
-    // #1547.
-    (
-        2937,
-        "names two ids",
-        &[
-            op(Mark, 0, 0, true),
-            op(MoveNew, 1, 0, true),
-            op(Close, 0, 0, true),
-            op(Move, 0, 1, true),
-            op(Forget, 1, 0, true),
-            op(Scan, 1, 0, true),
-            op(Apply, 0, 0, true),
-        ],
-    ),
-    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
-    // #1568.
-    (
-        3219,
-        "is merged as",
-        &[
-            op(Scan, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Scan, 2, 0, true),
-            op(UndoMove, 2, 0, true),
-            op(Move, 2, 1, true),
-            op(Merge, 0, 0, true),
         ],
     ),
 ];
