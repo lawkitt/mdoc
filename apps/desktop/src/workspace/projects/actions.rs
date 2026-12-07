@@ -250,7 +250,10 @@ impl Workspace {
         let dismissed = project.dismissed_hints.clone();
         view.update(cx, |view, cx| {
             // Its new names take their ids and aliases from the Project.
-            view.pii.set_door(crate::review::ReviewDoor::Vault(door));
+            view.pii.set_door(crate::review::ReviewDoor::Vault(
+                door,
+                Some(link_id.clone()),
+            ));
             view.project.set_skip(skip);
             view.project.set_lists(lists);
             view.dismiss_project_hints(&dismissed, cx);

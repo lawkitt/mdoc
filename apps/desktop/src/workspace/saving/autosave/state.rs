@@ -113,6 +113,10 @@ pub(in crate::workspace) struct Save {
     pub(super) scanned: bool,
     /// What its review counts now, for lists without a live view.
     pub(super) counts: Option<ReviewCounts>,
+    /// The Project its review opened in (`None`: Unfiled): written only
+    /// while the document is still there (#1706). None while its review
+    /// names in memory.
+    pub(super) place: Option<Option<String>>,
 }
 
 /// Why a tab's document was not written at the head of a job.

@@ -68,6 +68,7 @@ pub(super) fn vault_save(
         edits_unscanned: names.edits_unscanned(),
         scanned: view.session.document.scanned || !view.pii.scans().is_empty(),
         counts,
+        place: view.pii.vault_place(),
     }
 }
 
@@ -95,34 +96,39 @@ pub(super) fn save_vault(
     save: &Save,
 ) -> Result<(), String> {
     let stored = save.stored.clone()?;
-    vault
-        .update_document(id.as_str(), |document| {
-            // A phone's "I checked the names myself" was of the text as it
-            // was (item 48): new text was never checked.
-            if document.markdown != save.markdown {
-                document.names_checked_by_hand = false;
-            }
-            document.markdown.clone_from(&save.markdown);
-            // Its text is written: it opens as text from now on.
-            document.unconverted = false;
-            document.review.clone_from(&stored);
-            // Counted from the review it saves; none without one.
-            document.counts = save.counts;
-            if let (Some(notes), Some(original)) = (&save.notes, document.original.as_mut()) {
-                original.info.import_warning.clone_from(&notes.warning);
-                original.info.left_out.clone_from(&notes.left_out);
-                original.info.password_protected |= notes.password_protected;
-            }
-            if let Some(title) = &save.title {
-                document.title.clone_from(title);
-            }
-            // `scanned`: all of its text was scanned.
-            document.scanned =
-                !save.edits_unscanned && (document.scanned || save.scanned || save.ready);
-            document.set_ready(save.ready);
-        })
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    let change = |document: &mut mdoc_vault::Document| {
+        // A phone's "I checked the names myself" was of the text as it
+        // was (item 48): new text was never checked.
+        if document.markdown != save.markdown {
+            document.names_checked_by_hand = false;
+        }
+        document.markdown.clone_from(&save.markdown);
+        // Its text is written: it opens as text from now on.
+        document.unconverted = false;
+        document.review.clone_from(&stored);
+        // Counted from the review it saves; none without one.
+        document.counts = save.counts;
+        if let (Some(notes), Some(original)) = (&save.notes, document.original.as_mut()) {
+            original.info.import_warning.clone_from(&notes.warning);
+            original.info.left_out.clone_from(&notes.left_out);
+            original.info.password_protected |= notes.password_protected;
+        }
+        if let Some(title) = &save.title {
+            document.title.clone_from(title);
+        }
+        // `scanned`: all of its text was scanned.
+        document.scanned =
+            !save.edits_unscanned && (document.scanned || save.scanned || save.ready);
+        document.set_ready(save.ready);
+    };
+    // Its review's names are its Project's: another handle's move since
+    // refuses the write, and the edit stays in its tab.
+    match &save.place {
+        Some(place) => vault.update_document_at(id.as_str(), place.as_deref(), change),
+        None => vault.update_document(id.as_str(), change),
+    }
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 impl Workspace {

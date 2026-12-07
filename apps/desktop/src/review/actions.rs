@@ -80,7 +80,8 @@ impl DocumentView {
         let owner = mdoc_vault::Owner::Document(id.to_string());
         let names = vault.names_of(id, &owner).map_err(|e| e.to_string())?;
         if mdoc_pii::names::Names::names(memory.as_ref()).is_empty() {
-            self.pii.set_door(crate::review::ReviewDoor::Vault(names));
+            self.pii
+                .set_door(crate::review::ReviewDoor::Vault(names, None));
             return Ok(());
         }
         let editor = self.editor.read(cx);
@@ -121,7 +122,8 @@ impl DocumentView {
         }
         let review = Review::restore_names(saved, &text, names.clone(), history)
             .map_err(|e| format!("{e:?}"))?;
-        self.pii.set_door(crate::review::ReviewDoor::Vault(names));
+        self.pii
+            .set_door(crate::review::ReviewDoor::Vault(names, None));
         self.pii.replace_review(review);
         self.follow_replaced_review(cx);
         self.review_changed(cx);
