@@ -1130,19 +1130,10 @@ impl Review {
         }
         for (variant, mentions) in self.variants().iter().zip(&mut result.mentions) {
             mentions.retain(|range| self.occurrence_identity(variant.id, range).is_some());
-            // A wording left off here is not proposed again (Decision 55).
-            if self.left_off_proposal(variant) {
-                mentions.clear();
-            }
         }
         self.awaiting_discovery = false;
         self.text_tokens = result.tokens;
         self.candidates.set_mentions(result.mentions);
-        // A mark of a left-off wording again ends it.
-        if !self.left_off.is_empty() {
-            let marks = self.marks();
-            self.left_off.retain(|name| !marks.contains(name));
-        }
         true
     }
 

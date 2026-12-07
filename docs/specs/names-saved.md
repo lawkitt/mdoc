@@ -140,11 +140,11 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   the wording again, a Redo's included, drops it. A mark is a replaced
   occurrence's wording or a wording marked by hand and still proposed
   (#1451, marked by mistake); a proposal a scan or the table seeded is
-  none, so it neither leaves a wording off nor ends it. The review does
-  not propose a left-off wording again, by group and wording as the Vault
-  reads it, so `remaining()` leaves it out; `Review::left_off()` gives
-  the host what to leave out of the names it checks an open document
-  against. The Vault stores it as
+  none, so it neither leaves a wording off nor ends it. It excuses only
+  at readiness and on the way out: the session still proposes a left-off
+  wording, as an Undo of a Replace gives it back. `Review::left_off()`
+  gives the host what not to seed again from the table at a reopen. The
+  Vault stores it as
   sent and never works it out: an alias typed over is no Undo, so nothing
   is left off and the wording counts.
 - A Keep or `left_off` wording is not counted only while no other

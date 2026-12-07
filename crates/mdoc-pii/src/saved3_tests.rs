@@ -1618,25 +1618,21 @@ fn ann_known(
     }
 }
 
-/// A wording left off is not proposed again, also when the host seeds its
-/// name: `remaining` leaves it out, keyed by group and wording as the
-/// Vault reads it (Decision 55), and `left_off` reads it. Marked by hand
-/// again, it is proposed and no longer left off.
+/// Left off is a readiness and outbound excuse, never a filter on the
+/// session (Decision 55): a left-off wording the host seeds is still
+/// proposed, and `left_off` reads it until a mark of it again.
 #[test]
-fn a_left_off_wording_is_not_proposed_again() {
+fn a_left_off_wording_is_still_proposed_in_the_session() {
     let (door, ann) = ann_lee();
     let text = "Ann Lee signed.";
     let known = [ann_known(&door, &ann)];
-    let (mut proposed, _) = ann_marked(&door, &ann, text, Vec::new());
-    proposed.seed(&known, text);
-    assert_eq!(proposed.remaining(), 1, "the table's wording is proposed");
     let (mut review, _) = ann_marked(&door, &ann, text, vec![ann.clone()]);
     assert_eq!(review.left_off(), std::slice::from_ref(&ann));
     review.seed(&known, text);
-    assert_eq!(review.remaining(), 0);
-    review.refresh(text);
-    assert_eq!(review.remaining(), 0, "nor after rediscovery");
-    review.add_manual(text, 0..7, Category::Person).unwrap();
     assert_eq!(review.remaining(), 1);
-    assert!(review.left_off().is_empty());
+    review.refresh(text);
+    assert_eq!(review.remaining(), 1, "also after rediscovery");
+    assert_eq!(review.left_off(), std::slice::from_ref(&ann));
+    review.add_manual(text, 0..7, Category::Person).unwrap();
+    assert!(review.save_names(text).unwrap().left_off.is_empty());
 }
