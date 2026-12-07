@@ -90,8 +90,8 @@ fn undo_across_a_follow_shows_the_new_alias() {
 }
 
 /// A merge elsewhere shows its group's alias; a Forget elsewhere of the
-/// name merged in shows that name's own alias again and writes no
-/// wording back; a Forget of a name in no group leaves the text as it is.
+/// group (its root, as a names list asks it, ADR 0130) shows each name's
+/// own alias again and writes no wording back.
 #[test]
 fn a_merge_and_a_forget_elsewhere_show_as_the_table_has_them() {
     let scratch = Scratch::new();
@@ -106,11 +106,8 @@ fn a_merge_and_a_forget_elsewhere_show_as_the_table_has_them() {
     (other.merge_name(project.clone(), lee.clone(), ann.clone())).unwrap();
     session.follow_names().unwrap().expect("merged");
     assert_eq!(text(&session), "PERSON_1 met PERSON_1.");
-    other.forget_name(project.clone(), lee).unwrap();
+    forget_group(&other, &project, &ann).unwrap();
     session.follow_names().unwrap().expect("forgotten");
-    assert_eq!(text(&session), "PERSON_1 met PERSON_2.");
-    other.forget_name(project.clone(), ann).unwrap();
-    session.follow_names().unwrap();
     assert_eq!(text(&session), "PERSON_1 met PERSON_2.");
     assert!(!text(&session).contains("Lee") && !text(&session).contains("Hart"));
 }
@@ -204,8 +201,8 @@ fn a_follow_moves_undo_and_redo_focus() {
 }
 
 /// Codex on #1697, finding 3: names merged here with Same as, then
-/// unmerged or the merged-in name forgotten elsewhere, show apart once
-/// followed: the table's groups, not the review's, decide.
+/// unmerged or their group forgotten elsewhere, show apart once followed:
+/// the table's groups, not the review's, decide.
 #[test]
 fn a_same_as_here_follows_an_unmerge_or_forget_elsewhere() {
     for forget in [false, true] {
@@ -224,7 +221,9 @@ fn a_same_as_here_follows_an_unmerge_or_forget_elsewhere() {
         let bob = id_of(&other, &project, "Bob Hart");
         match forget {
             false => other.unmerge_name(project.clone(), bob).unwrap(),
-            true => other.forget_name(project.clone(), bob).unwrap(),
+            // Bob is merged into Ann on the table: a names list forgets
+            // the group (ADR 0130).
+            true => forget_group(&other, &project, &id_of(&other, &project, "Ann Lee")).unwrap(),
         }
         session.follow_names().unwrap().expect("the table changed");
         assert_eq!(text(&session), "PERSON_1 met PERSON_2.", "forget {forget}");

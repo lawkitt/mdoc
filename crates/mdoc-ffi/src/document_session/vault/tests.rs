@@ -25,6 +25,34 @@ fn session(text: &str, title: &str) -> Arc<DocumentSession> {
     session
 }
 
+/// Forget, as a names list asks it: of name `id`, a group's root, with the
+/// group as the list shows it (ADR 0130).
+fn forget_group(vault: &Vault, project: &str, id: &str) -> Result<(), crate::vault::TableRefusal> {
+    let names = vault.project_names(project.into()).unwrap();
+    let reaches = |from: &str| {
+        let mut at = from.to_owned();
+        for _ in 0..=names.len() {
+            if at == id {
+                return true;
+            }
+            match names
+                .iter()
+                .find(|n| n.id == at)
+                .and_then(|n| n.merged_into.clone())
+            {
+                Some(next) => at = next,
+                None => return false,
+            }
+        }
+        false
+    };
+    let seen = (names.iter())
+        .filter(|n| !n.forgotten && reaches(&n.id))
+        .map(|n| n.id.clone())
+        .collect();
+    vault.forget_name(project.into(), id.into(), seen)
+}
+
 fn at(text: &str, wording: &str, nth: usize) -> TextRange {
     let start = text.match_indices(wording).nth(nth).unwrap().0 as u64;
     TextRange {
