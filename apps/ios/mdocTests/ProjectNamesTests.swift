@@ -203,17 +203,33 @@ final class ProjectNamesTests: XCTestCase {
         list.forgetting = try XCTUnwrap(try list.read().get().first { $0.id == bob })
         try table.elsewhere().unmerge(dee)
         list.forget()
-        XCTAssertEqual(list.refusals[bob], .changed)
+        XCTAssertTrue(list.changedMeanwhile, "said on the page")
+        XCTAssertTrue(list.refusals.isEmpty)
         XCTAssertEqual(try table.view("PERSON_2").wordings, ["Bob Roe", "B. Roe"], "nothing erased")
         XCTAssertEqual(try table.view("PERSON_3").wordings, ["Dee"])
         let now = try XCTUnwrap(try list.read().get().first { $0.id == bob })
         XCTAssertTrue(now.members.isEmpty, "the group as it is now")
 
+        list.changedMeanwhile = false
         list.forgetting = now
         list.forget()
-        XCTAssertTrue(list.refusals.isEmpty)
+        XCTAssertFalse(list.changedMeanwhile)
         XCTAssertTrue(try table.view("PERSON_2").forgotten)
         XCTAssertFalse(try table.view("PERSON_3").forgotten, "apart since: not forgotten")
+    }
+
+    /// A Forget refused because its name was merged meanwhile says so on
+    /// the page: the name's own row is gone, so nothing under it could.
+    func testForgetOfANameMergedMeanwhileSaysSoOnThePage() throws {
+        let table = try table()
+        let list = NamesListModel(library: table.app.library, projectID: table.project)
+        let (ann, bob) = try (table.id("PERSON_1"), table.id("PERSON_2"))
+        list.forgetting = try XCTUnwrap(try list.read().get().first { $0.id == ann })
+        try table.elsewhere().merge(ann, into: bob)
+        list.forget()
+        XCTAssertTrue(list.changedMeanwhile)
+        XCTAssertFalse(try table.view("PERSON_1").forgotten, "nothing erased")
+        XCTAssertNil(try list.read().get().first { $0.id == ann }, "its row is gone")
     }
 
     /// A read of the table that fails shows as an error, not as an empty
@@ -230,17 +246,35 @@ final class ProjectNamesTests: XCTestCase {
         }
     }
 
+    /// A reload that can't read the table shows the error, not the names
+    /// read before; the next reload that reads it shows them again.
+    func testAFailedReloadShowsAsAnError() throws {
+        let table = try table()
+        let library = table.app.library
+        XCTAssertFalse(try library.nameRows(of: table.project).get().isEmpty, "read once")
+        let file = table.storage.vault.appending(path: "names/\(table.project.rawValue).enc")
+        let stored = try Data(contentsOf: file)
+        try Data("not a table".utf8).write(to: file)
+        library.reloadNames(of: table.project)
+        guard case .failure = library.nameRows(of: table.project) else {
+            return XCTFail("the list shows the failed reload")
+        }
+        try stored.write(to: file)
+        library.reloadNames(of: table.project)
+        XCTAssertFalse(try library.nameRows(of: table.project).get().isEmpty, "read again")
+    }
+
     /// What another handle of the Vault changed shows once the list reads
     /// the table again (Decision 35), as the Restore extension's would.
     func testTheListReloadsWhatAnotherHandleChanged() throws {
         let table = try table()
         let ann = try table.id("PERSON_1")
-        XCTAssertFalse(table.names.reload(), "nothing changed elsewhere")
+        XCTAssertFalse(try table.names.reload(), "nothing changed elsewhere")
         try table.elsewhere().rename(ann, to: "CLIENT")
         XCTAssertEqual(try table.view("PERSON_1").id, ann, "not read yet")
         table.app.library.reloadNames(of: table.project)
         XCTAssertEqual(try table.app.library.nameRows(of: table.project).get().first?.name.alias, "CLIENT")
-        XCTAssertFalse(table.names.reload(), "read once")
+        XCTAssertFalse(try table.names.reload(), "read once")
     }
 
     /// A names list left open reads the table again when mdoc comes back

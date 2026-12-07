@@ -48,6 +48,10 @@ final class NamesListModel {
     let projectID: ProjectID
     /// What the last action on a row refused, shown under that row.
     var refusals: [String: NameRefusal] = [:]
+    /// An action refused because its group changed meanwhile, shown on the
+    /// page: the row it was for may be merged, forgotten or gone since
+    /// (ADR 0130).
+    var changedMeanwhile = false
     var renaming: NameView?
     var newAlias = ""
     /// The group Forget asks about, as it showed when asked.
@@ -96,7 +100,11 @@ final class NamesListModel {
     /// refusal may be out of date, and they all go.
     private func act(on row: String, _ action: (any ProjectNames) throws -> Void) {
         if let refusal = library.changeNames(of: projectID, action) {
-            refusals[row] = refusal
+            if refusal == .changed {
+                changedMeanwhile = true
+            } else {
+                refusals[row] = refusal
+            }
         } else {
             refusals = [:]
             Haptics.decision()
@@ -125,6 +133,9 @@ struct NamesListDialogs: ViewModifier {
                 Button("Forget Identity", role: .destructive) { names.forget() }
             } message: {
                 Text("Its originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone.")
+            }
+            .alert(NameRefusal.changed.message, isPresented: $names.changedMeanwhile) {
+                Button("OK", role: .cancel) {}
             }
     }
 

@@ -354,7 +354,18 @@ impl Document {
                         by,
                     });
                 }
-                self.review.rename(range, scope, alias)?;
+                if let Err(error) = self.review.rename(range, scope, alias) {
+                    // The refused write read the table as stored: a name
+                    // another handle gave the alias since holds it now
+                    // (Decision 27).
+                    return Err(match self.review.alias_held_by(alias, own) {
+                        Some(by) => ReviewError::AliasHeld {
+                            alias: alias.to_owned(),
+                            by,
+                        },
+                        None => error.into(),
+                    });
+                }
             }
             A::SetCategory {
                 mention,

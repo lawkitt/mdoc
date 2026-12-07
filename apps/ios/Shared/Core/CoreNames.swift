@@ -51,9 +51,12 @@ final class CoreNames: ProjectNames {
     }
 
     /// Reads the table as stored (Decision 35): true when another handle,
-    /// such as the Restore extension, changed it since.
-    func reload() -> Bool {
-        (try? vault.reloadNames(projectId: project)) ?? false
+    /// such as the Restore extension, changed it since. A failed read
+    /// throws, so the list shows the error, not the names read before.
+    func reload() throws -> Bool {
+        var changed = false
+        try refused { changed = try vault.reloadNames(projectId: project) }
+        return changed
     }
 
     private func refused(_ action: () throws -> Void) throws {

@@ -2249,6 +2249,52 @@ fn a_names_list_reloads_what_another_handle_changed() {
     assert!(!vault.reload_names(project.id.clone()).unwrap());
 }
 
+/// #1642, Decision 27: a rename to an alias another handle gave a name
+/// since is refused as held, by that name, though the review hadn't read
+/// it yet.
+#[test]
+fn a_rename_to_an_alias_another_handle_gave_says_who_holds_it() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, stored) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob Hart.",
+        &[],
+        "One",
+    );
+    let session = DocumentSession::new();
+    session.open_from_vault(vault.clone(), stored.id).unwrap();
+    propose(&session, &["Ann Lee", "Bob Hart"]);
+    let replaced = session.replace_all().unwrap();
+    let names = vault.project_names(project.id.clone()).unwrap();
+    let bob = names
+        .iter()
+        .find(|n| n.alias == "PERSON_2")
+        .unwrap()
+        .id
+        .clone();
+    let other = self::vault(&scratch);
+    (other.rename_name(project.id.clone(), bob.clone(), "CLIENT".into())).unwrap();
+    let ann = (replaced.mentions.iter())
+        .find(|m| m.original == "Ann Lee")
+        .unwrap()
+        .id;
+    let renamed = session.review(ReviewAction::Rename {
+        mention: ann,
+        scope: Scope::All,
+        alias: "CLIENT".into(),
+    });
+    match renamed {
+        Err(crate::ReviewError::AliasHeld { alias, by }) => {
+            assert_eq!((alias.as_str(), by), ("CLIENT", bob));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(session.snapshot().unwrap().text, "PERSON_1 met PERSON_2.");
+}
+
 /// #1642: a document opened from the Vault acts through its Project's
 /// table: a name it marks is the Project's at once, before any save.
 #[test]

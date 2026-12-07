@@ -78,12 +78,13 @@ protocol ProjectNames: AnyObject {
     /// refuses it with `changed` (ADR 0130).
     func forget(_ name: String, seen: [String]) throws
     /// Reads the names as stored: true when another handle changed them
-    /// since, so the list reads them again (Decision 35).
-    func reload() -> Bool
+    /// since, so the list reads them again (Decision 35). A read that
+    /// failed throws `NameRefusal.storage`.
+    func reload() throws -> Bool
 }
 
 extension ProjectNames {
-    func reload() -> Bool { false }
+    func reload() throws -> Bool { false }
 }
 
 /// One row of the names list: a group that shows as one name.
