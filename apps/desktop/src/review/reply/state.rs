@@ -27,10 +27,8 @@ struct Read {
     alias: String,
     category: mdoc_pii::Category,
     custom: bool,
-    /// The alias the token stands in the text as, current or earlier, and
-    /// whether it is custom: what a save binds it under.
+    /// The alias the token stands in the text as, current or earlier.
     written: String,
-    written_custom: bool,
 }
 
 /// The identity `key` names among `identities`: its own, else the one it
@@ -264,8 +262,7 @@ impl ReplyBox {
             let read = match token.identity.map(|at| &identities[at]) {
                 Some(e) if !e.id.is_empty() => {
                     let binding = mdoc_vault::bindings_of(std::slice::from_ref(e), written);
-                    let (written, written_custom) = (binding.into_iter().next())
-                        .map_or((e.alias.clone(), e.custom), |b| (b.alias, b.custom));
+                    let written = (binding.into_iter().next()).map_or(e.alias.clone(), |b| b.alias);
                     Read {
                         range,
                         key: Some(e.id.clone()),
@@ -273,7 +270,6 @@ impl ReplyBox {
                         category: e.category,
                         custom: e.custom,
                         written,
-                        written_custom,
                     }
                 }
                 _ => Read {
@@ -283,7 +279,6 @@ impl ReplyBox {
                     category: mdoc_pii::Category::Person,
                     custom: false,
                     written: written.to_string(),
-                    written_custom: false,
                 },
             };
             self.reads.push(read);
@@ -347,7 +342,6 @@ impl ReplyBox {
                     read.category = e.category;
                     read.custom = e.custom;
                     read.written = e.alias.clone();
-                    read.written_custom = e.custom;
                 }
                 None => text.push_str(token),
             }
@@ -370,30 +364,6 @@ impl ReplyBox {
         }
         self.set_followed(text);
         true
-    }
-
-    /// What each token of the reply means, by id, as it was read: what a
-    /// save hands the Vault (#1572), one binding per alias as the text
-    /// spells it and identity, and the binding each token reads, so a token
-    /// keeps its person in the saved reply as it does here.
-    pub(crate) fn bound(&self) -> mdoc_vault::Bound {
-        let mut bound = mdoc_vault::Bound::default();
-        for read in &self.reads {
-            let binding =
-                (read.key.as_ref()).map(|key| bound.bind(&read.written, key, read.written_custom));
-            bound.tokens.push(mdoc_vault::ReplyToken {
-                start: read.range.start,
-                end: read.range.end,
-                binding,
-            });
-        }
-        bound
-    }
-
-    /// [`Self::bound`]'s bindings.
-    #[cfg(test)]
-    fn bindings(&self) -> Vec<mdoc_vault::Binding> {
-        self.bound().bindings
     }
 
     /// Restore against the review's identities at `review` (its revision)
@@ -671,8 +641,8 @@ mod tests {
         assert_eq!(reply.restored().text, "PERSON_1.", "Anna is gone");
     }
 
-    /// A token in an earlier alias is saved bound under that alias, as it
-    /// stands in the text, so the saved reply restores it too.
+    /// A token in an earlier alias is read under that alias, as it stands
+    /// in the text, so it restores too.
     #[test]
     fn a_token_in_an_earlier_alias_is_bound_as_written() {
         let mut anna = person("WITNESS", "a", "Anna");
@@ -683,15 +653,6 @@ mod tests {
         reply.bind(1, vec![anna.clone()]);
         reply.refresh(1, || vec![anna.clone()]);
         assert_eq!(reply.restored().text, "Anna thanks Anna.");
-        let binding = |alias: &str, custom| mdoc_vault::Binding {
-            alias: alias.into(),
-            identity: "a".into(),
-            custom,
-        };
-        assert_eq!(
-            reply.bindings(),
-            [binding("PERSON_1", false), binding("WITNESS", true)]
-        );
     }
 
     /// Tokens keep the ids they were read with: an undone merge gives each
@@ -716,12 +677,6 @@ mod tests {
         reply.refresh(4, anna);
         assert_eq!(reply.restored().text, "Anna owes CLIENT.");
         assert_eq!(reply.unrecognised(), 1, "CLIENT, gone, by its place");
-        let bindings = reply.bindings();
-        assert_eq!(bindings.len(), 2);
-        assert_eq!(
-            (bindings[1].alias.as_str(), bindings[1].identity.as_str()),
-            ("CLIENT", "c")
-        );
     }
 
     /// Text typed right after a custom alias makes a longer word, no token:
@@ -740,7 +695,6 @@ mod tests {
         reply.bind(2, anna());
         reply.refresh(2, anna);
         assert_eq!(reply.restored().text, "WITNESSES");
-        assert!(reply.bindings().is_empty());
     }
 
     /// A reply saved during a merge, then deleted while the box still holds

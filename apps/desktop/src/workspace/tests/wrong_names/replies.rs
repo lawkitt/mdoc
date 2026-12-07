@@ -167,7 +167,7 @@ fn project_names(
     cx: &mut VisualTestContext,
     id: &str,
 ) -> Vec<(String, Vec<String>)> {
-    (project(tabs, cx, id).mapping.identities.into_iter())
+    (project_rows(tabs, cx, id).into_iter())
         .map(|identity| (identity.alias, identity.originals))
         .collect()
 }

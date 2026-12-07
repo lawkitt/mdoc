@@ -3,10 +3,11 @@
 use crate::workspace::tests::*;
 use mdoc_pii::Category::Person;
 
-/// A name forgotten in the Project a document moved into: its Undo is
-/// refused with one plain notice, and the document stays where it is.
+/// A name forgotten in the Project a document moved into doesn't hold its
+/// Undo back: the document goes back where it was
+/// (docs/specs/names-move-undo.md, Undo).
 #[gpui::test]
-fn a_move_is_not_undone_once_its_projects_names_changed(cx: &mut TestAppContext) {
+fn a_move_is_undone_once_its_projects_names_changed(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
     cx.simulate_resize(size(px(1400.), px(850.)));
@@ -30,24 +31,24 @@ fn a_move_is_not_undone_once_its_projects_names_changed(cx: &mut TestAppContext)
     );
     move_tab(&tabs, cx, second, Some(&project));
     settle(cx);
-    let anna = (vault(&tabs, cx).project(&project).unwrap().mapping)
-        .identity_named("PERSON_1")
+    let anna = project_rows(&tabs, cx, &project)
+        .into_iter()
+        .find(|i| i.originals.iter().any(|o| o == "Anna Petrova"))
         .unwrap()
-        .id
-        .clone();
+        .id;
     tabs.update(cx, |tabs, cx| {
         tabs.forget_project_identity(&project, &anna, cx)
     });
     cx.run_until_parked();
     tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
     cx.run_until_parked();
-    assert_eq!(project_of_tab(&tabs, cx, second), Some(project.clone()));
+    settle(cx);
+    assert_eq!(project_of_tab(&tabs, cx, second), None);
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(second, cx).unwrap());
     let stored = vault(&tabs, cx).document(document.as_str()).unwrap();
-    assert_eq!(stored.project.as_deref(), Some(project.as_str()));
+    assert_eq!(stored.project, None);
     let notice = cx.update(|_, cx| tabs.read(cx).notices.message().map(str::to_owned));
-    let refused = "\u{201c}receipt\u{201d} was not moved back: names changed since the move.";
-    assert_eq!(notice.as_deref(), Some(refused));
+    assert_eq!(notice, None);
 }
 
 /// Let pending writes run.
@@ -66,13 +67,13 @@ fn held(
     id: &str,
     wordings: &[&str],
 ) -> Vec<(String, bool)> {
-    let mapping = vault(tabs, cx).project(id).unwrap().mapping;
-    (mapping.identities.iter())
+    let mapping = project_rows(tabs, cx, id);
+    (mapping.iter())
         .filter(|i| i.originals.iter().any(|o| wordings.contains(&o.as_str())))
         .map(|i| {
             // A merge's link; `folded` is one name met in two documents.
             let linked = i.merged_into.is_some()
-                || (mapping.identities.iter()).any(|j| j.merged_into.as_ref() == Some(&i.id));
+                || (mapping.iter()).any(|j| j.merged_into.as_ref() == Some(&i.id));
             (i.alias.clone(), linked)
         })
         .collect()
@@ -253,12 +254,7 @@ fn a_name_its_project_forgot_arrives_with_a_move_and_restores(cx: &mut TestAppCo
     let second = new_project(&tabs, cx, note);
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
     settle(cx);
-    let forgotten = (vault(&tabs, cx)
-        .project(&second)
-        .unwrap()
-        .mapping
-        .identities
-        .iter())
+    let forgotten = (project_rows(&tabs, cx, &second).iter())
     .find(|i| i.originals.iter().any(|o| o == "Clara Moss"))
     .expect("the second Project holds Clara")
     .id
@@ -275,8 +271,8 @@ fn a_name_its_project_forgot_arrives_with_a_move_and_restores(cx: &mut TestAppCo
         .strip_suffix(" signed.")
         .expect("an alias")
         .to_string();
-    let mapping = vault(&tabs, cx).project(&second).unwrap().mapping;
-    let restores = (mapping.identities.iter())
+    let mapping = project_rows(&tabs, cx, &second);
+    let restores = (mapping.iter())
         .find(|i| i.alias == alias)
         .map(|i| i.originals.clone());
     assert_eq!(restores, Some(vec!["Clara Moss".to_string()]), "{shown}");
@@ -290,8 +286,8 @@ fn a_name_its_project_forgot_arrives_with_a_move_and_restores(cx: &mut TestAppCo
         .strip_suffix(" signed.")
         .expect("an alias")
         .to_string();
-    let mapping = vault(&tabs, cx).project(&third).unwrap().mapping;
-    let restores = (mapping.identities.iter())
+    let mapping = project_rows(&tabs, cx, &third);
+    let restores = (mapping.iter())
         .find(|i| i.alias == alias)
         .map(|i| i.originals.clone());
     assert_eq!(
@@ -333,12 +329,7 @@ fn a_renamed_name_its_project_forgot_arrives_without_its_old_alias(cx: &mut Test
     let second = new_project(&tabs, cx, note);
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
     settle(cx);
-    let forgotten = (vault(&tabs, cx)
-        .project(&second)
-        .unwrap()
-        .mapping
-        .identities
-        .iter())
+    let forgotten = (project_rows(&tabs, cx, &second).iter())
     .find(|i| i.originals.iter().any(|o| o == "Clara Moss"))
     .expect("the second Project holds Clara")
     .clone();
@@ -367,9 +358,9 @@ fn a_renamed_name_its_project_forgot_arrives_without_its_old_alias(cx: &mut Test
     move_tab(&tabs, cx, letter, Some(&second));
     settle(cx);
     assert_eq!(project_of_tab(&tabs, cx, letter), Some(second.clone()));
-    let mapping = vault(&tabs, cx).project(&second).unwrap().mapping;
+    let mapping = project_rows(&tabs, cx, &second);
     let mut aliases = std::collections::HashSet::new();
-    for identity in &mapping.identities {
+    for identity in &mapping {
         for alias in std::iter::once(&identity.alias).chain(&identity.previous) {
             assert!(
                 aliases.insert(alias.clone()),
@@ -431,12 +422,7 @@ fn a_rewritten_forgotten_alias_never_takes_a_cancelled_marks(cx: &mut TestAppCon
     cx.simulate_click(button.center(), gpui::Modifiers::none());
     settle(cx);
     assert_eq!(text(&tabs, cx, letter), "PERSON_1 met Boris Ivanov.");
-    let anna = (vault(&tabs, cx)
-        .project(&first)
-        .unwrap()
-        .mapping
-        .identities
-        .iter())
+    let anna = (project_rows(&tabs, cx, &first).iter())
     .find(|i| i.originals.iter().any(|o| o == "Anna Petrova"))
     .unwrap()
     .id

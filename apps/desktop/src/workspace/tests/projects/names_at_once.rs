@@ -89,10 +89,8 @@ impl Members<'_> {
 
     /// The Project's names: each alias with its wordings.
     fn names(&mut self) -> Vec<(String, Vec<String>)> {
-        (project(&self.tabs, self.cx, &self.project)
-            .mapping
-            .exported())
-        .into_iter()
+        let vault = vault(&self.tabs, self.cx);
+        (table_names(&vault, mdoc_vault::Owner::Project(self.project.clone())).into_iter())
         .map(|identity| {
             let originals = identity.originals.iter().map(|o| o.to_string()).collect();
             (identity.alias, originals)
@@ -538,8 +536,8 @@ fn a_closed_document_merged_unfiled_follows_the_project_that_merged_the_name_els
         .move_document(document.as_str(), Some(&project_id))
         .unwrap();
     assert_eq!(moved.document.markdown, "ORG_3, ORG_2 and ORG_3 paid.");
-    let mapping = vault.project(&project_id).unwrap().mapping;
-    let mut names: Vec<_> = (mapping.exported().into_iter())
+    let exported = table_names(&vault, mdoc_vault::Owner::Project(project_id.clone()));
+    let mut names: Vec<_> = (exported.into_iter())
         .map(|e| (e.alias, e.originals.len()))
         .collect();
     names.sort();
@@ -657,10 +655,10 @@ fn a_moved_merge_keeps_no_earlier_alias_the_project_gives_another(cx: &mut TestA
     }
     let view = view_of(&tabs, cx, second);
     let exported = view.read_with(cx, |view, _| view.pii.review().export_identities());
-    let mapping = (cx.update(|_, cx| tabs.read(cx).projects.project(&project).cloned()))
+    let anna = (project_rows(&tabs, cx, &project).into_iter())
+        .find(|i| i.alias == "PERSON_1")
         .unwrap()
-        .mapping;
-    let anna = mapping.identity_named("PERSON_1").unwrap().id.clone();
+        .id;
     for e in &exported {
         let names = std::iter::once(&e.alias).chain(&e.previous);
         assert!(
@@ -745,14 +743,24 @@ fn a_renamed_name_merged_and_saved_stays_merged_after_undo(cx: &mut TestAppConte
     m.settle();
     assert_eq!(m.text(&first), "PERSON_2 met PERSON_2.");
     assert_eq!(m.text(&second), "PERSON_2 saw PERSON_2.");
-    let mapping = project(&m.tabs, m.cx, &m.project).mapping;
+    let mapping = project_rows(&m.tabs, m.cx, &m.project);
+    // The group a name shows in: its links followed to their end.
+    let root = |id: &str| {
+        let mut id = id.to_string();
+        while let Some(next) = (mapping.iter())
+            .find(|i| i.id == id)
+            .and_then(|i| i.merged_into.clone())
+        {
+            id = next;
+        }
+        id
+    };
     let ids: Vec<HashSet<String>> = ["PERSON_1", "WITNESS", "PERSON_2"]
         .iter()
         .map(|alias| {
-            (mapping.identities.iter())
-                .filter(|identity| identity.names(alias))
-                .filter_map(|identity| mapping.bound(&identity.id))
-                .map(|root| root.id.clone())
+            (mapping.iter())
+                .filter(|i| i.alias == *alias || i.previous.iter().any(|p| p == alias))
+                .map(|i| root(&i.id))
                 .collect()
         })
         .collect();
@@ -878,8 +886,8 @@ fn forget_takes_the_merged_name_and_undo_brings_none_back(cx: &mut TestAppContex
     m.settle();
     m.undo(&first);
     m.settle();
-    let stored = project(&m.tabs, m.cx, &m.project).mapping;
-    let known: Vec<String> = (stored.identities.iter())
+    let stored = project_rows(&m.tabs, m.cx, &m.project);
+    let known: Vec<String> = (stored.iter())
         .flat_map(|i| i.originals.clone())
         .collect();
     assert!(known.is_empty(), "{known:?}");
@@ -939,7 +947,7 @@ fn a_merge_never_gives_a_new_name_a_forgotten_alias(cx: &mut TestAppContext) {
         m.settle();
         assert_eq!(aliases(&mut m), settled, "each fold renumbers again");
     }
-    let reserved = project(&m.tabs, m.cx, &id).mapping.reserved_aliases();
+    let reserved = reserved(&mut m, &id);
     for (alias, previous) in &settled {
         assert!(
             !reserved.contains(alias) && !previous.iter().any(|p| reserved.contains(p)),
@@ -1021,7 +1029,7 @@ fn a_merge_of_two_forgotten_names_settles(cx: &mut TestAppContext) {
         m.cx.run_until_parked();
         assert_eq!(aliases(&mut m), settled, "each fold numbers it again");
     }
-    let reserved = project(&m.tabs, m.cx, &id).mapping.reserved_aliases();
+    let reserved = reserved(&mut m, &id);
     for (_, previous) in &settled {
         assert!(
             !previous.iter().any(|p| reserved.contains(p)),
@@ -1083,8 +1091,19 @@ fn an_alias_given_to_an_undone_mark_is_written(cx: &mut TestAppContext) {
     m.settle();
     first.update(m.cx, |view, cx| view.review_changed(cx));
     m.settle();
-    let stored = vault(&m.tabs, m.cx).project(&m.project).unwrap();
-    assert_eq!(stored.mapping.given, [("PERSON".to_string(), 1)]);
+    let owner = mdoc_vault::Owner::Project(m.project.clone());
+    let stored = vault(&m.tabs, m.cx).names(&owner).unwrap().table();
+    assert_eq!(stored.given, [(Person, 1)]);
+}
+
+/// The aliases Project `id`'s forgotten names keep for good.
+fn reserved(m: &mut Members<'_>, id: &str) -> Vec<String> {
+    let owner = mdoc_vault::Owner::Project(id.to_string());
+    let table = vault(&m.tabs, m.cx).names(&owner).unwrap().table();
+    (table.names.iter())
+        .filter(|name| name.forgotten())
+        .flat_map(|name| std::iter::once(name.alias.clone()).chain(name.earlier.clone()))
+        .collect()
 }
 
 /// A reply in the box is saved with what its tokens meant in the tab when

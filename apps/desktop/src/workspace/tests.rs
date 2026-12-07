@@ -545,6 +545,15 @@ fn table_identities(vault: &mdoc_vault::Vault, owner: mdoc_vault::Owner) -> Vec<
         .collect()
 }
 
+/// The names Project `id`'s table holds, as identity rows.
+fn project_rows(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    id: &str,
+) -> Vec<mdoc_vault::Identity> {
+    table_identities(&vault(tabs, cx), mdoc_vault::Owner::Project(id.to_string()))
+}
+
 /// The names `owner`'s table holds, exported.
 fn table_names(
     vault: &mdoc_vault::Vault,

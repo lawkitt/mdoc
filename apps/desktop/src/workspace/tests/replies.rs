@@ -131,11 +131,10 @@ fn a_forgotten_name_leaves_an_open_reply_at_once(cx: &mut TestAppContext) {
         page_text(&tabs, cx),
         "Anna Petrova thanks Northwind Traders Ltd."
     );
-    let key = (self::project(&tabs, cx, &project).mapping)
-        .identity_named("PERSON_1")
+    let key = (project_rows(&tabs, cx, &project).into_iter())
+        .find(|i| i.alias == "PERSON_1")
         .unwrap()
-        .id
-        .clone();
+        .id;
     tabs.update(cx, |tabs, cx| {
         tabs.forget_project_identity(&project, &key, cx)
     });

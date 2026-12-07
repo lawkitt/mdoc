@@ -322,7 +322,7 @@ fn a_name_another_document_adds_takes_a_row_off_ready(cx: &mut TestAppContext) {
     );
     move_tab(&tabs, cx, memo, Some(&project));
     written(cx);
-    let names = vault.project(&project).unwrap().mapping.exported();
+    let names = table_names(&vault, mdoc_vault::Owner::Project(project.clone()));
     assert!(
         names
             .iter()

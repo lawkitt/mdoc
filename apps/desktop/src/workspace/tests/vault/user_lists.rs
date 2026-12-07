@@ -222,8 +222,9 @@ fn one_members_undo_leaves_another_members_keep(cx: &mut TestAppContext) {
     );
 }
 
-/// Not a name on a saved, replaced name: its Project save takes the
-/// wording out of the Project, alias reserved, and puts it on no list.
+/// Not a name on a saved, replaced name: the document's own mark
+/// (docs/specs/names-saved.md). The Project's name keeps its wording, and
+/// no list gets it.
 #[gpui::test]
 fn not_a_name_leaves_the_project_and_its_lists(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -244,12 +245,7 @@ fn not_a_name_leaves_the_project_and_its_lists(cx: &mut TestAppContext) {
 
     let store = vault(&tabs, cx);
     let anna = |store: &mdoc_vault::Vault| {
-        store
-            .project(&id)
-            .unwrap()
-            .mapping
-            .identities
-            .into_iter()
+        (table_identities(store, mdoc_vault::Owner::Project(id.clone())).into_iter())
             .find(|i| i.alias == "PERSON_1")
             .unwrap()
             .originals
@@ -281,14 +277,8 @@ fn not_a_name_leaves_the_project_and_its_lists(cx: &mut TestAppContext) {
         store.document(document.as_str()).unwrap().markdown,
         "Anna Petrova met staff at Riverside."
     );
-    assert!(anna(&store).is_empty(), "the wording left the Project");
+    assert_eq!(anna(&store), ["Anna Petrova"], "the Project keeps it");
     let record = store.project(&id).unwrap();
-    assert!(
-        record
-            .mapping
-            .reserved_aliases()
-            .contains(&"PERSON_1".to_string())
-    );
     assert!(record.lists.is_empty(), "no list entry");
     cx.update(|_, cx| {
         assert_eq!(

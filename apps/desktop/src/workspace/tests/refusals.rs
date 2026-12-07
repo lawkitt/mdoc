@@ -786,9 +786,9 @@ fn a_cancelled_mark_another_document_knows_stays_the_projects(cx: &mut TestAppCo
     assert_eq!((left, copied.as_str()), (1, "before"));
     assert!(refused.is_some());
     assert_eq!(other.read_with(cx, |v, _| v.pii.review().remaining()), 1);
-    let stored = vault(&tabs, cx).project(&project).unwrap();
+    let stored = table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(project.clone()));
     assert!(
-        (stored.mapping.exported().iter())
+        (stored.iter())
             .any(|name| name.originals.iter().any(|o| &**o == "lease"))
     );
 }

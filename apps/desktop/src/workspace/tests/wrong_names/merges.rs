@@ -99,19 +99,8 @@ fn an_undo_in_one_member_leaves_the_others_merge(cx: &mut TestAppContext) {
         "the merge stands in A"
     );
     assert_eq!(text(&b, cx), "ORG_1 paid ORG_1.", "the merge stands in B");
-    let elm = (project_of(&tabs, cx, &project)
-        .mapping
-        .identities
-        .into_iter())
+    let elm = (project_rows(&tabs, cx, &project).into_iter())
     .find(|identity| identity.originals.iter().any(|o| o == "Elm Row LLP"))
     .unwrap();
     assert!(elm.merged_into.is_some(), "the Project keeps the merge");
-}
-
-fn project_of(
-    tabs: &Entity<Workspace>,
-    cx: &mut VisualTestContext,
-    id: &str,
-) -> mdoc_vault::Project {
-    project(tabs, cx, id)
 }

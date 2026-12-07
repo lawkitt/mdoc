@@ -945,8 +945,9 @@ impl Run<'_> {
         };
         let identities = self.cx.update(|_, cx| {
             let tabs = self.tabs.read(cx);
-            let project = tabs.projects.project(&project)?;
-            Some(project.mapping.identities.clone())
+            tabs.projects.project(&project)?;
+            let vault = tabs.opened_vault()?;
+            Some(table_identities(&vault, mdoc_vault::Owner::Project(project.clone())))
         });
         let mut identities: Vec<_> = (identities.unwrap_or_default().into_iter())
             .filter(|identity| !identity.originals.is_empty())
@@ -1043,7 +1044,9 @@ impl Run<'_> {
         for project in projects {
             let identities = self.cx.update(|_, cx| {
                 let tabs = self.tabs.read(cx);
-                Some(tabs.projects.project(&project)?.mapping.identities.clone())
+                tabs.projects.project(&project)?;
+                let vault = tabs.opened_vault()?;
+                Some(table_identities(&vault, mdoc_vault::Owner::Project(project.clone())))
             });
             for identity in identities.unwrap_or_default() {
                 for alias in std::iter::once(&identity.alias).chain(&identity.previous) {
@@ -1288,7 +1291,9 @@ impl Run<'_> {
         for project in self.projects() {
             let identities = self.cx.update(|_, cx| {
                 let tabs = self.tabs.read(cx);
-                Some(tabs.projects.project(&project)?.mapping.identities.clone())
+                tabs.projects.project(&project)?;
+                let vault = tabs.opened_vault()?;
+                Some(table_identities(&vault, mdoc_vault::Owner::Project(project.clone())))
             });
             let identities = identities.unwrap_or_default();
             let person = |wording: &String| NAMES.iter().position(|(name, _)| name == wording);
@@ -1347,7 +1352,9 @@ impl Run<'_> {
     fn project_links(&mut self, project: &str, ids: &(String, String)) -> bool {
         let identities = self.cx.update(|_, cx| {
             let tabs = self.tabs.read(cx);
-            Some(tabs.projects.project(project)?.mapping.identities.clone())
+            tabs.projects.project(project)?;
+            let vault = tabs.opened_vault()?;
+            Some(table_identities(&vault, mdoc_vault::Owner::Project(project.to_string())))
         });
         let identities = identities.unwrap_or_default();
         let root = |id: &str| {

@@ -624,9 +624,9 @@ impl Fixture<'_> {
         let expected = match (way, &other) {
             (Move::New, _) => Place::NotIn(self.project.clone()),
             (Move::Into, Some(other)) => Place::Project(other.clone()),
-            // Its names found and kept since the move changed the new
-            // Project's: the Undo is refused and it stays (#1527 Decision 20).
-            (Move::Undone, _) => Place::NotIn(self.project.clone()),
+            // Its names found since the move don't hold the Undo back: it
+            // moves back (docs/specs/names-move-undo.md, Undo).
+            (Move::Undone, _) => Place::Project(self.project.clone()),
             _ => Place::Unfiled,
         };
         let tab = self.change_while_finding();
@@ -646,13 +646,6 @@ impl Fixture<'_> {
             }
         });
         self.cx.run_until_parked();
-        if way == Move::Undone {
-            let notice = self
-                .cx
-                .update(|_, cx| (tabs.read(cx).notices.message()).map(str::to_owned));
-            let refused = notice.is_some_and(|n| n.ends_with("names changed since the move."));
-            assert!(refused, "the Undo was refused with its notice");
-        }
         self.moved(tab, expected);
     }
 
@@ -1256,9 +1249,9 @@ fn names_found_again_are_folded(cx: &mut TestAppContext) {
         assert!(view.project_save_pending(), "its names wait for the fold");
     });
     written(fixture.cx);
-    let names = vault(&tabs, fixture.cx).project(&project).unwrap().mapping;
+    let names = table_identities(&vault(&tabs, fixture.cx), mdoc_vault::Owner::Project(project));
     let boris = |i: &mdoc_vault::Identity| i.originals.iter().any(|o| o == "Boris Ivanov");
-    assert!(names.identities.iter().any(boris), "{names:?}");
+    assert!(names.iter().any(boris), "{names:?}");
 }
 
 #[gpui::test]

@@ -5,7 +5,6 @@ use crate::names::NameError;
 use crate::workspace::projects::project_page::{Refusal, Segment};
 use crate::workspace::tests::*;
 use mdoc_pii::Category;
-use mdoc_pii::restore::ExportedIdentity;
 
 /// Applied `contract.md` ("PERSON_1 met ORG_1.") moved into a new Project;
 /// the tab and the Project's id.
@@ -45,7 +44,7 @@ fn click(cx: &mut VisualTestContext, name: String) {
 
 /// The id of the Project's name `alias`.
 fn key_of(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str, alias: &str) -> String {
-    (project(tabs, cx, id).mapping.identities.iter())
+    (project_rows(tabs, cx, id).into_iter())
         .find(|i| i.alias == alias)
         .map(|i| i.id.clone())
         .unwrap_or_else(|| panic!("{alias} must be a name of the Project"))
@@ -69,25 +68,22 @@ fn add_duplicate(
     category: Category,
     wording: &str,
 ) -> String {
-    let key = "0123456789abcdef0123456789abcdef".to_string();
+    let key = seed_name(&vault(tabs, cx), id, category, &[wording], "");
+    assert_eq!(alias_now(tabs, cx, id, &key), alias, "the next alias");
+    tabs.update(cx, |tabs, cx| tabs.project_names_changed(id, cx));
+    cx.run_until_parked();
+    key
+}
+
+/// Name `twin` joins `into` in the Project's table, as a member's merge
+/// saved: the page holds no step for it.
+fn merge_saved(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str, twin: &str, into: &str) {
     tabs.update(cx, |tabs, cx| {
-        let _ = tabs.project_names(id);
-        tabs.projects.edit(id, |project| {
-            project.mapping.merge(&[ExportedIdentity {
-                id: key.clone(),
-                absorbed: Vec::new(),
-                alias: alias.into(),
-                previous: Vec::new(),
-                category,
-                custom: false,
-                originals: vec![wording.into()],
-            }]);
-            Some(())
-        });
+        let names = tabs.project_names(id).unwrap();
+        crate::names::Names::merge(&*names, twin, into).unwrap();
         tabs.project_names_changed(id, cx);
     });
     cx.run_until_parked();
-    key
 }
 
 fn page_rename(
@@ -123,7 +119,7 @@ fn a_name_no_document_uses_is_marked_unused_on_the_page_and_in_the_panel(cx: &mu
         tabs.add_project_name(&id, "Project Bluebird", cx)
     });
     cx.run_until_parked();
-    let bluebird = (project(&tabs, cx, &id).mapping.identities.iter())
+    let bluebird = (project_rows(&tabs, cx, &id).into_iter())
         .find(|i| i.originals == ["Project Bluebird"])
         .map(|i| i.alias.clone())
         .unwrap();
@@ -241,7 +237,7 @@ fn forget_asks_first_and_takes_the_names_merged_into_it(cx: &mut TestAppContext)
     click(cx, "project-merge-PERSON_2-PERSON_1".into());
     assert!(shown(cx, "project-unmerge-PERSON_2".into()));
     let aliases = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        (project(tabs, cx, &id).mapping.exported().into_iter())
+        (table_names(&vault(tabs, cx), mdoc_vault::Owner::Project(id.clone())).into_iter())
             .map(|i| i.alias)
             .collect::<Vec<_>>()
     };
@@ -277,15 +273,7 @@ fn a_saved_merge_has_no_unmerge_and_forget_takes_both(cx: &mut TestAppContext) {
     open_names(&tabs, cx, &id);
     let twin = add_duplicate(&tabs, cx, &id, "PERSON_2", Category::Person, "Anna Petrova");
     let anna = key_of(&tabs, cx, &id, "PERSON_1");
-    tabs.update(cx, |tabs, cx| {
-        tabs.projects.edit(&id, |project| {
-            let at = (project.mapping.identities.iter()).position(|i| i.id == twin)?;
-            project.mapping.identities[at].merged_into = Some(anna.clone());
-            Some(())
-        });
-        tabs.project_names_changed(&id, cx);
-    });
-    cx.run_until_parked();
+    merge_saved(&tabs, cx, &id, &twin, &anna);
     assert!(shown(cx, "project-identity-PERSON_1".into()));
     assert!(!shown(cx, "project-identity-PERSON_2".into()));
     assert!(!shown(cx, "project-unmerge-PERSON_2".into()));
@@ -293,7 +281,7 @@ fn a_saved_merge_has_no_unmerge_and_forget_takes_both(cx: &mut TestAppContext) {
     click(cx, "project-forget-PERSON_1".into());
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
-    let left: Vec<_> = (project(&tabs, cx, &id).mapping.exported().into_iter())
+    let left: Vec<_> = (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).into_iter())
         .map(|i| i.alias)
         .collect();
     assert!(
@@ -314,7 +302,7 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     let anna = key_of(&tabs, cx, &id, "PERSON_1");
     open_names(&tabs, cx, &id);
     let aliases = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        (project(tabs, cx, &id).mapping.exported().into_iter())
+        (table_names(&vault(tabs, cx), mdoc_vault::Owner::Project(id.clone())).into_iter())
             .map(|i| i.alias)
             .collect::<Vec<_>>()
     };
@@ -354,50 +342,32 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     );
 }
 
-/// #1665 P1: Forget purges from what it saw before erasing anything. B
-/// saved as merged into A, A's last wording taken off with Not a name in
-/// an open member, and B's id sorting first: erasing B first used to leave
-/// A with nothing to forget, so the member kept A and its Undo history,
-/// and an Undo gave the forgotten name back.
+/// #1665 P1: Forget purges every name it asked about from open members.
+/// B saved as merged into A, and A marked Not a name in an open member:
+/// the member forgets A and its Undo history, so no Undo gives the
+/// forgotten name back.
 #[gpui::test]
 fn forget_purges_every_name_it_asked_about_from_open_members(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, tab, id) = in_project(cx, dir.path());
     let view = super::view_of(&tabs, cx, tab);
     let anna = key_of(&tabs, cx, &id, "PERSON_1");
-    let twin = "00000000000000000000000000000000".to_string();
-    assert!(twin < anna, "B's id sorts first");
-    tabs.update(cx, |tabs, cx| {
-        let _ = tabs.project_names(&id);
-        tabs.projects.edit(&id, |project| {
-            project.mapping.merge(&[ExportedIdentity {
-                id: twin.clone(),
-                absorbed: Vec::new(),
-                alias: "PERSON_2".into(),
-                previous: Vec::new(),
-                category: Category::Person,
-                custom: false,
-                originals: vec!["A. Petrova".into()],
-            }]);
-            let at = (project.mapping.identities.iter()).position(|i| i.id == twin)?;
-            project.mapping.identities[at].merged_into = Some(anna.clone());
-            Some(())
-        });
-        tabs.project_names_changed(&id, cx);
-    });
-    cx.run_until_parked();
+    let twin = add_duplicate(&tabs, cx, &id, "PERSON_2", Category::Person, "A. Petrova");
+    merge_saved(&tabs, cx, &id, &twin, &anna);
     view.update(cx, |view, cx| {
         let identity = view.pii.review().applied()[0].step.identity;
         view.not_a_name_identity(identity, cx);
     });
     super::settle(cx);
     let originals = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext, key: &str| {
-        (project(tabs, cx, &id).mapping.identity(key)).map(|i| i.originals.clone())
+        (project_rows(tabs, cx, &id).into_iter())
+            .find(|i| i.id == key)
+            .map(|i| i.originals)
     };
     assert_eq!(
         originals(&tabs, cx, &anna),
-        Some(Vec::new()),
-        "A's last wording left"
+        Some(vec!["Anna Petrova".to_string()]),
+        "Not a name is the document's own mark: the table keeps the wording"
     );
     open_names(&tabs, cx, &id);
     assert!(shown(cx, "project-identity-PERSON_1".into()));
