@@ -36,6 +36,9 @@ pub(in crate::workspace) struct VaultLoaded {
     door: crate::review::ReviewDoor,
     /// Its review as stored, by name in that table.
     review: Option<mdoc_pii::saved::v3::SavedReview>,
+    /// An Unfiled document's names, with its retired aliases, when it has
+    /// no stored review: a promoted reply's, say. Its review seeds from them.
+    seed: Option<(Vec<mdoc_pii::restore::ExportedIdentity>, Vec<String>)>,
     /// Its private notes.
     notes: String,
     /// The AI Reply it was promoted from.
@@ -90,6 +93,20 @@ pub(in crate::workspace) fn load_from_vault(
     let door = crate::review::ReviewDoor::Vault(
         (vault.names_of(id.as_str(), &owner)).map_err(|error| text::could_not_open(&error))?,
     );
+    let seed = match &owner {
+        mdoc_vault::Owner::Document(_) if stored.review.is_none() => {
+            let table = (vault.names(&owner))
+                .map_err(|error| text::could_not_open(&error))?
+                .table();
+            (!table.names.is_empty()).then(|| {
+                (
+                    crate::names::exported(&table),
+                    crate::names::retired_aliases(&table),
+                )
+            })
+        }
+        _ => None,
+    };
     let mut document = Document::in_vault(id, stored.markdown);
     document.ready = stored.ready_fingerprint.is_some();
     document.scanned = stored.scanned;
@@ -105,6 +122,7 @@ pub(in crate::workspace) fn load_from_vault(
             left_out,
             door,
             review: stored.review,
+            seed,
             notes: stored.notes,
             from_reply: stored.from_reply,
         }),
@@ -334,11 +352,13 @@ impl Workspace {
                             view.session.replace(document);
                             let mut copy = None;
                             let mut review = None;
+                            let mut seed = None;
                             let mut door = None;
                             let mut source_error = None;
                             if let Some(vault) = vault {
                                 source_error = vault.source_error;
                                 review = vault.review;
+                                seed = vault.seed;
                                 door = Some(vault.door);
                                 view.load_notes(loading.as_str(), vault.notes, notes_writes, cx);
                                 view.from_reply = (vault.from_reply).map(|id| {
@@ -384,6 +404,8 @@ impl Workspace {
                             // Its review comes back as it was: no rescan.
                             if let Some(review) = review {
                                 view.restore_stored_review(review, cx);
+                            } else if let Some((identities, reserved)) = seed {
+                                view.open_names(&identities, &reserved, cx);
                             }
                             view.owe_if_left_mid_edit(cx);
                             view.replace_images(view.save_directory(), window, cx);

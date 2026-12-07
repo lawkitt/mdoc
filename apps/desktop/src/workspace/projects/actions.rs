@@ -244,7 +244,7 @@ impl Workspace {
         let link_id = link.id.clone();
         let table = self.project_table(&project.id).unwrap_or_default();
         let identities = crate::names::exported(&table);
-        let reserved = retired_aliases(&table);
+        let reserved = crate::names::retired_aliases(&table);
         let skip = project.skipped();
         let lists = project.lists.clone();
         let dismissed = project.dismissed_hints.clone();
@@ -774,13 +774,4 @@ impl Workspace {
     pub(super) fn projects_locked(&self) -> bool {
         self.vault.needs_key()
     }
-}
-
-/// The aliases Project names that are forgotten held: a document never
-/// gives them out again.
-fn retired_aliases(table: &NamesTable) -> Vec<String> {
-    (table.names.iter())
-        .filter(|name| name.forgotten())
-        .flat_map(|name| std::iter::once(name.alias.clone()).chain(name.earlier.iter().cloned()))
-        .collect()
 }

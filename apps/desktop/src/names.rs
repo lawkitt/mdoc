@@ -23,3 +23,12 @@ pub(crate) fn exported(table: &mdoc_vault::NamesTable) -> Vec<mdoc_pii::restore:
     }
     groups
 }
+
+/// The aliases `table`'s forgotten names held: a document never gives them
+/// out again.
+pub(crate) fn retired_aliases(table: &mdoc_vault::NamesTable) -> Vec<String> {
+    (table.names.iter())
+        .filter(|name| name.forgotten())
+        .flat_map(|name| std::iter::once(name.alias.clone()).chain(name.earlier.iter().cloned()))
+        .collect()
+}
