@@ -865,15 +865,7 @@ fn a_reply_with_an_earlier_alias_keeps_its_name_through_a_move(cx: &mut TestAppC
     );
     new_project(&tabs, cx, tab);
     let view = active(&tabs, cx);
-    view.update(cx, |view, cx| {
-        let review = view.pii.review_mut();
-        let anna = review.identity_by_alias("PERSON_1").unwrap();
-        review.rename_identity(anna, "WITNESS").unwrap();
-        view.review_changed(cx);
-    });
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
-    cx.run_until_parked();
+    rename(&view, "PERSON_1", cx);
     open_share(&view, cx);
     fill(&view, "PERSON_1 agrees.", cx);
     assert_eq!(restored_reply(&view, cx), "Anna Petrova agrees.");

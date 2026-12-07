@@ -362,11 +362,13 @@ impl Workspace {
             }
             (!changes.is_empty()).then_some(changes)
         });
-        // Every open member knows the Project's names now, a new wording of
-        // a name included: a hand copy of it is marked and the shelf counts
-        // it as written out (#1209). Each shows its names as the table has
-        // them, outside Undo, and proposes the names it lacks.
-        self.project_names_changed(&link.id, cx);
+        // Every other open member knows the Project's names now, a new
+        // wording of a name included: a hand copy of it is marked and the
+        // shelf counts it as written out (#1209). Each shows its names as the
+        // table has them, outside Undo, and proposes the names it lacks. The
+        // member itself shows its change already; following it again would
+        // only answer its change with another.
+        self.project_names_changed_but(&link.id, Some(&view), cx);
         if let Some(changes) = lists
             && self.change_project(&link.id, ProjectChange::Lists(changes), cx)
             && let Some(project) = self.projects.project(&link.id)

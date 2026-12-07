@@ -567,11 +567,11 @@ fn a_stored_document_that_is_not_ready_opens_at_its_first_proposal(cx: &mut Test
     assert_first_proposal_shown(&tabs, cx);
 }
 
-/// Review of #1127: a name applied in an open member reaches the Vault as
-/// it is made, so a stored member of that Project is checked against it
-/// at once (#1624 B2).
+/// Review of #1127: a name applied in an open member reaches the Vault
+/// only once the Project is written; until then a stored member of that
+/// Project is not checked against the old names, and does not leave.
 #[gpui::test]
-fn a_stored_row_is_checked_against_a_members_new_name_at_once(cx: &mut TestAppContext) {
+fn a_stored_row_waits_for_its_projects_unwritten_names(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
     let letter = open_applied(
@@ -610,7 +610,8 @@ fn a_stored_row_is_checked_against_a_members_new_name_at_once(cx: &mut TestAppCo
     };
     assert_eq!(state(cx), Readiness::Ready);
 
-    // The memo names Boris Ivanov.
+    // The memo names Boris Ivanov: its review waits to be written, and
+    // the Project's lists with it.
     let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
         let text = view.editor.read(cx).text().to_owned();
@@ -622,6 +623,8 @@ fn a_stored_row_is_checked_against_a_members_new_name_at_once(cx: &mut TestAppCo
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
     cx.run_until_parked();
+    assert_eq!(state(cx), Readiness::Checking);
+    written(cx);
     assert_eq!(state(cx), Readiness::NamesNotReplaced(1));
 }
 

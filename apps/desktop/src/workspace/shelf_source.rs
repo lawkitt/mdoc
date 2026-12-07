@@ -66,7 +66,7 @@ impl Workspace {
                     .collect();
                 summaries.sort_by_key(|summary| std::cmp::Reverse(summary.updated));
                 (summaries.iter().take(STORED_READS))
-                    .filter_map(|summary| self.stored_row(vault, summary))
+                    .filter_map(|summary| self.stored_row(vault, summary, cx))
                     .take(room)
                     .collect()
             }
@@ -87,7 +87,7 @@ impl Workspace {
                 let vault = self.vault.vault()?;
                 let summary = (vault.documents().into_iter())
                     .find(|summary| summary.id == id.as_str() && !summary.exclude_from_ai)?;
-                self.stored_row(vault, &summary)
+                self.stored_row(vault, &summary, cx)
             }
         }
     }
@@ -140,7 +140,7 @@ impl Workspace {
             || self.write_pending_for(id, cx)
             || view.saved_review() != view.session.document.review
             || super::saving::autosave::ready_unwritten(view, cx)
-            || (view.project.link()).is_some_and(|link| self.project_unwritten(&link.id));
+            || (view.project.link()).is_some_and(|link| self.project_unwritten(&link.id, cx));
         if unwritten {
             return None;
         }
@@ -163,7 +163,12 @@ impl Workspace {
 
     /// A stored document's row, with its owner's table as stored;
     /// `None` when it can't be read or holds no alias.
-    fn stored_row(&self, vault: &Vault, summary: &DocumentSummary) -> Option<ShelfDocument> {
+    fn stored_row(
+        &self,
+        vault: &Vault,
+        summary: &DocumentSummary,
+        cx: &App,
+    ) -> Option<ShelfDocument> {
         let id = VaultId::parse(&summary.id)?;
         let document = vault.document(&summary.id).ok()?;
         let (owner, project) = match &document.project {
@@ -179,7 +184,7 @@ impl Workspace {
         // Checked against names the Vault doesn't hold yet, it could leave
         // with one of them as written.
         let unwritten = self.projects.moving.contains(&id)
-            || (document.project.as_deref()).is_some_and(|p| self.project_unwritten(p));
+            || (document.project.as_deref()).is_some_and(|p| self.project_unwritten(p, cx));
         ShelfDocument::of_stored(StoredDocument {
             id,
             title: &document.title,
@@ -300,9 +305,18 @@ impl Workspace {
     }
 
     /// Project `id`'s changes in the window are not all in the Vault yet: a
-    /// change's write waits or runs.
-    pub(super) fn project_unwritten(&self, id: &str) -> bool {
+    /// change's write waits or runs, or an open member's review is not
+    /// written, so the Vault reads its old replacements.
+    pub(super) fn project_unwritten(&self, id: &str, cx: &App) -> bool {
         self.document_writer.has_project(id)
+            || self.tabs.iter().any(|tab| {
+                tab.view().is_some_and(|view| {
+                    let view = view.read(cx);
+                    view.project.is(id)
+                        && (view.saved_review() != view.session.document.review
+                            || self.write_pending_for(tab.id(), cx))
+                })
+            })
     }
 }
 
