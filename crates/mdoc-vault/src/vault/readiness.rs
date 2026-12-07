@@ -379,10 +379,37 @@ impl Vault {
             .map(str::to_string)
             .collect();
         let mut known = Known::of(&table, &not_names);
-        known.left_off = self.left_off_now(document, &owner, &table)?;
         if let Some(review) = &document.review {
+            // Its Keep and left_off wordings are excused while no other
+            // document of the owner hides their group and no reply of its
+            // own names one (Decision 55); its Not a name ones always.
+            let group = |name: &str| table.shown_id(name).map(str::to_string);
+            let left_off: Vec<(String, String)> = (review.left_off.iter())
+                .filter_map(|r| {
+                    let wording = table.name(&r.name)?.wordings.get(r.wording as usize)?;
+                    Some((group(&r.name)?, wording.as_deref()?.to_string()))
+                })
+                .collect();
+            let keeps: Vec<(String, Range<usize>)> = (review.exclusions.iter())
+                .filter(|exclusion| !exclusion.silent)
+                .filter_map(|e| Some((group(e.name.as_deref()?)?, e.range.clone())))
+                .collect();
+            let hidden = if left_off.is_empty() && keeps.is_empty() {
+                None
+            } else {
+                self.hidden_elsewhere(document, &owner, &table)?
+            };
+            let excused = |group: &String| hidden.as_ref().is_some_and(|h| !h.contains(group));
+            known.left_off = left_off.into_iter().filter(|(g, _)| excused(g)).collect();
             known.exempt = (review.exclusions.iter())
+                .filter(|exclusion| exclusion.silent)
                 .map(|exclusion| exclusion.range.clone())
+                .chain(
+                    keeps
+                        .into_iter()
+                        .filter(|(g, _)| excused(g))
+                        .map(|(_, r)| r),
+                )
                 .collect();
             // How its names show in the table now (Decision 54).
             let door = names::MemoryNames::of(table);
@@ -400,35 +427,23 @@ impl Vault {
 }
 
 impl Vault {
-    /// `document`'s `left_off` wordings that `owner`'s `table` holds and
-    /// that no other document of `owner` and no reply of its own refers
-    /// to by group now, by group and spelling. Read from the summaries
-    /// after taking in what other handles stored, never this handle's
-    /// copy (Decision 77); `.lock` held.
-    fn left_off_now(
+    /// The groups of `owner`'s `table` that another document of `owner`
+    /// hides or a reply of `document` names now, by shown id; `None` while
+    /// a record does not open, as it may. Read from the summaries after
+    /// taking in what other handles stored, never this handle's copy
+    /// (Decision 77); `.lock` held.
+    fn hidden_elsewhere(
         &self,
         document: &Document,
         owner: &Owner,
         table: &NamesTable,
-    ) -> Result<Vec<(String, String)>, VaultError> {
-        let left_off = (document.review.iter()).flat_map(|review| &review.left_off);
-        let wordings: Vec<(&str, &str)> = left_off
-            .filter_map(|r| {
-                let group = table.shown_id(&r.name)?;
-                let wording = table.name(&r.name)?.wordings.get(r.wording as usize)?;
-                Some((group, wording.as_deref()?))
-            })
-            .collect();
-        if wordings.is_empty() {
-            return Ok(Vec::new());
-        }
+    ) -> Result<Option<std::collections::HashSet<String>>, VaultError> {
         self.rescan()?;
         let state = self.state();
-        // One that does not open for now may name the group.
         if !state.manifest.documents.damaged.is_empty()
             || !state.manifest.replies.damaged.is_empty()
         {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         let documents = (state.manifest.documents.ok.values())
             .map(|entry| &entry.summary)
@@ -437,19 +452,17 @@ impl Vault {
                 Owner::Project(id) => summary.project.as_deref() == Some(id.as_str()),
                 Owner::Document(_) => false,
             })
-            .flat_map(|summary| &summary.names);
+            .flat_map(|summary| &summary.hidden);
         let own = crate::records::ReplyOwner::Document(document.id.clone());
         let replies = (state.manifest.replies.ok.values())
             .map(|entry| &entry.summary)
             .filter(|summary| summary.owner == own)
             .flat_map(|summary| &summary.names);
-        let used: std::collections::HashSet<&str> = (documents.chain(replies))
-            .filter_map(|id| table.shown_id(id))
-            .collect();
-        Ok((wordings.into_iter())
-            .filter(|(group, _)| !used.contains(group))
-            .map(|(group, wording)| (group.to_string(), wording.to_string()))
-            .collect())
+        Ok(Some(
+            (documents.chain(replies))
+                .filter_map(|id| table.shown_id(id).map(str::to_string))
+                .collect(),
+        ))
     }
 
     /// Whether `document`, as stored, is Ready now: the connector's

@@ -123,23 +123,31 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
 - Readiness, `check_selection` and a review's proposals of known names
   read every wording of the owner's table, through `RestoreMap` built
   from `Names::names()`. A document that holds one is
-  `NamesNotReplaced`, with two exceptions.
+  `NamesNotReplaced`, with three exceptions.
 - Not a name is the document's own mark: a wording inside one of its
   Not a name exclusions is not counted, also when another document
   replaces it, as today (`not_names_of`). It is the only wording of its
-  table a document sends written out by the user's word.
+  table a document sends written out whatever other documents do.
+- A Keep wording (an exclusion that is not silent, with its name) is
+  excused as a `left_off` one is, below: a Keep or a hand mark gives the
+  wording a table name at once, so the Project knows it only through this
+  document. Two documents that both keep it are both Ready; once another
+  replaces it, the keeper is not.
 - `left_off` lists the wordings whose mark here Undo took back, until the
   document names one again, as references (Decision 55). The review keeps
   it, outside its undo history: the host reads `Review::marks()` before
   an Undo and hands them to `Review::took_back` after it, and a mark of
-  the wording again, a Redo's included, drops it. The Vault stores it as
+  the wording again, a Redo's included, drops it. A mark is a replaced
+  occurrence's wording or a wording marked by hand and still proposed
+  (#1451, marked by mistake); a proposal a scan or the table seeded is
+  none, so it neither leaves a wording off nor ends it. The Vault stores it as
   sent and never works it out: an alias typed over is no Undo, so nothing
   is left off and the wording counts.
-- A `left_off` wording is not counted only while no other document of the
-  owner refers to a name of its group and no reply of this document names
-  one. That is read at `readiness` and at every outbound read, under the
+- A Keep or `left_off` wording is not counted only while no other
+  document of the owner hides a name of its group (replaces it, or
+  assigns it) and no reply of this document names one. That is read at `readiness` and at every outbound read, under the
   lock that reads the Document and the table, from the manifest checked
-  against the stored records then (a rescan), `DocumentSummary.names`
+  against the stored records then (a rescan), `DocumentSummary.hidden`
   and `ReplySummary.names` ([names-actions.md](names-actions.md)), never
   a handle's copy; it is never stored. A document or reply of the owner
   that does not open for now excuses nothing.
@@ -153,7 +161,8 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   marks it Not a name: Copy for AI, Share and the connector send no
   wording another document hides.
 - The test: a mark undone in one document, the same wording replaced in
-  another; the first is not Ready, and nothing of it leaves.
+  another; the first is not Ready, and nothing of it leaves. Likewise a
+  Keep; a proposal pending in another document hides nothing.
 - This narrowed `left_off` is Decision 55: without it an Undo would
   leave its document not Ready until the name is forgotten.
 

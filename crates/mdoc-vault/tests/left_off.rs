@@ -7,7 +7,7 @@
 use mdoc_pii::{
     Category, handoff,
     names::{NameRef, Names},
-    saved::v3::{SavedApplied, SavedReview},
+    saved::v3::{SavedApplied, SavedExclusion, SavedReview, SavedWording},
 };
 use mdoc_vault::{
     DocumentOrigin, NewDocument, NewProject, NewReply, Owner, Readiness, ReplyOwner, SourceKind,
@@ -290,4 +290,108 @@ fn reading_left_off_leaves_the_change_to_refresh() {
     document(&folder.open(), &project, "Memo.");
     assert_eq!(first.readiness(&letter).unwrap(), Readiness::Ready);
     assert!(first.refresh().unwrap());
+}
+
+/// Saved Ready with each "Ann Lee" in `text` kept as `ann`.
+fn kept(vault: &Vault, id: &str, text: &str, ann: &NameRef) {
+    let exclusions = (text.match_indices("Ann Lee").enumerate())
+        .map(|(at, (start, wording))| SavedExclusion {
+            id: at as u64 + 1,
+            range: start..start + wording.len(),
+            name: Some(ann.name.clone()),
+            silent: false,
+        })
+        .collect();
+    let review = SavedReview {
+        exclusions,
+        next_id: 100,
+        ..Default::default()
+    };
+    vault
+        .update_document(id, |d| {
+            d.markdown = text.into();
+            d.review = Some(review);
+            d.scanned = true;
+            d.set_ready(true);
+        })
+        .unwrap();
+}
+
+/// A Keep is excused as `left_off` is: while no other document of the
+/// owner hides its name and no reply names it. Replaced in another
+/// document, the kept wording blocks the keeper.
+#[test]
+fn a_keep_is_excused_until_another_document_hides_the_name() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, ann) = matter(&vault);
+    let letter = document(&vault, &project, "");
+    kept(&vault, &letter, "Ann Lee signed.", &ann);
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    let memo = document(&vault, &project, "");
+    save(&vault, &memo, "PERSON_1 wrote.", &ann);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+    assert!(vault.text_for_ai(&letter).is_err());
+}
+
+/// Two documents that both keep a name are both Ready: a Keep hides
+/// nothing.
+#[test]
+fn two_documents_keeping_a_name_are_both_ready() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, ann) = matter(&vault);
+    let letter = document(&vault, &project, "");
+    let memo = document(&vault, &project, "");
+    kept(&vault, &letter, "Ann Lee signed.", &ann);
+    kept(&vault, &memo, "Ann Lee wrote.", &ann);
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+    assert_eq!(vault.readiness(&memo).unwrap(), Readiness::Ready);
+}
+
+/// A proposal pending in another document hides nothing: the undone mark
+/// stays left off.
+#[test]
+fn a_pending_proposal_elsewhere_does_not_block() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, ann) = matter(&vault);
+    let letter = document(&vault, &project, "");
+    undone(&vault, &letter, "Ann Lee signed.", &ann);
+    let memo = document(&vault, &project, "");
+    let proposed = SavedWording {
+        id: 1,
+        name: Some(ann.clone()),
+        category: Some(Category::Person),
+        mentions: std::iter::once(0..7).collect(),
+        source: None,
+        keep: None,
+        keep_default: false,
+        priority: 0,
+        detected: false,
+        recognizer: None,
+        mid_sentence: false,
+        cues: None,
+        managed: false,
+        own: None,
+        seed: Some(ann.clone()),
+        automatic: false,
+        every_mention: false,
+        surname: false,
+    };
+    let review = SavedReview {
+        wordings: vec![proposed],
+        next_id: 100,
+        ..Default::default()
+    };
+    (vault.update_document(&memo, |d| {
+        d.markdown = "Ann Lee wrote.".into();
+        d.review = Some(review);
+    }))
+    .unwrap();
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
 }
