@@ -395,6 +395,15 @@ impl VaultNames {
         *self.memory() = Arc::new(table);
     }
 
+    /// [`Names::forget`] of the group the user saw, `seen` (the ids of
+    /// `name` and of each name whose links passed through it), checked in
+    /// the same transaction as the erase: `Changed` when another handle
+    /// changed the group since (ADR 0130).
+    pub fn forget_seen(&self, name: &str, seen: &[NameId]) -> Result<(), NameError> {
+        self.act_for(None, |table, _| table.forget_seen(name, seen))
+            .map(drop)
+    }
+
     /// One transaction for `document` (`None`: for no document).
     fn act_for<T>(
         &self,
