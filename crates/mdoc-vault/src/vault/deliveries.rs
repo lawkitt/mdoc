@@ -13,7 +13,6 @@ use crate::{
     new_id,
     records::{Document, Reply, ReplyOwner},
 };
-use mdoc_pii::restore::RestoreMap;
 
 /// The most characters of a delivery's title kept.
 const TITLE_CHARS: usize = 120;
@@ -93,11 +92,7 @@ impl Vault {
         let given = (delivery.title.as_deref())
             .and_then(|title| title.lines().map(str::trim).find(|line| !line.is_empty()));
         let title = match given {
-            Some(title) => {
-                RestoreMap::new(table.exported())
-                    .restore_in_place(title)
-                    .text
-            }
+            Some(title) => table.preview_map(title).restore(title).text,
             None => reply_to(&titles),
         };
         let app = app_name(&delivery.app);

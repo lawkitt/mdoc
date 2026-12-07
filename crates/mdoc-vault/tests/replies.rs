@@ -334,10 +334,7 @@ fn the_extensions_handle_writes_only_replies() {
         source_app: Some("Claude".into()),
         markdown: "PERSON_1 agrees.".into(),
     };
-    let owner = extension
-        .shared_owner(&SharedFrom::Project(ivanov.id.clone()))
-        .unwrap();
-    assert_eq!(owner, ReplyOwner::Project(ivanov.id.clone()));
+    let owner = ReplyOwner::Project(ivanov.id.clone());
     let preview = (extension.names_table(&owner).unwrap())
         .preview_map("PERSON_1 agrees.")
         .restore("PERSON_1 agrees.")
@@ -836,12 +833,9 @@ fn a_bad_span_is_left_and_one_person_counts_once() {
     assert_eq!(restored(&vault, &bad.id), markdown);
 }
 
-/// A reply saved before 0.5.0 has bindings and no tokens: it reads, and
-/// restores nothing from a table, as only the converter reads it. One
-/// saved with a tab's tokens read by binding reads too. One saved now
-/// writes tokens that name and no bindings (#1595).
+/// A reply saved now writes tokens that name and no bindings (#1595).
 #[test]
-fn a_reply_saved_before_reads_and_one_saved_now_names() {
+fn a_reply_saved_now_names() {
     let folder = Folder::new();
     let vault = folder.open();
     let note = unfiled(
@@ -861,37 +855,7 @@ fn a_reply_saved_before_reads_and_one_saved_now_names() {
         serde_json::json!([{"start": 0, "end": 8, "name": anna}])
     );
     assert_eq!(serde_json::from_value::<Reply>(json).unwrap(), plain);
-    let saved_before = |extra: serde_json::Value| {
-        let mut json = serde_json::to_value(&plain).unwrap();
-        json.as_object_mut().unwrap().remove("tokens");
-        let binding = serde_json::json!({"alias": "PERSON_1", "identity": anna});
-        json["bindings"] = serde_json::json!([binding]);
-        for (key, value) in extra.as_object().unwrap() {
-            json[key] = value.clone();
-        }
-        serde_json::from_value::<Reply>(json).unwrap()
-    };
-    let by_alias = saved_before(serde_json::json!({}));
-    let by_binding = saved_before(serde_json::json!({
-        "tokens": [{"start": 0, "end": 8, "binding": 0}]
-    }));
-    assert_eq!(by_alias.tokens, None);
-    assert_eq!(by_binding.tokens.as_ref().unwrap()[0].binding, Some(0));
     assert_eq!(restored(&vault, &plain.id), "Anna Petrova agrees.");
-    for reply in [&plain, &by_alias, &by_binding] {
-        assert_eq!(reply.bound_ids(), [anna.as_str()]);
-    }
-    let table = vault.names_table(&plain.owner).unwrap();
-    for reply in [&by_alias, &by_binding] {
-        let text = table.reply_map(reply).restore(&reply.markdown).text;
-        assert_eq!(text, reply.markdown, "only the converter reads it");
-    }
-    // Written again as read: a reply saved before keeps its shape.
-    let again = serde_json::to_value(&by_binding).unwrap();
-    assert_eq!(
-        again["tokens"],
-        serde_json::json!([{"start": 0, "end": 8, "binding": 0}])
-    );
 }
 
 /// Review of #1530, round 2, finding 4: a reply bound to an id that a new

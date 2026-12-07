@@ -104,11 +104,6 @@ impl ReplyHandle {
             .save_shared_reply(from, title, source_app, markdown)
     }
 
-    /// [`Vault::shared_owner`].
-    pub fn shared_owner(&self, from: &SharedFrom) -> Result<ReplyOwner, VaultError> {
-        self.vault.shared_owner(from)
-    }
-
     /// [`Vault::restore_reply`].
     pub fn restore_reply(&self, id: &str) -> Result<RestoredText, VaultError> {
         self.vault.restore_reply(id)
@@ -262,8 +257,8 @@ impl Vault {
 
     /// Whose a reply to text shared from `from` would be now
     /// ([`Self::save_shared_reply`]): the Project, or the Unfiled
-    /// Document. Its table is [`Self::names_table`] of it.
-    pub fn shared_owner(&self, from: &SharedFrom) -> Result<ReplyOwner, VaultError> {
+    /// Document.
+    fn shared_owner(&self, from: &SharedFrom) -> Result<ReplyOwner, VaultError> {
         let project = match from {
             SharedFrom::Project(id) => id.clone(),
             SharedFrom::Document(id) => match self.load_record::<Document>(id)?.project {

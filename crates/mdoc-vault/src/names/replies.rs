@@ -9,6 +9,7 @@ use crate::{
     records::{NameToken, Reply},
 };
 use mdoc_pii::{
+    Category,
     names::NameId,
     restore::{ExportedIdentity, RestoreMap},
 };
@@ -21,44 +22,14 @@ impl NamesTable {
     /// alias as written names its holder: the matcher reads a looser
     /// spelling of a generated alias first.
     pub fn name_tokens(&self, markdown: &str) -> Vec<NameToken> {
-        let current = (self.names.iter()).map(|name| (name, &name.alias, name.custom));
-        let earlier = (self.names.iter())
-            .flat_map(|name| (name.earlier.iter()).map(move |alias| (name, alias, false)));
-        let entries: Vec<_> = current.chain(earlier).collect();
-        // Read for its aliases alone: what an entry restores to is never
-        // asked, so its alias stands in for a wording.
-        let map = RestoreMap::new(
-            (entries.iter())
-                .map(|(name, alias, custom)| ExportedIdentity {
-                    id: name.id.clone(),
-                    absorbed: Vec::new(),
-                    alias: alias.to_string(),
-                    previous: Vec::new(),
-                    category: name.category,
-                    custom: *custom,
-                    originals: vec![Arc::from(alias.as_str())],
-                })
-                .collect(),
-        );
-        let mut exact: HashMap<&str, usize> = HashMap::new();
-        for (at, (_, alias, _)) in entries.iter().enumerate() {
-            exact.entry(alias.as_str()).or_insert(at);
-        }
-        (map.tokens(markdown).into_iter())
-            .map(|token| {
-                let written = markdown.get(token.range.clone()).and_then(|t| exact.get(t));
-                let read = written.copied().or(token.identity);
-                let name = read.map(|at| entries[at].0.id.clone());
-                NameToken::new(token.range.start, token.range.end, name)
-            })
-            .collect()
+        self.tokens_over(markdown, &[])
     }
 
     /// [`Self::name_tokens`] of `markdown`, edited from `stored`: a token
     /// whose alias the stored reply already names takes that id, so after
     /// a move it keeps the translated one whatever the table gives its
-    /// alias now (Decision 59). Only an alias new to the reply is read
-    /// from the table.
+    /// alias now (Decision 59), also a spelling the table no longer holds.
+    /// Only an alias new to the reply is read from the table.
     pub fn name_tokens_keeping(&self, markdown: &str, stored: &Reply) -> Vec<NameToken> {
         let kept: HashMap<&str, &NameId> = (stored.tokens.iter().flatten())
             .filter_map(|token| {
@@ -66,7 +37,10 @@ impl NamesTable {
                 Some((written, token.name.as_ref()?))
             })
             .collect();
-        (self.name_tokens(markdown).into_iter())
+        let spelled: Vec<_> = (kept.iter())
+            .map(|(alias, id)| (*alias, id.as_str()))
+            .collect();
+        (self.tokens_over(markdown, &spelled).into_iter())
             .map(|mut token| {
                 if let Some(id) = (markdown.get(token.start..token.end)).and_then(|t| kept.get(t)) {
                     token.name = Some(NameId::clone(id));
@@ -74,6 +48,65 @@ impl NamesTable {
                 token
             })
             .collect()
+    }
+
+    /// The tokens of `markdown` over the table's aliases and `spelled`,
+    /// each spelling as written and the id it names, read before them.
+    fn tokens_over(&self, markdown: &str, spelled: &[(&str, &str)]) -> Vec<NameToken> {
+        let spelled = (spelled.iter()).map(|(alias, id)| {
+            let category = self.name(id).map_or(Category::Person, |name| name.category);
+            (*id, *alias, category, true)
+        });
+        let current = (self.names.iter()).map(|name| {
+            (
+                name.id.as_str(),
+                name.alias.as_str(),
+                name.category,
+                name.custom,
+            )
+        });
+        let earlier = (self.names.iter()).flat_map(|name| {
+            (name.earlier.iter())
+                .map(move |alias| (name.id.as_str(), alias.as_str(), name.category, false))
+        });
+        let entries: Vec<_> = spelled.chain(current).chain(earlier).collect();
+        // What an entry restores to is read only for an identity
+        // document's check digit: its group's primary wording, else its
+        // alias.
+        let map = RestoreMap::new(
+            (entries.iter())
+                .map(|&(id, alias, category, custom)| ExportedIdentity {
+                    id: id.to_owned(),
+                    absorbed: Vec::new(),
+                    alias: alias.to_owned(),
+                    previous: Vec::new(),
+                    category,
+                    custom,
+                    originals: vec![Arc::from(self.primary_wording(id).unwrap_or(alias))],
+                })
+                .collect(),
+        );
+        let mut exact: HashMap<&str, usize> = HashMap::new();
+        for (at, (_, alias, _, _)) in entries.iter().enumerate() {
+            exact.entry(alias).or_insert(at);
+        }
+        (map.tokens(markdown).into_iter())
+            .map(|token| {
+                let written = markdown.get(token.range.clone()).and_then(|t| exact.get(t));
+                let read = written.copied().or(token.identity);
+                let name = read.map(|at| entries[at].0.to_owned());
+                NameToken::new(token.range.start, token.range.end, name)
+            })
+            .collect()
+    }
+
+    /// The primary wording of the group `id` shows in; `None` for a
+    /// forgotten name or a group with none.
+    fn primary_wording(&self, id: &str) -> Option<&str> {
+        let primary = self.primary(id)?;
+        (self.name(&primary.name)?.wordings)
+            .get(primary.wording as usize)?
+            .as_deref()
     }
 
     /// Every wording of the table, one entry per group under the alias it
@@ -150,10 +183,7 @@ impl NamesTable {
                     *read.entry(id).or_insert_with(|| {
                         let shown = self.shown_id(id)?;
                         *groups.entry(shown).or_insert_with(|| {
-                            let primary = self.primary(id)?;
-                            let wording = (self.name(&primary.name)?.wordings)
-                                .get(primary.wording as usize)?
-                                .clone()?;
+                            let wording = self.primary_wording(id)?;
                             let name = self.name(shown)?;
                             let alias = (markdown.get(token.start..token.end))
                                 .unwrap_or(name.alias.as_str());

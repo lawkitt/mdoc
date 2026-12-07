@@ -223,12 +223,8 @@ trait Replies {
         source_app: Option<String>,
         markdown: String,
     ) -> Result<Reply, VaultError>;
-    fn shared_owner(
-        &self,
-        from: &mdoc_vault::SharedFrom,
-    ) -> Result<mdoc_vault::ReplyOwner, VaultError>;
     fn names_table(&self, owner: &mdoc_vault::ReplyOwner) -> Result<NamesTable, VaultError>;
-    fn reply(&self, id: &str) -> Result<Reply, VaultError>;
+    fn reply_names(&self, id: &str) -> Result<(Reply, NamesTable), VaultError>;
 }
 
 macro_rules! replies {
@@ -243,20 +239,14 @@ macro_rules! replies {
             ) -> Result<Reply, VaultError> {
                 <$handle>::save_shared_reply(self, from, title, source_app, markdown)
             }
-            fn shared_owner(
-                &self,
-                from: &mdoc_vault::SharedFrom,
-            ) -> Result<mdoc_vault::ReplyOwner, VaultError> {
-                <$handle>::shared_owner(self, from)
-            }
             fn names_table(
                 &self,
                 owner: &mdoc_vault::ReplyOwner,
             ) -> Result<NamesTable, VaultError> {
                 <$handle>::names_table(self, owner)
             }
-            fn reply(&self, id: &str) -> Result<Reply, VaultError> {
-                <$handle>::reply(self, id)
+            fn reply_names(&self, id: &str) -> Result<(Reply, NamesTable), VaultError> {
+                <$handle>::reply_names(self, id)
             }
         }
     };
@@ -301,14 +291,19 @@ fn restore_text(
     from: &SharedFrom,
     markdown: &str,
 ) -> Result<RestoredReply, CoreError> {
-    let table = store.names_table(&store.shared_owner(&from.into())?)?;
+    // Read as a reply of that Document's owner now, under one lock with
+    // the records that say whose it is.
+    let owner = match from {
+        SharedFrom::Project { id } => mdoc_vault::ReplyOwner::Project(id.clone()),
+        SharedFrom::Document { id } => mdoc_vault::ReplyOwner::Document(id.clone()),
+    };
+    let table = store.names_table(&owner)?;
     let map = table.preview_map(markdown);
     Ok(restored(map.restore(markdown), &table))
 }
 
 fn restore(store: &impl Replies, id: &str) -> Result<RestoredReply, CoreError> {
-    let reply = store.reply(id)?;
-    let table = store.names_table(&reply.owner)?;
+    let (reply, table) = store.reply_names(id)?;
     let map = table.reply_map(&reply);
     Ok(restored(map.restore(&reply.markdown), &table))
 }

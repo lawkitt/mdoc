@@ -11,11 +11,11 @@
 //!   delivered. Prints a line per check; fails when one does.
 //!
 //! It never reads the real profile: without a dev profile it stops.
-use mdoc_pii::{Category, restore::ExportedIdentity};
+use mdoc_pii::{Category, names::Names};
 use mdoc_store::{app_paths, os_key, settings};
-use mdoc_vault::{AiEvent, DocumentOrigin, NewDocument, NewProject, SourceKind, Vault};
+use mdoc_vault::{AiEvent, DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
 use serde_json::Value;
-use std::{path::Path, process::ExitCode, sync::Arc};
+use std::{path::Path, process::ExitCode};
 
 /// The people behind the aliases. None may leave mdoc.
 const PEOPLE: [(&str, &str); 2] = [("PERSON_1", "Anna Petrova"), ("PERSON_2", "Boris Ivanov")];
@@ -65,23 +65,16 @@ fn seed() -> Result<bool, String> {
     preferences.ai_connector.preview = true;
     let path = settings::Store::default_path().ok_or("no settings folder")?;
     settings::save(&path, &preferences).map_err(|e| e.to_string())?;
-    let people: Vec<ExportedIdentity> = (PEOPLE.iter())
-        .map(|(alias, original)| ExportedIdentity {
-            id: String::new(),
-            absorbed: Vec::new(),
-            alias: (*alias).into(),
-            previous: Vec::new(),
-            category: Category::Person,
-            custom: false,
-            originals: vec![Arc::from(*original)],
-        })
-        .collect();
     let project = (vault.create_project(NewProject {
         name: "Lease dispute".into(),
         ..NewProject::default()
     }))
     .map_err(|e| e.to_string())?;
-    (vault.update_project(&project.id, |p| p.mapping.merge(&people))).map_err(|e| e.to_string())?;
+    let door = (vault.names(&Owner::Project(project.id.clone()))).map_err(|e| e.to_string())?;
+    // Named in order, each takes the alias PEOPLE gives it.
+    for (_, original) in PEOPLE {
+        (door.new_name(Category::Person, &[original], None)).map_err(|e| e.to_string())?;
+    }
     let document = (vault.create_document(NewDocument {
         project: Some(project.id.clone()),
         title: "Lease".into(),

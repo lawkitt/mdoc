@@ -1,7 +1,7 @@
 //! A reply's tokens against its owner's table, the table alone
 //! (docs/specs/names-replies.md).
 use super::*;
-use crate::{ReplyOwner, mapping::Binding, names::Name};
+use crate::{ReplyOwner, names::Name};
 use mdoc_pii::Category::{self, Person};
 
 /// A name of `category` holding `wordings`; `""` is an erased slot.
@@ -128,17 +128,47 @@ fn a_token_restores_its_groups_primary_wording() {
     assert_eq!(table.reply_map(&reply).identities().len(), 1);
 }
 
-/// A reply saved before its tokens named names restores nothing from a
-/// table: only the converter reads its bindings.
+/// An identity document's alias glued to its check digit on a card's
+/// line (#495) is read by its holder's wording: 760531842's check digit
+/// is 2, which `IDENTITY_1`, the alias, would never validate.
 #[test]
-fn a_reply_with_bindings_restores_nothing() {
-    let table = table(vec![name("a", "PERSON_1", Person, &["Anna"])]);
-    let mut old = reply("PERSON_1 wrote.", Vec::new());
-    old.bindings = Some(vec![Binding {
-        alias: "PERSON_1".into(),
-        identity: "a".into(),
-        custom: false,
-    }]);
-    old.tokens = None;
-    assert_eq!(restored(&table, &old), "PERSON_1 wrote.");
+fn a_document_numbers_alias_on_a_card_is_read_by_its_wording() {
+    let table = table(vec![name(
+        "n",
+        "IDENTITY_1",
+        Category::Identity,
+        &["760531842"],
+    )]);
+    let text = "I<RUSIDENTITY_12<<<<<<<<<<<<<<<\n8807145F3307019RUS<<<<<<<<<<<6";
+    let tokens = table.name_tokens(text);
+    assert_eq!(tokens, [NameToken::new(5, 15, Some("n".into()))]);
+    let saved = reply(text, tokens);
+    assert!(restored(&table, &saved).starts_with("I<RUS7605318422<"));
+}
+
+/// A custom alias the stored reply names stays a token through an edit
+/// once its name was renamed: kept as written and as a second
+/// occurrence, the table holding only the new alias.
+#[test]
+fn an_edit_keeps_a_custom_alias_the_table_no_longer_holds() {
+    let mut client = name("c", "WITNESS", Person, &["Carl"]);
+    client.custom = true;
+    let table = table(vec![client]);
+    let stored = reply(
+        "CLIENT wrote.",
+        vec![NameToken::new(0, 6, Some("c".into()))],
+    );
+    let edited = "CLIENT wrote again. CLIENT agrees.";
+    let tokens = table.name_tokens_keeping(edited, &stored);
+    assert_eq!(
+        tokens,
+        [
+            NameToken::new(0, 6, Some("c".into())),
+            NameToken::new(20, 26, Some("c".into())),
+        ]
+    );
+    assert_eq!(
+        restored(&table, &reply(edited, tokens)),
+        "Carl wrote again. Carl agrees."
+    );
 }
