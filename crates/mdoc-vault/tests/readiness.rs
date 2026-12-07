@@ -4,69 +4,15 @@
 //! fingerprint of the text saved while Ready; every outbound read checks
 //! the Document against its Project's names as stored then, and stores no
 //! AI text.
+mod common;
+
+use common::{Folder, Person, new_document, new_project, person};
 use mdoc_pii::{Category, handoff, names::Names};
-use mdoc_vault::{
-    Document, DocumentOrigin, NewDocument, NewProject, Owner, Readiness, SourceKind, Vault,
-    VaultError,
-};
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
-
-const KEY: [u8; 32] = [7; 32];
-
-struct Folder {
-    _temp: tempfile::TempDir,
-    root: PathBuf,
-}
-
-impl Folder {
-    fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        Self { _temp: temp, root }
-    }
-    fn open(&self) -> Vault {
-        Vault::open(&self.root, &KEY).unwrap()
-    }
-    /// Every file in the folder, by path, with its bytes.
-    fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
-        fn walk(dir: &std::path::Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
-            for entry in std::fs::read_dir(dir).unwrap().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    walk(&path, out);
-                } else {
-                    out.insert(path.clone(), std::fs::read(&path).unwrap());
-                }
-            }
-        }
-        let mut out = BTreeMap::new();
-        walk(&self.root, &mut out);
-        out
-    }
-}
-
-/// A name to make in a table: its alias, category and wordings.
-struct Person {
-    alias: String,
-    category: Category,
-    originals: Vec<Arc<str>>,
-}
-
-fn person(alias: &str, originals: &[&str]) -> Person {
-    Person {
-        alias: alias.into(),
-        category: Category::Person,
-        originals: originals.iter().map(|o| Arc::from(*o)).collect(),
-    }
-}
+use mdoc_vault::{Document, Owner, Readiness, Vault, VaultError};
+use std::{collections::BTreeMap, path::PathBuf};
 
 fn project_with(vault: &Vault, names: &[Person]) -> String {
-    let project = vault
-        .create_project(NewProject {
-            name: "Matter".into(),
-            ..NewProject::default()
-        })
-        .unwrap();
+    let project = new_project(vault, "Matter", &[]);
     seed(vault, &Owner::Project(project.id.clone()), names);
     project.id
 }
@@ -83,16 +29,8 @@ fn seed(vault: &Vault, owner: &Owner, names: &[Person]) {
 }
 
 fn document(vault: &Vault, project: Option<&str>, markdown: &str) -> String {
-    vault
-        .create_document(NewDocument {
-            project: project.map(String::from),
-            title: "Letter".into(),
-            source_kind: SourceKind::Text,
-            origin: DocumentOrigin::Ordinary,
-            markdown: markdown.into(),
-        })
-        .unwrap()
-        .id
+    let new = new_document(project, "Letter", markdown);
+    vault.create_document(new).unwrap().id
 }
 
 /// Saved as the review saves a Ready text: scanned, no proposals left.

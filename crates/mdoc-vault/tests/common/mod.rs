@@ -1,0 +1,116 @@
+//! What the Vault's integration tests share (#1667): a temp folder opened
+//! with an injected key, the files under it, and the names (made in a
+//! table), Projects and Documents a test starts from.
+#![allow(dead_code, reason = "each test file uses its own part")]
+
+use mdoc_pii::{Category, names::Names};
+use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, Project, SourceKind, Vault};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+pub const KEY: [u8; 32] = [7; 32];
+
+/// A Vault folder, `vault` inside a temp folder that goes with it.
+pub struct Folder {
+    pub temp: tempfile::TempDir,
+    pub root: PathBuf,
+}
+
+impl Folder {
+    pub fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("vault");
+        Self { temp, root }
+    }
+    pub fn open(&self) -> Vault {
+        Vault::open(&self.root, &KEY).unwrap()
+    }
+    /// Every file in the Vault folder, by path, with its bytes.
+    pub fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        tree(&self.root)
+    }
+}
+
+/// Every file under `dir`, by path, with its bytes.
+pub fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(at) = stack.pop() {
+        for entry in fs::read_dir(&at).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                let bytes = fs::read(&path).unwrap();
+                found.insert(path, bytes);
+            }
+        }
+    }
+    found
+}
+
+/// Every file under `dir`, by its path relative to it, with `/`.
+pub fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    (tree(dir).into_iter())
+        .map(|(path, bytes)| {
+            let name = path.strip_prefix(dir).unwrap().to_string_lossy();
+            (name.replace('\\', "/"), bytes)
+        })
+        .collect()
+}
+
+/// A pasted, ordinary Document.
+pub fn new_document(project: Option<&str>, title: &str, markdown: &str) -> NewDocument {
+    NewDocument {
+        project: project.map(String::from),
+        title: title.into(),
+        source_kind: SourceKind::Text,
+        origin: DocumentOrigin::Ordinary,
+        markdown: markdown.into(),
+    }
+}
+
+/// A name to make in a table: its alias, category and wordings.
+pub struct Person {
+    pub alias: String,
+    pub category: Category,
+    pub custom: bool,
+    pub originals: Vec<Arc<str>>,
+}
+
+pub fn person(alias: &str, originals: &[&str]) -> Person {
+    Person {
+        alias: alias.into(),
+        category: Category::Person,
+        custom: false,
+        originals: originals.iter().map(|o| Arc::from(*o)).collect(),
+    }
+}
+
+/// `names` made in `owner`'s table, each under its alias: a generated one
+/// when it is the next.
+pub fn seed(vault: &Vault, owner: &Owner, names: &[Person]) {
+    let door = vault.names(owner).unwrap();
+    for name in names {
+        let wordings: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
+        let next = door.next_alias(name.category) == Some(name.alias.clone());
+        let alias = (name.custom || !next).then_some(name.alias.as_str());
+        (door.new_name(name.category, &wordings, alias)).unwrap();
+    }
+}
+
+/// A Project holding `names` in its table.
+pub fn new_project(vault: &Vault, name: &str, names: &[Person]) -> Project {
+    let project = vault
+        .create_project(NewProject {
+            name: name.into(),
+            ..NewProject::default()
+        })
+        .unwrap();
+    seed(vault, &Owner::Project(project.id.clone()), names);
+    project
+}
