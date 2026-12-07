@@ -1114,7 +1114,9 @@ fn links(kept: &[(&SavedWording, String)], targets: &HashMap<u64, (u64, u64)>) -
                 .take(sources.len() + 1)
                 .find_map(|id| links.get(&id).copied())
                 .unwrap_or(own);
-        if followed != target || wording.automatic {
+        // A user link keeps its seed (Decision 98), so one back to its seed
+        // stays the user's choice though the policy would give the same.
+        if followed != target || wording.automatic || wording.seed.is_some() {
             links.insert(wording.id, target);
         }
     }
