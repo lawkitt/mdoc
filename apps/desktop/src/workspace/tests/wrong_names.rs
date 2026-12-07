@@ -1018,11 +1018,18 @@ impl Run<'_> {
             let Some(view) = self.view(document) else {
                 continue;
             };
-            let (project, ready, identities) = view.read_with(self.cx, |view, _| {
+            let (project, ready, identities, groups) = view.read_with(self.cx, |view, _| {
+                let review = view.pii.review();
+                // A name merged into another shows as that one: its
+                // occurrences take the alias of the name it is in.
+                let groups: HashMap<String, String> = (review.known_names().into_iter())
+                    .flat_map(|e| (e.absorbed.into_iter()).map(move |a| (a, e.id.clone())))
+                    .collect();
                 (
                     view.project.link().map(|link| link.id.clone()),
                     view.lifecycle.ready(),
-                    view.pii.review().export_identities(),
+                    review.export_identities(),
+                    groups,
                 )
             });
             if !ready {
@@ -1033,12 +1040,16 @@ impl Run<'_> {
                 .unwrap_or_else(|| format!("document {document}"));
             projects.extend(project);
             for e in identities.iter().filter(|e| !e.id.is_empty()) {
+                let shown = groups.get(&e.id).unwrap_or(&e.id);
                 for alias in std::iter::once(&e.alias).chain(&e.previous) {
+                    // Its own alias is its own; an earlier one may be what
+                    // the name it is merged into showed it as.
+                    let id = if *alias == e.alias { &e.id } else { shown };
                     claims.push(Claim {
                         scope: scope.clone(),
                         source: format!("document {document}"),
                         alias: alias.clone(),
-                        id: e.id.clone(),
+                        id: id.clone(),
                     });
                 }
                 folded.extend(e.absorbed.iter().map(|a| (a.clone(), e.id.clone())));
@@ -3835,18 +3846,10 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Merge, 0, 0, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The search skips their seeds.
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // Class C: two merges in one member, after another member left the
-    // Project; one alias names two ids in the first member. The merged
-    // names never move.
-    // #1553.
+    // Was open (#1553, Class C); passes since the desktop reads the
+    // Project's names table (#1589).
     (
         1940,
-        "PERSON_2 names two ids",
         &[
             op(Mark, 1, 0, true),
             op(Mark, 1, 4, true),
@@ -3861,6 +3864,10 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
 ];
+
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The search skips their seeds.
+const OPEN: &[(u64, &str, &[Op])] = &[];
 
 #[test]
 fn every_sequence_found_stays_fixed() {
