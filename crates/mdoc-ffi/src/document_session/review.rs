@@ -310,9 +310,25 @@ impl ReviewText {
             .filter_map(|(_, _, identity)| identity)
             .filter_map(|id| self.review.identity(id).map(|i| i.key.clone()))
             .collect();
-        let holders: Vec<ExportedIdentity> = (self.door_identities().into_iter())
+        let mut holders: Vec<ExportedIdentity> = (self.door_identities().into_iter())
             .filter(|name| !own.contains(&name.id))
             .collect();
+        // A wording several of them hold is not asked again: it stays kept
+        // until the user acts, and no name is made for it here. This
+        // narrows Decision 46, whose proposal under no name pii cannot hold
+        // (hub on #1693, Codex finding 5).
+        let mut held: HashMap<Arc<str>, usize> = HashMap::new();
+        for name in &holders {
+            let unique: HashSet<&Arc<str>> = name.originals.iter().collect();
+            for wording in unique {
+                *held.entry(wording.clone()).or_default() += 1;
+            }
+        }
+        for name in &mut holders {
+            name.originals
+                .retain(|wording| held.get(wording) == Some(&1));
+        }
+        holders.retain(|name| !name.originals.is_empty());
         if self.review.repropose_kept(&holders, self.history) > 0 {
             self.sync_ids();
         }

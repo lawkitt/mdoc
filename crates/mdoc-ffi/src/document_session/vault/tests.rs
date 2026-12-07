@@ -704,12 +704,12 @@ fn a_moved_document_with_a_proposal_left_refuses_after_its_save() {
     assert_eq!(vault.document(id).unwrap().phase, DocumentPhase::Reviewing);
 }
 
-/// Review of #1531, round 2, finding 5, and #1527 Decision 17: a Keep of a
-/// wording two identities of the joined Project hold is asked again too,
-/// under neither of them, so the phone never lists as Ready a document the
-/// Vault refuses to share.
+/// #1527 Decision 17, narrowing Decision 46 (hub on #1693, Codex finding
+/// 5): a Keep of a wording two names of the joined Project hold is not
+/// asked again at an open: it stays kept until the user acts, and opening
+/// makes no name. A proposal under no name waits on pii.
 #[test]
-fn a_keep_two_names_of_the_joined_project_hold_is_asked_again() {
+fn a_keep_two_names_of_the_joined_project_hold_stays_kept() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let project = vault.create_project("Lease".into()).unwrap();
@@ -742,12 +742,20 @@ fn a_keep_two_names_of_the_joined_project_hold_is_asked_again() {
     let moved = (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
     assert_eq!(
         (moved.document.phase, moved.document.proposed),
-        (DocumentPhase::Reviewing, 1)
+        (DocumentPhase::Reviewing, 0),
+        "moved since its save: not Ready, Penrow still kept"
     );
-    let (again, opened) = reopened(&vault, &id);
-    assert_eq!(opened.proposed, 1, "Penrow, two names in the Project");
-    again.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(vault.document(id).unwrap().phase, DocumentPhase::Reviewing);
+    let owner = mdoc_vault::Owner::Project(project.id.clone());
+    let before = table(&vault, owner.clone());
+    for _ in 0..2 {
+        let (again, opened) = reopened(&vault, &id);
+        let penrow = (opened.mentions.iter())
+            .find(|m| m.original == "Penrow")
+            .unwrap();
+        assert_eq!(penrow.state, MentionState::Kept, "kept until the user acts");
+        drop(again);
+    }
+    assert_eq!(table(&vault, owner), before, "an open makes no name");
 }
 
 /// A new document follows its first line and goes when left empty.
