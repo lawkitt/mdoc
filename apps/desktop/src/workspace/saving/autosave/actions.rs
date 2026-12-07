@@ -121,14 +121,12 @@ pub(super) fn save_vault(
             !save.edits_unscanned && (document.scanned || save.scanned || save.ready);
         document.set_ready(save.ready);
     };
-    // Its review's names are its Project's: another handle's move since
+    // Its review's names are its owner's: another handle's move since
     // refuses the write, and the edit stays in its tab.
-    match &save.place {
-        Some(place) => vault.update_document_at(id.as_str(), place.as_deref(), change),
-        None => vault.update_document(id.as_str(), change),
-    }
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+    vault
+        .update_document_at(id.as_str(), save.place.as_deref(), change)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 impl Workspace {

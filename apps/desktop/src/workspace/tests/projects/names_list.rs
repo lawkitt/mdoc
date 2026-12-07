@@ -387,6 +387,39 @@ fn forget_asks_again_when_another_handle_changed_its_group(cx: &mut TestAppConte
     );
 }
 
+/// The name Forget asked about was merged into another while it asked:
+/// it is no longer its own row, so Forget erases nothing, says so, and
+/// does not ask again (#1706).
+#[gpui::test]
+fn forget_stops_when_another_handle_merged_its_name_away(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = in_project(cx, dir.path());
+    let twin = add_duplicate(&tabs, cx, &id, "PERSON_2", Category::Person, "Anna Petrova");
+    let anna = key_of(&tabs, cx, &id, "PERSON_1");
+    open_names(&tabs, cx, &id);
+
+    click(cx, "project-forget-PERSON_1".into());
+    assert!(cx.pending_prompt().is_some(), "Forget asks");
+    let root = cx.update(|_, cx| tabs.read(cx).vault.vault().unwrap().root().to_path_buf());
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let names = other
+        .names(&mdoc_vault::Owner::Project(id.clone()))
+        .unwrap();
+    crate::names::Names::merge(&*names, &anna, &twin).unwrap();
+    cx.simulate_prompt_answer("Forget Identity");
+    cx.run_until_parked();
+    assert!(cx.pending_prompt().is_none(), "it does not ask again");
+    let kept = table_aliases(&tabs, cx, &id);
+    assert!(kept.iter().any(|a| a == "PERSON_1") && kept.iter().any(|a| a == "PERSON_2"));
+    let notice = cx.update(|_, cx| tabs.read(cx).notices.message().map(str::to_string));
+    assert!(
+        notice
+            .as_deref()
+            .is_some_and(|n| n.starts_with("Nothing was forgotten")),
+        "{notice:?}"
+    );
+}
+
 /// #1665 P1: Forget purges every name it asked about from open members.
 /// B saved as merged into A, and A marked Not a name in an open member:
 /// the member forgets A and its Undo history, so no Undo gives the

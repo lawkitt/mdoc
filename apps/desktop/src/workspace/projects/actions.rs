@@ -219,6 +219,12 @@ impl Workspace {
         else {
             return;
         };
+        // Its text was read elsewhere: another handle moved it since. It
+        // keeps the place it was read in, so its next write is refused
+        // rather than written into this Project (#1706).
+        if view.read(cx).pii.vault_place().as_deref() != Some(project.id.as_str()) {
+            return;
+        }
         // Its review names through its Project's table, each action one
         // transaction that checks it is still the Project's.
         let Some(vault) = self.vault.vault().cloned() else {

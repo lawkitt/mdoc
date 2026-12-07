@@ -596,7 +596,12 @@ impl Workspace {
             .collect()
     }
 
-    /// After forgetting `id` in the mapping: the table forgets its group.
+    /// The table forgets `id`'s group, unconditionally (the render scenes).
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
+    ))]
     pub(in crate::workspace) fn forget_project_name(
         &mut self,
         project: &str,
@@ -606,6 +611,16 @@ impl Workspace {
         if let Some(names) = self.project_names(project) {
             let _ = names.forget(id);
         }
+        self.forgot_project_name(project, id, cx);
+    }
+
+    /// The page after name `id` of Project `project` was forgotten.
+    pub(in crate::workspace) fn forgot_project_name(
+        &mut self,
+        project: &str,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(page) = self.project_ui.page.as_mut() {
             page.refusal = None;
             page.renaming = page.renaming.take().filter(|(renaming, _)| renaming != id);

@@ -293,6 +293,37 @@ fn a_tap_during_a_slow_save_returns_at_once() {
     assert_eq!(on_disk(&vault, &id), "PERSON_1 met PERSON_2 and Cy Moss.");
 }
 
+/// Another handle moves the document after the save's first check: the
+/// check under the Vault's lock refuses it and writes nothing, so the
+/// record keeps its revision and the tap stays unsaved (#1706).
+#[test]
+fn a_move_during_the_save_writes_nothing() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (session, id) = saved_letter(&vault);
+    let project = vault.create_project("Lease".into()).unwrap();
+    replace_next(&session);
+    let before = vault.store().document(&id).unwrap();
+    let (moving, into) = (vault.clone(), project.id.clone());
+    let (moved, left) = (id.clone(), Arc::new(std::sync::Mutex::new(None)));
+    let leaves = left.clone();
+    *vault.during_save.lock().unwrap() = Some(Box::new(move || {
+        let record = moving.store().move_document(&moved, Some(&into)).unwrap();
+        *leaves.lock().unwrap() = Some(moving.store().document(&moved).unwrap().revision);
+        drop(record);
+    }));
+    let refused = session.save_pending_into_vault(vault.clone());
+    assert!(refused.is_err(), "{refused:?}");
+    let after = vault.store().document(&id).unwrap();
+    assert_eq!(after.project.as_deref(), Some(project.id.as_str()));
+    let moved_revision = left.lock().unwrap().expect("the move ran");
+    assert_eq!(
+        (after.revision, &after.markdown),
+        (moved_revision, &before.markdown)
+    );
+    assert!(session.has_unsaved_changes());
+}
+
 /// A document never saved is left to `save_into_vault`, its import's or
 /// scan's first save, which joins the Project chosen for it.
 #[test]

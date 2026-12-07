@@ -540,6 +540,7 @@ const WRITES: &[&str] = &[
     "import_document_expecting",
     "publish_import",
     "update_document",
+    "update_document_at",
     "set_notes",
     "save_document",
     "delete_document",
@@ -621,6 +622,7 @@ fn vault_writes(text: &str) -> Vec<(String, String)> {
 fn the_writer_guard_finds_a_vault_write_through_any_name() {
     let text = "fn run_op() {\n    vault.move_document(id, None);\n}\n\
                 fn sneaky(store: &Vault) {\n    store.update_document(id, |_| {});\n    \
+                store.update_document_at(id, None, |_| {});\n    \
                 self.vault.vault()?.set_notes(id, notes);\n    \
                 self.move_document(id, None, window, cx);\n    file.flush();\n}\n";
     assert_eq!(
@@ -628,6 +630,7 @@ fn the_writer_guard_finds_a_vault_write_through_any_name() {
         [
             ("run_op".to_string(), "move_document".to_string()),
             ("sneaky".to_string(), "update_document".to_string()),
+            ("sneaky".to_string(), "update_document_at".to_string()),
             ("sneaky".to_string(), "set_notes".to_string()),
         ]
     );

@@ -285,6 +285,11 @@ pub(crate) fn forget_identity_detail(count: usize, changed: bool) -> String {
     )
 }
 pub(crate) const FORGET_IDENTITY: &str = "Forget Identity";
+/// Forget's answer after another window or app merged or forgot that
+/// identity meanwhile (#1706).
+pub(crate) fn forget_identity_gone(alias: &str) -> String {
+    format!("Nothing was forgotten: another window or app changed “{alias}” since you were asked.")
+}
 pub(crate) const NO_NAMES: &str =
     "No names yet. Names replaced in this Project's documents appear here.";
 pub(crate) const NO_NAMES_MATCH: &str = "No names match.";

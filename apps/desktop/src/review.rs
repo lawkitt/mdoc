@@ -234,11 +234,12 @@ impl ReviewUi {
             ReviewDoor::Memory(_) => None,
         }
     }
-    /// The Project its Vault door opened in (`None`: Unfiled), which a
-    /// write of its document checks; none while it names in memory.
-    pub(crate) fn vault_place(&self) -> Option<Option<String>> {
+    /// The Project its document was read in (`None`: Unfiled), which a
+    /// write of a Vault document checks (#1706). Naming in memory, it is
+    /// a document this window made, Unfiled until it joins its table.
+    pub(crate) fn vault_place(&self) -> Option<String> {
         match &self.door {
-            ReviewDoor::Vault(_, place) => Some(place.clone()),
+            ReviewDoor::Vault(_, place) => place.clone(),
             ReviewDoor::Memory(_) => None,
         }
     }
