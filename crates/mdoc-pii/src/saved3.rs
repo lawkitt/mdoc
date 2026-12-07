@@ -339,9 +339,12 @@ fn by_name(
             0 => first.identity,
             id => id,
         };
+        // A live name's slot erased since (a narrowing, #1717) stays its
+        // reference: it restores to its group's primary.
         let ours = |name: &&NameRef| {
             names.name(&name.name).is_some_and(|view| {
                 view.forgotten
+                    || (view.wordings.iter()).all(|(n, _)| *n != name.wording)
                     || (view.wordings.iter())
                         .any(|(n, w)| *n == name.wording && **w == *first.before)
             })
@@ -822,6 +825,18 @@ impl SavedReview {
                 .map(|(_, w)| w.to_string())
                 .ok_or(RestoreError::Mismatch)
         };
+        // A live name's slot a narrowing erased (#1717); a forgotten name's
+        // are all erased, and it keeps its alias.
+        let erased = |r: &NameRef| {
+            live(&r.name) && (views[&r.name].wordings.iter()).all(|(n, _)| *n != r.wording)
+        };
+        let mut table: Option<Vec<NameView>> = None;
+        let mut primary = |r: &NameRef| -> Result<String, RestoreError> {
+            let table = table.get_or_insert_with(|| names.names());
+            (crate::restore::group_primary(table, &r.name))
+                .map(|w| w.to_string())
+                .ok_or(RestoreError::Mismatch)
+        };
         let mut store = Store {
             names,
             referred: &views,
@@ -849,6 +864,12 @@ impl SavedReview {
                 .or(pending.filter(|_| wording.name.is_none()));
             let original = match (&wording.name, first) {
                 (Some(name), _) if !live(&name.name) => continue,
+                // Its wording erased since: discovery looks again, and
+                // proposes no wider span than the narrowed one.
+                (Some(name), _) if erased(name) => {
+                    awaiting_discovery = true;
+                    continue;
+                }
                 (Some(_), Some(range)) => at(range),
                 (Some(name), None) => wording_of(name)?,
                 (None, Some(range)) if wording.category.is_some() => at(range),
@@ -959,7 +980,9 @@ impl SavedReview {
         let mut applied = Vec::new();
         for occurrence in &self.applied {
             let alias = at(&occurrence.range);
-            let before = if live(&occurrence.name.name) {
+            let before = if erased(&occurrence.name) {
+                primary(&occurrence.name)?
+            } else if live(&occurrence.name.name) {
                 wording_of(&occurrence.name)?
             } else {
                 views[&occurrence.name.name].alias.clone()

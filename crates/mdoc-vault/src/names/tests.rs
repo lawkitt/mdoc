@@ -583,6 +583,9 @@ fn an_undone_erasure_numbers_its_text_once() {
     let view = door.name(&a).unwrap();
     let numbers: Vec<_> = view.wordings.iter().map(|(no, w)| (*no, &**w)).collect();
     assert_eq!(numbers, [(1, "Ann Lee"), (2, "Mr Ann Lee")]);
+    // Redo erases only the slot the step erased, never the copy re-added.
+    assert_eq!(door.redo(&mut erased), Err(NameError::Changed));
+    assert_eq!(door.name(&a).unwrap().wordings.len(), 2);
 }
 
 #[test]

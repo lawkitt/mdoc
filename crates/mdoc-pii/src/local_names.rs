@@ -939,7 +939,16 @@ impl LocalNames {
                     }
                     table.names[at].merged_into = None;
                 }
-                NameStepKind::Erase { name, text, .. } => {
+                // Only the slot the step erased, as `VaultNames` rules it.
+                NameStepKind::Erase {
+                    name,
+                    wording,
+                    text,
+                } => {
+                    let at = table.live(name)?;
+                    if table.names[at].number_of(text) != Some(*wording) {
+                        return Err(NameError::Changed);
+                    }
                     table.erase_wording(name, text)?;
                 }
                 NameStepKind::Category { .. } => unreachable!("recategorize"),
@@ -1169,5 +1178,22 @@ mod tests {
         assert_eq!(wordings(), [(1, "Ann Lee".to_string())]);
         names.rename(&ann, "Ann").unwrap();
         assert_eq!(names.undo(&mut erased), Err(NameError::Changed));
+    }
+
+    /// Codex on #1721, finding 4: Redo erases only the slot its step
+    /// erased, never a copy of the text re-added in another slot.
+    #[test]
+    fn redo_erases_the_slot_it_erased_alone() {
+        let names = LocalNames::new();
+        let ann = names.new_name(Category::Person, &["Mr Ann Lee", "Ann Lee"], None);
+        let ann = ann.unwrap()[0].name.clone();
+        let mut erased = names.erase_wording(&ann, "Mr Ann Lee").unwrap();
+        assert_eq!(names.add_wording(&ann, "Mr Ann Lee").unwrap().wording, 2);
+        names.undo(&mut erased).unwrap();
+        assert_eq!(names.redo(&mut erased), Err(NameError::Changed));
+        let numbers: Vec<u32> = (names.name(&ann).unwrap().wordings.iter())
+            .map(|(no, _)| *no)
+            .collect();
+        assert_eq!(numbers, [1, 2]);
     }
 }

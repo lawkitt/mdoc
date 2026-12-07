@@ -475,7 +475,19 @@ impl NamesTable {
                 self.link_is(name, Some(from))?;
                 self.unmerge(name).map(drop)
             }
-            NameStepKind::Erase { name, text, .. } => self.erase_wording(name, text).map(drop),
+            // Only the slot the step erased: a copy re-added in another
+            // slot since is another wording.
+            NameStepKind::Erase {
+                name,
+                wording,
+                text,
+            } => {
+                let at = self.live(name)?;
+                if self.names[at].number_of(text) != Some(*wording) {
+                    return Err(NameError::Changed);
+                }
+                self.erase_wording(name, text).map(drop)
+            }
         }
     }
 
