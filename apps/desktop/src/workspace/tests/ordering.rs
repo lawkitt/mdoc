@@ -509,11 +509,23 @@ fn any_interleaving_of_vault_operations_keeps_every_edit_and_name(cx: &mut TestA
 
 /// The proof that the interleavings test something: with each move reading
 /// its tab after it read the Vault, the order ADR 0130 forbids, some run
-/// restores an alias to another person.
+/// restores an alias to another person, or its tab refuses to save over a
+/// stored review that no longer opens (names-saved.md, `restore`).
 #[gpui::test(iterations = 12)]
-#[should_panic(expected = "restored an alias to another person")]
+#[should_panic(expected = "the order ADR 0130 forbids was caught")]
 fn the_interleavings_catch_a_move_that_reads_its_tab_too_late(cx: &mut TestAppContext) {
-    interleave(cx, true);
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| interleave(cx, true)));
+    let Err(panic) = run else {
+        return;
+    };
+    let message = (panic.downcast_ref::<String>().cloned())
+        .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default();
+    let refused = crate::review::text::REVIEW_DID_NOT_OPEN;
+    if message.contains("restored an alias to another person") || message.contains(refused) {
+        panic!("the order ADR 0130 forbids was caught: {message}");
+    }
+    std::panic::resume_unwind(panic);
 }
 
 /// The Vault's write methods, and `export_project`: a read, but of one
