@@ -2617,46 +2617,82 @@ fn an_undone_saved_mark_leaves_the_document_ready() {
     );
 }
 
-/// names-housekeeping on #1693 (iOS HandOffRefusalTests): a member keeps
-/// a name its Project replaces, saves Ready, then replaces it and saves:
-/// Ready still, and its text for AI goes out.
+/// names-housekeeping on #1693 (iOS HandOffRefusalTests), with Ready as
+/// CONTEXT.md has it (#1694): a Keep of a name another member of the
+/// Project hides is a name its Project knows, not Ready until replaced;
+/// one no other member hides is Ready.
 #[test]
-fn a_kept_project_name_replaced_goes_out() {
-    for reopen in [false, true] {
+fn a_kept_project_name_is_ready_only_while_no_other_member_hides_it() {
+    use crate::vault::Readiness;
+    let text = "Maya Ellison wrote to Tom Reed.";
+    let names = ["Maya Ellison", "Tom Reed"];
+    let maya = |session: &DocumentSession| {
+        (session.snapshot().unwrap().mentions.into_iter())
+            .find(|m| m.original == "Maya Ellison")
+            .unwrap()
+            .range
+    };
+    // `other`: what the Quotation does with Maya; `reopen`: the Letter
+    // reopened before its Keep.
+    for (other, reopen) in [
+        ("replace", false),
+        ("replace", true),
+        ("keep", false),
+        ("propose", false),
+    ] {
+        let when = format!("other {other}, reopen {reopen}");
         let scratch = Scratch::new();
         let vault = vault(&scratch);
         let project = vault.create_project("Ellison".into()).unwrap();
-        let text = "Maya Ellison wrote to Tom Reed.";
-        let names = ["Maya Ellison", "Tom Reed"];
-        saved(&vault, Some(&project.id), text, &names, "Quotation");
+        let (quotation, _) = saved(&vault, Some(&project.id), text, &names, "Quotation");
         let (letter, stored) = saved(&vault, Some(&project.id), text, &names, "Letter");
+        match other {
+            "keep" => {
+                quotation.keep(maya(&quotation), Scope::All).unwrap();
+                quotation.save_pending_into_vault(vault.clone()).unwrap();
+            }
+            "propose" => {
+                // Its Maya put back to a proposal seeded from the table.
+                quotation.undo().unwrap();
+                quotation.save_pending_into_vault(vault.clone()).unwrap();
+                let proposed = quotation.snapshot().unwrap().mentions;
+                assert!(
+                    (proposed.iter())
+                        .any(|m| m.original == "Maya Ellison" && m.state == MentionState::Proposed),
+                    "{when}"
+                );
+            }
+            _ => {}
+        }
         let letter = if reopen {
             drop(letter);
             reopened(&vault, &stored.id).0
         } else {
             letter
         };
-        let maya = |session: &DocumentSession| {
-            (session.snapshot().unwrap().mentions.into_iter())
-                .find(|m| m.original == "Maya Ellison")
-                .unwrap()
-                .range
-        };
         letter.keep(maya(&letter), Scope::All).unwrap();
         letter.replace_all().unwrap();
         letter.save_pending_into_vault(vault.clone()).unwrap();
-        let ready = |when: &str| {
-            assert_eq!(
-                vault.readiness(stored.id.clone()).unwrap(),
-                crate::vault::Readiness::Ready,
-                "reopen {reopen}, {when}"
-            );
-        };
-        ready("kept");
+        let readiness = vault.readiness(stored.id.clone()).unwrap();
+        match other {
+            "replace" => {
+                assert_eq!(
+                    readiness,
+                    Readiness::NamesNotReplaced { count: 1 },
+                    "{when}"
+                );
+                assert!(vault.text_for_ai(stored.id.clone()).is_err(), "{when}");
+            }
+            _ => assert_eq!(readiness, Readiness::Ready, "{when}"),
+        }
         letter.replace(maya(&letter), Scope::All).unwrap();
         letter.save_pending_into_vault(vault.clone()).unwrap();
-        ready("replaced");
+        assert_eq!(
+            vault.readiness(stored.id.clone()).unwrap(),
+            Readiness::Ready,
+            "{when}"
+        );
         let out = vault.text_for_ai(stored.id.clone()).unwrap();
-        assert!(!out.contains("Maya Ellison"), "reopen {reopen}");
+        assert!(!out.contains("Maya Ellison"), "{when}");
     }
 }
