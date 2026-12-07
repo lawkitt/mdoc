@@ -9,6 +9,7 @@
 //! changed. [`MemoryNames`] applies the same rules to a table in memory,
 //! for a review begun before the Vault.
 mod admit;
+mod moving;
 mod rules;
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,7 @@ use mdoc_pii::{
     },
     restore::MAX_ALIAS_NUMBER,
 };
+pub use moving::{Carried, Carry, Refused, carry};
 use rules::NewId;
 use serde::{Deserialize, Serialize};
 use std::{

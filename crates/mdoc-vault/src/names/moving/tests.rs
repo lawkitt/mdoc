@@ -1,0 +1,224 @@
+//! A move's names, the tables and records alone
+//! (docs/specs/names-move-undo.md).
+use super::*;
+use crate::{NameToken, ReplyOwner, mapping::Binding, names::Name};
+use mdoc_pii::{
+    Category::{self, Person},
+    names::WordingNo,
+    saved::v3::SavedApplied,
+};
+
+/// A name of `category` holding `wordings`; `""` is an erased slot.
+fn name(id: &str, alias: &str, category: Category, wordings: &[&str]) -> Name {
+    Name {
+        id: id.into(),
+        alias: alias.into(),
+        custom: false,
+        earlier: Vec::new(),
+        category,
+        wordings: (wordings.iter())
+            .map(|w| (!w.is_empty()).then(|| w.to_string()))
+            .collect(),
+        merged_into: None,
+        changed: 1,
+    }
+}
+
+/// A table of `names` at revision 1, `given` raised over their aliases.
+fn table(names: Vec<Name>) -> NamesTable {
+    let mut table = NamesTable {
+        revision: 1,
+        names,
+        given: Vec::new(),
+    };
+    let aliases: Vec<String> = table.names.iter().map(|n| n.alias.clone()).collect();
+    for alias in aliases {
+        table.note_alias(&alias);
+    }
+    table
+}
+
+fn at(name: &str, wording: WordingNo) -> NameRef {
+    NameRef {
+        name: name.into(),
+        wording,
+    }
+}
+
+/// `fresh1`, `fresh2`, …
+fn fresh() -> impl FnMut() -> Result<NameId, NameError> {
+    let mut given = 0;
+    move || {
+        given += 1;
+        Ok(format!("fresh{given}"))
+    }
+}
+
+/// A review whose only names are its applied occurrences.
+fn review(applied: &[(std::ops::Range<usize>, NameRef)]) -> SavedReview {
+    SavedReview {
+        applied: (applied.iter().enumerate())
+            .map(|(id, (range, name))| SavedApplied {
+                id: id as u64,
+                range: range.clone(),
+                name: name.clone(),
+            })
+            .collect(),
+        ..SavedReview::default()
+    }
+}
+
+fn reply(id: &str, markdown: &str, tokens: Vec<NameToken>) -> Reply {
+    Reply {
+        id: id.into(),
+        owner: ReplyOwner::Document("d".into()),
+        title: "Answer".into(),
+        source_app: None,
+        markdown: markdown.into(),
+        created: 5,
+        bindings: None,
+        tokens: Some(tokens),
+    }
+}
+
+const TEXT: &str = "PERSON_1 signed.";
+
+/// Anna as `a`, PERSON_1, in the source.
+fn source() -> NamesTable {
+    table(vec![name("a", "PERSON_1", Person, &["Anna Petrova"])])
+}
+
+fn moved(
+    review: &SavedReview,
+    replies: &[Reply],
+    from: &NamesTable,
+    to: NamesTable,
+    back: Option<&Translation>,
+) -> Result<Carry, Refused> {
+    let carried = Carried {
+        text: TEXT,
+        review,
+        replies,
+    };
+    carry(carried, from, to, back, &mut fresh())
+}
+
+/// Into an empty table, a new Project's: every name under its own id and
+/// alias, the text and the replies as they were.
+#[test]
+fn into_an_empty_table_nothing_is_renamed() {
+    let review = review(&[(0..8, at("a", 0))]);
+    let replies = [reply(
+        "r",
+        "PERSON_1 agrees.",
+        vec![NameToken::new(0, 8, Some("a".into()))],
+    )];
+    let carry = moved(&review, &replies, &source(), NamesTable::default(), None).unwrap();
+    assert_eq!((carry.text.as_str(), carry.renumbered), (TEXT, 0));
+    assert_eq!(carry.review, review);
+    assert_eq!(carry.replies, [], "no reply changed");
+    assert_eq!(carry.table.names, source().names);
+    assert_eq!(carry.back.names, [("a".into(), "a".into())].into());
+}
+
+/// Its id forgotten where it goes, Anna arrives under a fresh id and a
+/// new alias: the text, the review's positions and the reply's token
+/// follow; a token of a name the source never held names no one.
+#[test]
+fn a_name_under_a_fresh_id_renames_its_text_and_replies() {
+    let gone = name("a", "PERSON_1", Person, &[""]);
+    let to = table(vec![gone]);
+    let review = review(&[(0..8, at("a", 0))]);
+    let tokens = vec![
+        NameToken::new(0, 8, Some("a".into())),
+        NameToken::new(13, 21, Some("stray".into())),
+    ];
+    let replies = [
+        reply("r", "PERSON_1 and PERSON_9.", tokens),
+        reply("s", "Nothing named.", Vec::new()),
+    ];
+    let carry = moved(&review, &replies, &source(), to, None).unwrap();
+    let anna = carry.table.name("fresh1").unwrap();
+    assert_ne!(anna.alias, "PERSON_1");
+    assert_eq!(carry.text, format!("{} signed.", anna.alias));
+    assert_eq!(carry.renumbered, 1);
+    let end = anna.alias.len();
+    assert_eq!(carry.review.applied[0].range, 0..end);
+    assert_eq!(carry.review.applied[0].name, at("fresh1", 0));
+    let [moved_reply] = carry.replies.as_slice() else {
+        panic!("{:?}", carry.replies)
+    };
+    assert_eq!(moved_reply.id, "r");
+    let names: Vec<_> = (moved_reply.tokens.iter().flatten())
+        .map(|token| token.name.as_deref())
+        .collect();
+    assert_eq!(names, [Some("fresh1"), None]);
+    assert_eq!(carry.back.names, [("fresh1".into(), "a".into())].into());
+}
+
+/// The destination's links win: Anna, merged there into another name,
+/// shows that name's alias in the moved text.
+#[test]
+fn a_name_merged_where_it_goes_shows_its_groups_alias() {
+    let mut anna = name("a", "PERSON_1", Person, &["Anna Petrova"]);
+    anna.merged_into = Some("m".into());
+    let to = table(vec![anna, name("m", "PERSON_7", Person, &["A. Petrova"])]);
+    let review = review(&[(0..8, at("a", 0))]);
+    let carry = moved(&review, &[], &source(), to, None).unwrap();
+    assert_eq!(
+        (carry.text.as_str(), carry.renumbered),
+        ("PERSON_7 signed.", 1)
+    );
+    assert_eq!(carry.review.applied[0].name, at("a", 0));
+}
+
+/// The Undo carries `back`: the document returns to its ids and aliases,
+/// and the table it left gains no name and no wording.
+#[test]
+fn an_undo_returns_every_name_to_its_id_and_alias() {
+    let review = review(&[(0..8, at("a", 0))]);
+    let replies = [reply(
+        "r",
+        "PERSON_1 agrees.",
+        vec![NameToken::new(0, 8, Some("a".into()))],
+    )];
+    let to = table(vec![name("a", "PERSON_1", Person, &[""])]);
+    let there = moved(&review, &replies, &source(), to, None).unwrap();
+    let returned = Carried {
+        text: &there.text,
+        review: &there.review,
+        replies: &there.replies,
+    };
+    let source = source();
+    let back = carry(
+        returned,
+        &there.table,
+        source.clone(),
+        Some(&there.back),
+        &mut fresh(),
+    );
+    let back = back.unwrap();
+    assert_eq!((back.text.as_str(), back.review), (TEXT, review));
+    assert_eq!(back.replies[0].tokens, replies[0].tokens);
+    assert_eq!(back.table.names, source.names);
+    assert_eq!(back.renumbered, 1);
+}
+
+/// A reply saved before its tokens named names refuses the move.
+#[test]
+fn a_reply_saved_before_refuses_the_move() {
+    let review = review(&[(0..8, at("a", 0))]);
+    let mut old = reply("old", "PERSON_1.", Vec::new());
+    old.bindings = Some(vec![Binding {
+        alias: "PERSON_1".into(),
+        identity: "a".into(),
+        custom: false,
+    }]);
+    let mut tokenless = reply("tokenless", "PERSON_1.", Vec::new());
+    tokenless.tokens = None;
+    for unread in [old, tokenless] {
+        let id = unread.id.clone();
+        let refused = moved(&review, &[unread], &source(), NamesTable::default(), None);
+        assert_eq!(refused, Err(Refused::Unread(id)));
+    }
+}
