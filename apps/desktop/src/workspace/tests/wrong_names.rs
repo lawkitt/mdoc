@@ -354,15 +354,32 @@ fn sequence(seed: u64) -> Vec<Op> {
     ops
 }
 
+/// A reply as the sequence wrote it.
+#[derive(Clone)]
+struct Pasted {
+    /// Its slots.
+    names: Vec<usize>,
+    /// Which names were one by a merge when it was written: one alias
+    /// then, either may be meant after the merge's Undo.
+    then: [usize; 6],
+    /// The document it answers, and where that document was then.
+    document: usize,
+    place: Option<String>,
+    /// It was saved while its document was there.
+    saved_there: bool,
+    /// Its document moved before it was saved: its tokens were read in
+    /// another table, where its aliases may be other names' (#1527
+    /// Decision 57), so nothing is judged of the reply saved.
+    read_elsewhere: bool,
+}
+
 /// What one sequence knows from outside the app.
 struct World {
     finder: fn(&str) -> Vec<Detection>,
     documents: Vec<Written>,
     projects: Vec<String>,
-    /// Each pasted reply's slots, by the tag its text starts with, and
-    /// which names were one by a merge when it was written: one alias then,
-    /// either may be meant after the merge's Undo.
-    replies: Vec<(Vec<usize>, [usize; 6], usize)>,
+    /// Each pasted reply, by the tag its text starts with.
+    replies: Vec<Pasted>,
     /// How much the sequence reached, for [`Reached`].
     reached: Reached,
     /// Each merge made: what every alias named before it.
@@ -754,6 +771,10 @@ impl Run<'_> {
                     view.update_in(self.cx, |view, window, cx| {
                         view.paste_ai_response(&PasteAiResponse, window, cx)
                     });
+                    // Its save is queued before any move after it.
+                    if let Some(pasted) = self.world.replies.last_mut() {
+                        pasted.saved_there = true;
+                    }
                 }
             }
             Close | Reopen => {
@@ -1644,7 +1665,15 @@ impl Run<'_> {
         let tag = self.world.replies.len();
         let then = self.same_anywhere();
         let names = self.world.documents[document].names.to_vec();
-        (self.world.replies).push((names, then, document));
+        let place = self.place(document);
+        (self.world.replies).push(Pasted {
+            names,
+            then,
+            document,
+            place,
+            saved_there: false,
+            read_elsewhere: false,
+        });
         Some(written_with(&format!("Reply {tag}"), &slots))
     }
 
@@ -1762,9 +1791,40 @@ impl Run<'_> {
         self.world.seen = Some((places, pairs, notice));
     }
 
+    /// Where `document` is stored: its Project, `None` when Unfiled.
+    fn place(&mut self, document: usize) -> Option<String> {
+        let id = self.world.documents[document].id.to_string();
+        (self.places().into_iter())
+            .find(|(of, _)| *of == id)
+            .and_then(|(_, project)| project)
+    }
+
+    /// A box's reply saved where it was filled is judged as saved; one
+    /// whose document moved first was read elsewhere.
+    fn follow_boxes(&mut self) {
+        for tag in 0..self.world.replies.len() {
+            let pasted = self.world.replies[tag].clone();
+            if pasted.saved_there || pasted.read_elsewhere {
+                continue;
+            }
+            if self.place(pasted.document) != pasted.place {
+                self.world.replies[tag].read_elsewhere = true;
+                continue;
+            }
+            let saved = self.view(pasted.document).is_some_and(|view| {
+                view.read_with(self.cx, |view, _| {
+                    tag_of(view.reply.text()).is_ok_and(|t| t == tag)
+                        && view.reply.unsaved().is_none()
+                })
+            });
+            self.world.replies[tag].saved_there = saved;
+        }
+    }
+
     /// What must hold after every step.
     fn check(&mut self) -> Result<(), String> {
         self.follow_places();
+        self.follow_boxes();
         // First, so a merge the Project took counts for the names below.
         self.check_merges()?;
         for document in 0..DOCUMENTS.len() {
@@ -1797,9 +1857,15 @@ impl Run<'_> {
             )?;
             self.world.reached.aliases += usize::from(!map.is_empty());
             if let Some((reply, restored)) = self.boxed(document) {
-                self.world.reached.boxed += 1;
-                let what = format!("document {document}'s reply box");
-                self.check_reply(&what, &reply, &restored)?;
+                // The box restores from its document's table as it is
+                // now: moved since it was filled, its aliases may be
+                // other names' there (#1527 Decision 57).
+                let filled = self.world.replies[tag_of(&reply)?].place.clone();
+                if filled == self.place(document) {
+                    self.world.reached.boxed += 1;
+                    self.check_reply(BOX, &reply, &restored)
+                        .map_err(|why| format!("document {document}'s {why}"))?;
+                }
             }
         }
         // What the Vault restores waits for the open documents' writes: a
@@ -1896,7 +1962,15 @@ impl Run<'_> {
     /// one of them once the merge is undone (right by then), while a merge
     /// made since moves its other slots (right by now).
     fn check_reply(&mut self, what: &str, text: &str, restored: &str) -> Result<(), String> {
-        let (names, then, _) = self.world.replies[tag_of(text)?].clone();
+        let Pasted {
+            names,
+            then,
+            read_elsewhere,
+            ..
+        } = self.world.replies[tag_of(text)?].clone();
+        if read_elsewhere && what != BOX {
+            return Ok(());
+        }
         // A saved reply lives where it was saved, not where its document is
         // now: merges anywhere count.
         let now = self.same_anywhere();
@@ -1911,6 +1985,9 @@ impl Run<'_> {
         Ok(())
     }
 }
+
+/// What [`Run::check_reply`] calls the reply box.
+const BOX: &str = "reply box";
 
 /// The tag a reply's text starts with.
 fn tag_of(text: &str) -> Result<usize, String> {

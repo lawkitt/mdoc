@@ -65,54 +65,6 @@ impl DocumentView {
         self.compare.as_ref().map(|c| c.mode) == Some(CompareMode::Reply)
     }
 
-    /// The box shows the reply as it is now.
-    fn show_reply_text(&mut self, cx: &mut Context<Self>) {
-        let text = self.reply.text().to_owned();
-        if let Some(editor) = self.reply_box().cloned()
-            && editor.read(cx).text() != text
-        {
-            editor.update(cx, |editor, cx| editor.set_text(text, cx));
-        }
-    }
-
-    fn bind_reply(&mut self) {
-        let review = &self.pii.review;
-        self.reply.bind(review.revision(), review.known_names());
-    }
-
-    /// Another review took this one's place, after a move or a reopen: the
-    /// reply's tokens follow their identities into it by id.
-    pub(crate) fn follow_replaced_review(&mut self, cx: &mut Context<Self>) {
-        if self.reply.exists() {
-            self.follow_reply_aliases(cx);
-        }
-    }
-
-    /// The mapping may have changed: once this update settles (a join or an
-    /// undo commits its identities last), the reply's alias tokens follow
-    /// any identity whose alias changed, and the Project keeps the result.
-    pub(crate) fn follow_reply_aliases_soon(&mut self, cx: &mut Context<Self>) {
-        if !self.reply.exists() {
-            return;
-        }
-        let weak = cx.entity().downgrade();
-        cx.defer(move |cx| {
-            let _ = weak.update(cx, |this, cx| this.follow_reply_aliases(cx));
-        });
-    }
-
-    fn follow_reply_aliases(&mut self, cx: &mut Context<Self>) {
-        let review = &self.pii.review;
-        if !self
-            .reply
-            .follow(review.revision(), || review.known_names())
-        {
-            return;
-        }
-        self.show_reply_text(cx);
-        cx.notify();
-    }
-
     fn carry_out_reply(
         &mut self,
         effects: Vec<ReplyEffect>,
@@ -121,11 +73,7 @@ impl DocumentView {
     ) {
         for effect in effects {
             match effect {
-                ReplyEffect::Store => {
-                    // A new reply's tokens name today's identities.
-                    self.bind_reply();
-                    self.save_reply_soon(cx);
-                }
+                ReplyEffect::Store => self.save_reply_soon(cx),
                 ReplyEffect::ShowReply => {
                     // Typing goes on in the box while the view opens beside it.
                     let focused = window.focused(cx);
@@ -148,11 +96,11 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// Bring the reply's restoration up to date with the reply and mapping.
+    /// Bring the reply's restoration up to date with the reply and the
+    /// names its door gives now.
     pub(crate) fn refresh_reply(&mut self) -> bool {
-        let review = &self.pii.review;
-        self.reply
-            .refresh(review.revision(), || review.known_names())
+        let names = self.pii.review.names().names();
+        self.reply.refresh(names)
     }
 
     /// Copy reply: the restored text.

@@ -42,8 +42,8 @@ pub(crate) struct CompareState {
     pub(super) left: gpui::ScrollHandle,
     pub(super) right: gpui::ScrollHandle,
     reply_scroll: gpui::ScrollHandle,
-    /// Reply/review revisions and theme the Reply view shows.
-    reply_key: Option<(u64, u64, style::Theme)>,
+    /// The reply's restoration and the theme the Reply view shows.
+    reply_key: Option<(u64, style::Theme)>,
     /// Scroll offsets at the last render, to tell which pane moved.
     last: std::cell::Cell<(Pixels, Pixels)>,
     focus: FocusHandle,

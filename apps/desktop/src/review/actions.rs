@@ -39,7 +39,6 @@ impl DocumentView {
         };
         self.pii.replace_review(review);
         self.pii.reviewing = true;
-        self.follow_replaced_review(cx);
         self.review_changed(cx);
         self.session.document.review = self.saved_review();
     }
@@ -107,7 +106,6 @@ impl DocumentView {
         self.pii
             .set_door(crate::review::ReviewDoor::Vault(names, None));
         self.pii.replace_review(review);
-        self.follow_replaced_review(cx);
         self.review_changed(cx);
         Ok(())
     }
@@ -115,7 +113,6 @@ impl DocumentView {
     pub(crate) fn reset_pii(&mut self, cx: &mut Context<Self>) {
         self.pii.cancel();
         self.pii.replace_review(Review::default());
-        self.follow_replaced_review(cx);
         self.pii.scans.clear();
         self.pii.dismiss_popup();
         self.pii.error = None;
