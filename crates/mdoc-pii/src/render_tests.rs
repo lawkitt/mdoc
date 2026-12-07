@@ -1,7 +1,7 @@
 use super::*;
 use crate::{Category, names::Names};
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A host's editor as the desktop's keeps its history: whole-text
 /// snapshots by history state, a step's undo point, and an edit outside
@@ -227,6 +227,53 @@ fn an_undo_leaves_a_forgotten_name_s_occurrence_replaced() {
     assert_eq!(occurrences(&review, &editor.text), ["PERSON_1", "PERSON_2"]);
 }
 
+/// Codex on #1709, finding 1: a render right against the typing whose
+/// state a Redo still leaves from keeps that state, so the Redo of a Keep
+/// that restored a name forgotten since finds its occurrence and keeps it
+/// replaced. The document saves and reopens with the alias in place.
+#[test]
+fn a_redo_from_a_rendered_state_keeps_a_forgotten_name_s_occurrence() {
+    let (mut review, mut editor, door, ann, bob) = ann_and_bob();
+    editor.step(&mut review, &[(8..8, "X".into())]);
+    let id = (review.applied().iter())
+        .find(|applied| applied.range == (14..22))
+        .unwrap()
+        .id;
+    let edits = (review.reversion_edits(&editor.text, &HashSet::from([id]))).unwrap();
+    let restored = review.prepare_restore(&edits);
+    editor.step(&mut review, &edits);
+    review.commit_restore(editor.history, restored);
+    assert_eq!(editor.text, "PERSON_1X met Bob.");
+    editor.travel(&mut review, true);
+    assert_eq!(editor.text, "PERSON_1X met PERSON_2.");
+
+    door.forget(&bob).unwrap();
+    door.rename(&ann, "CLIENT").unwrap();
+    let rendering = review.rendering(&editor.text).unwrap();
+    assert_eq!(rendering.edits(), [(0..8, "CLIENT".to_string())]);
+    editor.render(&mut review, rendering);
+    assert_eq!(editor.text, "CLIENTX met PERSON_2.");
+
+    let forgotten = review.forgotten();
+    editor.travel(&mut review, false);
+    assert_eq!(editor.text, "PERSON_1X met Bob.");
+    assert_eq!(occurrences(&review, &editor.text), ["PERSON_1"]);
+    let rendering = review.rendering_forgotten(forgotten, &editor.text);
+    assert_eq!(rendering.edits(), [(14..17, "PERSON_2".to_string())]);
+    editor.render(&mut review, rendering);
+    let rendering = review.rendering(&editor.text).unwrap();
+    editor.render(&mut review, rendering);
+    assert_eq!(editor.text, "CLIENTX met PERSON_2.");
+    assert_eq!(occurrences(&review, &editor.text), ["CLIENT", "PERSON_2"]);
+    assert_eq!(saved_names(&review, &editor.text), [ann, bob.clone()]);
+
+    let saved = review.save_names(&editor.text).unwrap();
+    let mut reopened = Review::restore_names(saved, &editor.text, door, 0).unwrap();
+    assert_eq!(occurrences(&reopened, &editor.text), ["CLIENT", "PERSON_2"]);
+    assert!(reopened.rendering(&editor.text).unwrap().is_empty());
+    assert_eq!(reopened.remaining(), 0, "nothing left to decide");
+}
+
 /// With nothing forgotten an Undo's render of forgotten names is empty.
 #[test]
 fn nothing_forgotten_renders_nothing() {
@@ -321,4 +368,67 @@ fn its_known_map_reads_its_door() {
     assert_eq!(wordings(&review), ["Ann", "Bob"]);
     door.forget(&bob).unwrap();
     assert_eq!(wordings(&review), ["Ann"]);
+}
+
+/// A review over `door` with `text`.
+fn over(door: Arc<dyn Names>, text: &str) -> Review {
+    let mut review = Review::default();
+    review.set_names(door);
+    review.refresh(text);
+    review
+}
+
+/// Codex on #1709, finding 2: a wording two names of the table hold, which
+/// show apart, makes no third name; it is not proposed under either.
+#[test]
+fn a_wording_two_names_hold_makes_no_name() {
+    let door: Arc<dyn Names> = crate::local_names::LocalNames::new();
+    door.new_name(Category::Person, &["Alex"], None).unwrap();
+    door.new_name(Category::Person, &["Alex", "Alex Roe"], None)
+        .unwrap();
+    let text = "Alex met Alex Roe.";
+    let mut review = over(door.clone(), text);
+    assert_eq!(review.propose_known(text), 1);
+    assert_eq!(proposed(&review), [("Alex Roe".into(), "PERSON_2".into())]);
+    assert_eq!(door.names().len(), 2, "no name made");
+}
+
+/// Codex on #1709, finding 3: a wording its name gained elsewhere is
+/// proposed even where that name's other wording is replaced already.
+#[test]
+fn a_name_in_use_has_its_new_wording_proposed() {
+    let (mut review, mut editor, door, _, bob) = ann_and_bob();
+    door.add_wording(&bob, "Bobby").unwrap();
+    editor.step(&mut review, &[(22..22, " Bobby left.".into())]);
+    assert_eq!(review.propose_known(&editor.text), 1);
+    assert_eq!(proposed(&review), [("Bobby".into(), "PERSON_2".into())]);
+}
+
+/// Codex on #1709, finding 4: a name merged into another proposes its
+/// wording under the group's alias, and a wording left off in the group
+/// stays off for each of its names.
+#[test]
+fn a_merged_name_s_wording_is_proposed_under_its_group() {
+    let door: Arc<dyn Names> = crate::local_names::LocalNames::new();
+    let ann = door.new_name(Category::Person, &["Ann"], None).unwrap()[0].clone();
+    let lee = door
+        .new_name(Category::Person, &["Ms Lee", "Ann"], None)
+        .unwrap()[0]
+        .clone();
+    door.merge(&ann.name, &lee.name).unwrap();
+    let text = "Ann met Ms Lee.";
+    let mut review = over(door.clone(), text);
+    review.propose_known(text);
+    let plans = review.pending_plans(text, &HashMap::new()).unwrap();
+    let afters: Vec<&str> = plans.iter().map(|plan| plan.after.as_ref()).collect();
+    assert_eq!(afters, ["PERSON_2", "PERSON_2"]);
+
+    let mut left = over(door, text);
+    let off = NameRef {
+        name: lee.name.clone(),
+        wording: 1,
+    };
+    left.propose_known_but(text, &[off]);
+    let wordings: Vec<String> = proposed(&left).into_iter().map(|(w, _)| w).collect();
+    assert_eq!(wordings, ["Ms Lee"]);
 }

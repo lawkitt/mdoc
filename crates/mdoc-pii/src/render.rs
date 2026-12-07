@@ -13,7 +13,11 @@ use super::{
     restore::{ExportedIdentity, RestoreMap},
     tracking::ReplacementPlan,
 };
-use std::{collections::HashSet, ops::Range, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+    sync::Arc,
+};
 
 /// The replacements one render makes, each an occurrence's alias as its
 /// name shows now; with `names`, each pinned to that name (a name its door
@@ -151,29 +155,56 @@ impl Review {
     /// mark Undo took back stays off until another document names it
     /// (#1527 Decision 55). A wording left off is excused in its own group
     /// only.
+    ///
+    /// Each name is read as its group, the name it shows as: a wording
+    /// two groups hold is proposed under neither, and no name is made for
+    /// it (Codex on #1709, finding 2); one its group holds twice is
+    /// proposed once. A name in use here still has the wordings it gained
+    /// since proposed (finding 3).
     pub fn propose_known_but(&mut self, text: &str, left_off: &[NameRef]) -> usize {
         let door = self.names.names.clone();
+        let root = |id: &str| {
+            door.shown(id)
+                .map_or_else(|| id.to_string(), |view| view.id)
+        };
         let off: Vec<(String, Arc<str>)> = (left_off.iter())
             .filter_map(|at| {
                 let view = door.name(&at.name)?;
                 let (_, wording) = view.wordings.iter().find(|(n, _)| *n == at.wording)?;
-                Some((at.name.clone(), wording.clone()))
+                Some((root(&at.name), wording.clone()))
             })
             .collect();
-        let lacking: Vec<ExportedIdentity> = (self.known_names().into_iter())
-            .filter_map(|mut name| {
-                let group = |id: &String| *id == name.id || name.absorbed.contains(id);
-                let excused: HashSet<Arc<str>> = (off.iter())
-                    .filter(|(id, _)| group(id))
-                    .map(|(_, w)| w.clone())
-                    .collect();
-                name.originals.retain(|w| !excused.contains(w));
+        let mut names: Vec<(String, ExportedIdentity)> = (self.known_names().into_iter())
+            .map(|name| (root(&name.id), name))
+            .collect();
+        // The root first, so a wording its group holds twice is the root's.
+        names.sort_by_key(|(group, name)| *group != name.id);
+        let mut holders: HashMap<Arc<str>, HashSet<String>> = HashMap::new();
+        for (group, name) in &names {
+            for wording in &name.originals {
+                holders
+                    .entry(wording.clone())
+                    .or_default()
+                    .insert(group.clone());
+            }
+        }
+        let known: HashSet<Arc<str>> = self.known_variants().map(|v| v.original.clone()).collect();
+        let mut taken: HashSet<Arc<str>> = HashSet::new();
+        let lacking: Vec<ExportedIdentity> = (names.into_iter())
+            .filter_map(|(group, mut name)| {
+                name.originals.retain(|wording| {
+                    holders.get(wording).is_some_and(|held| held.len() == 1)
+                        && !off.iter().any(|(at, w)| *at == group && w == wording)
+                        && !known.contains(wording)
+                        && taken.insert(wording.clone())
+                });
                 (!name.originals.is_empty()).then_some(name)
             })
-            .filter(|name| self.lacks(name))
             .collect();
         if !lacking.is_empty() {
             self.seed(&lacking, text);
+            // A name merged into another shows as its group (finding 4).
+            self.regroup();
             self.refresh(text);
         }
         lacking.len()
