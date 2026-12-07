@@ -181,7 +181,7 @@ impl DocumentView {
                         .find(|applied| applied.range == plan.range)
                         .map_or_else(
                             || plan.before.clone(),
-                            |applied| applied.step.original_shared().clone(),
+                            |applied| review.applied_wording(applied),
                         )
                 })
                 .collect();
