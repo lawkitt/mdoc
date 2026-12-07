@@ -191,6 +191,9 @@ fn view(name: &Name) -> NameView {
 
 pub(crate) struct StandInNames {
     state: Mutex<State>,
+    /// How many times it took in its mapping (tests).
+    #[cfg(test)]
+    refreshes: std::sync::atomic::AtomicUsize,
 }
 
 impl StandInNames {
@@ -205,6 +208,8 @@ impl StandInNames {
             .collect();
         Self {
             state: Mutex::new(state),
+            #[cfg(test)]
+            refreshes: Default::default(),
         }
     }
 
@@ -212,14 +217,25 @@ impl StandInNames {
     /// new wordings, wordings dropped, renames, links, and forgetting. A
     /// change made here that the mapping has not changed since stays.
     pub(crate) fn absorb(&self, mapping: &Mapping) {
+        #[cfg(test)]
+        (self.refreshes).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut state = self.lock();
         let mut changed = false;
+        // Each name's place, found once: a scan per entry made opening a
+        // large Project's names quadratic (#1665).
+        let mut places: HashMap<NameId, usize> = (state.table.names.iter().enumerate())
+            .map(|(at, name)| (name.id.clone(), at))
+            .collect();
         for (at, identity) in mapping.identities.iter().enumerate() {
-            let Some(i) = (state.table.names.iter()).position(|name| name.id == identity.id) else {
+            let Some(&i) = places.get(&identity.id) else {
                 for alias in std::iter::once(&identity.alias).chain(&identity.previous) {
                     state.yield_alias(&identity.id, alias, mapping);
                 }
+                let before = state.table.names.len();
                 state.push(mapping, at);
+                if state.table.names.len() > before {
+                    places.insert(identity.id.clone(), before);
+                }
                 changed = true;
                 continue;
             };
@@ -249,6 +265,12 @@ impl StandInNames {
         if changed {
             state.table.revision += 1;
         }
+    }
+
+    /// How many times it took in its mapping (tests).
+    #[cfg(test)]
+    pub(crate) fn refreshes(&self) -> usize {
+        (self.refreshes).load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// A member saved names `ids` into the Project: a document refers to
