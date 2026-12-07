@@ -186,9 +186,8 @@ pub fn artifact_missing(root: &Path, artifact: &Artifact) -> bool {
 
 /// Re-save each upstream encoder under `root` with its weights in a file
 /// beside it ([`external`]); a converted or absent encoder is left alone.
-/// The caller holds model admission. Every scan converts too, so callers
-/// other than setup may ignore a failure: the verified upstream layout
-/// still loads, only with about twice the memory.
+/// The caller holds model admission. A failure keeps the verified upstream
+/// layout, which still loads, only with about twice the memory.
 pub fn convert_at(
     root: &Path,
     model: mdoc_store::settings::PiiModel,
@@ -206,19 +205,6 @@ pub fn convert_at(
     Ok(())
 }
 
-/// [`convert_at`] on an installed model before the settings check reads
-/// its files' metadata, so an old install converts and is checked at once.
-/// The caller holds model admission; a failure leaves the old layout.
-pub fn upgrade_reserved(model: mdoc_store::settings::PiiModel) {
-    if !SUPPORTED || cfg!(test) {
-        return;
-    }
-    if let Ok(root) = root_for(model)
-        && let Err(error) = convert_at(&root, model, &|| Ok(()))
-    {
-        eprintln!("Could not re-save the detector's encoder: {error}");
-    }
-}
 pub fn manifest_for(model: mdoc_store::settings::PiiModel) -> Manifest {
     let source = match model {
         mdoc_store::settings::PiiModel::Fp16 => {
@@ -299,7 +285,6 @@ pub fn pending(
             + mdoc_import::ocr::onnx_runtime_size(),
         model: missing.iter().sum(),
         runtime: mdoc_import::ocr::onnx_runtime_pending(ocr_root),
-        replaces_runtime: mdoc_import::ocr::onnx_runtime_superseded(ocr_root),
     }
 }
 /// Every file against its pin; an encoder in either layout.
@@ -426,9 +411,6 @@ pub fn check_reserved_in(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error.into()),
         Ok(_) => {}
-    }
-    if let Err(error) = convert_at(root, model, &|| Ok(())) {
-        eprintln!("Could not re-save the detector's encoder: {error}");
     }
     let result = check_engine_in(root, ocr_root, model);
     match result {
@@ -2192,7 +2174,6 @@ fn model_stage(
     checkpoint(cancel, clock)?;
     let _inference = INFERENCE.try_lock().map_err(|_| DetectError::Busy)?;
     split()?;
-    convert_on_load(root, config.model, &|| checkpoint(cancel, clock))?;
     verify_model(root, config.model).map_err(|_| DetectError::NotSetUp)?;
     timings.verify = split()?;
     checkpoint(cancel, clock)?;
@@ -2230,26 +2211,6 @@ fn model_stage(
         observer.progress(progress);
     }
     Ok((to_source(source, &view, &forms, raw), timings))
-}
-
-/// [`convert_at`] before loading, so an install from before #905 converts
-/// on its first scan. Only cancelling stops the scan: after any other
-/// failure the verified upstream layout loads as before.
-fn convert_on_load(
-    root: &Path,
-    model: mdoc_store::settings::PiiModel,
-    check: &dyn Fn() -> Result<(), DetectError>,
-) -> Result<(), DetectError> {
-    match convert_at(root, model, check) {
-        Err(error @ (DetectError::Cancelled | DetectError::TooSlow | DetectError::Stalled)) => {
-            Err(error)
-        }
-        Err(error) => {
-            eprintln!("Could not re-save the detector's encoder: {error}");
-            Ok(())
-        }
-        Ok(()) => Ok(()),
-    }
 }
 
 fn transformer(
@@ -2354,7 +2315,6 @@ impl ModelSession {
         }
         let permit = mdoc_import::model_work::Permit::acquire_for("pseudonymization scanning")?;
         let inference = INFERENCE.try_lock().map_err(|_| DetectError::Busy)?;
-        convert_on_load(root, config.model, &|| Ok(()))?;
         verify_model(root, config.model).map_err(|_| DetectError::NotSetUp)?;
         mdoc_import::ocr::load_onnx_runtime(runtime)?;
         Ok(Self {
@@ -7256,49 +7216,6 @@ mod tests {
             .is_err()
         );
     }
-    /// A model installed beside an earlier release's ONNX Runtime (a
-    /// 0.4.0-rc.3 profile) is a runtime update of the runtime's size; the
-    /// pinned runtime, none, or a missing model are not. Only sizes and
-    /// names are read.
-    #[test]
-    fn an_earlier_runtime_beside_the_model_is_an_update() {
-        use mdoc_store::settings::PiiModel;
-        let model = PiiModel::Fp16;
-        let root = tempfile::tempdir().unwrap();
-        let ocr_root = tempfile::tempdir().unwrap();
-        let state = || pending(model, Some(root.path()), Some(ocr_root.path()));
-        // Nothing installed: a first setup.
-        assert!(!state().runtime_update());
-        assert_eq!(state().total(), state().full);
-        // An earlier runtime but no model: still a first setup.
-        for old in ["libonnxruntime.1.27.0.dylib", "onnxruntime.dll"] {
-            fs::write(ocr_root.path().join(old), b"ONNX Runtime 1.27.0").unwrap();
-        }
-        assert!(state().replaces_runtime);
-        assert!(!state().runtime_update());
-        for file in manifest_for(model).files {
-            let path = root.path().join(&file.path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::File::create(path).unwrap().set_len(file.bytes).unwrap();
-        }
-        // The model and an earlier runtime: an update of the runtime.
-        assert!(state().runtime_update());
-        assert_eq!(state().total(), mdoc_import::ocr::onnx_runtime_size());
-        assert_eq!(mdoc_import::model_download::megabytes(state().total()), 185);
-        // The pinned runtime too: nothing to do.
-        fs::write(
-            mdoc_import::ocr::onnx_runtime_path(ocr_root.path()),
-            b"ONNX Runtime 1.32.0",
-        )
-        .unwrap();
-        assert!(!state().runtime_update());
-        assert_eq!(state().total(), 0);
-        // The model alone, with no runtime at all: a runtime still to set up.
-        let bare = tempfile::tempdir().unwrap();
-        let bare = pending(model, Some(root.path()), Some(bare.path()));
-        assert_eq!(bare.runtime, mdoc_import::ocr::onnx_runtime_size());
-        assert!(!bare.runtime_update());
-    }
     /// Nothing is left to download with the encoder in either layout, and
     /// both pinned encoders have one (#905). Only sizes are read here.
     #[test]
@@ -7337,97 +7254,6 @@ mod tests {
             assert!(listed.contains(&external::data_path(&path)));
             assert_eq!(listed.len(), files.len() + 2);
         }
-    }
-    /// An install from before #905 (the upstream encoder) converts in place
-    /// on the setup check and on load, with no download, and recognizes
-    /// exactly as before; one that cannot convert still loads. Works on a
-    /// copy of an old-layout FP16 install (the qualification cache, or
-    /// `MDOC_PII_MODEL_ROOT`).
-    #[test]
-    #[cfg(unix)]
-    #[ignore = "requires an old-layout FP16 install and installed native runtime; no downloads"]
-    fn an_old_install_converts_in_place_and_still_recognizes() {
-        use mdoc_store::settings::PiiModel;
-        use std::os::unix::fs::PermissionsExt;
-        let model = PiiModel::Fp16;
-        let source = std::env::var_os("MDOC_PII_MODEL_ROOT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../.qualification/models/gliner2-pii-fp16")
-            });
-        let runtime = std::env::var_os("MDOC_ONNX_RUNTIME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| mdoc_import::ocr::onnx_runtime(false).unwrap());
-        let ocr_root = tempfile::tempdir().unwrap();
-        let runtime_copy = mdoc_import::ocr::onnx_runtime_path(ocr_root.path());
-        fs::create_dir_all(runtime_copy.parent().unwrap()).unwrap();
-        fs::copy(&runtime, &runtime_copy).unwrap();
-        let root = tempfile::tempdir().unwrap();
-        let encoder = manifest_for(model)
-            .files
-            .into_iter()
-            .find(|f| f.external_data.is_some())
-            .unwrap();
-        let pins = encoder.external_data.as_ref().unwrap();
-        let encoder_path = root.path().join(&encoder.path);
-        let folder = encoder_path.parent().unwrap().to_owned();
-        let old_layout = || {
-            for file in manifest_for(model).files {
-                let to = root.path().join(&file.path);
-                fs::create_dir_all(to.parent().unwrap()).unwrap();
-                // A clone on APFS, so the copy costs no disk.
-                fs::copy(source.join(&file.path), &to).unwrap();
-            }
-            verify(&encoder_path, &encoder).expect("an upstream (old-layout) encoder");
-        };
-        let nothing_to_download = || {
-            let pending = pending(model, Some(root.path()), Some(ocr_root.path()));
-            assert_eq!((pending.model, pending.runtime), (0, 0));
-        };
-        let config = mdoc_store::settings::PiiConfig::default();
-        let fixtures: Vec<_> = recognition::fixture_paths(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/recognition"),
-        )
-        .unwrap()
-        .into_iter()
-        .step_by(16)
-        .map(|path| recognition::Fixture::read(&path).unwrap().source)
-        .collect();
-        let recognize = || {
-            let mut session = ModelSession::load(root.path(), &runtime, &config).unwrap();
-            fixtures
-                .iter()
-                .map(|source| recognition::Snapshot {
-                    model: model_name(model),
-                    threshold: config.threshold,
-                    entities: session.entities(source).unwrap(),
-                })
-                .collect::<Vec<_>>()
-        };
-        old_layout();
-        nothing_to_download();
-        // A folder it cannot write to keeps the old layout, which loads.
-        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
-        let before = recognize();
-        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-        verify(&encoder_path, &encoder).unwrap();
-        // The settings check converts, then loads the converted pair.
-        assert!(check_reserved_in(root.path(), ocr_root.path(), model).unwrap());
-        external::verify(&encoder_path, pins).unwrap();
-        nothing_to_download();
-        assert!(
-            model_files(root.path(), ocr_root.path(), model)
-                .iter()
-                .all(|path| path.is_file())
-        );
-        // The upstream file back over the model, its stale data file beside
-        // it (a rewrite interrupted between its renames): loading converts.
-        old_layout();
-        assert!(external::data_path(&encoder_path).is_file());
-        let after = recognize();
-        external::verify(&encoder_path, pins).unwrap();
-        assert_eq!(after, before);
     }
     #[test]
     fn pinned_artifacts_reject_partial_and_same_size_corruption() {

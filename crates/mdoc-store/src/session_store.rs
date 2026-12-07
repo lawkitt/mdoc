@@ -99,10 +99,7 @@ pub struct Session {
     #[serde(default)]
     pub theme_choice: ThemeChoice,
 }
-/// The session format: 2 names Vault documents by id. A version 1 session's
-/// tabs, but for blank ones, are dropped on load, with no migration; their
-/// files stay on disk. A tab that still names a Markdown file (a key serde
-/// ignores now) names nothing and is dropped too.
+/// The session format: 2 names Vault documents by id.
 pub const VERSION: u32 = 2;
 
 impl Default for Session {
@@ -132,16 +129,8 @@ pub fn load(path: &Path) -> io::Result<Session> {
         return Err(io::Error::other("Session file is too large"));
     }
     let mut session: Session = serde_json::from_slice(&bytes)?;
-    match session.version {
-        1 => {
-            session.tabs.retain(|tab| {
-                tab.blank && !tab.source_only && tab.document.is_none() && tab.attachment.is_none()
-            });
-            session.active = 0;
-            session.version = VERSION;
-        }
-        VERSION => {}
-        _ => return Err(io::Error::other("Unsupported session version")),
+    if session.version != VERSION {
+        return Err(io::Error::other("Unsupported session version"));
     }
     if session
         .expanded_projects
@@ -347,43 +336,6 @@ mod tests {
             Some(&*good)
         );
         assert_eq!(loaded.active, 0);
-    }
-
-    #[test]
-    fn a_version_1_session_keeps_its_layout_but_not_its_file_tabs() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("session.json");
-        let blank = TabRecord {
-            blank: true,
-            name: Some("Untitled 2.md".into()),
-            ..TabRecord::default()
-        };
-        let session = Session {
-            version: 1,
-            tabs: vec![
-                TabRecord {
-                    source_only: true,
-                    attachment: Some(dir.path().join("scan.pdf")),
-                    ..TabRecord::default()
-                },
-                blank.clone(),
-            ],
-            active: 1,
-            theme_choice: ThemeChoice::Dark,
-            ..Session::default()
-        };
-        // A version 1 file tab, as that build wrote it.
-        let mut json = serde_json::to_value(&session).unwrap();
-        json["tabs"].as_array_mut().unwrap().insert(
-            0,
-            serde_json::json!({"markdown": dir.path().join("note.md")}),
-        );
-        std::fs::write(&path, json.to_string()).unwrap();
-        let loaded = load(&path).unwrap();
-        assert_eq!(loaded.version, 2);
-        assert_eq!(loaded.tabs, vec![blank]);
-        assert_eq!(loaded.active, 0);
-        assert_eq!(loaded.theme_choice, ThemeChoice::Dark);
     }
 
     #[test]

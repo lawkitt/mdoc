@@ -106,13 +106,7 @@ impl SetupCopy {
         model: Option<settings::Model>,
         pending: mdoc_import::model_download::Pending,
     ) -> Self {
-        let update = pending.runtime_update();
         let note = match model {
-            Some(m) if update => format!(
-                "{} · {} MB runtime update",
-                crate::app::models::short_name(m),
-                mdoc_import::model_download::megabytes(pending.total())
-            ),
             Some(m) if pending.total() > 0 => format!(
                 "{} · {}, once",
                 crate::app::models::short_name(m),
@@ -124,20 +118,11 @@ impl SetupCopy {
             ),
             None => String::new(),
         };
-        if update {
-            Self {
-                title: "Update pseudonymization",
-                text: "The model is already on this computer; this version of mdoc needs a newer shared runtime to run it. Review the whole document before sharing.",
-                action: "Update & scan",
-                note,
-            }
-        } else {
-            Self {
-                title: "Set up pseudonymization",
-                text: "Detects names, organizations and identifiers on this computer. Review the whole document before sharing.",
-                action: "Download & scan",
-                note,
-            }
+        Self {
+            title: "Set up pseudonymization",
+            text: "Detects names, organizations and identifiers on this computer. Review the whole document before sharing.",
+            action: "Download & scan",
+            note,
         }
     }
 }
