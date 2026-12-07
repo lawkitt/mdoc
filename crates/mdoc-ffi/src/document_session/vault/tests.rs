@@ -2925,3 +2925,75 @@ fn a_replace_on_the_table_writes_its_names_there() {
     );
     assert!(vault.set_table_names(false));
 }
+
+/// #1680's review, finding 1: a document whose first save made its
+/// record acts for it from then on: moved to another Project by another
+/// handle, a mark it makes writes no name into the Project it left.
+#[test]
+fn a_saved_document_moved_away_names_nothing_in_the_project_it_left() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap();
+    let other = vault.create_project("Other".into()).unwrap();
+    let text = "Ann Lee signed the lease with Acme.";
+    let (session, stored) = saved(&vault, Some(&lease.id), text, &["Ann Lee"], "One");
+    let elsewhere = self::vault(&scratch);
+    (elsewhere.move_document(stored.id.clone(), Some(other.id.clone()))).unwrap();
+    let acme = at(&session.snapshot().unwrap().text, "Acme", 0);
+    let _ = session.add_selection(acme, Some(Category::Organization));
+    let listed = vault.project_names(lease.id.clone()).unwrap();
+    assert!(
+        listed
+            .iter()
+            .all(|n| n.wordings.iter().all(|w| w != "Acme"))
+    );
+}
+
+/// #1680's review, as #1645 item 2 asks of the phone's switch: on the
+/// Vault's table, an Undo its names refuse, because another member renamed
+/// the name since, says so and leaves the text as the table has it.
+#[test]
+fn on_the_table_a_refused_undo_leaves_the_text_as_the_names_have_it() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    let ann = vault.project_names(project.id.clone()).unwrap()[0]
+        .id
+        .clone();
+    (vault.rename_name(project.id.clone(), ann, "WITNESS".into())).unwrap();
+    let undone = first.undo().unwrap();
+    assert!(undone.refused.is_some());
+    assert_eq!(undone.text, "WITNESS met PERSON_2.");
+    assert!(!undone.can_redo);
+    assert_eq!(
+        vault.project_names(project.id.clone()).unwrap()[0].alias,
+        "WITNESS"
+    );
+}
+
+/// #1680's review, as #1645 item 2 asks for Redo: on the Vault's table, a
+/// Redo its names refuse says so and leaves the text as the table has it.
+#[test]
+fn on_the_table_a_refused_redo_leaves_the_text_as_the_names_have_it() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    assert_eq!(first.undo().unwrap().text, "PERSON_1 met PERSON_2.");
+    let ann = vault.project_names(project.id.clone()).unwrap()[0]
+        .id
+        .clone();
+    (vault.rename_name(project.id.clone(), ann, "WITNESS".into())).unwrap();
+    let redone = first.redo().unwrap();
+    assert!(redone.refused.is_some());
+    assert_eq!(redone.text, "WITNESS met PERSON_2.");
+}

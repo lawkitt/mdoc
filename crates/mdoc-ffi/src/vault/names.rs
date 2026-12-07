@@ -100,14 +100,6 @@ impl Vault {
         Ok(names.names().into_iter().map(TableName::from).collect())
     }
 
-    /// The names a document of the Project refers to (Decision 34).
-    pub fn names_in_use(&self, project_id: String) -> Result<Vec<String>, TableRefusal> {
-        let owner = Owner::Project(project_id);
-        let mut used: Vec<String> = self.store.names_in_use(&owner)?.into_iter().collect();
-        used.sort();
-        Ok(used)
-    }
-
     pub fn rename_name(
         &self,
         project_id: String,

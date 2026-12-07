@@ -221,13 +221,11 @@ impl Vault {
 
     /// For the UI suite only: reviews act through the Vault's table from
     /// now on (`on`), not the mapping-seeded stand-in, so the suite can
-    /// seed real table names. True when it took: only in a debug build;
-    /// a release build changes nothing. Deleted with #1622 part 2b, which
-    /// puts every review on the table.
+    /// seed real table names. The app calls it only in a Debug build
+    /// (`RealLibrary.useTableNames`): the core it links is built for
+    /// release, so Rust does not gate it. True: it took. Deleted with
+    /// #1622 part 2b, which puts every review on the table.
     pub fn set_table_names(&self, on: bool) -> bool {
-        if !cfg!(debug_assertions) {
-            return false;
-        }
         (self.table_names).store(on, std::sync::atomic::Ordering::Relaxed);
         true
     }

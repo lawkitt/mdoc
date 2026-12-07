@@ -206,7 +206,7 @@ impl DocumentSession {
             let mut pending = document.vault_pending();
             pending.by_hand = self.by_hand.load(Ordering::Relaxed);
             let written = pending.write(&vault);
-            document.take_vault_written(&pending);
+            document.take_vault_written(&pending, &vault);
             match written? {
                 Some(written) => {
                     let project = written.project.as_ref().map(|p| vault.project_info(p));
@@ -273,7 +273,7 @@ impl DocumentSession {
             else {
                 return written.map(|_| None).map_err(Into::into);
             };
-            document.take_vault_written(&pending);
+            document.take_vault_written(&pending, &vault);
             match written? {
                 Some(written) => {
                     let change = SavedVaultChange {
@@ -529,8 +529,9 @@ impl Document {
 
     /// What a write made stays, whether or not the rest of it failed: the
     /// record a first save created, so the next save writes it instead of
-    /// making another.
-    fn take_vault_written(&mut self, pending: &Pending) {
+    /// making another, and a review on its owner's table acts for it from
+    /// then on (#1680's review, finding 1).
+    fn take_vault_written(&mut self, pending: &Pending, vault: &Vault) {
         // Sent once the Project has them, so an Undo before the next save
         // knows the Project keeps them.
         if pending.merges_written {
@@ -544,6 +545,16 @@ impl Document {
             place.revision = pending.place.revision;
             // Kept with the record it made.
             self.source = None;
+            if let (Some(id), Some(project)) = (&place.id, &place.project)
+                && self.review.on_table()
+                && let Ok(door) = vault.door_for(
+                    Some(id),
+                    &Owner::Project(project.clone()),
+                    &Mapping::default(),
+                )
+            {
+                self.review.set_numbers(door);
+            }
         }
     }
 

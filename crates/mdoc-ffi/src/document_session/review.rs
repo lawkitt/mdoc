@@ -165,6 +165,11 @@ impl ReviewText {
         self.numbers = numbers;
     }
 
+    /// It finds its names in its owner's table (`ReviewDoor::Table`).
+    pub(crate) fn on_table(&self) -> bool {
+        matches!(self.numbers, ReviewDoor::Table(_))
+    }
+
     /// What its numbering gave, for its mapping to keep.
     pub(crate) fn given(&self) -> Vec<(Category, u64)> {
         self.numbers.given()
