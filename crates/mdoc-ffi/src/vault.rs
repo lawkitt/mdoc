@@ -54,9 +54,9 @@ pub struct Vault {
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
     pub(crate) during_save: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    /// Reviews act through the Vault's table (`door_for`).
-    #[cfg(test)]
-    pub(crate) table_door: std::sync::atomic::AtomicBool,
+    /// Reviews act through the Vault's table (`door_for`,
+    /// `set_table_names`).
+    table_names: std::sync::atomic::AtomicBool,
 }
 
 /// Moves to undo, by the handle `DocumentMove::undo` gives, each with the
@@ -215,9 +215,21 @@ impl Vault {
             numbers: Mutex::default(),
             #[cfg(test)]
             during_save: Mutex::default(),
-            #[cfg(test)]
-            table_door: Default::default(),
+            table_names: Default::default(),
         }))
+    }
+
+    /// For the UI suite only: reviews act through the Vault's table from
+    /// now on (`on`), not the mapping-seeded stand-in, so the suite can
+    /// seed real table names. True when it took: only in a debug build;
+    /// a release build changes nothing. Deleted with #1622 part 2b, which
+    /// puts every review on the table.
+    pub fn set_table_names(&self, on: bool) -> bool {
+        if !cfg!(debug_assertions) {
+            return false;
+        }
+        (self.table_names).store(on, std::sync::atomic::Ordering::Relaxed);
+        true
     }
 
     /// Take in what another handle wrote (the Restore extension's
@@ -798,13 +810,10 @@ impl Vault {
         }))
     }
 
-    /// Whether reviews act through the Vault's table: only in the tests
-    /// until #1622 part 2b.
+    /// Whether reviews act through the Vault's table: only where
+    /// `set_table_names` turned it on, until #1622 part 2b.
     fn names_from_table(&self) -> bool {
-        #[cfg(test)]
-        return self.table_door.load(std::sync::atomic::Ordering::Relaxed);
-        #[cfg(not(test))]
-        false
+        (self.table_names).load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The door to the names of the mapping `owner` holds (a Project's id,

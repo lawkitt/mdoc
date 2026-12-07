@@ -2775,7 +2775,7 @@ fn a_refused_redo_that_changes_no_text_keeps_the_later_redo() {
 /// #1622 part 2b switches saves.
 fn table_vault(scratch: &Scratch) -> Arc<Vault> {
     let vault = vault(scratch);
-    (vault.table_door).store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(vault.set_table_names(true));
     vault
 }
 
@@ -2889,4 +2889,39 @@ fn a_document_opened_from_the_vault_names_through_its_table() {
     let listed = vault.project_names(project.id.clone()).unwrap();
     let wordings: Vec<_> = listed.iter().flat_map(|n| n.wordings.clone()).collect();
     assert_eq!(wordings, ["Ann Lee", "Acme"]);
+}
+
+/// #1642: with the table on (`set_table_names`), a review opened from the
+/// Vault writes the names its Replace gives into its Project's table,
+/// through its document's door (`names_of`), before any save.
+#[test]
+fn a_replace_on_the_table_writes_its_names_there() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, stored) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob Hart.",
+        &[],
+        "One",
+    );
+    assert!(vault.project_names(project.id.clone()).unwrap().is_empty());
+    let session = DocumentSession::new();
+    session.open_from_vault(vault.clone(), stored.id).unwrap();
+    propose(&session, &["Ann Lee", "Bob Hart"]);
+    let replaced = session.replace_all().unwrap();
+    assert_eq!(replaced.text, "PERSON_1 met PERSON_2.");
+    let listed = vault.project_names(project.id.clone()).unwrap();
+    let shown: Vec<_> = (listed.iter())
+        .map(|n| (n.alias.clone(), n.wordings.clone()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("PERSON_1".to_string(), vec!["Ann Lee".to_string()]),
+            ("PERSON_2".to_string(), vec!["Bob Hart".to_string()]),
+        ]
+    );
+    assert!(vault.set_table_names(false));
 }
