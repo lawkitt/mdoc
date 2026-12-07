@@ -17,7 +17,6 @@ pub mod names;
 mod propagation;
 pub use identities::{Identity, IdentitySnapshot};
 pub use propagation::{lone_initials, nicknames, person_forms_in, placed_initials};
-pub mod numbering;
 pub mod restore;
 pub mod saved;
 pub mod selection;

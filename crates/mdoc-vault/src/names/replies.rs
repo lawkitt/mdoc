@@ -5,7 +5,7 @@
 //! document's text is checked against (docs/specs/names-saved.md).
 use super::NamesTable;
 use crate::{
-    mapping::ReplyMap,
+    reply_map::ReplyMap,
     records::{NameToken, Reply},
 };
 use mdoc_pii::{

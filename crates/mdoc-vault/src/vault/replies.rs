@@ -7,7 +7,7 @@ use crate::{
     clock::now,
     is_id,
     manifest::{Entry, Record, reply_path},
-    mapping::{Bound, ReplyMap},
+    reply_map::{Bound, ReplyMap},
     names::{self, Incoming, NamesTable, Owner, Uses, admit},
     new_id,
     records::{

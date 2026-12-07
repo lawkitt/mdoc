@@ -14,7 +14,6 @@ use super::{
         NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names,
         valid_alias,
     },
-    numbering::Numbers,
     restore::{ExportedIdentity, MAX_ALIAS_NUMBER, parse_alias},
 };
 use std::{
@@ -78,25 +77,6 @@ pub struct LocalNames {
 impl LocalNames {
     pub fn new() -> Arc<Self> {
         Arc::default()
-    }
-
-    /// A table that holds every alias `numbers` knows and numbers past
-    /// what it gave: a mapping's ([`Numbers::new`]).
-    pub fn from_numbers(numbers: &Numbers) -> Arc<Self> {
-        let names = Self::new();
-        names.learn(numbers.aliases());
-        names.learn_given(numbers.given());
-        names
-    }
-
-    /// A mapping's table: its names under their ids, and every alias it
-    /// holds and number it gave ([`Numbers`]).
-    pub fn seeded(numbers: &Numbers, names: &[ExportedIdentity]) -> Arc<Self> {
-        let table = Self::new();
-        table.adopt(names);
-        table.learn(numbers.aliases());
-        table.learn_given(numbers.given());
-        table
     }
 
     /// `names` under their ids, each with its aliases and wordings; an id
@@ -256,7 +236,7 @@ impl LocalNames {
         }
     }
 
-    /// The highest number given per category, for the mapping to keep.
+    /// The highest number given per category.
     pub fn given(&self) -> Vec<(Category, u64)> {
         let mut given: Vec<_> = self.lock().given.iter().map(|(c, n)| (*c, *n)).collect();
         given.sort_by_key(|(category, _)| *category as u8);
@@ -268,11 +248,6 @@ impl LocalNames {
         let mut aliases: Vec<String> = self.lock().aliases.keys().cloned().collect();
         aliases.sort();
         aliases
-    }
-
-    /// What it holds as a [`Numbers`], for the Vault calls that take one.
-    pub fn numbers(&self) -> Numbers {
-        Numbers::new(0, self.aliases(), self.given())
     }
 
     /// A new name of `category` that holds an alias and no wording yet: a
@@ -971,11 +946,9 @@ mod tests {
 
     #[test]
     fn it_numbers_past_what_its_mapping_holds_and_gave() {
-        let names = LocalNames::from_numbers(&Numbers::new(
-            0,
-            ["PERSON_2".to_string()],
-            [(Category::Organization, 4)],
-        ));
+        let names = LocalNames::new();
+        names.learn(["PERSON_2".to_string()]);
+        names.learn_given([(Category::Organization, 4)]);
         assert_eq!(
             names.next_alias(Category::Person).as_deref(),
             Some("PERSON_3")
