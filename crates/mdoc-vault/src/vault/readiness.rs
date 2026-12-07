@@ -43,17 +43,21 @@ pub struct AiRead {
     /// Its Markdown's length in characters, and its words.
     pub chars: usize,
     pub words: usize,
-    /// The revisions of the Document and of its Project's record read.
+    /// The revisions of the Document, its Project's record and its
+    /// Project's table read.
     pub at: ReadAt,
 }
 
-/// The revisions a read of a Document checked: its own and its Project's.
-/// A write to either since then (an edit, a move, an exclusion, a name)
-/// bumps one of them.
+/// The revisions a read of a Document checked: its own, its Project's and
+/// its Project's table's. A write to any since then (an edit, a move, an
+/// exclusion, a name) bumps one of them: a name made in the Project
+/// between the check and the release bumps only the table's
+/// (docs/specs/names-commit.md, One moment).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReadAt {
     pub document: u64,
     pub project: u64,
+    pub names: u64,
 }
 
 /// A Ready Document's text for AI, the note apart:
@@ -194,10 +198,12 @@ impl Vault {
             if document.exclude_from_ai {
                 return Err(VaultError::ExcludedFromAi);
             }
+            let names = self.names_revision(project)?;
             let project = self.project(project)?;
             let at = ReadAt {
                 document: document.revision,
                 project: project.revision,
+                names,
             };
             (document, project.mapping, at)
         };
@@ -209,6 +215,12 @@ impl Vault {
             words,
             at,
         })
+    }
+
+    /// The revision of Project `project`'s table as stored; `.lock` held.
+    pub(super) fn names_revision(&self, project: &str) -> Result<u64, VaultError> {
+        let owner = crate::names::Owner::Project(project.to_owned());
+        Ok(crate::names::read_table(&self.access, &owner)?.revision)
     }
 
     /// `document` and the names its Project holds now, unless it is

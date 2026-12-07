@@ -543,6 +543,9 @@ impl Connector {
             let at = ReadAt {
                 document: document.revision,
                 project: self.vault.project(project)?.revision,
+                names: (self.vault)
+                    .names_table(&mdoc_vault::ReplyOwner::Project(project.to_owned()))?
+                    .revision,
             };
             return Ok(AiRead {
                 at,

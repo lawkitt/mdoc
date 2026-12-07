@@ -39,9 +39,12 @@ staged, then published by one small record. In order:
    done.
 5. `commit.enc` is removed.
 
-- No total limits a commit: an owner whose records together exceed the
-  file limit commits, each record within it. The test converts an owner
-  larger than one file.
+- No total limits a commit's records: an owner whose records together
+  exceed the file limit commits, each record within it. The test
+  converts an owner larger than one file.
+- A commit lists at most what one sealed record holds, about a million
+  entries: a longer listing is `VaultError::TooLarge` for
+  `ObjectKind::Commit`, and nothing is written (Decision 103).
 - `commit.enc` is whole or absent; its temp file is swept as the others
   are.
 - With `commit.enc`, finishing renames each staged file still there over

@@ -485,6 +485,44 @@ fn only_one_record_over_the_limit_refuses_a_commit() {
     assert_clean(&root);
 }
 
+/// A commit lists at most what one sealed record holds (#1527 Decision
+/// 103): a listing past the file limit, here removals of about 1.2 million
+/// replies, is `TooLarge` for `commit.enc`, and nothing is written.
+#[test]
+fn a_listing_past_one_sealed_record_refuses_the_commit() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let vault = Vault::open(&root, &KEY).unwrap();
+    // Each removal lists as about 55 bytes.
+    let count = MAX_FILE as usize / 50;
+    let mut entries: Vec<Entry> = (0..count)
+        .map(|n| Entry::Remove {
+            kind: ObjectKind::Reply,
+            id: format!("{n:032x}"),
+        })
+        .collect();
+    entries.push(Entry::Remove {
+        kind: ObjectKind::Reply,
+        id: ids.reply.clone(),
+    });
+    let lock = vault.write_lock().unwrap();
+    let refused = vault.commit(&lock, entries);
+    assert!(
+        matches!(
+            &refused,
+            Err(VaultError::TooLarge {
+                kind: ObjectKind::Commit,
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
+    drop(lock);
+    assert_clean(&root);
+    assert_eq!(vault.reply(&ids.reply).unwrap().title, "Answer");
+}
+
 /// A Project and its table committed together: open finishes the commit
 /// before its sweeps, which would take the table published first for one
 /// whose Project is gone.
