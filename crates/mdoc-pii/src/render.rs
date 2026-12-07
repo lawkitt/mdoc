@@ -122,31 +122,7 @@ impl Review {
     /// linked into it, as a restore map takes them: a group whose shown
     /// name has no wording restores its members' fullest.
     pub fn known_names(&self) -> Vec<ExportedIdentity> {
-        let names = self.names.names.names();
-        let mut kept: HashSet<&str> = HashSet::new();
-        for name in names.iter().filter(|name| !name.wordings.is_empty()) {
-            kept.insert(&name.id);
-            let mut at = name.merged_into.as_deref();
-            while let Some(id) = at.filter(|id| kept.insert(id)) {
-                at = (names.iter().find(|other| other.id == id))
-                    .and_then(|other| other.merged_into.as_deref());
-            }
-        }
-        (names.iter())
-            .filter(|name| kept.contains(name.id.as_str()))
-            .map(|name| ExportedIdentity {
-                id: name.id.clone(),
-                absorbed: (names.iter())
-                    .filter(|other| other.merged_into.as_ref() == Some(&name.id))
-                    .map(|other| other.id.clone())
-                    .collect(),
-                alias: name.alias.clone(),
-                previous: name.earlier.clone(),
-                category: name.category,
-                custom: name.custom,
-                originals: (name.wordings.iter()).map(|(_, w)| w.clone()).collect(),
-            })
-            .collect()
+        crate::restore::restorable(&self.names.names.names())
     }
 
     /// Its door's names, as readiness, `check_selection` and its proposals

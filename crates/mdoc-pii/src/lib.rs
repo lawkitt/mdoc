@@ -851,6 +851,10 @@ impl Review {
     /// proposal is that identity's here, by its id; with several it is
     /// asked as its own name, under none of them. Other Keeps survive the
     /// move. The review is at history state `history`. Returns how many.
+    pub fn repropose_kept_names(&mut self, holders: &[names::NameView], history: u64) -> usize {
+        self.repropose_kept(&restore::restorable(holders), history)
+    }
+    /// [`Self::repropose_kept_names`], its holders as an export gives them.
     pub fn repropose_kept(&mut self, holders: &[restore::ExportedIdentity], history: u64) -> usize {
         // None: not a name there. Some(None): held by several.
         let holder = |review: &Self, wording: &Arc<str>| -> Option<Option<u64>> {
