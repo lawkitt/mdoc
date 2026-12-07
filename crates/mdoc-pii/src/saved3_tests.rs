@@ -1618,6 +1618,29 @@ fn ann_known(
     }
 }
 
+/// A hand mark undone keeps its variant's priority, but it is no mark
+/// once the Undo took it out of place: a table seed giving the wording a
+/// mention again neither counts it nor ends left_off (a1's shelf trace).
+#[test]
+fn an_undone_hand_mark_seeded_again_stays_left_off() {
+    let (door, ann) = ann_lee();
+    let text = "Ann Lee signed.";
+    let (mut review, _) = ann_marked(&door, &ann, text, Vec::new());
+    let snapshot = review.identity_snapshot();
+    review.add_manual(text, 0..7, Category::Person).unwrap();
+    let (from, to) = (review.revision(), review.revision() + 1);
+    review.commit_identity_snapshot(from, to, snapshot.clone());
+    let before = review.marks();
+    assert_eq!(before.len(), 1);
+    review.restore_identity_snapshot(snapshot);
+    review.refresh(text);
+    review.took_back(before.clone());
+    review.seed(&[ann_known(&door, &ann)], text);
+    review.refresh(text);
+    assert!(review.marks().is_empty(), "{:?}", review.marks());
+    assert_eq!(review.save_names(text).unwrap().left_off, before);
+}
+
 /// Left off is a readiness and outbound excuse, never a filter on the
 /// session (Decision 55): a left-off wording the host seeds is still
 /// proposed, and `left_off` reads it until a mark of it again.
