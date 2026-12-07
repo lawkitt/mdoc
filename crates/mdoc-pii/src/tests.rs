@@ -4743,6 +4743,14 @@ impl Names for Refusing {
     fn forget(&self, name: &str) -> Result<(), NameError> {
         self.0.forget(name)
     }
+    fn erase_wording(
+        &self,
+        name: &str,
+        wording: &str,
+    ) -> Result<crate::names::NameStep, NameError> {
+        self.refuses("erase_wording")?;
+        self.0.erase_wording(name, wording)
+    }
     fn undo(&self, step: &mut crate::names::NameStep) -> Result<(), NameError> {
         self.0.undo(step)
     }
@@ -5508,6 +5516,46 @@ fn fixed_words_its_store_refuses_leave_the_review_as_it_was() {
             .iter()
             .all(|v| v.original.as_ref() != "Acme")
     );
+}
+
+/// #1717: a narrowing erases the old wording from the name; putting the
+/// policy back from before, as a host's Undo does, puts it back in its slot,
+/// and a door that refuses the erasure leaves the review as it was.
+#[test]
+fn a_narrowing_erases_the_old_wording_until_undone() {
+    let wordings = |review: &Review, key: &str| -> Vec<String> {
+        (review.names().name(key).unwrap().wordings.iter())
+            .map(|(_, wording)| wording.to_string())
+            .collect()
+    };
+    for refused in [false, true] {
+        let source = "Mr Ann Lee signed. Mr Ann Lee paid.";
+        let mut review = Review::default();
+        review.refresh(source);
+        let group = (review.add_manual(source, 0..10, Category::Person)).unwrap();
+        let identity = review.variant_identity(group);
+        let key = review.identity(identity.unwrap()).unwrap().key.clone();
+        if refused {
+            review.set_names(Arc::new(Refusing(review.names(), &["erase_wording"])));
+        }
+        let before = review.identity_snapshot();
+        let variants = review.variants().len();
+        let change = crate::fix_words::WordsChange::new(source, &(0..10), &(3..10));
+        let fixed = review.fix_words(source, &change, identity, Category::Person, true);
+        if refused {
+            assert_eq!(fixed, Err(NameError::Store("read-only".into()).to_string()));
+            assert_eq!(review.variants().len(), variants);
+            assert!(wordings(&review, &key).contains(&"Mr Ann Lee".to_owned()));
+            continue;
+        }
+        fixed.unwrap();
+        assert_eq!(wordings(&review, &key), ["Ann Lee"]);
+        review.restore_identity_snapshot(before);
+        // The new words stay a wording of the name, as an added wording
+        // does; the old one is back in its own slot.
+        assert_eq!(wordings(&review, &key), ["Mr Ann Lee", "Ann Lee"]);
+        assert!(review.take_name_refusals().is_empty());
+    }
 }
 
 /// #1662's review, missed requirement 2: one kept mention of a wording two

@@ -140,6 +140,11 @@ impl WordsChange {
         }
     }
 
+    /// The new words lie inside the old wording and are not all of it.
+    pub fn narrows(&self) -> bool {
+        self.left >= 0 && self.right <= 0 && self.old != self.new
+    }
+
     /// Where the new words sit around the old wording at `range`, once the
     /// old wording is in the text there.
     pub fn range_at(&self, range: &Range<usize>) -> Range<usize> {
@@ -251,8 +256,9 @@ impl Review {
     /// new words join `identity` (or the identity whose wording they are
     /// already), proposed wherever they appear; a kept mention of the old
     /// wording stays kept as the new words; the old wording stops being
-    /// proposed when the new words fit everywhere. Returns the new
-    /// wording's variant.
+    /// proposed when the new words fit everywhere. A narrowing erases the
+    /// old wording from the name (#1717), a step this document's Undo
+    /// takes back. Returns the new wording's variant.
     pub fn fix_words(
         &mut self,
         source: &str,
@@ -283,7 +289,9 @@ impl Review {
         let start = self.scan_start();
         self.forget_cancelled(&new);
         let existed = self.candidates.by_original(&new).is_some();
-        let id = match self.add_seed_linked(&new, category, identity) {
+        let added = (self.add_seed_linked(&new, category, identity))
+            .and_then(|id| self.erase_narrowed(id, change).map(|()| id));
+        let id = match added {
             Ok(id) => id,
             Err(refused) => {
                 self.take_back_scan(start);
@@ -329,6 +337,36 @@ impl Review {
             self.propagate(source, true);
         }
         Ok(id)
+    }
+
+    /// A narrowing erases the old wording from the name the new words
+    /// joined, when that name holds it (#1717): restore puts back the new
+    /// words, and the step goes in the log for Undo.
+    fn erase_narrowed(
+        &mut self,
+        id: u64,
+        change: &WordsChange,
+    ) -> Result<(), super::names::NameError> {
+        if !change.narrows() {
+            return Ok(());
+        }
+        let Some(key) = (self.variant_identity(id))
+            .and_then(|identity| self.identity(identity))
+            .map(|identity| identity.key.clone())
+            .filter(|key| !key.is_empty())
+        else {
+            return Ok(());
+        };
+        let door = self.names.names.clone();
+        let holds = (door.name(&key))
+            .is_some_and(|name| name.wordings.iter().any(|(_, w)| **w == *change.old));
+        if !holds {
+            return Ok(());
+        }
+        let step = door.erase_wording(&key, &change.old)?;
+        self.record(step);
+        self.show_names();
+        Ok(())
     }
 }
 

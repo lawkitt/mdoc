@@ -15,8 +15,8 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   becomes the stored one it read: a name an action answers with is one
   the handle's reads know.
 - Reads answer from the handle's table in memory.
-- A handle has one `VaultNames` per owner; every window of a process
-  shares it.
+- A handle has one `VaultNames` per owner; a process's windows share
+  it.
 - A scan names what it found in one `name_wordings` call.
 - A name is in the table before any saved review or reply refers to it,
   so a crash between the two leaves a name unused, never a reference to
@@ -39,8 +39,8 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   documents of that owner; its save's follow-and-retry loop goes.
 - A dismissed hint is a pair of ids, `Project.dismissed_hint_ids:
   Vec<(NameId, NameId)>`, not of wordings: a Forget then leaves no
-  wording of the name in its Project's record, with nothing to scrub.
-  A phone's save adds them, as today; an Unfiled document's stay in its
+  wording of the name in its Project's record.
+  A phone's save adds them; an Unfiled document's stay in its
   open review and go into a new Project with `MoveTo::NewProject`.
 
 ## Ordering
@@ -54,9 +54,9 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   lock when it reaches the head: every action that returned before then
   is in what it reads. No job folds or writes names first, so rule 2's
   "names fold into the Project first" has nothing left to do, and
-  `fold_members` and `write_now` go.
+  `fold_members` goes.
 - The desktop's queued Project write goes (Decision 35):
-  `write_project`, `ProjectsState.unwritten` and `keep_fields`. The
+  `ProjectsState.unwritten`. The
   window holds no Project field that waits to be written.
 - What is left of a Project's record (its name, colour, pin, lists,
   skipped categories and dismissed hints) changes by one
@@ -85,7 +85,7 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   summaries are; the host adds its open reviews' ids. An exclusion, a
   `left_off` reference, an `owners` pair and a wording with no mention
   use no name.
-- A reply's tokens do not count: Decision 34 says "no document uses".
+- A reply's tokens do not count (Decision 34).
 - The Project page's Add a name is `name_wordings` with a guessed
   category: unused until a document names it, and proposed meanwhile.
 - A name unused, a mark undone and a document deleted or moved away change
@@ -95,7 +95,7 @@ Decisions 34, 35, 36 and 39). The table and the door are in
 
 - An Unfiled document's table is `Owner::Document(id)`: the same door,
   actions, Undo and names list (Decision 36).
-- It belongs to that document for good: filing the document keeps it,
+- It belongs to that document for good: filing keeps it,
   and deleting the document removes it (Decision 66).
 
 ## Undo
@@ -110,6 +110,7 @@ pub enum NameStepKind {
     Category { name: NameId, from: Vec<(NameId, Category)>, to: Category },
     Merge { name: NameId, into: NameId },
     Unmerge { name: NameId, from: NameId },
+    Erase { name: NameId, wording: WordingNo, text: String },
 }
 ```
 
@@ -143,11 +144,11 @@ pub enum NameStepKind {
   `before` of that write, so only another document's later action
   blocks it (Decisions 52, 84, 89). The test: a document renames A to
   B, then B to C; two Undos give A, two Redos C.
-- The text a name action changes is made by `render`, in the acting
-  document too, and is never replayed from history.
+- `render` makes the text a name action changes, in the acting document
+  too; history never replays it.
 - Undo and Redo bring back a snapshot of the text (`review/history.rs`;
   the desktop editor's history), which may show an alias its name no
-  longer has: the host renders after every one, outside Undo
+  longer has: the host renders after each, outside Undo
   (`Review::rendering`, `on_render`).
 - An opposite the table refuses, `Changed` and a `Category` Undo's
   `NoAlias` included, is skipped with a notice, and the step goes
@@ -158,6 +159,8 @@ pub enum NameStepKind {
 - New alias for some occurrences is `new_name` and those references
   pointed at it; its Undo points them back.
 - Forget asks first, leaves no step and has no opposite.
+- A narrowing Adjust Words erases the old wording: `Erase`, which Undo
+  refills ([names-saved.md](names-saved.md#wording-numbers)).
 - A `NameStep` whose name was forgotten since is skipped with a notice;
   Undo leaves an occurrence of a name forgotten since where it is
   (Decision 52).

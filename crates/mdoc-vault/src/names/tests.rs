@@ -537,6 +537,57 @@ fn undo_refuses_after_another_change_and_after_forget() {
     assert_eq!(door.undo(&mut merged), Err(NameError::Forgotten(b.clone())));
 }
 
+/// #1717: Adjust Words' narrowing erases the old wording; its Undo puts
+/// the text back in the same slot, and Redo erases it again.
+#[test]
+fn an_erased_wording_comes_back_by_undo_alone() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Mr Ann Lee");
+    door.add_wording(&a, "Ann Lee").unwrap();
+    let mut erased = door.erase_wording(&a, "Mr Ann Lee").unwrap();
+    let text = "Mr Ann Lee".to_string();
+    assert_eq!(
+        erased.kind,
+        NameStepKind::Erase {
+            name: a.clone(),
+            wording: 0,
+            text: text.clone()
+        }
+    );
+    assert_eq!(wordings(&*door, &a), ["Ann Lee"]);
+    // A name keeps one wording; one it does not hold is no erasure.
+    assert_eq!(door.erase_wording(&a, "Ann Lee"), Err(NameError::NoWording));
+    assert_eq!(door.erase_wording(&a, "Ms Lee"), Err(NameError::Changed));
+    door.undo(&mut erased).unwrap();
+    assert_eq!(wordings(&*door, &a), ["Mr Ann Lee", "Ann Lee"]);
+    assert_eq!(door.add_wording(&a, "Mr Ann Lee").unwrap().wording, 0);
+    door.redo(&mut erased).unwrap();
+    assert_eq!(wordings(&*door, &a), ["Ann Lee"]);
+    // Another change of the name blocks it, as any step's.
+    door.rename(&a, "Ann").unwrap();
+    assert_eq!(door.undo(&mut erased.clone()), Err(NameError::Changed));
+    door.forget(&a).unwrap();
+    assert_eq!(door.undo(&mut erased), Err(NameError::Forgotten(a)));
+}
+
+/// #1717: a name that holds the erased text again since keeps one slot of
+/// it through the Undo.
+#[test]
+fn an_undone_erasure_numbers_its_text_once() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Mr Ann Lee");
+    door.add_wording(&a, "Ann Lee").unwrap();
+    let mut erased = door.erase_wording(&a, "Mr Ann Lee").unwrap();
+    assert_eq!(door.add_wording(&a, "Mr Ann Lee").unwrap().wording, 2);
+    door.undo(&mut erased).unwrap();
+    let view = door.name(&a).unwrap();
+    let numbers: Vec<_> = view.wordings.iter().map(|(no, w)| (*no, &**w)).collect();
+    assert_eq!(numbers, [(1, "Ann Lee"), (2, "Mr Ann Lee")]);
+    // Redo erases only the slot the step erased, never the copy re-added.
+    assert_eq!(door.redo(&mut erased), Err(NameError::Changed));
+    assert_eq!(door.name(&a).unwrap().wordings.len(), 2);
+}
+
 #[test]
 fn undo_of_unmerge_and_category_puts_them_back() {
     let door = MemoryNames::new();
