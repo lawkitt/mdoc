@@ -117,7 +117,7 @@ impl Document {
                 sent.replace_range(range, &blank);
             }
         }
-        match RestoreMap::new(known.exported.clone()).known_names(&sent) {
+        match RestoreMap::new(known.counted()).known_names(&sent) {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,
             0 => Readiness::ChangedSinceReview,
             missed => Readiness::NamesNotReplaced(missed),
@@ -139,6 +139,31 @@ struct Known {
     render: Option<Vec<(Range<usize>, String)>>,
     /// Its Not a name and Keep occurrences in its stored text.
     exempt: Vec<Range<usize>>,
+    /// Its `left_off` wordings not counted now, by group and spelling: no
+    /// other document of its owner refers to a name of that group and no
+    /// reply of its own names one (Decision 55).
+    left_off: Vec<(String, String)>,
+}
+
+impl Known {
+    /// `identities` without the wordings it may leave off now: read
+    /// against them, `left_off` excuses a spelling in its own group only.
+    fn without_left_off(&self, identities: &[ExportedIdentity]) -> Vec<ExportedIdentity> {
+        (identities.iter().cloned())
+            .filter_map(|mut identity| {
+                let left =
+                    |o: &str| (self.left_off.iter()).any(|(g, w)| *g == identity.id && w == o);
+                let originals = std::mem::take(&mut identity.originals);
+                identity.originals = originals.into_iter().filter(|o| !left(o)).collect();
+                (!identity.originals.is_empty()).then_some(identity)
+            })
+            .collect()
+    }
+
+    /// Every name a text it sends may not hold written out.
+    fn counted(&self) -> Vec<ExportedIdentity> {
+        self.without_left_off(&self.exported)
+    }
 }
 
 /// `text` with `edits` made (in source order, apart) and `ranges`, none
@@ -192,6 +217,7 @@ impl Known {
             revision: table.revision,
             render: Some(Vec::new()),
             exempt: Vec::new(),
+            left_off: Vec::new(),
         }
     }
 }
@@ -206,7 +232,8 @@ impl Vault {
     pub fn known_identities(&self, id: &str) -> Result<Vec<ExportedIdentity>, VaultError> {
         let _lock = self.held_lock()?;
         let document = self.document(id)?;
-        Ok(self.known_of(&document)?.identities)
+        let known = self.known_of(&document)?;
+        Ok(known.without_left_off(&known.identities))
     }
 
     /// Whether the Document `id`, as stored, may leave for an AI now:
@@ -352,6 +379,7 @@ impl Vault {
             .map(str::to_string)
             .collect();
         let mut known = Known::of(&table, &not_names);
+        known.left_off = self.left_off_now(document, &owner, &table)?;
         if let Some(review) = &document.review {
             known.exempt = (review.exclusions.iter())
                 .map(|exclusion| exclusion.range.clone())
@@ -368,6 +396,61 @@ impl Vault {
                     });
         }
         Ok(known)
+    }
+}
+
+impl Vault {
+    /// `document`'s `left_off` wordings that `owner`'s `table` holds and
+    /// that no other document of `owner` and no reply of its own refers
+    /// to by group now, by group and spelling. Read from the summaries
+    /// after taking in what other handles stored, never this handle's
+    /// copy (Decision 77); `.lock` held.
+    fn left_off_now(
+        &self,
+        document: &Document,
+        owner: &Owner,
+        table: &NamesTable,
+    ) -> Result<Vec<(String, String)>, VaultError> {
+        let left_off = (document.review.iter()).flat_map(|review| &review.left_off);
+        let wordings: Vec<(&str, &str)> = left_off
+            .filter_map(|r| {
+                let group = table.shown_id(&r.name)?;
+                let wording = table.name(&r.name)?.wordings.get(r.wording as usize)?;
+                Some((group, wording.as_deref()?))
+            })
+            .collect();
+        if wordings.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.rescan()?;
+        let state = self.state();
+        let documents = (state.manifest.documents.ok.values())
+            .map(|entry| &entry.summary)
+            .filter(|summary| summary.id != document.id)
+            .filter(|summary| match owner {
+                Owner::Project(id) => summary.project.as_deref() == Some(id.as_str()),
+                Owner::Document(_) => false,
+            })
+            .flat_map(|summary| &summary.names);
+        let own = crate::records::ReplyOwner::Document(document.id.clone());
+        let replies = (state.manifest.replies.ok.values())
+            .map(|entry| &entry.summary)
+            .filter(|summary| summary.owner == own)
+            .flat_map(|summary| &summary.names);
+        let used: std::collections::HashSet<&str> = (documents.chain(replies))
+            .filter_map(|id| table.shown_id(id))
+            .collect();
+        Ok((wordings.into_iter())
+            .filter(|(group, _)| !used.contains(group))
+            .map(|(group, wording)| (group.to_string(), wording.to_string()))
+            .collect())
+    }
+
+    /// Whether `document`, as stored, is Ready now: the connector's
+    /// receipt reads again a text that sends `left_off` wordings, as one
+    /// another document began to name since stops it; `.lock` held.
+    pub(super) fn still_ready(&self, document: &Document) -> Result<bool, VaultError> {
+        Ok(document.readiness(&self.known_of(document)?) == Readiness::Ready)
     }
 }
 

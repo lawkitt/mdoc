@@ -489,16 +489,24 @@ pub struct ReplySummary {
     pub title: String,
     pub source_app: Option<String>,
     pub created: u64,
+    /// The names its tokens read, each once, sorted: what a `left_off`
+    /// wording of its document is read against (Decision 55).
+    #[serde(default)]
+    pub names: Vec<NameId>,
 }
 
 impl ReplySummary {
     pub fn of(reply: &Reply) -> Self {
+        let names: std::collections::BTreeSet<&NameId> = (reply.tokens.iter().flatten())
+            .filter_map(|token| token.name.as_ref())
+            .collect();
         Self {
             id: reply.id.clone(),
             owner: reply.owner.clone(),
             title: reply.title.clone(),
             source_app: reply.source_app.clone(),
             created: reply.created,
+            names: names.into_iter().cloned().collect(),
         }
     }
 }

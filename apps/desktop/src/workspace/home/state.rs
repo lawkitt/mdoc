@@ -251,6 +251,7 @@ mod tests {
             title: format!("Reply {id}"),
             source_app: None,
             created,
+            names: Vec::new(),
         }
     }
 
