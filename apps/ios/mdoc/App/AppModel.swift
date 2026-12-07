@@ -286,9 +286,11 @@ final class AppModel {
     }
 
     /// Shows what another handle saved in the Vault meanwhile: a reply
-    /// Restore with mdoc kept (#1091 Decision 20). mdoc comes to the
-    /// foreground, a list is pulled, or a share sheet closes.
+    /// Restore with mdoc kept (#1091 Decision 20), and the names list
+    /// shown last as stored (Decision 35). mdoc comes to the foreground,
+    /// a list is pulled, or a share sheet closes.
     func takeInChanges() {
+        library.reloadShownNames()
         guard core.library.takeInChanges() else { return }
         library.refresh()
         refreshDocuments()

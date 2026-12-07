@@ -176,11 +176,23 @@ final class LibraryModel {
         return library.projectNames(project, details: details ?? self.details(of: project))
     }
 
+    /// The Project whose names list showed last, read again when mdoc
+    /// comes back (`reloadShownNames`).
+    private var namesShown: ProjectID?
+
     /// A Project's names read again as stored, for the list as it shows:
     /// the Restore extension or another window may have changed them
     /// (Decision 35).
     func reloadNames(of project: ProjectID) {
+        namesShown = project
         if names(of: project).reload() { namesChanged += 1 }
+    }
+
+    /// The names list shown last, read again as stored when mdoc comes
+    /// back: a change elsewhere to the names alone leaves the Vault's
+    /// manifest as it was, so `takeInChanges` doesn't see it.
+    func reloadShownNames() {
+        if let project = namesShown { reloadNames(of: project) }
     }
 
     /// The names list's rows: one per group, with its unused marker,

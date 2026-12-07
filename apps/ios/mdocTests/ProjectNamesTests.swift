@@ -231,4 +231,18 @@ final class ProjectNamesTests: XCTestCase {
         XCTAssertEqual(table.app.library.nameRows(of: table.project).first?.name.alias, "CLIENT")
         XCTAssertFalse(table.names.reload(), "read once")
     }
+
+    /// A names list left open reads the table again when mdoc comes back
+    /// to the foreground: a rename elsewhere leaves the Vault's manifest as
+    /// it was, so only the names' own reload sees it (Decision 35).
+    func testAnOpenListReloadsWhenMdocComesBack() throws {
+        let table = try table()
+        let library = table.app.library
+        library.reloadNames(of: table.project)
+        let other = try RealCore.make(storage: table.storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
+        let otherLibrary = try XCTUnwrap(other.library as? RealLibrary)
+        try CoreNames(vault: otherLibrary.vault, project: table.project).rename(table.id("PERSON_1"), to: "CLIENT")
+        table.app.takeInChanges()
+        XCTAssertEqual(library.nameRows(of: table.project).first?.name.alias, "CLIENT")
+    }
 }
