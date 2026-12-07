@@ -495,8 +495,8 @@ impl Vault {
     /// cleared the document's counts, and they stay cleared until its next
     /// save: lists read it from its record meanwhile, so they see it is not
     /// Ready until then (#1292).
-    /// Document `id` into a new Project named `name`, which keeps the
-    /// merge hints `dismissed` there.
+    /// Document `id` into a new Project named `name`, which keeps those
+    /// of the merge hints `dismissed` whose two names come with it.
     pub(crate) fn move_to_new_project(
         &self,
         id: &str,

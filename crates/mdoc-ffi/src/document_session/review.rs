@@ -776,27 +776,6 @@ impl ReviewText {
         ids
     }
 
-    /// The dismissed pairs that are hints of this document's own names,
-    /// sorted: what a move into a new Project takes, without the rest of
-    /// its Project's.
-    pub fn own_dismissed_ids(&self) -> Vec<(NameId, NameId)> {
-        let mut ids: Vec<_> = (self.review.merge_hints().iter())
-            .filter_map(|hint| self.hint_ids(hint))
-            .filter_map(|(a, b)| {
-                if self.dismissed.contains(&(a.clone(), b.clone())) {
-                    Some((a, b))
-                } else {
-                    self.dismissed
-                        .contains(&(b.clone(), a.clone()))
-                        .then_some((b, a))
-                }
-            })
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
-    }
-
     // ---- Transitions --------------------------------------------------------
 
     /// Scan results, or injected candidates, as proposals (`complete_pii_scan`).
