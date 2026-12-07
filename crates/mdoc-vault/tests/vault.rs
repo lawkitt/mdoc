@@ -930,3 +930,45 @@ fn a_failed_move_in_a_project_delete_leaves_that_document() {
         .unwrap();
     assert_eq!(folder.open().document(&first.id).unwrap().project, None);
 }
+
+/// #1589 lane 1, finding 3 (Decision 77): the names in use are read from
+/// the folder, not this handle's copy: a name another handle's save
+/// brought into use counts here.
+#[test]
+fn names_in_use_reads_another_handles_save() {
+    use mdoc_pii::{
+        Category,
+        names::{NameRef, Names},
+        saved::v3::{SavedApplied, SavedReview},
+    };
+    use mdoc_vault::Owner;
+    let folder = Folder::new();
+    let first = folder.open();
+    let second = folder.open();
+    let p = project(&first, "Matter");
+    let door = first.names(&Owner::Project(p.id.clone())).unwrap();
+    door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
+    let ann = door.names().remove(0);
+    let d = document(&first, Some(&p.id), "Letter", "PERSON_1 signed.");
+    let owner = Owner::Project(p.id.clone());
+    assert!(second.names_in_use(&owner).unwrap().is_empty());
+    let applied = vec![SavedApplied {
+        id: 1,
+        range: 0..8,
+        name: NameRef {
+            name: ann.id.clone(),
+            wording: ann.wordings[0].0,
+        },
+    }];
+    first
+        .update_document(&d.id, |d| {
+            d.review = Some(SavedReview {
+                applied,
+                next_id: 100,
+                ..Default::default()
+            });
+        })
+        .unwrap();
+    assert!(first.names_in_use(&owner).unwrap().contains(&ann.id));
+    assert!(second.names_in_use(&owner).unwrap().contains(&ann.id));
+}

@@ -768,12 +768,15 @@ impl Vault {
     }
 
     /// The names `owner`'s documents refer to: the union of their
-    /// summaries' `names` (#1527 Decision 34). The host adds its open
-    /// reviews' ids.
+    /// summaries' `names` (#1527 Decision 34), as the folder has them now,
+    /// another handle's saves included (Decision 77). The host adds its
+    /// open reviews' ids.
     pub fn names_in_use(&self, owner: &Owner) -> Result<HashSet<NameId>, VaultError> {
         if !is_id(owner.id()) {
             return Err(VaultError::InvalidId);
         }
+        let _lock = self.held_lock()?;
+        self.rescan()?;
         let state = self.state();
         let documents = (state.manifest.documents.ok.values()).map(|entry| &entry.summary);
         Ok(documents
