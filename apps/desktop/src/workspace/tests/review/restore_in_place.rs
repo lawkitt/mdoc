@@ -331,9 +331,8 @@ fn the_reply_box_restores_at_once_and_open_reply_shows_it_saved(cx: &mut TestApp
         reply_view_text(&source, cx),
         "**PERSON_1** owes Northwind Traders Ltd; person 1 and PERSON_7 disagree with PERSON_8."
     );
-    // "person 1" stays as written too; a loose spelling is a token only
-    // of an alias the names hold, so it counts as no unknown alias.
-    assert_eq!(summary(&source, cx), "1 value restored · 3 unrecognized");
+    // "person 1" spells the forgotten Anna's alias: unrecognized too.
+    assert_eq!(summary(&source, cx), "1 value restored · 4 unrecognized");
 
     // Reply is independent of the document's before/after views. Removing
     // the last applied identity must leave the reply readable and editable.

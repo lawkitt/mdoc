@@ -424,3 +424,47 @@ fn a_forgotten_names_token_stays_as_written(cx: &mut TestAppContext) {
     let unrecognised = first.read_with(cx, |view, _| view.reply.unrecognised());
     assert_eq!(unrecognised, 1);
 }
+
+/// A box filled, then its document moved into a Project where its alias
+/// is someone else's: the box keeps its text and reads it in the table its
+/// document is in now (#1527 Decision 57; Codex on #1724).
+#[gpui::test]
+fn a_box_filled_before_a_move_reads_the_table_it_moved_to(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let other = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "b.md",
+        "Boris Ivanov signed.",
+        &[("Boris Ivanov", Person)],
+    );
+    let project = new_project(&tabs, cx, other);
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "a.md",
+        "Anna Petrova wrote.",
+        &[("Anna Petrova", Person)],
+    );
+    settle(cx);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 replied.", window, cx)
+    });
+    settle(cx);
+    assert_eq!(
+        boxed(&view, cx),
+        ("PERSON_1 replied.".into(), "Anna Petrova replied.".into())
+    );
+    move_tab(&tabs, cx, tab, Some(&project));
+    settle(cx);
+    let view = active(&tabs, cx);
+    assert_eq!(
+        boxed(&view, cx),
+        ("PERSON_1 replied.".into(), "Boris Ivanov replied.".into())
+    );
+}

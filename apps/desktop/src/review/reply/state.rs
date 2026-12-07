@@ -124,7 +124,7 @@ impl ReplyBox {
             return false;
         }
         let restored = if self.exists() {
-            RestoreMap::from_names(names.clone()).restore_in_place(&self.text)
+            RestoreMap::restore_reply(&names, &self.text)
         } else {
             RestoredText::default()
         };
@@ -205,6 +205,29 @@ mod tests {
             forgotten: false,
             merged_into: None,
         }]
+    }
+
+    /// Codex on #1724, P1: a forgotten name's custom alias stays as
+    /// written in the box, as on the saved page; it is never read as a
+    /// looser spelling of another name's alias.
+    #[test]
+    fn a_forgotten_custom_alias_is_no_spelling_of_another_alias() {
+        let mut names = anna();
+        names.push(NameView {
+            id: "b".into(),
+            alias: "PERSON-1".into(),
+            custom: true,
+            earlier: Vec::new(),
+            category: Category::Person,
+            wordings: Vec::new(),
+            forgotten: true,
+            merged_into: None,
+        });
+        let mut reply = ReplyBox::default();
+        reply.edited("PERSON-1 paid PERSON_1.", false);
+        reply.refresh(names);
+        assert_eq!(reply.restored().text, "PERSON-1 paid Anna Petrova.");
+        assert_eq!(reply.restored().unresolved.len(), 1);
     }
 
     #[test]
