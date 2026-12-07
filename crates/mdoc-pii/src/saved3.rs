@@ -90,7 +90,9 @@ pub struct SavedWording {
     pub mid_sentence: bool,
     pub cues: Option<Vec<Cue>>,
     pub managed: bool,
-    pub own: Option<NameRef>,
+    /// A managed surname's fallback: its name, never a wording of it
+    /// (Decision 100).
+    pub own: Option<NameId>,
     pub automatic: bool,
     pub every_mention: bool,
     pub surname: bool,
@@ -210,18 +212,11 @@ fn by_name(
                 dropped.insert(variant.id);
                 return None;
             }
-            // The number its own name holds it under, else one the name
-            // holds; a forgotten name holds none, and none is written.
-            let own = variant.own.and_then(key).and_then(|own| {
-                number(names, own, &variant.original).or_else(|| {
-                    let view = names.name(own).filter(|view| !view.forgotten)?;
-                    let wording = view.wordings.first()?.0;
-                    Some(NameRef {
-                        name: own.to_owned(),
-                        wording,
-                    })
-                })
-            });
+            // Its own name's id (Decision 100); a forgotten name is not
+            // written.
+            let own = (variant.own.and_then(key))
+                .filter(|own| names.name(own).is_some_and(|view| !view.forgotten))
+                .map(str::to_owned);
             Some(SavedWording {
                 id: variant.id,
                 category: name.is_none().then_some(variant.category),
@@ -646,7 +641,7 @@ impl SavedReview {
         // Every id is a name of the table.
         let mut views: HashMap<NameId, NameView> = HashMap::new();
         let referred = (self.wordings.iter())
-            .flat_map(|w| w.name.iter().chain(&w.own).map(|r| &r.name))
+            .flat_map(|w| w.name.iter().map(|r| &r.name).chain(&w.own))
             .chain(self.applied.iter().map(|a| &a.name.name))
             .chain(self.assignments.iter().map(|a| &a.name))
             .chain(self.exclusions.iter().filter_map(|e| e.name.as_ref()))
@@ -776,8 +771,8 @@ impl SavedReview {
                 cues: wording.cues.clone(),
                 managed: wording.managed,
                 own: (wording.own.as_ref())
-                    .filter(|own| live(&own.name))
-                    .map(|own| store.identity(&own.name)),
+                    .filter(|own| live(own))
+                    .map(|own| store.identity(own)),
                 surname: wording.surname,
             });
             if let Some(keep) = wording.keep {
@@ -929,7 +924,7 @@ impl SavedReview {
         };
         for wording in &mut self.wordings {
             wording.name = wording.name.as_ref().map(reference);
-            wording.own = wording.own.as_ref().map(reference);
+            wording.own = wording.own.as_ref().map(name);
         }
         // Each occurrence's new text, in source order.
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
