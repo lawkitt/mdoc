@@ -2618,3 +2618,47 @@ fn an_undone_saved_mark_leaves_the_document_ready() {
         crate::vault::Readiness::Ready
     );
 }
+
+/// names-housekeeping on #1693 (iOS HandOffRefusalTests): a member keeps
+/// a name its Project replaces, saves Ready, then replaces it and saves:
+/// Ready still, and its text for AI goes out.
+#[test]
+fn a_kept_project_name_replaced_goes_out() {
+    for reopen in [false, true] {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Ellison".into()).unwrap();
+        let text = "Maya Ellison wrote to Tom Reed.";
+        let names = ["Maya Ellison", "Tom Reed"];
+        saved(&vault, Some(&project.id), text, &names, "Quotation");
+        let (letter, stored) = saved(&vault, Some(&project.id), text, &names, "Letter");
+        let letter = if reopen {
+            drop(letter);
+            reopened(&vault, &stored.id).0
+        } else {
+            letter
+        };
+        let maya = |session: &DocumentSession| {
+            (session.snapshot().unwrap().mentions.into_iter())
+                .find(|m| m.original == "Maya Ellison")
+                .unwrap()
+                .range
+        };
+        letter.keep(maya(&letter), Scope::All).unwrap();
+        letter.replace_all().unwrap();
+        letter.save_pending_into_vault(vault.clone()).unwrap();
+        let ready = |when: &str| {
+            assert_eq!(
+                vault.readiness(stored.id.clone()).unwrap(),
+                crate::vault::Readiness::Ready,
+                "reopen {reopen}, {when}"
+            );
+        };
+        ready("kept");
+        letter.replace(maya(&letter), Scope::All).unwrap();
+        letter.save_pending_into_vault(vault.clone()).unwrap();
+        ready("replaced");
+        let out = vault.text_for_ai(stored.id.clone()).unwrap();
+        assert!(!out.contains("Maya Ellison"), "reopen {reopen}");
+    }
+}
