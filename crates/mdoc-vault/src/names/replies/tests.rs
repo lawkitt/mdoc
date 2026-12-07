@@ -144,6 +144,32 @@ fn a_map_from_the_table_s_names_restores_as_its_preview() {
     let preview = table.restore_preview(text).text;
     assert_eq!(preview, "Anna Petrova, Anna Petrova, PERSON_3, PERSON_4.");
     assert_eq!(map.restore_in_place(text).text, preview);
+    assert_eq!(restore_reply(&table, text), preview);
+}
+
+/// The reply box's reading of a table's names (`RestoreMap::restore_reply`).
+fn restore_reply(table: &NamesTable, text: &str) -> String {
+    let names: Vec<_> = table.names.iter().map(Name::view).collect();
+    RestoreMap::restore_reply(&names, text).text
+}
+
+/// Codex on #1724, P1: a forgotten name's custom alias stays as written
+/// in the box as in the preview, never a looser spelling of the alias of
+/// another name, and so do its earlier aliases.
+#[test]
+fn the_box_reads_a_forgotten_names_aliases_as_the_preview_does() {
+    let mut boris = name("b", "PERSON-1", Person, &[""]);
+    boris.custom = true;
+    boris.earlier = vec!["PAYER".into()];
+    let table = table(vec![
+        name("a", "PERSON_1", Person, &["Anna Petrova"]),
+        boris,
+    ]);
+    let text = "PERSON-1 paid PERSON_1; PAYER.";
+    let preview = table.restore_preview(text);
+    assert_eq!(preview.text, "PERSON-1 paid Anna Petrova; PAYER.");
+    let names: Vec<_> = table.names.iter().map(Name::view).collect();
+    assert_eq!(RestoreMap::restore_reply(&names, text), preview);
 }
 
 /// Codex on #1716, findings 2 and 3 and its P3: a member with no wording
@@ -155,10 +181,9 @@ fn a_map_from_the_table_s_names_restores_as_its_preview() {
 fn a_map_from_the_table_s_names_restores_members_as_its_preview() {
     let preview_and_map = |table: &NamesTable, text: &str| {
         let map = RestoreMap::from_names(table.names.iter().map(Name::view).collect());
-        (
-            table.restore_preview(text).text,
-            map.restore_in_place(text).text,
-        )
+        let preview = table.restore_preview(text).text;
+        assert_eq!(restore_reply(table, text), preview, "the box");
+        (preview, map.restore_in_place(text).text)
     };
     // A member that holds no wording (no slot: not forgotten).
     let mut boris = name("b", "PERSON_2", Person, &[]);

@@ -336,7 +336,6 @@ impl DocumentView {
                     this.clipboard_notice.clear();
                     this.pii_edited(cx);
                     this.schedule_spellcheck(true, cx);
-                    this.follow_reply_aliases_soon(cx);
                     this.lifecycle.edited();
                     this.schedule_autosave(cx);
                     this.refresh_markdown_search(SearchRefresh::DocumentEdit, false, window, cx);

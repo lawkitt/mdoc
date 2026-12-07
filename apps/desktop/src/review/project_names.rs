@@ -62,7 +62,6 @@ impl DocumentView {
         };
         self.pii.replace_review(review);
         self.pii.reviewing = true;
-        self.follow_replaced_review(cx);
         self.review_changed(cx);
     }
     /// Follow the table after an action on it: render the text, and

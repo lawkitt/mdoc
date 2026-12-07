@@ -8,7 +8,7 @@ use crate::records::{NameToken, Reply};
 use mdoc_pii::{
     Category,
     names::NameId,
-    restore::{ExportedIdentity, RestoreMap, RestoredText},
+    restore::{ExportedIdentity, RestoreMap, RestoredText, Spelling, read_spellings},
 };
 use std::{collections::HashMap, sync::Arc};
 
@@ -101,32 +101,18 @@ impl NamesTable {
     /// category, custom)`: an alias as written names the first entry
     /// spelling it.
     fn tokens_of(&self, markdown: &str, entries: Vec<Entry<'_>>) -> Vec<NameToken> {
-        // What an entry restores to is read only for an identity
-        // document's check digit: its group's primary wording, else its
-        // alias.
-        let map = RestoreMap::new(
-            (entries.iter())
-                .map(|&(id, alias, category, custom)| ExportedIdentity {
-                    id: id.to_owned(),
-                    absorbed: Vec::new(),
-                    alias: alias.to_owned(),
-                    previous: Vec::new(),
-                    category,
-                    custom,
-                    originals: vec![Arc::from(self.primary_wording(id).unwrap_or(alias))],
-                })
-                .collect(),
-        );
-        let mut exact: HashMap<&str, usize> = HashMap::new();
-        for (at, (_, alias, _, _)) in entries.iter().enumerate() {
-            exact.entry(alias).or_insert(at);
-        }
-        (map.tokens(markdown).into_iter())
-            .map(|token| {
-                let written = markdown.get(token.range.clone()).and_then(|t| exact.get(t));
-                let read = written.copied().or(token.identity);
+        let spellings: Vec<Spelling<'_>> = (entries.iter())
+            .map(|&(id, alias, category, custom)| Spelling {
+                alias,
+                category,
+                custom,
+                wording: Arc::from(self.primary_wording(id).unwrap_or(alias)),
+            })
+            .collect();
+        (read_spellings(markdown, &spellings).into_iter())
+            .map(|(range, read)| {
                 let name = read.map(|at| entries[at].0.to_owned());
-                NameToken::new(token.range.start, token.range.end, name)
+                NameToken::new(range.start, range.end, name)
             })
             .collect()
     }
@@ -201,38 +187,17 @@ impl NamesTable {
     }
 
     fn restore_tokens(&self, markdown: &str, tokens: &[NameToken]) -> RestoredText {
-        let mut used: Vec<ExportedIdentity> = Vec::new();
-        // Each name read once, each group exported once: a reply may hold
-        // one alias thousands of times.
-        let mut read: HashMap<&str, Option<usize>> = HashMap::new();
-        let mut groups: HashMap<&str, Option<usize>> = HashMap::new();
+        let map = RestoreMap::from_names(self.views());
+        let at: HashMap<&str, usize> = (map.identities().iter().enumerate())
+            .map(|(index, identity)| (identity.id.as_str(), index))
+            .collect();
         let read: Vec<_> = (tokens.iter())
             .map(|token| {
-                let index = token.name.as_deref().and_then(|id| {
-                    *read.entry(id).or_insert_with(|| {
-                        let shown = self.shown_id(id)?;
-                        *groups.entry(shown).or_insert_with(|| {
-                            let wording = self.primary_wording(id)?;
-                            let name = self.name(shown)?;
-                            let alias = (markdown.get(token.start..token.end))
-                                .unwrap_or(name.alias.as_str());
-                            used.push(ExportedIdentity {
-                                id: name.id.clone(),
-                                absorbed: Vec::new(),
-                                alias: alias.to_owned(),
-                                previous: Vec::new(),
-                                category: name.category,
-                                custom: name.custom,
-                                originals: vec![Arc::from(wording)],
-                            });
-                            Some(used.len() - 1)
-                        })
-                    })
-                });
+                let index = (token.name.as_deref()).and_then(|id| at.get(id).copied());
                 (token.start..token.end, index)
             })
             .collect();
-        RestoreMap::new(used).restore_read(markdown, &read)
+        map.restore_read(markdown, &read)
     }
 }
 

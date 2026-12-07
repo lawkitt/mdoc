@@ -356,11 +356,7 @@ impl DocumentView {
         let Some(state) = self.compare.as_ref() else {
             return;
         };
-        let key = Some((
-            self.reply.revision(),
-            self.pii.review.revision(),
-            self.theme.get(),
-        ));
+        let key = Some((self.reply.restorations(), self.theme.get()));
         if key == state.reply_key {
             return;
         }
