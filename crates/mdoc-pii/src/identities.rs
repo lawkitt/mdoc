@@ -2062,6 +2062,24 @@ impl Review {
         let (key, alias) = self.named(category, Some(wording))?;
         Ok(self.add_identity(category, Some(wording.into()), key, alias))
     }
+    /// The identity here of the door's name `key`: made under it, as
+    /// `alias` with `wording`, when this review never had one (Codex on
+    /// #1716, finding 4).
+    pub(super) fn identity_of_name(
+        &mut self,
+        category: Category,
+        wording: &str,
+        key: &str,
+        alias: &str,
+    ) -> u64 {
+        if let Some(id) = self.identity_by_key(key) {
+            return id;
+        }
+        self.revision.advance();
+        let id = self.add_identity(category, Some(wording.into()), key.into(), alias.into());
+        self.show_names();
+        id
+    }
     /// The door holds `wording` among the wordings of `id`'s name, or its
     /// refusal comes back; one it does not hold, or forgot, is the
     /// index's alone ([`Self::remember_normalized`]).

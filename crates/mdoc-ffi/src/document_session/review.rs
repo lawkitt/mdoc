@@ -2,8 +2,8 @@
 //! drives them: the text stands in for the editor, so every change reaches
 //! `mdoc_pii::Review` as the same `mdoc_history` transactions, in the same
 //! order, as on desktop (`src/pii/ui.rs` `commit_plans` and
-//! `checkpoint_review`, `src/pii/ui/mapping/popup.rs`, `src/pii/ui/mapping.rs`
-//! and `src/pii/ui/project_sync.rs`). The history is a line of states, each
+//! `checkpoint_review`, `src/pii/ui/mapping/popup.rs` and
+//! `src/pii/ui/mapping.rs`). The history is a line of states, each
 //! one user action, typing coalesced into "Typing" steps (`typing`): Undo
 //! and Redo travel it as desktop's editor does (`history`), and the identity
 //! tools are desktop's mapping changes (`mapping`).
@@ -24,8 +24,7 @@ use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
-    names::{NameId, Translation},
-    restore::ExportedIdentity,
+    names::{NameId, NameView, Translation},
     saved::v3::SavedReview,
     tracking::ReplacementPlan,
 };
@@ -367,26 +366,45 @@ impl ReviewText {
             .filter_map(|(_, _, identity)| identity)
             .filter_map(|id| self.review.identity(id).map(|i| i.key.clone()))
             .collect();
-        let mut holders: Vec<ExportedIdentity> = (self.review.known_names().into_iter())
+        let mut holders: Vec<NameView> = (self.review.names().names().into_iter())
             .filter(|name| !own.contains(&name.id))
             .collect();
-        // A wording several of them hold is not asked again: it stays kept
+        // Names linked into one group are one holder (Decision 46). A
+        // wording one group holds is asked under one of its names: the
+        // one it shows as when that holds it, else the first that does.
+        let group: Vec<String> = {
+            let door = self.review.names();
+            (holders.iter())
+                .map(|name| {
+                    door.shown(&name.id)
+                        .map_or_else(|| name.id.clone(), |s| s.id)
+                })
+                .collect()
+        };
+        let mut held: HashMap<Arc<str>, Vec<usize>> = HashMap::new();
+        for (at, name) in holders.iter().enumerate() {
+            let unique: HashSet<&Arc<str>> = name.wordings.iter().map(|(_, w)| w).collect();
+            for wording in unique {
+                held.entry(wording.clone()).or_default().push(at);
+            }
+        }
+        // A wording several groups hold is not asked again: it stays kept
         // until the user acts, and no name is made for it here. This
         // narrows Decision 46, whose proposal under no name pii cannot hold
         // (hub on #1693, Codex finding 5).
-        let mut held: HashMap<Arc<str>, usize> = HashMap::new();
-        for name in &holders {
-            let unique: HashSet<&Arc<str>> = name.originals.iter().collect();
-            for wording in unique {
-                *held.entry(wording.clone()).or_default() += 1;
-            }
+        let carrier: HashMap<Arc<str>, usize> = (held.into_iter())
+            .filter_map(|(wording, at)| {
+                let groups: HashSet<&str> = at.iter().map(|&i| group[i].as_str()).collect();
+                let shown = at.iter().find(|&&i| holders[i].id == group[i]);
+                (groups.len() == 1).then(|| (wording, *shown.unwrap_or(&at[0])))
+            })
+            .collect();
+        for (at, name) in holders.iter_mut().enumerate() {
+            name.wordings
+                .retain(|(_, wording)| carrier.get(wording) == Some(&at));
         }
-        for name in &mut holders {
-            name.originals
-                .retain(|wording| held.get(wording) == Some(&1));
-        }
-        holders.retain(|name| !name.originals.is_empty());
-        if self.review.repropose_kept(&holders, self.history) > 0 {
+        holders.retain(|name| !name.wordings.is_empty());
+        if self.review.repropose_kept_names(&holders, self.history) > 0 {
             self.sync_ids();
         }
     }
@@ -405,11 +423,6 @@ impl ReviewText {
         if self.review.propose_known_but(&text, left_off) > 0 {
             self.sync_ids();
         }
-    }
-
-    /// Every alias its door's names hold now or held.
-    pub(crate) fn door_aliases(&self) -> Vec<String> {
-        self.door.aliases()
     }
 
     /// Every mention's range, proposed, replaced or kept, in source order.
@@ -1050,17 +1063,6 @@ impl ReviewText {
         self.review.keep_mentions(shifted);
         Ok(())
     }
-
-    /// A saved document reopened (`open_project_mapping`): its mapping's
-    /// names are proposed with every retired alias in `reserved` kept
-    /// back, and alias tokens already in the text become their applied
-    /// replacements, so Copy for AI and restore know them. No step.
-    pub fn open_mapping(&mut self, mapping: &[ExportedIdentity], reserved: &[String]) {
-        let text = self.text.clone();
-        self.review.reserve_aliases(reserved);
-        let ids = self.review.seed(mapping, &text);
-        self.review.relink(&text, mapping, &ids, self.history);
-    }
 }
 
 /// Every name `saved` refers to: its wordings', seeds' and owns', its
@@ -1281,19 +1283,19 @@ mod tests {
             identity(&document, "Bo Lee"),
         );
         document.link(ann, bo).unwrap();
-        let wordings = |document: &ReviewText| -> Vec<String> {
-            document
-                .review
-                .export_identities()
+        let wordings = |document: &mut ReviewText| -> Vec<String> {
+            document.sync_ids();
+            super::super::snapshot::of("", &Default::default(), document, None, true)
+                .identities
                 .into_iter()
-                .flat_map(|e| e.originals.into_iter().map(|o| o.to_string()))
+                .flat_map(|row| row.originals)
                 .collect()
         };
-        assert!(wordings(&document).contains(&"Ann Lee".to_string()));
+        assert!(wordings(&mut document).contains(&"Ann Lee".to_string()));
         document
             .not_a_name(range(text, "Ann Lee", 0), Scope::This)
             .unwrap();
-        assert_eq!(wordings(&document), ["Bo Lee"]);
+        assert_eq!(wordings(&mut document), ["Bo Lee"]);
     }
 
     /// This one takes off only that mark; a mark from a selection goes the
@@ -1356,26 +1358,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reopened_member_relinks_its_aliases() {
-        let project = [ExportedIdentity {
-            id: String::new(),
-            absorbed: Vec::new(),
-            alias: "PERSON_1".into(),
-            previous: Vec::new(),
-            category: Category::Person,
-            custom: false,
-            originals: vec![Arc::from("Ann Lee")],
-        }];
-        let mut document = ReviewText::new("PERSON_1 wrote to Ann Lee.".into());
-        document.open_mapping(&project, &[]);
-        assert_eq!(document.review.applied().len(), 1);
-        assert_eq!(document.review.remaining(), 1);
-        document.replace_all().unwrap();
-        assert_eq!(document.text, "PERSON_1 wrote to PERSON_1.");
-        assert!(document.copy_for_ai().starts_with("Note:"));
-    }
-
-    #[test]
     fn a_selection_proposes_every_repeat_and_keeps_proposed_categories() {
         let text = "Call Mia. Mia's number is 12345.";
         let mut document = ReviewText::new(text.into());
@@ -1418,9 +1400,111 @@ mod tests {
         document.link(identities[1], identities[0]).unwrap();
         assert_eq!(document.text, "PERSON_1 met PERSON_1.");
         assert_eq!(document.review.active_identities(), [identities[0]]);
-        // The retired alias still restores.
-        let exported = document.review.export_identities();
-        assert_eq!(exported[0].previous, ["PERSON_2"]);
+        // The merged name keeps its alias, so it still restores.
+        let names = document.door.names();
+        let held = names.alias_holder("PERSON_2").unwrap();
+        let root = names.alias_holder("PERSON_1").unwrap();
+        assert_eq!(names.name(&held).unwrap().merged_into, Some(root));
+    }
+
+    /// A row's first wording is what restore puts back for its alias, here
+    /// one another document gave its group; the others are this document's
+    /// own, longest first. A name its table forgot has no row.
+    #[test]
+    fn a_row_leads_with_what_restore_puts_back() {
+        let text = "Maya Bennett met Maya Benett.";
+        let mut document = document(
+            text,
+            &[
+                ("Maya Bennett", Category::Person),
+                ("Maya Benett", Category::Person),
+            ],
+        );
+        let identities = document.review.active_identities();
+        document.replace_all().unwrap();
+        document.link(identities[1], identities[0]).unwrap();
+        let names = document.door.names();
+        let root = names.alias_holder("PERSON_1").unwrap();
+        names.add_wording(&root, "Maya Louise Bennett").unwrap();
+        let rows = |document: &mut ReviewText| {
+            document.sync_ids();
+            super::super::snapshot::of("", &Default::default(), document, None, true).identities
+        };
+        let shown = rows(&mut document);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(
+            shown[0].originals,
+            ["Maya Louise Bennett", "Maya Bennett", "Maya Benett"]
+        );
+        names.forget(&root).unwrap();
+        assert!(rows(&mut document).is_empty());
+    }
+
+    /// A row under Kept follows the same rules (Codex on #1719, finding
+    /// 4): it leads with what restore puts back, here a wording added to
+    /// its name since, and a name its table forgot has no row.
+    #[test]
+    fn a_kept_row_leads_with_what_restore_puts_back() {
+        let text = "Maya Bennett met Ann Lee.";
+        let mut document = document(
+            text,
+            &[
+                ("Maya Bennett", Category::Person),
+                ("Ann Lee", Category::Person),
+            ],
+        );
+        document.replace_all().unwrap();
+        let names = document.door.names();
+        let maya = names.alias_holder("PERSON_1").unwrap();
+        let alias = range(&document.text.clone(), "PERSON_1", 0);
+        document.keep(alias, Scope::All).unwrap();
+        names.add_wording(&maya, "Maya Louise Bennett").unwrap();
+        let kept = |document: &mut ReviewText| {
+            document.sync_ids();
+            (super::super::snapshot::of("", &Default::default(), document, None, true))
+                .kept_identities
+        };
+        let shown = kept(&mut document);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].originals, ["Maya Louise Bennett", "Maya Bennett"]);
+        names.forget(&maya).unwrap();
+        assert!(kept(&mut document).is_empty());
+    }
+
+    /// An alias as written names the name whose alias it is (Codex on
+    /// #1719, finding 2): a custom `PERSON-2` restores to its own name,
+    /// not to the name whose generated `PERSON_2` it also reads as, in a
+    /// reply and at the head of its row. Forgotten, it stays as written.
+    #[test]
+    fn a_custom_alias_restores_to_its_own_name() {
+        let text = "Carl Ames met Boris Kay.";
+        let mut document = document(
+            text,
+            &[
+                ("Carl Ames", Category::Person),
+                ("Boris Kay", Category::Person),
+            ],
+        );
+        document.replace_all().unwrap();
+        let carl = range(&document.text.clone(), "PERSON_1", 0);
+        document.rename(carl, Scope::All, "PERSON-2").unwrap();
+        assert_eq!(document.text, "PERSON-2 met PERSON_2.");
+        let restored = |document: &ReviewText| {
+            let names = document.review.names().names();
+            crate::text::RestoredReply::of_names(names, "PERSON-2 and PERSON_2 met.").text
+        };
+        assert_eq!(restored(&document), "Carl Ames and Boris Kay met.");
+        document.sync_ids();
+        let rows = super::super::snapshot::of("", &Default::default(), &document, None, true);
+        let carl = (rows.identities.iter())
+            .find(|row| row.alias == "PERSON-2")
+            .unwrap();
+        assert_eq!(carl.originals[0], "Carl Ames");
+        let names = document.door.names();
+        names
+            .forget(&names.alias_holder("PERSON-2").unwrap())
+            .unwrap();
+        assert_eq!(restored(&document), "PERSON-2 and Boris Kay met.");
     }
 
     // ---- Undo, redo and the identity tools -------------------------
@@ -1470,7 +1554,9 @@ mod tests {
     }
 
     fn id_of(document: &ReviewText, alias: &str) -> u64 {
-        document.review.identity_by_alias(alias).unwrap()
+        (document.review.active_identities().into_iter())
+            .find(|id| document.review.identity(*id).unwrap().alias == alias)
+            .unwrap()
     }
 
     fn aliases(document: &mut ReviewText) -> Vec<String> {

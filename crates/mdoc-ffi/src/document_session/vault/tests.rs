@@ -786,6 +786,99 @@ fn a_keep_two_names_of_the_joined_project_hold_stays_kept() {
     assert_eq!(table(&vault, owner), before, "an open makes no name");
 }
 
+/// #1527 Decision 46 (Codex on #1719, finding 3): names linked into one
+/// group are one holder. A Keep of a wording both members hold is asked
+/// again at an open, under the name the group shows as, and the open
+/// makes no name.
+#[test]
+fn a_keep_one_group_of_the_joined_project_holds_is_asked_under_it() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let owner = mdoc_vault::Owner::Project(project.id.clone());
+    let names = vault.store().names(&owner).unwrap();
+    let mut ids = Vec::new();
+    for (alias, full) in [("PERSON_1", "J. L. Penrow"), ("PERSON_2", "M. K. Penrow")] {
+        let made = (mdoc_pii::names::Names::new_name(
+            names.as_ref(),
+            mdoc_pii::Category::Person,
+            &[full, "Penrow"],
+            Some(alias),
+        ))
+        .unwrap();
+        ids.push(made[0].name.clone());
+    }
+    let session = session("Ann Lee met Penrow.", "Memo");
+    propose(&session, &["Ann Lee", "Penrow"]);
+    let text = session.snapshot().unwrap().text;
+    session
+        .replace(at(&text, "Ann Lee", 0), Scope::All)
+        .unwrap();
+    let text = session.snapshot().unwrap().text;
+    session.keep(at(&text, "Penrow", 0), Scope::All).unwrap();
+    let id = session.save_into_vault(vault.clone()).unwrap().id;
+    drop(session);
+    (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
+    // The two holders are found to be one person.
+    (mdoc_pii::names::Names::merge(names.as_ref(), &ids[1], &ids[0])).unwrap();
+    let before = table(&vault, owner.clone());
+    let (again, opened) = reopened(&vault, &id);
+    let penrow = (opened.mentions.iter())
+        .find(|m| m.original == "Penrow")
+        .unwrap();
+    assert_eq!(
+        (penrow.state, penrow.alias.as_deref()),
+        (MentionState::Proposed, Some("PERSON_1")),
+        "asked again, under the name the group shows as"
+    );
+    drop(again);
+    assert_eq!(table(&vault, owner), before, "an open makes no name");
+}
+
+/// #1527 Decision 17 (Codex on #1716, finding 4): a Keep of a wording
+/// one other name of its Project holds, a name this review never had,
+/// is asked again at an open under that name, and the open makes no
+/// name for it.
+#[test]
+fn a_keep_one_name_of_the_joined_project_holds_is_asked_under_it() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let owner = mdoc_vault::Owner::Project(project.id.clone());
+    let session = session("Ann Lee met Penrow.", "Memo");
+    propose(&session, &["Ann Lee", "Penrow"]);
+    let text = session.snapshot().unwrap().text;
+    session
+        .replace(at(&text, "Ann Lee", 0), Scope::All)
+        .unwrap();
+    let text = session.snapshot().unwrap().text;
+    session.keep(at(&text, "Penrow", 0), Scope::All).unwrap();
+    let id = session.save_into_vault(vault.clone()).unwrap().id;
+    drop(session);
+    (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
+    // Another member names Penrow too, under a name of its own.
+    let names = vault.store().names(&owner).unwrap();
+    (mdoc_pii::names::Names::new_name(
+        names.as_ref(),
+        mdoc_pii::Category::Person,
+        &["Penrow"],
+        Some("PERSON_9"),
+    ))
+    .unwrap();
+    let before = table(&vault, owner.clone());
+    let (again, opened) = reopened(&vault, &id);
+    let penrow = (opened.mentions.iter())
+        .find(|m| m.original == "Penrow")
+        .unwrap();
+    assert_eq!(
+        (penrow.state, penrow.alias.as_deref()),
+        (MentionState::Proposed, Some("PERSON_9")),
+        "asked again, under the name that holds it"
+    );
+    drop(again);
+    assert_eq!(table(&vault, owner), before, "an open makes no name");
+}
+
 /// A new document follows its first line and goes when left empty.
 #[test]
 fn a_new_document_follows_its_first_line_and_goes_when_empty() {

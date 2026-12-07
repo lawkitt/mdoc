@@ -33,11 +33,4 @@ impl ReviewDoor {
             Self::Table(names) => names.clone(),
         }
     }
-
-    /// Every alias its names hold now or held.
-    pub(crate) fn aliases(&self) -> Vec<String> {
-        (self.names().names().into_iter())
-            .flat_map(|name| std::iter::once(name.alias).chain(name.earlier))
-            .collect()
-    }
 }

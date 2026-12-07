@@ -698,7 +698,9 @@ mod tests {
         assert_eq!(step.label, "Fix the words · Ann Lee");
         assert_eq!(step.range, Some(TextRange { start: 3, end: 11 }));
         assert_eq!(fixed.identities.len(), 1);
-        assert_eq!(fixed.identities[0].originals, ["Ann Lee"]);
+        // The name still holds the old wording, and restore puts it back
+        // first: → #1717.
+        assert_eq!(fixed.identities[0].originals, ["Mr Ann Lee", "Ann Lee"]);
         let undone = session.review(ReviewAction::Undo).unwrap();
         assert_eq!(undone.text, replaced.text);
     }

@@ -28,7 +28,6 @@ pub use editing::Typed;
 #[cfg(test)]
 pub(crate) use intake::BEFORE_KEEPING;
 pub(crate) use intake::Source;
-use mdoc_pii::restore::RestoreMap;
 pub use origin::{DocumentOrigin, first_line_title};
 use review::ReviewText;
 pub(crate) use review::{Counts, ReviewDoor};
@@ -590,14 +589,12 @@ impl DocumentSession {
         self.copy_for_ai()
     }
 
-    /// Restore an AI reply with this document's mapping, as desktop's reply
-    /// box does.
+    /// Restore an AI reply with the names its door holds, as desktop's
+    /// reply box does.
     pub fn restore_reply(&self, reply: String) -> Result<RestoredReply, CoreError> {
         self.read_document(|document| {
-            RestoredReply::of(
-                &RestoreMap::new(document.review.review.export_identities()),
-                &reply,
-            )
+            let names = document.review.review.names().names();
+            RestoredReply::of_names(names, &reply)
         })
     }
 }
