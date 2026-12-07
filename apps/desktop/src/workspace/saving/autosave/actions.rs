@@ -456,13 +456,20 @@ impl Workspace {
                 }
                 // On the record read under the write lock: what another
                 // window changed meanwhile stays.
+                // The window takes the record back as written; a change that
+                // failed is left out of it, so it can be made again.
                 Job::Project(id, change) => {
-                    match vault.update_project(&id, |stored| {
+                    let (stored, failed) = match vault.update_project(&id, |stored| {
                         change.apply(stored);
                     }) {
-                        Ok(_) | Err(mdoc_vault::VaultError::NotFound { .. }) => Ok(Wrote::Project),
-                        Err(error) => Err(error.to_string()),
-                    }
+                        Ok(stored) => (Some(stored), None),
+                        Err(mdoc_vault::VaultError::NotFound { .. }) => (None, None),
+                        Err(error) => (vault.project(&id).ok(), Some(error.to_string())),
+                    };
+                    Ok(Wrote::Project {
+                        stored: stored.map(Box::new),
+                        failed,
+                    })
                 }
             }
         });
@@ -504,6 +511,14 @@ impl Workspace {
                 }
             }
             (_, Ok(Wrote::Saved(captured))) => self.commit_captured(&captured, cx),
+            (target, Ok(Wrote::Project { stored, failed })) => {
+                if let Some(stored) = stored {
+                    self.project_written(*stored, cx);
+                }
+                if let Some(error) = failed {
+                    self.save_failed(&target, error, window, cx);
+                }
+            }
             (_, Ok(_)) => {}
             (target, Err(error)) => self.save_failed(&target, error, window, cx),
         }

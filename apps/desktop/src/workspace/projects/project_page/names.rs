@@ -92,8 +92,22 @@ impl Workspace {
     /// as the table shows its names, outside Undo (names-saved.md), their
     /// panels mark the unused ones again, and the page redraws.
     pub(in crate::workspace) fn project_names_changed(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.project_names_changed_but(id, None, cx);
+    }
+
+    /// [`Self::project_names_changed`] at a member's open: `opened` followed
+    /// the table as it opened, leaving off what its review left off (#1527
+    /// Decision 55), and isn't followed again.
+    pub(in crate::workspace) fn project_names_changed_but(
+        &mut self,
+        id: &str,
+        opened: Option<&Entity<DocumentView>>,
+        cx: &mut Context<Self>,
+    ) {
         for view in self.open_members_of(id, cx) {
-            view.update(cx, |view, cx| view.follow_names(cx));
+            if Some(&view) != opened {
+                view.update(cx, |view, cx| view.follow_names(cx));
+            }
         }
         let unused = self.unused_project_names(id, cx);
         for view in self.open_members_of(id, cx) {

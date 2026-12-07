@@ -117,12 +117,23 @@ impl Review {
         self.refresh(text);
     }
 
-    /// Every name its door holds with a wording, with the ids linked into
-    /// it, as a restore map takes them.
+    /// Every name its door holds with a wording, and each name one of those
+    /// is merged into on the way to the name it shows as, with the ids
+    /// linked into it, as a restore map takes them: a group whose shown
+    /// name has no wording restores its members' fullest.
     pub fn known_names(&self) -> Vec<ExportedIdentity> {
         let names = self.names.names.names();
+        let mut kept: HashSet<&str> = HashSet::new();
+        for name in names.iter().filter(|name| !name.wordings.is_empty()) {
+            kept.insert(&name.id);
+            let mut at = name.merged_into.as_deref();
+            while let Some(id) = at.filter(|id| kept.insert(id)) {
+                at = (names.iter().find(|other| other.id == id))
+                    .and_then(|other| other.merged_into.as_deref());
+            }
+        }
         (names.iter())
-            .filter(|name| !name.wordings.is_empty())
+            .filter(|name| kept.contains(name.id.as_str()))
             .map(|name| ExportedIdentity {
                 id: name.id.clone(),
                 absorbed: (names.iter())

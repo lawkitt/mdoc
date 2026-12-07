@@ -269,7 +269,7 @@ impl Workspace {
                 view.owe_if_left_mid_edit(cx);
             }
         });
-        self.project_names_changed(&link_id, cx);
+        self.project_names_changed_but(&link_id, Some(&view), cx);
         // Loaded in the AI project: it entered it (#1164 Decision 5).
         self.scan_on_entry(cx);
         cx.notify();
@@ -303,6 +303,13 @@ impl Workspace {
     pub(in crate::workspace) fn project_exported(&self, id: &str) -> Vec<ExportedIdentity> {
         self.project_table(id)
             .map_or_else(Vec::new, |table| crate::names::exported(&table))
+    }
+
+    /// The Project's names as its clipboard source restores and
+    /// pseudonymizes with them: each with its group ([`crate::names::known`]).
+    pub(in crate::workspace) fn project_known(&self, id: &str) -> Vec<ExportedIdentity> {
+        self.project_table(id)
+            .map_or_else(Vec::new, |table| crate::names::known(&table))
     }
 
     /// A member tab's names changed: its Project's lists take its Keeps
@@ -484,6 +491,44 @@ impl Workspace {
             });
         });
         true
+    }
+
+    /// A change of a Project ran: the window keeps `stored`, the record as
+    /// the Vault holds it, with its changes still waiting on top. What
+    /// another window wrote shows, and a change that failed is left out.
+    pub(in crate::workspace) fn project_written(
+        &mut self,
+        mut stored: mdoc_vault::Project,
+        cx: &mut Context<Self>,
+    ) {
+        for (target, write) in self.document_writer.waiting() {
+            if let (Target::Project(id, _), Write::Project(change)) = (target, write)
+                && *id == stored.id
+            {
+                change.apply(&mut stored);
+            }
+        }
+        let id = stored.id.clone();
+        let (link, lists) = (ProjectLink::of(&stored), stored.lists.clone());
+        let kept = self
+            .projects
+            .project(&id)
+            .map(|p| (ProjectLink::of(p), p.lists.clone()));
+        self.projects.put(stored);
+        if kept.as_ref().is_none_or(|(kept, _)| *kept != link) {
+            for view in self.tabs.iter().filter_map(|tab| tab.view()) {
+                view.update(cx, |view, cx| {
+                    if view.project.is(&id) {
+                        view.project.attach(Some(link.clone()));
+                        cx.notify();
+                    }
+                });
+            }
+        }
+        if kept.is_none_or(|(_, kept)| kept != lists) {
+            self.project_lists_changed(&id, &lists, cx);
+        }
+        cx.notify();
     }
 
     pub(in crate::workspace) fn start_rename_project(

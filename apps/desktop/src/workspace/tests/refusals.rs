@@ -816,6 +816,54 @@ fn a_cancelled_mark_another_document_knows_stays_the_projects(cx: &mut TestAppCo
     assert!((stored.iter()).any(|name| name.originals.iter().any(|o| &**o == "lease")));
 }
 
+/// Codex on #1708: a reopen leaves off what its saved review left off,
+/// though its Project's table holds the wording; the member opened is not
+/// followed again with every name proposed (#1527 Decision 55).
+#[gpui::test]
+fn a_reopen_does_not_propose_a_left_off_wording(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let document = {
+        let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+        let (project, _) = saved_project(&vault);
+        use mdoc_pii::names::Names;
+        let names = vault
+            .names(&mdoc_vault::Owner::Project(project.clone()))
+            .unwrap();
+        let anna = names.alias_holder("PERSON_1").unwrap();
+        let wording = names.add_wording(&anna, "Anna Petrova").unwrap();
+        let document = vault
+            .create_document(mdoc_vault::NewDocument {
+                project: Some(project),
+                title: "letter".into(),
+                source_kind: mdoc_vault::SourceKind::Markdown,
+                origin: mdoc_vault::DocumentOrigin::Ordinary,
+                markdown: "Anna Petrova met Bob.".into(),
+            })
+            .unwrap();
+        // Its mark of her was undone: left off, and nothing proposed.
+        let saved = mdoc_pii::saved::v3::SavedReview {
+            left_off: vec![wording],
+            next_id: 1,
+            ..Default::default()
+        };
+        vault
+            .update_document(&document.id, |d| d.review = Some(saved))
+            .unwrap();
+        document.id
+    };
+    let (tabs, cx) = boot_on_vault(cx, session_of(&document), &root);
+    cx.run_until_parked();
+    let (shown, proposed, off) = active(&tabs, cx).read_with(cx, |view, cx| {
+        let review = view.pii.review();
+        let proposed = (review.known_variants()).any(|v| &*v.original == "Anna Petrova");
+        let shown = view.editor.read(cx).text().to_owned();
+        (shown, proposed, review.left_off().len())
+    });
+    assert_eq!(shown, "Anna Petrova met Bob.");
+    assert_eq!((proposed, off), (false, 1), "left off, not proposed");
+}
+
 /// Mark `word` by hand in `category`, as a pick in the pill's menu does.
 fn mark_as(
     view: &Entity<DocumentView>,

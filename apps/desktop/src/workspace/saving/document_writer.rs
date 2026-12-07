@@ -94,6 +94,11 @@ impl<W> DocumentWriter<W> {
         self.writing.as_ref() == Some(target) || self.pending.iter().any(|(t, _)| t == target)
     }
 
+    /// The writes still waiting, in the order they run.
+    pub(in crate::workspace) fn waiting(&self) -> impl Iterator<Item = &(Target, W)> {
+        self.pending.iter()
+    }
+
     /// A change of Project `id` runs or waits.
     pub(in crate::workspace) fn has_project(&self, id: &str) -> bool {
         let of = |target: &Target| matches!(target, Target::Project(project, _) if project == id);

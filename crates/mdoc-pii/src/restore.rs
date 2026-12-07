@@ -52,8 +52,9 @@ pub fn parse_alias(value: &str) -> Option<(Category, u64)> {
 /// the fullest wording of the name it shows as, the entry whose
 /// `absorbed` holds it, followed to the end; when that name has none, the
 /// fullest over the names merged into it. Fullest by
-/// [`crate::view::wording_rank`], then the lowest number.
-fn group_primaries(identities: &[ExportedIdentity]) -> Vec<Option<Arc<str>>> {
+/// [`crate::view::wording_rank`], then the lowest number. With each
+/// identity's group, the index of the name it shows as.
+fn group_primaries(identities: &[ExportedIdentity]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
     let at: HashMap<&str, usize> = (identities.iter().enumerate())
         .map(|(index, identity)| (identity.id.as_str(), index))
         .collect();
@@ -82,7 +83,7 @@ fn group_primaries(identities: &[ExportedIdentity]) -> Vec<Option<Arc<str>>> {
             .max_by_key(|(i, o)| (crate::view::wording_rank(o), std::cmp::Reverse(*i)))
             .map(|(_, o)| o.clone())
     };
-    (0..identities.len())
+    let primaries = (0..identities.len())
         .map(|index| {
             let root = roots[index];
             fullest(&mut identities[root].originals.iter()).or_else(|| {
@@ -92,7 +93,8 @@ fn group_primaries(identities: &[ExportedIdentity]) -> Vec<Option<Arc<str>>> {
                 fullest(&mut members)
             })
         })
-        .collect()
+        .collect();
+    (roots, primaries)
 }
 
 /// Alias lookup for one source document's identities.
@@ -101,12 +103,15 @@ pub struct RestoreMap {
     identities: Vec<ExportedIdentity>,
     /// Reply-only readable primaries; saved originals remain exact source.
     wordings: Vec<Arc<str>>,
+    /// Each identity's group: the index of the name it shows as, whose
+    /// alias pseudonymizes its wordings.
+    shown: Vec<usize>,
     generated: HashMap<(Category, u64), usize>,
     custom: Vec<(String, usize)>,
 }
 impl RestoreMap {
     pub fn new(identities: Vec<ExportedIdentity>) -> Self {
-        let primaries = group_primaries(&identities);
+        let (shown, primaries) = group_primaries(&identities);
         let wordings = identities
             .iter()
             .zip(primaries)
@@ -151,6 +156,7 @@ impl RestoreMap {
         Self {
             identities,
             wordings,
+            shown,
             generated,
             custom,
         }
@@ -258,7 +264,7 @@ impl RestoreMap {
         let mut last = 0;
         for (range, owner) in &found {
             out.push_str(&text[last..range.start]);
-            out.push_str(&self.identities[*owner].alias);
+            out.push_str(&self.identities[self.shown[*owner]].alias);
             last = range.end;
         }
         out.push_str(&text[last..]);
@@ -312,7 +318,7 @@ impl RestoreMap {
         whole
             .into_iter()
             .chain(words)
-            .map(|(_, owner)| self.identities[owner].alias.as_str())
+            .map(|(_, owner)| self.identities[self.shown[owner]].alias.as_str())
             .collect::<HashSet<_>>()
             .len()
     }

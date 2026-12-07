@@ -619,6 +619,11 @@ fn a_merged_name_s_token_restores_its_group_s_primary_wording() {
         .flat_map(|name| name.originals.iter().map(|w| w.as_ref()))
         .collect();
     assert!(originals.contains(&"Maya Benett"), "{originals:?}");
+    // The member's wording pseudonymizes to the alias its group shows as.
+    assert_eq!(
+        map.pseudonymize("Maya Benett called.").0,
+        "PERSON_1 called."
+    );
 
     // Forgotten alone, the merged name shows as itself: its token
     // restores nothing, and the group's still does.

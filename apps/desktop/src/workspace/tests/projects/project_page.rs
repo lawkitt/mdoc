@@ -993,4 +993,58 @@ fn changes_from_two_handles_at_once_both_stay(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(stored(cx), ("Renamed here".to_string(), Some(Colour::Pink)));
+    // The window takes the record back as written: the colour from there.
+    let shown = cx.update(|_, cx| {
+        let project = tabs.read(cx).projects.project(&project).unwrap();
+        (project.name.clone(), project.colour)
+    });
+    assert_eq!(shown, ("Renamed here".to_string(), Some(Colour::Pink)));
+}
+
+/// A change of a Project the Vault could not write is left out of the
+/// window's copy, so making it again writes it.
+#[cfg(unix)]
+#[gpui::test]
+fn a_project_change_that_failed_can_be_made_again(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (project, _) = saved_project(&mdoc_vault::Vault::open(&root, &[3; 32]).unwrap());
+    let (tabs, cx) = boot_home_with(cx, Session::default(), {
+        let root = root.clone();
+        move |tabs, _, _| tabs.use_vault(mdoc_vault::Vault::open(root, &[3; 32]).unwrap())
+    });
+    tabs.update(cx, |tabs, cx| tabs.load_projects(cx));
+    cx.run_until_parked();
+    let records = root.join("projects");
+    let mode = |mode| std::fs::set_permissions(&records, std::fs::Permissions::from_mode(mode));
+
+    mode(0o555).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.set_project_color(&project, Colour::Teal, window, cx)
+    });
+    cx.run_until_parked();
+    mode(0o755).unwrap();
+    let (notice, shown) = cx.update(|_, cx| {
+        let tabs = tabs.read(cx);
+        let shown = tabs.projects.project(&project).unwrap().colour;
+        (tabs.notices.message().map(str::to_owned), shown)
+    });
+    assert!(
+        notice
+            .as_deref()
+            .unwrap_or_default()
+            .starts_with("Could not save the Project"),
+        "{notice:?}"
+    );
+    assert_ne!(shown, Some(Colour::Teal));
+
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.set_project_color(&project, Colour::Teal, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        vault(&tabs, cx).project(&project).unwrap().colour,
+        Some(Colour::Teal)
+    );
 }

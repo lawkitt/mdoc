@@ -158,7 +158,12 @@ pub(super) enum Wrote {
         title: String,
     },
     Saved(Box<Captured>),
-    Project,
+    /// A change of a Project ran: its record as the Vault holds it now
+    /// (`None`: it is gone), and why the change was not written.
+    Project {
+        stored: Option<Box<mdoc_vault::Project>>,
+        failed: Option<String>,
+    },
 }
 
 pub(in crate::workspace) type Writer = DocumentWriter<Write>;
