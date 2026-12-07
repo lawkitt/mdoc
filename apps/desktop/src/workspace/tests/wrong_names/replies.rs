@@ -329,12 +329,16 @@ fn boxed(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> (String, St
 
 /// The box restores from its door as the table is now: a rename and a
 /// merge made in another member show at once, with no fold to wait for,
-/// and its text stays as pasted (names-replies.md, Restoring).
+/// and its text stays as pasted. Saved, it reads its stored tokens as its
+/// Reply page does: a token that named no one at its save stays
+/// unrecognized, an alias given to that spelling since notwithstanding,
+/// until an edit reads it again (names-replies.md, Restoring; Codex on
+/// #1731, P1 3).
 #[gpui::test]
 fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let names = [("Boris Ivanov", Person), ("Carl Berg", Person)];
-    let (_tabs, cx, first, second, _) =
+    let (tabs, cx, first, second, _) =
         two_members(cx, dir.path(), ("Boris Ivanov paid Carl Berg.", &names));
     let (boris, carl) = second.read_with(cx, |view, _| {
         let names = view.pii.review().names().names();
@@ -349,20 +353,23 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
     let reply = format!("PAYER paid {carl}.");
     first.update_in(cx, |view, window, cx| view.fill_reply(&reply, window, cx));
     settle(cx);
-    assert_eq!(
-        boxed(&first, cx),
-        (reply.clone(), "PAYER paid Carl Berg.".into())
-    );
+    let id = (first.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    let page = |cx: &mut VisualTestContext| {
+        tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+        cx.run_until_parked();
+        page_text(&tabs, cx)
+    };
+    let restored = "PAYER paid Carl Berg.";
+    assert_eq!(boxed(&first, cx), (reply.clone(), restored.into()));
+    assert_eq!(page(cx), restored);
 
     second.update(cx, |view, cx| {
         let boris = crate::names::called(view.pii.review(), &boris).unwrap();
         view.rename_identity(boris, "PAYER", cx).unwrap();
     });
     cx.run_until_parked();
-    assert_eq!(
-        boxed(&first, cx),
-        (reply.clone(), "Boris Ivanov paid Carl Berg.".into())
-    );
+    assert_eq!(boxed(&first, cx), (reply.clone(), restored.into()));
+    assert_eq!(page(cx), restored);
 
     second.update(cx, |view, cx| {
         let review = view.pii.review();
@@ -371,10 +378,18 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
         view.merge_identities(carl, boris, cx);
     });
     cx.run_until_parked();
-    assert_eq!(
-        boxed(&first, cx),
-        (reply, "Boris Ivanov paid Boris Ivanov.".into())
-    );
+    let merged = "PAYER paid Boris Ivanov.";
+    assert_eq!(boxed(&first, cx), (reply.clone(), merged.into()));
+    assert_eq!(page(cx), merged);
+
+    // An edit reads the spelling again, as its save will.
+    let edited = format!("{reply} Done.");
+    first.update_in(cx, |view, window, cx| view.fill_reply(&edited, window, cx));
+    let read = "Boris Ivanov paid Boris Ivanov. Done.";
+    assert_eq!(boxed(&first, cx), (edited.clone(), read.into()), "pending");
+    settle(cx);
+    assert_eq!(boxed(&first, cx), (edited, read.into()), "saved");
+    assert_eq!(page(cx), read);
 }
 
 /// A merged name's token restores the primary wording of the group it
