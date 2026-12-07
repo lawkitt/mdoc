@@ -79,8 +79,9 @@ enum UITestSeed {
     /// `MDOC_TABLE_NAMES=1`), for its names list: the names
     /// `reviewNames` makes.
     static func seedTableNames(in app: AppModel) {
-        guard let library = app.core.library as? RealLibrary, library.useTableNames(),
-              let project = try? library.vault.createProject(name: namesProject) else { return }
+        guard let library = app.core.library as? RealLibrary else { return }
+        library.useTableNames()
+        guard let project = try? library.vault.createProject(name: namesProject) else { return }
         Task {
             let title = "Names letter"
             guard let session = try? app.library.importDocument(

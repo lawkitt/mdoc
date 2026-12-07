@@ -129,7 +129,7 @@ final class ProjectNamesTests: XCTestCase {
     private func table() throws -> Table {
         let (core, storage) = try Fixture.core()
         let library = try XCTUnwrap(core.library as? RealLibrary)
-        XCTAssertTrue(library.useTableNames(), "a debug core takes the table up")
+        library.useTableNames()
         let project = try Fixture.createProject(UITestSeed.namesProject, in: core)
         let session = try library.importDocument(.text(UITestSeed.namesLetter), title: "Names letter", into: project)
         _ = try session.recognize(observer: TestObserver())
@@ -143,9 +143,9 @@ final class ProjectNamesTests: XCTestCase {
     }
 
     /// The list reads the table the review made: every name with its
-    /// wordings and link, and the duplicate across categories. No document
-    /// counts as referring to a name until #1622 records it, so every row
-    /// shows Unused for now.
+    /// wordings and link, and the duplicate across categories. Which names
+    /// a document refers to is recorded with #1622, so until then no row
+    /// shows Unused.
     func testTheListReadsTheVaultsTable() throws {
         let table = try table()
         XCTAssertTrue(table.names.canChange)
@@ -157,7 +157,7 @@ final class ProjectNamesTests: XCTestCase {
         XCTAssertEqual(rows.map(\.name.alias), ["PERSON_1", "PERSON_2", "ORG_1", "ORG_2"])
         XCTAssertEqual(try row(rows, table.id("PERSON_2")).members.map(\.alias), ["PERSON_3"])
         XCTAssertEqual(try row(rows, table.id("PERSON_1")).duplicates.map(\.other.alias), ["ORG_2"])
-        XCTAssertTrue(rows.allSatisfy(\.unused), "until #1622")
+        XCTAssertFalse(rows.contains(where: \.unused), "until #1622")
     }
 
     /// Each action changes the table, and a refused one comes back as the

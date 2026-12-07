@@ -22,8 +22,11 @@ final class CoreNames: ProjectNames {
         }
     }
 
+    /// Every name, so no row shows Unused: the names a saved document
+    /// refers to are recorded with #1622 part 2b, and until then the core
+    /// can't tell which are unused.
     func namesInUse() -> Set<String> {
-        Set((try? vault.namesInUse(projectId: project)) ?? [])
+        Set(names().map(\.id))
     }
 
     func rename(_ name: String, to alias: String) throws {

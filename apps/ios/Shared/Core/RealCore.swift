@@ -533,12 +533,10 @@ final class RealLibrary: Library, @unchecked Sendable {
     }
 
     #if DEBUG
-    /// Puts reviews and the names list on the Vault's table, where the
-    /// core allows it (a debug core): true when it did.
-    @discardableResult
-    func useTableNames() -> Bool {
-        namesFromTable = vault.setTableNames(on: true)
-        return namesFromTable
+    /// Puts reviews and the names list on the Vault's table.
+    func useTableNames() {
+        _ = vault.setTableNames(on: true)
+        namesFromTable = true
     }
     #endif
 

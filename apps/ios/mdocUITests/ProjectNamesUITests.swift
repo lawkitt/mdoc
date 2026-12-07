@@ -2,7 +2,7 @@ import XCTest
 
 /// A Project page's names list on the Vault's table (#1642,
 /// `MDOC_TABLE_NAMES=1`), with the names `UITestSeed.reviewNames` makes:
-/// Unused, Merge from "Same name as …" across categories after Change,
+/// Merge from "Same name as …" across categories after Change,
 /// Unmerge, Rename refused for an alias another name holds and saved for
 /// a free one, and Forget's question. The rules behind them
 /// are ProjectNamesTests'.
@@ -51,10 +51,9 @@ final class ProjectNamesUITests: XCTestCase {
     func testTheNamesListMergesUnmergesRenamesAndAsksBeforeForgetting() {
         let app = launch()
         let duplicate = row(app, "ORG_2")
-        XCTAssertTrue(duplicate.waitForExistence(timeout: MdocUITest.timeout), "the unused duplicate")
-        XCTAssertTrue(duplicate.descendants(matching: .any)["project-name-unused"].exists)
-        // A row in use, not marked Unused, waits for #1622: until then no
-        // saved document records the names it refers to.
+        XCTAssertTrue(duplicate.waitForExistence(timeout: MdocUITest.timeout), "the duplicate")
+        // Unused waits for #1622: until then no saved document records the
+        // names it refers to, and no row shows it.
         XCTAssertTrue(row(app, "PERSON_2").staticTexts["Merged: PERSON_3 · Dee"].exists)
         XCTAssertTrue(duplicate.staticTexts["Same name as PERSON_1 (Person)"].exists)
 
@@ -76,10 +75,9 @@ final class ProjectNamesUITests: XCTestCase {
         XCTAssertTrue(ann.staticTexts["Merged: PERSON_4 · Ann Lee"].waitForExistence(timeout: MdocUITest.timeout))
         XCTAssertFalse(row(app, "PERSON_4").exists)
 
-        // Unmerge: it comes back, unused again.
+        // Unmerge: it comes back.
         ann.buttons["project-name-unmerge"].tap()
         XCTAssertTrue(row(app, "PERSON_4").waitForExistence(timeout: MdocUITest.timeout))
-        XCTAssertTrue(row(app, "PERSON_4").descendants(matching: .any)["project-name-unused"].exists)
 
         // Rename to PERSON_2, Bob Roe's alias: refused, nothing changes.
         menu(app, "PERSON_4", "Rename…")
