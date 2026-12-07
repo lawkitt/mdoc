@@ -133,7 +133,8 @@ impl Review {
 
     /// The names its door holds that it lacks, proposed where `text`, its
     /// text now, holds their wordings: another document's, or those a
-    /// review begun elsewhere joins. No step. Returns how many names.
+    /// review begun elsewhere joins. No step. Returns how many wordings it
+    /// proposed, a mark put back included: none when its door refused them.
     pub fn propose_known(&mut self, text: &str) -> usize {
         self.propose_known_but(text, &[])
     }
@@ -188,13 +189,16 @@ impl Review {
                 (!name.originals.is_empty()).then_some(name)
             })
             .collect();
-        if !lacking.is_empty() {
-            self.seed(&lacking, text);
-            // A name merged into another shows as its group (finding 4).
-            self.regroup();
-            self.refresh(text);
+        if lacking.is_empty() {
+            return 0;
         }
-        lacking.len()
+        // Only what it proposed: a reseed its door refused is no change
+        // (#1718's review, finding 2).
+        let (_, proposed) = self.seed_proposing(&lacking, text);
+        // A name merged into another shows as its group (finding 4).
+        self.regroup();
+        self.refresh(text);
+        proposed
     }
 }
 

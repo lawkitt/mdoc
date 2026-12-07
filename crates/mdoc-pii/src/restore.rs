@@ -1092,8 +1092,19 @@ impl Review {
     /// original becomes a known wording proposed with its existing alias.
     /// Returns the new identity ids, in the order of `identities`.
     pub fn seed(&mut self, identities: &[ExportedIdentity], source: &str) -> Vec<u64> {
+        self.seed_proposing(identities, source).0
+    }
+    /// [`Self::seed`], with how many wordings it proposed: a mark put back
+    /// or a new proposal. One its door refuses (`NameError::Gone` for a
+    /// document moved away) is none (#1718's review, finding 2).
+    pub(crate) fn seed_proposing(
+        &mut self,
+        identities: &[ExportedIdentity],
+        source: &str,
+    ) -> (Vec<u64>, usize) {
         self.revision.advance();
         let mut ids = Vec::with_capacity(identities.len());
+        let mut proposed = 0;
         // A wording two of them hold names neither: it is proposed as its
         // own identity, for the user to link.
         let shared = |original: &Arc<str>| {
@@ -1155,6 +1166,7 @@ impl Review {
                         continue;
                     };
                     self.put_back_mark(mark);
+                    proposed += 1;
                     if let Some(variant) = self.candidates.variant_mut(group) {
                         variant.detected = false;
                     }
@@ -1177,6 +1189,11 @@ impl Review {
                     },
                     false => id,
                 };
+                // One its door refuses to hold here (`Gone` for a document
+                // moved away) is not proposed (Codex on #1723).
+                if self.hold_wording(id, original).is_err() {
+                    continue;
+                }
                 self.next_id += 1;
                 self.candidates.push(super::Variant {
                     id: self.next_id,
@@ -1198,10 +1215,11 @@ impl Review {
                     surname: false,
                 });
                 self.remember_normalized(original, exported.category, id);
+                proposed += 1;
             }
         }
         self.refresh(source);
-        ids
+        (ids, proposed)
     }
     /// Treat alias tokens already in `source` as applied replacements of the
     /// seeded identities `ids`, so a reopened document can restore them. Only
