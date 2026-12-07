@@ -4690,6 +4690,7 @@ dependencies = [
  "mdoc-import",
  "mdoc-markdown",
  "mdoc-mcp",
+ "mdoc-names-model",
  "mdoc-pii",
  "mdoc-spell",
  "mdoc-store",

@@ -3,9 +3,12 @@
 //! injected key. Only the documented format of `original.enc` (ADR 0125,
 //! the crate's `original` module) is touched directly, to damage, cut,
 //! reorder or move a file.
+mod common;
+
+use common::{Folder, KEY};
 use mdoc_vault::{
-    Document, DocumentOrigin, Fault, FaultHook, NewDocument, NewProject, ObjectKind, OriginalInfo,
-    SourceKind, Stage, Vault, VaultError, WriteStep, source_sha256,
+    Document, Fault, FaultHook, NewDocument, NewProject, ObjectKind, OriginalInfo, SourceKind,
+    Stage, Vault, VaultError, WriteStep, source_sha256,
 };
 use std::{
     fs,
@@ -15,7 +18,6 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-const KEY: [u8; 32] = [7; 32];
 const MIB: usize = 1 << 20;
 const TAG: usize = 16;
 /// The file key sealed at the head of `original.enc`: magic, kind byte,
@@ -24,20 +26,7 @@ const HEADER: usize = 8 + 1 + 12 + 32 + TAG;
 /// A full chunk as stored.
 const SEALED_CHUNK: usize = MIB + TAG;
 
-struct Folder {
-    _temp: tempfile::TempDir,
-    root: PathBuf,
-}
-
 impl Folder {
-    fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        Self { _temp: temp, root }
-    }
-    fn open(&self) -> Vault {
-        Vault::open(&self.root, &KEY).unwrap()
-    }
     fn document_dir(&self, id: &str) -> PathBuf {
         self.root.join("docs").join(id)
     }
@@ -70,11 +59,8 @@ fn bytes(len: usize, seed: u64) -> Vec<u8> {
 
 fn new_document(title: &str) -> NewDocument {
     NewDocument {
-        project: None,
-        title: title.into(),
         source_kind: SourceKind::Pdf,
-        origin: DocumentOrigin::Ordinary,
-        markdown: "# Brief".into(),
+        ..common::new_document(None, title, "# Brief")
     }
 }
 
@@ -334,7 +320,7 @@ fn a_viewing_copy_goes_to_the_folder_the_caller_names() {
     let vault = folder.open();
     let source = bytes(MIB + 7, 9);
     let document = import(&vault, &source);
-    let cache = folder._temp.path().join("view cache");
+    let cache = folder.temp.path().join("view cache");
     let path = (vault.copy_original_to(&document.id, &cache, "brief.pdf")).unwrap();
     assert_eq!(path, cache.join("brief.pdf"));
     assert_eq!(fs::read(&path).unwrap(), source);

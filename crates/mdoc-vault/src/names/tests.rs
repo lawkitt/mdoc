@@ -767,7 +767,7 @@ fn a_table_goes_with_its_owner() {
 #[test]
 fn names_in_use_reads_the_owners_summaries() {
     let (_temp, vault, project, document) = vault();
-    // No saved review refers to names by id yet (#1596).
+    // No saved review refers to names by id yet (#1622).
     assert!(
         vault
             .names_in_use(&Owner::Project(project))
