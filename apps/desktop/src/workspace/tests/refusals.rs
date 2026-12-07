@@ -198,8 +198,11 @@ fn a_known_name_written_out_offers_review(cx: &mut TestAppContext) {
         "PERSON_2",
     );
     let view = active(&tabs, cx);
-    // The tab can't know it before the click: its button copies.
-    assert_eq!(view.read_with(cx, |view, cx| view.copy_step(cx)), None);
+    // The tab reads its Project's table, so its button already reviews.
+    assert_eq!(
+        view.read_with(cx, |view, cx| view.copy_step(cx)),
+        Some(Step::Review)
+    );
     before(cx);
     let refused = copy_for_ai(&view, cx).expect("refused");
     assert!(
