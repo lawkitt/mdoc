@@ -137,3 +137,81 @@ fn opening_a_member_reads_its_table_and_the_open_ones_follow(cx: &mut TestAppCon
     });
     assert_eq!(proposed, [("Ann".to_string(), "CLIENT".to_string())]);
 }
+
+/// Codex on #1712, finding 1: a member closed while it opens still has the
+/// Project's open documents follow what reading its table found; the
+/// next activation would find nothing new to read.
+#[gpui::test]
+fn a_member_closed_while_it_opens_still_has_the_open_ones_follow(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, tab, project, root) = letter(cx, dir.path());
+    let second = open_applied(&tabs, cx, dir.path(), "call.md", "Ann called.", &[]);
+    move_tab(&tabs, cx, second, Some(&project));
+    settle(cx);
+    let first = view_of(&tabs, cx, tab);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(second, cx).unwrap());
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(second, window, cx));
+    settle(cx);
+
+    rename_elsewhere(&root, &project, "PERSON_1", "CLIENT");
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(document, window, cx);
+        let opening = tabs.tabs.active();
+        tabs.close_tab(opening, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(text_of(&first, cx), "CLIENT met Bob.");
+}
+
+/// A merge, then a Forget of the merged name alone, made elsewhere: each
+/// occurrence shows its own name's alias again and no wording comes back;
+/// a Forget of a name in no group leaves the text as it is (#1696).
+#[gpui::test]
+fn a_merge_and_forgets_elsewhere_show_each_name_s_own_alias(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let names = [("Ann", Person), ("Bob", Person)];
+    let tab = open_applied(&tabs, cx, dir.path(), "letter.md", "Ann met Bob.", &names);
+    let project = new_project(&tabs, cx, tab);
+    settle(cx);
+    let view = view_of(&tabs, cx, tab);
+    assert_eq!(text_of(&view, cx), "PERSON_1 met PERSON_2.");
+    let table = (vault(&tabs, cx).names(&mdoc_vault::Owner::Project(project.clone()))).unwrap();
+    let id = |alias: &str| {
+        (crate::names::Names::names(&*table).into_iter())
+            .find(|name| name.alias == alias)
+            .unwrap()
+            .id
+    };
+    let (ann, bob) = (id("PERSON_1"), id("PERSON_2"));
+    let elsewhere = |act: &dyn Fn(&mdoc_vault::VaultNames)| {
+        let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+        act(&other
+            .names(&mdoc_vault::Owner::Project(project.clone()))
+            .unwrap());
+    };
+    let activate = |cx: &mut VisualTestContext| {
+        tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+        cx.run_until_parked();
+    };
+
+    elsewhere(&|names| {
+        crate::names::Names::merge(names, &bob, &ann).unwrap();
+    });
+    activate(cx);
+    assert_eq!(text_of(&view, cx), "PERSON_1 met PERSON_1.");
+
+    elsewhere(&|names| crate::names::Names::forget(names, &bob).unwrap());
+    activate(cx);
+    assert_eq!(text_of(&view, cx), "PERSON_1 met PERSON_2.");
+
+    elsewhere(&|names| crate::names::Names::forget(names, &ann).unwrap());
+    activate(cx);
+    assert_eq!(
+        text_of(&view, cx),
+        "PERSON_1 met PERSON_2.",
+        "a plain Forget"
+    );
+}

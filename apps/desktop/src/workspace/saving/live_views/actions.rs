@@ -321,6 +321,16 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 let moved = this.projects.reloading.get(&loading) == Some(&generation);
                 this.move_reload_ended(&loading, generation, window, cx);
+                // Its Project's open documents show what reading its table
+                // found another handle changed, also when its tab went
+                // while it loaded: the table is read, and the next
+                // activation finds nothing new (Codex on #1712, finding 1).
+                let reloaded = (result.as_ref().ok())
+                    .and_then(|loaded| loaded.vault.as_ref())
+                    .and_then(|vault| vault.reloaded.clone());
+                if let Some(project) = &reloaded {
+                    this.project_names_changed(project, cx);
+                }
                 if !this.tabs.contains(id) {
                     // Its viewing copy may have been made after the tab went.
                     if let Some(dir) = this.viewing_dir(id) {
@@ -331,9 +341,6 @@ impl Workspace {
                 if let Ok(loaded) = &result {
                     this.tabs.set_document(id, loaded.document.id());
                 }
-                let reloaded = (result.as_ref().ok())
-                    .and_then(|loaded| loaded.vault.as_ref())
-                    .and_then(|vault| vault.reloaded.clone());
                 // A dialog, or the recency switcher, keeps the keyboard while
                 // the document loads behind it.
                 let dialog = this.dialog_up(window) || this.switcher.is_some();
@@ -441,11 +448,6 @@ impl Workspace {
                     cx.notify();
                 });
                 this.attach_project(id, cx);
-                // Its Project's open documents show what reading its table
-                // found another handle changed.
-                if let Some(project) = reloaded {
-                    this.project_names_changed(&project, cx);
-                }
                 // Move to New Project's reload: its name is ready to edit.
                 if moved {
                     this.name_moved_project(Some(id), &loading, window, cx);
