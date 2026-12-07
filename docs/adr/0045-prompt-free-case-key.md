@@ -1,6 +1,6 @@
 # Prompt-free Vault key on macOS
 
-Status: Accepted, 2026-10-14.
+Status: Accepted, 2026-10-14. The login-keychain move is superseded (#1667, 2026-12-07): a protected build creates its key in the data protection keychain and moves none.
 
 ## Why
 

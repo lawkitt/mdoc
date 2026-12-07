@@ -257,56 +257,6 @@ jobs:
           path: installed-macos-evidence/
           if-no-files-found: error
 
-  # An update from v0.4.0, the last published build without a provisioning
-  # profile, and where its Vault key goes (#1511). A runner of its own, beside
-  # installed-macos, because a key moved to the data protection keychain can't
-  # be taken out of it again; it too blocks publishing, never the draft.
-  key-move-macos:
-    name: macOS Vault key over an update
-    needs: [package]
-    if: >-
-      ${{ !cancelled() && needs.package.result == 'success' &&
-      (github.event_name == 'push' || inputs.sign) }}
-    runs-on: macos-26
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    env:
-      MDOC_VERSION: ${{ inputs.version || github.ref_name }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: package-macOS
-          path: dist
-      - name: Download v0.4.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download v0.4.0 --repo "$GITHUB_REPOSITORY" --pattern mdoc_0.4.0_arm64.dmg --dir earlier
-      # The broken twin runs first, because it moves nothing: a key the update
-      # can't read leaves the documents locked, and the check must fail there.
-      - name: An unreadable key fails the check
-        run: |
-          if scripts/desktop/ci-key-move-macos.sh earlier/mdoc_0.4.0_arm64.dmg --unreadable-key; then
-            echo "::error::The run with an unreadable key unexpectedly passed."
-            exit 1
-          fi
-          cd installed-macos-evidence/key-move-unreadable
-          if ! grep -qx 'the documents are locked after the update' failure.txt; then
-            echo "::error::The run with an unreadable key failed for another reason: $(cat failure.txt)"
-            exit 1
-          fi
-      - name: Update, relaunch and find the key
-        run: scripts/desktop/ci-key-move-macos.sh earlier/mdoc_0.4.0_arm64.dmg
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: key-move-macos
-          path: installed-macos-evidence/
-          if-no-files-found: error
-
   release:
     needs: [package, installed-windows]
     # Test builds stop at the run page; only tags produce a release.
