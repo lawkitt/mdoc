@@ -70,7 +70,7 @@ fn a_projects_known_names_restore_and_pseudonymize_as_their_group() {
     let (bob, robert) = (new(&["Bob"]), new(&["Robert Hart"]));
     names.merge(&robert, &bob).unwrap();
     let alias = |id: &str| names.name(id).unwrap().alias;
-    let map = mdoc_pii::restore::RestoreMap::new(super::known(&names.table()));
+    let map = mdoc_pii::restore::RestoreMap::from_names(names.table().views());
     let text = format!("{} met {}.", alias(&bob), alias(&robert));
     let mut out = text.clone();
     for (range, value) in map.restore(&text).edits.iter().rev() {
@@ -107,7 +107,7 @@ fn a_root_with_no_wording_stays_and_restores_its_members_fullest() {
         ],
         ..Default::default()
     };
-    let map = mdoc_pii::restore::RestoreMap::new(super::known(&table));
+    let map = mdoc_pii::restore::RestoreMap::from_names(table.views());
     let text = "PERSON_1, PERSON_2, PERSON_3";
     let mut out = text.to_string();
     for (range, value) in map.restore(text).edits.iter().rev() {

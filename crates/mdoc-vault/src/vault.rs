@@ -461,7 +461,6 @@ impl Vault {
             revision: 1,
             lists: Lists::default(),
             skip: Vec::new(),
-            dismissed_hints: Vec::new(),
             dismissed_hint_ids: Vec::new(),
         };
         setup(&mut project);

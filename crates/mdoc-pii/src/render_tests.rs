@@ -412,6 +412,65 @@ fn a_map_from_its_door_s_names_restores_by_group_and_skips_the_forgotten() {
     assert_eq!(text, "Ann, Ann and PERSON_3.");
 }
 
+/// A pending wording restores and pseudonymizes under its own alias
+/// beside its door's names (`RestoreMap::from_restorable`, #1624).
+#[test]
+fn a_restorable_map_holds_its_pending_wordings_beside_its_names() {
+    let (_, door) = merged_and_forgotten();
+    let map = RestoreMap::from_restorable(crate::restore::Restorable {
+        names: door.names(),
+        pending: vec![crate::restore::Pending {
+            alias: "PERSON_9".into(),
+            category: Category::Person,
+            wording: "Dora".into(),
+        }],
+    });
+    assert_eq!(
+        map.restore_in_place("PERSON_9 met PERSON_2.").text,
+        "Dora met Ann."
+    );
+    assert_eq!(
+        map.pseudonymize("Dora met Ann.").0,
+        "PERSON_9 met PERSON_1."
+    );
+}
+
+/// A name its door forgot elsewhere is forgotten here once the review
+/// follows its door (`follow_forgotten`, #1624): its identity goes, and
+/// the names it did not forget stay.
+#[test]
+fn a_review_follows_a_forget_its_door_made_elsewhere() {
+    let (mut review, _) = merged_and_forgotten();
+    assert!(review.identity_by_alias("PERSON_3").is_some());
+    review.follow_forgotten();
+    assert!(review.identity_by_alias("PERSON_3").is_none());
+    assert!(review.identity_by_alias("PERSON_1").is_some());
+}
+
+/// Codex on #1720, finding 1: a token written as one name's exact alias
+/// is that name's, never the loose spelling of another's generated one: a
+/// custom `PERSON-1` merged into `PERSON_1` stays an exact alias.
+#[test]
+fn an_exact_custom_alias_wins_over_a_loose_generated_spelling() {
+    let name =
+        |id: &str, alias: &str, custom, wording: &str, into: Option<&str>| crate::names::NameView {
+            id: id.into(),
+            alias: alias.into(),
+            custom,
+            earlier: Vec::new(),
+            category: Category::Person,
+            wordings: vec![(0, wording.into())],
+            forgotten: false,
+            merged_into: into.map(Into::into),
+        };
+    let map = RestoreMap::from_names(vec![
+        name("a", "PERSON_1", false, "Anna", None),
+        name("b", "PERSON-1", true, "Anna Petrova", Some("a")),
+    ]);
+    assert_eq!(map.exact_aliases("PERSON-1 signed."), ["PERSON-1"]);
+    assert_eq!(map.exact_aliases("PERSON_1 signed."), ["PERSON_1"]);
+}
+
 /// A review over `door` with `text`.
 fn over(door: Arc<dyn Names>, text: &str) -> Review {
     let mut review = Review::default();

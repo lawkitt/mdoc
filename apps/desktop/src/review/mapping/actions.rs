@@ -428,7 +428,7 @@ impl DocumentView {
     ) -> Result<MappingChange, String> {
         // A tab out of its Project refuses only what its own mapping holds.
         let names = match self.project.link() {
-            Some(_) => self.pii.review.known_names(),
+            Some(_) => self.pii.review.names().names(),
             None => Vec::new(),
         };
         let names = names.as_slice();
@@ -774,7 +774,7 @@ impl DocumentView {
 /// before, stays its own; a rename to it is refused with the reason. The
 /// name's own alias, or one it held before, is not refused.
 fn refuse_held(
-    names: &[mdoc_pii::restore::ExportedIdentity],
+    names: &[mdoc_pii::names::NameView],
     review: &mdoc_pii::Review,
     id: u64,
     alias: &str,
@@ -782,10 +782,14 @@ fn refuse_held(
     let Some(key) = review.identity(id).map(|i| i.key.as_str()) else {
         return Ok(());
     };
+    // The name it is merged into holds its alias with it.
+    let into =
+        (names.iter().find(|name| name.id == key)).and_then(|name| name.merged_into.as_deref());
     let held = names.iter().any(|name| {
         name.id != key
-            && !name.absorbed.iter().any(|a| a == key)
-            && (name.alias == alias || name.previous.iter().any(|p| p == alias))
+            && !name.forgotten
+            && into != Some(name.id.as_str())
+            && (name.alias == alias || name.earlier.iter().any(|p| p == alias))
     });
     match held {
         true => Err(text::alias_held(alias)),

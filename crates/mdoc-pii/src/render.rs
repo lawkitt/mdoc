@@ -122,7 +122,7 @@ impl Review {
     /// linked into it, as a restore map takes them: a group whose shown
     /// name has no wording restores its members' fullest.
     pub fn known_names(&self) -> Vec<ExportedIdentity> {
-        crate::restore::restorable(&self.names.names.names())
+        crate::restore::exported_of(&self.names.names.names())
     }
 
     /// Its door's names, as readiness, `check_selection` and its proposals

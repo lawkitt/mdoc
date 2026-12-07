@@ -161,6 +161,10 @@ impl NamesTable {
     fn view_of(&self, id: &str) -> Option<NameView> {
         self.name(id).map(Name::view)
     }
+    /// Every name of the table as its door reads it.
+    pub fn views(&self) -> Vec<NameView> {
+        self.names.iter().map(Name::view).collect()
+    }
 }
 
 /// How a door reaches its table: reads from memory, actions as one
@@ -242,7 +246,7 @@ macro_rules! door {
                 table.shown_id(id).and_then(|shown| table.view_of(shown))
             }
             fn names(&self) -> Vec<NameView> {
-                self.current().names.iter().map(Name::view).collect()
+                self.current().views()
             }
             fn alias_holder(&self, alias: &str) -> Option<NameId> {
                 self.current().alias_holder(alias).map(str::to_string)

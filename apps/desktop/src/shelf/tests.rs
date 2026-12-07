@@ -3,23 +3,29 @@ use crate::review::refusal::Step;
 use mdoc_pii::Category;
 use std::time::Duration;
 
-fn identity(alias: &str, category: Category, originals: &[&str]) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
+fn identity(alias: &str, category: Category, originals: &[&str]) -> NameView {
+    NameView {
+        id: alias.to_lowercase(),
         alias: alias.into(),
-        previous: Vec::new(),
-        category,
         custom: false,
-        originals: originals.iter().map(|o| (*o).into()).collect(),
+        earlier: Vec::new(),
+        category,
+        wordings: (originals.iter().enumerate())
+            .map(|(n, o)| (n as u32, (*o).into()))
+            .collect(),
+        forgotten: false,
+        merged_into: None,
     }
 }
 
-fn names() -> Vec<ExportedIdentity> {
-    vec![
-        identity("PERSON_1", Category::Person, &["Anna Petrova"]),
-        identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
-    ]
+fn names() -> Restorable {
+    Restorable {
+        names: vec![
+            identity("PERSON_1", Category::Person, &["Anna Petrova"]),
+            identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
+        ],
+        pending: Vec::new(),
+    }
 }
 
 fn at(seconds: u64) -> SystemTime {
@@ -102,6 +108,7 @@ fn a_tab_without_aliases_is_not_listed_and_one_with_proposals_is_not_ready() {
     let mut pending = tab(2, "Boris Ivanov.md", "PERSON_1 met Boris Ivanov.", 2);
     pending
         .names
+        .names
         .push(identity("PERSON_2", Category::Person, &["Boris Ivanov"]));
     let row = ShelfDocument::of_tab(pending).unwrap();
     assert_eq!(row.readiness, Readiness::LeftToReview(2));
@@ -129,6 +136,7 @@ fn a_kept_original_or_a_scan_in_progress_keeps_an_open_tab_from_leaving() {
     // A kept name stays masked in the title of a row that is not ready.
     let mut titled = tab(3, "Boris Ivanov.md", "PERSON_1 met ORG_1.", 1);
     titled
+        .names
         .names
         .push(identity("PERSON_2", Category::Person, &["Boris Ivanov"]));
     assert_eq!(ShelfDocument::of_tab(titled).unwrap().title, "PERSON_2.md");
@@ -240,7 +248,7 @@ fn a_stored_document_is_ready_only_when_the_outbound_check_passes() {
     assert_eq!(moved.text_for_ai(), None);
     // Moved where a name it holds as written is known: opening it leaves
     // that name to review, so it does not say "open it to share".
-    let written = format!("{text} {}", names()[0].originals[0]);
+    let written = format!("{text} {}", names().names[0].wordings[0].1);
     let known = ShelfDocument::of_stored(StoredDocument {
         moved: true,
         ..stored(9, "b", &written, Err(mdoc_vault::Readiness::NotReviewed))
@@ -458,7 +466,7 @@ fn restore_clipboard_uses_one_project_and_counts_what_it_did() {
 }
 
 fn preview_of(text: &str) -> Option<Preview> {
-    preview_lines(text, &RestoreMap::new(names()))
+    preview_lines(text, &RestoreMap::from_restorable(names()))
 }
 
 #[test]
@@ -607,7 +615,7 @@ fn a_preview_never_shows_an_original_even_one_the_syntax_split() {
         "ORG_1 met Anna \u{a0}**Petrova** about the agreement today.",
     ] {
         let preview = preview_of(text).unwrap();
-        let map = RestoreMap::new(names());
+        let map = RestoreMap::from_restorable(names());
         assert_eq!(map.known_names(&preview.text), 0, "{}", preview.text);
         assert!(!preview.text.contains("**"), "{}", preview.text);
         for part in ["Anna", "Petrova", "&#"] {
@@ -629,6 +637,7 @@ fn replaced_counts_mentions_and_its_breakdown_distinct_names() {
     );
     // The Project lists the same person again.
     open.names
+        .names
         .push(identity("PERSON_1", Category::Person, &["Anna Petrova"]));
     let row = ShelfDocument::of_tab(open).unwrap();
     assert_eq!(row.replaced_count(), 3, "an unknown token is no mention");
@@ -657,7 +666,7 @@ fn the_display_title_drops_only_a_markdown_extension() {
 /// the preview has collapsed it.
 #[test]
 fn a_preview_masks_an_original_stored_with_odd_spacing() {
-    let names = RestoreMap::new(vec![identity(
+    let names = RestoreMap::from_names(vec![identity(
         "PERSON_1",
         Category::Person,
         &["Anna  Petrova", "Boris\u{a0}Ivanov"],
@@ -777,7 +786,7 @@ fn a_single_huge_line_is_read_only_up_to_the_limit() {
 /// furniture, so the name is still masked whole.
 #[test]
 fn an_initial_on_its_own_line_keeps_the_name_masked() {
-    let names = RestoreMap::new(vec![identity("PERSON_2", Category::Person, &["J. Smith"])]);
+    let names = RestoreMap::from_names(vec![identity("PERSON_2", Category::Person, &["J. Smith"])]);
     let preview = preview_lines(
         "J.\nSmith signed the agreement with the employer today.\n",
         &names,
@@ -851,4 +860,20 @@ fn indented_code_is_not_prose() {
             .text,
         "PERSON_1 signed the agreement. ORG_1 paid the agreed fee today."
     );
+}
+
+/// Codex on #1720, finding 2: two names merged into one are one name in
+/// the breakdown, each of their mentions counted.
+#[test]
+fn a_merged_names_tokens_count_as_one_name() {
+    let mut open = tab(1, "a.md", "PERSON_1 met PERSON_2.", 0);
+    let mut boris = identity("PERSON_2", Category::Person, &["Ann P."]);
+    boris.merged_into = Some("person_1".into());
+    open.names.names = vec![
+        identity("PERSON_1", Category::Person, &["Anna Petrova"]),
+        boris,
+    ];
+    open.aliases = vec!["PERSON_1", "PERSON_2"];
+    let row = ShelfDocument::of_tab(open).unwrap();
+    assert_eq!(row.replaced, [(Category::Person, 1)]);
 }

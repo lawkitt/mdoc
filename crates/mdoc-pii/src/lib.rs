@@ -852,7 +852,7 @@ impl Review {
     /// asked as its own name, under none of them. Other Keeps survive the
     /// move. The review is at history state `history`. Returns how many.
     pub fn repropose_kept_names(&mut self, holders: &[names::NameView], history: u64) -> usize {
-        self.repropose_kept(&restore::restorable(holders), history)
+        self.repropose_kept(&restore::exported_of(holders), history)
     }
     /// [`Self::repropose_kept_names`], its holders as an export gives them.
     pub fn repropose_kept(&mut self, holders: &[restore::ExportedIdentity], history: u64) -> usize {

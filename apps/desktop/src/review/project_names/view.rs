@@ -6,15 +6,10 @@ use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 impl DocumentView {
     /// The names its door holds, one per group: a name merged into another
-    /// shows as that one.
-    pub(crate) fn name_groups(&self) -> Vec<mdoc_pii::restore::ExportedIdentity> {
-        let names = self.pii.review.known_names();
-        let merged: std::collections::HashSet<String> = (names.iter())
-            .flat_map(|name| name.absorbed.iter().cloned())
-            .collect();
-        (names.into_iter())
-            .filter(|name| !merged.contains(&name.id))
-            .collect()
+    /// shows as that one, its wordings after the shown name's own. A group
+    /// with no wording is none.
+    pub(crate) fn name_groups(&self) -> Vec<mdoc_pii::names::NameView> {
+        crate::names::groups(&self.pii.review.names().names())
     }
 
     /// Project names this document doesn't mention, folded under the panel
@@ -89,7 +84,7 @@ impl DocumentView {
                                                 .flex_1()
                                                 .min_w_0()
                                                 .truncate()
-                                                .child(c.wording().to_string()),
+                                                .child(c.wordings[0].1.to_string()),
                                         )
                                         .when(unused.contains(&c.id), |v| {
                                             v.child(

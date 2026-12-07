@@ -9,56 +9,32 @@ mod tests;
 
 pub(crate) use mdoc_pii::names::{NameError, NameId, Names};
 
-/// `table`'s names, one per group as [`mdoc_vault::NamesTable::exported`]
-/// gives them, each with the ids of the names merged into it: an open
-/// member follows a merge by them.
-pub(crate) fn exported(table: &mdoc_vault::NamesTable) -> Vec<mdoc_pii::restore::ExportedIdentity> {
-    let mut groups = table.exported();
-    for group in &mut groups {
-        group.absorbed = (table.names.iter())
-            .filter(|name| !name.forgotten() && name.id != group.id)
-            .filter(|name| table.shown_id(&name.id) == Some(group.id.as_str()))
-            .map(|name| name.id.clone())
-            .collect();
-    }
-    groups
-}
-
-/// `table`'s names as a restore map takes them, like a tab's
-/// [`mdoc_pii::Review::known_names`]: one per name with a wording, and each
-/// name one of those is merged into on the way to the name it shows as,
-/// with the ids merged into it. A token restores to its group's primary
-/// wording, and a merged name's wording pseudonymizes to its group's alias.
-pub(crate) fn known(table: &mdoc_vault::NamesTable) -> Vec<mdoc_pii::restore::ExportedIdentity> {
-    use std::collections::HashSet;
-    let live = |name: &&mdoc_vault::names::Name| name.wordings.iter().any(Option::is_some);
-    let mut kept: HashSet<&str> = HashSet::new();
-    for name in table.names.iter().filter(live) {
-        kept.insert(&name.id);
-        let mut at = name.merged_into.as_deref();
-        while let Some(id) = at.filter(|id| kept.insert(id)) {
-            at = table
-                .name(id)
-                .and_then(|other| other.merged_into.as_deref());
+/// `names` one per group, as a door gives them: each shown name not
+/// forgotten, its wordings followed by those of the names merged into it.
+/// A group with no wording is none.
+pub(crate) fn groups(names: &[mdoc_pii::names::NameView]) -> Vec<mdoc_pii::names::NameView> {
+    let shown = |name: &mdoc_pii::names::NameView| {
+        let mut at = name;
+        for _ in 0..names.len() {
+            match (at.merged_into.as_deref()).and_then(|id| names.iter().find(|n| n.id == id)) {
+                Some(into) => at = into,
+                None => break,
+            }
+        }
+        at.id.clone()
+    };
+    let mut groups: Vec<_> = (names.iter())
+        .filter(|name| name.merged_into.is_none() && !name.forgotten)
+        .cloned()
+        .collect();
+    for name in names.iter().filter(|name| name.merged_into.is_some()) {
+        let root = shown(name);
+        if let Some(group) = groups.iter_mut().find(|group| group.id == root) {
+            group.wordings.extend(name.wordings.iter().cloned());
         }
     }
-    (table.names.iter())
-        .filter(|name| kept.contains(name.id.as_str()))
-        .map(|name| mdoc_pii::restore::ExportedIdentity {
-            id: name.id.clone(),
-            absorbed: (table.names.iter())
-                .filter(|other| other.merged_into.as_ref() == Some(&name.id))
-                .map(|other| other.id.clone())
-                .collect(),
-            alias: name.alias.clone(),
-            previous: name.earlier.clone(),
-            category: name.category,
-            custom: name.custom,
-            originals: (name.wordings.iter().flatten())
-                .map(|w| std::sync::Arc::from(w.as_str()))
-                .collect(),
-        })
-        .collect()
+    groups.retain(|group| !group.wordings.is_empty());
+    groups
 }
 
 /// The identity of `review` that shows name `id`, one with mentions

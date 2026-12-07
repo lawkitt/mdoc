@@ -14,7 +14,10 @@ use crate::{
     names::{self, NamesTable, Owner},
     records::Document,
 };
-use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
+use mdoc_pii::{
+    names::NameView,
+    restore::{ExportedIdentity, RestoreMap},
+};
 use sha2::Digest;
 use std::ops::Range;
 
@@ -117,7 +120,7 @@ impl Document {
                 sent.replace_range(range, &blank);
             }
         }
-        match RestoreMap::new(known.counted()).known_names(&sent) {
+        match RestoreMap::from_names(known.counted()).known_names(&sent) {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,
             0 => Readiness::ChangedSinceReview,
             missed => Readiness::NamesNotReplaced(missed),
@@ -127,10 +130,13 @@ impl Document {
 
 /// The names a document is checked against, read with it under one lock.
 struct Known {
-    /// Every wording of its owner's table but those it marked Not a name.
-    identities: Vec<ExportedIdentity>,
-    /// Every one, for the aliases a reopened document relinks.
-    exported: Vec<ExportedIdentity>,
+    /// The wordings it marked Not a name, which the table keeps for
+    /// another document's sake.
+    not_names: Vec<String>,
+    /// Every name of the table as its door reads it, each with the name it
+    /// shows as: what a text it sends may not hold written out, and the
+    /// aliases a reopened document relinks.
+    names: Vec<(NameView, String)>,
     /// The revision of the table read.
     revision: u64,
     /// The edits that make each replaced occurrence the alias its name
@@ -160,9 +166,62 @@ impl Known {
             .collect()
     }
 
-    /// Every name a text it sends may not hold written out.
-    fn counted(&self) -> Vec<ExportedIdentity> {
-        self.without_left_off(&self.exported)
+    /// Every name a text it sends may not hold written out, without the
+    /// wordings it may leave off now, each in its own group only.
+    fn counted(&self) -> Vec<NameView> {
+        (self.names.iter())
+            .map(|(name, shown)| {
+                let mut name = name.clone();
+                let left = |o: &str| (self.left_off.iter()).any(|(g, w)| g == shown && w == o);
+                name.wordings.retain(|(_, wording)| !left(wording));
+                name
+            })
+            .collect()
+    }
+
+    /// Its names one per group, as [`Vault::known_identities`] hands them
+    /// on until B4 (#1624): under the shown name's alias, its members'
+    /// aliases and earlier ones as `previous`, every wording but those it
+    /// marked Not a name. A group with none gives none.
+    fn exported(&self) -> Vec<ExportedIdentity> {
+        let mut groups: Vec<ExportedIdentity> = Vec::new();
+        for (name, shown) in self.names.iter().filter(|(name, _)| !name.forgotten) {
+            let Some((root, _)) = self.names.iter().find(|(root, _)| root.id == *shown) else {
+                continue;
+            };
+            let at = match groups.iter().position(|group| group.id == root.id) {
+                Some(at) => at,
+                None => {
+                    groups.push(ExportedIdentity {
+                        id: root.id.clone(),
+                        absorbed: Vec::new(),
+                        alias: root.alias.clone(),
+                        previous: Vec::new(),
+                        category: root.category,
+                        custom: root.custom,
+                        originals: Vec::new(),
+                    });
+                    groups.len() - 1
+                }
+            };
+            let group = &mut groups[at];
+            if name.id != root.id {
+                group.previous.push(name.alias.clone());
+            }
+            group.previous.extend(name.earlier.iter().cloned());
+            group.originals.extend(
+                (name.wordings.iter())
+                    .map(|(_, wording)| wording.clone())
+                    .filter(|wording| !self.not_names.iter().any(|w| w == wording.as_ref())),
+            );
+        }
+        groups.retain(|group| !group.originals.is_empty());
+        groups
+    }
+
+    /// Every name of the table as its door reads it.
+    fn views(&self) -> Vec<NameView> {
+        self.names.iter().map(|(name, _)| name.clone()).collect()
     }
 }
 
@@ -204,16 +263,15 @@ impl Known {
     /// a name (`not_names`), which the table keeps for another document's
     /// sake, as it reopens without them.
     fn of(table: &NamesTable, not_names: &[String]) -> Self {
-        let exported = table.exported();
-        let identities = (exported.iter().cloned())
-            .filter_map(|mut identity| {
-                (identity.originals).retain(|o| !not_names.iter().any(|w| w == o.as_ref()));
-                (!identity.originals.is_empty()).then_some(identity)
+        let names = (table.views().into_iter())
+            .map(|name| {
+                let shown = table.shown_id(&name.id).unwrap_or(&name.id).to_string();
+                (name, shown)
             })
             .collect();
         Self {
-            identities,
-            exported,
+            not_names: not_names.to_vec(),
+            names,
             revision: table.revision,
             render: Some(Vec::new()),
             exempt: Vec::new(),
@@ -233,7 +291,7 @@ impl Vault {
         let _lock = self.held_lock()?;
         let document = self.document(id)?;
         let known = self.known_of(&document)?;
-        Ok(known.without_left_off(&known.identities))
+        Ok(known.without_left_off(&known.exported()))
     }
 
     /// Whether the Document `id`, as stored, may leave for an AI now:
@@ -486,7 +544,7 @@ fn checked_for_ai(mut document: Document, known: &Known) -> Result<AiText, Readi
     document.markdown = rendered(&document.markdown, render, &[]).0;
     // The aliases a reopened document relinks as applied, as the editor's
     // Copy for AI names them.
-    let names = RestoreMap::new(known.exported.clone());
+    let names = RestoreMap::from_names(known.views());
     let note = mdoc_pii::handoff::note_for(names.exact_aliases(&document.markdown));
     Ok(AiText {
         note,

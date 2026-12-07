@@ -11,7 +11,7 @@ use crate::{
     workspace::{PasteAiResponse, PseudonymizeClipboard, RestoreClipboard},
 };
 use gpui::{App, Context, Window};
-use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
+use mdoc_pii::restore::{Pending, Restorable, RestoreMap};
 use std::sync::Arc;
 
 /// Unresolved-token annotations: bit 62 plus the token's start offset.
@@ -52,31 +52,34 @@ impl DocumentView {
     /// (#1451), nor a wording an Undo left off here, by group and wording
     /// (#1527 Decision 55). Any of them left in the text keeps the tab from
     /// being ready.
-    pub(crate) fn known_identities(&self) -> Vec<ExportedIdentity> {
+    /// Its door's names, the tab's Project's or its own: what Restore and
+    /// Pseudonymize Clipboard use.
+    pub(crate) fn door_names(&self) -> Restorable {
+        Restorable {
+            names: self.pii.review.names().names(),
+            pending: Vec::new(),
+        }
+    }
+    pub(crate) fn known_identities(&self) -> Restorable {
         let review = &self.pii.review;
         let off = self.left_off();
-        let mut names = review.known_names();
+        let mut names = review.names().names();
         for name in &mut names {
             let id = name.id.clone();
-            name.originals.retain(|wording| !off(&id, wording));
+            name.wordings.retain(|(_, wording)| !off(&id, wording));
         }
-        names.extend(
-            (review.known_variants())
-                .filter(|variant| {
-                    let key = review.identity(variant.identity).map(|i| i.key.as_str());
-                    !key.is_some_and(|key| off(key, &variant.original))
-                })
-                .map(|variant| ExportedIdentity {
-                    id: String::new(),
-                    absorbed: Vec::new(),
-                    alias: variant.replacement.clone(),
-                    previous: Vec::new(),
-                    category: variant.category,
-                    custom: false,
-                    originals: vec![variant.original.clone()],
-                }),
-        );
-        names
+        let pending = (review.known_variants())
+            .filter(|variant| {
+                let key = review.identity(variant.identity).map(|i| i.key.as_str());
+                !key.is_some_and(|key| off(key, &variant.original))
+            })
+            .map(|variant| Pending {
+                alias: variant.replacement.clone(),
+                category: variant.category,
+                wording: variant.original.clone(),
+            })
+            .collect();
+        Restorable { names, pending }
     }
     /// Pending mentions as readiness counts them: a wording an Undo left
     /// off here is proposed but excused (#1527 Decision 55).
@@ -128,7 +131,8 @@ impl DocumentView {
     /// How many known names the text still holds as written: what keeps an
     /// applied tab from being ready, as the shelf counts it.
     pub(crate) fn names_not_replaced(&self, cx: &App) -> usize {
-        RestoreMap::new(self.known_identities()).known_names(self.editor.read(cx).text())
+        RestoreMap::from_restorable(self.known_identities())
+            .known_names(self.editor.read(cx).text())
     }
     /// The current text after the placeholder note: what Copy for AI, the
     /// shelf and a drag hand out once the Vault's check of it passes.
@@ -286,8 +290,8 @@ impl DocumentView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let identities = self.pii.review.known_names();
-        if identities.is_empty() {
+        let names = self.door_names();
+        if !knows_a_wording(&names.names) {
             self.show_clipboard_notice(text::NO_NAMES_TO_REPLACE.into(), cx);
             cx.emit(crate::workspace::TabEvent::Project(
                 crate::workspace::ProjectEvent::MappingMissing,
@@ -298,7 +302,7 @@ impl DocumentView {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
-        let (replaced, count) = RestoreMap::new(identities).pseudonymize(&text);
+        let (replaced, count) = RestoreMap::from_restorable(names).pseudonymize(&text);
         if count > 0 {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(replaced));
         }
@@ -317,8 +321,8 @@ impl DocumentView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let identities = self.pii.review.known_names();
-        if identities.is_empty() {
+        let names = self.door_names();
+        if !knows_a_wording(&names.names) {
             self.show_clipboard_notice(text::NO_NAMES_TO_RESTORE.into(), cx);
             cx.emit(crate::workspace::TabEvent::Project(
                 crate::workspace::ProjectEvent::MappingMissing,
@@ -329,7 +333,7 @@ impl DocumentView {
             self.show_clipboard_notice(text::CLIPBOARD_HAS_NO_TEXT.into(), cx);
             return;
         };
-        let restored = crate::shelf::restore_clipboard(&text, identities);
+        let restored = crate::shelf::restore_clipboard(&text, names);
         if restored.text != text {
             cx.write_to_clipboard(crate::review::restored_clipboard::item(
                 restored.text.clone(),
@@ -390,7 +394,7 @@ impl DocumentView {
         action: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.pii.review.known_names().is_empty() {
+        if knows_a_wording(&self.pii.review.names().names()) {
             return true;
         }
         self.error = Some(text::needs_aliases(action));
@@ -415,4 +419,9 @@ impl DocumentView {
             None => {}
         }
     }
+}
+
+/// Some name of `names` holds a wording: one a restore map takes.
+pub(crate) fn knows_a_wording(names: &[mdoc_pii::names::NameView]) -> bool {
+    names.iter().any(|name| !name.wordings.is_empty())
 }

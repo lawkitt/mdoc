@@ -37,7 +37,7 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   and the handle drops the `VaultNames` of an owner that is gone.
 - A phone session holds the same `VaultNames` as the app's other open
   documents of that owner; its save's follow-and-retry loop goes.
-- A dismissed hint is a pair of ids, `Project.dismissed_hints:
+- A dismissed hint is a pair of ids, `Project.dismissed_hint_ids:
   Vec<(NameId, NameId)>`, not of wordings: a Forget then leaves no
   wording of the name in its Project's record, with nothing to scrub.
   A phone's save adds them, as today; an Unfiled document's stay in its
