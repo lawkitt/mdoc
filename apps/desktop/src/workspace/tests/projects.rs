@@ -3,6 +3,7 @@
 //! Project, and what the Vault and the session keep (`Projects`).
 pub(super) mod export_project;
 pub(super) mod folder_sheet;
+mod forgotten_redo;
 pub(super) mod move_into;
 mod names_at_once;
 mod names_list;

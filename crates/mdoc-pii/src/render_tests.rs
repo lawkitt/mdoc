@@ -537,3 +537,35 @@ fn a_forget_elsewhere_with_nothing_to_render_still_restores_nothing() {
     assert_eq!(held(&review), 0, "after an Undo");
     assert_eq!(restored(&review, &own), own);
 }
+
+/// Codex on #1708: a name forgotten from the names list (its replaced
+/// occurrences kept, `forget_project_identity`) shows in clear after no
+/// Undo or Redo: each one's render puts its alias back (#1698).
+#[test]
+fn a_name_forgotten_here_stays_replaced_through_undo_redo_undo() {
+    let (mut review, mut editor, _, _, bob) = ann_and_bob();
+    review.forget_project_identity(&bob);
+    let mut travel = |review: &mut Review, undo: bool| {
+        let forgotten = review.forgotten();
+        editor.travel(review, undo);
+        let rendering = review.rendering_forgotten(forgotten, &editor.text);
+        if !rendering.is_empty() {
+            editor.render(review, rendering);
+        }
+        (editor.text.clone(), occurrences(review, &editor.text))
+    };
+    let shown = |text: &str, replaced: &[&str]| {
+        (
+            text.to_string(),
+            replaced.iter().map(|r| r.to_string()).collect::<Vec<_>>(),
+        )
+    };
+    let undone = shown("Ann met PERSON_2.", &["PERSON_2"]);
+    assert_eq!(travel(&mut review, true), undone);
+    // Redo knows the forgotten name's occurrence again, so the next Undo
+    // can keep it replaced.
+    let done = shown("PERSON_1 met PERSON_2.", &["PERSON_1", "PERSON_2"]);
+    assert_eq!(travel(&mut review, false), done);
+    assert_eq!(travel(&mut review, true), undone);
+    assert_eq!(saved_names(&review, &editor.text), [bob]);
+}
