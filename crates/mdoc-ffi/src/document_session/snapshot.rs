@@ -313,10 +313,13 @@ pub(super) fn of(
     let names = door.names();
     let forgotten = |key: &str| (names.iter()).any(|name| name.id == key && name.forgotten);
     let restore = mdoc_pii::restore::RestoreMap::from_names(names.clone());
-    let restored = |alias: &str| {
-        let mut restoration = restore.restore(alias);
-        let whole = restoration.edits.len() == 1 && restoration.edits[0].0 == (0..alias.len());
-        whole.then(|| restoration.edits.swap_remove(0).1)
+    // What restore puts back for a name's own alias: its group's primary
+    // wording, read under the name itself, never another name the alias
+    // also reads as.
+    let restored = |key: &str, alias: &str| {
+        let index = (restore.identities().iter()).position(|identity| identity.id == key)?;
+        let restored = restore.restore_read(alias, &[(0..alias.len(), Some(index))]);
+        (restored.restored.len() == 1).then_some(restored.text)
     };
     let first: HashMap<u64, u64> = mentions.iter().rev().fold(HashMap::new(), |mut first, m| {
         if let Some(id) = m.identity {
@@ -333,7 +336,9 @@ pub(super) fn of(
             if !identity.key.is_empty() && forgotten(&identity.key) {
                 return None;
             }
-            let mut originals: Vec<String> = restored(&identity.alias).into_iter().collect();
+            let mut originals: Vec<String> = restored(&identity.key, &identity.alias)
+                .into_iter()
+                .collect();
             let mut own: Vec<&str> = (mentions.iter())
                 .filter(|m| m.identity == Some(id) && m.state != MentionState::Kept)
                 .map(|m| m.original.as_str())
@@ -386,6 +391,12 @@ pub(super) fn of(
         if m.state != MentionState::Kept || m.alias.is_none() {
             continue;
         }
+        // The same rules as an active row: no row for a forgotten name,
+        // and what restore puts back first, then the kept wordings.
+        let key = review.identity(id).map(|identity| identity.key.as_str());
+        if key.is_some_and(|key| !key.is_empty() && forgotten(key)) {
+            continue;
+        }
         match kept_identities.iter_mut().find(|row| row.id == id) {
             Some(row) => {
                 if !row.originals.contains(&m.original) {
@@ -398,7 +409,17 @@ pub(super) fn of(
                 id,
                 alias: m.alias.clone().unwrap_or_default(),
                 category: m.category,
-                originals: vec![m.original.clone()],
+                originals: {
+                    let alias = m.alias.as_deref().unwrap_or_default();
+                    let mut originals: Vec<String> = key
+                        .and_then(|key| restored(key, alias))
+                        .into_iter()
+                        .collect();
+                    if !originals.contains(&m.original) {
+                        originals.push(m.original.clone());
+                    }
+                    originals
+                },
                 mentions: 1,
                 proposed: 0,
                 owner: None,

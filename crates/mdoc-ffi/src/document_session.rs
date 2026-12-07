@@ -28,7 +28,6 @@ pub use editing::Typed;
 #[cfg(test)]
 pub(crate) use intake::BEFORE_KEEPING;
 pub(crate) use intake::Source;
-use mdoc_pii::restore::RestoreMap;
 pub use origin::{DocumentOrigin, first_line_title};
 use review::ReviewText;
 pub(crate) use review::{Counts, ReviewDoor};
@@ -595,7 +594,7 @@ impl DocumentSession {
     pub fn restore_reply(&self, reply: String) -> Result<RestoredReply, CoreError> {
         self.read_document(|document| {
             let names = document.review.review.names().names();
-            RestoredReply::of(&RestoreMap::from_names(names), &reply)
+            RestoredReply::of_names(names, &reply)
         })
     }
 }
