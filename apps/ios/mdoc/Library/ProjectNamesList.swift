@@ -5,23 +5,21 @@ import SwiftUI
 /// names with Unmerge (Decision 48), the names apart from it that hold one
 /// of its wordings with Merge (Decisions 25 and 75), Rename, refused for an
 /// alias another name holds or held (Decision 27), and Forget, which asks
-/// first (Decision 39). The actions show only where the names can change:
-/// on the real core not before #1642.
+/// first (Decision 39). The names are the Vault's table's (#1642).
 struct ProjectNamesList: View {
     let names: NamesListModel
     /// The rows matching the search, read once by the page.
     let groups: [(Category, [NameRow])]
-    let changes: Bool
 
     var body: some View {
         ForEach(groups, id: \.0) { category, rows in
             Section(category.label) {
                 ForEach(rows) { row in
-                    ProjectNameRowView(row: row, canChange: changes, refusal: names.refusals[row.id]) {
+                    ProjectNameRowView(row: row, refusal: names.refusals[row.id]) {
                         names.act(on: row, $0)
                     }
-                    .contextMenu { if changes { menu(row) } }
-                    .swipeActions { if changes { menu(row) } }
+                    .contextMenu { menu(row) }
+                    .swipeActions { menu(row) }
                 }
             }
         }
@@ -33,8 +31,10 @@ struct ProjectNamesList: View {
             names.newAlias = row.name.alias
             names.renaming = row.name
         }
+        // The group as it shows now: Forget erases it, or nothing when
+        // another window changed it before the answer (ADR 0130).
         Button("Forget identity…", systemImage: "trash", role: .destructive) {
-            names.forgetting = row.name
+            names.forgetting = row
         }
     }
 }
@@ -48,19 +48,29 @@ final class NamesListModel {
     let projectID: ProjectID
     /// What the last action on a row refused, shown under that row.
     var refusals: [String: NameRefusal] = [:]
+    /// An action refused because its group changed meanwhile, shown on the
+    /// page: the row it was for may be merged, forgotten or gone since
+    /// (ADR 0130).
+    var changedMeanwhile = false
     var renaming: NameView?
     var newAlias = ""
-    var forgetting: NameView?
+    /// The group Forget asks about, as it showed when asked.
+    var forgetting: NameRow?
 
     init(library: LibraryModel, projectID: ProjectID) {
         self.library = library
         self.projectID = projectID
     }
 
-    /// The names, and their rows, read once from the page's `details`.
-    func read(_ details: ProjectDetails) -> (names: any ProjectNames, rows: [NameRow]) {
-        let names = library.names(of: projectID, details: details)
-        return (names, NameRow.rows(names.names(), inUse: names.namesInUse()))
+    /// The rows, read once for the page: `.failure` when reading the
+    /// names failed, which the page shows in place of the list.
+    func read() -> Result<[NameRow], NameRefusal> {
+        library.nameRows(of: projectID)
+    }
+
+    /// The names read again as stored, when the list shows.
+    func reload() {
+        library.reloadNames(of: projectID)
     }
 
     func act(on row: NameRow, _ action: ProjectNameRowView.Action) {
@@ -82,15 +92,19 @@ final class NamesListModel {
     }
 
     func forget() {
-        guard let name = forgetting else { return }
-        act(on: name.id) { try $0.forget(name.id) }
+        guard let row = forgetting else { return }
+        act(on: row.id) { try $0.forget(row.name.id, seen: [row.name.id] + row.members.map(\.id)) }
     }
 
     /// A refusal stays under its row until an action is done: then every
     /// refusal may be out of date, and they all go.
     private func act(on row: String, _ action: (any ProjectNames) throws -> Void) {
         if let refusal = library.changeNames(of: projectID, action) {
-            refusals[row] = refusal
+            if refusal == .changed {
+                changedMeanwhile = true
+            } else {
+                refusals[row] = refusal
+            }
         } else {
             refusals = [:]
             Haptics.decision()
@@ -113,16 +127,19 @@ struct NamesListDialogs: ViewModifier {
                 Button("Save") { names.rename() }
             }
             .confirmationDialog(
-                names.forgetting.map { String(localized: "Forget identity “\($0.alias)”?") } ?? "",
+                names.forgetting.map { String(localized: "Forget identity “\($0.name.alias)”?") } ?? "",
                 isPresented: present($names.forgetting), titleVisibility: .visible
             ) {
                 Button("Forget Identity", role: .destructive) { names.forget() }
             } message: {
                 Text("Its originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone.")
             }
+            .alert(NameRefusal.changed.message, isPresented: $names.changedMeanwhile) {
+                Button("OK", role: .cancel) {}
+            }
     }
 
-    private func present(_ item: Binding<NameView?>) -> Binding<Bool> {
+    private func present<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
         Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
 }
@@ -138,7 +155,6 @@ struct ProjectNameRowView: View {
     }
 
     let row: NameRow
-    let canChange: Bool
     let refusal: NameRefusal?
     let act: (Action) -> Void
 
@@ -174,7 +190,7 @@ struct ProjectNameRowView: View {
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("project-name-refusal")
                 // Only while a duplicate of that category is still apart.
-                if case .otherCategory(let theirs) = refusal, canChange, theirs != row.name.category,
+                if case .otherCategory(let theirs) = refusal, theirs != row.name.category,
                    row.duplicates.contains(where: { $0.other.category == theirs }) {
                     Button("Change to \(theirs.label)") { act(.changeCategory(theirs)) }
                         .font(Typography.caption)
@@ -196,19 +212,17 @@ struct ProjectNameRowView: View {
             : String(localized: "Same name as \(other.alias) (\(other.category.label))")
     }
 
-    /// A line under the row with its action, when the names can change.
+    /// A line under the row with its action.
     private func line(_ text: String, button: LocalizedStringKey, id: String, action: @escaping () -> Void) -> some View {
         HStack(spacing: Space.s) {
             Text(text)
                 .font(Typography.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: Space.xs)
-            if canChange {
-                Button(button, action: action)
-                    .font(Typography.caption)
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier(id)
-            }
+            Button(button, action: action)
+                .font(Typography.caption)
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier(id)
         }
     }
 }

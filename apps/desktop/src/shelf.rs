@@ -21,7 +21,10 @@ pub(crate) use state::{
 #[cfg(test)]
 use {
     crate::workspace::ProjectLink,
-    mdoc_pii::restore::{ExportedIdentity, RestoreMap},
+    mdoc_pii::{
+        names::NameView,
+        restore::{Restorable, RestoreMap},
+    },
     mdoc_store::document_id::VaultId,
     preview::{PARAGRAPH_BYTES, PREVIEW_CHARS, preview_lines},
     std::time::SystemTime,

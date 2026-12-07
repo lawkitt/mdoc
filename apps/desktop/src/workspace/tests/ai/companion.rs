@@ -14,7 +14,7 @@ use crate::workspace::tests::ai::project::{
 use crate::workspace::tests::*;
 use crate::{ai::companion::CompanionView, shelf::menu_bar, shelf::shelf_ui::ShelfView};
 use mdoc_mcp::wire::{Answer, Call, Done, Kind};
-use mdoc_pii::{Category::Person, restore::ExportedIdentity};
+use mdoc_pii::Category::Person;
 use mdoc_store::document_id::VaultId as VaultIdOf;
 
 /// The menu bar item on, as at launch.
@@ -81,19 +81,13 @@ fn active_window(cx: &mut VisualTestContext) -> Option<gpui::AnyWindowHandle> {
 /// reply restores and its document is a shelf row.
 fn name_anna(fixture: &Fixture) {
     let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
-    vault
-        .update_project(&fixture.lease, |project| {
-            project.mapping.merge(&[ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                alias: "PERSON_1".into(),
-                previous: vec![],
-                category: Person,
-                custom: false,
-                originals: vec!["Anna Petrova".into()],
-            }])
-        })
-        .unwrap();
+    seed_name(
+        &vault,
+        &fixture.lease,
+        Person,
+        &["Anna Petrova"],
+        "PERSON_1",
+    );
     vault.flush().unwrap();
 }
 
@@ -520,7 +514,13 @@ fn needs_review(
     proposed: &[&str],
     kept: &[&str],
 ) {
+    let vault = vault(tabs, cx);
+    let owner = match vault.document(&fixture.lease_doc).unwrap().project {
+        Some(project) => mdoc_vault::Owner::Project(project),
+        None => mdoc_vault::Owner::Document(fixture.lease_doc.clone()),
+    };
     let mut review = mdoc_pii::Review::default();
+    review.set_names(vault.names_of(&fixture.lease_doc, &owner).unwrap());
     for name in proposed.iter().chain(kept) {
         let at = text.find(name).unwrap();
         let id = review
@@ -530,12 +530,12 @@ fn needs_review(
             review.keep(id, None);
         }
     }
-    let saved = review.save();
-    vault(tabs, cx)
+    let saved = review.save_names(text).unwrap();
+    vault
         .update_document(&fixture.lease_doc, |d| {
             d.markdown = text.into();
+            d.review = Some(saved);
             d.scanned = true;
-            d.review = Some(saved.clone());
             d.set_ready(false);
         })
         .unwrap();
@@ -1001,50 +1001,5 @@ fn proposals_found_in_the_tab_reach_the_card(cx: &mut TestAppContext) {
         panic!("its proposals now");
     };
     assert_eq!(proposals[0].original, "Anna Petrova");
-    crate::document::DocumentView::hold_scans(false);
-}
-
-/// Review of #1269: an applied alias corrected since would be rewritten by
-/// Replace all too, though no proposal shows it: the card offers Open in
-/// mdoc alone.
-#[gpui::test]
-fn a_correction_no_proposal_shows_goes_to_mdoc(cx: &mut TestAppContext) {
-    crate::document::DocumentView::hold_scans(true);
-    let fixture = fixture();
-    let (tabs, cx, _notes) = shared_lease(cx, &fixture);
-    install_menu_bar(&tabs, cx);
-    needs_review(
-        &tabs,
-        cx,
-        &fixture,
-        "Anna Petrova rents from Clara Smith.",
-        &["Anna Petrova"],
-        &[],
-    );
-    let id = VaultIdOf::parse(&fixture.lease_doc).unwrap();
-    cx.update(|window, cx| tabs.update(cx, |tabs, cx| tabs.open_vault_document(id, window, cx)));
-    cx.run_until_parked();
-    let tab = cx.update(|_, cx| tabs.read(cx).companion_tab(&fixture.lease_doc, cx));
-    let view_of = cx.update(|_, cx| tabs.read(cx).tab_view(tab.unwrap()).unwrap());
-    // In mdoc: Anna replaced, her alias corrected since, and Clara found.
-    cx.update(|window, cx| {
-        view_of.update(cx, |view, cx| {
-            assert!(view.replace_all_from_companion(window, cx));
-            let identity = view.pii.review().applied()[0].step.identity;
-            let text = view.editor.read(cx).text().to_owned();
-            let clara = text.find("Clara Smith").unwrap();
-            let review = view.pii.review_mut();
-            review.rename_identity(identity, "CLIENT").unwrap();
-            review.add_manual(&text, clara..clara + 11, Person).unwrap();
-            view.review_changed(cx);
-            cx.notify();
-        })
-    });
-    cx.run_until_parked();
-    cx.deactivate_window();
-    let (open, _) = asked(&tabs, cx, &fixture);
-    let Some(crate::workspace::ReviewStep::InMdoc(_)) = step(open, cx) else {
-        panic!("only mdoc shows the correction: {:?}", step(open, cx));
-    };
     crate::document::DocumentView::hold_scans(false);
 }

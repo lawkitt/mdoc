@@ -1,10 +1,8 @@
 //! Admitting a document's names (docs/specs/names-moves.md): the tables
 //! alone, then the Vault's transaction.
 use super::*;
-use crate::{NewDocument, NewProject, Owner, Vault, VaultError};
+use crate::{NewProject, Owner, Vault};
 use mdoc_pii::Category::{Organization, Person};
-use mdoc_pii::names::Names;
-use std::sync::Arc;
 
 const KEY: [u8; 32] = [7; 32];
 
@@ -647,17 +645,6 @@ fn vault_at(root: &std::path::Path) -> Vault {
     Vault::open(root, &KEY).unwrap()
 }
 
-fn document(vault: &Vault, project: Option<&str>) -> String {
-    let document = vault.create_document(NewDocument {
-        project: project.map(str::to_string),
-        title: "Letter".into(),
-        source_kind: crate::SourceKind::Pdf,
-        origin: crate::DocumentOrigin::Ordinary,
-        markdown: "Ann Lee wrote.".into(),
-    });
-    document.unwrap().id
-}
-
 fn project(vault: &Vault) -> Owner {
     Owner::Project((vault.create_project(NewProject::default()).unwrap()).id)
 }
@@ -673,144 +660,6 @@ fn wording(door: &dyn mdoc_pii::names::Names, category: Category, wording: &str)
     }
 }
 
-#[test]
-fn admit_names_writes_the_table_joined_and_its_door_shows_it() {
-    let temp = tempfile::tempdir().unwrap();
-    let vault = vault_at(&temp.path().join("vault"));
-    let (a, b) = (project(&vault), project(&vault));
-    let document = document(&vault, Some(a.id()));
-    let ann = wording(&*vault.names(&a).unwrap(), Person, "Ann Lee");
-    let door = vault.names(&b).unwrap();
-    let uses = [ann.clone()];
-    let uses = Uses {
-        refs: &uses,
-        ..Uses::default()
-    };
-    let translation = vault.admit_names(&document, &a, &b, &uses, None).unwrap();
-    assert_eq!(translation.wordings[&ann], ann);
-    assert_eq!(door.table().revision, 1);
-    assert_eq!(wordings_of(&door.table(), &ann.name), some(&["Ann Lee"]));
-    let reread = vault_at(&temp.path().join("vault"));
-    assert_eq!(*reread.names(&b).unwrap().table(), *door.table());
-    // Again: nothing changes, nothing is written.
-    vault.admit_names(&document, &a, &b, &uses, None).unwrap();
-    assert_eq!(door.table().revision, 1);
-    // From a table the document is not in, or into its own: refused.
-    let other = project(&vault);
-    let refused = vault.admit_names(&document, &other, &b, &uses, None);
-    assert!(
-        matches!(refused, Err(VaultError::NotFound { .. })),
-        "{refused:?}"
-    );
-    let refused = vault.admit_names(&document, &a, &a, &uses, None);
-    assert!(
-        matches!(refused, Err(VaultError::AlreadyThere)),
-        "{refused:?}"
-    );
-}
-
-/// An admit that changes nothing still shows its door the ids it answers
-/// with, though another handle wrote them (review of #1631).
-#[test]
-fn admit_names_shows_its_door_what_another_handle_wrote() {
-    let temp = tempfile::tempdir().unwrap();
-    let vault = vault_at(&temp.path().join("vault"));
-    let (a, b) = (project(&vault), project(&vault));
-    let document = document(&vault, Some(a.id()));
-    let ann = wording(&*vault.names(&a).unwrap(), Person, "Ann Lee");
-    let door = vault.names(&b).unwrap();
-    let uses = [ann.clone()];
-    let uses = Uses {
-        refs: &uses,
-        ..Uses::default()
-    };
-    let other = vault_at(&temp.path().join("vault"));
-    other.admit_names(&document, &a, &b, &uses, None).unwrap();
-    assert_eq!(door.table().revision, 0);
-    let translation = vault.admit_names(&document, &a, &b, &uses, None).unwrap();
-    assert_eq!(door.table().revision, 1);
-    assert!(
-        door.table()
-            .name(&translation.wordings[&ann].name)
-            .is_some()
-    );
-}
-
-/// Decision 66: a filed document's own Unfiled table stays, and takes
-/// what a move to Unfiled brings.
-#[test]
-fn admit_names_reaches_a_filed_documents_own_table() {
-    let temp = tempfile::tempdir().unwrap();
-    let vault = vault_at(&temp.path().join("vault"));
-    let a = project(&vault);
-    let document = document(&vault, Some(a.id()));
-    let ann = wording(&*vault.names(&a).unwrap(), Person, "Ann Lee");
-    let own = Owner::Document(document.clone());
-    let uses = [ann.clone()];
-    let uses = Uses {
-        refs: &uses,
-        ..Uses::default()
-    };
-    vault.admit_names(&document, &a, &own, &uses, None).unwrap();
-    // Its door opens once it is Unfiled again.
-    vault.move_document(&document, None).unwrap();
-    let stored = vault.names(&own).unwrap().table();
-    assert_eq!(wordings_of(&stored, &ann.name), some(&["Ann Lee"]));
-}
-
-/// A stop at either side of the table's write: the table joined is wholly
-/// as it was or wholly admitted, never part of it.
-#[test]
-fn a_stopped_admit_leaves_the_table_old_or_new() {
-    use crate::{Fault, Stage};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    for (stage, lands) in [(Stage::BeforeRename, false), (Stage::AfterRename, true)] {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        let armed = Arc::new(AtomicBool::new(false));
-        let stop = armed.clone();
-        let hook = Arc::new(move |step: &crate::WriteStep<'_>| {
-            let names = step.kind == crate::ObjectKind::Names && step.stage == stage;
-            if names && stop.load(Ordering::SeqCst) {
-                Fault::Crash
-            } else {
-                Fault::Continue
-            }
-        });
-        let vault = Vault::open_with_hook(&root, &KEY, hook).unwrap();
-        let (a, b) = (project(&vault), project(&vault));
-        let document = document(&vault, Some(a.id()));
-        let source = vault.names(&a).unwrap();
-        let ann = wording(&*source, Person, "Ann Lee");
-        let bob = wording(&*source, Person, "Bob");
-        source.merge(&bob.name, &ann.name).unwrap();
-        let joined = vault.names(&b).unwrap();
-        wording(&*joined, Person, "Cy");
-        let before = (*joined.table()).clone();
-        armed.store(true, Ordering::SeqCst);
-        let uses = [ann.clone(), bob.clone()];
-        let uses = Uses {
-            refs: &uses,
-            ..Uses::default()
-        };
-        let stopped = vault.admit_names(&document, &a, &b, &uses, None);
-        assert!(matches!(stopped, Err(VaultError::Crashed)), "{stopped:?}");
-        drop((source, joined, vault));
-        let reopened = vault_at(&root);
-        let table = reopened.names(&b).unwrap().table();
-        if lands {
-            assert_eq!(table.revision, before.revision + 1);
-            assert_eq!(table.names.len(), 3);
-            assert_eq!(
-                table.name(&bob.name).unwrap().merged_into.as_deref(),
-                Some(ann.name.as_str())
-            );
-        } else {
-            assert_eq!(*table, before);
-        }
-    }
-}
-
 /// Decision 73's test: a Person arriving with a wording an Organization
 /// holds there is then held once per category, never `Several`.
 #[test]
@@ -818,8 +667,8 @@ fn a_wording_held_in_two_categories_answers_each_ask() {
     let temp = tempfile::tempdir().unwrap();
     let vault = vault_at(&temp.path().join("vault"));
     let (a, b) = (project(&vault), project(&vault));
-    let document = document(&vault, Some(a.id()));
-    let acme = wording(&*vault.names(&a).unwrap(), Person, "Acme");
+    let source = vault.names(&a).unwrap();
+    let acme = wording(&*source, Person, "Acme");
     let joined = vault.names(&b).unwrap();
     let org = wording(&*joined, Organization, "Acme");
     let uses = [acme.clone()];
@@ -827,7 +676,8 @@ fn a_wording_held_in_two_categories_answers_each_ask() {
         refs: &uses,
         ..Uses::default()
     };
-    vault.admit_names(&document, &a, &b, &uses, None).unwrap();
+    let incoming = Incoming::of(&source.table(), &uses, None);
+    vault.admit_new(&b, &incoming).unwrap();
     assert_eq!(wording(&*joined, Person, "Acme"), acme);
     assert_eq!(wording(&*joined, Organization, "Acme"), org);
     assert_eq!(joined.table().name(&acme.name).unwrap().merged_into, None);

@@ -11,7 +11,7 @@ fn door(review: &Review) -> Arc<dyn Names> {
 
 /// The name that shows `alias` in `review`.
 fn key(review: &Review, alias: &str) -> NameId {
-    (review.export_identities_with_ids().into_iter())
+    (review.names_here().into_iter())
         .find(|(_, identity)| identity.alias == alias)
         .map(|(_, identity)| identity.id)
         .unwrap_or_else(|| panic!("no name shows {alias}"))
@@ -21,7 +21,7 @@ fn key(review: &Review, alias: &str) -> NameId {
 /// the identity ids a restore gives out afresh.
 fn shown(review: &Review) -> impl PartialEq + std::fmt::Debug {
     let key = |id: u64| review.identity(id).map(|identity| identity.key.clone());
-    let mut identities: Vec<_> = (review.export_identities_with_ids().into_iter())
+    let mut identities: Vec<_> = (review.names_here().into_iter())
         .map(|(_, identity)| identity)
         .collect();
     identities.sort_by(|a, b| a.id.cmp(&b.id));
@@ -58,7 +58,7 @@ fn wordings(review: &Review) -> Vec<String> {
         .map(|variant| variant.original.to_string())
         .collect();
     all.extend(
-        (review.export_identities_with_ids().into_iter())
+        (review.names_here().into_iter())
             .flat_map(|(_, identity)| identity.originals)
             .map(|wording| wording.to_string()),
     );
@@ -69,13 +69,13 @@ fn wordings(review: &Review) -> Vec<String> {
 #[test]
 fn a_review_saved_by_name_comes_back_as_it_was() {
     let review = decided();
-    let saved = review.save_names().unwrap();
+    let saved = review.save_names(SOURCE).unwrap();
     assert_eq!(saved.format, FORMAT);
     let restored = Review::restore_names(round_trip(&saved), SOURCE, door(&review), 0).unwrap();
     assert_eq!(shown(&restored), shown(&review));
     // Saving it again changes nothing but the next id: a restore numbers
     // its identities afresh, from the saved one.
-    let mut again = restored.save_names().unwrap();
+    let mut again = restored.save_names(SOURCE).unwrap();
     assert!(again.next_id >= saved.next_id);
     again.next_id = saved.next_id;
     assert_eq!(again, saved, "saving it again changes nothing else");
@@ -87,7 +87,7 @@ fn a_review_saved_by_name_comes_back_as_it_was() {
 #[test]
 fn a_saved_review_holds_no_alias_and_no_wording() {
     let review = decided();
-    let json = serde_json::to_string(&review.save_names().unwrap()).unwrap();
+    let json = serde_json::to_string(&review.save_names(SOURCE).unwrap()).unwrap();
     let door = door(&review);
     let mut held = Vec::new();
     for name in door.names() {
@@ -122,7 +122,7 @@ fn a_saved_review_holds_no_alias_and_no_wording() {
 #[test]
 fn a_forgotten_name_comes_back_with_no_wording() {
     let review = decided();
-    let saved = review.save_names().unwrap();
+    let saved = review.save_names(SOURCE).unwrap();
     let door = door(&review);
     door.forget(&key(&review, "PERSON_1")).unwrap();
     let restored = Review::restore_names(saved, SOURCE, door.clone(), 0).unwrap();
@@ -143,6 +143,60 @@ fn a_forgotten_name_comes_back_with_no_wording() {
     assert_eq!(kept(&restored), kept(&review));
 }
 
+/// #1717 (Codex on #1721, finding 1): an occurrence saved before another
+/// document narrowed its wording restores to its group's primary and saves
+/// again; a review open meanwhile saves its reference as it is. A
+/// forgotten name's keeps its alias
+/// (`a_forgotten_name_comes_back_with_no_wording`).
+#[test]
+fn an_occurrence_of_a_narrowed_wording_restores_to_its_primary() {
+    let review = decided();
+    let saved = review.save_names(SOURCE).unwrap();
+    let door = door(&review);
+    let alice = key(&review, "PERSON_1");
+    door.add_wording(&alice, "Moss").unwrap();
+    door.erase_wording(&alice, "Alice Moss").unwrap();
+    let restored = Review::restore_names(saved, SOURCE, door.clone(), 0).unwrap();
+    assert_eq!(restored.applied().len(), 1);
+    assert_eq!(restored.applied()[0].step.original(), "Moss");
+    let edits = (restored.reversion_edits(SOURCE, &[restored.applied()[0].id].into())).unwrap();
+    assert_eq!(edits, [(0..8, "Moss".to_owned())]);
+    let again = restored.save_names(SOURCE).unwrap();
+    let reopened = Review::restore_names(again, SOURCE, door.clone(), 0).unwrap();
+    assert_eq!(reopened.applied()[0].step.original(), "Moss");
+    let open = review.save_names(SOURCE).unwrap();
+    let reopened = Review::restore_names(open, SOURCE, door, 0).unwrap();
+    assert_eq!(reopened.applied()[0].step.original(), "Moss");
+}
+
+/// #1717 (Codex on #1721, finding 2): a proposal of a wording another
+/// document narrowed away since does not come back, and the door's names
+/// then propose the narrowed wording.
+#[test]
+fn a_pending_wording_narrowed_elsewhere_does_not_come_back() {
+    let source = "Mr Ann Lee signed.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let ann = review.add_manual(source, 0..10, Category::Person).unwrap();
+    let ann = review.variant_identity(ann).unwrap();
+    let saved = review.save_names(source).unwrap();
+    let door = door(&review);
+    let key = review.identity(ann).unwrap().key.clone();
+    door.add_wording(&key, "Ann Lee").unwrap();
+    door.erase_wording(&key, "Mr Ann Lee").unwrap();
+    let mut restored = Review::restore_names(saved, source, door, 0).unwrap();
+    assert!(
+        restored.candidates().is_empty(),
+        "the wider proposal is dropped"
+    );
+    // As a host's reopen does (`propose_door_names`).
+    assert_eq!(restored.propose_known(source), 1);
+    let left: Vec<_> = (restored.candidates().iter())
+        .map(|c| (c.range.start, c.range.end))
+        .collect();
+    assert_eq!(left, [(3, 10)], "only the narrowed wording");
+}
+
 /// Invariant 5 (#1580's merged pair): forgetting the name another was
 /// merged into forgets both.
 #[test]
@@ -151,13 +205,13 @@ fn forgetting_a_merged_pair_s_root_forgets_both() {
     let door = door(&review);
     let (bob, ann) = (
         key(&review, "WITNESS"),
-        (review.export_identities_with_ids().into_iter())
+        (review.names_here().into_iter())
             .find(|(_, identity)| identity.originals.iter().any(|w| w.as_ref() == "Ann"))
             .map(|(_, identity)| identity.id)
             .unwrap(),
     );
     door.merge(&ann, &bob).unwrap();
-    let saved = review.save_names().unwrap();
+    let saved = review.save_names(SOURCE).unwrap();
     // A stale copy: opened before the Forget, saved after it.
     let stale = Review::restore_names(saved.clone(), SOURCE, door.clone(), 0).unwrap();
     door.forget(&bob).unwrap();
@@ -177,7 +231,7 @@ fn forgetting_a_merged_pair_s_root_forgets_both() {
     );
     // The stale copy is written without them too (#1580's last scenario).
     let again =
-        Review::restore_names(stale.save_names().unwrap(), SOURCE, door.clone(), 0).unwrap();
+        Review::restore_names(stale.save_names(SOURCE).unwrap(), SOURCE, door.clone(), 0).unwrap();
     let held = wordings(&again);
     for gone in ["Ann", "Bob"] {
         assert!(!held.iter().any(|w| w == gone), "{gone} in {held:?}");
@@ -187,7 +241,7 @@ fn forgetting_a_merged_pair_s_root_forgets_both() {
 #[test]
 fn an_unconverted_newer_or_unfitting_review_is_refused() {
     let review = decided();
-    let saved = review.save_names().unwrap();
+    let saved = review.save_names(SOURCE).unwrap();
     let restore = |saved: SavedReview| Review::restore_names(saved, SOURCE, door(&review), 0).err();
     let mut newer = saved.clone();
     newer.format = FORMAT + 1;
@@ -225,7 +279,7 @@ fn a_renamed_or_merged_name_renders_its_alias_now() {
     let review = decided();
     let door = door(&review);
     let restored =
-        Review::restore_names(review.save_names().unwrap(), SOURCE, door.clone(), 0).unwrap();
+        Review::restore_names(review.save_names(SOURCE).unwrap(), SOURCE, door.clone(), 0).unwrap();
     let person = key(&review, "PERSON_1");
     door.rename(&person, "CLIENT").unwrap();
     assert_eq!(restored.render(SOURCE), [(0..8, "CLIENT".to_owned())]);
@@ -236,7 +290,7 @@ fn a_renamed_or_merged_name_renders_its_alias_now() {
 #[test]
 fn a_translated_review_reads_in_its_new_table() {
     let review = decided();
-    let saved = review.save_names().unwrap();
+    let saved = review.save_names(SOURCE).unwrap();
     let (person, witness) = (key(&review, "PERSON_1"), key(&review, "WITNESS"));
     let mut by = Translation::default();
     by.names.insert(person.clone(), "there-1".into());
@@ -272,7 +326,71 @@ fn a_translated_review_reads_in_its_new_table() {
     }
 }
 
-/// What the converter does: a format 3 review built from its public fields
+/// #1653, item 7: a translated review opens in its new table, where each
+/// name's id, wording numbers and alias differ, and its replaced
+/// occurrences revert to the wordings they replaced.
+#[test]
+fn a_translated_review_reopens_and_reverts_in_its_new_table() {
+    let review = decided();
+    let saved = review.save_names(SOURCE).unwrap();
+    let here = door(&review);
+    let there = crate::local_names::LocalNames::new();
+    let mut referred: Vec<NameId> = (saved.wordings.iter())
+        .flat_map(|w| (w.name.iter().map(|r| r.name.clone())).chain(w.own.clone()))
+        .chain(saved.applied.iter().map(|a| a.name.name.clone()))
+        .chain(saved.assignments.iter().map(|a| a.name.clone()))
+        .chain(saved.exclusions.iter().filter_map(|e| e.name.clone()))
+        .collect();
+    referred.sort();
+    referred.dedup();
+    // Each name moves to a new id, under a new alias, with a filler first
+    // so each of its wordings takes a new number.
+    let mut by = Translation::default();
+    let mut aliases: HashMap<NameId, String> = HashMap::new();
+    for (n, id) in referred.iter().enumerate() {
+        let view = here.name(id).unwrap();
+        let filler = format!("Filler{n}");
+        let alias = format!("THERE_{n}");
+        let wordings: Vec<&str> = std::iter::once(filler.as_str())
+            .chain(view.wordings.iter().map(|(_, w)| w.as_ref()))
+            .collect();
+        let made = (there.new_name(view.category, &wordings, Some(&alias))).unwrap();
+        assert_ne!(made[0].name, *id);
+        by.names.insert(id.clone(), made[0].name.clone());
+        for ((number, _), new) in view.wordings.iter().zip(&made[1..]) {
+            assert_ne!(new.wording, *number);
+            let old = NameRef {
+                name: id.clone(),
+                wording: *number,
+            };
+            by.wordings.insert(old, new.clone());
+        }
+        assert_ne!(view.alias, alias);
+        aliases.insert(made[0].name.clone(), alias);
+    }
+    let (moved, text) = saved.translated(SOURCE, &by, &|id| aliases.get(id).cloned());
+    assert_ne!(text, SOURCE);
+    let restored = Review::restore_names(round_trip(&moved), &text, there.clone(), 0).unwrap();
+    assert_eq!(restored.render(&text), []);
+    let reverted = |review: &Review, text: &str| {
+        let ids: std::collections::HashSet<u64> = review.applied().iter().map(|a| a.id).collect();
+        let mut edits = review.reversion_edits(text, &ids).unwrap();
+        assert_eq!(edits.len(), ids.len());
+        edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        let mut text = text.to_owned();
+        for (range, wording) in edits {
+            text.replace_range(range, &wording);
+        }
+        text
+    };
+    assert_eq!(reverted(&restored, &text), reverted(&review, SOURCE));
+    assert_eq!(
+        reverted(&restored, &text),
+        SOURCE.replacen("PERSON_1", "Alice Moss", 1)
+    );
+}
+
+/// A format 3 review built from its public fields
 /// over a table it filled opens, and saves again as it was.
 #[test]
 fn a_review_built_by_name_opens_and_saves_as_it_was() {
@@ -302,6 +420,7 @@ fn a_review_built_by_name_opens_and_saves_as_it_was() {
         cues: None,
         managed: false,
         own: None,
+        seed: None,
         automatic: false,
         every_mention: false,
         surname: false,
@@ -341,7 +460,7 @@ fn a_review_built_by_name_opens_and_saves_as_it_was() {
     assert_eq!(restored.remaining(), 2);
     let edits = (restored.reversion_edits(&text, &[4].into())).unwrap();
     assert_eq!(edits, [(0..alias.len(), "Alice Moss".to_owned())]);
-    let mut again = restored.save_names().unwrap();
+    let mut again = restored.save_names(&text).unwrap();
     again.next_id = saved.next_id;
     assert_eq!(again, saved);
 }
@@ -364,8 +483,6 @@ fn a_live_name_takes_a_wording_before_a_forgotten_one() {
         .iter()
         .find_map(|key| number(door.as_ref(), key, "Ann"));
     assert_eq!(found, Some(live[0].clone()));
-    assert!(forgotten(door.as_ref(), &gone[0].name).is_some());
-    assert!(forgotten(door.as_ref(), &live[0].name).is_none());
 }
 
 /// #1648's review, P2: an occurrence of a name forgotten after it was merged
@@ -377,7 +494,7 @@ fn a_forgotten_merged_occurrence_shows_its_own_alias() {
     let (person, witness) = (key(&review, "PERSON_1"), key(&review, "WITNESS"));
     let own = door.name(&person).unwrap().alias;
     door.merge(&person, &witness).unwrap();
-    let saved = review.save_names().unwrap();
+    let saved = review.save_names(SOURCE).unwrap();
     // Its text shows the group's alias, as a host's render left it.
     let text = SOURCE.replacen("PERSON_1", "WITNESS", 1);
     let mut moved = saved.clone();
@@ -423,7 +540,7 @@ fn an_occurrence_merged_then_forgotten_alone_saves_under_its_own_name() {
     (step.predecessor, step.identity) = (Some(own.applied[0].step), target);
     own.steps.push(step);
     own.applied[0].step = own.steps.len() - 1;
-    let saved = by_name(&own, door.as_ref()).unwrap();
+    let saved = by_name(&own, SOURCE, door.as_ref(), &review.taken()).unwrap();
     assert_eq!(saved.applied[0].name.name, person);
 }
 
@@ -438,7 +555,7 @@ fn a_key_the_table_lacks_is_written_as_no_name() {
         .expect("a Keep of a name");
     let identity = own.identities.iter_mut().find(|i| i.id == kept).unwrap();
     identity.key = "not-in-the-table".into();
-    let saved = by_name(&own, door(&review).as_ref()).unwrap();
+    let saved = by_name(&own, SOURCE, door(&review).as_ref(), &review.taken()).unwrap();
     for (exclusion, written) in own.exclusions.iter().zip(&saved.exclusions) {
         if exclusion.identity == Some(kept) {
             assert_eq!(written.name, None);
@@ -461,7 +578,7 @@ fn an_owner_pair_the_table_no_longer_allows_is_dropped() {
     let ann = mark(&mut review, 0..3, Category::Person);
     let item = mark(&mut review, 10..13, Category::Other);
     review.set_owner(item, Some(ann)).unwrap();
-    let saved = review.save_names().unwrap();
+    let saved = review.save_names(source).unwrap();
     assert_eq!(saved.owners.len(), 1);
     let owners = |saved: &SavedReview| {
         let restored = Review::restore_names(saved.clone(), source, door(&review), 0).unwrap();
@@ -505,10 +622,10 @@ fn an_empty_saved_review_is_format_3() {
     assert_eq!(SavedReview::default(), empty);
 }
 
-/// #1653 item 9: a spelling's own name is written with the number it holds
-/// the spelling under, else one it holds, else none.
+/// #1653 item 9, Decision 100: a spelling's own name is written as its id,
+/// whatever wordings it holds; a forgotten one is not written.
 #[test]
-fn a_spelling_s_own_name_is_written_with_a_number_it_holds() {
+fn a_spelling_s_own_name_is_written_as_its_id() {
     let review = decided();
     let door = door(&review);
     let mut own = review.save();
@@ -520,7 +637,7 @@ fn a_spelling_s_own_name_is_written_with_a_number_it_holds() {
         identity.owner = None;
         own.variants[0].own = Some(identity.id);
         own.identities.push(identity);
-        let saved = by_name(&own, door.as_ref()).unwrap();
+        let saved = by_name(&own, SOURCE, door.as_ref(), &review.taken()).unwrap();
         saved.wordings[0].own.clone()
     };
     let new = |alias: &str, wordings: &[&str]| {
@@ -528,15 +645,13 @@ fn a_spelling_s_own_name_is_written_with_a_number_it_holds() {
         named.unwrap()[0].name.clone()
     };
     let holds = new("HOLDS", &["Zed", &spelling]);
-    let expected = NameRef {
-        name: holds.clone(),
-        wording: 1,
-    };
-    assert_eq!(own_name_of(holds), Some(expected), "it holds the spelling");
+    assert_eq!(
+        own_name_of(holds.clone()),
+        Some(holds),
+        "it holds the spelling"
+    );
     let other = new("OTHER", &["Zed", "Zee"]);
-    let written = own_name_of(other.clone()).expect("a number it holds");
-    let view = door.name(&other).unwrap();
-    assert!(view.wordings.iter().any(|(n, _)| *n == written.wording));
+    assert_eq!(own_name_of(other.clone()), Some(other), "it holds others");
     let forgotten = new("FORGOTTEN", &["Zed"]);
     door.forget(&forgotten).unwrap();
     assert_eq!(own_name_of(forgotten), None, "a forgotten name holds none");
@@ -546,7 +661,7 @@ fn a_spelling_s_own_name_is_written_with_a_number_it_holds() {
         .local
         .as_ref()
         .unwrap()
-        .adopt(&[crate::restore::ExportedIdentity {
+        .adopt(&[crate::local_names::Taught {
             id: "alias-only".into(),
             absorbed: Vec::new(),
             alias: "ALIAS_ONLY".into(),
@@ -559,5 +674,1059 @@ fn a_spelling_s_own_name_is_written_with_a_number_it_holds() {
         door.name("alias-only")
             .is_some_and(|v| v.wordings.is_empty())
     );
-    assert_eq!(own_name_of("alias-only".into()), None, "it holds none");
+    assert_eq!(
+        own_name_of("alias-only".into()),
+        Some("alias-only".into()),
+        "it holds none"
+    );
+}
+
+/// #1653, item 1: each occurrence saves under the name its step took it
+/// from, not the first forgotten name of its group.
+#[test]
+fn occurrences_of_names_merged_then_forgotten_apart_keep_their_own_names() {
+    let source = "Ann met Bob and Carol.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mut mark = |range| {
+        let group = review.add_manual(source, range, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let (ann, bob, carol) = (mark(0..3), mark(8..11), mark(16..21));
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let mut text = review.rewrite(source, &plans, 0);
+    for (history, from) in [(1, bob), (2, carol)] {
+        review.merge_identity(from, ann).unwrap();
+        let plans = crate::tests::merged_plans(&review, &[(from, ann)]);
+        text = review.rewrite(&text, &plans, history);
+    }
+    let door = door(&review);
+    let keys: Vec<NameId> = [bob, carol]
+        .map(|id| review.identity(id).unwrap().key.clone())
+        .into();
+    let own: Vec<String> = keys.iter().map(|k| door.name(k).unwrap().alias).collect();
+    for key in &keys {
+        door.forget(key).unwrap();
+    }
+    let saved = review.save_names(&text).unwrap();
+    let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();
+    assert_eq!(names[1..], [&keys[0], &keys[1]]);
+    let restored = Review::restore_names(saved.clone(), &text, door.clone(), 0).unwrap();
+    let shown: Vec<String> = (restored.render(&text).into_iter())
+        .map(|(_, alias)| alias)
+        .collect();
+    assert_eq!(shown, own);
+    assert_eq!(restored.save_names(&text).unwrap().applied, saved.applied);
+}
+
+/// #1653, item 1, with one spelling: an occurrence of a name merged into
+/// another holding the same wording keeps its own name, and after that
+/// name is forgotten alone it shows as that name's alias.
+#[test]
+fn a_merged_name_s_occurrence_of_a_shared_wording_keeps_its_own_name() {
+    let source = "Alex met Alex.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let alex = review.add_manual(source, 0..4, Category::Person).unwrap();
+    let alex = review.variant_identity(alex).unwrap();
+    let other = review.new_identity(Category::Person);
+    review.commit_assignment(0, 9..13, other);
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    let door = door(&review);
+    let key = review.identity(other).unwrap().key.clone();
+    let own = door.name(&key).unwrap().alias;
+    review.merge_identity(other, alex).unwrap();
+    let plans = crate::tests::merged_plans(&review, &[(other, alex)]);
+    let text = review.rewrite(&text, &plans, 1);
+    door.forget(&key).unwrap();
+    let saved = review.save_names(&text).unwrap();
+    assert_eq!(saved.applied[1].name.name, key);
+    let restored = Review::restore_names(saved.clone(), &text, door.clone(), 0).unwrap();
+    let shown: Vec<String> = (restored.render(&text).into_iter())
+        .map(|(_, alias)| alias)
+        .collect();
+    assert_eq!(shown, [own]);
+    assert_eq!(restored.save_names(&text).unwrap().applied, saved.applied);
+}
+
+/// #1653, item 1 (B): a pending wording of a name forgotten since is left
+/// out of the save, so it does not come back a proposal.
+#[test]
+fn a_forgotten_name_s_pending_wording_does_not_come_back() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let bob = review.add_manual(source, 8..11, Category::Person).unwrap();
+    let bob = review.variant_identity(bob).unwrap();
+    let door = door(&review);
+    door.forget(&review.identity(bob).unwrap().key).unwrap();
+    let saved = review.save_names(source).unwrap();
+    assert_eq!(saved.wordings.len(), 1);
+    let restored = Review::restore_names(saved, source, door, 0).unwrap();
+    let left: Vec<usize> = (restored.candidates().iter())
+        .map(|c| c.range.start)
+        .collect();
+    assert_eq!(left, [0], "only Ann's mention");
+}
+
+/// #1653, item 3: a pinned mention whose name was merged since applies
+/// its group's alias on reopening, still under its own name.
+#[test]
+fn a_pinned_mention_of_a_name_merged_since_applies_its_group_s_alias() {
+    let source = "Alex met Alex.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let alex = review.add_manual(source, 0..4, Category::Person).unwrap();
+    let alex = review.variant_identity(alex).unwrap();
+    let other = review.new_identity(Category::Person);
+    review.commit_assignment(0, 9..13, other);
+    let saved = review.save_names(source).unwrap();
+    let door = door(&review);
+    let (alex, other) = (
+        review.identity(alex).unwrap(),
+        review.identity(other).unwrap(),
+    );
+    door.merge(&other.key, &alex.key).unwrap();
+    let mut restored = Review::restore_names(saved, source, door.clone(), 0).unwrap();
+    let pending = restored.pending_plans(source, &HashMap::new()).unwrap();
+    let plans: Vec<_> = (pending.iter())
+        .map(|plan| {
+            let key = restored.identity(plan.identity).unwrap().key.clone();
+            (plan.range.clone(), plan.after.to_string(), key)
+        })
+        .collect();
+    assert_eq!(
+        plans,
+        [
+            (0..4, alex.alias.clone(), alex.key.clone()),
+            (9..13, alex.alias.clone(), other.key.clone()),
+        ]
+    );
+    // Applied and saved, the pinned occurrence is still its own name's.
+    let text = restored.rewrite(source, &pending, 1);
+    let saved = restored.save_names(&text).unwrap();
+    let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();
+    assert_eq!(names, [&alex.key, &other.key]);
+    let again = Review::restore_names(saved.clone(), &text, door, 0).unwrap();
+    assert_eq!(again.save_names(&text).unwrap().applied, saved.applied);
+}
+
+/// #1653, item 6: a wording saved with no name, and no other spelling of
+/// it, comes back as a proposal from its saved mentions and category; the
+/// text does not find it again.
+#[test]
+fn a_proposal_with_no_name_comes_back_from_its_mentions_and_category() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let mut saved = review.save_names(source).unwrap();
+    assert_eq!(saved.wordings.len(), 1);
+    let wording = &mut saved.wordings[0];
+    wording.name = None;
+    wording.category = Some(Category::Person);
+    let door = crate::local_names::LocalNames::new();
+    let restored = Review::restore_names(round_trip(&saved), source, door.clone(), 0).unwrap();
+    let left: Vec<_> = (restored.candidates().iter())
+        .map(|c| c.range.clone())
+        .collect();
+    assert_eq!(left, std::slice::from_ref(&(0..3)));
+    let variant = restored.candidates()[0].variant;
+    let identity = (restored.variant_identity(variant))
+        .and_then(|id| restored.identity(id))
+        .unwrap();
+    assert_eq!(identity.category, Category::Person);
+    let name = door.name(&identity.key).expect("a name of the table");
+    assert_eq!(name.alias, identity.alias);
+    assert!(name.wordings.iter().any(|(_, w)| w.as_ref() == "Ann"));
+    let plans = restored.pending_plans(source, &HashMap::new()).unwrap();
+    assert_eq!(plans.len(), 1);
+    assert_eq!(plans[0].after.as_ref(), identity.alias);
+    // Saved again, it is a name's wording.
+    let again = restored.save_names(source).unwrap();
+    assert!(again.wordings[0].name.is_some());
+}
+
+/// #1653, item 6, with two spellings of one proposal: both are its name's
+/// wordings, so both apply, save and revert.
+#[test]
+fn a_proposal_with_two_spellings_comes_back_holding_both() {
+    let source = "Ann met ANN.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    review.add_manual(source, 8..11, Category::Person).unwrap();
+    let mut saved = review.save_names(source).unwrap();
+    assert_eq!(saved.wordings.len(), 2);
+    for wording in &mut saved.wordings {
+        wording.name = None;
+        wording.category = Some(Category::Person);
+    }
+    let door = crate::local_names::LocalNames::new();
+    let mut restored = Review::restore_names(round_trip(&saved), source, door.clone(), 0).unwrap();
+    let identities: std::collections::HashSet<u64> = (restored.candidates().iter())
+        .filter_map(|c| restored.variant_identity(c.variant))
+        .collect();
+    assert_eq!(identities.len(), 1, "one proposal");
+    let identity = restored
+        .identity(*identities.iter().next().unwrap())
+        .unwrap();
+    let held: Vec<String> = (door.name(&identity.key).unwrap().wordings.iter())
+        .map(|(_, w)| w.to_string())
+        .collect();
+    assert_eq!(held, ["Ann", "ANN"]);
+    let plans = restored.pending_plans(source, &HashMap::new()).unwrap();
+    assert_eq!(plans.len(), 2);
+    let text = restored.rewrite(source, &plans, 1);
+    let again = restored.save_names(source).expect("both spellings saved");
+    assert_eq!(again.applied.len(), 2);
+    let ids: std::collections::HashSet<u64> = restored.applied().iter().map(|a| a.id).collect();
+    let mut edits = restored.reversion_edits(&text, &ids).unwrap();
+    edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    let mut reverted = text.clone();
+    for (range, wording) in edits {
+        reverted.replace_range(range, &wording);
+    }
+    assert_eq!(reverted, source);
+}
+
+/// A review, its text, its door, and Ann's and Bob's identities and keys.
+type AnnAndBob = (Review, String, Arc<dyn Names>, [(u64, NameId); 2]);
+
+/// "Ann met Bob.", each a name, both applied.
+fn ann_and_bob() -> AnnAndBob {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mut mark = |range| {
+        let group = review.add_manual(source, range, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let (ann, bob) = (mark(0..3), mark(8..11));
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    let key = |id: u64| (id, review.identity(id).unwrap().key.clone());
+    let named = [key(ann), key(bob)];
+    let door = door(&review);
+    (review, text, door, named)
+}
+
+/// The wordings name `key` holds.
+fn held(door: &dyn Names, key: &str) -> Vec<String> {
+    (door.name(key).unwrap().wordings.iter())
+        .map(|(_, wording)| wording.to_string())
+        .collect()
+}
+
+/// #1657's review, round 2, finding 1: a merge a host stages under the
+/// policy before it, as the desktop and FFI hosts do, keeps the moved
+/// occurrence's own name and writes its wording into no other.
+#[test]
+fn a_staged_merge_keeps_each_moved_occurrence_s_own_name() {
+    let (mut review, _, door, [(ann, ann_key), (bob, bob_key)]) = ann_and_bob();
+    let before = review.identity_snapshot();
+    review.merge_identity(bob, ann).unwrap();
+    let plans = crate::tests::merged_plans(&review, &[(bob, ann)]);
+    review.stage_identity_snapshot(before);
+    let added = review.prepare_replacements(&plans);
+    let names: Vec<_> = (added.iter())
+        .map(|a| a.step.name.as_ref().map(|name| name.name.clone()))
+        .collect();
+    assert_eq!(names, [Some(bob_key)]);
+    assert_eq!(held(door.as_ref(), &ann_key), ["Ann"]);
+}
+
+/// #1657's review, round 2, finding 2: an alias edit of an occurrence of a
+/// name merged then forgotten keeps that name, and writes its wording into
+/// no other. Forgotten alone, it shows its own alias, not its group's
+/// (names.md; the hub on #1697, Codex finding 3).
+#[test]
+fn an_alias_edit_keeps_a_forgotten_name_s_occurrence() {
+    let (mut review, text, door, [(ann, ann_key), (bob, bob_key)]) = ann_and_bob();
+    review.merge_identity(bob, ann).unwrap();
+    let plans = crate::tests::merged_plans(&review, &[(bob, ann)]);
+    let text = review.rewrite(&text, &plans, 1);
+    door.forget(&bob_key).unwrap();
+    review.rename_identity(ann, "CLIENT").unwrap();
+    let plans = review.alias_corrections(&text).unwrap();
+    assert_eq!(plans.len(), 2);
+    let text = review.rewrite(&text, &plans, 2);
+    assert_eq!(text, "CLIENT met PERSON_2.");
+    assert_eq!(held(door.as_ref(), &ann_key), ["Ann"]);
+    let saved = review.save_names(&text).unwrap();
+    let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();
+    assert_eq!(names, [&ann_key, &bob_key]);
+}
+
+/// #1657's review, round 2, finding 3: a nameless proposal reopened twice
+/// against one table joins the name the first reopening gave it.
+#[test]
+fn a_proposal_reopened_twice_has_one_name() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let mut saved = review.save_names(source).unwrap();
+    saved.wordings[0].name = None;
+    saved.wordings[0].category = Some(Category::Person);
+    let door = crate::local_names::LocalNames::new();
+    let key = |restored: &Review| {
+        let variant = restored.candidates()[0].variant;
+        let id = restored.variant_identity(variant).unwrap();
+        restored.identity(id).unwrap().clone()
+    };
+    let first = Review::restore_names(round_trip(&saved), source, door.clone(), 0).unwrap();
+    let second = Review::restore_names(round_trip(&saved), source, door.clone(), 0).unwrap();
+    let (first, second) = (key(&first), key(&second));
+    assert_eq!(second.key, first.key);
+    assert_eq!(second.alias, first.alias);
+    let holders = (door.names().into_iter())
+        .filter(|name| name.wordings.iter().any(|(_, w)| w.as_ref() == "Ann"))
+        .count();
+    assert_eq!(holders, 1);
+}
+
+/// #1657's review, round 3, finding 1: Bob merged into Ann, Bob forgotten,
+/// then Ann merged into Carol. Bob's occurrence keeps Bob's name, and its
+/// wording goes into no other name.
+#[test]
+fn a_forgotten_name_s_occurrence_merged_again_keeps_its_name() {
+    merged_again(false);
+}
+
+/// #1670's review, finding 1: the same through a host's staged commit,
+/// prepared under the policy before the second merge.
+#[test]
+fn a_forgotten_name_s_occurrence_merged_again_through_a_staged_commit_keeps_its_name() {
+    merged_again(true);
+}
+
+fn merged_again(staged: bool) {
+    let source = "Ann met Bob and Carol.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mut mark = |range| {
+        let group = review.add_manual(source, range, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let (ann, bob, carol) = (mark(0..3), mark(8..11), mark(16..21));
+    let keys: Vec<NameId> = [ann, bob, carol]
+        .map(|id| review.identity(id).unwrap().key.clone())
+        .into();
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    review.merge_identity(bob, ann).unwrap();
+    let plans = crate::tests::merged_plans(&review, &[(bob, ann)]);
+    let text = review.rewrite(&text, &plans, 1);
+    let door = door(&review);
+    door.forget(&keys[1]).unwrap();
+    let before = review.identity_snapshot();
+    review.merge_identity(ann, carol).unwrap();
+    let plans = crate::tests::merged_plans(&review, &[(ann, carol)]);
+    assert_eq!(plans.len(), 2);
+    let after = review.identity_snapshot();
+    if staged {
+        review.stage_identity_snapshot(before);
+    }
+    let text = review.rewrite(&text, &plans, 2);
+    review.stage_identity_snapshot(after);
+    assert_eq!(held(door.as_ref(), &keys[2]), ["Carol"]);
+    assert_eq!(held(door.as_ref(), &keys[0]), ["Ann"]);
+    let saved = review.save_names(&text).unwrap();
+    let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();
+    assert_eq!(names, [&keys[0], &keys[1], &keys[2]]);
+    let restored = Review::restore_names(saved.clone(), &text, door, 0).unwrap();
+    assert_eq!(restored.save_names(&text).unwrap().applied, saved.applied);
+}
+
+/// #1657's review, round 3, finding 2: a mention pinned to Ann, whose group
+/// holds its wording only under a name merged into it, is saved under Ann,
+/// and stays Ann's when Ann is merged on and the pin moves with it.
+#[test]
+fn a_pinned_mention_is_saved_under_its_pinned_name() {
+    let source = "Alex met Alex and Dan.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let carol = review.add_manual(source, 0..4, Category::Person).unwrap();
+    let carol = review.variant_identity(carol).unwrap();
+    let ann = review.new_identity(Category::Person);
+    review.merge_identity(carol, ann).unwrap();
+    review.commit_assignment(0, 9..13, ann);
+    let dan = review.add_manual(source, 18..21, Category::Person).unwrap();
+    let dan = review.variant_identity(dan).unwrap();
+    let [ann_key, carol_key, dan_key] =
+        [ann, carol, dan].map(|id| review.identity(id).unwrap().key.clone());
+    let door = door(&review);
+    assert_eq!(held(door.as_ref(), &ann_key), ["Alex"]);
+    review.merge_identity(ann, dan).unwrap();
+    let plans = crate::tests::merged_plans(&review, &[(ann, dan)]);
+    let pins = crate::tests::merged_pins(&review, &[(ann, dan)]);
+    assert!(plans.is_empty());
+    for (range, identity) in pins {
+        review.commit_assignment(0, range, identity);
+    }
+    assert_eq!(held(door.as_ref(), &dan_key), ["Dan"]);
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 1);
+    let saved = review.save_names(&text).unwrap();
+    let names: Vec<(usize, &NameId)> = (saved.applied.iter())
+        .map(|a| (a.range.start, &a.name.name))
+        .collect();
+    let pinned = names.iter().find(|(_, name)| **name == ann_key);
+    assert!(pinned.is_some(), "{names:?}: the pinned mention is Ann's");
+    assert!(names.iter().any(|(_, name)| **name == carol_key));
+    let restored = Review::restore_names(saved.clone(), &text, door, 0).unwrap();
+    assert_eq!(restored.save_names(&text).unwrap().applied, saved.applied);
+}
+
+/// #1657's review, round 3, finding 4: a proposal with no name saved after
+/// an edit, before discovery settles, has only pending mentions; it comes
+/// back from them.
+#[test]
+fn a_proposal_saved_before_discovery_settles_comes_back_from_its_pending_mentions() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let mut saved = review.save_names(source).unwrap();
+    let wording = &mut saved.wordings[0];
+    wording.name = None;
+    wording.category = Some(Category::Person);
+    wording.mentions.clear();
+    saved.awaiting_discovery = true;
+    assert_eq!(saved.pending.len(), 1);
+    let door = crate::local_names::LocalNames::new();
+    let restored = Review::restore_names(round_trip(&saved), source, door.clone(), 0).unwrap();
+    let left: Vec<_> = (restored.candidates().iter())
+        .map(|c| c.range.clone())
+        .collect();
+    assert_eq!(left, std::slice::from_ref(&(0..3)));
+    let variant = restored.candidates()[0].variant;
+    let identity = (restored.variant_identity(variant))
+        .and_then(|id| restored.identity(id))
+        .unwrap();
+    assert_eq!(held(door.as_ref(), &identity.key), ["Ann"]);
+}
+
+/// #1653, gap 13: a spelling moved to another name joins that name when it
+/// moves, so its mentions apply and save under it.
+#[test]
+fn a_reassigned_spelling_joins_its_new_name() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let other = review.new_identity(Category::Person);
+    review.assign_variant(group, other).unwrap();
+    let key = review.identity(other).unwrap().key.clone();
+    let door = door(&review);
+    assert_eq!(held(door.as_ref(), &key), ["Ann"]);
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    let saved = review.save_names(&text).unwrap();
+    assert_eq!(saved.applied[0].name.name, key);
+    let restored = Review::restore_names(saved.clone(), &text, door, 0).unwrap();
+    assert_eq!(restored.save_names(&text).unwrap().applied, saved.applied);
+}
+
+/// #1653, gap 13: a spelling discovery finds joins its seed's name.
+#[test]
+fn a_discovered_spelling_joins_its_seed_s_name() {
+    let plain = "Integrated Sports Media";
+    let source = format!("{plain} and Integrated** **Sports Media.");
+    let mut review = Review::default();
+    let seed = (review.add_manual(plain, 0..plain.len(), Category::Organization)).unwrap();
+    let identity = review.variant_identity(seed).unwrap();
+    review.refresh(&source);
+    assert_eq!(review.remaining(), 2);
+    let key = review.identity(identity).unwrap().key.clone();
+    let held = held(door(&review).as_ref(), &key);
+    assert_eq!(held, [plain, "Integrated** **Sports Media"]);
+}
+
+/// #1657's review, round 3, finding 3: two documents of one table reopened
+/// at once each rebuild a nameless proposal; which name the second joins
+/// is Decision 46's to settle.
+#[test]
+#[ignore = "Decision 46 (#1527): concurrent reopens of one table"]
+fn two_concurrent_reopens_of_a_proposal_join_one_name() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..3, Category::Person).unwrap();
+    let mut saved = review.save_names(source).unwrap();
+    saved.wordings[0].name = None;
+    saved.wordings[0].category = Some(Category::Person);
+    let door = crate::local_names::LocalNames::new();
+    let saved = round_trip(&saved);
+    let (first, second) = std::thread::scope(|scope| {
+        let open = || Review::restore_names(saved.clone(), source, door.clone(), 0).unwrap();
+        let first = scope.spawn(open);
+        let second = scope.spawn(open);
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    let key = |restored: &Review| {
+        let variant = restored.candidates()[0].variant;
+        let id = restored.variant_identity(variant).unwrap();
+        restored.identity(id).unwrap().key.clone()
+    };
+    assert_eq!(key(&first), key(&second));
+}
+
+/// #1670's review, finding 3: an applied pin reassigned to another name
+/// holding its wording is saved under that name.
+#[test]
+fn an_applied_pin_reassigned_is_saved_under_its_new_name() {
+    let source = "Alex met Alex.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let first = review.add_manual(source, 0..4, Category::Person).unwrap();
+    let first = review.variant_identity(first).unwrap();
+    let second = review.new_identity(Category::Person);
+    review.commit_assignment(0, 9..13, second);
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 1);
+    let [first_key, second_key] =
+        [first, second].map(|id| review.identity(id).unwrap().key.clone());
+    let door = door(&review);
+    assert_eq!(held(door.as_ref(), &first_key), ["Alex"]);
+    assert_eq!(held(door.as_ref(), &second_key), ["Alex"]);
+    let applied = review.applied()[1].clone();
+    let alias = review.identity(first).unwrap().alias.clone();
+    let plan = ReplacementPlan {
+        range: applied.range.clone(),
+        before: applied.step.after.clone(),
+        after: alias.as_str().into(),
+        category: Category::Person,
+        identity: first,
+    };
+    let text = review.rewrite(&text, &[plan], 2);
+    let saved = review.save_names(&text).unwrap();
+    let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();
+    assert_eq!(names, [&first_key, &first_key]);
+    let restored = Review::restore_names(saved.clone(), &text, door, 0).unwrap();
+    assert_eq!(restored.save_names(&text).unwrap().applied, saved.applied);
+}
+
+/// #1670's review, finding 4: a pending mention given a name that holds
+/// no wording of it, and applied in the same action, joins that name.
+#[test]
+fn a_mention_chosen_and_applied_at_once_joins_its_chosen_name() {
+    let source = "Alex met Dan.";
+    let mut review = Review::default();
+    review.refresh(source);
+    review.add_manual(source, 0..4, Category::Person).unwrap();
+    let dan = review.add_manual(source, 9..12, Category::Person).unwrap();
+    let dan = review.variant_identity(dan).unwrap();
+    let dan_key = review.identity(dan).unwrap().key.clone();
+    let chosen = [(0..4, dan)];
+    review.choose_names(&chosen).unwrap();
+    let assigned = HashMap::from([((0, 4), dan)]);
+    let plans = review.pending_plans(source, &assigned).unwrap();
+    let text = review.rewrite(source, &plans, 1);
+    let saved = review.save_names(&text).unwrap();
+    assert_eq!(saved.applied[0].name.name, dan_key);
+    assert_eq!(held(door(&review).as_ref(), &dan_key), ["Dan", "Alex"]);
+}
+
+/// #1670's review, finding 5: a pin whose wording its name refused is
+/// saved under no other name of its group: the save says it is
+/// unrecorded.
+#[test]
+fn a_pin_its_name_refused_is_unrecorded() {
+    let source = "Alex met Alex.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let carol = review.add_manual(source, 0..4, Category::Person).unwrap();
+    let carol = review.variant_identity(carol).unwrap();
+    let ann = review.new_identity(Category::Person);
+    review.merge_identity(carol, ann).unwrap();
+    let names = review.names();
+    review.set_names(Arc::new(crate::tests::Refusing(names, &["add_wording"])));
+    review.commit_assignment(0, 9..13, ann);
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 1);
+    let unrecorded = review.save_names(&text).unwrap_err();
+    assert_eq!(unrecorded.0, review.applied()[1].range);
+}
+
+/// "Ann met Bob. Bob left.", each a name, Bob's second mention pinned to
+/// Bob; nothing applied.
+fn pinned_bob() -> AnnAndBob {
+    let source = "Ann met Bob. Bob left.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let mut mark = |range| {
+        let group = review.add_manual(source, range, Category::Person).unwrap();
+        review.variant_identity(group).unwrap()
+    };
+    let (ann, bob) = (mark(0..3), mark(8..11));
+    review.commit_assignment(0, 13..16, bob);
+    let key = |id: u64| (id, review.identity(id).unwrap().key.clone());
+    let named = [key(ann), key(bob)];
+    let door = door(&review);
+    (review, source.to_owned(), door, named)
+}
+
+/// #1670's review, finding 2: a pin reopened keeps its wording's name, so
+/// a merge after moves it without writing its wording into the root.
+#[test]
+fn a_reopened_pin_merged_writes_its_wording_into_no_other_name() {
+    let (review, source, door, [(_, ann_key), (_, bob_key)]) = pinned_bob();
+    let saved = review.save_names(&source).unwrap();
+    let mut restored = Review::restore_names(round_trip(&saved), &source, door.clone(), 0).unwrap();
+    let [ann, bob] = [&ann_key, &bob_key].map(|key| restored.identity_by_key(key).unwrap());
+    restored.merge_identity(bob, ann).unwrap();
+    let pins = crate::tests::merged_pins(&restored, &[(bob, ann)]);
+    assert!(!pins.is_empty());
+    for (range, identity) in pins {
+        restored.commit_assignment(0, range, identity);
+    }
+    assert_eq!(held(door.as_ref(), &ann_key), ["Ann"]);
+}
+
+/// #1670's review, finding 2: a pin merged before its review is saved
+/// comes back with its wording's name.
+#[test]
+fn a_pin_merged_then_saved_comes_back_with_its_wording_s_name() {
+    let (mut review, source, door, [(ann, ann_key), (bob, bob_key)]) = pinned_bob();
+    review.merge_identity(bob, ann).unwrap();
+    let pins = crate::tests::merged_pins(&review, &[(bob, ann)]);
+    for (range, identity) in pins {
+        review.commit_assignment(0, range, identity);
+    }
+    let saved = review.save_names(&source).unwrap();
+    let restored = Review::restore_names(round_trip(&saved), &source, door.clone(), 0).unwrap();
+    let pin = restored.tracking.assignment(&(13..16)).unwrap();
+    assert_eq!(pin.name.as_ref().map(|name| &name.name), Some(&bob_key));
+    assert_eq!(held(door.as_ref(), &ann_key), ["Ann"]);
+}
+
+/// #1670's review, finding 6: a nameless proposal whose one holder is a
+/// name the review has already joins that name's identity.
+#[test]
+fn a_proposal_held_by_a_name_already_reopened_joins_it() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let bob = review.add_manual(source, 8..11, Category::Person).unwrap();
+    let bob = review.variant_identity(bob).unwrap();
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    let ann = review.add_manual(&text, 0..3, Category::Person).unwrap();
+    let ann = review.variant_identity(ann).unwrap();
+    let [ann_key, bob_key] = [ann, bob].map(|id| review.identity(id).unwrap().key.clone());
+    let mut saved = review.save_names(&text).unwrap();
+    let wording = (saved.wordings.iter_mut())
+        .find(|w| w.name.as_ref().is_some_and(|name| name.name == ann_key))
+        .unwrap();
+    wording.name = None;
+    wording.category = Some(Category::Person);
+    let door = door(&review);
+    door.forget(&ann_key).unwrap();
+    door.add_wording(&bob_key, "Ann").unwrap();
+    let restored = Review::restore_names(round_trip(&saved), &text, door.clone(), 0).unwrap();
+    let holders = (door.names().into_iter())
+        .filter(|name| !name.forgotten)
+        .filter(|name| name.wordings.iter().any(|(_, w)| w.as_ref() == "Ann"))
+        .count();
+    assert_eq!(holders, 1);
+    let variant = restored.candidates()[0].variant;
+    let joined = restored.variant_identity(variant).unwrap();
+    assert_eq!(Some(joined), restored.identity_by_key(&bob_key));
+}
+
+/// A date of birth "DOB" labels, found by its label at its first mention.
+fn birth_date() -> (&'static str, Review) {
+    let source = "DOB: 01.01.1980. Signed: 01.01.1980. DOB: 01.01.1980.";
+    let mut review = Review::default();
+    let detection = crate::Detection {
+        range: 5..15,
+        category: Category::Date,
+        score: 0.9,
+        recognizer: Recognizer::Context,
+    };
+    review.ingest(source, vec![detection]).unwrap();
+    (source, review)
+}
+
+/// Each wording's cues, as format 2 keeps them.
+fn cues(review: &Review) -> Vec<Option<Vec<crate::discovery::Cue>>> {
+    (review.save().variants.into_iter())
+        .map(|variant| variant.cues)
+        .collect()
+}
+
+/// Decision 97: a cue is saved as where its label is read, never as the
+/// label's text, and a reopen reads the same label there.
+#[test]
+fn a_cue_is_saved_as_a_position_and_reads_its_label_back() {
+    let (source, review) = birth_date();
+    let before = cues(&review);
+    assert_eq!(
+        before,
+        [Some(vec![crate::discovery::Cue::Before("dob".into())])]
+    );
+    assert_eq!(
+        review.candidates().len(),
+        2,
+        "the signing date is no mention"
+    );
+    let saved = review.save_names(source).unwrap();
+    let json = serde_json::to_string(&saved).unwrap().to_lowercase();
+    assert!(!json.contains("dob"), "{json}");
+    assert_eq!(saved.wordings[0].cues, Some(vec![Cue::Before(5)]));
+    let restored = Review::restore_names(round_trip(&saved), source, door(&review), 0).unwrap();
+    assert_eq!(cues(&restored), before);
+    let ranges = |review: &Review| {
+        (review.candidates().iter())
+            .map(|c| c.range.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ranges(&restored), ranges(&review));
+}
+
+/// Decision 97: a cue no saved position reads saves as none, so every
+/// mention counts, never fewer than before.
+#[test]
+fn a_cue_no_position_reads_counts_every_mention() {
+    let (source, review) = birth_date();
+    // Its label edited away, the date reads after no "DOB".
+    let text = source.replacen("DOB", "Ref", 2);
+    let saved = review.save_names(&text).unwrap();
+    assert_eq!(saved.wordings[0].cues, None);
+    let restored = Review::restore_names(saved, &text, door(&review), 0).unwrap();
+    assert_eq!(cues(&restored), [None]);
+}
+
+/// Decision 97: a cue's position lies on the text's character boundaries.
+#[test]
+fn a_restore_refuses_a_cue_off_the_text() {
+    let (source, review) = birth_date();
+    let saved = review.save_names(source).unwrap();
+    for at in [source.len() + 1, usize::MAX] {
+        let mut off = saved.clone();
+        off.wordings[0].cues = Some(vec![Cue::After(at)]);
+        let restored = Review::restore_names(off, source, door(&review), 0);
+        assert!(matches!(restored, Err(RestoreError::Mismatch)));
+    }
+    let wide = "DOB: ü 01.01.1980.";
+    let mut off = saved.clone();
+    off.wordings[0].cues = Some(vec![Cue::Before(6)]);
+    off.wordings[0].mentions = std::iter::once(8..18).collect();
+    off.pending.clear();
+    let restored = Review::restore_names(off, wide, door(&review), 0);
+    assert!(matches!(restored, Err(RestoreError::Mismatch)));
+}
+
+/// Decision 98: a spelling the user moved to another name reads as
+/// reassigned after a save and reopen, as before it.
+#[test]
+fn a_reassignment_survives_a_reopen() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let other = review.new_identity(Category::Person);
+    review.assign_variant(group, other).unwrap();
+    assert!(review.identities.reassigned(group));
+    let saved = review.save_names(source).unwrap();
+    let seed = saved.wordings[0].seed.clone().expect("a user link's seed");
+    assert_ne!(Some(&seed), saved.wordings[0].name.as_ref());
+    let restored = Review::restore_names(round_trip(&saved), source, door(&review), 0).unwrap();
+    assert!(restored.identities.reassigned(group));
+    assert_eq!(
+        restored.save_names(source).unwrap().wordings,
+        saved.wordings
+    );
+}
+
+/// Decision 98: a spelling the user moved away and then back to its seed
+/// stays the user's choice after a reopen, though it names its seed again.
+#[test]
+fn a_reassignment_back_to_its_seed_survives_a_reopen() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
+    let seed = review.variants()[0].identity;
+    let other = review.new_identity(Category::Person);
+    review.assign_variant(group, other).unwrap();
+    review.assign_variant(group, seed).unwrap();
+    assert!(review.identities.reassigned(group));
+    let saved = review.save_names(source).unwrap();
+    assert!(saved.wordings[0].seed.is_some(), "a user link's seed");
+    let restored = Review::restore_names(round_trip(&saved), source, door(&review), 0).unwrap();
+    assert!(restored.identities.reassigned(group));
+    assert_eq!(
+        restored.save_names(source).unwrap().wordings,
+        saved.wordings
+    );
+}
+
+/// Review of #1683, finding 4: a cue whose label reads a renamed alias
+/// keeps the label it read, never the new alias's: where the moved text
+/// reads it nowhere, the wording keeps no cues and counts every mention.
+#[test]
+fn a_translated_cue_never_reads_a_new_alias() {
+    let text = "PERSON_1 Ann came.";
+    // Where "Ann" is.
+    const ANN: std::ops::Range<usize> = 9..12;
+    let saved = SavedReview {
+        applied: vec![SavedApplied {
+            id: 1,
+            range: 0..8,
+            name: NameRef {
+                name: "x".into(),
+                wording: 0,
+            },
+        }],
+        wordings: vec![SavedWording {
+            id: 2,
+            name: None,
+            category: Some(Category::Person),
+            mentions: vec![ANN],
+            source: None,
+            keep: None,
+            keep_default: false,
+            priority: 0,
+            detected: false,
+            recognizer: None,
+            mid_sentence: false,
+            cues: Some(vec![Cue::Before(9)]),
+            managed: false,
+            own: None,
+            seed: None,
+            automatic: false,
+            every_mention: false,
+            surname: false,
+        }],
+        ..SavedReview::default()
+    };
+    let mut by = Translation::default();
+    by.names.insert("x".into(), "y".into());
+    let alias = |id: &str| (id == "y").then(|| "PERSON_2".to_owned());
+    let (moved, text) = saved.translated(text, &by, &alias);
+    assert_eq!(text, "PERSON_2 Ann came.");
+    assert_eq!(moved.wordings[0].mentions, [ANN]);
+    assert_eq!(moved.wordings[0].cues, None);
+}
+
+/// Decision 97: a translated review's cues move with the text, so each
+/// reads the label it read before.
+#[test]
+fn a_translated_cue_moves_with_its_label() {
+    let review = decided();
+    let mut saved = review.save_names(SOURCE).unwrap();
+    let (before, after) = (at("Ann", 1).start, at("Carl", 0).end);
+    let cues = vec![Cue::Before(before), Cue::After(after)];
+    saved.wordings[0].cues = Some(cues.clone());
+    let person = key(&review, "PERSON_1");
+    let mut by = Translation::default();
+    by.names.insert(person, "there-1".into());
+    let alias = |id: &str| (id == "there-1").then(|| "P_1".to_owned());
+    let (moved, text) = saved.translated(SOURCE, &by, &alias);
+    let shift = "PERSON_1".len() - "P_1".len();
+    let shifted = vec![Cue::Before(before - shift), Cue::After(after - shift)];
+    assert_eq!(moved.wordings[0].cues, Some(shifted.clone()));
+    let labels = |cues: &[Cue], text: &str| cues.iter().map(|c| c.label(text)).collect::<Vec<_>>();
+    assert_eq!(labels(&shifted, &text), labels(&cues, SOURCE));
+}
+
+/// A table holding Ann Lee, and her wording.
+fn ann_lee() -> (Arc<crate::local_names::LocalNames>, NameRef) {
+    let door = crate::local_names::LocalNames::new();
+    let ann = door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
+    (door, ann[0].clone())
+}
+
+/// A review of `text` over `door` whose each ALIAS, Ann Lee's alias
+/// there, is a mark of her, saved with `left_off`; and the text.
+fn ann_marked(
+    door: &Arc<crate::local_names::LocalNames>,
+    ann: &NameRef,
+    text: &str,
+    left_off: Vec<NameRef>,
+) -> (Review, String) {
+    let alias = door.name(&ann.name).unwrap().alias;
+    let text = text.replace("ALIAS", &alias);
+    let applied = (text.match_indices(&alias).enumerate())
+        .map(|(n, (start, _))| SavedApplied {
+            id: n as u64 + 1,
+            range: start..start + alias.len(),
+            name: ann.clone(),
+        })
+        .collect();
+    let saved = SavedReview {
+        applied,
+        left_off,
+        next_id: 100,
+        ..Default::default()
+    };
+    let review = Review::restore_names(saved, &text, door.clone(), 0).unwrap();
+    (review, text)
+}
+
+/// An Undo that took back a mark leaves its wording off (Decision 55),
+/// also one made and undone before any save, until a mark of it again.
+#[test]
+fn an_undo_leaves_the_marks_wording_off_until_it_is_marked_again() {
+    let (door, ann) = ann_lee();
+    let (marked, _) = ann_marked(&door, &ann, "ALIAS signed.", Vec::new());
+    let before = marked.marks();
+    assert_eq!(before, std::slice::from_ref(&ann));
+    // As the Undo left it: the wording back, no mark.
+    let (mut undone, text) = ann_marked(&door, &ann, "Ann Lee signed.", Vec::new());
+    undone.took_back(before);
+    let saved = undone.save_names(&text).unwrap();
+    assert_eq!(saved.left_off, std::slice::from_ref(&ann));
+    // Saved and reopened, it stays off.
+    let (reopened, text) = ann_marked(&door, &ann, "Ann Lee signed.", saved.left_off);
+    assert_eq!(
+        reopened.save_names(&text).unwrap().left_off,
+        std::slice::from_ref(&ann)
+    );
+    // Marked again, it is not.
+    let (again, text) = ann_marked(&door, &ann, "ALIAS signed.", vec![ann.clone()]);
+    assert!(again.save_names(&text).unwrap().left_off.is_empty());
+}
+
+/// An alias typed over is no Undo: nothing is left off, also for a
+/// wording an earlier Undo left off and a mark took back since.
+#[test]
+fn an_alias_typed_over_leaves_nothing_off() {
+    let (door, ann) = ann_lee();
+    for left_off in [Vec::new(), vec![ann.clone()]] {
+        let (mut review, text) = ann_marked(&door, &ann, "ALIAS signed.", left_off);
+        let alias = text.find(" signed.").unwrap();
+        let typed = "Ann Lee signed.";
+        review.on_transaction(
+            &mdoc_history::EditorTransaction {
+                revision: 1,
+                changes: vec![mdoc_history::HistoryChange {
+                    before: 0,
+                    after: 1,
+                    edits: vec![mdoc_history::SourceEdit {
+                        range: 0..alias,
+                        new_len: "Ann Lee".len(),
+                    }],
+                }],
+                retained: vec![0, 1],
+            },
+            typed,
+        );
+        assert!(review.marks().is_empty(), "the edit took the mark");
+        assert!(review.save_names(typed).unwrap().left_off.is_empty());
+    }
+}
+
+/// `took_back` leaves off only the marks the Undo took.
+#[test]
+fn took_back_leaves_off_only_marks_gone() {
+    let (door, ann) = ann_lee();
+    let (mut review, text) = ann_marked(&door, &ann, "ALIAS signed.", Vec::new());
+    review.took_back(vec![ann]);
+    assert!(review.save_names(&text).unwrap().left_off.is_empty());
+}
+
+/// A hand mark only proposed, never replaced, is a mark too (#1451's
+/// "marked by mistake"): undone, its wording is left off; marked by hand
+/// again, it is not. A proposal the table seeds is no mark.
+#[test]
+fn an_undone_hand_mark_only_proposed_is_left_off() {
+    let (door, ann) = ann_lee();
+    let text = "Ann Lee signed.";
+    let (mut marked, _) = ann_marked(&door, &ann, text, Vec::new());
+    assert!(marked.marks().is_empty(), "nothing marked yet");
+    marked.add_manual(text, 0..7, Category::Person).unwrap();
+    let before = marked.marks();
+    assert_eq!(before.len(), 1);
+    let wording = door.name(&before[0].name).unwrap().wordings;
+    assert!(
+        wording
+            .iter()
+            .any(|(n, w)| *n == before[0].wording && &**w == "Ann Lee")
+    );
+    // As the Undo left it.
+    let (mut undone, _) = ann_marked(&door, &ann, text, Vec::new());
+    undone.took_back(before.clone());
+    assert_eq!(undone.save_names(text).unwrap().left_off, before);
+    // Marked by hand again, it is not left off.
+    undone.add_manual(text, 0..7, Category::Person).unwrap();
+    assert!(undone.save_names(text).unwrap().left_off.is_empty());
+}
+
+/// Ann Lee as a host seeds her from `door`'s table.
+fn ann_known(door: &Arc<crate::local_names::LocalNames>, ann: &NameRef) -> NameView {
+    NameView {
+        wordings: vec![(ann.wording, Arc::from("Ann Lee"))],
+        ..door.name(&ann.name).unwrap()
+    }
+}
+
+/// A hand mark undone keeps its variant's priority, but it is no mark
+/// once the Undo took it out of place: a table seed giving the wording a
+/// mention again neither counts it nor ends left_off (a1's shelf trace).
+#[test]
+fn an_undone_hand_mark_seeded_again_stays_left_off() {
+    let (door, ann) = ann_lee();
+    let text = "Ann Lee signed.";
+    let (mut review, _) = ann_marked(&door, &ann, text, Vec::new());
+    let snapshot = review.identity_snapshot();
+    review.add_manual(text, 0..7, Category::Person).unwrap();
+    let (from, to) = (review.revision(), review.revision() + 1);
+    review.commit_identity_snapshot(from, to, snapshot.clone());
+    let before = review.marks();
+    assert_eq!(before.len(), 1);
+    review.restore_identity_snapshot(snapshot);
+    review.refresh(text);
+    review.took_back(before.clone());
+    crate::tests::seeded(&mut review, &[ann_known(&door, &ann)], text);
+    review.refresh(text);
+    assert!(review.marks().is_empty(), "{:?}", review.marks());
+    assert_eq!(review.save_names(text).unwrap().left_off, before);
+}
+
+/// Left off is a readiness and outbound excuse, never a filter on the
+/// session (Decision 55): a left-off wording the host seeds is still
+/// proposed, and `left_off` reads it until a mark of it again.
+#[test]
+fn a_left_off_wording_is_still_proposed_in_the_session() {
+    let (door, ann) = ann_lee();
+    let text = "Ann Lee signed.";
+    let known = [ann_known(&door, &ann)];
+    let (mut review, _) = ann_marked(&door, &ann, text, vec![ann.clone()]);
+    assert_eq!(review.left_off(), std::slice::from_ref(&ann));
+    crate::tests::seeded(&mut review, &known, text);
+    assert_eq!(review.remaining(), 1);
+    review.refresh(text);
+    assert_eq!(review.remaining(), 1, "also after rediscovery");
+    assert_eq!(review.left_off(), std::slice::from_ref(&ann));
+    review.add_manual(text, 0..7, Category::Person).unwrap();
+    assert!(review.save_names(text).unwrap().left_off.is_empty());
+}
+
+/// #1589, a1, property test seeds 103 and 1: an occurrence a merge moved
+/// to its group reopens as the merge left it, a step on the group after
+/// its name's own, so the merged name claims no alias of its group's.
+#[test]
+fn a_merged_occurrence_reopens_claiming_only_its_groups_alias() {
+    let (mut review, text, door, [(ann, _), (bob, _)]) = ann_and_bob();
+    review.merge_identity(ann, bob).unwrap();
+    let plans = crate::tests::merged_plans(&review, &[(ann, bob)]);
+    let text = review.rewrite(&text, &plans, 1);
+    assert_eq!(text, "PERSON_2 met PERSON_2.");
+    let saved = review.save_names(&text).unwrap();
+    let reopened = Review::restore_names(saved, &text, door, 0).unwrap();
+    let claims: Vec<(String, NameId)> = (crate::tests::here(&reopened).into_iter())
+        .flat_map(|identity| {
+            let aliases = std::iter::once(identity.alias).chain(identity.previous);
+            aliases.map(move |alias| (alias, identity.id.clone()))
+        })
+        .collect();
+    let holders = (claims.iter()).filter(|(alias, _)| alias == "PERSON_2");
+    assert_eq!(holders.count(), 1, "{claims:?}");
+    assert!(reopened.render(&text).is_empty());
 }

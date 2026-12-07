@@ -6,6 +6,10 @@
 use super::ReviewText;
 use crate::CoreError;
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
+use mdoc_pii::{
+    names::NameRef,
+    tracking::{Applied, ReplacementPlan},
+};
 use std::ops::Range;
 
 /// As desktop's editor (`UNDO_LIMIT`).
@@ -37,8 +41,6 @@ pub enum StepKind {
     NewAlias,
     /// Belongs to…: a contact's owner set or cleared.
     Owner,
-    /// Joining a Project renumbered aliases or proposed its names.
-    JoinProject,
     /// A run of typing in edit mode, coalesced as desktop's
     /// editor coalesces it.
     Typing,
@@ -66,7 +68,6 @@ impl StepKind {
             Self::SameAs => "Same as",
             Self::NewAlias => "New alias",
             Self::Owner => "Belongs to",
-            Self::JoinProject => "Join Project",
             Self::Typing => "Typing",
             Self::Formatting => "Formatting",
             Self::FixWords => "Fix the words",
@@ -124,6 +125,8 @@ pub(super) struct Saved {
     /// Its mentions' ids.
     pub ids: Vec<(Range<usize>, u64)>,
     pub text_revision: u64,
+    /// The table revision its text was brought in line with (#1696).
+    pub rendered: u64,
 }
 
 impl ReviewText {
@@ -144,6 +147,7 @@ impl ReviewText {
             step: self.step.clone(),
             ids: self.ids.saved(),
             text_revision: self.text_revision,
+            rendered: self.rendered,
         });
         // Redo's states stay retained while the change runs, so one it
         // refuses finds them whole (round 2, P1-1 of the review on #1654).
@@ -162,6 +166,7 @@ impl ReviewText {
             self.text = base.text;
             self.ids.restore(base.ids);
             self.text_revision = base.text_revision;
+            self.rendered = base.rendered;
             self.travel(failed, base.history);
             return result;
         }
@@ -206,18 +211,26 @@ impl ReviewText {
             return false;
         };
         self.sync_ids();
+        let marked = self.review.marks();
+        let (forgotten, from) = (self.review.forgotten_applied(), self.history);
         let current = Saved {
             history: self.history,
             text: std::mem::replace(&mut self.text, previous.text),
             step: std::mem::replace(&mut self.step, previous.step),
             ids: self.ids.saved(),
             text_revision: std::mem::replace(&mut self.text_revision, previous.text_revision),
+            rendered: std::mem::replace(&mut self.rendered, previous.rendered),
         };
         self.ids.restore(previous.ids);
         let before = current.history;
         self.redo.push(current);
         self.travel(before, previous.history);
-        self.reconcile();
+        self.reconcile(true);
+        self.render_followed();
+        self.keep_forgotten(&forgotten, from);
+        // A wording whose every mark it took back is left off until marked
+        // again (#1527 Decision 55). Redo needs no call: its mark ends it.
+        self.review.took_back(marked);
         true
     }
 
@@ -227,18 +240,22 @@ impl ReviewText {
             return false;
         };
         self.sync_ids();
+        let (forgotten, from) = (self.review.forgotten_applied(), self.history);
         let current = Saved {
             history: self.history,
             text: std::mem::replace(&mut self.text, next.text),
             step: std::mem::replace(&mut self.step, next.step),
             ids: self.ids.saved(),
             text_revision: std::mem::replace(&mut self.text_revision, next.text_revision),
+            rendered: std::mem::replace(&mut self.rendered, next.rendered),
         };
         self.ids.restore(next.ids);
         let before = current.history;
         self.undo.push(current);
         self.travel(before, next.history);
-        self.reconcile();
+        self.reconcile(false);
+        self.render_followed();
+        self.keep_forgotten(&forgotten, from);
         true
     }
 
@@ -253,17 +270,52 @@ impl ReviewText {
     /// they redo a retired step. Without one, a travel corrects only where
     /// no Redo would go (review of #1654, round 2, P2-3); elsewhere the
     /// text follows the names at the next sync, as it does between steps.
-    fn reconcile(&mut self) {
+    /// `undone`: the travel was an Undo, whose step is now Redo's next.
+    fn reconcile(&mut self, undone: bool) {
         let refused = !self.review.take_name_refusals().is_empty();
         self.refused = refused.then(|| REFUSED.to_owned());
         if !refused && !self.redo.is_empty() {
             return;
         }
+        // A refused Undo's step is retired: Redo does not offer it again,
+        // even when the text needs no correction (#1645, item 12). A
+        // refused Redo's step left Redo already, and the steps after it
+        // stay (#1671's review, finding 3).
+        if refused && undone {
+            self.redo.clear();
+        }
+        if (self.review.alias_corrections(&self.text)).is_ok_and(|plans| !plans.is_empty()) {
+            self.redo.clear();
+            self.correct_aliases();
+        }
+    }
+
+    /// The text takes its names' aliases now, in place of this state: no
+    /// step, so Undo goes on to the state before and Redo stays.
+    pub(super) fn correct_aliases(&mut self) {
         let plans = (self.review.alias_corrections(&self.text)).unwrap_or_default();
+        self.correct_in_place(&plans, None);
+    }
+
+    /// Each occurrence of a name forgotten since that the travel from
+    /// state `from` took back (`before`: its replaced occurrences then)
+    /// stays replaced, under that name's alias, pinned to it: Undo leaves
+    /// it where it is (#1698, Decision 52). In place of this state.
+    fn keep_forgotten(&mut self, before: &[Applied], from: u64) {
+        if before.is_empty() {
+            return;
+        }
+        let pins = self.review.forgotten_plans(before, from, &self.text);
+        let (plans, names): (Vec<ReplacementPlan>, Vec<NameRef>) = pins.into_iter().unzip();
+        self.correct_in_place(&plans, Some(names));
+    }
+
+    /// `plans` made in place of this state: no step, so Undo goes on to the
+    /// state before and Redo stays. `names`: each plan pinned to that name.
+    fn correct_in_place(&mut self, plans: &[ReplacementPlan], names: Option<Vec<NameRef>>) {
         if plans.is_empty() {
             return;
         }
-        self.redo.clear();
         self.sync_ids();
         self.base = Some(Saved {
             history: self.history,
@@ -271,10 +323,30 @@ impl ReviewText {
             step: self.step.clone(),
             ids: self.ids.saved(),
             text_revision: self.text_revision,
+            rendered: self.rendered,
         });
         self.edits.clear();
-        let _ = self.commit_plans(&plans, None);
+        let _ = match names {
+            None => self.commit_plans(plans, None),
+            Some(names) => self.commit_pinned(plans, names),
+        };
         self.base = None;
+        // Undo's focus, in this state's text, and Redo's, in the text it
+        // starts from, move with the correction (Codex on #1697, finding 5).
+        let edits = std::mem::take(&mut self.edits);
+        let follow = |focus: &mut Option<Range<usize>>| {
+            if let Some(range) = focus.take() {
+                *focus = Some(edits.iter().fold(range, |r, e| moved(r, e)));
+            }
+        };
+        if let Some(step) = self.step.as_mut() {
+            follow(&mut step.after.range);
+        }
+        if let Some(step) = self.redo.last_mut().and_then(|next| next.step.as_mut()) {
+            follow(&mut step.before.range);
+        }
+        // Its own transaction leaves discovery owed, as any edit does.
+        self.refresh();
     }
 
     /// The review follows the editor to state `after`, whose text is set.

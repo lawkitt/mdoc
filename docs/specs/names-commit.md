@@ -30,8 +30,12 @@ staged, then published by one small record. In order:
    it will be, for its own kind and id. One over the Vault's file limit
    is `VaultError::TooLarge` with that kind and id, as for any write,
    and nothing is written.
-2. Each sealed `Put` is written and synced to `commit/<kind>-<id>.enc`,
-   in a folder at the Vault's root that no scan lists.
+2. Each entry's folder takes a new file, a `Put`'s made if missing: one
+   that does not is an error, and nothing is published, so a Project
+   delete that cannot write one of its Documents leaves it in the
+   Project. Each sealed `Put` is then written and synced to
+   `commit/<kind>-<id>.enc`, in a folder at the Vault's root that no scan
+   lists.
 3. `commit.enc` at the root, sealed under a new `ObjectKind::Commit`,
    lists every entry as a `Listed`. It is written through a synced temp
    file and a rename, which is the commit point.
@@ -39,9 +43,12 @@ staged, then published by one small record. In order:
    done.
 5. `commit.enc` is removed.
 
-- No total limits a commit: an owner whose records together exceed the
-  file limit commits, each record within it. The test converts an owner
-  larger than one file.
+- No total limits a commit's records: an owner whose records together
+  exceed the file limit commits, each record within it. The test
+  commits an owner larger than one file.
+- A commit lists at most what one sealed record holds, about a million
+  entries: a longer listing is `VaultError::TooLarge` for
+  `ObjectKind::Commit`, and nothing is written (Decision 103).
 - `commit.enc` is whole or absent; its temp file is swept as the others
   are.
 - With `commit.enc`, finishing renames each staged file still there over
@@ -113,8 +120,8 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
   release bumps neither of those two.
 - Nor does another document's save that starts using a name this text
   sends as a `left_off` wording ([names-saved.md](names-saved.md)). So
-  `record_ai_read` reads again, under its lock and from the stored
-  manifest (Decision 77), whether each such wording is still excused, and answers
+  `record_ai_read` reads again, under its lock and from the manifest
+  rescanned then (Decision 77), whether each such wording is still excused, and answers
   `Ok(None)` when one is not.
 
 ## The owner check

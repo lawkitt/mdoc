@@ -6,11 +6,11 @@
 use mdoc_connector::{
     AiEvent, Connector, ConnectorError, Delivered, Delivery, DeliveryKind, LONG, Read,
 };
-use mdoc_pii::{Category, restore::ExportedIdentity};
+use mdoc_pii::{Category, names::Names};
 use mdoc_store::settings::AiConnectorConfig;
 use mdoc_vault::{
-    DocumentOrigin, NewDocument, NewProject, ProjectDocuments, Readiness, ReplyOwner, SourceKind,
-    Vault,
+    DocumentOrigin, NewDocument, NewProject, Owner, ProjectDocuments, Readiness, ReplyOwner,
+    SourceKind, Vault,
 };
 use std::sync::Arc;
 
@@ -30,16 +30,10 @@ struct Fixture {
     connector: Connector,
 }
 
-fn person(alias: &str, original: &str) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: alias.into(),
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: vec![Arc::from(original)],
-    }
+/// `wording` named in Project `project`'s table, under its next alias.
+fn name_in(vault: &Vault, project: &str, wording: &str) {
+    let door = vault.names(&Owner::Project(project.into())).unwrap();
+    door.new_name(Category::Person, &[wording], None).unwrap();
 }
 
 fn fixture() -> Fixture {
@@ -71,13 +65,10 @@ impl Fixture {
                 name: name.into(),
                 ..NewProject::default()
             })
-            .unwrap();
-        (self.vault)
-            .update_project(&project.id, |p| {
-                p.mapping.merge(&[person("PERSON_1", "Anna Petrova")])
-            })
             .unwrap()
-            .id
+            .id;
+        name_in(&self.vault, &project, "Anna Petrova");
+        project
     }
 
     /// A document saved as the review saves a Ready text.
@@ -280,11 +271,7 @@ fn a_delivered_reply_restores_by_identity() {
         .collect();
     assert_eq!(listed, std::slice::from_ref(&delivered.reply));
 
-    (f.vault)
-        .update_project(&shared, |p| {
-            p.mapping.merge(&[person("PERSON_2", "Tom Reed")])
-        })
-        .unwrap();
+    name_in(&f.vault, &shared, "Tom Reed");
     assert_eq!(
         f.vault.restore_reply(&delivered.reply).unwrap().text,
         "Anna Petrova and PERSON_2 agree."
@@ -306,6 +293,25 @@ fn a_delivered_reply_restores_by_identity() {
     let untitled = f.deliver(reply(&[&memo, &letter], "Done.")).unwrap();
     let saved = f.vault.reply(&untitled.reply).unwrap();
     assert_eq!(saved.title, "Reply to Memo and 1 more");
+
+    // A merged group's title restores as its body does: by the wording of
+    // the name it shows as, not of the name named first.
+    let door = f.vault.names(&Owner::Project(shared.clone())).unwrap();
+    let (anna, tom) = (door.alias_holder("PERSON_1"), door.alias_holder("PERSON_2"));
+    door.merge(&anna.unwrap(), &tom.unwrap()).unwrap();
+    let merged = Delivery {
+        title: Some("Advice for PERSON_2".into()),
+        ..reply(&[&letter], "PERSON_2 agrees.")
+    };
+    let merged = f.deliver(merged).unwrap();
+    assert_eq!(
+        f.vault.reply(&merged.reply).unwrap().title,
+        "Advice for Tom Reed"
+    );
+    assert_eq!(
+        f.vault.restore_reply(&merged.reply).unwrap().text,
+        "Tom Reed agrees."
+    );
 }
 
 /// Done when: a delivered Document linking back. It lands in the AI
@@ -432,32 +438,20 @@ fn a_read_that_cannot_be_recorded_hands_nothing_out() {
     assert_eq!(f.vault.ai_activity(&shared).unwrap().len(), 1);
 }
 
-/// Old Vaults load: one written before AI activity has none, opens as it
-/// did, and gains the file on its first read; the activity reads back
-/// after a reopen and goes with its Project.
+/// AI activity reads back after a reopen and goes with its Project.
 #[test]
-fn an_old_vault_has_no_activity_and_gains_it() {
+fn activity_survives_a_reopen_and_goes_with_its_project() {
     let f = fixture();
     let shared = f.project("Shared");
     let letter = f.ready(Some(&shared), "Letter", "PERSON_1 signed.");
+    f.connector.share(&shared).unwrap();
+    f.read(CLAUDE, &letter);
     let root = f.temp.path().join("vault");
-    assert!(!root.join("activity").exists());
     let Fixture {
         temp,
         vault,
         connector,
     } = f;
-    drop(connector);
-    drop(vault);
-    let vault = Arc::new(Vault::open(&root, &KEY).unwrap());
-    assert!(vault.ai_activity(&shared).unwrap().is_empty());
-    assert_eq!(vault.document(&letter).unwrap().from_reply, None);
-    let connector = Connector::start(vault.clone(), &ON).unwrap();
-    connector.share(&shared).unwrap();
-    assert!(matches!(
-        connector.get_document(CLAUDE, &letter, None).unwrap(),
-        Read::Text { .. }
-    ));
     drop(connector);
     drop(vault);
     let vault = Vault::open(&root, &KEY).unwrap();

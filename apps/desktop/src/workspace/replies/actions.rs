@@ -1,6 +1,6 @@
 //! Saved replies' actions: saving a reply from its box or Paste AI Reply,
 //! showing, refreshing, copying, promoting and deleting it on the Reply page.
-use crate::workspace::replies::{ReplyPage, ReplySave, reply_detail, text};
+use crate::workspace::replies::{ReplyPage, ReplySave, reply_detail, text, unrestored};
 use crate::workspace::{
     Workspace,
     saving::autosave::Write,
@@ -11,7 +11,7 @@ use crate::{review::SavedReplyRow, ui::style};
 use gpui::{Context, PromptLevel, Window, prelude::*};
 use mdoc_pii::restore::RestoredText;
 use mdoc_store::document_id::VaultId;
-use mdoc_vault::{Reply, ReplyMap, ReplyOwner, SharedFrom, VaultError};
+use mdoc_vault::{Reply, ReplyOwner, SharedFrom, VaultError};
 
 impl Workspace {
     /// The reply in tab `tab`'s box settled, or Open reply asked for it:
@@ -64,34 +64,11 @@ impl Workspace {
             let name = view.read(cx).display_name();
             name.strip_suffix(".md").unwrap_or(&name).to_string()
         });
-        let bound = self.tab_view(tab).map_or_else(Default::default, |view| {
-            let view = view.read(cx);
-            let mut identities = view.pii.review().export_identities();
-            // The tab's review holds only its own names; a reply may name
-            // another member's, which the Project's names give. An alias the
-            // tab spells for someone else stays the tab's.
-            let spelt = |e: &mdoc_pii::restore::ExportedIdentity| {
-                std::iter::once(&e.alias)
-                    .chain(&e.previous)
-                    .cloned()
-                    .collect::<Vec<_>>()
-            };
-            let taken: std::collections::HashSet<String> =
-                identities.iter().flat_map(spelt).collect();
-            let others: Vec<_> = (view.project.names().iter())
-                .filter(|e| !identities.iter().any(|own| own.id == e.id))
-                .filter(|e| spelt(e).iter().all(|alias| !taken.contains(alias)))
-                .cloned()
-                .collect();
-            identities.extend(others);
-            mdoc_vault::bound_of(&identities, &markdown)
-        });
         let save = ReplySave::Pasted {
             tab,
             document,
             title: text::reply_to(title),
             markdown,
-            bound,
         };
         self.document_writer.next_op += 1;
         let target = Target::Op(self.document_writer.next_op);
@@ -126,11 +103,6 @@ impl Workspace {
     fn names_unsaved(&self, tab: u64, cx: &Context<Self>) -> Option<&'static str> {
         let view = self.tab_view(tab)?;
         let view = view.read(cx);
-        if let Some(link) = view.project.link()
-            && self.project_ui.is_unwritten(&link.id)
-        {
-            return Some(text::PROJECT_NAMES_UNSAVED);
-        }
         view.unsaved(cx).then_some(text::DOCUMENT_NAMES_UNSAVED)
     }
 
@@ -174,14 +146,13 @@ impl Workspace {
                 if self.projects.moving.contains(&document) {
                     return;
                 }
-                let (saved, unsaved, title, bound) = view.read_with(cx, |view, _| {
+                let (saved, unsaved, title) = view.read_with(cx, |view, _| {
                     let name = view.display_name();
                     let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
                     (
                         view.reply.saved_id(),
                         view.reply.unsaved(),
                         text::reply_to(stem),
-                        view.reply.bound(),
                     )
                 });
                 let unready = unsaved.as_ref().and_then(|_| self.names_unsaved(tab, cx));
@@ -201,19 +172,15 @@ impl Workspace {
                     }
                     Some((markdown, revision)) => {
                         let from = SharedFrom::Document(document.as_str().to_string());
-                        // Each token means whom the box read it as, not
-                        // whoever the stored names give its alias.
-                        let bound = Some(bound.clone());
                         // One fill of the box makes one reply, its id kept
                         // across edits: a document promoted from it still
                         // finds it. Deleted meanwhile, it is saved anew.
                         let updated = match &saved {
-                            Some(old) => match vault.update_shared_reply_bound(
+                            Some(old) => match vault.update_shared_reply(
                                 old,
                                 &from,
                                 title.clone(),
                                 markdown.clone(),
-                                bound.clone(),
                             ) {
                                 Err(VaultError::NotFound { .. }) => None,
                                 result => Some(result),
@@ -221,7 +188,7 @@ impl Workspace {
                             None => None,
                         };
                         let result = updated.unwrap_or_else(|| {
-                            vault.save_shared_reply_bound(&from, title, None, markdown, bound)
+                            vault.save_shared_reply(&from, title, None, markdown)
                         });
                         match result {
                             Ok(reply) => {
@@ -253,7 +220,6 @@ impl Workspace {
                 document,
                 title,
                 markdown,
-                bound,
             } => {
                 let from = SharedFrom::Document(document.as_str().to_string());
                 let id = match self.names_unsaved(tab, cx) {
@@ -261,13 +227,7 @@ impl Workspace {
                         self.reply_failed(None, text::paste_it_again(why), window, cx);
                         None
                     }
-                    None => match vault.save_shared_reply_bound(
-                        &from,
-                        title,
-                        None,
-                        markdown,
-                        Some(bound),
-                    ) {
+                    None => match vault.save_shared_reply(&from, title, None, markdown) {
                         Ok(reply) => Some(reply.id),
                         Err(error) => {
                             self.reply_failed(None, error.to_string(), window, cx);
@@ -369,34 +329,22 @@ impl Workspace {
         cx.notify();
     }
 
-    /// What reply `reply` restores with now: each bound identity's
-    /// originals in its owner's mapping, the window's copy of a Project
-    /// first, so a change not written yet shows too.
-    pub(in crate::workspace) fn reply_restore_map(
+    /// Reply `reply` as stored now, restored: its tokens read against its
+    /// owner's table, its Markdown, its tokens and that table as one
+    /// moment's.
+    pub(in crate::workspace) fn restored_reply(
         &self,
         reply: &Reply,
-    ) -> Result<ReplyMap, VaultError> {
+    ) -> Result<(Reply, RestoredText), VaultError> {
         let Some(vault) = self.vault.vault() else {
-            return Ok(ReplyMap::empty());
+            return Ok((reply.clone(), unrestored(&reply.markdown)));
         };
-        let project = |id: &str| match self.projects.project(id) {
-            Some(project) => Ok(project.mapping.clone()),
-            None => vault.project(id).map(|project| project.mapping),
-        };
-        let mapping = match &reply.owner {
-            ReplyOwner::Project(id) => project(id)?,
-            ReplyOwner::Document(id) => {
-                let document = vault.document(id)?;
-                match &document.project {
-                    Some(id) => project(id)?,
-                    None => document.mapping,
-                }
-            }
-        };
-        Ok(mapping.saved_reply_map(reply))
+        let (reply, table) = vault.reply_names(&reply.id)?;
+        let restored = table.restore_reply(&reply);
+        Ok((reply, restored))
     }
 
-    /// Restore the shown reply again when the names it binds changed.
+    /// Restore the shown reply again when it or the names it binds changed.
     pub(in crate::workspace) fn refresh_reply_page(&mut self, cx: &mut Context<Self>) {
         let Some(page) = self.reply_page.as_ref() else {
             return;
@@ -404,16 +352,14 @@ impl Workspace {
         let Ok(reply) = &page.loaded else {
             return;
         };
-        let map = match self.reply_restore_map(reply) {
-            Ok(map) => map,
+        let (reply, restored) = match self.restored_reply(reply) {
+            Ok(read) => read,
             // Its owner is gone: nothing restores.
-            Err(_) => ReplyMap::empty(),
+            Err(_) => (reply.clone(), unrestored(&reply.markdown)),
         };
-        let identities = map.identities().to_vec();
-        if page.made_from.as_ref() == Some(&identities) {
+        if page.made_from.as_ref() == Some(&restored) {
             return;
         }
-        let restored = map.restore(&reply.markdown);
         let theme = self.window.theme.get();
         let marks = crate::review::reply_marks(&restored, theme);
         let page = self.reply_page.as_mut().unwrap();
@@ -426,8 +372,9 @@ impl Workspace {
             editor.set_annotations(revision, marks, cx);
         });
         page.next = page.next.min(restored.unresolved.len());
+        page.made_from = Some(restored.clone());
         page.restored = restored;
-        page.made_from = Some(identities);
+        page.loaded = Ok(reply);
         cx.notify();
     }
 
@@ -522,30 +469,16 @@ impl Workspace {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
-        // The page restores with the window's Project: its names are
-        // written first, so the document restores the same way there.
+        // The page restores with the window's Project: its open members'
+        // names are folded in first, so the document restores the same way
+        // there. Each change to it made before ran first, as its own write.
         let project = vault.reply(id).ok().and_then(|reply| match reply.owner {
             ReplyOwner::Project(project) => Some(project),
             ReplyOwner::Document(document) => vault.document(&document).ok()?.project,
         });
         if let Some(project) = project {
-            // Its open members' names waiting for their fold count too.
-            let folded = self.fold_members(&[Some(project.clone())], cx);
-            let due = self.project_ui.is_unwritten(&project)
-                || self.document_writer.has(&Target::Project(project.clone()));
-            let written = folded.and_then(|()| match due {
-                true => {
-                    (self.write_now(&vault, &[Some(project.clone())])).map_err(|e| e.to_string())
-                }
-                false => Ok(()),
-            });
-            if let Err(error) = written {
-                self.project_ui.mark_unwritten(&project);
-                self.notices.post(text::names_not_saved_for_promote(error));
-                cx.notify();
-                return;
-            }
-            self.project_ui.take_unwritten(&project);
+            // Its open members' names still being found count too.
+            self.find_members_names_now(&[Some(project.clone())], cx);
         }
         let promoted = vault
             .promote_reply(id)

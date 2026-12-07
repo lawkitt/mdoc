@@ -1,12 +1,11 @@
 //! Project, Document and AI Reply records (#1091 Decision 16), stored as
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
-use crate::mapping::{Binding, Mapping, ReplyToken};
-use mdoc_pii::{Category, names::NameId, saved::SavedReview};
+use mdoc_pii::{Category, names::NameId, saved::v3::SavedReview};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
 
-/// A Project: a named workspace whose Documents share one mapping.
+/// A Project: a named workspace whose Documents share one names table.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     pub id: String,
@@ -23,9 +22,6 @@ pub struct Project {
     /// Bumped on every change; a handle never writes one older than the
     /// last it wrote.
     pub revision: u64,
-    /// The identities its Documents share.
-    #[serde(default)]
-    pub mapping: Mapping,
     /// Its Always and Never lists, from its Documents' manual marks and
     /// Keeps; they win over the user-wide ones (`Lists::effective`).
     #[serde(default)]
@@ -33,13 +29,8 @@ pub struct Project {
     /// Category tokens scans in its Documents skip.
     #[serde(default)]
     pub skip: Vec<String>,
-    /// Dismissed merge hints, as the identities' primary wordings (shorter,
-    /// fuller).
-    #[serde(default)]
-    pub dismissed_hints: Vec<(String, String)>,
     /// Dismissed merge hints as pairs of name ids (#1527 Decision 82): a
-    /// Forget leaves no wording of the name here. Replaces
-    /// `dismissed_hints`, which goes with the old procedures (#1602).
+    /// Forget leaves no wording of the name here.
     #[serde(default)]
     pub dismissed_hint_ids: Vec<(NameId, NameId)>,
 }
@@ -66,18 +57,6 @@ impl Project {
             .into_iter()
             .filter(|c| self.skip.iter().any(|s| s == c.token()))
             .collect()
-    }
-
-    /// Irreversibly discard the originals of identity `id`, and the merge
-    /// hints dismissed for them; its aliases stay reserved. `false` when
-    /// there was nothing to forget.
-    pub fn forget_identity(&mut self, id: &str) -> bool {
-        let Some(originals) = self.mapping.forget(id) else {
-            return false;
-        };
-        self.dismissed_hints
-            .retain(|(from, into)| !originals.contains(from) && !originals.contains(into));
-        true
     }
 }
 
@@ -134,15 +113,12 @@ pub struct Document {
     /// leaves ([`crate::Vault::readiness`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_fingerprint: Option<String>,
-    /// Its own identities while Unfiled; empty in a Project, whose mapping
-    /// it shares.
-    #[serde(default, skip_serializing_if = "Mapping::is_empty")]
-    pub mapping: Mapping,
     /// The review as it stood at the last save (#1091 Decision 16), so a
-    /// reopened Document needs no rescan; `None` until it has one. Its
-    /// ranges are in `markdown` as saved with it: restore it only over that
-    /// text (`mdoc_pii::Review::restore` refuses ranges that do not fit).
-    /// A move clears it, as its text and mapping change.
+    /// reopened Document needs no rescan; `None` until it has one. Format
+    /// 3: positions and references to its owner's table, no alias or
+    /// wording text (#1527 Decision 33). Its ranges are in `markdown` as
+    /// saved with it: restore it only over that text and that table
+    /// (`mdoc_pii::Review::restore_names`). A move clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<SavedReview>,
     /// The Source Original kept in `original.enc`; `None` for a pasted or
@@ -358,10 +334,18 @@ pub struct DocumentSummary {
     #[serde(default)]
     pub counts: Option<ReviewCounts>,
     /// The names its saved review refers to (#1527 Decision 34), for
-    /// [`crate::Vault::names_in_use`]. Empty until saved reviews refer to
-    /// names by id (#1622).
+    /// [`crate::Vault::names_in_use`]: the names and seeds of its wordings
+    /// with a mention or a pending occurrence, its owns, its replaced
+    /// occurrences' and its assignments', each once, sorted. A wording proposed with no mention
+    /// here, a Keep, a Not a name and an owner pair use no name.
     #[serde(default)]
     pub names: Vec<NameId>,
+    /// The names it hides: its replaced occurrences' and its assignments',
+    /// each once, sorted. Another document of its owner may send a wording
+    /// of a group none of them hides written out, if it kept or left it
+    /// off (#1527 Decision 55).
+    #[serde(default)]
+    pub hidden: Vec<NameId>,
 }
 
 impl DocumentSummary {
@@ -378,18 +362,52 @@ impl DocumentSummary {
             updated: document.updated,
             source_sha256: (document.original.as_ref()).map(|original| original.sha256.clone()),
             counts: document.counts,
-            names: Vec::new(),
+            names: (document.review.as_ref()).map_or_else(Vec::new, names_used),
+            hidden: (document.review.as_ref()).map_or_else(Vec::new, names_hidden),
         }
     }
+}
+
+/// The names `review` refers to (#1527 Decision 34), each once, sorted.
+/// A wording with no mention in its text, found or still pending after an
+/// edit, names nothing there.
+fn names_used(review: &SavedReview) -> Vec<NameId> {
+    let pending: std::collections::HashSet<u64> = review
+        .pending
+        .iter()
+        .map(|mention| mention.wording)
+        .collect();
+    let names: std::collections::BTreeSet<&NameId> = (review.wordings.iter())
+        .flat_map(|wording| {
+            let mentioned = !wording.mentions.is_empty() || pending.contains(&wording.id);
+            (wording.name.iter().chain(&wording.seed))
+                .filter(move |_| mentioned)
+                .map(|r| &r.name)
+                .chain(&wording.own)
+        })
+        .chain(review.applied.iter().map(|applied| &applied.name.name))
+        .chain(review.assignments.iter().map(|assignment| &assignment.name))
+        .collect();
+    names.into_iter().cloned().collect()
+}
+
+/// The names `review` hides: its replaced occurrences' and its
+/// assignments', each once, sorted.
+fn names_hidden(review: &SavedReview) -> Vec<NameId> {
+    let names: std::collections::BTreeSet<&NameId> = (review.applied.iter())
+        .map(|applied| &applied.name.name)
+        .chain(review.assignments.iter().map(|assignment| &assignment.name))
+        .collect();
+    names.into_iter().cloned().collect()
 }
 
 /// What an AI Reply belongs to.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReplyOwner {
-    /// It restores with the Project's mapping.
+    /// It restores with the Project's names table.
     Project(String),
-    /// It follows the Document: it restores with the Document's own mapping
+    /// It follows the Document: it restores with the Document's own table
     /// while Unfiled and with its Project's once moved into one (#1091
     /// Decision 4).
     Document(String),
@@ -419,14 +437,44 @@ pub struct Reply {
     pub markdown: String,
     /// Seconds since the Unix epoch.
     pub created: u64,
-    /// One per alias and identity: two when its tokens read one alias as
-    /// two people (`tokens`).
-    pub bindings: Vec<Binding>,
-    /// Each alias token as the tab that saved it read it, in order (#1572);
-    /// `None` for a reply saved without a tab, or before 0.5.0, which
-    /// restores alias by alias.
+    /// Each alias token in order, with what it reads (#1572); `None`:
+    /// none read yet, and it restores nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tokens: Option<Vec<ReplyToken>>,
+    pub tokens: Option<Vec<NameToken>>,
+}
+
+/// One alias token of a saved reply (docs/specs/names-replies.md): its
+/// byte span in the reply's markdown and the name it reads; `None`: it
+/// names no one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NameToken {
+    pub start: usize,
+    pub end: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<NameId>,
+}
+
+impl NameToken {
+    /// A token of `start..end` that reads `name`.
+    pub fn new(start: usize, end: usize, name: Option<NameId>) -> Self {
+        Self { start, end, name }
+    }
+}
+
+impl Reply {
+    /// Each id it is bound to, once, in order: its tokens' names.
+    pub fn bound_ids(&self) -> Vec<&str> {
+        let ids: Vec<&str> = (self.tokens.iter().flatten())
+            .filter_map(|token| token.name.as_deref())
+            .collect();
+        let mut once: Vec<&str> = Vec::with_capacity(ids.len());
+        for id in ids {
+            if !once.contains(&id) {
+                once.push(id);
+            }
+        }
+        once
+    }
 }
 
 /// What a new AI Reply starts with.
@@ -447,16 +495,24 @@ pub struct ReplySummary {
     pub title: String,
     pub source_app: Option<String>,
     pub created: u64,
+    /// The names its tokens read, each once, sorted: what a `left_off`
+    /// wording of its document is read against (Decision 55).
+    #[serde(default)]
+    pub names: Vec<NameId>,
 }
 
 impl ReplySummary {
     pub fn of(reply: &Reply) -> Self {
+        let names: std::collections::BTreeSet<&NameId> = (reply.tokens.iter().flatten())
+            .filter_map(|token| token.name.as_ref())
+            .collect();
         Self {
             id: reply.id.clone(),
             owner: reply.owner.clone(),
             title: reply.title.clone(),
             source_app: reply.source_app.clone(),
             created: reply.created,
+            names: names.into_iter().cloned().collect(),
         }
     }
 }
@@ -469,4 +525,58 @@ pub struct UserLists {
     /// last it wrote.
     pub revision: u64,
     pub lists: Lists,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mdoc_pii::names::NameRef;
+    use mdoc_pii::saved::v3::{SavedMention, SavedWording};
+
+    fn wording(id: u64, name: &str, mentioned: bool) -> SavedWording {
+        SavedWording {
+            id,
+            name: Some(NameRef {
+                name: name.into(),
+                wording: 0,
+            }),
+            category: None,
+            mentions: (mentioned.then_some(0..4)).into_iter().collect(),
+            source: None,
+            keep: None,
+            keep_default: false,
+            priority: 0,
+            detected: false,
+            recognizer: None,
+            mid_sentence: false,
+            cues: None,
+            managed: false,
+            own: None,
+            seed: None,
+            automatic: false,
+            every_mention: false,
+            surname: false,
+        }
+    }
+
+    /// Decision 34: a name proposed here with no mention in the text, as
+    /// a Project's names are offered to its open members, is not in use;
+    /// one with a mention is, and so is one whose pending occurrence an
+    /// edit kept while its mentions await rediscovery (Codex on #1713).
+    #[test]
+    fn a_wording_with_no_mention_uses_no_name() {
+        let mut review = SavedReview::default();
+        review.wordings.push(wording(1, "aa", true));
+        review.wordings.push(wording(2, "bb", false));
+        let mut seeded = wording(3, "cc", false);
+        seeded.seed = seeded.name.take();
+        review.wordings.push(seeded);
+        review.wordings.push(wording(4, "dd", false));
+        review.pending.push(SavedMention {
+            id: 1,
+            wording: 4,
+            range: 0..4,
+        });
+        assert_eq!(names_used(&review), ["aa".to_string(), "dd".to_string()]);
+    }
 }

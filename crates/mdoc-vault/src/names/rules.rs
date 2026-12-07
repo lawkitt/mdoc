@@ -8,6 +8,7 @@ use mdoc_pii::{
     names::{NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingNo, valid_alias},
     restore::parse_alias,
 };
+use std::collections::BTreeSet;
 
 /// Makes a new name's id.
 pub(crate) type NewId<'a> = &'a mut dyn FnMut() -> Result<NameId, NameError>;
@@ -324,6 +325,44 @@ impl NamesTable {
         Ok(from)
     }
 
+    /// `erase_wording`: erases the slot `name` holds `wording` in, as
+    /// Adjust Words' narrowing does; `Changed` when it holds no such
+    /// wording, `NoWording` when it is the name's last, so an erasure
+    /// never forgets a name.
+    pub(crate) fn erase_wording(
+        &mut self,
+        name: &str,
+        wording: &str,
+    ) -> Result<NameStepKind, NameError> {
+        let at = self.live(name)?;
+        let name = &mut self.names[at];
+        let number = name.number_of(wording).ok_or(NameError::Changed)?;
+        if name.wordings.iter().flatten().count() == 1 {
+            return Err(NameError::NoWording);
+        }
+        name.wordings[number as usize] = None;
+        Ok(NameStepKind::Erase {
+            name: name.id.clone(),
+            wording: number,
+            text: wording.to_string(),
+        })
+    }
+
+    /// An `Erase` step's Undo: the text back in its slot, while the slot is
+    /// erased. A name that holds the text again since keeps it as it is.
+    fn unerase(&mut self, name: &str, wording: WordingNo, text: &str) -> Result<(), NameError> {
+        let at = self.live(name)?;
+        let name = &mut self.names[at];
+        let slot = (name.wordings.get_mut(wording as usize)).ok_or(NameError::Changed)?;
+        if slot.is_some() {
+            return Err(NameError::Changed);
+        }
+        if name.wordings.iter().flatten().all(|held| held != text) {
+            name.wordings[wording as usize] = Some(text.to_string());
+        }
+        Ok(())
+    }
+
     /// `forget`: erases every wording of `name` and of each name whose
     /// links pass through it; one with no slot gets an erased one.
     pub(crate) fn forget(&mut self, name: &str) -> Result<(), NameError> {
@@ -336,6 +375,25 @@ impl NamesTable {
             }
         }
         Ok(())
+    }
+
+    /// `forget` of the group the user saw: `seen` holds the ids of
+    /// `name` and of each name whose links passed through it, as shown.
+    /// `Changed` when the group is not that now (ADR 0130): `name` was
+    /// forgotten or linked into another since, or the group gained or
+    /// lost a name. Forgotten names show in no group, so none counts.
+    pub(crate) fn forget_seen(&mut self, name: &str, seen: &[NameId]) -> Result<(), NameError> {
+        let at = self.index(name)?;
+        let shown = &self.names[at];
+        let group: BTreeSet<&str> = (self.reached(name).into_iter())
+            .filter(|&at| !self.names[at].forgotten())
+            .map(|at| self.names[at].id.as_str())
+            .collect();
+        let seen: BTreeSet<&str> = seen.iter().map(String::as_str).collect();
+        if shown.forgotten() || shown.merged_into.is_some() || group != seen {
+            return Err(NameError::Changed);
+        }
+        self.forget(name)
     }
 
     /// `undo`: the step's opposite, while the table is as the step left
@@ -373,6 +431,11 @@ impl NamesTable {
                 self.link_is(name, None)?;
                 self.merge(name, from)
             }
+            NameStepKind::Erase {
+                name,
+                wording,
+                text,
+            } => self.unerase(name, *wording, text),
         }
     }
 
@@ -411,6 +474,19 @@ impl NamesTable {
             NameStepKind::Unmerge { name, from } => {
                 self.link_is(name, Some(from))?;
                 self.unmerge(name).map(drop)
+            }
+            // Only the slot the step erased: a copy re-added in another
+            // slot since is another wording.
+            NameStepKind::Erase {
+                name,
+                wording,
+                text,
+            } => {
+                let at = self.live(name)?;
+                if self.names[at].number_of(text) != Some(*wording) {
+                    return Err(NameError::Changed);
+                }
+                self.erase_wording(name, text).map(drop)
             }
         }
     }

@@ -58,15 +58,22 @@ final class AppModel {
         self.library = library
         self.setup = setup
         importer = Importer(storage: storage)
+        // A change in one document that may have changed its Project's
+        // names reaches the others (#1696); set once `self` is whole.
+        var follow: (@MainActor (DocumentViewModel) -> Void)?
         documents = DocumentStore { id in
-            DocumentViewModel(
+            let model = DocumentViewModel(
                 session: try core.library.session(for: id), jobs: jobs, storage: storage,
                 canFindNames: { [weak setup] in setup?.snapshot.tier == .detector }
             ) { [weak library] in
                 library?.refresh()
             }
+            model.namesMayHaveChanged = { follow?($0) }
+            return model
         }
         core.library.observeSaves { [weak self] event in self?.saved(event) }
+        library.namesChangedHere = { [weak self] in self?.followNames() }
+        follow = { [weak self] changed in self?.followNames(except: changed) }
     }
 
     /// The app's model over the real core. `open` opens the storage and the
@@ -102,8 +109,8 @@ final class AppModel {
             if launch.seedsRestorePlaces {
                 UITestSeed.seedRestorePlaces(in: app)
             }
-            if launch.standInNames {
-                UITestSeed.seedStandInNames(in: app)
+            if launch.seedsNames {
+                UITestSeed.seedNames(in: app)
             }
             #endif
             return app
@@ -260,22 +267,16 @@ final class AppModel {
     }
 
     /// A save that followed taps ended: the lists show the document as
-    /// saved, and a document whose Project changed elsewhere shows its review
-    /// as joined again; a toast says when names an Undo took apart stay
-    /// merged. A failure shows on the document, or over whatever
-    /// shows once it is closed.
+    /// saved, and its reply restores from the names as saved now. A failure
+    /// shows on the document, or over whatever shows once it is closed.
     func saved(_ event: SaveEvent) {
         switch event {
-        case .saved(let id, let rejoined):
+        case .saved(let id):
             library.refresh()
             // Its reply restores from the names as saved now.
-            if let model = documents.model(for: id), rejoined || model.snapshot.reply != nil { model.refresh() }
+            if let model = documents.model(for: id), model.snapshot.reply != nil { model.refresh() }
             // Whether it may leave now, as saved (#1209).
             documents.model(for: id)?.checkSaved()
-        case .namesStayMerged:
-            // Over every screen: the review bar covers a document's notice,
-            // and the save may come once the document has closed.
-            say(String(localized: "These names stay merged: Undo can't separate names once the Project has merged them."))
         case .failed(let id, let error):
             if let model = documents.model(for: id), navigator.openDocument == id {
                 model.errorMessage = error.localizedDescription
@@ -286,12 +287,24 @@ final class AppModel {
     }
 
     /// Shows what another handle saved in the Vault meanwhile: a reply
-    /// Restore with mdoc kept (#1091 Decision 20). mdoc comes to the
-    /// foreground, a list is pulled, or a share sheet closes.
+    /// Restore with mdoc kept (#1091 Decision 20), and the names list
+    /// shown last as stored (Decision 35). mdoc comes to the foreground,
+    /// a list is pulled, or a share sheet closes.
     func takeInChanges() {
+        library.reloadShownNames()
+        followNames()
         guard core.library.takeInChanges() else { return }
         library.refresh()
         refreshDocuments()
+    }
+
+    /// Every open document follows its Project's names as stored now
+    /// (#1696): after a names-list action here, and whenever mdoc takes in
+    /// changes made elsewhere.
+    func followNames(except changed: DocumentViewModel? = nil) {
+        for model in documents.all where model !== changed {
+            model.followNames()
+        }
     }
 
     /// Every open document shows the Vault as it is now.

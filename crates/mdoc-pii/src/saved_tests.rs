@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Detection, restore::ExportedIdentity};
+use crate::{Detection, tracking::ReplacementPlan};
 use std::collections::HashSet;
 
 pub(super) const SOURCE: &str = "PERSON_1 met Ann and Bob. Ann left. Carl stayed. Dana came.";
@@ -23,17 +23,23 @@ fn person(wording: &str, nth: usize) -> Detection {
 /// identity.
 pub(super) fn decided() -> Review {
     let mut review = Review::default();
-    let known = [ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: "PERSON_1".into(),
-        previous: Vec::new(),
+    let known = [crate::tests::view(
+        "PERSON_1",
+        Category::Person,
+        &["Alice Moss"],
+    )];
+    let ids = crate::tests::seeded(&mut review, &known, SOURCE);
+    // The text's PERSON_1 as an applied replacement of Alice Moss.
+    let plans = [ReplacementPlan {
+        range: 0..8,
+        before: Arc::from("Alice Moss"),
+        after: Arc::from("PERSON_1"),
         category: Category::Person,
-        custom: false,
-        originals: vec!["Alice Moss".into()],
+        identity: ids[0],
     }];
-    let ids = review.seed(&known, SOURCE);
-    assert_eq!(review.relink(SOURCE, &known, &ids, 0), 1);
+    let names = review.step_names(&plans);
+    let added = review.tracking.prepare(&plans, &names);
+    review.tracking.commit(0, added);
     let detections = vec![
         person("Ann", 0),
         person("Bob", 0),
@@ -80,7 +86,7 @@ fn shown(review: &Review) -> impl PartialEq + std::fmt::Debug {
             .iter()
             .map(|a| (a.range.clone(), a.identity))
             .collect::<Vec<_>>(),
-        review.export_identities_with_ids(),
+        review.names_here(),
         review
             .pending_plans(SOURCE, &HashMap::new())
             .unwrap()
@@ -218,44 +224,6 @@ fn a_saved_pin_is_the_first_wording_a_fresh_door_learns() {
     assert_eq!(wordings[0].1.as_ref(), "A. Lee", "{wordings:?}");
 }
 
-/// #1645, item 3: a merged document reopened teaches its new door each
-/// name's own wordings, so Mia's never takes Ann's, and an Unmerge after
-/// the reopen gives Ann her mention back.
-#[test]
-fn a_reopened_merge_teaches_each_name_its_own_wordings() {
-    let source = "Ann met Mia.";
-    let mut review = Review::default();
-    review.refresh(source);
-    let first = review.add_manual(source, 0..3, Category::Person).unwrap();
-    let second = review.add_manual(source, 8..11, Category::Person).unwrap();
-    let (ann, mia) = (
-        review.variant_identity(first).unwrap(),
-        review.variant_identity(second).unwrap(),
-    );
-    review.merge_identity(ann, mia).unwrap();
-    let saved = review.save();
-    let mut restored = Review::restore(round_trip(&saved), source, 0).unwrap();
-    let door = crate::local_names::LocalNames::new();
-    door.attach(&mut restored);
-    use crate::names::Names;
-    let key = |review: &Review, id| review.identity(id).unwrap().key.clone();
-    let wordings = |id: &str| -> Vec<String> {
-        (door.name(id).unwrap().wordings.iter())
-            .map(|(_, w)| w.to_string())
-            .collect()
-    };
-    assert_eq!(wordings(&key(&restored, mia)), ["Mia"]);
-    assert_eq!(wordings(&key(&restored, ann)), ["Ann"]);
-    assert!(
-        door.name(&key(&restored, ann))
-            .unwrap()
-            .merged_into
-            .is_some()
-    );
-    restored.unmerge_identity(ann).unwrap();
-    assert_eq!(restored.variant_identity(first), Some(ann));
-}
-
 /// #1645, item 5: a chain of merges reopened in a fresh door keeps each
 /// name under the one it was merged into, whichever name the door takes
 /// first, so an Unmerge of the middle one takes its own along.
@@ -294,39 +262,5 @@ fn a_reopened_chain_of_merges_unmerges_link_by_link() {
         );
         door.unmerge(&bob).unwrap();
         assert_eq!(door.shown(&ann).unwrap().id, bob);
-    }
-}
-
-/// #1662's review, finding 1: a name unmerged from a chain of merges
-/// leaves every name of the chain, so a reopened review never links it
-/// back into the group.
-#[test]
-fn a_name_unmerged_from_a_chain_stays_apart_when_reopened() {
-    let source = "Ann met Bob and Mia.";
-    let mut review = Review::default();
-    review.refresh(source);
-    let ids: Vec<u64> = [0..3, 8..11, 16..19]
-        .into_iter()
-        .map(|range| {
-            let group = review.add_manual(source, range, Category::Person).unwrap();
-            review.variant_identity(group).unwrap()
-        })
-        .collect();
-    let (ann, bob, mia) = (ids[0], ids[1], ids[2]);
-    review.merge_identity(ann, bob).unwrap();
-    review.merge_identity(bob, mia).unwrap();
-    review.unmerge_identity(ann).unwrap();
-    let saved = review.save();
-    let restored = Review::restore(round_trip(&saved), source, 0).unwrap();
-    let ann = restored.identity(ann).unwrap().key.clone();
-    let mut held = restored.held_names();
-    for order in [false, true] {
-        if order {
-            held.reverse();
-        }
-        let door = crate::local_names::LocalNames::new();
-        door.adopt(&held);
-        use crate::names::Names;
-        assert_eq!(door.name(&ann).unwrap().merged_into, None);
     }
 }

@@ -4,8 +4,10 @@
 //!
 //! The host's part of each action (which occurrences are marked, a
 //! document's Undo, a reply's tokens) is written here as the specs give
-//! it; the table's part is the door's. A move admits the document's
-//! names with `Vault::admit_names` (#1595), then the Vault moves it.
+//! it; the table's part is the door's. A move saves the document's
+//! review and its replies as the host would, then `Vault::move_document`
+//! (or `Vault::undo_move`) carries them, and the harness reads back what
+//! the move wrote (#1595).
 //!
 //! Where the model and the spec differ, the core follows the spec unless a
 //! bridge says otherwise; each bridge names its difference, reported on
@@ -22,8 +24,12 @@ use mdoc_names_model::{
 use mdoc_pii::{
     Category,
     names::{NameCheck, NameError, NameId, NameRef, NameStep, NameView, Named, Names, Translation},
+    saved::v3::{SavedApplied, SavedReview},
 };
-use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault, names::Uses};
+use mdoc_vault::{
+    DocumentOrigin, MoveUndo, NewDocument, NewProject, NewReply, Owner, ReplyOwner, SharedFrom,
+    SourceKind, Vault,
+};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -48,10 +54,11 @@ enum Step {
     /// Each slot: the reference before, and the one set.
     Marks(Vec<(usize, Option<NameRef>, NameRef)>),
     Table(NameStep),
-    /// A move: the place it left, and its translation inverted.
+    /// A move: the place it left, and what the Vault takes to move it
+    /// back; `None` for a move the Vault never saw.
     Move {
         from: PlaceId,
-        back: Translation,
+        undo: Option<MoveUndo>,
     },
 }
 
@@ -78,6 +85,8 @@ struct VaultCore {
     /// Each reply's document and tokens: the alias a token holds and the
     /// name it is bound to.
     replies: BTreeMap<ReplyId, (DocId, Vec<(String, NameId)>)>,
+    /// The id each reply has in the Vault, once a move saved it.
+    stored: BTreeMap<ReplyId, String>,
     /// The model compares names by a small `Copy` id.
     ids: RefCell<(HashMap<NameId, u32>, Vec<NameId>)>,
     /// A fault the harness's own tests give the door, to show a comparison
@@ -167,6 +176,7 @@ impl VaultCore {
             places: BTreeMap::new(),
             docs: BTreeMap::new(),
             replies: BTreeMap::new(),
+            stored: BTreeMap::new(),
             ids: RefCell::new((HashMap::new(), Vec::new())),
             fault: None,
             temp,
@@ -323,11 +333,83 @@ impl VaultCore {
         (refs, replies)
     }
 
-    /// `doc` moves to `to`: its names come through `Vault::admit_names`
-    /// (`back` for the Undo of a move), then the Vault moves it, and its
-    /// references and replies' tokens follow the translation. A move
-    /// between two Unfiled places keeps its own table, and every id.
-    fn transfer(&mut self, doc: DocId, to: PlaceId, back: Option<&Translation>) -> Translation {
+    /// `doc` saved as the host saves it before a move: its text, each
+    /// marked occurrence under the alias its name shows and the rest as
+    /// worded, its review one applied mark per slot, and each of its
+    /// replies stored again with the names its tokens are bound to
+    /// (Decision 59).
+    fn save(&mut self, doc: DocId) {
+        let entry = &self.docs[&doc];
+        let mut text = String::new();
+        let mut applied = Vec::new();
+        for (slot, (occurrence, reference)) in entry.text.iter().zip(&entry.refs).enumerate() {
+            if slot > 0 {
+                text.push_str(", ");
+            }
+            let start = text.len();
+            match reference {
+                Some(reference) => {
+                    let shown = entry.door.shown(&reference.name).expect("a name");
+                    text.push_str(&shown.alias);
+                    applied.push(SavedApplied {
+                        id: slot as u64,
+                        range: start..text.len(),
+                        name: reference.clone(),
+                    });
+                }
+                None => text.push_str(&occurrence.wording),
+            }
+        }
+        let review = SavedReview {
+            applied,
+            ..SavedReview::default()
+        };
+        let id = entry.id.clone();
+        (self.vault)
+            .update_document(&id, |document| {
+                document.markdown = text;
+                document.review = Some(review);
+            })
+            .expect("saved");
+        let ours: Vec<ReplyId> = (self.replies.iter())
+            .filter(|(_, (of, _))| *of == doc)
+            .map(|(reply, _)| *reply)
+            .collect();
+        for reply in ours {
+            let markdown = (self.replies[&reply].1.iter())
+                .map(|(written, _)| written.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            // Saved once, then edited in place as the reply box edits it:
+            // an alias the stored reply holds keeps its name (Decision 59).
+            let saved = match self.stored.get(&reply) {
+                Some(stored) => (self.vault)
+                    .update_shared_reply(
+                        stored,
+                        &SharedFrom::Document(id.clone()),
+                        "Answer".into(),
+                        markdown,
+                    )
+                    .expect("an edited reply"),
+                None => (self.vault)
+                    .save_reply(NewReply {
+                        owner: ReplyOwner::Document(id.clone()),
+                        title: "Answer".into(),
+                        source_app: None,
+                        markdown,
+                    })
+                    .expect("a reply"),
+            };
+            self.stored.insert(reply, saved.id);
+        }
+    }
+
+    /// `doc` moves to `to` (back, with the `undo` its move gave): saved,
+    /// then moved by the Vault, and its references and its replies'
+    /// tokens read back as the move wrote them. A move between two
+    /// Unfiled places keeps its own table, and every id. What moves it
+    /// back; `None` for a move the Vault never saw.
+    fn transfer(&mut self, doc: DocId, to: PlaceId, undo: Option<&MoveUndo>) -> Option<MoveUndo> {
         let from = self.docs[&doc].place;
         let source = self.places[&from]
             .owner
@@ -340,57 +422,60 @@ impl VaultCore {
             self.docs.get_mut(&doc).expect("a document").own = views.clone();
             self.places.get_mut(&from).expect("a place").frozen = Some(views);
         }
-        let translation = if source == target {
-            Translation::default()
-        } else {
-            let (refs, replies) = self.uses(doc);
-            let uses = Uses {
-                refs: &refs,
-                assigned: &[],
-                replies: &replies,
+        let moved = (source != target).then(|| {
+            self.save(doc);
+            let moved = match undo {
+                Some(undo) => self.vault.undo_move(undo),
+                None => {
+                    let project = match &target {
+                        Owner::Project(project) => Some(project.as_str()),
+                        Owner::Document(_) => None,
+                    };
+                    self.vault.move_document(&id, project)
+                }
             };
-            (self.vault)
-                .admit_names(&id, &source, &target, &uses, back)
-                .expect("admitted")
-        };
-        if self.places[&from].kind == PlaceKind::Project
-            || self.places[&to].kind == PlaceKind::Project
-        {
-            let project = match &target {
-                Owner::Project(project) => Some(project.as_str()),
-                Owner::Document(_) => None,
-            };
-            self.vault.move_document(&id, project).expect("moved");
-        }
+            moved.expect("moved")
+        });
         let place = self.places.get_mut(&to).expect("a place");
         if place.kind == PlaceKind::Unfiled {
             place.owner = Some(target.clone());
             place.frozen = None;
         }
-        let name = |id: &NameId| translation.names.get(id).unwrap_or(id).clone();
         let door = self.vault.names_of(&id, &target).expect("a door");
         let entry = self.docs.get_mut(&doc).expect("a document");
-        for reference in entry.refs.iter_mut().flatten() {
-            *reference = match translation.wordings.get(reference) {
-                Some(moved) => moved.clone(),
-                None => NameRef {
-                    name: name(&reference.name),
-                    wording: reference.wording,
-                },
-            };
+        if let Some(moved) = &moved {
+            let review = moved.document.review.as_ref().expect("its review");
+            entry.refs = vec![None; entry.text.len()];
+            for applied in &review.applied {
+                // The text the move wrote shows each mark as its name is
+                // shown where it went.
+                let shown = door.shown(&applied.name.name).expect("a name");
+                let written = &moved.document.markdown[applied.range.clone()];
+                assert_eq!(written, shown.alias, "{:?}", moved.document.markdown);
+                entry.refs[applied.id as usize] = Some(applied.name.clone());
+            }
         }
         entry.place = to;
         entry.door = door;
         entry.undone.clear();
         entry.redo.clear();
-        for (of, tokens) in self.replies.values_mut() {
-            if *of == doc {
-                for token in tokens {
-                    token.1 = name(&token.1);
+        if moved.is_some() {
+            for (reply, (of, tokens)) in &mut self.replies {
+                if *of != doc {
+                    continue;
                 }
+                let stored = self.vault.reply(&self.stored[reply]).expect("a reply");
+                let read = stored.tokens.iter().flatten();
+                *tokens = read
+                    .map(|token| {
+                        let written = &stored.markdown[token.start..token.end];
+                        let name = token.name.clone().expect("a bound token");
+                        (written.to_string(), name)
+                    })
+                    .collect();
             }
         }
-        translation
+        moved.map(|moved| moved.undo)
     }
 
     /// Where moving `doc` to `to` (back with `back`) would bring what
@@ -571,6 +656,8 @@ impl NamesCore for VaultCore {
             "a deleted document's Unfiled table is gone (Decision 66): {stored:?}"
         );
         self.replies.retain(|_, (of, _)| *of != doc);
+        let replies = &self.replies;
+        self.stored.retain(|reply, _| replies.contains_key(reply));
     }
 
     fn name_wording(&mut self, doc: DocId, slots: &[usize]) -> Outcome {
@@ -749,13 +836,10 @@ impl NamesCore for VaultCore {
             return Err(Refusal::NotApplicable);
         }
         let from = entry.place;
-        let translation = self.transfer(doc, to, None);
+        let undo = self.transfer(doc, to, None);
         let entry = self.docs.get_mut(&doc).expect("a document");
         // Gap 11: the move's own Undo is the only step left.
-        entry.undo = vec![Step::Move {
-            from,
-            back: inverse(&translation),
-        }];
+        entry.undo = vec![Step::Move { from, undo }];
         Ok(())
     }
 
@@ -772,8 +856,8 @@ impl NamesCore for VaultCore {
         match step {
             // Decision 37: a move back, never refused; the move cleared the
             // document's Redo.
-            Step::Move { from, back } => {
-                self.transfer(doc, from, Some(&back));
+            Step::Move { from, undo } => {
+                self.transfer(doc, from, undo.as_ref());
                 self.docs.get_mut(&doc).expect("a document").undo.clear();
             }
             // An occurrence of a name forgotten since stays (Decision 52).
@@ -968,18 +1052,6 @@ impl NamesCore for VaultCore {
     }
 }
 
-/// `translation` the other way: for the Undo of the move it made.
-fn inverse(translation: &Translation) -> Translation {
-    Translation {
-        names: (translation.names.iter())
-            .map(|(from, to)| (to.clone(), from.clone()))
-            .collect(),
-        wordings: (translation.wordings.iter())
-            .map(|(from, to)| (to.clone(), from.clone()))
-            .collect(),
-    }
-}
-
 /// The points where the model's transfer and names-moves.md bring a move's
 /// names apart (#1589 note); `VaultCore::differs` reads them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -1060,7 +1132,9 @@ fn compare_faulty(
         let moving = match &action {
             Action::Move { doc, to, .. } if core.place_of(*doc) != *to => Some((*doc, *to, None)),
             Action::Undo(doc) => match core.docs.get(doc).and_then(|entry| entry.undo.last()) {
-                Some(Step::Move { from, back }) => Some((*doc, *from, Some(back))),
+                Some(Step::Move { from, undo }) => {
+                    Some((*doc, *from, undo.as_ref().map(|undo| &undo.back)))
+                }
                 _ => None,
             },
             _ => None,
@@ -1231,11 +1305,18 @@ fn untied_replies(
             })
         };
         // A reply one side made and the other refused, or made shorter,
-        // is tied when a name it reads is.
+        // is tied when each token one side reads and the other lacks is:
+        // a tied token explains only itself, and the untied ones both
+        // read are the same, in order (#1649 item 9, #1674 review).
         let apart = match tokens.len() == theirs.len() {
             true => (tokens.iter().zip(&theirs))
                 .any(|(a, b)| a != b && !token_tied(a) && !token_tied(b)),
-            false => !tokens.iter().chain(&theirs).any(token_tied),
+            false => {
+                let untied_of = |side: &[Option<check::Group>]| -> Vec<_> {
+                    side.iter().filter(|t| !token_tied(t)).cloned().collect()
+                };
+                untied_of(&tokens) != untied_of(&theirs)
+            }
         };
         if apart {
             untied.push(format!("{reply:?}: model {tokens:?}, core {theirs:?}"));
@@ -1821,6 +1902,55 @@ fn a_wording_brought_apart_ties_only_its_own_places() {
     sharing(&mut aliases, &tied);
     let shared: Vec<&str> = aliases.own_alias.values().map(String::as_str).collect();
     assert_eq!(shared, ["DocId(3) 0", "CLIENT", "PERSON_2"]);
+}
+
+/// A faulty door that drops a reply's token of a name no move brought
+/// apart is found, though a token of one it brought survives: only the
+/// tokens one side lacks are waived, each by its own name (#1649 item 9).
+#[test]
+fn a_reply_missing_a_token_is_tied_only_by_that_token() {
+    let (mut core, mut model) = (VaultCore::new(), Model::new());
+    two_penrows(&mut core);
+    two_penrows(&mut model);
+    let wordings = BTreeSet::from([(PlaceId(1), "Penrow".to_owned())]);
+    let tied = Tied {
+        wordings: &wordings,
+        core: &core,
+        model: &model,
+    };
+    let token = |doc: DocId| {
+        Some((
+            BTreeSet::from([(doc, 0)]),
+            BTreeSet::from(["Penrow".to_owned()]),
+        ))
+    };
+    let reply = |tokens: Vec<Option<check::Group>>| check::Observation {
+        places: BTreeMap::from([(DocId(3), PlaceId(1)), (DocId(4), PlaceId(2))]),
+        restored: BTreeMap::new(),
+        replies: BTreeMap::from([(ReplyId(9), tokens)]),
+        shown: BTreeMap::new(),
+        own_alias: BTreeMap::new(),
+    };
+    let model_reads = reply(vec![token(DocId(3)), token(DocId(4))]);
+    // The door drops the untied token and keeps the tied one: found.
+    let dropped = reply(vec![token(DocId(3))]);
+    assert_eq!(untied_replies(&model_reads, &dropped, &tied).len(), 1);
+    // It drops the tied token: waived, by that token.
+    let kept_untied = reply(vec![token(DocId(4))]);
+    assert!(untied_replies(&model_reads, &kept_untied, &tied).is_empty());
+    // It drops the tied token and swaps two untied ones: found, as the
+    // tokens both keep are compared in order (#1674 review).
+    let other = |wording: &str| {
+        Some((
+            BTreeSet::from([(DocId(4), 1)]),
+            BTreeSet::from([wording.to_owned()]),
+        ))
+    };
+    let three = reply(vec![token(DocId(3)), token(DocId(4)), other("Ashdown")]);
+    let swapped = reply(vec![other("Ashdown"), token(DocId(4))]);
+    assert_eq!(untied_replies(&three, &swapped, &tied).len(), 1);
+    let kept = reply(vec![token(DocId(4)), other("Ashdown")]);
+    assert!(untied_replies(&three, &kept, &tied).is_empty());
 }
 
 /// Seed 1000064 shrunk: a reply moves with its document, and a token

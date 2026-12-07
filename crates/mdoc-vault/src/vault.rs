@@ -14,7 +14,7 @@ mod staging;
 pub use activity::{ACTIVITY_KEPT, AiActivity, AiEvent};
 pub use deliveries::{Delivered, NewDelivery};
 pub use export::{Exported, ORIGINALS};
-pub use moves::{MoveUndo, Moved, Names, ProjectDocuments};
+pub use moves::{MoveUndo, Moved, ProjectDocuments};
 pub use readiness::{AiRead, AiText, ReadAt, Readiness};
 pub use replies::ReplyHandle;
 pub use staging::StagedImport;
@@ -27,7 +27,6 @@ use crate::{
         Entry, LoadError, MANIFEST_ID, Manifest, Record, Stamp, document_dir, document_path, load,
         names_path, original_path, project_path, write_dirs,
     },
-    mapping::Mapping,
     names::{self, DocumentNames, Owner, VaultNames},
     new_id,
     original::{self, IMPORT_PREFIX, OriginalReader},
@@ -146,6 +145,8 @@ struct State {
     manifest_written: Option<Instant>,
     /// A commit another handle left was finished since the last refresh.
     finished: bool,
+    /// A scan took in other handles' records since the last refresh.
+    seen: bool,
 }
 
 /// What writes an object: shared by the handle and its tables of names,
@@ -380,10 +381,12 @@ impl Vault {
     /// it never lists half of one. `true` when anything changed.
     pub fn refresh(&self) -> Result<bool, VaultError> {
         let _lock = self.held_lock()?;
-        let changed = self.rescan()?;
+        self.rescan()?;
         // A commit another handle left, finished on taking a lock, is
-        // noted rather than found again; reported once a scan succeeds.
-        Ok(changed | std::mem::take(&mut self.state().finished))
+        // noted rather than found again; reported once a scan succeeds,
+        // as is what a scan for another read took in.
+        let mut state = self.state();
+        Ok(std::mem::take(&mut state.seen) | std::mem::take(&mut state.finished))
     }
 
     /// [`Self::refresh`] without taking `.lock`.
@@ -396,6 +399,7 @@ impl Vault {
         // A handle that never writes the manifest never marks it either, so
         // its drop takes no lock.
         state.dirty |= changed && self.writes_manifest;
+        state.seen |= changed;
         Ok(changed)
     }
 
@@ -436,6 +440,16 @@ impl Vault {
         new: NewProject,
         setup: impl FnOnce(&mut Project),
     ) -> Result<Project, VaultError> {
+        let project = Self::new_project(new, setup)?;
+        self.write_record(lock, &project)?;
+        Ok(project)
+    }
+
+    /// A new Project from `new`, set up by `setup`: not written.
+    fn new_project(
+        new: NewProject,
+        setup: impl FnOnce(&mut Project),
+    ) -> Result<Project, VaultError> {
         let now = now();
         let mut project = Project {
             id: new_id()?,
@@ -445,14 +459,11 @@ impl Vault {
             created: now,
             updated: now,
             revision: 1,
-            mapping: Mapping::default(),
             lists: Lists::default(),
             skip: Vec::new(),
-            dismissed_hints: Vec::new(),
             dismissed_hint_ids: Vec::new(),
         };
         setup(&mut project);
-        self.write_record(lock, &project)?;
         Ok(project)
     }
 
@@ -658,6 +669,26 @@ impl Vault {
         self.update(id, change)
     }
 
+    /// [`Self::update_document`] of the document while it is in
+    /// `project` (`None`: Unfiled), checked under the write lock: `Moved`,
+    /// and nothing written, once another handle moved it (#1706).
+    pub fn update_document_at(
+        &self,
+        id: &str,
+        project: Option<&str>,
+        change: impl FnOnce(&mut Document),
+    ) -> Result<Document, VaultError> {
+        if !is_id(id) {
+            return Err(VaultError::InvalidId);
+        }
+        let lock = self.write_lock()?;
+        let stored: Document = self.load_record(id)?;
+        if stored.project.as_deref() != project {
+            return Err(VaultError::Moved);
+        }
+        self.update_locked(&lock, id, change)
+    }
+
     /// Replace Document `id`'s private notes (#1091 Decision 3) under the
     /// write lock; its text, review and place stay as stored.
     pub fn set_notes(&self, id: &str, notes: String) -> Result<Document, VaultError> {
@@ -759,12 +790,15 @@ impl Vault {
     }
 
     /// The names `owner`'s documents refer to: the union of their
-    /// summaries' `names` (#1527 Decision 34). The host adds its open
-    /// reviews' ids.
+    /// summaries' `names` (#1527 Decision 34), as the folder has them now,
+    /// another handle's saves included (Decision 77). The host adds its
+    /// open reviews' ids.
     pub fn names_in_use(&self, owner: &Owner) -> Result<HashSet<NameId>, VaultError> {
         if !is_id(owner.id()) {
             return Err(VaultError::InvalidId);
         }
+        let _lock = self.held_lock()?;
+        self.rescan()?;
         let state = self.state();
         let documents = (state.manifest.documents.ok.values()).map(|entry| &entry.summary);
         Ok(documents
@@ -927,11 +961,18 @@ impl Vault {
         id: &str,
         change: impl FnOnce(&mut R),
     ) -> Result<R, VaultError> {
+        let record = self.updated(id, change)?;
+        self.write_record(lock, &record)?;
+        Ok(record)
+    }
+
+    /// Record `id` as stored, changed by `change` and settled as the next
+    /// revision, not written: for a commit to write.
+    fn updated<R: Record>(&self, id: &str, change: impl FnOnce(&mut R)) -> Result<R, VaultError> {
         let stored: R = self.load_record(id)?;
         let mut record = stored.clone();
         change(&mut record);
         record.settle(&stored, self.next_revision(&stored)?, now());
-        self.write_record(lock, &record)?;
         Ok(record)
     }
 
@@ -975,20 +1016,7 @@ impl Vault {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
-        let mut record = self.access.settled(|| self.load_file::<R>(id))?;
-        // One that reads its Project is read again with it under one
-        // `.lock`, so no commit falls between the two.
-        let _lock = match record.reads_project() {
-            true => self.access.lock_unless_held()?,
-            false => None,
-        };
-        if _lock.is_some() {
-            record = self.load_file::<R>(id)?;
-        }
-        record.keyed(&|project| {
-            (self.load_record::<crate::records::Project>(project)).map(|project| project.mapping)
-        })?;
-        Ok(record)
+        self.access.settled(|| self.load_file::<R>(id))
     }
 
     fn load_file<R: Record>(&self, id: &str) -> Result<R, VaultError> {
@@ -1308,7 +1336,6 @@ fn new_document(id: String, new: NewDocument, original: Option<Original>) -> Doc
         scanned: false,
         names_checked_by_hand: false,
         ready_fingerprint: None,
-        mapping: Mapping::default(),
         review: None,
         original,
         counts: None,

@@ -79,13 +79,14 @@ impl Driver {
         if self.window.downcast::<Workspace>().is_some() {
             self.change(|w, _, cx| {
                 let project = w.project_ui.page.as_ref().and_then(|page| w.projects.project(page.id()));
+                let names = project.map(|project| w.project_exported(&project.id)).unwrap_or_default();
                 let members = project.map(|project| w.members(&project.id).into_iter().map(|(document, _)| {
                         let tab = w.find_document(&mdoc_store::document_id::DocumentId::Vault(document), None, cx);
                         let mentions = tab.and_then(|tab| w.tabs.get(tab)?.view()).map(|view| {
                             let review = view.read(cx).pii.review();
-                            project.mapping.exported().iter().map(|identity| {
+                            names.iter().map(|identity| {
                                 // Kept as written counts: a move keeps a Keep.
-                                review.identity_by_key(&identity.id).map_or(0, |id| {
+                                crate::names::identity_of(review, &identity.id).map_or(0, |id| {
                                     review.identity_count(id)
                                         + (review.kept_mentions().iter())
                                             .filter(|(_, _, kept)| *kept == Some(id))
@@ -119,7 +120,7 @@ impl Driver {
                     "project_list": w.project_ui.list_open,
                     "project_page": w.project_ui.page.is_some(),
                     "project_page_documents": members.as_ref().map(Vec::len),
-                    "project_page_names": project.map(|project| project.mapping.exported().len()),
+                    "project_page_names": project.map(|_| names.len()),
                     "move_toast": w.project_ui.toast.as_ref().map(|toast| toast.text.clone()),
                     "project_page_members": members,
                     "project_rename": w.project_ui.renaming.is_some(),

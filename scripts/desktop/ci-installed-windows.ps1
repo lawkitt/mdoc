@@ -402,7 +402,6 @@ try {
     $cases = Join-Path $profilePath 'cases'
     New-Item -ItemType Directory -Path (Join-Path $cases 'archive/2025') -Force | Out-Null
     [IO.File]::WriteAllBytes($oldKey, [System.Security.Cryptography.ProtectedData]::Protect([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32), $null, $scope))
-    Copy-Item tests/fixtures/old-cases/*.case $cases
     Set-Content -LiteralPath (Join-Path $cases 'user.lists') -Value 'An earlier build''s sealed lists (stand-in).'
     Set-Content -LiteralPath (Join-Path $cases 'archive/2025/notes.txt') -Value 'Kept by an earlier build.'
     Set-Content -LiteralPath (Join-Path $profilePath 'recents.json') -Value '{"files":[{"path":"/old/Lease.md","opened":1735776000,"pseudonymized":true}]}'

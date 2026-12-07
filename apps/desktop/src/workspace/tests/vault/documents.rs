@@ -1054,3 +1054,178 @@ fn a_changed_converted_file_never_publishes_a_document(cx: &mut TestAppContext) 
             .any(|d| d.source_sha256.as_deref() == Some(sha.as_str()))
     );
 }
+
+/// A stored review that no longer fits its text does not open, and it is
+/// the only record of what the document's aliases stand for: no save
+/// replaces it, also once its text is edited (names-saved.md, `restore`).
+#[gpui::test]
+fn a_stored_review_that_did_not_open_is_not_saved_over(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let text = "Anna Petrova wrote.";
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        text,
+        &[("Anna Petrova", mdoc_pii::Category::Person)],
+    );
+    wait(cx, 800);
+    wait(cx, 800);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(id, window, cx));
+    wait(cx, 800);
+    let vault = vault(&tabs, cx);
+    let stored = vault.document(document.as_str()).unwrap().review;
+    assert!(stored.is_some(), "its review is stored");
+    // Its alias is no longer where the review says it is.
+    (vault.update_document(document.as_str(), |d| d.markdown = "Someone wrote.".into())).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(document.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    wait(cx, 800);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.editor.update(cx, |editor, cx| {
+            let end = editor.text().len();
+            editor.set_cursor(end, cx);
+        });
+        let handle = view.editor.focus_handle(cx);
+        window.focus(&handle, cx);
+    });
+    cx.simulate_input(" Later.");
+    wait(cx, 800);
+    wait(cx, 800);
+    let after = vault.document(document.as_str()).unwrap();
+    assert_eq!(after.review, stored, "the review that did not open stays");
+}
+
+/// Review of #1705: a document admitted unconverted names through its
+/// owner's table once it converts, so the review made on it saves.
+#[gpui::test]
+fn a_review_of_a_document_converted_on_open_saves(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/reference.pdf");
+    let id = {
+        let vault = open_vault(dir.path());
+        let new = NewDocument {
+            project: None,
+            title: "reference".into(),
+            source_kind: SourceKind::Pdf,
+            origin: DocumentOrigin::Ordinary,
+            markdown: String::new(),
+        };
+        let info = mdoc_vault::OriginalInfo {
+            file_name: "reference.pdf".into(),
+            ..mdoc_vault::OriginalInfo::default()
+        };
+        let source = std::fs::File::open(&pdf).unwrap();
+        vault.import_document(new, source, info).unwrap().id
+    };
+    let (tabs, cx) = boot_on(cx, dir.path(), Session::default());
+    let vault_id = mdoc_store::document_id::VaultId::parse(&id).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(vault_id, window, cx)
+    });
+    cx.run_until_parked();
+    wait(cx, 1000);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        let text = view.editor.read(cx).text().to_string();
+        let start = text.find(char::is_alphabetic).expect("converted text");
+        let end = start + text[start..].find(|c: char| !c.is_alphabetic()).unwrap();
+        view.pii.set_reviewing(true);
+        (view.pii.review_mut())
+            .add_manual(&text, start..end, mdoc_pii::Category::Person)
+            .unwrap();
+        view.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    cx.run_until_parked();
+    wait(cx, 1000);
+    let saved = open_vault(dir.path()).document(&id).unwrap();
+    assert!(!saved.unconverted);
+    assert!(saved.review.is_some_and(|review| review.applied.len() == 1));
+}
+
+/// Review of #1705: a review whose names did not join its new document's
+/// table names in memory; the next write joins them, and it saves.
+#[gpui::test]
+fn names_that_did_not_join_join_at_the_next_write(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on(cx, dir.path(), Session::default());
+    cx.dispatch_action(New);
+    cx.run_until_parked();
+    cx.simulate_input("Anna Petrova wrote.");
+    wait(cx, 1000);
+    let listed = documents(dir.path());
+    assert_eq!(listed.len(), 1);
+    let view = active(&tabs, cx);
+    // As a failed first join leaves it: its names in memory.
+    view.update_in(cx, |view, window, cx| {
+        let memory = mdoc_pii::local_names::LocalNames::new();
+        view.pii.set_door(crate::review::ReviewDoor::Memory(memory));
+        view.pii.replace_review(mdoc_pii::Review::default());
+        let text = view.editor.read(cx).text().to_string();
+        view.pii.set_reviewing(true);
+        (view.pii.review_mut())
+            .add_manual(&text, 0..12, mdoc_pii::Category::Person)
+            .unwrap();
+        view.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    cx.run_until_parked();
+    wait(cx, 1000);
+    let saved = open_vault(dir.path()).document(&listed[0].id).unwrap();
+    assert!(saved.review.is_some_and(|review| review.applied.len() == 1));
+    view.read_with(cx, |view, _| assert!(view.pii.vault_names().is_some()));
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+}
+
+/// #1706: a tab's write names the place its review opened in, checked
+/// under the Vault's lock. Another handle moved the document into a
+/// Project meanwhile: the write is refused with a notice, the tab keeps
+/// its edit, and the moved document is as the other handle left it.
+#[gpui::test]
+fn a_write_after_another_handle_moved_its_document_is_refused(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    settle(cx);
+    let view = active(&tabs, cx);
+    let id = view.read_with(cx, |view, _| match view.session.document.id() {
+        Some(DocumentId::Vault(id)) => id.as_str().to_string(),
+        other => panic!("not in the Vault: {other:?}"),
+    });
+    let root = vault(&tabs, cx).root().to_path_buf();
+    let other = Vault::open(&root, &[3; 32]).unwrap();
+    let brief = (other
+        .create_project(mdoc_vault::NewProject::default())
+        .unwrap())
+    .id;
+    other.move_document(&id, Some(&brief)).unwrap();
+    let before = other.document(&id).unwrap();
+
+    cx.simulate_input("my edit ");
+    settle(cx);
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    cx.update(|_, cx| {
+        let tabs = tabs.read(cx);
+        let notice = tabs.notices.message().unwrap();
+        assert!(notice.starts_with("Could not save"), "{notice}");
+        assert!(notice.contains("moved the document"), "{notice}");
+        assert!(tabs.tabs.unsaved.contains(&tab), "its edit is in no file");
+    });
+    assert!(text_of(&tabs, cx).contains("my edit"));
+    let after = other.document(&id).unwrap();
+    assert_eq!(
+        (after.revision, &after.markdown),
+        (before.revision, &before.markdown)
+    );
+    assert_eq!(after.project.as_deref(), Some(brief.as_str()));
+}

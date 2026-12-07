@@ -72,13 +72,49 @@ enum UITestSeed {
 
     static let namesProject = "Names check"
 
-    /// A Project whose page lists the stand-in names (#1599): its list's
-    /// actions on a table the real core can't change before #1642.
-    static func seedStandInNames(in app: AppModel) {
-        guard let library = app.core.library as? RealLibrary,
-              let project = try? library.vault.createProject(name: namesProject) else { return }
-        app.library.standInNames[ProjectID(rawValue: project.id)] = StandInNames.sample()
-        app.library.refresh()
+    /// The names check's letter: each name once, Ann Lee twice.
+    static let namesLetter = "Ann Lee met Bob Roe and Dee at Acme. Later Ann Lee wrote to B. Roe."
+
+    /// A Project with a letter reviewed into it (`MDOC_SEED_NAMES=1`),
+    /// for its names list: the names `reviewNames` makes.
+    static func seedNames(in app: AppModel) {
+        guard let library = app.core.library as? RealLibrary else { return }
+        guard let project = try? library.vault.createProject(name: namesProject) else { return }
+        Task {
+            let title = "Names letter"
+            guard let session = try? app.library.importDocument(
+                    PendingImport(source: .text(namesLetter), suggestedTitle: title), title: title,
+                    into: ProjectID(rawValue: project.id)),
+                  let model = try? app.documents.open(session.id) else { return }
+            await model.recognize()
+            try? reviewNames(model.session)
+            app.saveChanges()
+            app.library.refresh()
+        }
+    }
+
+    /// `namesLetter` reviewed: PERSON_1, Ann Lee; PERSON_2, Bob Roe and
+    /// B. Roe, with PERSON_3, Dee, merged into it; ORG_1, Acme; and ORG_2,
+    /// the second Ann Lee given its own alias and category, so the same
+    /// name as PERSON_1 in another category.
+    static func reviewNames(_ session: any DocumentSession) throws {
+        func mention(_ snapshot: DocumentSnapshot, _ wording: String, _ nth: Int = 0) throws -> Candidate {
+            guard let found = snapshot.candidates.filter({ $0.original == wording }).dropFirst(nth).first else {
+                throw CoreError.notFound
+            }
+            return found
+        }
+        _ = try session.propose([
+            .init(wording: "Ann Lee", category: .person), .init(wording: "Bob Roe", category: .person),
+            .init(wording: "B. Roe", category: .person), .init(wording: "Dee", category: .person),
+            .init(wording: "Acme", category: .organization),
+        ])
+        var snapshot = try session.replaceAllPending()
+        let bob = try mention(snapshot, "Bob Roe").identityID
+        snapshot = try session.sameAs(mention(snapshot, "B. Roe").id, scope: .all, target: bob)
+        snapshot = try session.link(mention(snapshot, "Dee").identityID, into: bob)
+        snapshot = try session.newAlias(mention(snapshot, "Ann Lee", 1).id)
+        _ = try session.setCategory(mention(snapshot, "Ann Lee", 1).id, scope: .this, to: .organization)
     }
 
     private static func source(_ file: URL, storage: MdocStorage) -> ImportSource? {

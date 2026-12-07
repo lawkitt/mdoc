@@ -131,14 +131,11 @@ fn a_forgotten_name_leaves_an_open_reply_at_once(cx: &mut TestAppContext) {
         page_text(&tabs, cx),
         "Anna Petrova thanks Northwind Traders Ltd."
     );
-    let key = (self::project(&tabs, cx, &project).mapping)
-        .identity_named("PERSON_1")
+    let key = (project_rows(&tabs, cx, &project).into_iter())
+        .find(|i| i.alias == "PERSON_1")
         .unwrap()
-        .id
-        .clone();
-    tabs.update(cx, |tabs, cx| {
-        tabs.forget_project_identity(&project, &key, cx)
-    });
+        .id;
+    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&project, &key, cx));
     cx.run_until_parked();
     assert_eq!(
         page_text(&tabs, cx),
@@ -450,4 +447,45 @@ fn a_reply_page_shows_its_reply_edited_in_the_box(cx: &mut TestAppContext) {
     assert_eq!(shown_reply(&tabs, cx).as_deref(), Some(id.as_str()));
     let page = page_text(&tabs, cx);
     assert!(page.contains("wrote back."), "{page}");
+}
+
+/// Review of #1705 (P2): a reply its page shows, changed in the Vault
+/// since, restores its new text with its new tokens: never the old text
+/// with the new tokens' places.
+#[gpui::test]
+fn a_reply_page_restores_its_reply_as_stored_now(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.inspector = crate::document::Inspector::Share;
+        if !view.replacements_open() {
+            view.toggle_replacements_panel(window, cx);
+        }
+    });
+    draw(cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 wrote back.", window, cx);
+        view.open_saved_reply(cx);
+    });
+    cx.run_until_parked();
+    let id = shown_reply(&tabs, cx).expect("Open reply shows it");
+    let vault = vault(&tabs, cx);
+    let reply = vault.reply(&id).unwrap();
+    let from = match &reply.owner {
+        ReplyOwner::Document(document) => mdoc_vault::SharedFrom::Document(document.clone()),
+        ReplyOwner::Project(_) => unreachable!("an Unfiled document's reply"),
+    };
+    let markdown = "Later that day, PERSON_1 wrote back.".to_string();
+    vault
+        .update_shared_reply(&id, &from, reply.title, markdown)
+        .unwrap();
+    tabs.update(cx, |tabs, cx| tabs.refresh_reply_page(cx));
+    let stored = vault.restore_reply(&id).unwrap();
+    assert!(
+        stored.text.starts_with("Later that day, "),
+        "{}",
+        stored.text
+    );
+    assert_eq!(page_text(&tabs, cx), stored.text);
 }

@@ -14,7 +14,7 @@
 use super::{DocumentInfo, ProjectInfo, Vault, document_infos, project_infos, vault_key};
 use crate::{CoreError, text::RestoredReply};
 use mdoc_pii::restore::RestoredText;
-use mdoc_vault::{Mapping, Reply, ReplySummary, VaultError};
+use mdoc_vault::{NamesTable, Reply, ReplySummary, VaultError};
 use std::sync::Arc;
 
 /// Where the text a reply answers was shared from.
@@ -223,12 +223,8 @@ trait Replies {
         source_app: Option<String>,
         markdown: String,
     ) -> Result<Reply, VaultError>;
-    fn shared_owner(
-        &self,
-        from: &mdoc_vault::SharedFrom,
-    ) -> Result<(mdoc_vault::ReplyOwner, Mapping), VaultError>;
-    fn owner_mapping(&self, owner: &mdoc_vault::ReplyOwner) -> Result<Mapping, VaultError>;
-    fn reply(&self, id: &str) -> Result<Reply, VaultError>;
+    fn names_table(&self, owner: &mdoc_vault::ReplyOwner) -> Result<NamesTable, VaultError>;
+    fn reply_names(&self, id: &str) -> Result<(Reply, NamesTable), VaultError>;
 }
 
 macro_rules! replies {
@@ -243,17 +239,14 @@ macro_rules! replies {
             ) -> Result<Reply, VaultError> {
                 <$handle>::save_shared_reply(self, from, title, source_app, markdown)
             }
-            fn shared_owner(
+            fn names_table(
                 &self,
-                from: &mdoc_vault::SharedFrom,
-            ) -> Result<(mdoc_vault::ReplyOwner, Mapping), VaultError> {
-                <$handle>::shared_owner(self, from)
+                owner: &mdoc_vault::ReplyOwner,
+            ) -> Result<NamesTable, VaultError> {
+                <$handle>::names_table(self, owner)
             }
-            fn owner_mapping(&self, owner: &mdoc_vault::ReplyOwner) -> Result<Mapping, VaultError> {
-                <$handle>::owner_mapping(self, owner)
-            }
-            fn reply(&self, id: &str) -> Result<Reply, VaultError> {
-                <$handle>::reply(self, id)
+            fn reply_names(&self, id: &str) -> Result<(Reply, NamesTable), VaultError> {
+                <$handle>::reply_names(self, id)
             }
         }
     };
@@ -298,25 +291,27 @@ fn restore_text(
     from: &SharedFrom,
     markdown: &str,
 ) -> Result<RestoredReply, CoreError> {
-    let (_, mapping) = store.shared_owner(&from.into())?;
-    let map = mapping.reply_map(&mapping.bindings(markdown));
-    Ok(restored(map.restore_in_place(markdown), &mapping))
+    // Read as a reply of that Document's owner now, under one lock with
+    // the records that say whose it is.
+    let owner = match from {
+        SharedFrom::Project { id } => mdoc_vault::ReplyOwner::Project(id.clone()),
+        SharedFrom::Document { id } => mdoc_vault::ReplyOwner::Document(id.clone()),
+    };
+    let table = store.names_table(&owner)?;
+    Ok(restored(table.restore_preview(markdown), &table))
 }
 
 fn restore(store: &impl Replies, id: &str) -> Result<RestoredReply, CoreError> {
-    let reply = store.reply(id)?;
-    let mapping = store.owner_mapping(&reply.owner)?;
-    // Token by token when a desktop tab saved it (#1572).
-    let map = mapping.saved_reply_map(&reply);
-    Ok(restored(map.restore(&reply.markdown), &mapping))
+    let (reply, table) = store.reply_names(id)?;
+    Ok(restored(table.restore_reply(&reply), &table))
 }
 
-/// A reply restored with the identities it binds. Copy and Share follow
-/// the owner's names (`mapping`), as the library's do: a reply that names
-/// none of them can still be copied.
-fn restored(restored: RestoredText, mapping: &Mapping) -> RestoredReply {
-    let restorable = (mapping.identities.iter()).any(|i| i.exported().is_some());
-    RestoredReply::from_restored(restored, restorable)
+/// A reply restored with the names its tokens name. Copy and Share follow
+/// the owner's table, as the library's do: a reply that names none of
+/// them can still be copied.
+fn restored(restored: RestoredText, table: &NamesTable) -> RestoredReply {
+    let worded = (table.views().iter()).any(|name| !name.forgotten && !name.wordings.is_empty());
+    RestoredReply::from_restored(restored, worded)
 }
 
 fn saved(reply: Reply) -> SavedReply {

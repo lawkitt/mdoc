@@ -14,7 +14,7 @@ use crate::{
     workspace::{ClipboardSource, ProjectLink, Workspace},
 };
 use gpui::{AnyView, App, Entity, Render, Window, div, prelude::*, px, size};
-use mdoc_pii::{Category, restore::ExportedIdentity};
+use mdoc_pii::{Category, names::NameView, restore::Restorable};
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
@@ -95,15 +95,29 @@ impl Render for Stage {
     }
 }
 
-fn identity(alias: &str, category: Category, original: &str) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
+fn identity(alias: &str, category: Category, original: &str) -> NameView {
+    named(alias, category, vec![original.into()])
+}
+
+/// A name of a demo's table: `wordings` under `alias`.
+fn named(alias: &str, category: Category, wordings: Vec<Arc<str>>) -> NameView {
+    NameView {
+        id: alias.to_lowercase(),
         alias: alias.into(),
-        previous: Vec::new(),
-        category,
         custom: false,
-        originals: vec![original.into()],
+        earlier: Vec::new(),
+        category,
+        wordings: wordings.into_iter().zip(0..).map(|(w, n)| (n, w)).collect(),
+        forgotten: false,
+        merged_into: None,
+    }
+}
+
+/// `names` as a shelf row carries them, nothing pending.
+fn restorable(names: Vec<NameView>) -> Restorable {
+    Restorable {
+        names,
+        pending: Vec::new(),
     }
 }
 
@@ -142,7 +156,7 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
                 aliases: vec!["PERSON_1", "ORG_1", "PERSON_2"],
                 pending: 0,
                 checking: false,
-                names: names.clone(),
+                names: restorable(names.clone()),
                 project: Some(link.clone()),
                 edited: at(14),
                 stored: None,
@@ -157,7 +171,7 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
                 aliases: vec!["PERSON_1"],
                 pending: 0,
                 checking: false,
-                names: names.clone(),
+                names: restorable(names.clone()),
                 project: None,
                 edited: at(13),
                 stored: None,
@@ -172,7 +186,7 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
                 aliases: vec!["PERSON_1"],
                 pending: 2,
                 checking: false,
-                names: names.clone(),
+                names: restorable(names.clone()),
                 project: Some(link.clone()),
                 edited: at(12),
                 stored: None,
@@ -189,7 +203,7 @@ pub(super) fn documents(locked: bool) -> (Vec<ShelfDocument>, ClipboardSource) {
             id,
             title: "Anna Petrova notice",
             text: "PERSON_1 gives notice to ORG_1 under clause 9 and 10.\n",
-            names: names.clone(),
+            names: restorable(names.clone()),
             project: Some(link.clone()),
             edited: at(9),
             scanned: true,
@@ -225,7 +239,7 @@ fn refusals() -> (Vec<ShelfDocument>, ClipboardSource) {
         aliases: vec!["PERSON_1"],
         pending: 2,
         checking: false,
-        names: names.clone(),
+        names: restorable(names.clone()),
         project: Some(link.clone()),
         edited: at(14),
         stored: None,
@@ -256,7 +270,7 @@ fn refusals() -> (Vec<ShelfDocument>, ClipboardSource) {
             title,
             text: "PERSON_1 gives notice to Boris Ivanov under clause 9.
 ",
-            names: names.clone(),
+            names: restorable(names.clone()),
             project: Some(link.clone()),
             edited: at(12 - n as u64),
             scanned,
@@ -296,23 +310,19 @@ fn demos() -> Result<Vec<ShelfDocument>> {
         let names = mapping
             .iter()
             .map(|identity| {
-                Ok(ExportedIdentity {
-                    id: String::new(),
-                    absorbed: Vec::new(),
-                    alias: identity["alias"].as_str().ok_or("demo alias")?.into(),
-                    previous: Vec::new(),
-                    custom: false,
-                    category: Category::ALL
+                Ok(named(
+                    identity["alias"].as_str().ok_or("demo alias")?,
+                    Category::ALL
                         .into_iter()
                         .find(|c| Some(c.token()) == identity["category"].as_str())
                         .ok_or("demo category")?,
-                    originals: identity["originals"]
+                    identity["originals"]
                         .as_array()
                         .ok_or("demo originals")?
                         .iter()
                         .map(|v| v.as_str().map(Arc::from).ok_or("demo original"))
                         .collect::<std::result::Result<_, _>>()?,
-                })
+                ))
             })
             .collect::<Result<Vec<_>>>()?;
         let aliases = names.iter().map(|n| n.alias.as_str()).collect();
@@ -324,7 +334,7 @@ fn demos() -> Result<Vec<ShelfDocument>> {
                 aliases,
                 pending: 0,
                 checking: false,
-                names: names.clone(),
+                names: restorable(names.clone()),
                 project: None,
                 edited: at(14 - index as u64),
                 stored: None,

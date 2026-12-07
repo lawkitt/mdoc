@@ -438,8 +438,8 @@ fn check(
 ) {
     let vault = mdoc_vault::Vault::open(root, &[3; 32]).unwrap();
     let names_of = |document: &mdoc_vault::Document| match &document.project {
-        Some(project) => vault.project(project).unwrap().mapping.exported(),
-        None => document.mapping.exported(),
+        Some(project) => table_views(&vault, mdoc_vault::Owner::Project(project.clone())),
+        None => table_views(&vault, mdoc_vault::Owner::Document(document.id.clone())),
     };
     let replies: Vec<String> = (vault.replies().into_iter())
         .filter_map(|reply| vault.reply(&reply.id).ok())
@@ -451,7 +451,7 @@ fn check(
             Err(_) if run.confirmed.contains(&doc.id) => continue,
             Err(error) => panic!("{} went unasked: {error}", doc.id),
         };
-        let restored = RestoreMap::new(names_of(&stored)).restore_in_place(&stored.markdown);
+        let restored = RestoreMap::from_names(names_of(&stored)).restore_in_place(&stored.markdown);
         assert_eq!(
             restored.text,
             doc.plain,
@@ -475,7 +475,7 @@ fn check(
         let asked = (run.exports.iter())
             .find(|asking| export.folder.parent() == Some(asking.into.as_path()))
             .expect("an export the run asked for");
-        let map = RestoreMap::new(export.names.clone());
+        let map = RestoreMap::from_names(export.names.clone());
         for (id, title, markdown, notes) in &export.documents {
             let read = |extension: &str| {
                 std::fs::read_to_string(export.folder.join(format!("{title}{extension}")))
@@ -509,11 +509,23 @@ fn any_interleaving_of_vault_operations_keeps_every_edit_and_name(cx: &mut TestA
 
 /// The proof that the interleavings test something: with each move reading
 /// its tab after it read the Vault, the order ADR 0130 forbids, some run
-/// restores an alias to another person.
+/// restores an alias to another person, or its tab refuses to save over a
+/// stored review that no longer opens (names-saved.md, `restore`).
 #[gpui::test(iterations = 12)]
-#[should_panic(expected = "restored an alias to another person")]
+#[should_panic(expected = "the order ADR 0130 forbids was caught")]
 fn the_interleavings_catch_a_move_that_reads_its_tab_too_late(cx: &mut TestAppContext) {
-    interleave(cx, true);
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| interleave(cx, true)));
+    let Err(panic) = run else {
+        return;
+    };
+    let message = (panic.downcast_ref::<String>().cloned())
+        .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default();
+    let refused = crate::review::text::REVIEW_DID_NOT_OPEN;
+    if message.contains("restored an alias to another person") || message.contains(refused) {
+        panic!("the order ADR 0130 forbids was caught: {message}");
+    }
+    std::panic::resume_unwind(panic);
 }
 
 /// The Vault's write methods, and `export_project`: a read, but of one
@@ -528,6 +540,7 @@ const WRITES: &[&str] = &[
     "import_document_expecting",
     "publish_import",
     "update_document",
+    "update_document_at",
     "set_notes",
     "save_document",
     "delete_document",
@@ -542,9 +555,7 @@ const WRITES: &[&str] = &[
     "delete_project_with",
     "save_reply",
     "save_shared_reply",
-    "save_shared_reply_bound",
     "update_shared_reply",
-    "update_shared_reply_bound",
     "promote_reply",
     "delete_reply",
     "flush",
@@ -560,10 +571,8 @@ const JOBS: &[(&str, &str)] = &[
     ("workspace/saving/quit_flow/actions.rs", "run_quit"),
     ("workspace/saving/autosave/actions.rs", "run_notes_save"),
     ("workspace/saving/autosave/actions.rs", "run_save"),
-    ("workspace/saving/autosave/actions.rs", "write_captured"),
     ("workspace/saving/autosave/actions.rs", "save_vault"),
     ("workspace/saving/autosave/actions.rs", "create_tab_now"),
-    ("workspace/projects/actions.rs", "write_now"),
     ("workspace/projects/moves/actions.rs", "run_op"),
     ("workspace/projects/delete.rs", "run_delete"),
     ("workspace/sidebar/actions.rs", "run_delete_documents"),
@@ -611,6 +620,7 @@ fn vault_writes(text: &str) -> Vec<(String, String)> {
 fn the_writer_guard_finds_a_vault_write_through_any_name() {
     let text = "fn run_op() {\n    vault.move_document(id, None);\n}\n\
                 fn sneaky(store: &Vault) {\n    store.update_document(id, |_| {});\n    \
+                store.update_document_at(id, None, |_| {});\n    \
                 self.vault.vault()?.set_notes(id, notes);\n    \
                 self.move_document(id, None, window, cx);\n    file.flush();\n}\n";
     assert_eq!(
@@ -618,6 +628,7 @@ fn the_writer_guard_finds_a_vault_write_through_any_name() {
         [
             ("run_op".to_string(), "move_document".to_string()),
             ("sneaky".to_string(), "update_document".to_string()),
+            ("sneaky".to_string(), "update_document_at".to_string()),
             ("sneaky".to_string(), "set_notes".to_string()),
         ]
     );

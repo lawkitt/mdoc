@@ -14,9 +14,9 @@
 #![cfg(any(debug_assertions, not(any(target_os = "macos", target_os = "windows"))))]
 use mdoc_connector::Connector;
 use mdoc_mcp::ipc::{self, Endpoint, Listening};
-use mdoc_pii::{Category, restore::ExportedIdentity};
+use mdoc_pii::{Category, names::Names};
 use mdoc_store::settings::AiConnectorConfig;
-use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, SourceKind, Vault};
+use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -28,18 +28,6 @@ use std::{
 
 /// Every name the fixture knows, as written.
 const ORIGINALS: [&str; 4] = ["Anna", "Petrova", "Boris", "Ivanov"];
-
-fn person(alias: &str, original: &str) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: alias.into(),
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: vec![Arc::from(original)],
-    }
-}
 
 /// The fake app: a Vault with a shared Project and its documents, and a
 /// listener serving its connector at the profile's endpoint.
@@ -62,15 +50,16 @@ struct App {
 impl App {
     fn start(profile: &Path, vault_dir: &Path) -> Self {
         let vault = Arc::new(Vault::open(vault_dir.join("vault"), &[9; 32]).unwrap());
-        let project = |name: &str, alias: &str, original: &str| {
+        // One person as PERSON_1 in a new Project, through its names door.
+        let project = |name: &str, original: &str| {
             let project = (vault.create_project(NewProject {
                 name: name.into(),
                 ..NewProject::default()
             }))
             .unwrap();
-            (vault.update_project(&project.id, |p| p.mapping.merge(&[person(alias, original)])))
-                .unwrap()
-                .id
+            let names = vault.names(&Owner::Project(project.id.clone())).unwrap();
+            (names.new_name(Category::Person, &[original], Some("PERSON_1"))).unwrap();
+            project.id
         };
         let document = |project: &str, title: &str, markdown: &str, ready: bool| {
             let id = (vault.create_document(NewDocument {
@@ -91,8 +80,8 @@ impl App {
             }
             id
         };
-        let shared = project("Petrova v. Ivanov", "PERSON_1", "Anna Petrova");
-        let other = project("Ivanov estate", "PERSON_1", "Boris Ivanov");
+        let shared = project("Petrova v. Ivanov", "Anna Petrova");
+        let other = project("Ivanov estate", "Boris Ivanov");
         let letter = document(
             &shared,
             "Anna Petrova's letter",

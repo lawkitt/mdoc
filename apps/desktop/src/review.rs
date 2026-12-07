@@ -6,7 +6,7 @@ mod actions;
 mod chooser;
 mod compare;
 mod decisions;
-mod project_sync;
+mod project_names;
 pub(crate) use compare::CompareMode;
 pub(crate) use compare::{CompareState, SwitcherRest};
 mod discovery;
@@ -24,7 +24,7 @@ pub(crate) use reply::{ReplyBox, SavedReplyRow, reply_marks};
 pub(crate) mod restore;
 pub(crate) mod restored_clipboard;
 mod scan;
-mod text;
+pub(crate) mod text;
 pub(crate) use restore::UNRESOLVED_ID;
 use scan::ScanJob;
 #[cfg(test)]
@@ -141,12 +141,35 @@ pub(crate) struct ReviewUi {
     popup_controls: std::cell::RefCell<std::collections::HashMap<gpui::ElementId, FocusHandle>>,
     /// What you did: memory only, as long as the tab.
     decisions: mdoc_pii::decisions::DecisionLog,
-    /// Where the review's new identities get their id and alias: its
-    /// Project's door, shared by its open members, or its own mapping's
-    /// while Unfiled. A review that replaces this one asks it too.
-    numbers: std::sync::Arc<mdoc_pii::local_names::LocalNames>,
+    /// Where the review's names live: its owner's table in the Vault, or
+    /// a table in memory with no Vault. A review that replaces this one
+    /// asks it too.
+    door: ReviewDoor,
+    /// Its document's stored review did not open: it alone records what
+    /// the document's aliases stand for, so no save replaces it
+    /// (names-saved.md, `restore`).
+    pub(crate) unopened: bool,
     /// Writes an entry's time; renders and tests fix it.
     clock: fn() -> String,
+}
+/// Where a review's names live (docs/specs/names-commit.md).
+#[derive(Clone)]
+pub(crate) enum ReviewDoor {
+    /// A table in memory: a review with no Vault, or one loading.
+    Memory(std::sync::Arc<mdoc_pii::local_names::LocalNames>),
+    /// Its owner's table in the Vault, each action one transaction that
+    /// checks the document is still the owner's (`Vault::names_of`); and
+    /// the Project it opened in (`None`: Unfiled), which its writes check
+    /// under the Vault's lock (#1706).
+    Vault(std::sync::Arc<dyn mdoc_pii::names::Names>, Option<String>),
+}
+impl ReviewDoor {
+    fn attach(&self, review: &mut Review) {
+        match self {
+            Self::Memory(names) => names.attach(review),
+            Self::Vault(names, _) => review.set_names(names.clone()),
+        }
+    }
 }
 impl Drop for ReviewUi {
     fn drop(&mut self) {
@@ -155,9 +178,9 @@ impl Drop for ReviewUi {
 }
 impl ReviewUi {
     pub fn new(theme: Rc<Cell<crate::ui::style::Theme>>, cx: &mut Context<DocumentView>) -> Self {
-        let numbers = mdoc_pii::local_names::LocalNames::new();
+        let door = ReviewDoor::Memory(mdoc_pii::local_names::LocalNames::new());
         let mut review = Review::default();
-        numbers.attach(&mut review);
+        door.attach(&mut review);
         Self {
             review,
             reviewing: false,
@@ -187,25 +210,43 @@ impl ReviewUi {
             popup_controls: Default::default(),
             decisions: Default::default(),
             clock: decisions::local_time,
-            numbers,
+            door,
+            unopened: false,
         }
     }
-    /// The review asks `numbers` for new identities from now on.
-    pub(crate) fn set_numbers(
-        &mut self,
-        numbers: std::sync::Arc<mdoc_pii::local_names::LocalNames>,
-    ) {
-        numbers.attach(&mut self.review);
-        self.numbers = numbers;
+    /// The review names through `door` from now on.
+    pub(crate) fn set_door(&mut self, door: ReviewDoor) {
+        door.attach(&mut self.review);
+        self.door = door;
     }
-    /// Its door, for its mapping to keep what it gave.
-    pub(crate) fn numbers(&self) -> &mdoc_pii::local_names::LocalNames {
-        &self.numbers
+    /// The table in memory it names in; none once it names in the Vault.
+    pub(crate) fn memory_names(&self) -> Option<std::sync::Arc<mdoc_pii::local_names::LocalNames>> {
+        match &self.door {
+            ReviewDoor::Memory(names) => Some(names.clone()),
+            ReviewDoor::Vault(..) => None,
+        }
+    }
+    /// Its owner's table in the Vault, through which a stored review
+    /// reopens; none while it names in memory.
+    pub(crate) fn vault_names(&self) -> Option<std::sync::Arc<dyn mdoc_pii::names::Names>> {
+        match &self.door {
+            ReviewDoor::Vault(names, _) => Some(names.clone()),
+            ReviewDoor::Memory(_) => None,
+        }
+    }
+    /// The Project its document was read in (`None`: Unfiled), which a
+    /// write of a Vault document checks (#1706). Naming in memory, it is
+    /// a document this window made, Unfiled until it joins its table.
+    pub(crate) fn vault_place(&self) -> Option<String> {
+        match &self.door {
+            ReviewDoor::Vault(_, place) => place.clone(),
+            ReviewDoor::Memory(_) => None,
+        }
     }
     /// `review` takes this one's place, asking the same door.
     pub(crate) fn replace_review(&mut self, review: Review) {
         self.review = review;
-        self.numbers.attach(&mut self.review);
+        self.door.attach(&mut self.review);
     }
     fn cancel(&mut self) {
         if let Some(job) = &self.discovery_job {
@@ -223,6 +264,14 @@ impl ReviewUi {
         &self.review
     }
 
+    #[cfg(any(
+        test,
+        all(
+            debug_assertions,
+            feature = "headless-renders",
+            any(target_os = "macos", target_os = "windows")
+        )
+    ))]
     pub(crate) fn review_mut(&mut self) -> &mut Review {
         &mut self.review
     }

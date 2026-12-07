@@ -19,7 +19,9 @@ handles.
 3. An alias never leaves its name: a table's alias-to-name pairs only
    grow.
 4. No name is removed, no id changes, and no wording changes its number
-   or its text except by erasure.
+   or its text except by erasure, and by the Undo of an Adjust Words
+   erasure, which puts the same text back in the same slot unless the
+   name holds it in another.
 5. After `forget`, neither the table nor its Project's record holds a
    wording of that name or of a name merged into it; no action in that
    owner adds one to it, renames it or links it; and nothing of it is
@@ -64,10 +66,7 @@ handles.
     Undo took back that no other document and none of its replies uses.
 24. A reply's token restores to its group's primary wording, and a
     forgotten name's token stays as written, whatever it was merged into.
-25. Converting twice changes nothing, and a converted document restores
-    as it did. No token of its text becomes an occurrence but a
-    generated alias that Forget or a 0.4.0 move left, and every other
-    doubt is a `failed` document.
+25. Cut with #1601: there is no converter.
 26. `admit` gives no two incoming names one id, and adds no wording to a
     name of another id.
 27. Undo of a move returns each name to the id it had where the
@@ -95,8 +94,7 @@ handles.
     an alias new to it names what a new save would read.
 38. Every name of a linked group has one category: `merge` refuses two
     of different categories, `set_category` changes the whole group,
-    `admit` links no name across categories, and the converter splits
-    an old group of several.
+    `admit` links no name across categories.
 39. Within a window's session, until a move, a mark undone and made
     again names the occurrence as before.
 
@@ -116,7 +114,6 @@ keeps its checks, and its `OPEN` list ends empty: #1547 by 5 and 13,
 | [#1598](https://github.com/lawkitt/mdoc/issues/1598) | unused, duplicate, Unmerge, `AliasHeld`, Forget's question, against a stand-in `Names`; #1583's refusal tests without "Use it anyway" | `apps/desktop/src/workspace/projects/project_page`, the names list |
 | [#1599](https://github.com/lawkitt/mdoc/issues/1599) | the app and its extensions on `Vault::names`, `names_of` and `names_table`; the names list's unused marker, a duplicate row with Merge, Unmerge, `AliasHeld` refused; on a device: a rename, a merge, Unmerge, Forget and a move | `apps/ios` |
 | [#1600](https://github.com/lawkitt/mdoc/issues/1600) | the names it makes and shows, through the door | `apps/android` |
-| [#1601](https://github.com/lawkitt/mdoc/issues/1601) | `convert`; `unconverted` and `convert_owner` come from #1595's hub | `crates/mdoc-convert` |
 | [#1602](https://github.com/lawkitt/mdoc/issues/1602) | every row of [names-deleted.md](names-deleted.md) gone, `OPEN` empty | both |
 
 - On the uniffi surface a name is its `NameId`: `IdentityRow.id` and

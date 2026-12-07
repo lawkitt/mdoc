@@ -107,7 +107,7 @@ impl DocumentView {
         let reviewed = !review.applied().is_empty()
             || !self.pii.scans().is_empty()
             || self.session.document.scanned;
-        let known = RestoreMap::new(self.known_identities());
+        let known = RestoreMap::from_restorable(self.known_identities());
         review.check_selection(text, range, reviewed, &known).ok()
     }
 

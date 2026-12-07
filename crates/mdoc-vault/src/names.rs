@@ -9,6 +9,8 @@
 //! changed. [`MemoryNames`] applies the same rules to a table in memory,
 //! for a review begun before the Vault.
 mod admit;
+mod moving;
+mod replies;
 mod rules;
 #[cfg(test)]
 mod tests;
@@ -29,6 +31,7 @@ use mdoc_pii::{
     },
     restore::MAX_ALIAS_NUMBER,
 };
+pub use moving::{Carried, Carry, Refused, carry};
 use rules::NewId;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -158,12 +161,20 @@ impl NamesTable {
     fn view_of(&self, id: &str) -> Option<NameView> {
         self.name(id).map(Name::view)
     }
+    /// Every name of the table as its door reads it.
+    pub fn views(&self) -> Vec<NameView> {
+        self.names.iter().map(Name::view).collect()
+    }
 }
 
 /// How a door reaches its table: reads from memory, actions as one
 /// transaction each.
 trait Door {
     fn current(&self) -> Arc<NamesTable>;
+    /// [`Names::reload`].
+    fn reload_stored(&self) -> Result<bool, NameError> {
+        Ok(false)
+    }
     /// Applies `rule` to the table as stored; writes it, one revision
     /// later, only when it changed. Answers with the revision after.
     fn act<T>(
@@ -224,6 +235,9 @@ macro_rules! door {
             fn revision(&self) -> u64 {
                 self.current().revision
             }
+            fn reload(&self) -> Result<bool, NameError> {
+                self.reload_stored()
+            }
             fn name(&self, id: &str) -> Option<NameView> {
                 self.current().view_of(id)
             }
@@ -232,7 +246,7 @@ macro_rules! door {
                 table.shown_id(id).and_then(|shown| table.view_of(shown))
             }
             fn names(&self) -> Vec<NameView> {
-                self.current().names.iter().map(Name::view).collect()
+                self.current().views()
             }
             fn alias_holder(&self, alias: &str) -> Option<NameId> {
                 self.current().alias_holder(alias).map(str::to_string)
@@ -303,6 +317,9 @@ macro_rules! door {
             fn forget(&self, name: &str) -> Result<(), NameError> {
                 self.act(|table, _| table.forget(name)).map(drop)
             }
+            fn erase_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError> {
+                self.step(|table| table.erase_wording(name, wording))
+            }
             fn undo(&self, step: &mut NameStep) -> Result<(), NameError> {
                 self.replay(step, NamesTable::undo)
             }
@@ -327,6 +344,15 @@ fn apply<T>(
     }
     table.revision = stored.revision + 1;
     Ok((answer, Some(table)))
+}
+
+/// A reload's error as its door says it: an owner gone or filed is
+/// `Gone`.
+fn reload_error(error: VaultError) -> NameError {
+    match error {
+        VaultError::NotFound { .. } => NameError::Gone,
+        other => store_error(other),
+    }
 }
 
 fn store_error(error: impl std::fmt::Display) -> NameError {
@@ -392,6 +418,15 @@ impl VaultNames {
         *self.memory() = Arc::new(table);
     }
 
+    /// [`Names::forget`] of the group the user saw, `seen` (the ids of
+    /// `name` and of each name whose links passed through it), checked in
+    /// the same transaction as the erase: `Changed` when another handle
+    /// changed the group since (ADR 0130).
+    pub fn forget_seen(&self, name: &str, seen: &[NameId]) -> Result<(), NameError> {
+        self.act_for(None, |table, _| table.forget_seen(name, seen))
+            .map(drop)
+    }
+
     /// One transaction for `document` (`None`: for no document).
     fn act_for<T>(
         &self,
@@ -429,6 +464,9 @@ impl VaultNames {
 }
 
 impl Door for VaultNames {
+    fn reload_stored(&self) -> Result<bool, NameError> {
+        self.reload().map_err(reload_error)
+    }
     fn current(&self) -> Arc<NamesTable> {
         self.table()
     }
@@ -452,6 +490,9 @@ impl Door for DocumentNames {
     fn current(&self) -> Arc<NamesTable> {
         self.names.table()
     }
+    fn reload_stored(&self) -> Result<bool, NameError> {
+        self.names.reload().map_err(reload_error)
+    }
     fn act<T>(
         &self,
         rule: impl FnOnce(&mut NamesTable, NewId<'_>) -> Result<T, NameError>,
@@ -471,6 +512,13 @@ pub struct MemoryNames {
 impl MemoryNames {
     pub fn new() -> Arc<Self> {
         Arc::default()
+    }
+
+    /// Over `table`, as it stands.
+    pub fn of(table: NamesTable) -> Arc<Self> {
+        Arc::new(Self {
+            table: Mutex::new(Arc::new(table)),
+        })
     }
 
     pub fn table(&self) -> NamesTable {

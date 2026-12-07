@@ -17,8 +17,7 @@ use std::{collections::HashMap, fmt, ops::Range, sync::Arc};
 pub mod v3;
 
 /// The format this build writes. A newer one is refused, never guessed at.
-/// Format 2 gives each identity its mapping id; a review of format 1 gets
-/// them at load ([`Review::fill_keys`]).
+/// Format 2 gives each identity its mapping id.
 const FORMAT: u32 = 2;
 
 /// One document's review, saved. Equal reviews save equal values.
@@ -47,74 +46,13 @@ pub struct SavedReview {
     /// Normalized wording → identity.
     normalized: Vec<(Category, String, u64)>,
     occupied_tokens: Vec<String>,
-    reserved_tokens: Vec<String>,
     next_id: u64,
     manual_priority: u64,
     /// Saved after an edit, before discovery found its mentions again.
     awaiting_discovery: bool,
 }
 
-impl SavedReview {
-    /// Saved after an edit, an undo or a redo, before its names were found
-    /// again in the text: it may know names it does not propose yet.
-    pub fn awaits_discovery(&self) -> bool {
-        self.awaiting_discovery
-    }
-
-    /// Saved before identities carried their mapping's ids.
-    pub fn lacks_keys(&self) -> bool {
-        self.identities
-            .iter()
-            .any(|identity| identity.key.is_empty())
-    }
-
-    /// Give each identity saved without an id one at load: `by_alias`
-    /// gives the id of the mapping's identity its alias names, and whether
-    /// that is its alias now; else `fallback` gives one from the
-    /// identity's number in this review, the same at every load until a
-    /// save keeps it. An id goes to one identity only, first to the one
-    /// whose alias is that identity's alias now: a merge v0.4.0 stored
-    /// poured the merged alias into the identity it went into.
-    pub fn fill_keys(
-        &mut self,
-        by_alias: impl Fn(&str) -> Option<(String, bool, Vec<String>)>,
-        fallback: impl Fn(u64) -> String,
-    ) {
-        let mut given: Vec<String> = Vec::new();
-        for current in [true, false] {
-            for at in 0..self.identities.len() {
-                let identity = &self.identities[at];
-                if !identity.key.is_empty() {
-                    continue;
-                }
-                // The alias it has now: an edit's, else its own.
-                let edited = self.policy.edited.iter().position(|e| e.id == identity.id);
-                let alias = edited.map_or(&identity.alias, |e| &self.policy.edited[e].alias);
-                let found = by_alias(alias);
-                if current && !found.as_ref().is_some_and(|(_, now, _)| *now) {
-                    continue;
-                }
-                // Its id, or, when the identity whose alias that is now has
-                // taken it (a merge v0.4.0 stored), an id folded into that
-                // one: the name follows the merge on its first save.
-                let key = (found.and_then(|(key, _, folded)| {
-                    std::iter::once(key)
-                        .chain(folded)
-                        .find(|key| !given.contains(key))
-                }))
-                .unwrap_or_else(|| fallback(identity.id));
-                given.push(key.clone());
-                if let Some(e) = edited {
-                    self.policy.edited[e].key.clone_from(&key);
-                }
-                self.identities[at].key = key;
-            }
-        }
-        if !self.lacks_keys() {
-            self.format = self.format.max(FORMAT);
-        }
-    }
-}
+impl SavedReview {}
 
 /// The identity policy as it stands, without its history.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -202,8 +140,7 @@ pub enum RestoreError {
     Newer(u32),
     /// Its ranges or references do not fit the text it was given.
     Mismatch,
-    /// Of format 1 or 2, where format 3 was asked for: only the converter
-    /// reads it.
+    /// Of format 1 or 2, where format 3 was asked for: no version reads it.
     Unconverted,
     /// It refers to this name, which the table it was opened with lacks.
     UnknownName(crate::names::NameId),
@@ -297,9 +234,6 @@ impl Review {
             normalized,
             // Its door holds every alias it took; those retired stay with it.
             occupied_tokens: sorted(&self.text_tokens),
-            reserved_tokens: (self.names.local.as_ref())
-                .map(|local| local.reserved())
-                .unwrap_or_default(),
             next_id: self.next_id,
             manual_priority: self.manual_priority,
             awaiting_discovery: self.awaiting_discovery,
@@ -307,7 +241,7 @@ impl Review {
     }
 
     /// The review `saved` holds, over `source`, the text it was saved with,
-    /// at editor history state `history` (as `relink` takes it), so its
+    /// at editor history state `history`, so its
     /// replacements can be reverted at once. Nothing is scanned again, and
     /// discovery runs only for a review saved while it waited for discovery;
     /// undo starts afresh, as for a document just opened.
@@ -336,6 +270,8 @@ impl Review {
                 after: step.after.into(),
                 category: step.category,
                 predecessor,
+                name: None,
+                pinned: false,
             }));
         }
         let applied = saved
@@ -354,6 +290,7 @@ impl Review {
                 id: assignment.id,
                 range: assignment.range,
                 identity: assignment.identity,
+                name: None,
             })
             .collect();
         let exclusions = saved
@@ -403,8 +340,8 @@ impl Review {
             revision: Default::default(),
             awaiting_discovery: saved.awaiting_discovery,
             scanned: Default::default(),
-            merged_away: Default::default(),
-            merges_sent: Default::default(),
+            grouped: Default::default(),
+            left_off: Default::default(),
         };
         match names {
             Some(names) => {
@@ -417,7 +354,6 @@ impl Review {
                 let names = super::local_names::LocalNames::new();
                 names.attach_as(&mut review, true);
                 names.learn(saved.occupied_tokens);
-                names.reserve(saved.reserved_tokens);
             }
         }
         // Saved from this text: it counts as scanned, unless the caller

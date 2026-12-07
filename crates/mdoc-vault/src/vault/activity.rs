@@ -101,9 +101,9 @@ impl Vault {
 
     /// Note that `app` read Document `document` of Project `project` now,
     /// or its part `part`, as [`Vault::text_for_ai_in`] checked it `at`
-    /// ([`AiRead::at`](super::AiRead)): only while neither record changed
-    /// since, under the write lock, so no edit, move, exclusion or new name
-    /// lands between the check and the line. `Ok(None)`: one did, or the
+    /// ([`AiRead::at`](super::AiRead)): only while neither record nor the
+    /// Project's table changed since, under the write lock, so no edit,
+    /// move, exclusion or new name lands between the check and the line. `Ok(None)`: one did, or the
     /// Document is gone; nothing is written, and the caller reads again.
     /// `NotFound` once the Project is gone.
     pub fn record_ai_read(
@@ -123,8 +123,15 @@ impl Vault {
         let now_at = ReadAt {
             document: read.revision,
             project: stored.revision,
+            names: self.names_revision(project)?,
         };
         if read.project.as_deref() != Some(project) || read.exclude_from_ai || now_at != at {
+            return Ok(None);
+        }
+        // Another document's save that starts using a name it sends as a
+        // `left_off` wording bumps none of the three (Decision 55).
+        let leaves_off = (read.review.iter()).any(|review| !review.left_off.is_empty());
+        if leaves_off && !self.still_ready(&read)? {
             return Ok(None);
         }
         let entry = AiActivity {
@@ -294,6 +301,35 @@ mod tests {
             }
         );
         assert_eq!(activity.last().unwrap().at, 1);
+    }
+
+    /// A name made in the Project between the connector's check and its
+    /// line bumps neither the Document's revision nor the Project's: the
+    /// table's does, and the line is refused, so the text is read again
+    /// (docs/specs/names-commit.md, One moment).
+    #[test]
+    fn a_name_made_after_the_check_refuses_the_line() {
+        use crate::{DocumentOrigin, NewDocument, Owner, SourceKind};
+        use mdoc_pii::{Category, names::Names};
+        let (_temp, vault, project) = vault();
+        let new = NewDocument {
+            project: Some(project.clone()),
+            title: "Letter".into(),
+            source_kind: SourceKind::Text,
+            origin: DocumentOrigin::Ordinary,
+            markdown: "A letter.".into(),
+        };
+        let letter = vault.create_document(new).unwrap().id;
+        let at = vault.text_for_ai_in(&project, &letter).unwrap().at;
+        let door = vault.names(&Owner::Project(project.clone())).unwrap();
+        door.name_wordings(&[(Category::Person, "Anna Petrova")])
+            .unwrap();
+        let line = vault.record_ai_read(&project, "Claude", &letter, None, at);
+        assert_eq!(line.unwrap(), None, "a name came between check and line");
+        let again = vault.text_for_ai_in(&project, &letter).unwrap().at;
+        assert_ne!(again, at);
+        let line = vault.record_ai_read(&project, "Claude", &letter, None, again);
+        assert!(line.unwrap().is_some());
     }
 
     #[test]

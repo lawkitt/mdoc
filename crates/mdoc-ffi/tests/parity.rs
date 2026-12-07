@@ -11,9 +11,7 @@ use mdoc_ffi::{
 };
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
-    Detection, IdentitySnapshot, Recognizer, Review,
-    restore::{ExportedIdentity, RestoreMap},
-    tracking::ReplacementPlan,
+    Detection, IdentitySnapshot, Recognizer, Review, restore::RestoreMap, tracking::ReplacementPlan,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -49,35 +47,56 @@ impl Drop for Scratch {
     }
 }
 
-/// A captured reply's `identities.json` (tests/fixtures/restore/README.md).
-fn identities(json: &str) -> Vec<ExportedIdentity> {
+/// One name of a captured reply's `identities.json`
+/// (tests/fixtures/restore/README.md).
+struct Captured {
+    alias: String,
+    category: mdoc_pii::Category,
+    originals: Vec<String>,
+}
+
+/// A captured reply's `identities.json`.
+fn identities(json: &str) -> Vec<Captured> {
     let list: serde_json::Value = serde_json::from_str(json).unwrap();
     list.as_array()
         .unwrap()
         .iter()
         .map(|entry| {
-            let alias = entry["alias"].as_str().unwrap().to_string();
             let token = entry["category"].as_str().unwrap();
-            let category = *mdoc_pii::Category::ALL
-                .iter()
-                .find(|c| c.token() == token)
-                .unwrap();
-            ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                custom: !alias.starts_with(&format!("{token}_")),
-                previous: Vec::new(),
+            Captured {
+                alias: entry["alias"].as_str().unwrap().to_string(),
+                category: *mdoc_pii::Category::ALL
+                    .iter()
+                    .find(|c| c.token() == token)
+                    .unwrap(),
                 originals: entry["originals"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|o| Arc::from(o.as_str().unwrap()))
+                    .map(|o| o.as_str().unwrap().to_string())
                     .collect(),
-                category,
-                alias,
             }
         })
         .collect()
+}
+
+/// The names `names` in `review`'s door, under their aliases, and their
+/// wordings in `source` proposed, as desktop opens a Project member.
+fn propose_names(review: &mut Review, names: &[Captured], source: &str) {
+    let door = review.names();
+    for name in names {
+        let wordings: Vec<&str> = name.originals.iter().map(String::as_str).collect();
+        door.new_name(name.category, &wordings, Some(&name.alias))
+            .unwrap();
+    }
+    review.propose_known_but(source, &[]);
+}
+
+/// The review's identity showing `alias`.
+fn identity_called(review: &Review, alias: &str) -> u64 {
+    (review.active_identities().into_iter())
+        .find(|id| review.identity(*id).unwrap().alias == alias)
+        .unwrap()
 }
 
 // ---- The desktop's GUI-free path ------------------------------------------
@@ -578,12 +597,12 @@ fn identity_rows(snapshot: &ReviewSnapshot) -> String {
 /// report them, in the identity's category.
 fn candidates(
     text: &str,
-    identities: &[ExportedIdentity],
+    identities: &[Captured],
 ) -> Vec<(std::ops::Range<usize>, mdoc_pii::Category)> {
     let mut found = Vec::new();
     for identity in identities {
         for original in &identity.originals {
-            for (start, _) in text.match_indices(original.as_ref()) {
+            for (start, _) in text.match_indices(original.as_str()) {
                 found.push((start..start + original.len(), identity.category));
             }
         }
@@ -671,7 +690,7 @@ fn the_demo_docx_with_injected_candidates_matches_desktop_and_goldens() {
     // "Maya" alone joined her full name, so it comes back as that.
     let (_, body) = copied.split_once("\n\n---\n\n").unwrap();
     let reply = format!("Summary of the agreement:\n\n{body}");
-    let desktop = RestoreMap::new(review.export_identities()).restore_in_place(&reply);
+    let desktop = RestoreMap::from_names(review.names().names()).restore_in_place(&reply);
     let restored = session.restore_reply(reply).unwrap();
     assert_eq!(restored.text, desktop.text);
     assert_eq!(restored.values, desktop.values as u64);
@@ -723,7 +742,7 @@ fn identity_tools_and_undo_match_desktop() {
         let start = snapshot.text.match_indices(wording).nth(nth).unwrap().0;
         start..start + wording.len()
     };
-    let id = |desktop: &Desktop, alias: &str| desktop.review.identity_by_alias(alias).unwrap();
+    let id = |desktop: &Desktop, alias: &str| identity_called(&desktop.review, alias);
 
     // Replace Maya Bennett's mentions; keep Ann Lee's second.
     let maya = at(&snapshot, "Maya Bennett", 0);
@@ -827,7 +846,7 @@ fn scoped_identity_tools_and_undo_match_desktop() {
         let start = snapshot.text.match_indices(wording).nth(nth).unwrap().0;
         start..start + wording.len()
     };
-    let id = |desktop: &Desktop, alias: &str| desktop.review.identity_by_alias(alias).unwrap();
+    let id = |desktop: &Desktop, alias: &str| identity_called(&desktop.review, alias);
 
     // Category, All: Acme becomes an organization (`correct_category`).
     let acme = at(&snapshot, "Acme Ltd", 0);
@@ -924,7 +943,7 @@ fn scoped_identity_tools_and_undo_match_desktop() {
 
 /// The Vault's handle for a parity test, its Project `names` made with
 /// `mdoc_vault` directly, as desktop will save them.
-fn vault_with_project(scratch: &Scratch, names: &[ExportedIdentity]) -> (Arc<Vault>, String) {
+fn vault_with_project(scratch: &Scratch, names: &[Captured]) -> (Arc<Vault>, String) {
     let root = scratch.0.join("vault");
     let project = {
         let store = mdoc_vault::Vault::open(&root, &KEY).unwrap();
@@ -934,9 +953,17 @@ fn vault_with_project(scratch: &Scratch, names: &[ExportedIdentity]) -> (Arc<Vau
                 ..Default::default()
             })
             .unwrap();
-        store
-            .update_project(&project.id, |p| p.mapping.merge(names))
+        let table = (store.names(&mdoc_vault::Owner::Project(project.id.clone()))).unwrap();
+        for name in names {
+            let wordings: Vec<&str> = name.originals.iter().map(String::as_str).collect();
+            (mdoc_pii::names::Names::new_name(
+                table.as_ref(),
+                name.category,
+                &wordings,
+                Some(&name.alias),
+            ))
             .unwrap();
+        }
         project.id
     };
     let vault = Vault::open(root.display().to_string(), KEY.to_vec()).unwrap();
@@ -945,7 +972,7 @@ fn vault_with_project(scratch: &Scratch, names: &[ExportedIdentity]) -> (Arc<Vau
 
 /// A real Claude round trip, captured on desktop
 /// (`tests/fixtures/restore/claude-en`): the document joins a Project in
-/// the Vault holding the reviewed mapping, is saved there and opened again
+/// the Vault holding the reviewed names, is saved there and opened again
 /// by id, and Copy for AI and the Vault's outbound text give exactly what
 /// desktop put on the clipboard (`sent.md`), under today's note. The reply restores to
 /// `expected.md` through the session (desktop's reply box) and through the
@@ -990,12 +1017,12 @@ fn the_captured_claude_round_trip_matches_desktop_through_the_vault() {
     let mut review = Review::default();
     let exported = vault.project_page(project).unwrap().names;
     assert_eq!(exported.len(), mapping.len());
-    review.seed(&mapping, &source);
+    propose_names(&mut review, &mapping, &source);
     let text = desktop_apply_all(&mut review, &source, 1);
     assert_eq!(desktop_copy_for_ai(&review, &text), sent);
     let reply = read(&capture.join("reply.md"));
     let expected = read(&capture.join("expected.md"));
-    let desktop = RestoreMap::new(review.export_identities()).restore_in_place(&reply);
+    let desktop = RestoreMap::from_names(review.names().names()).restore_in_place(&reply);
     assert_eq!(desktop.text, expected);
     let restored = reopened.restore_reply(reply.clone()).unwrap();
     assert_eq!(restored.text, expected);

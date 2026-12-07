@@ -54,6 +54,34 @@ impl EditorState {
         edits: &[(Range<usize>, String)],
         cx: &mut Context<Self>,
     ) -> bool {
+        if !self.can_replace(revision, edits) {
+            return false;
+        }
+        self.begin_history(false, Self::source_edits(edits));
+        self.apply_ranges(edits, cx);
+        true
+    }
+
+    /// Replace ranges as [`Self::replace_ranges`] does, but outside Undo: a
+    /// new history state with no undo point and Redo kept, so the next Undo
+    /// stores the replaced text and lands where it would have. For a host's
+    /// correction of the text an action or Undo left (names-actions.md:
+    /// render outside Undo).
+    pub fn replace_untracked(
+        &mut self,
+        revision: u64,
+        edits: &[(Range<usize>, String)],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.can_replace(revision, edits) {
+            return false;
+        }
+        self.history.advance(Self::source_edits(edits));
+        self.apply_ranges(edits, cx);
+        true
+    }
+
+    fn can_replace(&self, revision: u64, edits: &[(Range<usize>, String)]) -> bool {
         if revision != self.content_gen || edits.is_empty() {
             return false;
         }
@@ -69,16 +97,20 @@ impl EditorState {
             }
             end = range.end;
         }
-        self.begin_history(
-            false,
-            edits
-                .iter()
-                .map(|(range, value)| super::SourceEdit {
-                    range: range.clone(),
-                    new_len: value.len(),
-                })
-                .collect(),
-        );
+        true
+    }
+
+    fn source_edits(edits: &[(Range<usize>, String)]) -> Vec<super::SourceEdit> {
+        edits
+            .iter()
+            .map(|(range, value)| super::SourceEdit {
+                range: range.clone(),
+                new_len: value.len(),
+            })
+            .collect()
+    }
+
+    fn apply_ranges(&mut self, edits: &[(Range<usize>, String)], cx: &mut Context<Self>) {
         let remap = |offset: usize| {
             let mut delta = 0isize;
             for (range, replacement) in edits {
@@ -106,7 +138,6 @@ impl EditorState {
         self.annotation_bounds.clear();
         self.emit_changed(cx);
         cx.notify();
-        true
     }
 
     /// Replace byte `range` with `text` as ONE recorded (undoable) edit, leaving the caret

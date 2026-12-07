@@ -543,6 +543,9 @@ impl Connector {
             let at = ReadAt {
                 document: document.revision,
                 project: self.vault.project(project)?.revision,
+                names: (self.vault)
+                    .names_table(&mdoc_vault::ReplyOwner::Project(project.to_owned()))?
+                    .revision,
             };
             return Ok(AiRead {
                 at,
@@ -679,18 +682,9 @@ mod tests {
             .unwrap();
         let project = case.clone();
         meanwhile(move |connector| {
-            let anna = mdoc_pii::restore::ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                alias: "PERSON_1".into(),
-                previous: Vec::new(),
-                category: mdoc_pii::Category::Person,
-                custom: false,
-                originals: vec![Arc::from("Anna Petrova")],
-            };
-            (connector.vault)
-                .update_project(&project, |p| p.mapping.merge(&[anna]))
-                .unwrap();
+            use mdoc_pii::names::Names as _;
+            let door = (connector.vault.names(&mdoc_vault::Owner::Project(project))).unwrap();
+            (door.new_name(mdoc_pii::Category::Person, &["Anna Petrova"], None)).unwrap();
         });
         assert!(matches!(
             connector.get_document(CLAUDE, &letter, None).unwrap(),

@@ -8,14 +8,14 @@ mod clipboard;
 
 pub(crate) use clipboard::{ClipboardNames, ClipboardSource};
 
-use super::{ProjectLink, Workspace, saving::document_writer::Target};
+use super::{ProjectLink, Workspace};
 use crate::{
     document::DocumentView,
     review::refusal::{Refusal, Step},
     shelf::{self, OpenTab, Outbound, ShelfDocument, ShelfKey, StoredDocument},
 };
 use gpui::{App, Context, Window};
-use mdoc_pii::restore::ExportedIdentity;
+use mdoc_pii::restore::Restorable;
 use mdoc_store::{
     document_id::{DocumentId, VaultId},
     settings,
@@ -161,7 +161,7 @@ impl Workspace {
         }
     }
 
-    /// A stored document's row, with the names it lives with as stored;
+    /// A stored document's row, with its owner's table as stored;
     /// `None` when it can't be read or holds no alias.
     fn stored_row(
         &self,
@@ -171,14 +171,18 @@ impl Workspace {
     ) -> Option<ShelfDocument> {
         let id = VaultId::parse(&summary.id)?;
         let document = vault.document(&summary.id).ok()?;
-        let (names, project) = match &document.project {
+        let (owner, project) = match &document.project {
             Some(project) => {
                 let stored = vault.project(project).ok()?;
                 let link =
                     (self.projects.link(project)).unwrap_or_else(|| ProjectLink::of(&stored));
-                (stored.mapping.exported(), Some(link))
+                (mdoc_vault::Owner::Project(project.clone()), Some(link))
             }
-            None => (document.mapping.exported(), None),
+            None => (mdoc_vault::Owner::Document(summary.id.clone()), None),
+        };
+        let names = Restorable {
+            names: vault.names(&owner).ok()?.table().views(),
+            pending: Vec::new(),
         };
         // Checked against names the Vault doesn't hold yet, it could leave
         // with one of them as written.
@@ -303,16 +307,18 @@ impl Workspace {
         }
     }
 
-    /// Project `id`'s names in the window are not all in the Vault yet: its
-    /// write waits, runs (on its own or with a member's save) or failed, or
-    /// an open member's mapping change waits to be folded into it.
+    /// Project `id`'s changes in the window are not all in the Vault yet: a
+    /// change's write waits or runs, or an open member's review is not
+    /// written, so the Vault reads its old replacements.
     pub(super) fn project_unwritten(&self, id: &str, cx: &App) -> bool {
-        self.project_ui.is_unwritten(id)
-            || self.document_writer.has(&Target::Project(id.to_string()))
-            || self.document_writer.projects_saving.contains(id)
-            || self.tabs.iter().filter_map(|tab| tab.view()).any(|view| {
-                let view = view.read(cx);
-                view.project_save_pending() && view.project.link().is_some_and(|l| l.id == id)
+        self.document_writer.has_project(id)
+            || self.tabs.iter().any(|tab| {
+                tab.view().is_some_and(|view| {
+                    let view = view.read(cx);
+                    view.project.is(id)
+                        && (view.saved_review() != view.session.document.review
+                            || self.write_pending_for(tab.id(), cx))
+                })
             })
     }
 }
@@ -346,7 +352,7 @@ fn open_tab<'a>(
     id: u64,
     view: &'a DocumentView,
     title: &'a str,
-    names: &[ExportedIdentity],
+    names: &Restorable,
     cx: &'a App,
 ) -> Option<OpenTab<'a>> {
     let review = view.pii.review();
@@ -366,9 +372,9 @@ fn open_tab<'a>(
             .iter()
             .map(|applied| applied.step.after.as_ref())
             .collect(),
-        pending: review.remaining(),
+        pending: view.pending(),
         checking: review.awaiting_discovery() || review.edits_unscanned(),
-        names: names.to_vec(),
+        names: names.clone(),
         project: view.project.link().cloned(),
         edited: view.lifecycle.edited_at().unwrap_or(SystemTime::UNIX_EPOCH),
         stored: None,

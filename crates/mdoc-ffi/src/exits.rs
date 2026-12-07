@@ -46,7 +46,7 @@ use crate::{
     text::TextRange,
     vault::Vault,
 };
-use mdoc_pii::{Category, restore::ExportedIdentity};
+use mdoc_pii::Category;
 use std::{cell::Cell, sync::Arc};
 
 /// A place the core checks text before it leaves.
@@ -361,19 +361,15 @@ impl Letter {
                 );
             }
             Scenario::NameOnlyTheVaultKnows => {
-                store
-                    .update_project(&self.project, |project| {
-                        project.mapping.merge(&[ExportedIdentity {
-                            id: String::new(),
-                            absorbed: Vec::new(),
-                            alias: "PERSON_2".into(),
-                            previous: vec![],
-                            category: Category::Person,
-                            custom: false,
-                            originals: vec!["Boris Ivanov".into()],
-                        }])
-                    })
-                    .unwrap();
+                let owner = mdoc_vault::Owner::Project(self.project.clone());
+                let names = store.names(&owner).unwrap();
+                (mdoc_pii::names::Names::new_name(
+                    names.as_ref(),
+                    Category::Person,
+                    &["Boris Ivanov"],
+                    Some("PERSON_2"),
+                ))
+                .unwrap();
             }
             Scenario::ProjectNameInTheTitle => {
                 saved(

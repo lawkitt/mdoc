@@ -67,6 +67,9 @@ struct ProjectPage: View {
         }
         .modifier(NamesSearch(shown: segment == .names, query: $query))
         .modifier(NamesListDialogs(names: namesList))
+        .task(id: segment) {
+            if segment == .names { namesList.reload() }
+        }
         .navigationTitle(project?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -103,6 +106,7 @@ struct ProjectPage: View {
             // A reply Restore with mdoc saved meanwhile.
             app.takeInChanges()
             library.refresh()
+            namesList.reload()
         }
         .accessibilityIdentifier("project-page")
     }
@@ -202,11 +206,20 @@ struct ProjectPage: View {
     @ViewBuilder
     private var names: some View {
         let details = library.details(of: projectID)
-        let (projectNames, rows) = namesList.read(details)
+        let read = namesList.read()
+        let rows = (try? read.get()) ?? []
         let groups = NameRow.grouped(rows, matching: query)
         let always = details.always.filter { !LibraryModel.wordings([$0.wording], matching: query).isEmpty }
         let never = LibraryModel.wordings(details.never, matching: query)
-        if rows.isEmpty && query.isEmpty {
+        if case .failure(let refusal) = read {
+            // Not an empty or stale list: the names as stored are unknown.
+            ContentUnavailableView(
+                "Names couldn't be read",
+                systemImage: "exclamationmark.triangle",
+                description: Text(refusal.readMessage))
+                .listRowBackground(Color.clear)
+                .accessibilityIdentifier("project-names-unread")
+        } else if rows.isEmpty && query.isEmpty {
             ContentUnavailableView(
                 "No names yet",
                 systemImage: "person.text.rectangle",
@@ -216,7 +229,7 @@ struct ProjectPage: View {
             ContentUnavailableView.search(text: query)
                 .listRowBackground(Color.clear)
         }
-        ProjectNamesList(names: namesList, groups: groups, changes: projectNames.canChange)
+        ProjectNamesList(names: namesList, groups: groups)
         if query.isEmpty || !always.isEmpty {
             Section("Always replace") {
                 if always.isEmpty {

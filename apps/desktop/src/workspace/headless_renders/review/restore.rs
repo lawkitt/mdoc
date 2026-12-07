@@ -5,7 +5,6 @@ use crate::workspace::headless_renders::{Driver, Result};
 use crate::{document::DocumentView, review::PiiApplyAll};
 use gpui::Entity;
 use serde_json::{Value, json};
-use std::sync::Arc;
 
 /// A reply with one invented alias, in the Reply view beside Share, then
 /// Share alone.
@@ -25,7 +24,11 @@ pub(in crate::workspace::headless_renders) fn reply_view(
     d.settle()?;
     d.change(|_, window, cx| {
         view.update(cx, |v, cx| {
-            let alias = v.pii.review().export_identities()[0].alias.clone();
+            let names = v.pii.review().names().names();
+            let alias = (names.into_iter())
+                .find(|n| !n.forgotten && !n.wordings.is_empty())
+                .expect("a name with a wording")
+                .alias;
             let reply = format!(
                 "## Summary\n\n{alias} keeps the deposit. PERSON_99 is not named in \
                  the document, so the reply view leaves it marked.\n"
@@ -123,26 +126,19 @@ pub(in crate::workspace::headless_renders) fn saved_reply(d: &mut Driver) -> Res
         "../../../../../../tests/fixtures/restore/claude-en/identities.json"
     ))
     .map_err(|e| e.to_string())?;
-    let identities = mapping
-        .iter()
+    let names = (mapping.iter())
         .map(|identity| {
-            Ok(mdoc_pii::restore::ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                alias: identity["alias"].as_str().ok_or("fixture alias")?.into(),
-                previous: vec![],
-                custom: false,
-                category: mdoc_pii::Category::ALL
-                    .into_iter()
-                    .find(|c| Some(c.token()) == identity["category"].as_str())
-                    .ok_or("fixture category")?,
-                originals: identity["originals"]
-                    .as_array()
-                    .ok_or("fixture originals")?
-                    .iter()
-                    .map(|v| v.as_str().map(Arc::from).ok_or("fixture original"))
-                    .collect::<std::result::Result<_, _>>()?,
-            })
+            let category = mdoc_pii::Category::ALL
+                .into_iter()
+                .find(|c| Some(c.token()) == identity["category"].as_str())
+                .ok_or("fixture category")?;
+            let alias = identity["alias"].as_str().ok_or("fixture alias")?;
+            let originals = (identity["originals"].as_array())
+                .ok_or("fixture originals")?
+                .iter()
+                .map(|v| v.as_str().map(str::to_string).ok_or("fixture original"))
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok((category, alias.to_string(), originals))
         })
         .collect::<Result<Vec<_>>>()?;
     let markdown = include_str!("../../../../../../tests/fixtures/restore/claude-en/reply.md");
@@ -155,9 +151,13 @@ pub(in crate::workspace::headless_renders) fn saved_reply(d: &mut Driver) -> Res
                 pinned: false,
             })
             .map_err(|e| e.to_string())?;
-        vault
-            .update_project(&project.id, |project| project.mapping.merge(&identities))
+        let table = (vault.names(&mdoc_vault::Owner::Project(project.id.clone())))
             .map_err(|e| e.to_string())?;
+        for (category, alias, originals) in &names {
+            let originals: Vec<&str> = originals.iter().map(String::as_str).collect();
+            mdoc_pii::names::Names::new_name(&*table, *category, &originals, Some(alias))
+                .map_err(|e| format!("{e:?}"))?;
+        }
         let reply = vault
             .save_reply(mdoc_vault::NewReply {
                 owner: mdoc_vault::ReplyOwner::Project(project.id),

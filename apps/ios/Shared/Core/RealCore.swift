@@ -86,6 +86,7 @@ extension CoreError {
         case .io(let message): .fileFailed(message)
         case .pendingProposals(let count): .pendingReview(Int(count))
         case .aliasTaken(let alias, let identity): .aliasTaken(alias: alias, by: IdentityID(rawValue: String(identity)))
+        case .aliasHeld(let alias, let by): .aliasHeld(alias: alias, by: by)
         case .nameNotFound: .nameNotFound
         case .refused(let message): .refused(message)
         case .storage(let message): .saveFailed(message)
@@ -475,23 +476,26 @@ final class RealLibrary: Library, @unchecked Sendable {
     }
 
     func moveDocument(_ document: DocumentID, to target: ProjectChoice) throws -> ProjectMove {
-        try move(document) { id in
+        try move(document) { session, id in
             switch target {
             case .existing(let project): try vault.moveDocument(id: id, projectId: project.rawValue)
-            case .newProject(let name): try vault.moveDocumentToNewProject(id: id, name: name)
+            // The session's dismissed merge hints go with it (#1704).
+            case .newProject(let name): try session.moveToNewProject(named: name)
             }
         }
     }
 
     func undoMove(_ move: ProjectMove) throws -> ProjectMove {
-        try self.move(move.document) { _ in try vault.undoMove(undo: move.undo) }
+        try self.move(move.document) { _, _ in try vault.undoMove(undo: move.undo) }
     }
 
     /// A saved document's move through the Vault. The move has happened
     /// once the core returns, so the result stands even if the session
     /// cannot open the changed document at once: it opens it on its next
     /// use.
-    private func move(_ document: DocumentID, _ call: (String) throws -> DocumentMove) throws -> ProjectMove {
+    private func move(
+        _ document: DocumentID, _ call: (RealSession, String) throws -> DocumentMove
+    ) throws -> ProjectMove {
         guard let session = try session(for: document) as? RealSession else { throw CoreError.notFound }
         guard let vaultID = session.vaultID else {
             throw CoreError.refused(String(localized: "Move the document once it is read."))
@@ -499,7 +503,7 @@ final class RealLibrary: Library, @unchecked Sendable {
         // The move rewrites the document and the session opens it again:
         // what the taps changed is saved first.
         try session.saveChanges()
-        let moved = try core { try call(vaultID) }
+        let moved = try core { try call(session, vaultID) }
         lock.withLock { projectNames.removeAll() }
         noteChange()
         // Its text and Project changed in the Vault: the session opens it
@@ -519,10 +523,14 @@ final class RealLibrary: Library, @unchecked Sendable {
         ProjectSummary(try core { try vault.createProject(name: name) })
     }
 
+    /// A Project's names, on the Vault's table (#1642).
+    func projectNames(_ projectID: ProjectID) -> any ProjectNames {
+        CoreNames(vault: vault, project: projectID)
+    }
+
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails {
         let page = try core { try vault.projectPage(id: projectID.rawValue) }
         return ProjectDetails(
-            names: page.names.map { ProjectNameRow(alias: $0.alias, category: $0.category, originals: $0.originals) },
             always: page.always.map { AlwaysWording(wording: $0.wording, category: $0.category) },
             never: page.never)
     }
@@ -930,6 +938,12 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         _ = try saving.withLock { try core { try ffi.renameInVault(vault: library.vault, title: title) } }
     }
 
+    /// Move to New Project through the core, which carries the merge
+    /// hints dismissed here into the new Project.
+    fileprivate func moveToNewProject(named name: String) throws -> DocumentMove {
+        try saving.withLock { try ffi.moveToNewProjectInVault(vault: library.vault, name: name) }
+    }
+
     /// `RealLibrary.discardIfEmpty`: the core removes the document, with no
     /// save or rename running; nil when it was not empty. Ended (`end`)
     /// once discarded, with the Vault id it had.
@@ -1075,7 +1089,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             candidates: candidates, identities: identities, original: original,
             reply: reply, replies: replies, notice: review.notice, leftOut: review.leftOut,
             mergeHints: review.linkHints, canUndo: review.canUndo, canRedo: review.canRedo,
-            undoStep: review.undoStep, redoStep: review.redoStep,
+            undoStep: review.undoStep, redoStep: review.redoStep, refused: review.refused,
             counts: MentionCounts(proposed: Int(review.proposed), replaced: Int(review.replaced), kept: Int(review.kept)),
             origin: ffi.info()?.origin ?? .ordinary, promotedFrom: promotedFrom())
     }
@@ -1376,6 +1390,15 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         return snapshot()
     }
 
+    /// The core reads the names through the door this session acts
+    /// through; what it changed saves as a tap's change does.
+    func followNames() throws -> DocumentSnapshot? {
+        reopenIfPending()
+        guard let followed = try core({ try ffi.followNames() }) else { return nil }
+        scheduleSave()
+        return snapshot(of: followed)
+    }
+
     func savedReadiness() -> SavedReadiness? {
         guard let vaultID else { return nil }
         #if DEBUG
@@ -1454,9 +1477,22 @@ final class RealSession: DocumentSession, @unchecked Sendable {
 
     /// Try a sample's names, proposed where they occur, as a scan's: the
     /// core finds them and counts the document as scanned.
+    ///
+    /// The Vault's table takes their names at once, so while the phone is
+    /// locked it refuses them: nothing changes, and they are proposed
+    /// again, and saved, once it unlocks (`unlockToName`).
     func propose(_ names: [SampleDocument.Name]) throws -> DocumentSnapshot {
         let names = names.map { ProposedName(wording: $0.wording, category: $0.category) }
-        _ = try core { try ffi.review(action: .proposeNames(names: names)) }
+        do {
+            _ = try core { try ffi.review(action: .proposeNames(names: names)) }
+        } catch {
+            guard !ProtectedData.isAvailable else { throw error }
+            library.saveOnUnlock(id) { [self] in
+                _ = try core { try ffi.review(action: .proposeNames(names: names)) }
+                try save()
+            }
+            throw CoreError.unlockToName
+        }
         // Stored proposals stand in for the scan, and save as its result
         // does: when the phone locks first, once it unlocks.
         try saveAfterJob { [self] in try save() }
@@ -1656,8 +1692,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             return saved
         }
         guard let saved else { return }
-        library.report(.saved(id, rejoined: saved.rejoined))
-        if saved.namesStayMerged { library.report(.namesStayMerged(id)) }
+        library.report(.saved(id))
     }
 
     /// The save that ends a job: the first one makes the document in the
@@ -1672,7 +1707,6 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         ffi.setNoNameFinder(noNameFinder: library.findsNoNames)
         let saved = try core { try ffi.saveIntoVault(vault: library.vault) }
         recordSaved(vaultID: saved.id)
-        if saved.namesStayMerged { library.report(.namesStayMerged(id)) }
     }
 
     /// Runs `body` while no save of this session runs, nor starts.

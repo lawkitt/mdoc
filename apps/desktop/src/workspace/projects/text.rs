@@ -24,8 +24,6 @@ pub(crate) fn chooser_failed(name: &str, error: impl std::fmt::Display) -> Strin
 pub(crate) fn quoted(title: impl std::fmt::Display) -> String {
     format!("\u{201c}{title}\u{201d}")
 }
-/// What an export lists when the Project's names wait to be saved.
-pub(crate) const ITS_NAMES: &str = "its names";
 
 /// Why an export did not start: these could not be saved first.
 pub(crate) fn unsaved_notice(name: &str, unsaved: &[String]) -> String {
@@ -153,6 +151,14 @@ pub(crate) const CREATE: &str = "Create";
 pub(crate) fn could_not_create(name: &str, error: impl std::fmt::Display) -> String {
     format!("Could not create “{name}”: {error}")
 }
+/// A change to a Project's names that its table refused or couldn't keep.
+pub(crate) fn names_not_written(error: impl std::fmt::Display) -> String {
+    format!("Names not changed: {error}")
+}
+/// A Project member whose names couldn't be read: it doesn't open.
+pub(crate) fn names_not_read(error: impl std::fmt::Display) -> String {
+    format!("Could not read its Project's names: {error}")
+}
 /// A taken name, numbered: "Lease 2".
 pub(crate) fn numbered(name: &str, n: usize) -> String {
     format!("{name} {n}")
@@ -254,12 +260,34 @@ pub(crate) fn variants(n: usize, counts: &str) -> String {
     )
 }
 pub(crate) const FORGET_IDENTITY_MENU: &str = "Forget identity…";
-/// Forgetting an identity: the question, its detail and its button.
-pub(crate) fn forget_identity_question(alias: &str) -> String {
-    format!("Forget identity “{alias}”?")
+/// Forgetting an identity, with the names merged into it: the question,
+/// naming each alias it erases, its detail and its button.
+pub(crate) fn forget_identity_question(aliases: &[String]) -> String {
+    let quoted: Vec<String> = aliases.iter().map(|alias| format!("“{alias}”")).collect();
+    match quoted.as_slice() {
+        [] => "Forget identity?".into(),
+        [one] => format!("Forget identity {one}?"),
+        [rest @ .., last] => format!("Forget identities {} and {last}?", rest.join(", ")),
+    }
 }
-pub(crate) const FORGET_IDENTITY_DETAIL: &str = "Its originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone.";
+/// The detail under Forget's question for `count` identities; `changed`:
+/// it asks again because the identities changed while it asked (#1665).
+pub(crate) fn forget_identity_detail(count: usize, changed: bool) -> String {
+    let changed = match changed {
+        true => "The identities to forget changed since you were asked. ",
+        false => "",
+    };
+    let whose = if count > 1 { "Their" } else { "Its" };
+    format!(
+        "{changed}{whose} originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone."
+    )
+}
 pub(crate) const FORGET_IDENTITY: &str = "Forget Identity";
+/// Forget's answer after another window or app merged or forgot that
+/// identity meanwhile (#1706).
+pub(crate) fn forget_identity_gone(alias: &str) -> String {
+    format!("Nothing was forgotten: another window or app changed “{alias}” since you were asked.")
+}
 pub(crate) const NO_NAMES: &str =
     "No names yet. Names replaced in this Project's documents appear here.";
 pub(crate) const NO_NAMES_MATCH: &str = "No names match.";
@@ -369,32 +397,13 @@ pub(crate) fn projects_not_opened(failed: usize) -> String {
         )
     }
 }
-/// An Undo crossed a merge the Project already has (#1527 Decision 19).
-pub(crate) const NAMES_STAY_MERGED: &str =
-    "These names stay merged: Undo can't separate names once the Project has merged them.";
-/// A member's names could not be folded into its Project.
-pub(crate) fn names_not_kept(error: impl std::fmt::Display) -> String {
-    format!("Could not keep the Project's names: {error}")
-}
 /// A move that could not start.
 pub(crate) fn could_not_move_curly(title: &str, error: impl std::fmt::Display) -> String {
     format!("Could not move \u{201c}{title}\u{201d}: {error}")
 }
-/// A move whose Projects' names could not be kept first.
-pub(crate) fn move_names_not_kept(title: &str, error: impl std::fmt::Display) -> String {
-    format!(
-        "Could not move \u{201c}{title}\u{201d}: its Project's names could not be kept. \
-                 {error}"
-    )
-}
 /// A move the Vault refused.
 pub(crate) fn could_not_move(title: &str, error: impl std::fmt::Display) -> String {
     format!("Could not move “{title}”: {error}")
-}
-/// An Undo of a move refused: names changed where it went or where it
-/// left since (#1527 Decision 20).
-pub(crate) fn move_not_undone(title: &str) -> String {
-    format!("“{title}” was not moved back: names changed since the move.")
 }
 /// Where a document went, for the toast.
 pub(crate) const UNFILED: &str = "Unfiled";
@@ -449,13 +458,6 @@ pub(crate) fn delete_member_not_saved(name: &str, error: impl std::fmt::Display)
     format!(
         "Could not delete the Project: \u{201c}{name}\u{201d} could not be \
                          saved first, so nothing was moved. {error}"
-    )
-}
-/// A delete whose Project's names could not be saved first.
-pub(crate) fn delete_names_not_saved(error: impl std::fmt::Display) -> String {
-    format!(
-        "Could not delete the Project: its names could not be saved first, so \
-                     nothing was moved. {error}"
     )
 }
 /// A delete the Vault refused.

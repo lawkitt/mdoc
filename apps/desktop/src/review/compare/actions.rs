@@ -206,12 +206,19 @@ impl DocumentView {
             return;
         }
         let text = editor.text();
+        // A name forgotten from its table shows no wording (Decision 16):
+        // its occurrences keep their alias in the original too.
+        let forgotten: std::collections::HashSet<u64> = (self.pii.review.forgotten_applied())
+            .iter()
+            .map(|a| a.id)
+            .collect();
         let applied: Vec<_> = self
             .pii
             .review
             .applied()
             .iter()
             .filter(|a| text.get(a.range.clone()) == Some(a.step.after.as_ref()))
+            .filter(|a| !forgotten.contains(&a.id))
             .collect();
         if applied.is_empty() {
             self.close_compare(window, cx);
@@ -349,11 +356,7 @@ impl DocumentView {
         let Some(state) = self.compare.as_ref() else {
             return;
         };
-        let key = Some((
-            self.reply.revision(),
-            self.pii.review.revision(),
-            self.theme.get(),
-        ));
+        let key = Some((self.reply.restorations(), self.theme.get()));
         if key == state.reply_key {
             return;
         }
