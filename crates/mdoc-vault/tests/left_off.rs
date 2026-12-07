@@ -306,6 +306,36 @@ fn a_keep_is_excused_until_another_document_hides_the_name() {
     assert!(vault.text_for_ai(&letter).is_err());
 }
 
+/// #1731's review, finding 1: a connector read of a document keeping a
+/// name is checked again under the lock, as one leaving a name off is:
+/// another handle's save hiding the name in another document lands
+/// between the read and its record, and nothing is recorded.
+#[test]
+fn a_keep_is_read_again_under_the_lock() {
+    let folder = Folder::new();
+    let first = folder.open();
+    let (project, ann) = matter(&first);
+    let letter = document(&first, &project, "");
+    kept(&first, &letter, "Ann Lee signed.", &ann);
+    let read = first.text_for_ai_in(&project, &letter).unwrap();
+    assert!(read.checked.is_ok());
+
+    let second = folder.open();
+    let memo = document(&second, &project, "");
+    save(&second, &memo, "PERSON_1 wrote.", &ann);
+
+    assert_eq!(
+        first
+            .record_ai_read(&project, "Claude", &letter, None, read.at)
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        first.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+}
+
 /// Two documents that both keep a name are both Ready: a Keep hides
 /// nothing.
 #[test]
