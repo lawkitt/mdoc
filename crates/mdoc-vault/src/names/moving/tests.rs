@@ -382,6 +382,7 @@ fn a_managed_surnames_own_name_comes_without_a_wording() {
         cues: None,
         managed: true,
         own: Some("s".into()),
+        seed: None,
         automatic: false,
         every_mention: false,
         surname: true,

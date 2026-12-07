@@ -82,7 +82,7 @@ pub fn carry(
     let door = MemoryNames::of(from.clone());
     Review::restore_names(review.clone(), carried.text, door, 0).map_err(Refused::Review)?;
     let refs: Vec<NameRef> = (review.wordings.iter())
-        .flat_map(|wording| wording.name.iter())
+        .flat_map(|wording| wording.name.iter().chain(&wording.seed))
         .chain(review.applied.iter().map(|applied| &applied.name))
         .cloned()
         .collect();
