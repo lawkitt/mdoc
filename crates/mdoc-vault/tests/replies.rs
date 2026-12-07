@@ -776,7 +776,8 @@ fn a_reply_restores_the_same_people_after_its_document_moves() {
 /// A Document's reply edited while the document is in a Project stays the
 /// Document's: the edit keeps its owner, so the reply follows the document
 /// on, and its token keeps the name it held where another holds its alias
-/// (Decision 59).
+/// (Decision 59), also through an edit adding a second such token and one
+/// deleting the first (Decision 76).
 #[test]
 fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
     let folder = Folder::new();
@@ -804,8 +805,21 @@ fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
         )
         .unwrap();
     assert_eq!(edited.owner, ReplyOwner::Document(note.clone()));
-    let again = "Ann Lee wrote again.";
-    assert_eq!(restored(&vault, &reply.id), again);
+    assert_eq!(restored(&vault, &reply.id), "Ann Lee wrote again.");
+    // An edit that adds a second PERSON_1, then one that deletes the
+    // first: each keeps Ann (Decision 76).
+    let edit = |markdown: &str| {
+        let edited =
+            (vault.update_shared_reply(&reply.id, &from, "Reply".into(), markdown.into())).unwrap();
+        assert_eq!(edited.id, reply.id);
+        restored(&vault, &reply.id)
+    };
+    assert_eq!(
+        edit("PERSON_1 wrote again. PERSON_1 agrees."),
+        "Ann Lee wrote again. Ann Lee agrees."
+    );
+    let again = "Ann Lee agrees.";
+    assert_eq!(edit("PERSON_1 agrees."), again);
     let brief = new_project(&vault, "Brief", &[]);
     vault.move_document(&note, Some(&brief.id)).unwrap();
     assert!(vault.project_replies(&memo.id).is_empty());
