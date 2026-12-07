@@ -24,8 +24,6 @@ pub(crate) fn chooser_failed(name: &str, error: impl std::fmt::Display) -> Strin
 pub(crate) fn quoted(title: impl std::fmt::Display) -> String {
     format!("\u{201c}{title}\u{201d}")
 }
-/// What an export lists when the Project's names wait to be saved.
-pub(crate) const ITS_NAMES: &str = "its names";
 
 /// Why an export did not start: these could not be saved first.
 pub(crate) fn unsaved_notice(name: &str, unsaved: &[String]) -> String {
@@ -471,13 +469,6 @@ pub(crate) fn delete_member_not_saved(name: &str, error: impl std::fmt::Display)
     format!(
         "Could not delete the Project: \u{201c}{name}\u{201d} could not be \
                          saved first, so nothing was moved. {error}"
-    )
-}
-/// A delete whose Project's names could not be saved first.
-pub(crate) fn delete_names_not_saved(error: impl std::fmt::Display) -> String {
-    format!(
-        "Could not delete the Project: its names could not be saved first, so \
-                     nothing was moved. {error}"
     )
 }
 /// A delete the Vault refused.

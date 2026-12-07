@@ -114,9 +114,6 @@ pub(crate) fn document_cannot_open(why: impl std::fmt::Display) -> String {
 pub(crate) fn quit_not_saved(name: &str, error: impl std::fmt::Display) -> String {
     format!("Could not save \u{201c}{}\u{201d}: {error}", name)
 }
-pub(crate) fn quit_project_not_saved(name: &str, error: impl std::fmt::Display) -> String {
-    format!("Could not save the Project \u{201c}{name}\u{201d}: {error}")
-}
 pub(crate) fn list_not_saved(error: impl std::fmt::Display) -> String {
     format!("Could not save the document list: {error}")
 }

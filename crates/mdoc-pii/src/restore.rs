@@ -48,25 +48,75 @@ pub fn parse_alias(value: &str) -> Option<(Category, u64)> {
     (number <= MAX_ALIAS_NUMBER).then_some((category, number))
 }
 
+/// Each identity's group's primary wording (names-replies.md, Restoring):
+/// the fullest wording of the name it shows as, the entry whose
+/// `absorbed` holds it, followed to the end; when that name has none, the
+/// fullest over the names merged into it. Fullest by
+/// [`crate::view::wording_rank`], then the lowest number. With each
+/// identity's group, the index of the name it shows as.
+fn group_primaries(identities: &[ExportedIdentity]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
+    let at: HashMap<&str, usize> = (identities.iter().enumerate())
+        .map(|(index, identity)| (identity.id.as_str(), index))
+        .collect();
+    let mut into: Vec<Option<usize>> = vec![None; identities.len()];
+    for (index, identity) in identities.iter().enumerate() {
+        for id in &identity.absorbed {
+            if let Some(&member) = at.get(id.as_str())
+                && member != index
+            {
+                into[member] = Some(index);
+            }
+        }
+    }
+    let shown = |mut index: usize| {
+        for _ in 0..identities.len() {
+            match into[index] {
+                Some(next) => index = next,
+                None => break,
+            }
+        }
+        index
+    };
+    let roots: Vec<usize> = (0..identities.len()).map(shown).collect();
+    let fullest = |originals: &mut dyn Iterator<Item = &Arc<str>>| {
+        (originals.enumerate())
+            .max_by_key(|(i, o)| (crate::view::wording_rank(o), std::cmp::Reverse(*i)))
+            .map(|(_, o)| o.clone())
+    };
+    let primaries = (0..identities.len())
+        .map(|index| {
+            let root = roots[index];
+            fullest(&mut identities[root].originals.iter()).or_else(|| {
+                let mut members = (0..identities.len())
+                    .filter(|&m| m != root && roots[m] == root)
+                    .flat_map(|m| identities[m].originals.iter());
+                fullest(&mut members)
+            })
+        })
+        .collect();
+    (roots, primaries)
+}
+
 /// Alias lookup for one source document's identities.
 #[derive(Clone, Debug, Default)]
 pub struct RestoreMap {
     identities: Vec<ExportedIdentity>,
     /// Reply-only readable primaries; saved originals remain exact source.
     wordings: Vec<Arc<str>>,
+    /// Each identity's group: the index of the name it shows as, whose
+    /// alias pseudonymizes its wordings.
+    shown: Vec<usize>,
     generated: HashMap<(Category, u64), usize>,
     custom: Vec<(String, usize)>,
 }
 impl RestoreMap {
     pub fn new(identities: Vec<ExportedIdentity>) -> Self {
+        let (shown, primaries) = group_primaries(&identities);
         let wordings = identities
             .iter()
-            .map(|identity| {
-                let primary = identity
-                    .originals
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| "".into());
+            .zip(primaries)
+            .map(|(identity, primary)| {
+                let primary = primary.unwrap_or_else(|| "".into());
                 match crate::view::wording(&primary) {
                     std::borrow::Cow::Owned(read)
                         if !matches!(identity.category, Category::Url | Category::Email) =>
@@ -106,6 +156,7 @@ impl RestoreMap {
         Self {
             identities,
             wordings,
+            shown,
             generated,
             custom,
         }
@@ -163,7 +214,7 @@ impl RestoreMap {
         });
         tokens
     }
-    /// Replace every known alias in `text` with its identity's primary wording.
+    /// Replace every known alias in `text` with its group's primary wording.
     pub fn restore(&self, text: &str) -> Restoration {
         let mut edits = Vec::new();
         let mut sources = Vec::new();
@@ -213,7 +264,7 @@ impl RestoreMap {
         let mut last = 0;
         for (range, owner) in &found {
             out.push_str(&text[last..range.start]);
-            out.push_str(&self.identities[*owner].alias);
+            out.push_str(&self.identities[self.shown[*owner]].alias);
             last = range.end;
         }
         out.push_str(&text[last..]);
@@ -267,7 +318,7 @@ impl RestoreMap {
         whole
             .into_iter()
             .chain(words)
-            .map(|(_, owner)| self.identities[owner].alias.as_str())
+            .map(|(_, owner)| self.identities[self.shown[owner]].alias.as_str())
             .collect::<HashSet<_>>()
             .len()
     }

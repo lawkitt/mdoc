@@ -1,12 +1,11 @@
 //! A tab's link to its saved Project: which Project the tab belongs
-//! to, the Project's identities for the panel's "in Project" section, the
-//! categories the Project skips in scans, its Always and Never lists and what
+//! to, the categories the Project skips in scans, its Always and Never lists and what
 //! this tab put on them, and whether a mapping change waits to be saved
 //! into the Project. The window's `Projects` owns the Projects
 //! themselves; the document view runs the save timer.
 
 use crate::workspace::ProjectLink;
-use mdoc_pii::{Category, restore::ExportedIdentity};
+use mdoc_pii::Category;
 use mdoc_store::lists::{ListChanges, Lists};
 use std::collections::HashSet;
 
@@ -25,8 +24,6 @@ pub(crate) enum ProjectEffect {
 #[derive(Default)]
 pub(crate) struct ProjectState {
     link: Option<ProjectLink>,
-    /// The Project's identities, for the panel's "in Project" section.
-    names: Vec<ExportedIdentity>,
     /// Categories this tab's Project does not detect.
     skip: HashSet<Category>,
     /// The Project's Always and Never lists, for scans.
@@ -48,10 +45,6 @@ impl ProjectState {
     /// Whether this tab belongs to Project `id`.
     pub(crate) fn is(&self, id: &str) -> bool {
         self.link.as_ref().is_some_and(|link| link.id == id)
-    }
-
-    pub(crate) fn names(&self) -> &[ExportedIdentity] {
-        &self.names
     }
 
     /// The ids of the Project's names no document refers to.
@@ -107,11 +100,6 @@ impl ProjectState {
     /// The tab joined `link` (or a reply restored it; none: no Project).
     pub(crate) fn attach(&mut self, link: Option<ProjectLink>) {
         self.link = link;
-    }
-
-    /// The Project's identities changed, or the tab joined it.
-    pub(crate) fn set_names(&mut self, names: Vec<ExportedIdentity>) {
-        self.names = names;
     }
 
     /// The categories the Project skips, as it joins.

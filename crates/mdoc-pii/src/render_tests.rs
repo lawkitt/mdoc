@@ -593,3 +593,79 @@ fn an_undo_shows_a_forgotten_name_s_alias_as_it_is_now() {
     assert_eq!(occurrences(&review, &editor.text), ["PERSON_1", "CLIENT"]);
     assert_eq!(saved_names(&review, &editor.text), [ann, bob]);
 }
+
+/// A merged name's alias restores to its group's primary wording, the
+/// fullest of the name it shows as (names-replies.md, Restoring); the
+/// member's own wording still matches as text.
+#[test]
+fn a_merged_name_s_token_restores_its_group_s_primary_wording() {
+    let door: Arc<dyn Names> = crate::local_names::LocalNames::new();
+    let maya = door
+        .new_name(Category::Person, &["Maya", "Maya Bennett"], None)
+        .unwrap()[0]
+        .clone();
+    let typo = door
+        .new_name(Category::Person, &["Maya Benett"], None)
+        .unwrap()[0]
+        .clone();
+    door.merge(&typo.name, &maya.name).unwrap();
+    let review = over(door.clone(), "");
+    let map = review.known_map();
+    assert_eq!(
+        restored_by(&map, "PERSON_1 met PERSON_2."),
+        "Maya Bennett met Maya Bennett."
+    );
+    let originals: Vec<&str> = (map.identities().iter())
+        .flat_map(|name| name.originals.iter().map(|w| w.as_ref()))
+        .collect();
+    assert!(originals.contains(&"Maya Benett"), "{originals:?}");
+    // The member's wording pseudonymizes to the alias its group shows as.
+    assert_eq!(
+        map.pseudonymize("Maya Benett called.").0,
+        "PERSON_1 called."
+    );
+
+    // Forgotten alone, the merged name shows as itself: its token
+    // restores nothing, and the group's still does.
+    door.forget(&typo.name).unwrap();
+    let map = review.known_map();
+    assert_eq!(
+        restored_by(&map, "PERSON_1 met PERSON_2."),
+        "Maya Bennett met PERSON_2."
+    );
+}
+
+/// A group whose name holds no wording restores to the fullest of the
+/// names merged into it.
+#[test]
+fn a_group_with_no_wording_restores_its_members_fullest() {
+    let entry = |id: &str, alias: &str, absorbed: &[&str], originals: &[&str]| {
+        crate::restore::ExportedIdentity {
+            id: id.into(),
+            absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
+            alias: alias.into(),
+            previous: Vec::new(),
+            category: Category::Person,
+            custom: false,
+            originals: originals.iter().map(|o| Arc::from(*o)).collect(),
+        }
+    };
+    let map = RestoreMap::new(vec![
+        entry("a", "PERSON_1", &["b", "c"], &[]),
+        entry("b", "PERSON_2", &[], &["Bo"]),
+        entry("c", "PERSON_3", &[], &["Bo Lind"]),
+    ]);
+    assert_eq!(
+        restored_by(&map, "PERSON_1, PERSON_2, PERSON_3"),
+        "Bo Lind, Bo Lind, Bo Lind"
+    );
+}
+
+/// `text` as `map` restores it.
+fn restored_by(map: &RestoreMap, text: &str) -> String {
+    let mut out = text.to_string();
+    for (range, value) in map.restore(text).edits.iter().rev() {
+        out.replace_range(range.clone(), value);
+    }
+    out
+}

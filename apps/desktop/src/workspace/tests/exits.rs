@@ -266,7 +266,8 @@ enum Scenario {
     /// tab, or by another writer in the stored text.
     MappedNameAsWritten,
     /// Boris Ivanov joins the Project's names in the Vault from outside the
-    /// window, which never hears of it: only the Vault's check knows.
+    /// window, which never hears of it: only the Vault's check and the
+    /// tab's own reading of the table at a copy know.
     NameOnlyTheVaultKnows,
     /// Another writer adds a sentence naming no one the Project knows to
     /// the stored text: changed since its review, with no known name in it,
@@ -601,6 +602,7 @@ impl Fixture<'_> {
             view.editor
                 .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
         });
+        type_after_undo(&view, self.cx);
         tab
     }
 
@@ -705,9 +707,10 @@ impl Fixture<'_> {
         self.cx.run_until_parked();
         view.update_in(self.cx, |view, window, cx| {
             (view.editor).update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
-            // Its waiting fold was taken by an earlier write, without him.
-            view.take_project_save();
         });
+        type_after_undo(&view, self.cx);
+        // Its waiting fold was taken by an earlier write, without him.
+        view.update(self.cx, |view, _| view.take_project_save());
         let document = self.document.clone();
         tabs.update_in(self.cx, |tabs, window, cx| {
             view.update(cx, |view, _| view.lose_discovery());
@@ -813,6 +816,16 @@ fn append(
                 .unwrap();
         }
     }
+}
+
+/// An Undo renders its tab's text, which finds its names again at once
+/// (names-saved.md); a space typed after it leaves them waiting to be
+/// found again, as any edit does.
+fn type_after_undo(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
+    view.update(cx, |view, cx| {
+        let end = view.editor.read(cx).text().len();
+        (view.editor).update(cx, |editor, cx| editor.replace_range(end..end, " ", cx));
+    });
 }
 
 /// What the name finder finds in edited text: Dana Rowe.
@@ -1244,6 +1257,7 @@ fn names_found_again_are_folded(cx: &mut TestAppContext) {
     view.update_in(fixture.cx, |view, window, cx| {
         (view.editor).update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
     });
+    type_after_undo(&view, fixture.cx);
     // Its waiting fold was taken by an earlier write, without him.
     view.update(fixture.cx, |view, _| {
         assert!(view.pii.review().awaiting_discovery());
@@ -1301,6 +1315,11 @@ fn taken_out_fails_only(cx: &mut TestAppContext, gate: Gate) {
             &[Scenario::NameOnlyTheVaultKnows]
         };
         for &scenario in scenarios {
+            // An open tab reads its Project's table when it copies, so the
+            // editor's unchecked copy replaces a name only the Vault holds.
+            if gate == Gate::EditorCopyForAi && scenario == Scenario::NameOnlyTheVaultKnows {
+                continue;
+            }
             let faults = run(cx, exit, scenario);
             if exit.gate == gate {
                 assert!(

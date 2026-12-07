@@ -286,9 +286,6 @@ impl DocumentView {
                 return;
             }
         };
-        if matches!(action, MappingAction::Merge(..)) {
-            self.pii.drop_forgotten_aliases();
-        }
         let selected_after = match &action {
             MappingAction::Rename(id, _)
             | MappingAction::Category(id, _)
@@ -430,10 +427,11 @@ impl DocumentView {
         source: &str,
     ) -> Result<MappingChange, String> {
         // A tab out of its Project refuses only what its own mapping holds.
-        let names: &[_] = match self.project.link() {
-            Some(_) => self.project.names(),
-            None => &[],
+        let names = match self.project.link() {
+            Some(_) => self.pii.review.known_names(),
+            None => Vec::new(),
         };
+        let names = names.as_slice();
         let review = &mut self.pii.review;
         let mut assignments = Vec::new();
         let mut changed: std::collections::HashMap<u64, u64> = Default::default();

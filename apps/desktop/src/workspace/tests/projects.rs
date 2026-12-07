@@ -385,14 +385,12 @@ fn reopening_a_project_document_restores_its_mapping(cx: &mut TestAppContext) {
             view.project.link().map(|l| l.name.as_str()),
             Some("Petrova")
         );
-        let applied: Vec<_> = (view.pii.review().applied().iter())
-            .map(|a| a.step.before.to_string())
-            .collect();
-        assert_eq!(applied, ["Anna Petrova"]);
-        assert!(
-            view.has_applied_aliases(),
-            "Copy for AI and Paste AI Reply apply"
-        );
+        // It names in its Project's table; an alias in its text is not
+        // matched to a name (names-deleted.md).
+        let names = view.pii.review().known_names();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].alias, "PERSON_1");
+        assert!(view.pii.review().applied().is_empty());
     });
     // Its review saves with it, and the next open restores that instead.
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
@@ -491,12 +489,12 @@ fn a_move_renumbers_proposes_follows_renames_and_undoes(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to PERSON_1.");
 
-    // A rename in the first document reaches the second as its own edit.
+    // A rename in the first document reaches the second outside its Undo
+    // (names-saved.md): an Undo there takes back its own Apply.
     let first_view = view_of(&tabs, cx, first);
     first_view.update(cx, |view, cx| {
         let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
-        view.retag_identities(&[(anna, "BUYER".into(), Person, true)], cx)
-            .unwrap();
+        view.rename_identity(anna, "BUYER", cx).unwrap();
     });
     settle(cx);
     assert_eq!(text_of(&first_view, cx), "BUYER met ORG_1.");
@@ -506,7 +504,7 @@ fn a_move_renumbers_proposes_follows_renames_and_undoes(cx: &mut TestAppContext)
     });
     cx.dispatch_action(mdoc_editor::Undo);
     cx.run_until_parked();
-    assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to PERSON_1.");
+    assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to Anna Petrova.");
 
     // Expanding the Project is remembered in the session.
     tabs.update(cx, |tabs, _| {
@@ -813,7 +811,7 @@ fn a_term_added_to_the_project_is_proposed_in_every_member(cx: &mut TestAppConte
         assert!((names.iter()).any(|i| i.originals == ["Project Bluebird"]));
         let view = view.read(cx);
         assert_eq!(view.pii.review().remaining(), 1, "the new term is proposed");
-        assert_eq!(view.project.names().len(), 2);
+        assert_eq!(view.name_groups().len(), 2);
     });
     assert_eq!(project_rows(&tabs, cx, &project).len(), 2);
 }
@@ -1089,7 +1087,7 @@ fn merge_hint_dismissal_survives_project_reopen(cx: &mut TestAppContext) {
         vault(&tabs, cx)
             .project(&project.id)
             .unwrap()
-            .dismissed_hints
+            .dismissed_hint_ids
             .len(),
         1
     );
@@ -1134,6 +1132,15 @@ fn merge_hint_dismissed_before_move_to_new_project_stays_dismissed(cx: &mut Test
         cx.notify();
     });
     show_panel(&view, cx);
+    let names = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let view = view.read(cx);
+            let hint = view.pii.review().merge_hints()[0].clone();
+            let (a, b) = view.hint_names(&hint).unwrap();
+            if a <= b { (a, b) } else { (b, a) }
+        })
+    };
+    let before = names(cx);
     let selector = hint_button(&view, cx, "dismiss");
     let button = cx
         .debug_bounds(selector)
@@ -1143,9 +1150,11 @@ fn merge_hint_dismissed_before_move_to_new_project_stays_dismissed(cx: &mut Test
     cx.run_until_parked();
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     let id = new_project(&tabs, cx, tab);
+    // Every name enters the new table under its own id, so the pair holds.
+    assert_eq!(names(cx), before);
     assert_eq!(
-        vault(&tabs, cx).project(&id).unwrap().dismissed_hints,
-        [("Maya Benett".to_string(), "Maya Bennett".to_string())]
+        vault(&tabs, cx).project(&id).unwrap().dismissed_hint_ids,
+        [before]
     );
 }
 
@@ -1202,8 +1211,7 @@ fn a_merge_reaches_another_member_and_a_rename_after_it(cx: &mut TestAppContext)
     // The unrelated trailing identity must still follow an ordinary rename.
     second_view.update(cx, |view, cx| {
         let org = view.pii.review().identity_by_alias("ORG_1").unwrap();
-        view.retag_identities(&[(org, "COMPANY".into(), Organization, true)], cx)
-            .unwrap();
+        view.rename_identity(org, "COMPANY", cx).unwrap();
     });
     tabs.update(cx, |tabs, cx| tabs.project_changed(second, cx));
     cx.run_until_parked();
@@ -1617,14 +1625,21 @@ fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppCont
         let (project, document) = saved_project(&vault);
         // Saved by the app, it has its review: a move carries the names
         // in it.
-        let text = vault.document(&document).unwrap().markdown;
+        // "PERSON_1" replaced "Anna Petrova".
+        use mdoc_pii::names::Names;
         let owner = mdoc_vault::Owner::Project(project.clone());
-        let known = vault.known_identities(&document).unwrap();
-        let mut review = mdoc_pii::Review::default();
-        review.set_names(vault.names_of(&document, &owner).unwrap());
-        let ids = review.seed(&known, &text);
-        review.relink(&text, &known, &ids, 0);
-        let saved = review.save_names(&text).unwrap();
+        let names = vault.names(&owner).unwrap();
+        let anna = names.alias_holder("PERSON_1").unwrap();
+        let name = names.add_wording(&anna, "Anna Petrova").unwrap();
+        let saved = mdoc_pii::saved::v3::SavedReview {
+            applied: vec![mdoc_pii::saved::v3::SavedApplied {
+                id: 1,
+                range: 0..8,
+                name,
+            }],
+            next_id: 2,
+            ..Default::default()
+        };
         vault
             .update_document(&document, |d| d.review = Some(saved))
             .unwrap();

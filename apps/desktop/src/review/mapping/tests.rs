@@ -883,6 +883,10 @@ fn same_wording_links_preserve_detached_homonyms_before_and_after_apply(
             .review
             .occurrence_identity(initials, &ranges[1])
             .unwrap();
+        // Its door links names of one category only (names-actions.md):
+        // the initials become a person first.
+        let rest = app.pii.review.variant_identity(initials).unwrap();
+        app.change_mapping(MappingAction::Category(rest, Category::Person), cx);
         let annotation = app.pii.review.annotation_id(initials, &ranges[0]).unwrap();
         app.activate_annotation(annotation, window, cx);
         assert_eq!(app.scoped_ranges(Scope::Wording).len(), 2);
@@ -903,9 +907,11 @@ fn same_wording_links_preserve_detached_homonyms_before_and_after_apply(
         app.pii.mapping.set_scope(Scope::Wording);
         app.separate_with_new_alias(cx);
         assert_eq!(app.active_replacement_range().unwrap().start, anchor);
+        // PERSON_2 is the merged initials' earlier alias: a new name never
+        // takes it.
         assert_eq!(
             app.editor.read(cx).text(),
-            "PERSON_1 · PERSON_2 · ORG_2 · PERSON_2"
+            "PERSON_1 · PERSON_3 · ORG_2 · PERSON_3"
         );
         assert_eq!(app.pii.review.applied()[2].step.identity, detached);
         assert_eq!(app.pii.review.applied()[1].step.original(), "Павлова М.С.");

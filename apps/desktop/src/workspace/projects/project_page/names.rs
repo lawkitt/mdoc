@@ -88,15 +88,26 @@ impl Workspace {
             .collect()
     }
 
-    /// Project `id`'s names changed: its open members follow its renames
-    /// and merges, each as an edit in its own history, their panels mark
-    /// the unused ones again, and the page redraws.
+    /// Project `id`'s names changed: its open members render their text
+    /// as the table shows its names, outside Undo (names-saved.md), their
+    /// panels mark the unused ones again, and the page redraws.
     pub(in crate::workspace) fn project_names_changed(&mut self, id: &str, cx: &mut Context<Self>) {
-        let exported = self.project_exported(id);
+        self.project_names_changed_but(id, None, cx);
+    }
+
+    /// [`Self::project_names_changed`] at a member's open: `opened` followed
+    /// the table as it opened, leaving off what its review left off (#1527
+    /// Decision 55), and isn't followed again.
+    pub(in crate::workspace) fn project_names_changed_but(
+        &mut self,
+        id: &str,
+        opened: Option<&Entity<DocumentView>>,
+        cx: &mut Context<Self>,
+    ) {
         for view in self.open_members_of(id, cx) {
-            view.update(cx, |view, cx| {
-                view.sync_project_identities(&exported, &exported, cx);
-            });
+            if Some(&view) != opened {
+                view.update(cx, |view, cx| view.follow_names(cx));
+            }
         }
         let unused = self.unused_project_names(id, cx);
         for view in self.open_members_of(id, cx) {
@@ -673,7 +684,5 @@ impl Workspace {
 /// How many mentions of name `id` the open member's review counts.
 fn count(view: &Entity<DocumentView>, id: &str, cx: &gpui::App) -> usize {
     let review = view.read(cx).pii.review();
-    review
-        .identity_by_key(id)
-        .map_or(0, |id| review.identity_count(id))
+    crate::names::identity_of(review, id).map_or(0, |id| review.identity_count(id))
 }

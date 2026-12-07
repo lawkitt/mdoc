@@ -2231,6 +2231,12 @@ fn a_projects_names_list_reads_and_changes_its_table() {
     vault.merge_name(p(), bob.clone(), ann.clone()).unwrap();
     let merged = vault.project_names(p()).unwrap();
     assert_eq!(merged[1].merged_into.as_deref(), Some(ann.as_str()));
+    // A merged name's token restores to its group's primary wording.
+    let from = crate::vault::SharedFrom::Project { id: p() };
+    assert_eq!(
+        vault.restore_text(from, "PERSON_2".into()).unwrap().text,
+        "Ann Lee"
+    );
     assert_eq!(
         vault.merge_name(p(), bob.clone(), ann.clone()),
         Err(TableRefusal::Changed)

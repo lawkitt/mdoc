@@ -401,7 +401,7 @@ fn a_renamed_name_its_project_forgot_arrives_without_its_old_alias(cx: &mut Test
             );
         }
     }
-    let exported = view.read_with(cx, |view, _| view.pii.review().export_identities());
+    let exported = view.read_with(cx, |view, _| view.pii.review().known_names());
     assert!(
         !(exported.iter()).any(|e| e.previous.contains(&forgotten.alias)),
         "{exported:?}"

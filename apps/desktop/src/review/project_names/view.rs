@@ -5,16 +5,25 @@ use crate::{document::DocumentView, ui};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 impl DocumentView {
+    /// The names its door holds, one per group: a name merged into another
+    /// shows as that one.
+    pub(crate) fn name_groups(&self) -> Vec<mdoc_pii::restore::ExportedIdentity> {
+        let names = self.pii.review.known_names();
+        let merged: std::collections::HashSet<String> = (names.iter())
+            .flat_map(|name| name.absorbed.iter().cloned())
+            .collect();
+        (names.into_iter())
+            .filter(|name| !merged.contains(&name.id))
+            .collect()
+    }
+
     /// Project names this document doesn't mention, folded under the panel
     /// footer, with a field to add a name to the Project.
     pub(crate) fn project_names_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let link = self.project.link()?;
         let theme = self.theme.get();
         let palette = theme.pdf_style();
-        let absent: Vec<_> = self
-            .project
-            .names()
-            .iter()
+        let absent: Vec<_> = (self.name_groups().into_iter())
             .filter(|c| !self.project_alias_is_present(&c.alias, cx))
             .collect();
         let unused = self.project.unused();

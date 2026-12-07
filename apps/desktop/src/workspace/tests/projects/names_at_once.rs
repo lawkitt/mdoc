@@ -214,8 +214,7 @@ fn a_pending_rename_survives(cx: &mut TestAppContext) {
     let (first, second) = (m.first.clone(), m.second.clone());
     second.update(m.cx, |view, cx| {
         let org = view.pii.review().identity_by_alias("ORG_1").unwrap();
-        view.retag_identities(&[(org, "CLIENT".into(), Organization, true)], cx)
-            .unwrap();
+        view.rename_identity(org, "CLIENT", cx).unwrap();
         view.review_changed(cx);
     });
     m.mark(&second, "Boris Ivanov");
@@ -241,10 +240,14 @@ fn a_merge_before_the_fold_takes_nothing_of_another_member(cx: &mut TestAppConte
     m.mark(&second, "B. Ivanov");
     let reply = m.paste(&first, "PERSON_1 agrees.");
     second.update(m.cx, |view, cx| {
-        let identities = view.pii.review().export_identities_with_ids();
-        if let [(into, _), (from, _), ..] = &identities[..] {
-            view.pii.review_mut().merge_identity(*from, *into).unwrap();
-        }
+        let review = view.pii.review();
+        let id = |wording: &str| {
+            let known = review.known_names();
+            let name = (known.iter()).find(|e| e.originals.iter().any(|o| &**o == wording));
+            review.identity_by_alias(&name.unwrap().alias).unwrap()
+        };
+        let (from, into) = (id("B. Ivanov"), id("Boris Ivanov"));
+        view.pii.review_mut().merge_identity(from, into).unwrap();
         view.review_changed(cx);
     });
     m.settle();
@@ -600,7 +603,7 @@ fn an_undo_after_a_move_gives_no_alias_two_ids(cx: &mut TestAppContext) {
     settle(cx);
     let view = view_of(&tabs, cx, second);
     let unique = |cx: &mut VisualTestContext, view: &Entity<DocumentView>| {
-        let exported = view.read_with(cx, |view, _| view.pii.review().export_identities());
+        let exported = view.read_with(cx, |view, _| view.pii.review().known_names());
         let mut seen: Vec<(String, String)> = Vec::new();
         for e in exported.iter().filter(|e| !e.id.is_empty()) {
             for alias in std::iter::once(&e.alias).chain(&e.previous) {
@@ -668,7 +671,7 @@ fn a_moved_merge_keeps_no_earlier_alias_the_project_gives_another(cx: &mut TestA
         cx.run_until_parked();
     }
     let view = view_of(&tabs, cx, second);
-    let exported = view.read_with(cx, |view, _| view.pii.review().export_identities());
+    let exported = view.read_with(cx, |view, _| view.pii.review().known_names());
     let anna = (project_rows(&tabs, cx, &project).into_iter())
         .find(|i| i.alias == "PERSON_1")
         .unwrap()
@@ -740,8 +743,7 @@ fn a_renamed_name_merged_and_saved_comes_apart_on_undo(cx: &mut TestAppContext) 
     assert_eq!(m.text(&first), "PERSON_1 met PERSON_2.");
     first.update(m.cx, |view, cx| {
         let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
-        view.retag_identities(&[(anna, "WITNESS".into(), Person, true)], cx)
-            .unwrap();
+        view.rename_identity(anna, "WITNESS", cx).unwrap();
         view.review_changed(cx);
     });
     m.settle();
@@ -959,16 +961,7 @@ fn a_merge_never_gives_a_new_name_a_forgotten_alias(cx: &mut TestAppContext) {
     let id = m.project.clone();
     m.tabs
         .update(m.cx, |tabs, cx| tabs.forget_project_identity(&id, &elm, cx));
-    let aliases = |m: &mut Members| {
-        first.read_with(m.cx, |view, _| {
-            let mut aliases: Vec<_> = (view.pii.review().export_identities())
-                .into_iter()
-                .map(|e| (e.alias, e.previous))
-                .collect();
-            aliases.sort();
-            aliases
-        })
-    };
+    let aliases = |m: &mut Members| live_aliases(m, &id);
     m.settle();
     let settled = aliases(&mut m);
     for _ in 0..3 {
@@ -1039,16 +1032,7 @@ fn a_merge_of_two_forgotten_names_settles(cx: &mut TestAppContext) {
         let into = review.identity_by_alias("ORG_1").unwrap();
         view.merge_identities(from, into, cx);
     });
-    let aliases = |m: &mut Members| {
-        first.read_with(m.cx, |view, _| {
-            let mut aliases: Vec<_> = (view.pii.review().export_identities())
-                .into_iter()
-                .map(|e| (e.alias, e.previous))
-                .collect();
-            aliases.sort();
-            aliases
-        })
-    };
+    let aliases = |m: &mut Members| live_aliases(m, &id);
     m.settle();
     let settled = aliases(&mut m);
     for _ in 0..4 {
@@ -1090,8 +1074,9 @@ fn a_mark_made_again_after_undo_is_the_same_identity(cx: &mut TestAppContext) {
     m.settle();
     m.mark(&first, "Anna Petrova");
     assert_eq!(identity(&mut m, &first).unwrap(), marked);
-    let boris = second.read_with(m.cx, |view, _| view.pii.review().export_identities());
-    assert!(boris.iter().all(|b| b.alias != marked.1), "{boris:?}");
+    let boris = second.read_with(m.cx, |view, _| view.pii.review().known_names());
+    let boris = (boris.iter()).find(|b| b.originals.iter().any(|o| &**o == "Boris Ivanov"));
+    assert_ne!(boris.unwrap().alias, marked.1, "{boris:?}");
     // Not a name, then marked again: someone new.
     first.update(m.cx, |view, cx| {
         let review = view.pii.review_mut();
@@ -1125,6 +1110,18 @@ fn an_alias_given_to_an_undone_mark_is_written(cx: &mut TestAppContext) {
 }
 
 /// The aliases Project `id`'s forgotten names keep for good.
+/// The Project's live names' aliases, each with its earlier ones, sorted.
+fn live_aliases(m: &mut Members<'_>, id: &str) -> Vec<(String, Vec<String>)> {
+    let owner = mdoc_vault::Owner::Project(id.to_string());
+    let table = vault(&m.tabs, m.cx).names(&owner).unwrap().table();
+    let mut aliases: Vec<_> = (table.names.iter())
+        .filter(|name| !name.forgotten())
+        .map(|name| (name.alias.clone(), name.earlier.clone()))
+        .collect();
+    aliases.sort();
+    aliases
+}
+
 fn reserved(m: &mut Members<'_>, id: &str) -> Vec<String> {
     let owner = mdoc_vault::Owner::Project(id.to_string());
     let table = vault(&m.tabs, m.cx).names(&owner).unwrap().table();

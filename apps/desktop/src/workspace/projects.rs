@@ -22,8 +22,7 @@ use gpui::{App, Entity};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::MoveUndo;
 pub(crate) use state::ProjectLink;
-pub(super) use state::{Projects, keep_fields};
-use std::collections::HashSet;
+pub(super) use state::{ProjectChange, Projects};
 
 gpui::actions!(
     projects,
@@ -62,8 +61,6 @@ pub(in crate::workspace) struct ProjectsState {
     /// its name is ready to edit once the document's tab has loaded again.
     naming: std::collections::HashMap<VaultId, String>,
     pub(in crate::workspace) list_open: bool,
-    /// Projects changed since their last write was queued.
-    unwritten: HashSet<String>,
     pub(in crate::workspace) toast: Option<MoveToast>,
     /// Member loader invocations, including attempts that would fail to read.
     #[cfg(test)]
@@ -91,7 +88,6 @@ impl ProjectsState {
             rename_blur: None,
             naming: Default::default(),
             list_open: false,
-            unwritten: Default::default(),
             toast: None,
             #[cfg(test)]
             member_reads: 0,
@@ -102,21 +98,5 @@ impl ProjectsState {
             new_project: None,
             new_project_group: cx.focus_handle(),
         }
-    }
-
-    /// Project `id`'s last write failed: queue it again with the next.
-    pub(in crate::workspace) fn mark_unwritten(&mut self, id: &str) {
-        self.unwritten.insert(id.to_string());
-    }
-
-    /// Project `id` changed since its last write was queued, or that write
-    /// failed.
-    pub(in crate::workspace) fn is_unwritten(&self, id: &str) -> bool {
-        self.unwritten.contains(id)
-    }
-
-    /// A job writes Project `id` now: it no longer waits.
-    pub(in crate::workspace) fn take_unwritten(&mut self, id: &str) -> bool {
-        self.unwritten.remove(id)
     }
 }

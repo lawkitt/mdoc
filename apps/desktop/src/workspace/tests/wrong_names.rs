@@ -817,7 +817,7 @@ impl Run<'_> {
     /// The identities of `document`'s review with an id, by alias.
     fn identities(&mut self, view: &Entity<DocumentView>) -> Vec<ExportedIdentity> {
         let mut identities: Vec<_> = (view
-            .read_with(self.cx, |view, _| view.pii.review().export_identities()))
+            .read_with(self.cx, |view, _| view.pii.review().known_names()))
         .into_iter()
         .filter(|e| !e.id.is_empty())
         .collect();
@@ -981,7 +981,7 @@ impl Run<'_> {
             let Some(view) = self.view(member) else {
                 continue;
             };
-            let exported = view.read_with(self.cx, |view, _| view.pii.review().export_identities());
+            let exported = view.read_with(self.cx, |view, _| view.pii.review().known_names());
             for e in &exported {
                 if e.id == target.id || e.absorbed.contains(&target.id) {
                     forgotten.extend(names_of(e));
@@ -1018,11 +1018,18 @@ impl Run<'_> {
             let Some(view) = self.view(document) else {
                 continue;
             };
-            let (project, ready, identities) = view.read_with(self.cx, |view, _| {
+            let (project, ready, identities, groups) = view.read_with(self.cx, |view, _| {
+                let review = view.pii.review();
+                // A name merged into another shows as that one: its
+                // occurrences take the alias of the name it is in.
+                let groups: HashMap<String, String> = (review.known_names().into_iter())
+                    .flat_map(|e| (e.absorbed.into_iter()).map(move |a| (a, e.id.clone())))
+                    .collect();
                 (
                     view.project.link().map(|link| link.id.clone()),
                     view.lifecycle.ready(),
-                    view.pii.review().export_identities(),
+                    review.known_names(),
+                    groups,
                 )
             });
             if !ready {
@@ -1033,12 +1040,16 @@ impl Run<'_> {
                 .unwrap_or_else(|| format!("document {document}"));
             projects.extend(project);
             for e in identities.iter().filter(|e| !e.id.is_empty()) {
+                let shown = groups.get(&e.id).unwrap_or(&e.id);
                 for alias in std::iter::once(&e.alias).chain(&e.previous) {
+                    // Its own alias is its own; an earlier one may be what
+                    // the name it is merged into showed it as.
+                    let id = if *alias == e.alias { &e.id } else { shown };
                     claims.push(Claim {
                         scope: scope.clone(),
                         source: format!("document {document}"),
                         alias: alias.clone(),
-                        id: e.id.clone(),
+                        id: id.clone(),
                     });
                 }
                 folded.extend(e.absorbed.iter().map(|a| (a.clone(), e.id.clone())));
@@ -1404,7 +1415,7 @@ impl Run<'_> {
             let (member, identities) = view.read_with(self.cx, |view, _| {
                 (
                     view.project.link().map(|link| link.id.clone()),
-                    view.pii.review().export_identities(),
+                    view.pii.review().known_names(),
                 )
             });
             if member.as_deref() != Some(project) {
@@ -1669,9 +1680,8 @@ impl Run<'_> {
             return Ok(());
         }
         self.world.reached.copies += 1;
-        let map = RestoreMap::new(
-            view.read_with(self.cx, |view, _| view.pii.review().export_identities()),
-        );
+        let map =
+            RestoreMap::new(view.read_with(self.cx, |view, _| view.pii.review().known_names()));
         self.check_copy(document, "Copy for AI", &copied, &map)
     }
 
@@ -1766,7 +1776,7 @@ impl Run<'_> {
             let (text, identities, ready) = view.read_with(self.cx, |view, cx| {
                 (
                     view.editor.read(cx).text().to_owned(),
-                    view.pii.review().export_identities(),
+                    view.pii.review().known_names(),
                     view.lifecycle.ready(),
                 )
             });
@@ -1864,7 +1874,7 @@ impl Run<'_> {
             let (text, names) = view.read_with(self.cx, |view, cx| {
                 (
                     view.editor.read(cx).text().to_owned(),
-                    (view.project.link().is_some()).then(|| view.project.names().to_vec()),
+                    (view.project.link().is_some()).then(|| view.name_groups()),
                 )
             });
             if let Some(names) = names.filter(|_| !text.is_empty()) {
@@ -3835,18 +3845,10 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Merge, 0, 0, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The search skips their seeds.
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // Class C: two merges in one member, after another member left the
-    // Project; one alias names two ids in the first member. The merged
-    // names never move.
-    // #1553.
+    // Was open (#1553, Class C); passes since the desktop reads the
+    // Project's names table (#1589).
     (
         1940,
-        "PERSON_2 names two ids",
         &[
             op(Mark, 1, 0, true),
             op(Mark, 1, 4, true),
@@ -3861,6 +3863,10 @@ const OPEN: &[(u64, &str, &[Op])] = &[
         ],
     ),
 ];
+
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The search skips their seeds.
+const OPEN: &[(u64, &str, &[Op])] = &[];
 
 #[test]
 fn every_sequence_found_stays_fixed() {

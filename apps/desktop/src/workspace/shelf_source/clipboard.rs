@@ -76,11 +76,7 @@ impl Workspace {
     /// a person.
     fn project_source(&self, id: &str, name: &str) -> ClipboardSource {
         let name = match self.projects.project(id) {
-            Some(_) => {
-                RestoreMap::new(self.project_exported(id))
-                    .pseudonymize(name)
-                    .0
-            }
+            Some(_) => RestoreMap::new(self.project_known(id)).pseudonymize(name).0,
             None => name.to_string(),
         };
         ClipboardSource::Project {
@@ -108,12 +104,12 @@ impl Workspace {
     pub(crate) fn clipboard_names(&self, source: &ClipboardSource, cx: &App) -> ClipboardNames {
         match source {
             ClipboardSource::Project { id, .. } => match self.projects.project(id) {
-                Some(_) => ClipboardNames::Names(self.project_exported(id)),
+                Some(_) => ClipboardNames::Names(self.project_known(id)),
                 None if self.vault.needs_key() => ClipboardNames::Locked,
                 None => ClipboardNames::Gone,
             },
             ClipboardSource::Tab { id, .. } => match self.tabs.get(*id).and_then(|t| t.view()) {
-                Some(view) => ClipboardNames::Names(view.read(cx).pii.review().export_identities()),
+                Some(view) => ClipboardNames::Names(view.read(cx).pii.review().known_names()),
                 None => ClipboardNames::Gone,
             },
         }

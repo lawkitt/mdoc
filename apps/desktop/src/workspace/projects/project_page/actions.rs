@@ -8,7 +8,7 @@ use crate::document::markdown_search::{SearchInput, SearchInputEvent};
 use crate::names::{NameError, NameId, Names};
 use crate::workspace::ProjectLink;
 use crate::workspace::Workspace;
-use crate::workspace::projects::text;
+use crate::workspace::projects::{ProjectChange, text};
 use gpui::{Context, Focusable, PathPromptOptions, Window, prelude::*, px};
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{Colour, DocumentSummary, ReplySummary};
@@ -286,13 +286,7 @@ impl Workspace {
         if table.revision() == before && confirmed.is_none() {
             return Forgot::Done;
         }
-        let exported = crate::names::exported(&table.table());
         let ids: Vec<String> = group.iter().map(|name| name.id.clone()).collect();
-        let aliases: Vec<&str> = (group.iter())
-            .flat_map(|name| {
-                std::iter::once(name.alias.as_str()).chain(name.earlier.iter().map(String::as_str))
-            })
-            .collect();
         let originals: Vec<String> = (group.iter())
             .flat_map(|name| name.wordings.iter().map(|(_, wording)| wording.to_string()))
             .collect();
@@ -301,7 +295,7 @@ impl Workspace {
                 if !view.project.is(id) {
                     return;
                 }
-                view.forget_project_identity(&ids, &aliases, &originals, &exported, cx);
+                view.forget_names(&ids, &originals, cx);
             });
         }
         // A reply on show restores with the names as they are now.
@@ -413,11 +407,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(link) = self.projects.edit(id, |project| {
-            project.colour = Some(colour);
-            Some(ProjectLink::of(project))
-        }) {
-            self.write_project(id, cx);
+        if self.change_project(id, ProjectChange::Colour(colour), cx)
+            && let Some(link) = self.projects.project(id).map(ProjectLink::of)
+        {
             for view in self.tabs.iter().filter_map(|tab| tab.view()) {
                 view.update(cx, |view, cx| {
                     if view.project.is(id) {

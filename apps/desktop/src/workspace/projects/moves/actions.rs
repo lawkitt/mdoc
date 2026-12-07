@@ -213,9 +213,9 @@ impl Workspace {
         // What its tab shows now, typed while the move waited included, is
         // what moves (ADR 0130). A name applied meanwhile joins the source
         // Project's names first: reconciling an alias the Project retired
-        // since rewrites the text, which is then written as it shows, and
-        // `write_now` writes those names before the move reads them. If any
-        // of it fails, nothing moves.
+        // since rewrites the text, which is then written as it shows. Each
+        // change to a Project made before it ran first, as its own write.
+        // If any of it fails, nothing moves.
         let tab = self.find_document(&DocumentId::Vault(document.clone()), None, cx);
         if let Some(tab) = tab
             && !self.broken_order()
@@ -251,41 +251,30 @@ impl Workspace {
         let mut gone = None;
         let mut leave_page = false;
         let (result, moving, made) = match op {
-            Op::Move { to } => (
-                self.write_now(&vault, &[from.clone(), to.clone()])
-                    .and_then(|()| vault.move_document(id, to.as_deref())),
-                Moving::Into,
-                None,
-            ),
+            Op::Move { to } => (vault.move_document(id, to.as_deref()), Moving::Into, None),
             Op::New {
                 name,
                 skip,
                 dismissed,
             } => {
-                let result = self
-                    .write_now(&vault, std::slice::from_ref(&from))
-                    .and_then(|()| {
-                        let new = NewProject {
-                            name,
-                            colour: None,
-                            pinned: false,
-                        };
-                        // Its categories start from Settings › Detection, and
-                        // the hints it dismissed stay dismissed: written with
-                        // the move, so nothing can fail once it is in.
-                        vault.move_document_to_new_project_with(id, new, |project| {
-                            project.skip = skip;
-                            project.dismissed_hints = dismissed;
-                        })
-                    });
+                let new = NewProject {
+                    name,
+                    colour: None,
+                    pinned: false,
+                };
+                // Its categories start from Settings › Detection, and the
+                // hints it dismissed stay dismissed: written with the move,
+                // so nothing can fail once it is in.
+                let result = vault.move_document_to_new_project_with(id, new, |project| {
+                    project.skip = skip;
+                    project.dismissed_hint_ids = dismissed;
+                });
                 let made = (result.as_ref().ok())
                     .and_then(|moved| moved.project.as_ref().map(|p| p.id.clone()));
                 (result, Moving::New, made)
             }
             Op::Undo { undo, made } => {
-                let result = self
-                    .write_now(&vault, &[from.clone(), undo.project.clone()])
-                    .and_then(|()| vault.undo_move(&undo));
+                let result = vault.undo_move(&undo);
                 // A Project the move made goes with the undo, once empty:
                 // from the window too (#1337). A delete that failed after
                 // its record went counts as done.
@@ -317,7 +306,7 @@ impl Workspace {
                 }
                 let renumbered = moved.renumbered;
                 self.took_move(&moved, gone.as_deref());
-                self.sync_members(&vault, &moved, &document, cx);
+                self.sync_members(&moved, &document, cx);
                 // The Project an Ask waited for: the one made, or the
                 // shared one it moved into (#1312).
                 let (into, shared) = match moving {
@@ -484,30 +473,17 @@ impl Workspace {
         self.tree.forget_project(id);
     }
 
-    /// The other open members of the Projects a move wrote take their names
-    /// as the Project's table holds them now: a name the move brought is
-    /// known, and every alias the table gave is taken, before any of them
-    /// can hand that alias to someone else. A move links no two names a
-    /// table held (names-build.md, invariant 8), so there is no merge to
-    /// follow.
+    /// The other open members of the Projects a move wrote show their names
+    /// as the Project's table holds them now, through the door: a name the
+    /// move brought is known. A move links no two names a table held
+    /// (names-build.md, invariant 8), so there is no merge to follow.
     pub(in crate::workspace::projects) fn sync_members(
         &mut self,
-        vault: &mdoc_vault::Vault,
         moved: &Moved,
         document: &VaultId,
         cx: &mut Context<Self>,
     ) {
         for project in moved.project.iter().chain(&moved.left) {
-            let owner = mdoc_vault::Owner::Project(project.id.clone());
-            let Ok(names) = vault.names(&owner) else {
-                continue;
-            };
-            let table = names.table();
-            let exported = crate::names::exported(&table);
-            let reserved: Vec<String> = (table.names.iter())
-                .flat_map(|name| std::iter::once(&name.alias).chain(&name.earlier))
-                .cloned()
-                .collect();
             for tab in self.tabs.iter() {
                 let Some(view) = tab.view() else {
                     continue;
@@ -519,10 +495,7 @@ impl Workspace {
                         .document
                         .is(&DocumentId::Vault(document.clone()));
                 if member {
-                    view.update(cx, |view, cx| {
-                        view.pii.review_mut().reserve_aliases(&reserved);
-                        view.sync_project_identities(&exported, &exported, cx);
-                    });
+                    view.update(cx, |view, cx| view.follow_names(cx));
                 }
             }
         }

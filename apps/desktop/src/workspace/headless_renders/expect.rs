@@ -86,7 +86,7 @@ impl Driver {
                             let review = view.read(cx).pii.review();
                             names.iter().map(|identity| {
                                 // Kept as written counts: a move keeps a Keep.
-                                review.identity_by_key(&identity.id).map_or(0, |id| {
+                                crate::names::identity_of(review, &identity.id).map_or(0, |id| {
                                     review.identity_count(id)
                                         + (review.kept_mentions().iter())
                                             .filter(|(_, _, kept)| *kept == Some(id))

@@ -24,11 +24,46 @@ pub(crate) fn exported(table: &mdoc_vault::NamesTable) -> Vec<mdoc_pii::restore:
     groups
 }
 
-/// The aliases `table`'s forgotten names held: a document never gives them
-/// out again.
-pub(crate) fn retired_aliases(table: &mdoc_vault::NamesTable) -> Vec<String> {
+/// `table`'s names as a restore map takes them, like a tab's
+/// [`mdoc_pii::Review::known_names`]: one per name with a wording, and each
+/// name one of those is merged into on the way to the name it shows as,
+/// with the ids merged into it. A token restores to its group's primary
+/// wording, and a merged name's wording pseudonymizes to its group's alias.
+pub(crate) fn known(table: &mdoc_vault::NamesTable) -> Vec<mdoc_pii::restore::ExportedIdentity> {
+    use std::collections::HashSet;
+    let live = |name: &&mdoc_vault::names::Name| name.wordings.iter().any(Option::is_some);
+    let mut kept: HashSet<&str> = HashSet::new();
+    for name in table.names.iter().filter(live) {
+        kept.insert(&name.id);
+        let mut at = name.merged_into.as_deref();
+        while let Some(id) = at.filter(|id| kept.insert(id)) {
+            at = table
+                .name(id)
+                .and_then(|other| other.merged_into.as_deref());
+        }
+    }
     (table.names.iter())
-        .filter(|name| name.forgotten())
-        .flat_map(|name| std::iter::once(name.alias.clone()).chain(name.earlier.iter().cloned()))
+        .filter(|name| kept.contains(name.id.as_str()))
+        .map(|name| mdoc_pii::restore::ExportedIdentity {
+            id: name.id.clone(),
+            absorbed: (table.names.iter())
+                .filter(|other| other.merged_into.as_ref() == Some(&name.id))
+                .map(|other| other.id.clone())
+                .collect(),
+            alias: name.alias.clone(),
+            previous: name.earlier.clone(),
+            category: name.category,
+            custom: name.custom,
+            originals: (name.wordings.iter().flatten())
+                .map(|w| std::sync::Arc::from(w.as_str()))
+                .collect(),
+        })
         .collect()
+}
+
+/// The identity of `review` that shows name `id`, one with mentions
+/// first: its door keys each identity by the name it shows.
+pub(crate) fn identity_of(review: &mdoc_pii::Review, id: &str) -> Option<u64> {
+    (review.active_identities().into_iter())
+        .find(|&identity| review.identity(identity).is_some_and(|i| i.key == id))
 }

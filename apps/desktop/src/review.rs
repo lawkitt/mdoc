@@ -6,7 +6,7 @@ mod actions;
 mod chooser;
 mod compare;
 mod decisions;
-mod project_sync;
+mod project_names;
 pub(crate) use compare::CompareMode;
 pub(crate) use compare::{CompareState, SwitcherRest};
 mod discovery;
@@ -243,20 +243,6 @@ impl ReviewUi {
             ReviewDoor::Memory(_) => None,
         }
     }
-    /// Take the aliases of its owner's forgotten names off every
-    /// identity's earlier aliases: they restore no one here, and a merge
-    /// the table refused for a forgotten name may have brought one in
-    /// (#1533).
-    pub(crate) fn drop_forgotten_aliases(&mut self) {
-        let ReviewDoor::Vault(names, _) = &self.door else {
-            return;
-        };
-        let retired: Vec<String> = (names.names().into_iter())
-            .filter(|name| name.forgotten)
-            .flat_map(|name| std::iter::once(name.alias).chain(name.earlier))
-            .collect();
-        self.review.drop_retired_aliases(&retired);
-    }
     /// `review` takes this one's place, asking the same door.
     pub(crate) fn replace_review(&mut self, review: Review) {
         self.review = review;
@@ -278,6 +264,14 @@ impl ReviewUi {
         &self.review
     }
 
+    #[cfg(any(
+        test,
+        all(
+            debug_assertions,
+            feature = "headless-renders",
+            any(target_os = "macos", target_os = "windows")
+        )
+    ))]
     pub(crate) fn review_mut(&mut self) -> &mut Review {
         &mut self.review
     }

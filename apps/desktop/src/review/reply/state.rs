@@ -31,17 +31,21 @@ struct Read {
     written: String,
 }
 
-/// The identity `key` names among `identities`: its own, else the one it
-/// was merged into.
+/// The name `key` shows as among `identities`, a door's names: the one it
+/// is merged into, followed to the end of the chain, else its own (a
+/// merged name keeps its own alias in the table, for an Unmerge).
 fn resolve<'a>(
     identities: &'a [ExportedIdentity],
     key: &str,
 ) -> Option<(usize, &'a ExportedIdentity)> {
-    (identities.iter().enumerate())
-        .find(|(_, e)| e.id == key)
-        .or_else(|| {
-            (identities.iter().enumerate()).find(|(_, e)| e.absorbed.iter().any(|a| a == key))
-        })
+    let mut shown = key;
+    for _ in 0..identities.len() {
+        match (identities.iter()).find(|e| e.id != shown && e.absorbed.iter().any(|a| a == shown)) {
+            Some(into) => shown = &into.id,
+            None => break,
+        }
+    }
+    (identities.iter().enumerate()).find(|(_, e)| e.id == shown)
 }
 
 /// The tab's AI reply as pasted, and its restoration against the tab's
@@ -380,23 +384,18 @@ impl ReplyBox {
         self.made_from = key;
         let restored = if self.exists() {
             // Each token as it was read, its identity as it is now: one
-            // gone, or that named no one, is unrecognized.
+            // gone, or that named no one, is unrecognized. The whole table
+            // goes to the map, which restores each to its group's primary
+            // wording, as a saved reply does.
             let now = identities();
-            let mut used: Vec<ExportedIdentity> = Vec::new();
             let tokens: Vec<(Range<usize>, Option<usize>)> = (self.reads.iter())
                 .map(|read| {
                     let found = (read.key.as_deref()).and_then(|key| resolve(&now, key));
-                    let index = found.map(|(_, e)| {
-                        (used.iter().position(|u| u.id == e.id)).unwrap_or_else(|| {
-                            used.push(e.clone());
-                            used.len() - 1
-                        })
-                    });
-                    (read.range.clone(), index)
+                    (read.range.clone(), found.map(|(index, _)| index))
                 })
                 .collect();
-            self.restorable = !used.is_empty();
-            RestoreMap::new(used).restore_read(&self.text, &tokens)
+            self.restorable = tokens.iter().any(|(_, index)| index.is_some());
+            RestoreMap::new(now).restore_read(&self.text, &tokens)
         } else {
             self.restorable = false;
             RestoredText::default()
@@ -740,5 +739,30 @@ mod tests {
         assert!(reply.follow(3, both));
         assert_eq!(reply.text(), "PERSON_1 owes PERSON_2.");
         assert!(reply.unsaved().is_none(), "the Undo's rewrite is no edit");
+    }
+
+    /// A name merged into one that is merged on: its tokens follow the
+    /// chain to the name it shows as and restore to that group's fullest
+    /// wording, its members' when the shown name has none of its own.
+    #[test]
+    fn a_token_follows_a_chain_of_merges_to_its_group() {
+        let mut reply = ReplyBox::default();
+        reply.edited("PERSON_1 called.", false);
+        reply.bind(1, vec![person("PERSON_1", "a", "Anna Petrova")]);
+        let chain = |root: Option<&str>| {
+            let mut b = person("PERSON_2", "b", "Anna");
+            b.absorbed = vec!["a".into()];
+            let mut c = person("PERSON_3", "c", root.unwrap_or_default());
+            c.originals = root.map(Into::into).into_iter().collect();
+            c.absorbed = vec!["b".into()];
+            vec![person("PERSON_1", "a", "Anna Petrova"), b, c]
+        };
+        assert!(reply.follow(2, || chain(Some("A. Petrova"))));
+        assert_eq!(reply.text(), "PERSON_3 called.");
+        reply.refresh(2, || chain(Some("A. Petrova")));
+        assert_eq!(reply.restored().text, "A. Petrova called.");
+        assert!(!reply.follow(3, || chain(None)));
+        reply.refresh(3, || chain(None));
+        assert_eq!(reply.restored().text, "Anna Petrova called.");
     }
 }

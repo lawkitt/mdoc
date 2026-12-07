@@ -71,10 +71,9 @@ fn a_name_forgotten_here_is_known_again_after_undo_and_redo(cx: &mut TestAppCont
     settle(cx);
 
     // Undo back past the replacement (the move into the Project is a
-    // step too). The desktop on the wave renders no forgotten name after
-    // a travel yet; a2 does (`render_after_travel`).
+    // step too): its render keeps Bob's alias (`render_after_travel`).
     for _ in 0..4 {
-        if shown(&view, cx).0 == "Ann met Bob." {
+        if shown(&view, cx).0.starts_with("Ann") {
             break;
         }
         view.update_in(cx, |view, window, cx| {
@@ -83,7 +82,7 @@ fn a_name_forgotten_here_is_known_again_after_undo_and_redo(cx: &mut TestAppCont
         });
         cx.run_until_parked();
     }
-    assert_eq!(shown(&view, cx).0, "Ann met Bob.");
+    assert_eq!(shown(&view, cx).0, "Ann met PERSON_2.");
     view.update_in(cx, |view, window, cx| {
         view.editor
             .update(cx, |editor, cx| editor.redo(&mdoc_editor::Redo, window, cx))

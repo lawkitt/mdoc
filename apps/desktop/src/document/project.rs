@@ -1,10 +1,8 @@
 //! What a tab does with its Project's mapping: its changes fold into the
-//! Project after a short pause, and a member document loaded without its
-//! review gets the Project's mapping back.
+//! Project after a short pause.
 use super::{DocumentView, ProjectEffect};
-use crate::workspace::{self, ProjectLink};
+use crate::workspace;
 use gpui::Context;
-use mdoc_pii::restore::ExportedIdentity;
 
 impl DocumentView {
     /// Ask the workspace to fold this tab's mapping into its Project, once
@@ -53,50 +51,5 @@ impl DocumentView {
     /// done. Returns whether one waited.
     pub(crate) fn take_project_save(&mut self) -> bool {
         self.project_save.take().is_some()
-    }
-
-    /// Give a member document loaded without its review its Project's
-    /// identities. Alias tokens in the text become applied replacements
-    /// that can be restored.
-    pub(crate) fn open_project_mapping(
-        &mut self,
-        link: ProjectLink,
-        identities: &[ExportedIdentity],
-        reserved: &[String],
-        cx: &mut Context<Self>,
-    ) -> usize {
-        self.project.attach(Some(link));
-        self.project.set_names(identities.to_vec());
-        self.open_names(identities, reserved, cx)
-    }
-
-    /// Seed the review of a document loaded without one with `identities`:
-    /// its Project's, or its own while Unfiled.
-    pub(crate) fn open_names(
-        &mut self,
-        identities: &[ExportedIdentity],
-        reserved: &[String],
-        cx: &mut Context<Self>,
-    ) -> usize {
-        let text = self.editor.read(cx).text().to_owned();
-        let history = self.editor.read(cx).history_id();
-        let review = self.pii.review_mut();
-        review.reserve_aliases(reserved);
-        // A forgotten name's alias restores no one here (#1533).
-        review.drop_retired_aliases(reserved);
-        let ids = review.seed(identities, &text);
-        let linked = review.relink(&text, identities, &ids, history);
-        // Saved and restored at once, the review is anchored to this history
-        // state, as a reopened document's is, so Not a name and Keep can take
-        // its replacements back before any edit.
-        match self.saved_review() {
-            Some(saved) => self.restore_review(saved, cx),
-            None => {
-                self.follow_replaced_review(cx);
-                self.review_changed(cx);
-            }
-        }
-        cx.notify();
-        linked
     }
 }
