@@ -1434,6 +1434,52 @@ fn a_reassignment_back_to_its_seed_survives_a_reopen() {
     );
 }
 
+/// Review of #1683, finding 4: a cue whose label reads a renamed alias
+/// keeps the label it read, never the new alias's: where the moved text
+/// reads it nowhere, the wording keeps no cues and counts every mention.
+#[test]
+fn a_translated_cue_never_reads_a_new_alias() {
+    let text = "PERSON_1 Ann came.";
+    let saved = SavedReview {
+        applied: vec![SavedApplied {
+            id: 1,
+            range: 0..8,
+            name: NameRef {
+                name: "x".into(),
+                wording: 0,
+            },
+        }],
+        wordings: vec![SavedWording {
+            id: 2,
+            name: None,
+            category: Some(Category::Person),
+            mentions: vec![9..12],
+            source: None,
+            keep: None,
+            keep_default: false,
+            priority: 0,
+            detected: false,
+            recognizer: None,
+            mid_sentence: false,
+            cues: Some(vec![Cue::Before(9)]),
+            managed: false,
+            own: None,
+            seed: None,
+            automatic: false,
+            every_mention: false,
+            surname: false,
+        }],
+        ..SavedReview::default()
+    };
+    let mut by = Translation::default();
+    by.names.insert("x".into(), "y".into());
+    let alias = |id: &str| (id == "y").then(|| "PERSON_2".to_owned());
+    let (moved, text) = saved.translated(text, &by, &alias);
+    assert_eq!(text, "PERSON_2 Ann came.");
+    assert_eq!(moved.wordings[0].mentions, [9..12]);
+    assert_eq!(moved.wordings[0].cues, None);
+}
+
 /// Decision 97: a translated review's cues move with the text, so each
 /// reads the label it read before.
 #[test]

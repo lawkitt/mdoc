@@ -1014,6 +1014,14 @@ impl SavedReview {
                 wording: r.wording,
             })
         };
+        // The label each cue reads before the move: an alias the move
+        // rewrites never becomes one (Decision 97).
+        let labels: Vec<Option<Vec<Label>>> = (self.wordings.iter())
+            .map(|wording| {
+                (wording.cues.as_ref())
+                    .map(|cues| cues.iter().map(|cue| cue.label(text)).collect())
+            })
+            .collect();
         for wording in &mut self.wordings {
             wording.name = wording.name.as_ref().map(reference);
             wording.own = wording.own.as_ref().map(name);
@@ -1071,6 +1079,27 @@ impl SavedReview {
             .iter_mut()
             .for_each(|a| shift(&mut a.range));
         self.exclusions.iter_mut().for_each(|e| shift(&mut e.range));
+        // A cue still reading its label where it moved stays; else its
+        // label is placed again, as a restore places one; one the moved
+        // text reads nowhere leaves the wording no cues, so it counts
+        // every mention.
+        let ranges: Vec<Range<usize>> = (self.wordings.iter())
+            .flat_map(|w| w.mentions.iter())
+            .chain(self.pending.iter().map(|c| &c.range))
+            .chain(self.applied.iter().map(|a| &a.range))
+            .chain(self.assignments.iter().map(|a| &a.range))
+            .chain(self.exclusions.iter().map(|e| &e.range))
+            .cloned()
+            .collect();
+        for (wording, labels) in self.wordings.iter_mut().zip(labels) {
+            let (Some(cues), Some(labels)) = (&wording.cues, labels) else {
+                continue;
+            };
+            let reads = (cues.iter().zip(&labels)).all(|(cue, label)| cue.label(&moved) == *label);
+            if !reads {
+                wording.cues = Cue::placed(&labels, &moved, &ranges);
+            }
+        }
         (self, moved)
     }
 }
