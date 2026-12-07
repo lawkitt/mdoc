@@ -60,9 +60,6 @@ pub enum Decision {
         category: Category,
     },
     Restore(Mentions),
-    JoinProject {
-        project: String,
-    },
 }
 
 fn count(n: usize, one: &str, many: &str) -> String {
@@ -108,7 +105,6 @@ impl Decision {
             Self::Add { original, .. } => format!("Added “{original}”"),
             Self::Restore(One(original)) => format!("Restored “{original}”"),
             Self::Restore(Many(n)) => format!("Restored {}", count(*n, "name", "names")),
-            Self::JoinProject { project } => format!("Joined Project “{project}”"),
         }
     }
 }

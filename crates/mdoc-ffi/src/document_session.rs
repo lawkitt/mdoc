@@ -1725,7 +1725,7 @@ mod tests {
                 .store()
                 .project(&project.id)
                 .unwrap()
-                .dismissed_hints
+                .dismissed_hint_ids
                 .len(),
             1
         );

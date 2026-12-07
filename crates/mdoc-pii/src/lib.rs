@@ -215,15 +215,6 @@ pub struct Review {
     awaiting_discovery: bool,
     /// The paragraphs as last scanned (`edited`).
     scanned: edited::Scanned,
-    /// Keys of identities this review merged into another during the
-    /// session, as each stood before, whatever undo did since: one standing
-    /// alone again was split off by an Undo here ([`Self::split_keys`]).
-    /// Not saved: undo does not outlive the session.
-    merged_away: HashMap<String, restore::ExportedIdentity>,
-    /// Keys of `merged_away` whose merge the Project has from this review:
-    /// a merge is sent once (#1527 Decision 15; [`Self::unsent_merge_ops`]),
-    /// and the Project keeps it whatever Undo does here (Decision 19).
-    merges_sent: HashSet<String>,
     /// Keys of its names the table showed merged into another when the
     /// review was reopened: each shows as its group (#1653, item 3). A
     /// merge another document makes after shows once this review follows

@@ -1095,28 +1095,6 @@ impl Review {
             .iter()
             .filter(|variant| !self.cancelled_mark(variant.id))
     }
-    /// The wordings of [`Self::cancelled_mark`]s: what a save of an Unfiled
-    /// document notes in its mapping as left off, under whatever alias an
-    /// earlier save gave them.
-    pub fn cancelled_wordings(&self) -> Vec<String> {
-        self.variants()
-            .iter()
-            .filter(|variant| self.cancelled_mark(variant.id))
-            .map(|variant| variant.original.to_string())
-            .collect()
-    }
-    /// [`Self::cancelled_wordings`] as (identity key, wording) pairs: the
-    /// identity each mark was taken back from, by its id.
-    pub fn cancelled_pairs(&self) -> Vec<(String, String)> {
-        (self.variants().iter())
-            .filter(|variant| self.cancelled_mark(variant.id))
-            .filter_map(|variant| {
-                let identity = self.identity(self.variant_identity(variant.id)?)?;
-                (!identity.key.is_empty())
-                    .then(|| (identity.key.clone(), variant.original.to_string()))
-            })
-            .collect()
-    }
     /// Whether this review knows `name` neither by its id in use nor by its
     /// wordings: a Project's name to seed. An identity left by a mark taken
     /// back may hold the id, and counts for nothing.
@@ -1658,86 +1636,6 @@ impl Review {
                 // Custom, as the door reads a rename to a new alias.
                 Ok(Some(_)) => return Ok(()),
             }
-        }
-    }
-    /// The merges made here this session that stand: each identity merged
-    /// away, as it stood before, and the key of the identity it is in now.
-    /// The mapping links the one into the other (#1527 Decision 15).
-    pub fn merge_ops(&self) -> Vec<(super::restore::ExportedIdentity, String)> {
-        let merged = |key: &String| {
-            (self.identities.ids()).any(|id| self.identities.absorbed(id).contains(key))
-        };
-        // Each direct edge, as made: one merged into another that was then
-        // merged on goes into that one, not the end of the chain, so the
-        // mapping links both (round 3, finding 2).
-        let carrier = |key: &String| {
-            (self.merged_away.iter())
-                .find(|(other, own)| *other != key && own.absorbed.contains(key) && merged(other))
-                .map(|(other, _)| other.clone())
-        };
-        let mut ops: Vec<_> = (self.merged_away.iter())
-            .filter(|(key, _)| merged(key))
-            .filter_map(|(key, own)| {
-                let into = match carrier(key) {
-                    Some(other) => other,
-                    None => {
-                        let into = (self.identities.ids())
-                            .find(|id| self.identities.absorbed(*id).contains(key))?;
-                        self.identity(into)?.key.clone()
-                    }
-                };
-                // Its own record only: what a name merged into it before
-                // brought is that one's, sent as its own edge.
-                let mut own = own.clone();
-                for (other, theirs) in &self.merged_away {
-                    if other == key || !own.absorbed.contains(other) || !merged(other) {
-                        continue;
-                    }
-                    own.originals.retain(|o| !theirs.originals.contains(o));
-                    own.previous
-                        .retain(|a| *a != theirs.alias && !theirs.previous.contains(a));
-                    own.absorbed
-                        .retain(|id| id != other && !theirs.absorbed.contains(id));
-                }
-                Some((own, into))
-            })
-            .collect();
-        ops.sort_by(|a, b| a.0.id.cmp(&b.0.id));
-        ops
-    }
-    /// Keys of identities merged away here this session that stand alone
-    /// again: an Undo took the merge back before the mapping had it, or in
-    /// an Unfiled document, whose own mapping no other document writes. A
-    /// Project keeps a merge it has (#1527 Decision 19).
-    pub fn split_keys(&self) -> Vec<String> {
-        let active = self.active_identities();
-        let mut keys: Vec<String> = (self.merged_away.keys())
-            .filter(|key| {
-                let alone = active
-                    .iter()
-                    .any(|id| self.identity(*id).is_some_and(|i| i.key == **key));
-                let absorbed =
-                    (self.identities.ids()).any(|id| self.identities.absorbed(id).contains(key));
-                alone && !absorbed
-            })
-            .cloned()
-            .collect();
-        keys.sort();
-        keys
-    }
-    /// [`Self::merge_ops`] the Project does not have from this review yet:
-    /// a mapping other documents write takes a merge once (#1527 Decision
-    /// 15). [`Self::mark_merges_sent`] once it has them.
-    pub fn unsent_merge_ops(&self) -> Vec<(super::restore::ExportedIdentity, String)> {
-        let mut ops = self.merge_ops();
-        ops.retain(|(own, _)| !self.merges_sent.contains(&own.id));
-        ops
-    }
-    /// The Project took `merges` (as [`Self::unsent_merge_ops`] gave them):
-    /// none is sent again.
-    pub fn mark_merges_sent(&mut self, merges: &[(super::restore::ExportedIdentity, String)]) {
-        for (own, _) in merges {
-            self.merges_sent.insert(own.id.clone());
         }
     }
     /// The keys identity `id` took in by a merge.
@@ -2475,8 +2373,7 @@ impl Review {
         self.merge_identity_as(from, target, true)
     }
     /// [`Self::merge_identity`] made elsewhere and followed here (another
-    /// member's merge, a join, a move): not this review's to send to the
-    /// mapping ([`Self::merge_ops`]).
+    /// member's merge, a join, a move): its door is not asked.
     pub fn follow_merge(&mut self, from: u64, target: u64) -> Result<(), String> {
         self.merge_identity_as(from, target, false)
     }
@@ -2486,20 +2383,9 @@ impl Review {
             return Ok(());
         }
         let old = self.identity_snapshot();
-        // Keys `from` carries, its own and those merged into it.
-        let keys: Vec<String> = (self.identity(from).map(|i| i.key.clone()).into_iter())
-            .chain(self.identities.absorbed(from).iter().cloned())
-            .collect();
         let merged = self.merge_identity_into(from, target, authored);
         if merged.is_err() {
             self.restore_identity_snapshot(old);
-        } else if !authored {
-            // Another's merge now, even one this review made and undid
-            // before: not this review's to send again.
-            for key in &keys {
-                self.merged_away.remove(key);
-                self.merges_sent.remove(key);
-            }
         }
         merged
     }
@@ -2555,7 +2441,7 @@ impl Review {
             .into_iter()
             .find(|(id, _)| *id == from)
             .map(|(_, e)| e);
-        let mut retired = own.as_ref().map(|e| e.previous.clone()).unwrap_or_default();
+        let mut retired = own.map(|e| e.previous).unwrap_or_default();
         retired.push(alias);
         let policy = Arc::make_mut(&mut self.identities.policy);
         if let Some(previous) = policy.retired.remove(&from) {
@@ -2572,10 +2458,6 @@ impl Review {
             .chain(self.identities.absorbed(from).iter().cloned())
             .filter(|key| !key.is_empty())
             .collect::<Vec<_>>();
-        // Sent to the mapping as one link, `from` as it stood before.
-        if authored && let Some(own) = own.filter(|own| !own.id.is_empty()) {
-            self.merged_away.insert(own.id.clone(), own);
-        }
         self.identities.absorb(target, absorbed);
         let groups: Vec<_> = self
             .variants()

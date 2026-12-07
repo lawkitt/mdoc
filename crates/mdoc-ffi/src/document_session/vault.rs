@@ -10,7 +10,7 @@ use crate::{
     CoreError, ReviewError,
     vault::{DocumentSourceKind, ProjectInfo, Vault},
 };
-use mdoc_pii::saved::v3::SavedReview;
+use mdoc_pii::{names::NameId, saved::v3::SavedReview};
 use mdoc_vault::{NewDocument, Owner, Project};
 use std::sync::{Arc, atomic::Ordering};
 
@@ -39,7 +39,7 @@ pub(super) struct FromVault {
     pub document: mdoc_vault::Document,
     pub project: Option<Project>,
     /// Where its review finds its names (`Vault::door_for`).
-    pub numbers: super::review::ReviewDoor,
+    pub door: super::review::ReviewDoor,
 }
 
 /// Where `save_into_vault` put the document.
@@ -98,13 +98,13 @@ impl DocumentSession {
             Some(project) => Owner::Project(project.id.clone()),
             None => Owner::Document(id.clone()),
         };
-        let numbers = vault.door_for(Some(&id), &owner)?;
+        let door = vault.door_for(Some(&id), &owner)?;
         let opened = super::Opened {
             origin: document.origin.into(),
             vault: Some(FromVault {
                 document,
                 project,
-                numbers,
+                door,
             }),
         };
         self.open(imported, &cancel, Some(opened))
@@ -136,7 +136,7 @@ impl DocumentSession {
                 let door = vault.door_for(None, &owner)?;
                 let admit = |incoming: &_| Ok(vault.store().admit_new(&owner, incoming)?);
                 document.review.adopt(door, admit)?;
-                document.review.dismiss_pairs(&project.dismissed_hints);
+                document.review.dismiss_ids(&project.dismissed_hint_ids);
                 document.skip = project.skipped();
                 document.vault = Some(Place {
                     id: None,
@@ -360,8 +360,9 @@ struct Pending {
     origin: DocumentOrigin,
     place: Place,
     text: String,
-    /// Merge hints dismissed here, which its Project keeps.
-    dismissed: Vec<(String, String)>,
+    /// Merge hints dismissed here, by their names' ids, which its Project
+    /// keeps.
+    dismissed: Vec<(NameId, NameId)>,
     counts: super::Counts,
     /// A look for names is owed (`owed`): the counts may miss a name, so it
     /// is not Ready.
@@ -397,7 +398,7 @@ impl Document {
             origin: self.origin,
             place: self.vault.clone().unwrap_or_default(),
             text: self.review.text.clone(),
-            dismissed: self.review.dismissed_pairs(),
+            dismissed: self.review.dismissed_ids(),
             counts: self.review.counts(),
             owed: owed(&self.review.review) || self.rules_owed,
             edits_unscanned: self.review.review.edits_unscanned(),
@@ -574,9 +575,9 @@ impl Document {
         let FromVault {
             document: stored,
             project,
-            numbers,
+            door,
         } = from;
-        open_review(&mut self.review, &stored, numbers)?;
+        open_review(&mut self.review, &stored, door)?;
         self.scanned = stored.scanned;
         // Saved unscanned and not Ready: it may have been left mid-edit, so
         // none of its text counts as scanned.
@@ -590,7 +591,7 @@ impl Document {
         self.notes.clone_from(&stored.notes);
         self.from_reply.clone_from(&stored.from_reply);
         if let Some(project) = &project {
-            self.review.dismiss_pairs(&project.dismissed_hints);
+            self.review.dismiss_ids(&project.dismissed_hint_ids);
             self.skip = project.skipped();
         }
         // As saved, unless lining its names up with its Project's changed
@@ -614,16 +615,16 @@ impl Document {
 }
 
 /// `review`, just made from `stored`'s text, as `open_from_vault` opens
-/// it, on its owner's table (`numbers`): its saved review, with Undo
+/// it, on its owner's table (`door`): its saved review, with Undo
 /// starting afresh, or, without one that opens over the text, as a
 /// reopened member, with its owner's names proposed and their aliases in
 /// the text replaced.
 fn open_review(
     review: &mut super::review::ReviewText,
     stored: &mdoc_vault::Document,
-    numbers: super::review::ReviewDoor,
+    door: super::review::ReviewDoor,
 ) -> Result<(), CoreError> {
-    review.set_numbers(numbers);
+    review.set_door(door);
     match stored.review.clone() {
         // A name renamed or merged since shows as it does now. One that
         // does not open is refused, never rebuilt from its aliases: a save
@@ -747,22 +748,12 @@ impl Pending {
     fn dismiss_hints(&self, vault: &Vault, id: &str) -> Result<Project, CoreError> {
         let store = vault.store();
         let project = store.project(id)?;
-        let new: Vec<(String, String)> = (self.dismissed.iter())
-            .filter(|(a, b)| {
-                let (pair, flipped) = ((a.clone(), b.clone()), (b.clone(), a.clone()));
-                !project.dismissed_hints.contains(&pair)
-                    && !project.dismissed_hints.contains(&flipped)
-            })
-            .cloned()
-            .collect();
-        if new.is_empty() {
+        if (self.dismissed.iter()).all(|(a, b)| project.hint_dismissed(a, b)) {
             return Ok(project);
         }
         Ok(store.update_project(id, |stored| {
-            for pair in &new {
-                if !stored.dismissed_hints.contains(pair) {
-                    stored.dismissed_hints.push(pair.clone());
-                }
+            for (a, b) in &self.dismissed {
+                stored.dismiss_hint(a, b);
             }
         })?)
     }

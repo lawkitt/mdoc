@@ -125,7 +125,7 @@ impl ReviewText {
         let key = own
             .and_then(|id| self.review.identity(id))
             .map(|i| i.key.as_str());
-        (self.numbers.names().alias_holder(alias.trim())).filter(|by| Some(by.as_str()) != key)
+        (self.door.names().alias_holder(alias.trim())).filter(|by| Some(by.as_str()) != key)
     }
 
     /// The wording an identity's toast names: its primary original, else

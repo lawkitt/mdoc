@@ -2379,9 +2379,9 @@ fn a_document_opened_from_the_vault_names_through_its_table() {
     assert_eq!(wordings, ["Ann Lee", "Acme"]);
 }
 
-/// #1642: with the table on (`set_table_names`), a review opened from the
-/// Vault writes the names its Replace gives into its Project's table,
-/// through its document's door (`names_of`), before any save.
+/// #1642: a review opened from the Vault writes the names its Replace
+/// gives into its Project's table, through its document's door
+/// (`names_of`), before any save.
 #[test]
 fn a_replace_on_the_table_writes_its_names_there() {
     let scratch = Scratch::new();
@@ -2816,4 +2816,44 @@ fn a_kept_project_name_is_ready_only_while_no_other_member_hides_it() {
         let out = vault.text_for_ai(stored.id.clone()).unwrap();
         assert!(!out.contains("Maya Ellison"), "{when}");
     }
+}
+
+/// Codex on #1704, finding 2: a hint dismissed before a join stays
+/// dismissed through the join, and the Project keeps it under ids its
+/// table holds, so a reopen hides it too.
+#[test]
+fn a_hint_dismissed_before_a_join_stays_dismissed() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let text = "Maya Bennett met Ms Bennett.";
+    let joining = session(text, "Note");
+    let mut snapshot = propose(&joining, &["Maya Bennett", "Ms Bennett"]);
+    // A short form joins its full name by propagation: split it off to
+    // see the hint.
+    if snapshot.link_hints.is_empty() {
+        snapshot = joining.new_alias(at(text, "Ms Bennett", 0)).unwrap();
+    }
+    let hint = snapshot.link_hints.first().cloned().expect("a hint");
+    let dismissed = joining.dismiss_hint(hint.from, hint.into).unwrap();
+    assert!(dismissed.link_hints.is_empty());
+    let joined = joining
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap();
+    assert!(joined.link_hints.is_empty(), "{:?}", joined.link_hints);
+    let saved = joining.save_into_vault(vault.clone()).unwrap();
+    let pairs = vault
+        .store()
+        .project(&project.id)
+        .unwrap()
+        .dismissed_hint_ids;
+    let names = vault
+        .store()
+        .names(&mdoc_vault::Owner::Project(project.id.clone()));
+    let names = names.unwrap();
+    let held = |id: &String| mdoc_pii::names::Names::shown(names.as_ref(), id).is_some();
+    assert_eq!(pairs.len(), 1);
+    assert!(pairs.iter().all(|(a, b)| held(a) && held(b)), "{pairs:?}");
+    let (_, reopened) = reopened(&vault, &saved.id);
+    assert!(reopened.link_hints.is_empty(), "{:?}", reopened.link_hints);
 }
