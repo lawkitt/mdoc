@@ -1160,6 +1160,57 @@ fn merge_hint_dismissed_before_move_to_new_project_stays_dismissed(cx: &mut Test
     );
 }
 
+/// A dismissal another name hides the hint of for now still goes with its
+/// two names into a new Project.
+#[gpui::test]
+fn a_dismissal_whose_hint_is_hidden_for_now_moves_with_its_names(cx: &mut TestAppContext) {
+    use mdoc_pii::Category;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("contract.md");
+    let source = "Maya Bennett signed. Ms Bennett agreed. Daniel Bennett witnessed.";
+    std::fs::write(&path, source).unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_paths(vec![path.clone()], window, cx)
+    });
+    cx.run_until_parked();
+    let view = active(&tabs, cx);
+    let mark = |view: &Entity<DocumentView>, cx: &mut VisualTestContext, name: &str| {
+        view.update_in(cx, |view, _, cx| {
+            view.pii.set_reviewing(true);
+            let start = source.find(name).unwrap();
+            view.pii
+                .review_mut()
+                .add_manual(source, start..start + name.len(), Category::Person)
+                .unwrap();
+            cx.notify();
+        });
+    };
+    mark(&view, cx, "Maya Bennett");
+    mark(&view, cx, "Ms Bennett");
+    show_panel(&view, cx);
+    let pair = cx.update(|_, cx| {
+        let view = view.read(cx);
+        let hint = view.pii.review().merge_hints()[0].clone();
+        let (a, b) = view.hint_names(&hint).unwrap();
+        if a <= b { (a, b) } else { (b, a) }
+    });
+    let selector = hint_button(&view, cx, "dismiss");
+    let button = cx.debug_bounds(selector).expect("the hint").center();
+    cx.simulate_click(button, Default::default());
+    cx.run_until_parked();
+    // A second full name: "Ms Bennett" could be either, so no hint shows.
+    mark(&view, cx, "Daniel Bennett");
+    let shown = cx.update(|_, cx| view.read(cx).pii.review().merge_hints().len());
+    assert_eq!(shown, 0);
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let id = new_project(&tabs, cx, tab);
+    assert_eq!(
+        vault(&tabs, cx).project(&id).unwrap().dismissed_hint_ids,
+        [pair]
+    );
+}
+
 /// A filed tab moved to a new Project takes the dismissals of its own
 /// hints, not those its Project holds for another document's names.
 #[gpui::test]
