@@ -477,7 +477,7 @@ impl MemoryNames {
     }
 
     /// Over `table`, as it stands.
-    pub(crate) fn of(table: NamesTable) -> Arc<Self> {
+    pub fn of(table: NamesTable) -> Arc<Self> {
         Arc::new(Self {
             table: Mutex::new(Arc::new(table)),
         })

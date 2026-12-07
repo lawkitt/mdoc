@@ -598,3 +598,45 @@ fn a_closed_document_leaves_with_its_names_aliases_as_they_are_now() {
     );
     assert_eq!(vault.document(&letter).unwrap().markdown, text);
 }
+
+/// Before the Vault (docs/specs/names-move-undo.md): names made in memory
+/// join a new Unfiled document's table, or a Project's, in one
+/// transaction; an alias held there is given up for one that is free, and
+/// the answer maps each incoming id and wording.
+#[test]
+fn names_made_before_the_vault_join_the_owners_table() {
+    use mdoc_vault::names::{Incoming, IncomingName};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let incoming = Incoming {
+        names: vec![IncomingName {
+            id: "made-in-memory".into(),
+            alias: "PERSON_1".into(),
+            custom: false,
+            category: Category::Person,
+            forgotten: false,
+            wordings: vec![(0, "Ann Lee".into())],
+            slots: 1,
+            merged_into: None,
+        }],
+    };
+
+    let note = document(&vault, None, "");
+    let own = Owner::Document(note.clone());
+    let by = vault.admit_new(&own, &incoming).unwrap();
+    let names = vault.names(&own).unwrap().names();
+    assert_eq!(names.len(), 1);
+    assert_eq!(by.names["made-in-memory"], names[0].id);
+    assert_eq!(names[0].alias, "PERSON_1");
+
+    let project = project_with(&vault, &[person("PERSON_1", &["Bob Hart"])]);
+    let theirs = Owner::Project(project);
+    let by = vault.admit_new(&theirs, &incoming).unwrap();
+    let names = vault.names(&theirs).unwrap().names();
+    let ann = names
+        .iter()
+        .find(|n| n.id == by.names["made-in-memory"])
+        .unwrap();
+    assert_eq!(names.len(), 2);
+    assert_ne!(ann.alias, "PERSON_1", "Bob holds it there");
+}

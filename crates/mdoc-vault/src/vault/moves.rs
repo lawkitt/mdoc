@@ -258,6 +258,42 @@ impl Vault {
         Ok(translation)
     }
 
+    /// A review begun before the Vault (on a `MemoryNames`, or a phone's
+    /// stand-in) joins `owner`'s table (docs/specs/names-move-undo.md,
+    /// Before the Vault): `incoming`, its names, admitted in one
+    /// transaction under `.lock`, written whole or not at all, and shown by
+    /// the owner's door. `owner` must stand: a new Unfiled Document's
+    /// record is made first. The answer maps every incoming id and wording,
+    /// for the review to be `translated`.
+    pub fn admit_new(&self, owner: &Owner, incoming: &Incoming) -> Result<Translation, VaultError> {
+        if !is_id(owner.id()) {
+            return Err(VaultError::InvalidId);
+        }
+        let _lock = self.write_lock()?;
+        names::check_owner(&self.access, owner, None)?;
+        let stored = names::read_table(&self.access, owner)?;
+        let mut table = stored.clone();
+        let mut new_id = || crate::new_id().map_err(|e| NameError::Store(e.to_string()));
+        let translation = admit(incoming, &mut table, None, &mut new_id)
+            .map_err(|error| VaultError::Names(error.to_string()))?;
+        if table != stored {
+            table.revision = stored.revision + 1;
+            if let Err(error) = names::write_table(&self.access, owner, &table) {
+                if let (Some(door), Ok(now)) = (
+                    self.name_doors().get(owner),
+                    names::read_table(&self.access, owner),
+                ) {
+                    door.publish(now);
+                }
+                return Err(error);
+            }
+        }
+        if let Some(door) = self.name_doors().get(owner) {
+            door.publish(table);
+        }
+        Ok(translation)
+    }
+
     /// Whether the names the move left behind still stand (Decision 20),
     /// under the write lock. A document no longer where the move put it
     /// counts as changed, unless it is back where it came from: the move
