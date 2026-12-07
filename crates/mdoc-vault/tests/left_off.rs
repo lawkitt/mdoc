@@ -4,43 +4,19 @@
 //! stores it as sent, and that wording is not counted while no other
 //! document of the owner refers to its group and no reply of this document
 //! names one.
+mod common;
+
+use common::Folder;
 use mdoc_pii::{
     Category, handoff,
     names::{NameRef, Names},
     saved::v3::{SavedApplied, SavedExclusion, SavedReview, SavedWording},
 };
-use mdoc_vault::{
-    DocumentOrigin, NewDocument, NewProject, NewReply, Owner, Readiness, ReplyOwner, SourceKind,
-    Vault,
-};
-use std::path::PathBuf;
-
-const KEY: [u8; 32] = [7; 32];
-
-struct Folder {
-    _temp: tempfile::TempDir,
-    root: PathBuf,
-}
-
-impl Folder {
-    fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        Self { _temp: temp, root }
-    }
-    fn open(&self) -> Vault {
-        Vault::open(&self.root, &KEY).unwrap()
-    }
-}
+use mdoc_vault::{NewReply, Owner, Readiness, ReplyOwner, Vault};
 
 /// A Project whose table holds Ann Lee as PERSON_1, and her wording.
 fn matter(vault: &Vault) -> (String, NameRef) {
-    let project = vault
-        .create_project(NewProject {
-            name: "Matter".into(),
-            ..NewProject::default()
-        })
-        .unwrap();
+    let project = common::new_project(vault, "Matter", &[]);
     let door = vault.names(&Owner::Project(project.id.clone())).unwrap();
     door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
     let ann = door.names().remove(0);
@@ -55,16 +31,8 @@ fn matter(vault: &Vault) -> (String, NameRef) {
 }
 
 fn document(vault: &Vault, project: &str, markdown: &str) -> String {
-    vault
-        .create_document(NewDocument {
-            project: Some(project.into()),
-            title: "Letter".into(),
-            source_kind: SourceKind::Text,
-            origin: DocumentOrigin::Ordinary,
-            markdown: markdown.into(),
-        })
-        .unwrap()
-        .id
+    let new = common::new_document(Some(project), "Letter", markdown);
+    vault.create_document(new).unwrap().id
 }
 
 /// Saved Ready as the review saves it: `text`, and a review that marks
@@ -336,6 +304,36 @@ fn a_keep_is_excused_until_another_document_hides_the_name() {
         Readiness::NamesNotReplaced(1)
     );
     assert!(vault.text_for_ai(&letter).is_err());
+}
+
+/// #1731's review, finding 1: a connector read of a document keeping a
+/// name is checked again under the lock, as one leaving a name off is:
+/// another handle's save hiding the name in another document lands
+/// between the read and its record, and nothing is recorded.
+#[test]
+fn a_keep_is_read_again_under_the_lock() {
+    let folder = Folder::new();
+    let first = folder.open();
+    let (project, ann) = matter(&first);
+    let letter = document(&first, &project, "");
+    kept(&first, &letter, "Ann Lee signed.", &ann);
+    let read = first.text_for_ai_in(&project, &letter).unwrap();
+    assert!(read.checked.is_ok());
+
+    let second = folder.open();
+    let memo = document(&second, &project, "");
+    save(&second, &memo, "PERSON_1 wrote.", &ann);
+
+    assert_eq!(
+        first
+            .record_ai_read(&project, "Claude", &letter, None, read.at)
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        first.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
 }
 
 /// Two documents that both keep a name are both Ready: a Keep hides

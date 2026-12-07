@@ -1,58 +1,27 @@
 //! Projects in the Vault through its public interface (#1091, Testing
 //! Decisions, seam 1): their lists, moves between them and Unfiled, and
 //! Project deletion, with Document ids in place of paths.
+mod common;
+
+use common::{Folder, KEY};
 use mdoc_pii::{
     Category,
     names::{NameRef, Names},
     saved::v3::{SavedApplied, SavedReview},
 };
 use mdoc_vault::{
-    DocumentOrigin, Fault, FaultHook, NewDocument, NewProject, ObjectKind, Owner, Project,
-    ProjectDocuments, Saved, SourceKind, Stage, UserLists, Vault, VaultError,
+    Fault, FaultHook, NewProject, ObjectKind, Owner, Project, ProjectDocuments, Saved, Stage,
+    UserLists, Vault, VaultError,
 };
-use std::{
-    path::PathBuf,
-    sync::{Arc, atomic::Ordering},
-};
-
-const KEY: [u8; 32] = [7; 32];
-
-struct Folder {
-    _temp: tempfile::TempDir,
-    root: PathBuf,
-}
-
-impl Folder {
-    fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        Self { _temp: temp, root }
-    }
-    fn open(&self) -> Vault {
-        Vault::open(&self.root, &KEY).unwrap()
-    }
-}
+use std::sync::{Arc, atomic::Ordering};
 
 fn new_project(vault: &Vault, name: &str) -> Project {
-    vault
-        .create_project(NewProject {
-            name: name.into(),
-            ..NewProject::default()
-        })
-        .unwrap()
+    common::new_project(vault, name, &[])
 }
 
 fn new_document(vault: &Vault, project: Option<&str>, title: &str, markdown: &str) -> String {
-    vault
-        .create_document(NewDocument {
-            project: project.map(String::from),
-            title: title.into(),
-            source_kind: SourceKind::Text,
-            origin: DocumentOrigin::Ordinary,
-            markdown: markdown.into(),
-        })
-        .unwrap()
-        .id
+    let new = common::new_document(project, title, markdown);
+    vault.create_document(new).unwrap().id
 }
 
 /// A reviewed document as a save leaves it: its text in aliases, in a

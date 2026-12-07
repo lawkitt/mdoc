@@ -74,7 +74,7 @@ fn fullest<'a>(names: impl Iterator<Item = &'a Name>) -> Option<NameRef> {
 }
 
 /// What a document uses of the table it leaves. It stands in for the
-/// saved review until that carries name references (#1596): its
+/// saved review until that carries name references (#1622): its
 /// references (wordings and applied occurrences), the names its
 /// assignments name, and the names its own replies' tokens name.
 #[derive(Clone, Copy, Debug, Default)]

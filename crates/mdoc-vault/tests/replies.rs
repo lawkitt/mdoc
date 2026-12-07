@@ -2,88 +2,24 @@
 //! Decisions, two handles on one folder): a reply keeps its text as
 //! received and the name each token meant, and restores from its owner's
 //! table now (docs/specs/names-replies.md).
-use mdoc_pii::{Category, names::Names};
+mod common;
+
+use common::{Folder, KEY, Person, new_project, person, seed};
+use mdoc_pii::names::Names;
 use mdoc_vault::{
-    DocumentOrigin, Fault, FaultHook, ManifestCheck, NewDocument, NewProject, NewReply, ObjectKind,
-    Owner, Project, ProjectDocuments, Reply, ReplyHandle, ReplyOwner, SharedFrom, SourceKind,
-    Stage, Vault, VaultError,
+    Fault, FaultHook, ManifestCheck, NewReply, ObjectKind, Owner, ProjectDocuments, Reply,
+    ReplyHandle, ReplyOwner, SharedFrom, Stage, Vault, VaultError,
 };
 use std::{path::PathBuf, sync::Arc};
-
-const KEY: [u8; 32] = [7; 32];
-
-struct Folder {
-    _temp: tempfile::TempDir,
-    root: PathBuf,
-}
-
-impl Folder {
-    fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        Self { _temp: temp, root }
-    }
-    fn open(&self) -> Vault {
-        Vault::open(&self.root, &KEY).unwrap()
-    }
-}
-
-/// A name to make in a table: its alias, category and wordings.
-struct Person {
-    alias: String,
-    category: Category,
-    custom: bool,
-    originals: Vec<Arc<str>>,
-}
-
-fn person(alias: &str, originals: &[&str]) -> Person {
-    Person {
-        alias: alias.into(),
-        category: Category::Person,
-        custom: false,
-        originals: originals.iter().map(|o| Arc::from(*o)).collect(),
-    }
-}
-
-/// `names` made in `owner`'s table, each under its alias: a generated one
-/// when it is the next.
-fn seed(vault: &Vault, owner: &Owner, names: &[Person]) {
-    let door = vault.names(owner).unwrap();
-    for name in names {
-        let wordings: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
-        let next = door.next_alias(name.category) == Some(name.alias.clone());
-        let alias = (name.custom || !next).then_some(name.alias.as_str());
-        (door.new_name(name.category, &wordings, alias)).unwrap();
-    }
-}
 
 /// The id of the name holding `alias` in `owner`'s table.
 fn id_of(vault: &Vault, owner: &Owner, alias: &str) -> String {
     vault.names(owner).unwrap().alias_holder(alias).unwrap()
 }
 
-fn new_project(vault: &Vault, name: &str, names: &[Person]) -> Project {
-    let project = vault
-        .create_project(NewProject {
-            name: name.into(),
-            ..NewProject::default()
-        })
-        .unwrap();
-    seed(vault, &Owner::Project(project.id.clone()), names);
-    project
-}
-
 fn new_document(vault: &Vault, project: Option<&str>, markdown: &str) -> String {
-    vault
-        .create_document(NewDocument {
-            project: project.map(String::from),
-            title: "Letter".into(),
-            source_kind: SourceKind::Text,
-            origin: DocumentOrigin::Ordinary,
-            markdown: markdown.into(),
-        })
-        .unwrap()
-        .id
+    let new = common::new_document(project, "Letter", markdown);
+    vault.create_document(new).unwrap().id
 }
 
 /// An Unfiled document with its own names.
@@ -272,21 +208,6 @@ fn a_reply_saved_by_a_second_handle_is_picked_up_by_the_first() {
     assert_eq!(ids(&folder.open().replies()), [reply.id]);
 }
 
-/// Every file under `dir` with its bytes, sorted by path.
-fn tree(dir: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut found = Vec::new();
-    for path in files(dir) {
-        if path.is_dir() {
-            found.extend(tree(&path));
-        } else {
-            let bytes = std::fs::read(&path).unwrap();
-            found.push((path, bytes));
-        }
-    }
-    found.sort();
-    found
-}
-
 /// The Restore extension's path (Decision 20): a [`ReplyHandle`] opened on
 /// a stale manifest reads the Projects and Documents as the files hold
 /// them, saves replies for a Project and for an Unfiled document, and
@@ -313,11 +234,11 @@ fn the_extensions_handle_writes_only_replies() {
         &[person("PERSON_1", &["Petr Petrov"])],
     );
     std::fs::write(&manifest, &stale).unwrap();
-    let before = tree(&folder.root);
+    let before = folder.files();
 
     let extension = ReplyHandle::open(&folder.root, &KEY).unwrap();
     assert_eq!(extension.opened(), ManifestCheck::Stale);
-    assert_eq!(tree(&folder.root), before, "the open writes nothing");
+    assert_eq!(folder.files(), before, "the open writes nothing");
     let mut names: Vec<_> = extension.projects().into_iter().map(|p| p.name).collect();
     names.sort();
     assert_eq!(names, ["Ivanov", "Petrov"], "read as the files hold them");
@@ -366,9 +287,9 @@ fn the_extensions_handle_writes_only_replies() {
     drop(extension);
 
     // Only the two reply files were added; every other byte is as it was.
-    let after = tree(&folder.root);
+    let after = folder.files();
     let added: Vec<_> = (after.iter())
-        .filter(|file| !before.contains(file))
+        .filter(|(path, bytes)| before.get(*path) != Some(*bytes))
         .map(|(path, _)| path.parent().unwrap().to_path_buf())
         .collect();
     assert_eq!(
@@ -457,12 +378,12 @@ fn the_extensions_handle_drops_without_the_lock() {
 fn the_extensions_handle_needs_the_vaults_key() {
     let folder = Folder::new();
     new_project(&folder.open(), "Ivanov", &[]);
-    let before = tree(&folder.root);
+    let before = folder.files();
     assert!(matches!(
         ReplyHandle::open(&folder.root, &[8; 32]),
         Err(VaultError::WrongKey)
     ));
-    assert_eq!(tree(&folder.root), before);
+    assert_eq!(folder.files(), before);
 }
 
 /// A reply needs an owner that exists, and refuses bad ids.
