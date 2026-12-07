@@ -37,9 +37,12 @@ pub(crate) fn groups(names: &[mdoc_pii::names::NameView]) -> Vec<mdoc_pii::names
     groups
 }
 
-/// The identity of `review` that shows name `id`, one with mentions
-/// first: its door keys each identity by the name it shows.
+/// The identity of `review` that shows name `id`: its door keys each
+/// identity by the name it shows. It searches the active identities first,
+/// then the identities of the mentions kept as written, so a name whose
+/// every mention is kept is still found.
 pub(crate) fn identity_of(review: &mdoc_pii::Review, id: &str) -> Option<u64> {
-    (review.active_identities().into_iter())
+    let kept = (review.kept_mentions().into_iter()).filter_map(|(_, _, identity)| identity);
+    (review.active_identities().into_iter().chain(kept))
         .find(|&identity| review.identity(identity).is_some_and(|i| i.key == id))
 }
