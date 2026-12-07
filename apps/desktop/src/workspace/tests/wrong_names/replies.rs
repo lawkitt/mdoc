@@ -320,7 +320,10 @@ fn two_members<'a>(
 fn boxed(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> (String, String) {
     view.update(cx, |view, _| {
         view.refresh_reply();
-        (view.reply.text().to_owned(), view.reply.restored().text.clone())
+        (
+            view.reply.text().to_owned(),
+            view.reply.restored().text.clone(),
+        )
     })
 }
 
@@ -336,7 +339,9 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
     let (boris, carl) = second.read_with(cx, |view, _| {
         let names = view.pii.review().names().names();
         let alias = |wording: &str| {
-            let name = names.iter().find(|n| n.wordings.iter().any(|(_, w)| &**w == wording));
+            let name = names
+                .iter()
+                .find(|n| n.wordings.iter().any(|(_, w)| &**w == wording));
             name.unwrap().alias.clone()
         };
         (alias("Boris Ivanov"), alias("Carl Berg"))
@@ -344,7 +349,10 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
     let reply = format!("PAYER paid {carl}.");
     first.update_in(cx, |view, window, cx| view.fill_reply(&reply, window, cx));
     settle(cx);
-    assert_eq!(boxed(&first, cx), (reply.clone(), "PAYER paid Carl Berg.".into()));
+    assert_eq!(
+        boxed(&first, cx),
+        (reply.clone(), "PAYER paid Carl Berg.".into())
+    );
 
     second.update(cx, |view, cx| {
         let boris = view.pii.review().identity_by_alias(&boris).unwrap();
@@ -375,8 +383,7 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
 fn a_merged_members_token_restores_its_groups_primary_wording(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let names = [("A. Petrova", Person)];
-    let (tabs, cx, _, second, project) =
-        two_members(cx, dir.path(), ("A. Petrova paid.", &names));
+    let (tabs, cx, _, second, project) = two_members(cx, dir.path(), ("A. Petrova paid.", &names));
     second.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_2 paid.", window, cx)
     });
@@ -404,8 +411,7 @@ fn a_merged_members_token_restores_its_groups_primary_wording(cx: &mut TestAppCo
 fn a_forgotten_names_token_stays_as_written(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let names = [("Boris Ivanov", Person)];
-    let (tabs, cx, first, _, project) =
-        two_members(cx, dir.path(), ("Boris Ivanov paid.", &names));
+    let (tabs, cx, first, _, project) = two_members(cx, dir.path(), ("Boris Ivanov paid.", &names));
     first.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_2 paid PERSON_1.", window, cx)
     });
@@ -419,7 +425,10 @@ fn a_forgotten_names_token_stays_as_written(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         boxed(&first, cx),
-        ("PERSON_2 paid PERSON_1.".into(), "PERSON_2 paid Anna Petrova.".into())
+        (
+            "PERSON_2 paid PERSON_1.".into(),
+            "PERSON_2 paid Anna Petrova.".into()
+        )
     );
     let unrecognised = first.read_with(cx, |view, _| view.reply.unrecognised());
     assert_eq!(unrecognised, 1);

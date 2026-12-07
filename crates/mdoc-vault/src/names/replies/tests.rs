@@ -161,7 +161,10 @@ fn the_box_reads_a_forgotten_names_aliases_as_the_preview_does() {
     let mut boris = name("b", "PERSON-1", Person, &[""]);
     boris.custom = true;
     boris.earlier = vec!["PAYER".into()];
-    let table = table(vec![name("a", "PERSON_1", Person, &["Anna Petrova"]), boris]);
+    let table = table(vec![
+        name("a", "PERSON_1", Person, &["Anna Petrova"]),
+        boris,
+    ]);
     let text = "PERSON-1 paid PERSON_1; PAYER.";
     let preview = table.restore_preview(text);
     assert_eq!(preview.text, "PERSON-1 paid Anna Petrova; PAYER.");

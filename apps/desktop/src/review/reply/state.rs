@@ -119,7 +119,8 @@ impl ReplyBox {
     /// forgotten or unknown name stays as written, unrecognized. Returns
     /// whether the restoration changed.
     pub(crate) fn refresh(&mut self, names: Vec<NameView>) -> bool {
-        if (self.made_from.as_ref()).is_some_and(|(at, made)| *at == self.revision && *made == names)
+        if (self.made_from.as_ref())
+            .is_some_and(|(at, made)| *at == self.revision && *made == names)
         {
             return false;
         }

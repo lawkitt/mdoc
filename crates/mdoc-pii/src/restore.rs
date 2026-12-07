@@ -179,7 +179,10 @@ pub struct Spelling<'a> {
 /// the spelling it reads as, `None` for one naming none. An alias as
 /// written names the first spelling of it; only then does the matcher read
 /// a looser spelling of a generated alias.
-pub fn read_spellings(text: &str, spellings: &[Spelling<'_>]) -> Vec<(Range<usize>, Option<usize>)> {
+pub fn read_spellings(
+    text: &str,
+    spellings: &[Spelling<'_>],
+) -> Vec<(Range<usize>, Option<usize>)> {
     let map = RestoreMap::new(
         (spellings.iter())
             .map(|spelling| ExportedIdentity {
@@ -278,9 +281,7 @@ impl RestoreMap {
             })
             .unzip();
         let read: Vec<_> = (read_spellings(text, &spellings).into_iter())
-            .map(|(range, spelling)| {
-                (range, spelling.and_then(|k| at.get(held[k]).copied()))
-            })
+            .map(|(range, spelling)| (range, spelling.and_then(|k| at.get(held[k]).copied())))
             .collect();
         map.restore_read(text, &read)
     }
