@@ -222,7 +222,7 @@ fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppCon
     // Saved anew: one alias per person again, each bound to its own.
     let saved = vault(&tabs, cx).reply(&id).unwrap();
     assert_eq!(saved.markdown, "PERSON_1 owes PERSON_2. Today.");
-    assert_eq!(saved.bindings.len(), 2);
+    assert_eq!(saved.bound_ids().len(), 2);
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
     assert_eq!(page_text(&tabs, cx), restored, "the saved reply's page");
@@ -293,7 +293,7 @@ fn a_reply_saved_during_a_projects_merge_keeps_it_after_an_undo(cx: &mut TestApp
     assert_eq!(saved.markdown, "PERSON_2 owes PERSON_2. Today.");
     // Each token keeps whom the box read it as (#1572): one alias, two ids,
     // both restoring as the one the merge left.
-    assert_eq!(saved.bindings.len(), 2);
+    assert_eq!(saved.bound_ids().len(), 2);
     assert_eq!(page_text(&tabs, cx), one, "the saved reply's page");
 }
 

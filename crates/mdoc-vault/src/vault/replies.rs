@@ -7,12 +7,12 @@ use crate::{
     clock::now,
     is_id,
     manifest::{Entry, Record, reply_path},
-    mapping::{Binding, Bound, Identity, Mapping, ReplyMap, ReplyToken},
+    mapping::{Bound, Identity, Mapping, ReplyMap},
     names::{self, NamesTable, Owner},
     new_id,
     records::{
-        Document, DocumentOrigin, DocumentSummary, NewDocument, NewReply, Project, ProjectSummary,
-        Reply, ReplyOwner, ReplySummary, SharedFrom, SourceKind,
+        Document, DocumentOrigin, DocumentSummary, NameToken, NewDocument, NewReply, Project,
+        ProjectSummary, Reply, ReplyOwner, ReplySummary, SharedFrom, SourceKind,
     },
 };
 use mdoc_pii::restore::RestoredText;
@@ -188,8 +188,8 @@ impl Vault {
             source_app,
             markdown,
         };
-        let (bindings, tokens) = bound_or(bound, &mapping, &new.markdown);
-        self.save_bound_locked(&lock, new, bindings, tokens)
+        let tokens = bound_or(bound, &mapping, &new.markdown);
+        self.save_bound_locked(&lock, new, tokens)
     }
 
     /// [`Self::save_shared_reply`] in place of AI Reply `id`: the same id,
@@ -222,11 +222,11 @@ impl Vault {
         let lock = self.write_lock()?;
         let stored: Reply = self.load_record(id)?;
         let (owner, mapping) = self.shared_owner(from)?;
-        let (bindings, tokens) = bound_or(bound, &mapping, &markdown);
+        let tokens = bound_or(bound, &mapping, &markdown);
         let reply = Reply {
             id: stored.id,
-            bindings,
-            tokens,
+            bindings: None,
+            tokens: Some(tokens),
             owner,
             title,
             source_app: stored.source_app,
@@ -243,21 +243,20 @@ impl Vault {
         new: NewReply,
         mapping: &Mapping,
     ) -> Result<Reply, VaultError> {
-        let bindings = mapping.bindings(&new.markdown);
-        self.save_bound_locked(lock, new, bindings, None)
+        let tokens = mapping.name_tokens(&new.markdown);
+        self.save_bound_locked(lock, new, tokens)
     }
 
     fn save_bound_locked(
         &self,
         lock: &WriteLock<'_>,
         new: NewReply,
-        bindings: Vec<Binding>,
-        tokens: Option<Vec<ReplyToken>>,
+        tokens: Vec<NameToken>,
     ) -> Result<Reply, VaultError> {
         let reply = Reply {
             id: new_id()?,
-            bindings,
-            tokens,
+            bindings: None,
+            tokens: Some(tokens),
             owner: new.owner,
             title: new.title,
             source_app: new.source_app,
@@ -459,7 +458,7 @@ impl Vault {
         for summary in replies {
             if matches!(&summary.owner, ReplyOwner::Document(id) if id == document) {
                 let reply = self.load_record::<Reply>(&summary.id).ok()?;
-                bound.extend(reply.bindings.into_iter().map(|b| b.identity));
+                bound.extend(reply.bound_ids().into_iter().map(str::to_owned));
             }
         }
         Some(bound)
@@ -485,8 +484,8 @@ impl Vault {
                 Err(_) => continue,
                 Ok(reply) => reply,
             };
-            for binding in &reply.bindings {
-                let Some(identity) = from.bound(&binding.identity) else {
+            for id in reply.bound_ids() {
+                let Some(identity) = from.bound(id) else {
                     continue;
                 };
                 let known = |id: &String| {
@@ -581,8 +580,8 @@ impl Vault {
 /// ids, aliases and wordings, without another Document's Not a name.
 fn bound_identities(mapping: &Mapping, reply: &Reply) -> Mapping {
     let mut own = Mapping::default();
-    for binding in &reply.bindings {
-        let Some(identity) = mapping.bound(&binding.identity) else {
+    for id in reply.bound_ids() {
+        let Some(identity) = mapping.bound(id) else {
             continue;
         };
         if identity.exported().is_none() || own.identity(&identity.id).is_some() {
@@ -608,16 +607,12 @@ fn sort_newest_first(replies: &mut [ReplySummary]) {
     });
 }
 
-/// What a save binds: the tab's reading of the reply, token by token, else
-/// the owner's mapping read alias by alias (exact at rest, where an alias
-/// names one identity).
-fn bound_or(
-    bound: Option<Bound>,
-    mapping: &Mapping,
-    markdown: &str,
-) -> (Vec<Binding>, Option<Vec<ReplyToken>>) {
+/// What a save's tokens name: the tab's reading of the reply, token by
+/// token, else the owner's mapping read alias by alias (exact at rest,
+/// where an alias names one identity).
+fn bound_or(bound: Option<Bound>, mapping: &Mapping, markdown: &str) -> Vec<NameToken> {
     match bound {
-        Some(bound) => (bound.bindings, Some(bound.tokens)),
-        None => (mapping.bindings(markdown), None),
+        Some(bound) => bound.name_tokens(),
+        None => mapping.name_tokens(markdown),
     }
 }

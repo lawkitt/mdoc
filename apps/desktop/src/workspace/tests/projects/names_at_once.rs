@@ -1105,13 +1105,8 @@ fn a_box_reply_is_saved_with_the_ids_it_was_read_with(cx: &mut TestAppContext) {
         .map(|summary| vault.reply(&summary.id).unwrap())
         .find(|stored| stored.markdown == reply)
         .expect("the box's reply is saved");
-    assert_eq!(saved.bindings.len(), 1);
-    assert_eq!(
-        (
-            saved.bindings[0].alias.as_str(),
-            saved.bindings[0].identity.as_str()
-        ),
-        (alias.as_str(), key.as_str())
-    );
+    assert_eq!(saved.bound_ids(), [key.as_str()]);
+    let token = &saved.tokens.as_ref().expect("tokens")[0];
+    assert_eq!(&saved.markdown[token.start..token.end], alias);
     assert_eq!(m.restored(&saved.id), "Boris Ivanov agrees.");
 }

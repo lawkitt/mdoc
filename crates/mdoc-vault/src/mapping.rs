@@ -1,6 +1,7 @@
 //! A replacement mapping: the identities a Project's Documents share, or an
 //! Unfiled Document keeps for itself, with stable identity ids and Document
 //! ids, never paths.
+use crate::records::NameToken;
 use mdoc_pii::{
     Category,
     numbering::Numbers,
@@ -315,6 +316,18 @@ pub fn bound_of(identities: &[ExportedIdentity], reply: &str) -> Bound {
 }
 
 impl Bound {
+    /// Each token with the identity its binding names, as a save writes it
+    /// since #1595.
+    pub fn name_tokens(&self) -> Vec<NameToken> {
+        (self.tokens.iter())
+            .map(|token| {
+                let binding = token.binding.and_then(|at| self.bindings.get(at));
+                let name = binding.map(|binding| binding.identity.clone());
+                NameToken::new(token.start, token.end, name)
+            })
+            .collect()
+    }
+
     /// The index of the binding of `alias` to `identity`, added if new.
     pub fn bind(&mut self, alias: &str, identity: &str, custom: bool) -> usize {
         let found = (self.bindings.iter()).position(|b| b.alias == alias && b.identity == identity);
@@ -576,6 +589,17 @@ impl Mapping {
     /// the reply first uses it. For a reply with no tab to say what its
     /// tokens meant: the Restore extension's and `deliver_reply`'s.
     pub fn bindings(&self, reply: &str) -> Vec<Binding> {
+        self.read_aliases(reply).0
+    }
+
+    /// [`Self::bindings`] token by token, as a reply is saved since #1595:
+    /// each alias token of `reply` with the identity its alias is bound to,
+    /// `None` for one that names no one here.
+    pub fn name_tokens(&self, reply: &str) -> Vec<NameToken> {
+        self.read_aliases(reply).1
+    }
+
+    fn read_aliases(&self, reply: &str) -> (Vec<Binding>, Vec<NameToken>) {
         // Each identity's own aliases, restored as the one it shows as: a
         // merged one's alias still names it.
         let live: Vec<(&Identity, ExportedIdentity)> = (self.identities.iter())
@@ -595,19 +619,25 @@ impl Mapping {
                 .collect(),
         );
         let mut bindings: Vec<Binding> = Vec::new();
+        let mut tokens: Vec<NameToken> = Vec::new();
         for token in map.tokens(reply) {
-            let Some((identity, _, alias, custom)) = token.identity.map(|at| entries[at]) else {
-                continue;
-            };
-            if !bindings.iter().any(|b| b.alias == *alias) {
-                bindings.push(Binding {
-                    alias: alias.clone(),
-                    identity: identity.id.clone(),
-                    custom,
-                });
-            }
+            let read = token.identity.map(|at| entries[at]);
+            let name = read.map(|(identity, _, alias, custom)| {
+                match bindings.iter().find(|b| b.alias == *alias) {
+                    Some(binding) => binding.identity.clone(),
+                    None => {
+                        bindings.push(Binding {
+                            alias: alias.clone(),
+                            identity: identity.id.clone(),
+                            custom,
+                        });
+                        identity.id.clone()
+                    }
+                }
+            });
+            tokens.push(NameToken::new(token.range.start, token.range.end, name));
         }
-        bindings
+        (bindings, tokens)
     }
 
     /// What a reply saved with `bindings` restores with: each bound
@@ -631,16 +661,19 @@ impl Mapping {
     /// a merge restores each again once the merge is undone. A token whose
     /// identity is gone or forgotten names no one.
     pub fn saved_reply_map(&self, reply: &crate::Reply) -> ReplyMap {
+        let Some(bindings) = &reply.bindings else {
+            return self.named_reply_map(reply);
+        };
         let Some(tokens) = &reply.tokens else {
             return ReplyMap {
-                map: self.reply_map(&reply.bindings),
+                map: self.reply_map(bindings),
                 tokens: None,
             };
         };
         // One entry per identity it restores as now: two bindings a merge
         // joined since count as one value, as the reply box counts them.
         let mut used: Vec<ExportedIdentity> = Vec::new();
-        let at: Vec<Option<usize>> = (reply.bindings.iter())
+        let at: Vec<Option<usize>> = (bindings.iter())
             .map(|binding| {
                 let identity = self.export_of(&self.bound(&binding.identity)?.id)?;
                 let found = used.iter().position(|u| u.id == identity.id);
@@ -653,6 +686,33 @@ impl Mapping {
         let tokens = (tokens.iter())
             .map(|token| {
                 let index = token.binding.and_then(|b| at.get(b).copied().flatten());
+                (token.start..token.end, index)
+            })
+            .collect();
+        ReplyMap {
+            map: RestoreMap::new(used),
+            tokens: Some(tokens),
+        }
+    }
+
+    /// [`Self::saved_reply_map`] of a reply whose tokens name (#1595):
+    /// each token restores as the identity its name is bound to now, under
+    /// the alias the token holds; one gone or forgotten names no one.
+    fn named_reply_map(&self, reply: &crate::Reply) -> ReplyMap {
+        let mut used: Vec<ExportedIdentity> = Vec::new();
+        let tokens = (reply.tokens.iter().flatten())
+            .map(|token| {
+                let index = token.name.as_deref().and_then(|name| {
+                    let identity = self.export_of(&self.bound(name)?.id)?;
+                    let found = used.iter().position(|u| u.id == identity.id);
+                    Some(found.unwrap_or_else(|| {
+                        let alias = (reply.markdown.get(token.start..token.end))
+                            .unwrap_or(identity.alias.as_str())
+                            .to_owned();
+                        used.push(single(&identity, &alias, identity.custom));
+                        used.len() - 1
+                    }))
+                });
                 (token.start..token.end, index)
             })
             .collect();
