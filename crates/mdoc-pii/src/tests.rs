@@ -5059,6 +5059,34 @@ fn a_scan_over_a_cancelled_mark_takes_the_projects_name() {
     assert_eq!(one.identity(ours).unwrap().key, key);
 }
 
+/// #1718's review, finding 2: a name its door holds, whose wording this
+/// review marked and took back, is proposed again by putting the mark
+/// back; when its door refuses that (`NameError::Gone` for a document
+/// moved away), nothing was proposed and `propose_known_but` says so, so
+/// its caller emits no change and follows its own change no further.
+#[test]
+fn a_refused_reseed_proposes_nothing() {
+    let source = "Acme signed.";
+    let (mut one, mut two, _) = two_members(source, source);
+    let before = mark(&mut one, source, "Acme", Category::Organization);
+    take_back(&mut one, source, before);
+    two.add_manual(source, 0..4, Category::Organization)
+        .unwrap();
+    let acme = one
+        .variants()
+        .iter()
+        .find(|v| &*v.original == "Acme")
+        .map(|v| v.id);
+    assert!(
+        acme.is_some_and(|group| one.cancelled_mark(group)),
+        "a cancelled mark"
+    );
+    one.set_names(Arc::new(Refusing(one.names(), &["add_wording"])));
+    let candidates = one.candidates().len();
+    assert_eq!(one.propose_known_but(source, &[]), 0);
+    assert_eq!(one.candidates().len(), candidates);
+}
+
 /// #1645, item 1 (Decision 52): Undo in one member refuses a rename once
 /// another member changed that name since, even where the alias it reads
 /// is the one the rename gave (a category change keeps a custom alias).
