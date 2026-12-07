@@ -71,8 +71,8 @@ impl DocumentSession {
     /// rescan, its names lined up with its Project's as they are now (a
     /// name another document renamed takes its new alias, one it added is
     /// proposed), and Undo starting afresh. A document with no saved
-    /// review (a move clears it) opens with its Project's names proposed,
-    /// and its aliases replaced.
+    /// review (its first write is still to come) opens with its Project's
+    /// names proposed.
     pub fn open_from_vault(
         &self,
         vault: Arc<Vault>,
@@ -595,8 +595,8 @@ impl Document {
             self.skip = project.skipped();
         }
         // As saved, unless lining its names up with its Project's changed
-        // the text, or it has no saved review (a move cleared it, with its
-        // Ready fingerprint): then the next save stores them.
+        // the text, or it has no saved review (its first write is still to
+        // come): then the next save stores them.
         let as_saved = self.review.text == stored.markdown && stored.review.is_some();
         self.saved = Some(if as_saved {
             self.change_key()
@@ -616,9 +616,7 @@ impl Document {
 
 /// `review`, just made from `stored`'s text, as `open_from_vault` opens
 /// it, on its owner's table (`door`): its saved review, with Undo
-/// starting afresh, or, without one that opens over the text, as a
-/// reopened member, with its owner's names proposed and their aliases in
-/// the text replaced.
+/// starting afresh, or, without one, with its owner's names proposed.
 fn open_review(
     review: &mut super::review::ReviewText,
     stored: &mdoc_vault::Document,
@@ -635,12 +633,9 @@ fn open_review(
             review.reask_kept();
             review.propose_door_names_but(&left_off);
         }
-        // No review saved: its text's aliases relink to the door's names.
-        None => {
-            let names = review.review.known_names();
-            let reserved = review.door_aliases();
-            review.open_mapping(&names, &reserved);
-        }
+        // No review saved (a record whose first write is still to come):
+        // its text holds no alias, and its owner's names are proposed.
+        None => review.propose_door_names(),
     }
     Ok(())
 }

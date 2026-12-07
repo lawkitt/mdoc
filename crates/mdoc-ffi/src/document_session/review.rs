@@ -2,8 +2,8 @@
 //! drives them: the text stands in for the editor, so every change reaches
 //! `mdoc_pii::Review` as the same `mdoc_history` transactions, in the same
 //! order, as on desktop (`src/pii/ui.rs` `commit_plans` and
-//! `checkpoint_review`, `src/pii/ui/mapping/popup.rs`, `src/pii/ui/mapping.rs`
-//! and `src/pii/ui/project_sync.rs`). The history is a line of states, each
+//! `checkpoint_review`, `src/pii/ui/mapping/popup.rs` and
+//! `src/pii/ui/mapping.rs`). The history is a line of states, each
 //! one user action, typing coalesced into "Typing" steps (`typing`): Undo
 //! and Redo travel it as desktop's editor does (`history`), and the identity
 //! tools are desktop's mapping changes (`mapping`).
@@ -405,11 +405,6 @@ impl ReviewText {
         if self.review.propose_known_but(&text, left_off) > 0 {
             self.sync_ids();
         }
-    }
-
-    /// Every alias its door's names hold now or held.
-    pub(crate) fn door_aliases(&self) -> Vec<String> {
-        self.door.aliases()
     }
 
     /// Every mention's range, proposed, replaced or kept, in source order.
@@ -1050,17 +1045,6 @@ impl ReviewText {
         self.review.keep_mentions(shifted);
         Ok(())
     }
-
-    /// A saved document reopened (`open_project_mapping`): its mapping's
-    /// names are proposed with every retired alias in `reserved` kept
-    /// back, and alias tokens already in the text become their applied
-    /// replacements, so Copy for AI and restore know them. No step.
-    pub fn open_mapping(&mut self, mapping: &[ExportedIdentity], reserved: &[String]) {
-        let text = self.text.clone();
-        self.review.reserve_aliases(reserved);
-        let ids = self.review.seed(mapping, &text);
-        self.review.relink(&text, mapping, &ids, self.history);
-    }
 }
 
 /// Every name `saved` refers to: its wordings', seeds' and owns', its
@@ -1353,26 +1337,6 @@ mod tests {
             .replace(range(text, "Ann Lee", 1), Scope::All)
             .unwrap();
         assert_eq!(document.text, "PERSON_1 met PERSON_1 and PERSON_1.");
-    }
-
-    #[test]
-    fn a_reopened_member_relinks_its_aliases() {
-        let project = [ExportedIdentity {
-            id: String::new(),
-            absorbed: Vec::new(),
-            alias: "PERSON_1".into(),
-            previous: Vec::new(),
-            category: Category::Person,
-            custom: false,
-            originals: vec![Arc::from("Ann Lee")],
-        }];
-        let mut document = ReviewText::new("PERSON_1 wrote to Ann Lee.".into());
-        document.open_mapping(&project, &[]);
-        assert_eq!(document.review.applied().len(), 1);
-        assert_eq!(document.review.remaining(), 1);
-        document.replace_all().unwrap();
-        assert_eq!(document.text, "PERSON_1 wrote to PERSON_1.");
-        assert!(document.copy_for_ai().starts_with("Note:"));
     }
 
     #[test]
