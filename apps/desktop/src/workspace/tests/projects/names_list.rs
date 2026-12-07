@@ -152,6 +152,39 @@ fn a_name_no_document_uses_is_marked_unused_on_the_page_and_in_the_panel(cx: &mu
     assert!(!shown(cx, "project-name-unused-PERSON_1".into()));
 }
 
+/// #1589 (Windows, P2): a name no document refers to stays Unused after
+/// the next change to the Project's names, which the open member takes
+/// and saves (Decision 34).
+#[gpui::test]
+fn an_unused_name_stays_unused_after_the_next_change_to_the_names(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = in_project(cx, dir.path());
+    let alias_of = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext, original: &str| {
+        (project_rows(tabs, cx, &id).into_iter())
+            .find(|i| i.originals == [original])
+            .map(|i| i.alias.clone())
+            .unwrap()
+    };
+    tabs.update(cx, |tabs, cx| {
+        tabs.add_project_name(&id, "Project Bluebird", cx)
+    });
+    super::settle(cx);
+    let bluebird = alias_of(&tabs, cx, "Project Bluebird");
+    open_names(&tabs, cx, &id);
+    assert!(shown(cx, format!("project-unused-{bluebird}")));
+
+    // The next name: the open member takes the Project's names and saves.
+    tabs.update(cx, |tabs, cx| tabs.add_project_name(&id, "Harbor Lane", cx));
+    super::settle(cx);
+    let harbor = alias_of(&tabs, cx, "Harbor Lane");
+    open_names(&tabs, cx, &id);
+    assert!(shown(cx, format!("project-unused-{harbor}")));
+    assert!(
+        shown(cx, format!("project-unused-{bluebird}")),
+        "no document refers to {bluebird}"
+    );
+}
+
 #[gpui::test]
 fn a_duplicate_in_another_category_offers_its_category_then_merges_and_unmerges(
     cx: &mut TestAppContext,

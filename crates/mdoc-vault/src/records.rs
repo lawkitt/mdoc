@@ -339,9 +339,10 @@ pub struct DocumentSummary {
     #[serde(default)]
     pub counts: Option<ReviewCounts>,
     /// The names its saved review refers to (#1527 Decision 34), for
-    /// [`crate::Vault::names_in_use`]: its wordings', seeds' and owns', its
-    /// replaced occurrences' and its assignments', each once, sorted. A
-    /// Keep, a Not a name and an owner pair use no name.
+    /// [`crate::Vault::names_in_use`]: the names and seeds of its wordings
+    /// with a mention or a pending occurrence, its owns, its replaced
+    /// occurrences' and its assignments', each once, sorted. A wording proposed with no mention
+    /// here, a Keep, a Not a name and an owner pair use no name.
     #[serde(default)]
     pub names: Vec<NameId>,
     /// The names it hides: its replaced occurrences' and its assignments',
@@ -373,10 +374,19 @@ impl DocumentSummary {
 }
 
 /// The names `review` refers to (#1527 Decision 34), each once, sorted.
+/// A wording with no mention in its text, found or still pending after an
+/// edit, names nothing there.
 fn names_used(review: &SavedReview) -> Vec<NameId> {
+    let pending: std::collections::HashSet<u64> = review
+        .pending
+        .iter()
+        .map(|mention| mention.wording)
+        .collect();
     let names: std::collections::BTreeSet<&NameId> = (review.wordings.iter())
         .flat_map(|wording| {
+            let mentioned = !wording.mentions.is_empty() || pending.contains(&wording.id);
             (wording.name.iter().chain(&wording.seed))
+                .filter(move |_| mentioned)
                 .map(|r| &r.name)
                 .chain(&wording.own)
         })
@@ -520,4 +530,58 @@ pub struct UserLists {
     /// last it wrote.
     pub revision: u64,
     pub lists: Lists,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mdoc_pii::names::NameRef;
+    use mdoc_pii::saved::v3::{SavedMention, SavedWording};
+
+    fn wording(id: u64, name: &str, mentioned: bool) -> SavedWording {
+        SavedWording {
+            id,
+            name: Some(NameRef {
+                name: name.into(),
+                wording: 0,
+            }),
+            category: None,
+            mentions: (mentioned.then_some(0..4)).into_iter().collect(),
+            source: None,
+            keep: None,
+            keep_default: false,
+            priority: 0,
+            detected: false,
+            recognizer: None,
+            mid_sentence: false,
+            cues: None,
+            managed: false,
+            own: None,
+            seed: None,
+            automatic: false,
+            every_mention: false,
+            surname: false,
+        }
+    }
+
+    /// Decision 34: a name proposed here with no mention in the text, as
+    /// a Project's names are offered to its open members, is not in use;
+    /// one with a mention is, and so is one whose pending occurrence an
+    /// edit kept while its mentions await rediscovery (Codex on #1713).
+    #[test]
+    fn a_wording_with_no_mention_uses_no_name() {
+        let mut review = SavedReview::default();
+        review.wordings.push(wording(1, "aa", true));
+        review.wordings.push(wording(2, "bb", false));
+        let mut seeded = wording(3, "cc", false);
+        seeded.seed = seeded.name.take();
+        review.wordings.push(seeded);
+        review.wordings.push(wording(4, "dd", false));
+        review.pending.push(SavedMention {
+            id: 1,
+            wording: 4,
+            range: 0..4,
+        });
+        assert_eq!(names_used(&review), ["aa".to_string(), "dd".to_string()]);
+    }
 }
