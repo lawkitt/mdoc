@@ -8,7 +8,10 @@ use mdoc_pii::{
     names::{NameError, NameId, NameRef, Translation, WordingNo},
     view,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeSet, HashMap, HashSet},
+};
 
 /// The one classification of an incoming id (Decision 28).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,27 +53,20 @@ impl NamesTable {
     }
 }
 
-/// The fullest wording `names` hold: most characters as read, then one
-/// with no line-end hyphen, then the earliest name and the lowest number.
-// TODO(#1595 part c): read as mdoc-pii's primary wording does, with
-// `view::wording` (markup such as ordinal tags) and the NFC count and
-// tie-break: the rule belongs in mdoc-pii, where both are.
+/// The fullest wording `names` hold, by [`view::wording_rank`], the rule
+/// the reply restores by; on a tie the earliest name and the lowest number.
 fn fullest<'a>(names: impl Iterator<Item = &'a Name>) -> Option<NameRef> {
-    let mut best: Option<((usize, bool), NameRef)> = None;
+    let mut best: Option<((usize, bool, bool), NameRef)> = None;
     for name in names {
         for (number, slot) in name.wordings.iter().enumerate() {
             let Some(wording) = slot else { continue };
-            let read = view::unwrapped(wording);
-            let key = (
-                read.chars().count(),
-                matches!(read, std::borrow::Cow::Borrowed(_)),
-            );
-            if best.as_ref().is_none_or(|(held, _)| key > *held) {
+            let rank = view::wording_rank(wording);
+            if best.as_ref().is_none_or(|(held, _)| rank > *held) {
                 let at = NameRef {
                     name: name.id.clone(),
                     wording: number as WordingNo,
                 };
-                best = Some((key, at));
+                best = Some((rank, at));
             }
         }
     }
@@ -226,21 +222,72 @@ pub fn admit(
     new_id: NewId<'_>,
 ) -> Result<Translation, NameError> {
     let before = to.clone();
-    let answer = admit_into(incoming, &before, to, back, new_id);
+    let (incoming, since) = forgotten_since(incoming, &before, back);
+    let answer = admit_into(&incoming, &since, &before, to, back, new_id);
     if answer.is_err() {
         *to = before;
     }
     answer
 }
 
+/// With `back`, the names not forgotten whose `back` id `to` forgot since
+/// the move, and `incoming` with each of them read as forgotten and
+/// linked to nothing: such a name arrives forgotten, under a fresh id, and
+/// no wording of it comes back (docs/specs/names-move-undo.md, Undo). A
+/// name linked to one of them is linked past it.
+fn forgotten_since<'a>(
+    incoming: &'a Incoming,
+    to: &NamesTable,
+    back: Option<&Translation>,
+) -> (Cow<'a, Incoming>, HashSet<NameId>) {
+    let since: HashSet<NameId> = (incoming.names.iter())
+        .filter(|name| {
+            !name.forgotten
+                && (back.and_then(|back| back.names.get(&name.id)))
+                    .is_some_and(|id| to.standing(id) == Standing::Forgotten)
+        })
+        .map(|name| name.id.clone())
+        .collect();
+    if since.is_empty() {
+        return (Cow::Borrowed(incoming), since);
+    }
+    let link: HashMap<&str, Option<&NameId>> = (incoming.names.iter())
+        .map(|name| (name.id.as_str(), name.merged_into.as_ref()))
+        .collect();
+    let past = |mut into: Option<&'a NameId>| {
+        for _ in 0..incoming.names.len() {
+            match into {
+                Some(id) if since.contains(id) => into = link.get(id.as_str()).copied().flatten(),
+                _ => break,
+            }
+        }
+        into.filter(|id| !since.contains(*id)).cloned()
+    };
+    let names = (incoming.names.iter())
+        .map(|incoming| {
+            let mut name = incoming.clone();
+            if since.contains(&name.id) {
+                name.forgotten = true;
+                name.wordings.clear();
+                name.merged_into = None;
+            } else {
+                name.merged_into = past(incoming.merged_into.as_ref());
+            }
+            name
+        })
+        .collect();
+    (Cow::Owned(Incoming { names }), since)
+}
+
 fn admit_into(
     incoming: &Incoming,
+    since: &HashSet<NameId>,
     before: &NamesTable,
     to: &mut NamesTable,
     back: Option<&Translation>,
     new_id: NewId<'_>,
 ) -> Result<Translation, NameError> {
-    let fates = fates(incoming, before, back, new_id)?;
+    let fates = fates(incoming, since, before, back, new_id)?;
     let mut translation = Translation::default();
     for (name, fate) in incoming.names.iter().zip(&fates) {
         let id = match fate {
@@ -363,6 +410,7 @@ fn admit_into(
 /// Each incoming name's fate, decided against `to` as it stood.
 fn fates(
     incoming: &Incoming,
+    since: &HashSet<NameId>,
     before: &NamesTable,
     back: Option<&Translation>,
     new_id: NewId<'_>,
@@ -377,6 +425,9 @@ fn fates(
             } else {
                 Standing::Live
             };
+            if since.contains(&name.id) {
+                return None;
+            }
             let id = (back.and_then(|back| back.names.get(&name.id)))
                 .filter(|id| before.standing(id) == wanted && !claimed.contains(*id))?;
             claimed.insert(id.clone());
@@ -386,7 +437,9 @@ fn fates(
     let mut fates = Vec::with_capacity(incoming.names.len());
     for (name, backed) in incoming.names.iter().zip(backed) {
         let standing = before.standing(&name.id);
-        let fate = if let Some(id) = backed {
+        let fate = if since.contains(&name.id) {
+            Fate::New(new_id()?)
+        } else if let Some(id) = backed {
             if name.forgotten {
                 Fate::HeldForgotten(id.clone())
             } else {

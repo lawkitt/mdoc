@@ -5,14 +5,15 @@
 //! gives everything as it reads there; it reads and writes no file, and
 //! the Vault's move writes its answer as one commit.
 use super::{
-    NamesTable,
+    MemoryNames, NamesTable,
     admit::{Incoming, Uses, admit},
     rules::NewId,
 };
 use crate::records::Reply;
 use mdoc_pii::{
+    Review,
     names::{NameError, NameId, NameRef, Translation},
-    saved::v3::SavedReview,
+    saved::{RestoreError, v3::SavedReview},
 };
 use std::collections::BTreeSet;
 
@@ -49,6 +50,9 @@ pub enum Refused {
     Unread(String),
     /// `admit` could not make an id or an alias.
     Names(NameError),
+    /// The saved review does not open over its text and the table it
+    /// leaves, as it would not open there.
+    Review(RestoreError),
 }
 
 /// `carried`, from `from`, joining `to`: an empty table for a new Project
@@ -73,6 +77,10 @@ pub fn carry(
         }
     }
     let review = carried.review;
+    // It opens over its text and the table it leaves, or it does not move:
+    // every range on the text, every id a name there.
+    let door = MemoryNames::of(from.clone());
+    Review::restore_names(review.clone(), carried.text, door, 0).map_err(Refused::Review)?;
     let refs: Vec<NameRef> = (review.wordings.iter())
         .flat_map(|wording| wording.name.iter().chain(&wording.own))
         .chain(review.applied.iter().map(|applied| &applied.name))
@@ -86,7 +94,19 @@ pub fn carry(
         assigned: &assigned,
         replies: &named,
     };
-    let incoming = Incoming::of(from, &uses, back);
+    let mut incoming = Incoming::of(from, &uses, back);
+    // Decision 60 reads the alias a forgotten name has in the text, which a
+    // rename at the source before the Forget left as it was.
+    for name in incoming.names.iter_mut().filter(|name| name.forgotten) {
+        let held = to.name(&name.id).filter(|held| held.forgotten());
+        let shows = (review.applied.iter())
+            .filter(|applied| applied.name.name == name.id)
+            .filter_map(|applied| carried.text.get(applied.range.clone()))
+            .any(|text| held.is_some_and(|held| held.alias == text));
+        if let Some(held) = held.filter(|_| shows) {
+            name.alias = held.alias.clone();
+        }
+    }
     let by = admit(&incoming, &mut to, back, new_id).map_err(Refused::Names)?;
 
     // The alias a name shows where the document goes: its group's, or its

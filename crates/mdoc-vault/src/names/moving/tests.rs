@@ -5,7 +5,7 @@ use crate::{NameToken, ReplyOwner, mapping::Binding, names::Name};
 use mdoc_pii::{
     Category::{self, Person},
     names::WordingNo,
-    saved::v3::SavedApplied,
+    saved::{RestoreError, v3::SavedApplied},
 };
 
 /// A name of `category` holding `wordings`; `""` is an erased slot.
@@ -221,4 +221,135 @@ fn a_reply_saved_before_refuses_the_move() {
         let refused = moved(&review, &[unread], &source(), NamesTable::default(), None);
         assert_eq!(refused, Err(Refused::Unread(id)));
     }
+}
+
+/// Undone after the Project it returns to forgot Anna: she arrives
+/// forgotten, under a fresh id, and no wording of hers comes back.
+#[test]
+fn an_undo_after_its_source_forgot_a_name_brings_no_wording() {
+    let review = review(&[(0..8, at("a", 0))]);
+    let replies = [reply(
+        "r",
+        "PERSON_1 agrees.",
+        vec![NameToken::new(0, 8, Some("a".into()))],
+    )];
+    let there = moved(&review, &replies, &source(), NamesTable::default(), None).unwrap();
+    let forgot = table(vec![name("a", "PERSON_1", Person, &[""])]);
+    let returned = Carried {
+        text: &there.text,
+        review: &there.review,
+        replies: &replies,
+    };
+    let back = carry(
+        returned,
+        &there.table,
+        forgot,
+        Some(&there.back),
+        &mut fresh(),
+    )
+    .unwrap();
+    let anna = back.table.name("fresh1").expect("a fresh id");
+    assert!(anna.forgotten(), "{anna:?}");
+    assert!(
+        (back.table.names.iter()).all(|name| name.wordings.iter().all(Option::is_none)),
+        "a wording came back: {:?}",
+        back.table.names
+    );
+    assert_eq!(back.text, format!("{} signed.", anna.alias));
+    assert_eq!(back.review.applied[0].name, at("fresh1", 0));
+    let token = &back.replies[0].tokens.as_ref().unwrap()[0];
+    assert_eq!(token.name.as_deref(), Some("fresh1"));
+}
+
+/// A closed document still shows the alias its Project renamed before it
+/// forgot the name. Where it goes holds that id forgotten under the alias
+/// the text shows: that name is it (Decision 60), and nothing is renamed.
+#[test]
+fn a_forgotten_name_is_matched_by_the_alias_its_text_shows() {
+    let from = table(vec![name("a", "PERSON_3", Person, &[""])]);
+    let to = table(vec![name("a", "PERSON_1", Person, &[""])]);
+    let review = review(&[(0..8, at("a", 0))]);
+    let carry = moved(&review, &[], &from, to.clone(), None).unwrap();
+    assert_eq!(carry.table.names, to.names);
+    assert_eq!((carry.text.as_str(), carry.renumbered), (TEXT, 0));
+    assert_eq!(carry.review.applied[0].name, at("a", 0));
+}
+
+/// A saved review that does not fit its text, or names a name the table
+/// it leaves lacks, refuses the move as it refuses to open.
+#[test]
+fn a_review_that_does_not_fit_refuses_the_move() {
+    let past = review(&[(0..40, at("a", 0))]);
+    let refused = moved(&past, &[], &source(), NamesTable::default(), None);
+    assert_eq!(refused, Err(Refused::Review(RestoreError::Mismatch)));
+    let ghost = review(&[(0..8, at("ghost", 0))]);
+    let refused = moved(&ghost, &[], &source(), NamesTable::default(), None);
+    let unknown = RestoreError::UnknownName("ghost".into());
+    assert_eq!(refused, Err(Refused::Review(unknown)));
+}
+
+/// A reply-only name brings its primary wording as the reply restores it:
+/// of two spellings as long in NFC, the composed one.
+#[test]
+fn a_reply_only_name_brings_its_composed_spelling() {
+    let from = table(vec![name(
+        "a",
+        "PERSON_1",
+        Person,
+        &["Jose\u{301} García", "José García"],
+    )]);
+    let replies = [reply(
+        "r",
+        "PERSON_1 agrees.",
+        vec![NameToken::new(0, 8, Some("a".into()))],
+    )];
+    let carry = moved(
+        &SavedReview::default(),
+        &replies,
+        &from,
+        NamesTable::default(),
+        None,
+    );
+    let anna = carry.unwrap().table.name("a").unwrap().clone();
+    assert_eq!(anna.wordings, [Some("José García".to_string())]);
+}
+
+/// X moves into a table that links it to Y: the text shows Y's alias and
+/// the reply restores to Y's primary wording. Undone, both return to X,
+/// and the table it left is as it was.
+#[test]
+fn a_move_into_a_merge_and_its_undo() {
+    let review = review(&[(0..8, at("a", 0))]);
+    let replies = [reply(
+        "r",
+        "PERSON_1 agrees.",
+        vec![NameToken::new(0, 8, Some("a".into()))],
+    )];
+    let mut anna = name("a", "PERSON_1", Person, &["Anna Petrova"]);
+    anna.merged_into = Some("m".into());
+    let fuller = name("m", "PERSON_7", Person, &["Anna Petrova Ivanovna"]);
+    let to = table(vec![anna, fuller]);
+    let there = moved(&review, &replies, &source(), to, None).unwrap();
+    assert_eq!(there.text, "PERSON_7 signed.");
+    assert_eq!(there.table.primary("a"), Some(at("m", 0)));
+    assert_eq!(there.replies, [], "the token still names a");
+
+    let returned = Carried {
+        text: &there.text,
+        review: &there.review,
+        replies: &replies,
+    };
+    let source = source();
+    let back = carry(
+        returned,
+        &there.table,
+        source.clone(),
+        Some(&there.back),
+        &mut fresh(),
+    )
+    .unwrap();
+    assert_eq!((back.text.as_str(), &back.review), (TEXT, &review));
+    assert_eq!(back.replies, []);
+    assert_eq!(back.table, source);
+    assert_eq!(back.table.primary("a"), Some(at("a", 0)));
 }

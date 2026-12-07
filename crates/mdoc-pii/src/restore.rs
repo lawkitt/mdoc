@@ -867,11 +867,6 @@ impl Review {
                 // A letter and its combining marks count as one, as NFC
                 // writes them, and on a tie the composed wording wins, so
                 // "Jose\u{301} García" restores as "José García" (#418).
-                let unwrapped = |o: &str| {
-                    crate::view::unwrapped(&crate::view::wording(o))
-                        .chars()
-                        .count()
-                };
                 let read = |o: &str| {
                     use unicode_normalization::UnicodeNormalization;
                     crate::view::unwrapped(&crate::view::wording(o))
@@ -887,9 +882,7 @@ impl Review {
                     .enumerate()
                     .max_by_key(|(i, o)| {
                         (
-                            read(o),
-                            unwrapped(o) == o.chars().count(),
-                            unicode_normalization::is_nfc(o),
+                            crate::view::wording_rank(o),
                             pinned.as_ref() == Some(o),
                             std::cmp::Reverse(*i),
                         )
