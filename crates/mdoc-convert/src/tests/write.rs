@@ -634,7 +634,7 @@ fn a_cue_at_an_exclusion_comes() {
     assert_eq!(answer.failed, []);
     let review = &answer.documents[0].1.review;
     let exclusions: Vec<_> = review.exclusions.iter().map(|e| e.range.clone()).collect();
-    assert_eq!(exclusions, [16..21]);
+    assert_eq!(exclusions, std::iter::once(16..21).collect::<Vec<_>>());
     let cues: Vec<_> = review.wordings.iter().map(|w| w.cues.clone()).collect();
     assert!(cues.contains(&Some(vec![v3::Cue::Before(16)])), "{cues:?}");
 }

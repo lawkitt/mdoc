@@ -476,7 +476,7 @@ fn a_seed_holding_its_spelling_comes_with_it() {
         id: 1,
         name: Some(at("b", 1)),
         category: None,
-        mentions: vec![0..8],
+        mentions: std::iter::once(0..8).collect(),
         source: None,
         keep: None,
         keep_default: false,
