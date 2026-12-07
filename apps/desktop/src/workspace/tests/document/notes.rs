@@ -423,3 +423,46 @@ fn editing_a_promoted_reply_in_its_box_keeps_the_link(cx: &mut TestAppContext) {
     });
     cx.update(|_, cx| assert!(!promoted.read(cx).from_reply.clone().unwrap().gone));
 }
+
+/// A notes write moves the tab on with the document's revision (#1732):
+/// the text typed after it saves, refused by no check of its own write.
+#[gpui::test]
+fn text_typed_after_a_notes_write_saves(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Anna Petrova leased to Northwind Ltd.",
+        &[("Anna Petrova", Person), ("Northwind Ltd", Organization)],
+    );
+    let document = active_document(&tabs, cx);
+    more(cx, "more-notes");
+    cx.simulate_input(NOTES);
+    wait(cx, 800);
+    let noted = vault(&tabs, cx).document(document.as_str()).unwrap();
+    assert_eq!(noted.notes, NOTES);
+
+    let view = active(&tabs, cx);
+    cx.update(|window, cx| window.focus(&view.read(cx).editor.read(cx).focus_handle(cx), cx));
+    cx.simulate_input("Then ");
+    wait(cx, 800);
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    cx.update(|_, cx| {
+        let tabs = tabs.read(cx);
+        assert!(
+            tabs.notices.message().is_none(),
+            "{:?}",
+            tabs.notices.message()
+        );
+        assert!(!tabs.tabs.unsaved.contains(&tab), "its text saved");
+    });
+    let after = vault(&tabs, cx).document(document.as_str()).unwrap();
+    assert!(after.markdown.contains("Then "), "{}", after.markdown);
+    assert!(after.revision > noted.revision);
+    assert_eq!(after.notes, NOTES);
+}

@@ -98,7 +98,7 @@ pub(in crate::workspace) fn load_from_vault(
         .then(|| stored.project.clone())
         .flatten();
     let door = crate::review::ReviewDoor::Vault(names, stored.project.clone());
-    let mut document = Document::in_vault(id, stored.markdown);
+    let mut document = Document::in_vault(id, stored.markdown, stored.revision);
     document.ready = stored.ready_fingerprint.is_some();
     document.scanned = stored.scanned;
     Ok(Loaded {

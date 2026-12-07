@@ -69,23 +69,28 @@ pub(super) fn vault_save(
         scanned: view.session.document.scanned || !view.pii.scans().is_empty(),
         counts,
         place: view.pii.vault_place(),
+        revision: view.session.document.revision,
     }
 }
 
-/// Write what `captured` holds. Any thread.
-pub(super) fn write_captured(vault: &mdoc_vault::Vault, captured: &Captured) -> Result<(), String> {
+/// Write what `captured` holds: the revision written, if it wrote. Any
+/// thread.
+pub(super) fn write_captured(
+    vault: &mdoc_vault::Vault,
+    captured: &Captured,
+) -> Result<Option<u64>, String> {
     match &captured.save {
-        Some(save) => save_vault(vault, &captured.document, save),
-        None => Ok(()),
+        Some(save) => save_vault(vault, &captured.document, save).map(Some),
+        None => Ok(None),
     }
 }
 
-/// Save `save` into document `id`.
+/// Save `save` into document `id`: the revision written.
 pub(super) fn save_vault(
     vault: &mdoc_vault::Vault,
     id: &VaultId,
     save: &Save,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     let stored = save.stored.clone()?;
     let change = |document: &mut mdoc_vault::Document| {
         // A phone's "I checked the names myself" was of the text as it
@@ -112,11 +117,11 @@ pub(super) fn save_vault(
             !save.edits_unscanned && (document.scanned || save.scanned || save.ready);
         document.set_ready(save.ready);
     };
-    // Its review's names are its owner's: another handle's move since
-    // refuses the write, and the edit stays in its tab.
+    // Its review's names are its owner's: another handle's move or write
+    // since refuses the write, and the edit stays in its tab (#1706).
     vault
-        .update_document_at(id.as_str(), save.place.as_deref(), change)
-        .map(|_| ())
+        .update_document_at(id.as_str(), save.place.as_deref(), save.revision, change)
+        .map(|written| written.revision)
         .map_err(|e| e.to_string())
 }
 
@@ -443,13 +448,14 @@ impl Workspace {
                     Ok(Wrote::Created {
                         id,
                         markdown: created.markdown,
+                        revision: created.revision,
                         follows,
                         title,
                     })
                 }
                 Job::Save(captured) => {
-                    write_captured(&vault, &captured)?;
-                    Ok(Wrote::Saved(captured))
+                    let revision = write_captured(&vault, &captured)?;
+                    Ok(Wrote::Saved(captured, revision))
                 }
                 // On the record read under the write lock: what another
                 // window changed meanwhile stays.
@@ -497,17 +503,21 @@ impl Workspace {
                 Ok(Wrote::Created {
                     id,
                     markdown,
+                    revision,
                     follows,
                     title,
                 }),
             ) => {
                 // A closed tab's document is in the Vault all the same.
-                if self.took_created(tab, id, markdown, follows, title, cx) {
+                let created = (id, markdown, revision);
+                if self.took_created(tab, created, follows, title, cx) {
                     // Typing went on while it was created.
                     self.autosave(tab, window, cx);
                 }
             }
-            (_, Ok(Wrote::Saved(captured))) => self.commit_captured(&captured, cx),
+            (_, Ok(Wrote::Saved(captured, Some(revision)))) => {
+                self.commit_captured(&captured, revision, cx)
+            }
             (target, Ok(Wrote::Project { stored, failed })) => {
                 if let Some(stored) = stored {
                     self.project_written(*stored, cx);
@@ -527,8 +537,7 @@ impl Workspace {
     pub(super) fn took_created(
         &mut self,
         tab: u64,
-        id: VaultId,
-        markdown: String,
+        (id, markdown, revision): (VaultId, String, u64),
         follows: bool,
         title: String,
         cx: &mut Context<Self>,
@@ -543,7 +552,7 @@ impl Workspace {
         // them again (`capture`).
         let _joined = view.update(cx, |view, cx| {
             if view.session.document.id().is_none() {
-                view.session.document = Document::in_vault(id.clone(), markdown);
+                view.session.document = Document::in_vault(id.clone(), markdown, revision);
                 view.session.name = Some(title);
                 view.session.follows_first_line = follows;
                 cx.notify();
@@ -678,13 +687,24 @@ impl Workspace {
                 Box::new(vault_save(view, text, review, cx))
             })
         };
-        let captured = Captured { document, save };
+        let captured = Captured {
+            document,
+            tab: id,
+            save,
+        };
         Ok(captured.writes().then_some(captured))
     }
 
     /// What `captured` wrote is the Vault's now: every tab showing its
-    /// document learns it.
-    pub(super) fn commit_captured(&mut self, captured: &Captured, cx: &mut Context<Self>) {
+    /// document learns it. Only the tab it was read from, and one showing
+    /// the same text, take its revision: another with other text would
+    /// write over it unseen (#1732).
+    pub(super) fn commit_captured(
+        &mut self,
+        captured: &Captured,
+        revision: u64,
+        cx: &mut Context<Self>,
+    ) {
         let Some(save) = &captured.save else {
             return;
         };
@@ -700,6 +720,9 @@ impl Workspace {
             }
             self.tabs.unsaved.remove(&tab);
             let member = view.update(cx, |view, cx| {
+                if tab == captured.tab || *view.editor.read(cx).text() == save.markdown {
+                    view.session.document.revision = revision;
+                }
                 view.session.document.saved = save.markdown.clone();
                 view.session.document.review = save.review.clone();
                 view.session.document.ready = save.ready;
@@ -732,8 +755,10 @@ impl Workspace {
             return Ok(());
         };
         match write_captured(vault, &captured) {
-            Ok(()) => {
-                self.commit_captured(&captured, cx);
+            Ok(written) => {
+                if let Some(revision) = written {
+                    self.commit_captured(&captured, revision, cx);
+                }
                 Ok(())
             }
             Err(error) => Err(TabWriteError::Write(error)),
@@ -754,7 +779,8 @@ impl Workspace {
         let title = new.title.clone();
         let created = vault.create_document(new).map_err(|e| e.to_string())?;
         let document = VaultId::parse(&created.id).ok_or_else(|| text::INVALID_ID.to_string())?;
-        self.took_created(id, document, created.markdown, follows, title, cx);
+        let created = (document, created.markdown, created.revision);
+        self.took_created(id, created, follows, title, cx);
         Ok(())
     }
 

@@ -223,6 +223,12 @@ impl Record for Document {
         self.unconverted &= stored.pending_conversion() && self.markdown.is_empty();
         self.created = stored.created;
         self.revision = revision;
+        let content = self.markdown != stored.markdown || self.review != stored.review;
+        self.content_revision = if content {
+            revision
+        } else {
+            stored.content_revision
+        };
         self.updated = now;
     }
     fn loaded(&mut self) {
