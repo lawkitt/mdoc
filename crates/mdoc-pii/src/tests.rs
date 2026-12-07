@@ -5087,6 +5087,23 @@ fn a_refused_reseed_proposes_nothing() {
     assert_eq!(one.candidates().len(), candidates);
 }
 
+/// Codex on #1723: a wording another member's name holds, never proposed
+/// here, is not proposed when its door refuses to hold it here (`Gone`
+/// once this document moved away): nothing counted, no candidate.
+#[test]
+fn a_refused_new_wording_proposes_nothing() {
+    let source = "Acme signed with Bolt.";
+    let (mut one, mut two, _) = two_members(source, source);
+    two.add_manual(source, 17..21, Category::Organization)
+        .unwrap();
+    one.set_names(Arc::new(Refusing(one.names(), &["add_wording"])));
+    assert_eq!(one.propose_known_but(source, &[]), 0);
+    let wordings: Vec<_> = (one.candidates().iter())
+        .filter_map(|c| one.variant(c.variant).map(|v| v.original.to_string()))
+        .collect();
+    assert!(!wordings.iter().any(|w| w == "Bolt"), "{wordings:?}");
+}
+
 /// #1645, item 1 (Decision 52): Undo in one member refuses a rename once
 /// another member changed that name since, even where the alias it reads
 /// is the one the rename gave (a category change keeps a custom alias).

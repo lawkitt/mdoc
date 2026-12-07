@@ -1189,6 +1189,11 @@ impl Review {
                     },
                     false => id,
                 };
+                // One its door refuses to hold here (`Gone` for a document
+                // moved away) is not proposed (Codex on #1723).
+                if self.hold_wording(id, original).is_err() {
+                    continue;
+                }
                 self.next_id += 1;
                 self.candidates.push(super::Variant {
                     id: self.next_id,
