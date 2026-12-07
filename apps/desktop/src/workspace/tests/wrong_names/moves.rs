@@ -79,6 +79,37 @@ fn held(
         .collect()
 }
 
+/// The alias each of `wordings` shows in Project `id`: the root of the
+/// group of each name holding it, each once.
+fn shown_as(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    id: &str,
+    wordings: &[&str],
+) -> Vec<(String, String)> {
+    let mapping = project_rows(tabs, cx, id);
+    fn root<'a>(
+        mapping: &'a [mdoc_vault::Identity],
+        mut name: &'a mdoc_vault::Identity,
+    ) -> &'a str {
+        while let Some(next) =
+            (name.merged_into.as_ref()).and_then(|into| mapping.iter().find(|j| &j.id == into))
+        {
+            name = next;
+        }
+        &name.alias
+    }
+    let mut shown = Vec::new();
+    for name in &mapping {
+        for wording in (name.originals.iter()).filter(|o| wordings.contains(&o.as_str())) {
+            shown.push((wording.clone(), root(&mapping, name).to_string()));
+        }
+    }
+    shown.sort();
+    shown.dedup();
+    shown
+}
+
 fn view_of(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, tab: u64) -> Entity<DocumentView> {
     cx.update(|_, cx| tabs.read(cx).tabs.get(tab).unwrap().view().unwrap().clone())
 }
@@ -206,13 +237,18 @@ fn undoing_a_move_that_took_a_merge_apart_links_nothing(cx: &mut TestAppContext)
         "apart here"
     );
     assert_eq!(text(&tabs, cx, second), "ORG_2 and ORG_1 met.");
-    let apart = [("ORG_1".to_string(), false), ("ORG_2".to_string(), false)];
-    assert_eq!(held(&tabs, cx, &project, &WORDINGS), apart);
+    // The second document's names arrived linked to their matches
+    // (Decision 63); the first's two stay apart.
+    let apart = [
+        ("Elm Row LLP".to_string(), "ORG_2".to_string()),
+        ("Northwind Ltd".to_string(), "ORG_1".to_string()),
+    ];
+    assert_eq!(shown_as(&tabs, cx, &project, &WORDINGS), apart);
     tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
     settle(cx);
     assert_eq!(project_of_tab(&tabs, cx, first), None, "moved back");
     assert_eq!(
-        held(&tabs, cx, &project, &WORDINGS),
+        shown_as(&tabs, cx, &project, &WORDINGS),
         apart,
         "nothing linked"
     );
