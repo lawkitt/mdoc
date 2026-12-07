@@ -131,12 +131,11 @@ fn a_move_in_changes_no_name_the_destination_held() {
     assert_ne!(bob.alias, named(&after, "Ann Lee").alias);
 }
 
-/// #1551: a member moved out, its name forgotten in the Project, then
-/// moved back in gives the forgotten name no wording again. It holds
-/// already, as a move writes nothing to the table yet; it keeps #1595
-/// part c to it.
+/// #1527 Decision 60 (names-moves.md; names-build.md, invariant 6): a
+/// live name moved back in, its id forgotten there, stays forgotten; it
+/// comes as a new name under a fresh id, with its wordings. Only a move's
+/// Undo brings it in forgotten.
 #[test]
-#[ignore = "#1595 Decision 60: admit keeps a forgotten name forgotten (names-core)"]
 fn a_forgotten_name_moved_back_in_stays_forgotten() {
     let scratch = Scratch::new();
     let vault = table_vault(&scratch);
@@ -151,11 +150,13 @@ fn a_forgotten_name_moved_back_in_stays_forgotten() {
     let after = names(&vault, &project.id);
     let forgotten = after.iter().find(|n| n.id == ann).unwrap();
     assert!(forgotten.forgotten && forgotten.wordings.is_empty());
-    assert!(
-        after
-            .iter()
-            .all(|n| n.wordings.iter().all(|w| w != "Ann Lee"))
-    );
+    let holder = named(&after, "Ann Lee");
+    assert!(holder.id != ann && !holder.forgotten);
+    let mut aliases: Vec<_> = after.iter().map(|n| n.alias.as_str()).collect();
+    aliases.sort_unstable();
+    let count = aliases.len();
+    aliases.dedup();
+    assert_eq!(aliases.len(), count, "no alias names two ids");
 }
 
 /// #1551: a merge moved out and back in changes no name held there: the

@@ -2363,3 +2363,88 @@ fn on_the_table_a_refused_redo_leaves_the_text_as_the_names_have_it() {
 }
 
 mod carried;
+
+/// Codex on #1693, finding 1: an Unfiled first save with no names to
+/// admit keeps the scan of edited text it owes: not saved Ready.
+#[test]
+fn a_first_save_keeps_the_scan_it_owes() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = session("The terms are agreed.", "Letter");
+    propose(&session, &[]);
+    let text = session.snapshot().unwrap().text;
+    session
+        .type_text(at(&text, "agreed", 0), "sent to bob@example.com".into())
+        .unwrap();
+    assert!(session.snapshot().unwrap().edits_unscanned);
+    let saved = session.save_into_vault(vault.clone()).unwrap();
+    assert!(session.snapshot().unwrap().edits_unscanned);
+    assert_ne!(
+        vault.readiness(saved.id).unwrap(),
+        crate::vault::Readiness::Ready
+    );
+}
+
+/// Codex on #1693, finding 2: a saved review that does not open over its
+/// table is refused, never rebuilt from its aliases and saved over.
+#[test]
+fn a_review_that_does_not_open_is_refused_and_kept() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (_, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    let broken = (vault.store())
+        .update_document(&saved.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            review.applied[0].name.name = "0123456789abcdef0123456789abcdef".into();
+            // A range past the text, too.
+            review.applied.push(mdoc_pii::saved::v3::SavedApplied {
+                id: 9,
+                range: 100..108,
+                name: review.applied[0].name.clone(),
+            });
+        })
+        .unwrap();
+    let session = DocumentSession::new();
+    assert!(
+        session
+            .open_from_vault(vault.clone(), saved.id.clone())
+            .is_err()
+    );
+    assert_eq!(
+        vault.store().document(&saved.id).unwrap().review,
+        broken.review
+    );
+}
+
+/// Codex on #1693, finding 4: joining a Project proposes the names it
+/// knows also when the review's own names keep their ids and aliases.
+#[test]
+fn joining_proposes_the_projects_names_when_nothing_is_translated() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    saved(
+        &vault,
+        Some(&project.id),
+        "Bob Hart sued.",
+        &["Bob Hart"],
+        "Brief",
+    );
+    let memo = session("Acme Ltd hired Bob Hart.", "Memo");
+    let text = memo.snapshot().unwrap().text;
+    memo.add_candidates(vec![Candidate {
+        range: at(&text, "Acme Ltd", 0),
+        category: Category::Organization,
+        score: 0.9,
+    }])
+    .unwrap();
+    memo.replace_all().unwrap();
+    let joined = memo
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap();
+    let proposed: Vec<_> = (joined.mentions.iter())
+        .filter(|m| m.state == MentionState::Proposed)
+        .map(|m| m.original.as_str())
+        .collect();
+    assert_eq!(proposed, ["Bob Hart"]);
+}

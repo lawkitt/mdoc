@@ -117,3 +117,35 @@ fn removing_a_wording_not_listed_writes_nothing() {
         "a Project that is not there is refused"
     );
 }
+
+/// Codex on #1693, finding 6 (#1653, item 10): the project page reads a
+/// large table in one pass, one row per group with each wording once.
+#[test]
+fn a_project_page_reads_a_large_table_linearly() {
+    use mdoc_pii::names::NameView;
+    let view = |index: usize, into: Option<usize>, wording: &str| NameView {
+        id: format!("{index:032x}"),
+        alias: format!("PERSON_{}", index + 1),
+        custom: false,
+        earlier: Vec::new(),
+        category: PiiCategory::Person,
+        wordings: vec![(0, wording.into())],
+        forgotten: false,
+        merged_into: into.map(|into| format!("{into:032x}")),
+    };
+    // 8000 groups of three: each linked into the one before, the last two
+    // holding one wording.
+    let names: Vec<NameView> = (0..24_000)
+        .map(|index| match index % 3 {
+            0 => view(index, None, &format!("Name {index}")),
+            1 => view(index, Some(index - 1), &format!("Other {index}")),
+            _ => view(index, Some(index - 1), &format!("Other {}", index - 1)),
+        })
+        .collect();
+    let started = std::time::Instant::now();
+    let page = project_names(&names);
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    assert_eq!(page.len(), 8000, "one row per group");
+    assert_eq!(page[0].alias, "PERSON_1");
+    assert_eq!(page[0].originals, ["Name 0", "Other 1"]);
+}

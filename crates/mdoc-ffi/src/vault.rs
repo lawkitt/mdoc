@@ -231,29 +231,7 @@ impl Vault {
     pub fn project_page(&self, id: String) -> Result<ProjectPage, CoreError> {
         let project = self.store.project(&id)?;
         let table = self.store.names(&Owner::Project(id.clone()))?;
-        // Each name as it shows, with the wordings of those linked into it.
-        let all = mdoc_pii::names::Names::names(table.as_ref());
-        let names = (all.iter())
-            .filter(|name| name.merged_into.is_none())
-            .filter_map(|name| {
-                let linked = (all.iter()).filter(|other| {
-                    mdoc_pii::names::Names::shown(table.as_ref(), &other.id)
-                        .is_some_and(|s| s.id == name.id)
-                });
-                // Two linked names that hold one wording list it once.
-                let mut originals: Vec<String> = Vec::new();
-                for wording in linked.flat_map(|other| other.wordings.iter().map(|(_, w)| w)) {
-                    if !originals.iter().any(|o| o == wording.as_ref()) {
-                        originals.push(wording.to_string());
-                    }
-                }
-                (!originals.is_empty()).then(|| ProjectName {
-                    alias: name.alias.clone(),
-                    category: name.category.into(),
-                    originals,
-                })
-            })
-            .collect();
+        let names = project_names(&mdoc_pii::names::Names::names(table.as_ref()));
         let always = (project.lists.always.iter())
             .map(|entry| ListedWording {
                 wording: entry.wording.clone(),
@@ -634,6 +612,51 @@ fn document_info(store: &impl Reads, summary: DocumentSummary) -> DocumentInfo {
     }
 }
 
+/// Each name of a table's `names` that shows as itself, with the wordings
+/// of every name linked into it, each once, in the table's order: one read
+/// of the table, each link followed once (#1653, item 10).
+fn project_names(names: &[mdoc_pii::names::NameView]) -> Vec<ProjectName> {
+    let at: HashMap<&str, usize> = (names.iter().enumerate())
+        .map(|(index, name)| (name.id.as_str(), index))
+        .collect();
+    // The name each shows as: the end of its links.
+    let mut root: Vec<Option<usize>> = vec![None; names.len()];
+    for start in 0..names.len() {
+        let mut path = Vec::new();
+        let mut here = start;
+        let found = loop {
+            if let Some(found) = root[here] {
+                break found;
+            }
+            path.push(here);
+            match (names[here].merged_into.as_deref()).and_then(|into| at.get(into)) {
+                Some(&into) if path.len() <= names.len() => here = into,
+                _ => break here,
+            }
+        };
+        for index in path {
+            root[index] = Some(found);
+        }
+    }
+    let mut wordings: Vec<Vec<String>> = vec![Vec::new(); names.len()];
+    for (index, name) in names.iter().enumerate() {
+        let group = &mut wordings[root[index].unwrap_or(index)];
+        for (_, wording) in &name.wordings {
+            if !group.iter().any(|w| w == wording.as_ref()) {
+                group.push(wording.to_string());
+            }
+        }
+    }
+    (names.iter().zip(wordings))
+        .filter(|(name, originals)| name.merged_into.is_none() && !originals.is_empty())
+        .map(|(name, originals)| ProjectName {
+            alias: name.alias.clone(),
+            category: name.category.into(),
+            originals,
+        })
+        .collect()
+}
+
 /// Document `id` as opening it counts it, and whether its record was
 /// saved Ready (has a Ready fingerprint).
 fn count(
@@ -644,7 +667,7 @@ fn count(
     let table = store.names_table(&mdoc_vault::ReplyOwner::Document(document.id.clone()))?;
     let names = crate::document_session::ReviewDoor::Table(mdoc_vault::MemoryNames::of(table));
     Ok((
-        crate::document_session::vault_counts(&document, names),
+        crate::document_session::vault_counts(&document, names)?,
         document.ready_fingerprint.is_some(),
     ))
 }

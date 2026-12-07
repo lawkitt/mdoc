@@ -177,9 +177,10 @@ impl ReviewText {
             .into_iter()
             .filter(|name| used.contains(&name.id))
             .collect();
+        // Nothing to translate: the review goes on over the table as it
+        // is, its Undo and the scan and discovery it owes with it.
         if names.is_empty() {
             self.set_numbers(door);
-            self.reopen(saved)?;
             if held {
                 self.propose_door_names();
             }
@@ -211,10 +212,14 @@ impl ReviewText {
         // is, its Undo and the discovery it owes with it.
         let same = (by.names.iter()).all(|(was, is)| was == is)
             && (by.wordings.iter()).all(|(was, is)| was == is);
-        if same && self.review.render(&self.text).is_empty() {
-            return Ok(());
+        if !(same && self.review.render(&self.text).is_empty()) {
+            // Rebuilt: a scan of edited text it owed is owed still.
+            let owed = self.review.edits_unscanned();
+            self.reopen_as_now(saved, &by)?;
+            if owed {
+                self.review.owe_whole_text();
+            }
         }
-        self.reopen_as_now(saved, &by)?;
         if held {
             self.propose_door_names();
         }
@@ -241,6 +246,18 @@ impl ReviewText {
         saved: SavedReview,
         by: &Translation,
     ) -> Result<(), CoreError> {
+        // Its replaced occurrences lie on the text, or it does not open:
+        // the translation edits there (Codex on #1693, finding 2).
+        let fits = |range: &std::ops::Range<usize>| {
+            range.start <= range.end && self.text.get(range.clone()).is_some()
+        };
+        let ordered =
+            (saved.applied.windows(2)).all(|pair| pair[0].range.end <= pair[1].range.start);
+        if !(ordered && saved.applied.iter().all(|applied| fits(&applied.range))) {
+            return Err(CoreError::review(
+                mdoc_pii::saved::RestoreError::Mismatch.to_string(),
+            ));
+        }
         let door = self.numbers.clone();
         let names = door.names();
         let alias = |id: &str| names.shown(id).map(|name| name.alias);
@@ -274,6 +291,11 @@ impl ReviewText {
     }
 
     /// The review asks `numbers` for new identities from now on.
+    /// Whether its names are still its stand-in's, not yet a table's.
+    pub(crate) fn stands_in(&self) -> bool {
+        matches!(self.numbers, ReviewDoor::StandIn(_))
+    }
+
     pub(crate) fn set_numbers(&mut self, numbers: ReviewDoor) {
         numbers.attach(&mut self.review);
         self.numbers = numbers;

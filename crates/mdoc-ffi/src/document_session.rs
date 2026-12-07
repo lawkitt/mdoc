@@ -150,6 +150,9 @@ struct Document {
     source_kind: mdoc_vault::SourceKind,
     /// What its first Vault save keeps as its Source Original; gone once
     /// kept.
+    /// An import whose record is made but whose converted text is not
+    /// written yet: the next write is its first (`Pending::imported`).
+    import_unwritten: bool,
     source: Option<intake::Source>,
     /// Where it is in the Vault, once it joined a Project there or was
     /// saved or opened there (`vault`); `None` before then.
@@ -704,6 +707,7 @@ impl DocumentSession {
             followed: None,
             source_kind: imported.source_kind,
             source: imported.source,
+            import_unwritten: false,
             vault: None,
             notes: String::new(),
             notes_edits: 0,
@@ -716,7 +720,7 @@ impl DocumentSession {
         if let Some(opened) = opened {
             document.origin = opened.origin;
             if let Some(from) = opened.vault {
-                document.open_in_vault(from);
+                document.open_in_vault(from)?;
             }
         }
         let snapshot = document.snapshot();

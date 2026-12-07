@@ -170,11 +170,10 @@ impl DocumentSession {
         let document = guard.as_mut().ok_or_else(no_document)?;
         document.run_owed_rules(self.by_hand.load(Ordering::Relaxed));
         document.vault.get_or_insert_with(Place::default);
-        let imported = document.source.is_some();
         document.create_in_vault(&vault)?;
         let mut pending = document.vault_pending()?;
         pending.by_hand = self.by_hand.load(Ordering::Relaxed);
-        pending.imported = imported;
+        pending.imported = document.import_unwritten;
         let written = pending.write(&vault)?;
         let project = written.project.as_ref().map(|p| vault.project_info(p));
         let id = written.id.clone();
@@ -413,9 +412,24 @@ impl Document {
     /// with it, streamed in as item 3 does. Its review asks its owner's
     /// table from then on: an Unfiled one takes its names there.
     fn create_in_vault(&mut self, vault: &Vault) -> Result<(), CoreError> {
-        let Some(place) = self.vault.as_mut().filter(|place| place.id.is_none()) else {
+        let Some(place) = self.vault.as_mut() else {
             return Ok(());
         };
+        // Made before, its names not admitted (a failed admit): admitted
+        // now, before any review of it is written (Codex on #1693,
+        // finding 3).
+        if let Some(id) = place.id.clone() {
+            if !self.review.stands_in() {
+                return Ok(());
+            }
+            let owner = match &place.project {
+                Some(project) => Owner::Project(project.clone()),
+                None => Owner::Document(id.clone()),
+            };
+            let door = vault.door_for(Some(&id), &owner)?;
+            let admit = |incoming: &_| Ok(vault.store().admit_new(&owner, incoming)?);
+            return self.review.adopt(door, admit);
+        }
         let store = vault.store();
         let new = NewDocument {
             project: place.project.clone(),
@@ -444,8 +458,8 @@ impl Document {
         };
         place.id = Some(created.id.clone());
         place.revision = created.revision;
-        // Kept with the record it made.
-        self.source = None;
+        // Kept with the record it made; its first write is still to come.
+        self.import_unwritten = self.source.take().is_some();
         let owner = match &place.project {
             Some(project) => Owner::Project(project.clone()),
             None => Owner::Document(created.id.clone()),
@@ -457,6 +471,7 @@ impl Document {
 
     /// The document is saved as it was when `pending` was taken.
     fn vault_saved_as(&mut self, pending: &Pending, written: Written) {
+        self.import_unwritten = false;
         self.vault = Some(Place {
             id: Some(written.id),
             project: written.project.map(|p| p.id),
@@ -553,13 +568,13 @@ impl Document {
     }
 
     /// Open as `open_from_vault` does.
-    pub(super) fn open_in_vault(&mut self, from: FromVault) {
+    pub(super) fn open_in_vault(&mut self, from: FromVault) -> Result<(), CoreError> {
         let FromVault {
             document: stored,
             project,
             numbers,
         } = from;
-        open_review(&mut self.review, &stored, numbers);
+        open_review(&mut self.review, &stored, numbers)?;
         self.scanned = stored.scanned;
         // Saved unscanned and not Ready: it may have been left mid-edit, so
         // none of its text counts as scanned.
@@ -592,6 +607,7 @@ impl Document {
             ready: stored.ready_fingerprint.is_some(),
             checked: stored.names_checked_by_hand,
         });
+        Ok(())
     }
 }
 
@@ -604,20 +620,25 @@ fn open_review(
     review: &mut super::review::ReviewText,
     stored: &mdoc_vault::Document,
     numbers: super::review::ReviewDoor,
-) {
+) -> Result<(), CoreError> {
     review.set_numbers(numbers);
-    let restored = (stored.review.clone()).is_some_and(|saved| {
-        // A name renamed or merged since shows as it does now.
-        review.reopen_now(saved).is_ok()
-    });
-    if restored {
-        review.reask_kept();
-        review.propose_door_names();
-    } else {
-        let names = review.door_identities();
-        let reserved = review.door_aliases();
-        review.open_mapping(&names, &reserved);
+    match stored.review.clone() {
+        // A name renamed or merged since shows as it does now. One that
+        // does not open is refused, never rebuilt from its aliases: a save
+        // would overwrite what it holds (Codex on #1693, finding 2).
+        Some(saved) => {
+            review.reopen_now(saved)?;
+            review.reask_kept();
+            review.propose_door_names();
+        }
+        // No review saved: its text's aliases relink to the door's names.
+        None => {
+            let names = review.door_identities();
+            let reserved = review.door_aliases();
+            review.open_mapping(&names, &reserved);
+        }
     }
+    Ok(())
 }
 
 /// Whether a save records the document Ready: scanned, no proposals left
@@ -641,10 +662,10 @@ fn owed(review: &mdoc_pii::Review) -> bool {
 pub(crate) fn vault_counts(
     stored: &mdoc_vault::Document,
     names: super::review::ReviewDoor,
-) -> super::Counts {
+) -> Result<super::Counts, CoreError> {
     let mut review = super::review::ReviewText::new(stored.markdown.clone());
-    open_review(&mut review, stored, names);
-    review.counts()
+    open_review(&mut review, stored, names)?;
+    Ok(review.counts())
 }
 
 impl Pending {
