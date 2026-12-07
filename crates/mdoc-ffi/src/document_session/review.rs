@@ -601,6 +601,22 @@ impl ReviewText {
         Ok(())
     }
 
+    /// `plans` replaced, each pinned to the name in `names` at its index:
+    /// one its door holds forgotten (#1698).
+    fn commit_pinned(
+        &mut self,
+        plans: &[ReplacementPlan],
+        names: Vec<mdoc_pii::names::NameRef>,
+    ) -> Result<(), CoreError> {
+        let added = self.review.prepare_pinned(plans, names);
+        let edits: Vec<_> = (plans.iter())
+            .map(|p| (p.range.clone(), p.after.to_string()))
+            .collect();
+        self.commit_edits(&edits)?;
+        self.review.commit_replacements(self.history, added);
+        Ok(())
+    }
+
     /// Return applied occurrences to their prior text as one step; `keep`
     /// records Keep decisions, otherwise they are proposed again
     /// (`revert_applied`). Returns the edits made.

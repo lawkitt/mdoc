@@ -698,7 +698,26 @@ impl Review {
         source: &str,
         ids: &HashSet<u64>,
     ) -> Result<Vec<(Range<usize>, String)>, String> {
-        self.tracking.reversion_plan(source, ids)
+        (self.tracking.reversion_plan(source, ids)).map(|edits| self.erased_as_aliases(edits))
+    }
+    /// An occurrence of a name its door holds forgotten restores as that
+    /// name's alias, never its wording (names-saved.md; Codex on #1699).
+    fn erased_as_aliases(
+        &self,
+        mut edits: Vec<(Range<usize>, String)>,
+    ) -> Vec<(Range<usize>, String)> {
+        let door = &self.names.names;
+        for (range, text) in &mut edits {
+            let applied = self.tracking.applied.iter().find(|a| a.range == *range);
+            let name = applied.and_then(|a| a.step.name.as_ref());
+            if let Some(view) = name
+                .and_then(|n| door.name(&n.name))
+                .filter(|v| v.forgotten)
+            {
+                *text = view.alias.to_string();
+            }
+        }
+        edits
     }
     /// Text edits returning these applied occurrences to their first
     /// originals, past every rename (Not a name).
@@ -707,7 +726,8 @@ impl Review {
         source: &str,
         ids: &HashSet<u64>,
     ) -> Result<Vec<(Range<usize>, String)>, String> {
-        self.tracking.reversion_plan_to(source, ids, true)
+        (self.tracking.reversion_plan_to(source, ids, true))
+            .map(|edits| self.erased_as_aliases(edits))
     }
     /// Record restorations committed as history state `history`; each becomes Keep.
     pub fn commit_restore(&mut self, history: u64, restored: Vec<(Applied, Range<usize>)>) {
@@ -743,6 +763,67 @@ impl Review {
             .commit_restore(history, restored, false, false);
     }
     /// Prepare provenance for plans before their text is committed.
+    /// Its replaced occurrences of names its door holds forgotten: an Undo
+    /// or a Redo leaves each where it is (#1698, Decision 52).
+    pub fn forgotten_applied(&self) -> Vec<Applied> {
+        let door = &self.names.names;
+        let forgotten =
+            |name: &names::NameRef| door.name(&name.name).is_some_and(|view| view.forgotten);
+        (self.tracking.applied.iter())
+            .filter(|applied| applied.step.name.as_ref().is_some_and(forgotten))
+            .cloned()
+            .collect()
+    }
+    /// After a travel from state `from`, whose replaced occurrences
+    /// `before` named names forgotten since: each no longer replaced whose
+    /// wording `text` holds where it went, as the plan that replaces it with
+    /// its name's alias again, and that name (#1698).
+    pub fn forgotten_plans(
+        &self,
+        before: &[Applied],
+        from: u64,
+        text: &str,
+    ) -> Vec<(ReplacementPlan, names::NameRef)> {
+        let now: HashSet<u64> = self.tracking.applied.iter().map(|a| a.id).collect();
+        let mut plans: Vec<(ReplacementPlan, names::NameRef)> = (before.iter())
+            .filter(|applied| !now.contains(&applied.id))
+            .filter_map(|applied| {
+                let name = applied.step.name.clone()?;
+                let range = self.tracking.carried(from, applied.range.clone())?;
+                let wording = applied.step.original();
+                (text.get(range.clone())? == wording).then_some(())?;
+                let alias = self.names.names.name(&name.name)?.alias;
+                let plan = ReplacementPlan {
+                    range,
+                    before: wording.into(),
+                    after: alias.into(),
+                    category: applied.step.category,
+                    identity: applied.step.identity,
+                };
+                Some((plan, name))
+            })
+            .collect();
+        plans.sort_by_key(|(plan, _)| plan.range.start);
+        plans.dedup_by(|b, a| b.0.range.start < a.0.range.end);
+        let applied = &self.tracking.applied;
+        plans.retain(|(plan, _)| {
+            !applied
+                .iter()
+                .any(|a| a.range.start < plan.range.end && plan.range.start < a.range.end)
+        });
+        plans
+    }
+    /// [`Self::prepare_replacements`], each plan pinned to the name given:
+    /// a name its door holds forgotten, which no wording names (#1698).
+    pub fn prepare_pinned(
+        &mut self,
+        plans: &[ReplacementPlan],
+        names: Vec<names::NameRef>,
+    ) -> Vec<Applied> {
+        self.revision.advance();
+        let names: Vec<_> = names.into_iter().map(|name| (Some(name), true)).collect();
+        self.tracking.prepare_corrections(plans, &names)
+    }
     pub fn prepare_replacements(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
         self.revision.advance();
         // Read without writing: a wording joins a name only when it joins
