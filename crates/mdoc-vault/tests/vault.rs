@@ -3,7 +3,8 @@
 //! layout (ADR 0125) is touched directly, to damage or replace a file.
 use mdoc_vault::{
     Colour, Document, DocumentOrigin, Fault, FaultHook, ManifestCheck, NewDocument, NewProject,
-    ObjectKind, Project, ProjectSummary, Saved, SourceKind, Stage, Vault, VaultError,
+    ObjectKind, Project, ProjectDocuments, ProjectSummary, Saved, SourceKind, Stage, Vault,
+    VaultError,
 };
 use std::{
     path::{Path, PathBuf},
@@ -882,4 +883,50 @@ fn a_project_made_with_a_setup_is_written_once_with_it() {
     let stored = folder.open().project(&made.id).unwrap();
     assert_eq!(stored.skip, ["PERSON"]);
     assert_eq!(stored.name, "Lease");
+}
+
+/// A Project's delete that cannot write one of its Documents leaves that
+/// one in the Project, also to another handle: a move whose files cannot
+/// be published is refused before its commit, and deleting again finishes
+/// (housekeeping's repro on #1691).
+#[cfg(unix)]
+#[test]
+fn a_failed_move_in_a_project_delete_leaves_that_document() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let vault = folder.open();
+    let kept = project(&vault, "Kept");
+    let first = document(&vault, Some(&kept.id), "One", "One.");
+    let second = document(&vault, Some(&kept.id), "Two", "Two.");
+    for stuck in [&first.id, &second.id] {
+        let other = if stuck == &first.id {
+            &second.id
+        } else {
+            &first.id
+        };
+        let dir = folder.root.join("docs").join(stuck);
+        let mode = |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode));
+        mode(0o500).unwrap();
+        if std::fs::File::create(dir.join("probe")).is_ok() {
+            return; // Running as root: permissions do not apply.
+        }
+        let deleted = vault.delete_project(&kept.id, ProjectDocuments::MoveToUnfiled);
+        mode(0o700).unwrap();
+        assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
+        for handle in [&vault, &folder.open()] {
+            assert_eq!(
+                handle.document(stuck).unwrap().project,
+                Some(kept.id.clone())
+            );
+            assert!(handle.project(&kept.id).is_ok());
+        }
+        // The other went or stays, as the order had it; put it back.
+        if vault.document(other).unwrap().project.is_none() {
+            vault.move_document(other, Some(&kept.id)).unwrap();
+        }
+    }
+    vault
+        .delete_project(&kept.id, ProjectDocuments::MoveToUnfiled)
+        .unwrap();
+    assert_eq!(folder.open().document(&first.id).unwrap().project, None);
 }

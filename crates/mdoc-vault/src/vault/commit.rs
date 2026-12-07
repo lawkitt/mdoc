@@ -98,6 +98,13 @@ impl Vault {
         // would publish.
         sync_dir(&self.root)?;
         sweep_unlisted(&self.root);
+        // A folder an entry cannot be published into refuses the commit
+        // before its point, so an error leaves every record as it was
+        // (housekeeping's partial Project delete on #1691).
+        for item in &listed {
+            let to = destination(&self.root, item.kind, &item.id).ok_or_else(damaged)?;
+            writable_beside(&to, item.put)?;
+        }
         for (kind, id, bytes) in &staged {
             self.check_alive()?;
             write_synced(&staged_path(&self.root, *kind, id), bytes)?;
@@ -219,6 +226,23 @@ fn finish(
         return Err(VaultError::Crashed);
     }
     Ok(())
+}
+
+/// A file can be made in the folder `file` lies in: the rename that
+/// publishes it there, or the removal of it, would be refused otherwise.
+/// `put`: the folder is made if missing; a removal from one missing has
+/// nothing to remove.
+fn writable_beside(file: &Path, put: bool) -> io::Result<()> {
+    let dir = (file.parent()).ok_or_else(|| io::Error::other("A Vault file has no folder"))?;
+    if put {
+        std::fs::create_dir_all(dir)?;
+    } else if !dir.try_exists()? {
+        return Ok(());
+    }
+    tempfile::Builder::new()
+        .prefix(crate::seal::TEMP_PREFIX)
+        .tempfile_in(dir)
+        .map(drop)
 }
 
 /// Each folder from `root` down to the one `file` lies in.
