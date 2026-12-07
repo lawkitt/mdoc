@@ -274,6 +274,8 @@ impl Workspace {
                 view.forget_project_identity(&ids, &aliases, &originals, &exported, cx);
             });
         }
+        // A reply on show restores with the names as they are now.
+        self.refresh_reply_page(cx);
         cx.notify();
     }
 
