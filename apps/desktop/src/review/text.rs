@@ -589,3 +589,5 @@ pub(crate) fn names_not_in_vault(error: impl Display) -> String {
 }
 pub(crate) const ALIASES_CHANGED: &str = "its aliases changed on joining the Vault";
 pub(crate) const NAMES_IN_MEMORY: &str = "they are not in the Vault yet";
+pub(crate) const REVIEW_DID_NOT_OPEN: &str =
+    "its saved review did not open, and only it records what its aliases stand for";

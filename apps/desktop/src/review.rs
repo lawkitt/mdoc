@@ -145,6 +145,10 @@ pub(crate) struct ReviewUi {
     /// a table in memory with no Vault. A review that replaces this one
     /// asks it too.
     door: ReviewDoor,
+    /// Its document's stored review did not open: it alone records what
+    /// the document's aliases stand for, so no save replaces it
+    /// (names-saved.md, `restore`).
+    pub(crate) unopened: bool,
     /// Writes an entry's time; renders and tests fix it.
     clock: fn() -> String,
 }
@@ -205,6 +209,7 @@ impl ReviewUi {
             decisions: Default::default(),
             clock: decisions::local_time,
             door,
+            unopened: false,
         }
     }
     /// The review names through `door` from now on.

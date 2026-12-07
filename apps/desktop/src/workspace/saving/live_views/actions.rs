@@ -375,6 +375,11 @@ impl Workspace {
                                     && let Some(source) = copy.clone()
                                 {
                                     view.reset_pii(cx);
+                                    // Its conversion's review names through
+                                    // its owner's table too.
+                                    if let Some(door) = door.take() {
+                                        view.pii.set_door(door);
+                                    }
                                     view.import
                                         .queue_auto(source.extension().is_some_and(|ext| {
                                             ext.eq_ignore_ascii_case("pdf")

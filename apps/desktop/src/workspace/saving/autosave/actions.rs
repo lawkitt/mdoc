@@ -37,6 +37,9 @@ pub(super) fn vault_save(
     // As its document keeps it: by name in its owner's table, read
     // through its door, which a review naming in memory doesn't have.
     let stored = match (&review, view.pii.vault_names()) {
+        _ if view.pii.unopened => Err(crate::review::text::names_not_in_vault(
+            crate::review::text::REVIEW_DID_NOT_OPEN,
+        )),
         (None, _) => Ok(None),
         (Some(_), Some(_)) => (names.save_names(&text).map(Some)).map_err(|e| e.to_string()),
         (Some(_), None) => Err(crate::review::text::names_not_in_vault(

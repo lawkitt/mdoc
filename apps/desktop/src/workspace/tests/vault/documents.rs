@@ -1054,3 +1054,98 @@ fn a_changed_converted_file_never_publishes_a_document(cx: &mut TestAppContext) 
             .any(|d| d.source_sha256.as_deref() == Some(sha.as_str()))
     );
 }
+
+/// A stored review that no longer fits its text does not open, and it is
+/// the only record of what the document's aliases stand for: no save
+/// replaces it, also once its text is edited (names-saved.md, `restore`).
+#[gpui::test]
+fn a_stored_review_that_did_not_open_is_not_saved_over(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let text = "Anna Petrova wrote.";
+    let id = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "letter.md",
+        text,
+        &[("Anna Petrova", mdoc_pii::Category::Person)],
+    );
+    wait(cx, 800);
+    wait(cx, 800);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(id, window, cx));
+    wait(cx, 800);
+    let vault = vault(&tabs, cx);
+    let stored = vault.document(document.as_str()).unwrap().review;
+    assert!(stored.is_some(), "its review is stored");
+    // Its alias is no longer where the review says it is.
+    (vault.update_document(document.as_str(), |d| d.markdown = "Someone wrote.".into())).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(document.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    wait(cx, 800);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.editor.update(cx, |editor, cx| {
+            let end = editor.text().len();
+            editor.set_cursor(end, cx);
+        });
+        let handle = view.editor.focus_handle(cx);
+        window.focus(&handle, cx);
+    });
+    cx.simulate_input(" Later.");
+    wait(cx, 800);
+    wait(cx, 800);
+    let after = vault.document(document.as_str()).unwrap();
+    assert_eq!(after.review, stored, "the review that did not open stays");
+}
+
+/// Review of #1705: a document admitted unconverted names through its
+/// owner's table once it converts, so the review made on it saves.
+#[gpui::test]
+fn a_review_of_a_document_converted_on_open_saves(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/reference.pdf");
+    let id = {
+        let vault = open_vault(dir.path());
+        let new = NewDocument {
+            project: None,
+            title: "reference".into(),
+            source_kind: SourceKind::Pdf,
+            origin: DocumentOrigin::Ordinary,
+            markdown: String::new(),
+        };
+        let info = mdoc_vault::OriginalInfo {
+            file_name: "reference.pdf".into(),
+            ..mdoc_vault::OriginalInfo::default()
+        };
+        let source = std::fs::File::open(&pdf).unwrap();
+        vault.import_document(new, source, info).unwrap().id
+    };
+    let (tabs, cx) = boot_on(cx, dir.path(), Session::default());
+    let vault_id = mdoc_store::document_id::VaultId::parse(&id).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(vault_id, window, cx)
+    });
+    cx.run_until_parked();
+    wait(cx, 1000);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        let text = view.editor.read(cx).text().to_string();
+        let start = text.find(char::is_alphabetic).expect("converted text");
+        let end = start + text[start..].find(|c: char| !c.is_alphabetic()).unwrap();
+        view.pii.set_reviewing(true);
+        (view.pii.review_mut())
+            .add_manual(&text, start..end, mdoc_pii::Category::Person)
+            .unwrap();
+        view.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    cx.run_until_parked();
+    wait(cx, 1000);
+    let saved = open_vault(dir.path()).document(&id).unwrap();
+    assert!(!saved.unconverted);
+    assert!(saved.review.is_some_and(|review| review.applied.len() == 1));
+}

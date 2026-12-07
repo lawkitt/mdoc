@@ -39,19 +39,20 @@ impl DocumentView {
     /// A Vault document's stored review (format 3), back over the text it
     /// was saved with, its names read through its door, its owner's table.
     /// It is the review as last written, so it is no edit to save. A review
-    /// that no longer fits the text, or with no Vault door, is dropped: the
-    /// document then opens as if never scanned.
+    /// that does not open (it no longer fits the text, names what the
+    /// table lacks, or has no Vault door) opens nothing, and no save
+    /// replaces it (names-saved.md, `restore`).
     pub(crate) fn restore_stored_review(
         &mut self,
         saved: mdoc_pii::saved::v3::SavedReview,
         cx: &mut Context<Self>,
     ) {
-        let Some(names) = self.pii.vault_names() else {
-            return;
-        };
         let editor = self.editor.read(cx);
-        let Ok(review) = Review::restore_names(saved, editor.text(), names, editor.history_id())
-        else {
+        let restored = (self.pii.vault_names()).and_then(|names| {
+            Review::restore_names(saved, editor.text(), names, editor.history_id()).ok()
+        });
+        let Some(review) = restored else {
+            self.pii.unopened = true;
             return;
         };
         self.pii.replace_review(review);
@@ -134,6 +135,7 @@ impl DocumentView {
         self.pii.scans.clear();
         self.pii.dismiss_popup();
         self.pii.error = None;
+        self.pii.unopened = false;
         self.pii.mapping = mapping::MappingUi::new(self.theme.clone(), cx);
         self.pii.decisions.clear();
         // The new review lists nothing; what the old one put on the Project's
