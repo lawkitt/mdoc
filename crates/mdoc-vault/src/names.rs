@@ -10,6 +10,7 @@
 //! for a review begun before the Vault.
 mod admit;
 mod moving;
+mod replies;
 mod rules;
 #[cfg(test)]
 mod tests;

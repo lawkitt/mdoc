@@ -29,17 +29,14 @@ const COMMIT_ID: &str = "commit";
 const STAGED: &str = "commit";
 
 /// One record a commit writes or removes.
-#[cfg_attr(not(test), expect(dead_code, reason = "the move commits (#1595 c)"))]
 pub(crate) enum Entry {
     Put {
         kind: ObjectKind,
         id: String,
         plain: Vec<u8>,
     },
-    Remove {
-        kind: ObjectKind,
-        id: String,
-    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "the move commits (#1595 c)"))]
+    Remove { kind: ObjectKind, id: String },
 }
 
 /// `commit.enc`: what the commit publishes, and no record.
@@ -59,7 +56,6 @@ impl Vault {
     /// past about a million entries it is `TooLarge` for `commit.enc`
     /// (#1527 Decision 103). Each object once; a Project, Document, Reply
     /// or table of names.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the move commits (#1595 c)"))]
     pub(crate) fn commit(
         &self,
         lock: &WriteLock<'_>,

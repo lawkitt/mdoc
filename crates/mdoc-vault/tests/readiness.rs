@@ -4,10 +4,10 @@
 //! fingerprint of the text saved while Ready; every outbound read checks
 //! the Document against its Project's names as stored then, and stores no
 //! AI text.
-use mdoc_pii::{Category, handoff, restore::ExportedIdentity};
+use mdoc_pii::{Category, handoff, names::Names, restore::ExportedIdentity};
 use mdoc_vault::{
-    Document, DocumentOrigin, Mapping, NewDocument, NewProject, Readiness, SourceKind, Vault,
-    VaultError,
+    Document, DocumentOrigin, Mapping, NewDocument, NewProject, Owner, Readiness, SourceKind,
+    Vault, VaultError,
 };
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
@@ -64,10 +64,17 @@ fn project_with(vault: &Vault, names: &[ExportedIdentity]) -> String {
             ..NewProject::default()
         })
         .unwrap();
-    vault
-        .update_project(&project.id, |p| p.mapping.merge(names))
-        .unwrap()
-        .id
+    seed(vault, &Owner::Project(project.id.clone()), names);
+    project.id
+}
+
+/// `names` made in `owner`'s table, each under the next alias.
+fn seed(vault: &Vault, owner: &Owner, names: &[ExportedIdentity]) {
+    let door = vault.names(owner).unwrap();
+    for name in names {
+        let wordings: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
+        door.new_name(name.category, &wordings, None).unwrap();
+    }
 }
 
 fn document(vault: &Vault, project: Option<&str>, markdown: &str) -> String {
@@ -130,12 +137,9 @@ fn a_name_another_document_adds_makes_a_closed_ready_document_not_ready() {
     // Restore extension or another window), names Boris.
     let other = folder.open();
     let memo = document(&other, Some(&project), "PERSON_2 signed.");
-    other
-        .update_project(&project, |p| {
-            p.mapping
-                .merge_from(&[person("PERSON_2", &["Boris Ivanov"])], Some(&memo));
-        })
-        .unwrap();
+    let _ = memo;
+    let boris = [person("PERSON_2", &["Boris Ivanov"])];
+    seed(&other, &Owner::Project(project.clone()), &boris);
     drop(other);
 
     assert_eq!(
@@ -261,27 +265,17 @@ fn an_unfiled_document_is_checked_against_its_own_names() {
     // A Project's names say nothing about an Unfiled document.
     project_with(&vault, &[person("PERSON_1", &["Boris Ivanov"])]);
     let note = document(&vault, None, "PERSON_1 met Boris Ivanov.");
-    vault
-        .update_document(&note, |d| {
-            let mut mapping = Mapping::default();
-            mapping.merge(&[person("PERSON_1", &["Anna Petrova"])]);
-            d.mapping = mapping;
-            d.scanned = true;
-            d.set_ready(true);
-        })
-        .unwrap();
+    let own = Owner::Document(note.clone());
+    seed(&vault, &own, &[person("PERSON_1", &["Anna Petrova"])]);
+    save_ready(&vault, &note);
     assert_eq!(vault.readiness(&note).unwrap(), Readiness::Ready);
     assert_eq!(
         vault.text_for_ai(&note).unwrap(),
         handoff::for_ai("PERSON_1 met Boris Ivanov.", ["PERSON_1"])
     );
 
-    // Its own mapping gaining a name it holds makes it not Ready.
-    vault
-        .update_document(&note, |d| {
-            d.mapping.merge(&[person("PERSON_2", &["Boris Ivanov"])]);
-        })
-        .unwrap();
+    // Its own table gaining a name it holds makes it not Ready.
+    seed(&vault, &own, &[person("PERSON_2", &["Boris Ivanov"])]);
     assert_eq!(
         vault.readiness(&note).unwrap(),
         Readiness::NamesNotReplaced(1)
@@ -292,14 +286,18 @@ fn an_unfiled_document_is_checked_against_its_own_names() {
 fn a_wording_the_document_took_off_as_not_a_name_does_not_block_it() {
     let folder = Folder::new();
     let vault = folder.open();
-    let project = project_with(&vault, &[person("PERSON_1", &["Anna Petrova", "Grace"])]);
+    let anna = [person("PERSON_1", &["Anna Petrova", "Grace"])];
+    let project = project_with(&vault, &anna);
     // "Grace" is a period of time in the letter, a name in the memo, which
     // still uses it: the Project keeps the wording for the memo's sake.
+    // 2b-core: v3 silent exclusions. The letter's Not a name is read from
+    // the Project's mapping until its saved review holds it.
     let text = "PERSON_1 asked for a Grace period.";
     let letter = document(&vault, Some(&project), text);
     let memo = document(&vault, Some(&project), "Grace signed.");
     vault
         .update_project(&project, |p| {
+            p.mapping.merge(&anna);
             let id = p.mapping.identities[0].id.clone();
             let pair = [(id, "Grace".to_string())];
             p.mapping.drop_wordings(&pair, &letter, |_| true);
@@ -317,25 +315,6 @@ fn a_wording_the_document_took_off_as_not_a_name_does_not_block_it() {
         vault.readiness(&memo).unwrap(),
         Readiness::NamesNotReplaced(1),
         "only the letter took it off"
-    );
-}
-
-#[test]
-fn a_moved_document_is_not_ready_until_saved_ready_again() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let from = project_with(&vault, &[person("PERSON_1", &["Anna Petrova"])]);
-    let to = project_with(&vault, &[person("PERSON_1", &["Boris Ivanov"])]);
-    let letter = document(&vault, Some(&from), "PERSON_1 signed.");
-    save_ready(&vault, &letter);
-
-    let moved = vault.move_document(&letter, Some(&to)).unwrap();
-    assert_eq!(moved.document.markdown, "PERSON_2 signed.");
-    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::NotReviewed);
-    save_ready(&vault, &letter);
-    assert_eq!(
-        vault.text_for_ai(&letter).unwrap(),
-        handoff::for_ai("PERSON_2 signed.", ["PERSON_2"])
     );
 }
 

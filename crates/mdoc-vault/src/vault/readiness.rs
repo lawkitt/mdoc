@@ -9,7 +9,11 @@
 //! Document adds to the Project makes this one not Ready without touching
 //! its file.
 use super::Vault;
-use crate::{VaultError, mapping::Mapping, records::Document};
+use crate::{
+    VaultError,
+    names::{self, NamesTable, Owner},
+    records::Document,
+};
 use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
 use sha2::Digest;
 
@@ -87,18 +91,18 @@ impl Document {
         self.ready_fingerprint = ready.then(|| fingerprint(&self.markdown));
     }
 
-    /// Its readiness against `mapping`, the names its Project knows now.
-    /// Saved Ready unscanned, it counts only once the user checked its
-    /// names (item 48): one saved by hand below the floor before that
-    /// check existed is not Ready.
-    fn readiness(&self, mapping: &Mapping) -> Readiness {
+    /// Its readiness against `known`, the names its owner's table holds
+    /// now as it reads them. Saved Ready unscanned, it counts only once the
+    /// user checked its names (item 48): one saved by hand below the floor
+    /// before that check existed is not Ready.
+    fn readiness(&self, known: &Known) -> Readiness {
         let Some(saved) = self.ready_fingerprint.as_deref() else {
             return Readiness::NotReviewed;
         };
         if !self.scanned && !self.names_checked_by_hand {
             return Readiness::NotReviewed;
         }
-        match known_names(self, mapping).known_names(&self.markdown) {
+        match RestoreMap::new(known.identities.clone()).known_names(&self.markdown) {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,
             0 => Readiness::ChangedSinceReview,
             missed => Readiness::NamesNotReplaced(missed),
@@ -106,51 +110,57 @@ impl Document {
     }
 }
 
-/// The names `mapping` knows as `document` reads them: without the wordings
-/// it took off as Not a name that the mapping keeps for another Document's
-/// sake, as it reopens without them.
-fn known_names(document: &Document, mapping: &Mapping) -> RestoreMap {
-    RestoreMap::new(known_identities(document, mapping))
+/// The names a document is checked against, read with it under one lock.
+struct Known {
+    /// Every wording of its owner's table but those it marked Not a name.
+    identities: Vec<ExportedIdentity>,
+    /// Every one, for the aliases a reopened document relinks.
+    exported: Vec<ExportedIdentity>,
+    /// The revision of the table read.
+    revision: u64,
 }
 
-/// [`known_names`]' identities.
-fn known_identities(document: &Document, mapping: &Mapping) -> Vec<ExportedIdentity> {
-    let left_off = mapping.not_names_of(&document.id);
-    (mapping.exported().into_iter())
-        .filter_map(|mut identity| {
-            let id = identity.id.clone();
-            (identity.originals)
-                .retain(|o| !left_off.iter().any(|(i, w)| *i == id && w == o.as_ref()));
-            (!identity.originals.is_empty()).then_some(identity)
-        })
-        .collect()
+impl Known {
+    /// `table` as `document` reads it: without the wordings it marked Not
+    /// a name (`not_names`), which the table keeps for another document's
+    /// sake, as it reopens without them.
+    fn of(table: &NamesTable, not_names: &[String]) -> Self {
+        let exported = table.exported();
+        let identities = (exported.iter().cloned())
+            .filter_map(|mut identity| {
+                (identity.originals).retain(|o| !not_names.iter().any(|w| w == o.as_ref()));
+                (!identity.originals.is_empty()).then_some(identity)
+            })
+            .collect();
+        Self {
+            identities,
+            exported,
+            revision: table.revision,
+        }
+    }
 }
 
 impl Vault {
     /// The names [`Self::readiness`] checks the Document `id` against: its
-    /// Project's, or its own mapping's while Unfiled, without the wordings
+    /// Project's table's, or its own while Unfiled, without the wordings
     /// it took off as Not a name. A selection copied by hand is checked
     /// against them (`mdoc_pii::selection`); excluded from AI does not stop
     /// that. The Document and the names are read under the write lock, so
     /// they are one moment's (#1198).
     pub fn known_identities(&self, id: &str) -> Result<Vec<ExportedIdentity>, VaultError> {
-        let (document, mapping) = {
-            let _lock = self.held_lock()?;
-            let document = self.document(id)?;
-            let mapping = self.mapping_of(&document)?;
-            (document, mapping)
-        };
-        Ok(known_identities(&document, &mapping))
+        let _lock = self.held_lock()?;
+        let document = self.document(id)?;
+        Ok(self.known_of(&document)?.identities)
     }
 
     /// Whether the Document `id`, as stored, may leave for an AI now:
-    /// checked against the names its Project, or its own mapping while
-    /// Unfiled, holds now. Writes nothing. A Project that does not open
+    /// checked against the names its Project's table, or its own while
+    /// Unfiled, holds now, read under one lock with it. Writes nothing. A Project that does not open
     /// fails the check with its error.
     pub fn readiness(&self, id: &str) -> Result<Readiness, VaultError> {
+        let _lock = self.access.lock_unless_held()?;
         let document = self.document(id)?;
-        let mapping = self.mapping_of(&document)?;
-        Ok(document.readiness(&mapping))
+        Ok(document.readiness(&self.known_of(&document)?))
     }
 
     /// What Copy for AI, Share, the shelf and MCP send for the Document
@@ -162,14 +172,14 @@ impl Vault {
     /// moment's: no write lands between the two reads (#1198). The lock is
     /// held for the two reads only, not for the check.
     pub fn text_for_ai(&self, id: &str) -> Result<String, VaultError> {
-        let (document, mapping) = {
+        let (document, known) = {
             let _lock = self.held_lock()?;
             let document = self.document(id)?;
             #[cfg(test)]
             tests::between_reads();
             self.checkable(document)?
         };
-        match checked_for_ai(document, &mapping) {
+        match checked_for_ai(document, &known) {
             Ok(checked) => Ok(checked.note + &checked.markdown),
             Err(not) => Err(VaultError::NotReady(not)),
         }
@@ -184,7 +194,7 @@ impl Vault {
     /// are one moment's (#1198); the check runs once it is released. Its
     /// counts come from the record checked.
     pub fn text_for_ai_in(&self, project: &str, id: &str) -> Result<AiRead, VaultError> {
-        let (document, mapping, at) = {
+        let (document, known, at) = {
             let _lock = self.write_lock()?;
             let document = self.document(id)?;
             if document.project.as_deref() != Some(project) {
@@ -198,19 +208,19 @@ impl Vault {
             if document.exclude_from_ai {
                 return Err(VaultError::ExcludedFromAi);
             }
-            let names = self.names_revision(project)?;
+            let (document, known) = self.checkable(document)?;
             let project = self.project(project)?;
             let at = ReadAt {
                 document: document.revision,
                 project: project.revision,
-                names,
+                names: known.revision,
             };
-            (document, project.mapping, at)
+            (document, known, at)
         };
         let chars = document.markdown.chars().count();
         let words = document.markdown.split_whitespace().count();
         Ok(AiRead {
-            checked: checked_for_ai(document, &mapping),
+            checked: checked_for_ai(document, &known),
             chars,
             words,
             at,
@@ -223,14 +233,14 @@ impl Vault {
         Ok(crate::names::read_table(&self.access, &owner)?.revision)
     }
 
-    /// `document` and the names its Project holds now, unless it is
-    /// excluded from AI.
-    fn checkable(&self, document: Document) -> Result<(Document, Mapping), VaultError> {
+    /// `document` and the names its owner's table holds now, unless it is
+    /// excluded from AI; `.lock` held.
+    fn checkable(&self, document: Document) -> Result<(Document, Known), VaultError> {
         if document.exclude_from_ai {
             return Err(VaultError::ExcludedFromAi);
         }
-        let mapping = self.mapping_of(&document)?;
-        Ok((document, mapping))
+        let known = self.known_of(&document)?;
+        Ok((document, known))
     }
 
     /// The name Document `id` leaves under with [`Self::text_for_ai`]'s
@@ -257,26 +267,38 @@ impl Vault {
         ))
     }
 
-    /// The mapping `document`'s names live in: its Project's as stored now,
-    /// or its own while Unfiled.
-    fn mapping_of(&self, document: &Document) -> Result<Mapping, VaultError> {
-        match &document.project {
-            Some(project) => Ok(self.project(project)?.mapping),
-            None => Ok(document.mapping.clone()),
-        }
+    /// The names `document` is checked against: its Project's table as
+    /// stored now, or its own while Unfiled; `.lock` held.
+    fn known_of(&self, document: &Document) -> Result<Known, VaultError> {
+        let (owner, mapping) = match &document.project {
+            Some(project) => (
+                Owner::Project(project.clone()),
+                self.project(project)?.mapping,
+            ),
+            None => (
+                Owner::Document(document.id.clone()),
+                document.mapping.clone(),
+            ),
+        };
+        let table = names::read_table(&self.access, &owner)?;
+        // 2b-core: v3 silent exclusions
+        let not_names: Vec<String> = (mapping.not_names_of(&document.id).into_iter())
+            .map(|(_, wording)| wording) // 2b-core: v3 silent exclusions
+            .collect();
+        Ok(Known::of(&table, &not_names))
     }
 }
 
-/// The one outbound check: `document`'s readiness against `mapping`, the
-/// names its Project held when it was read.
-fn checked_for_ai(document: Document, mapping: &Mapping) -> Result<AiText, Readiness> {
-    match document.readiness(mapping) {
+/// The one outbound check: `document`'s readiness against `known`, the
+/// names its owner held when it was read.
+fn checked_for_ai(document: Document, known: &Known) -> Result<AiText, Readiness> {
+    match document.readiness(known) {
         Readiness::Ready => {}
         not => return Err(not),
     }
     // The aliases a reopened document relinks as applied, as the editor's
     // Copy for AI names them.
-    let names = RestoreMap::new(mapping.exported());
+    let names = RestoreMap::new(known.exported.clone());
     let note = mdoc_pii::handoff::note_for(names.exact_aliases(&document.markdown));
     Ok(AiText {
         note,
@@ -304,12 +326,13 @@ fn utc_date(seconds: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::names::Owner;
     use crate::{
         NewDocument, NewProject, Readiness, Vault, VaultError,
         records::{DocumentOrigin, SourceKind},
     };
-    use mdoc_pii::{Category, restore::ExportedIdentity};
-    use std::{cell::RefCell, fs::TryLockError, sync::Arc, sync::mpsc};
+    use mdoc_pii::{Category, names::Names};
+    use std::{cell::RefCell, fs::TryLockError, sync::mpsc};
 
     type Meanwhile = Box<dyn FnOnce()>;
 
@@ -325,16 +348,12 @@ mod tests {
         }
     }
 
-    fn person(alias: &str, original: &str) -> ExportedIdentity {
-        ExportedIdentity {
-            id: String::new(),
-            absorbed: Vec::new(),
-            alias: alias.into(),
-            previous: Vec::new(),
-            category: Category::Person,
-            custom: false,
-            originals: vec![Arc::from(original)],
-        }
+    /// A new Person in `owner`'s table, named `wording`, under the next
+    /// alias.
+    fn name(vault: &Vault, owner: &Owner, wording: &str) {
+        (vault.names(owner).unwrap())
+            .new_name(Category::Person, &[wording], None)
+            .unwrap();
     }
 
     /// #1198: another handle takes a name out of the text and then forgets
@@ -354,10 +373,8 @@ mod tests {
         }))
         .unwrap()
         .id;
-        (vault.update_project(&project, |p| {
-            p.mapping.merge(&[person("PERSON_1", "Anna Petrova")])
-        }))
-        .unwrap();
+        let owner = Owner::Project(project.clone());
+        name(&vault, &owner, "Anna Petrova");
         let letter = (vault.create_document(NewDocument {
             project: Some(project.clone()),
             title: "Letter".into(),
@@ -372,10 +389,7 @@ mod tests {
             d.set_ready(true);
         }))
         .unwrap();
-        (vault.update_project(&project, |p| {
-            p.mapping.merge(&[person("PERSON_2", "Boris Ivanov")])
-        }))
-        .unwrap();
+        name(&vault, &owner, "Boris Ivanov");
         assert_eq!(
             vault.readiness(&letter).unwrap(),
             Readiness::NamesNotReplaced(1)
@@ -410,14 +424,9 @@ mod tests {
                 }
                 (other.update_document(&letter, |d| d.markdown = "PERSON_1 met PERSON_2.".into()))
                     .unwrap();
-                (other.update_project(&project, |p| {
-                    assert!(
-                        p.forget_identity(
-                            &p.mapping.identity_named("PERSON_2").unwrap().id.clone()
-                        )
-                    )
-                }))
-                .unwrap();
+                let door = other.names(&Owner::Project(project)).unwrap();
+                door.forget(&door.alias_holder("PERSON_2").unwrap())
+                    .unwrap();
                 if free {
                     tried.send(true).unwrap();
                 }
@@ -454,10 +463,8 @@ mod tests {
         }))
         .unwrap()
         .id;
-        (vault.update_project(&project, |p| {
-            p.mapping.merge(&[person("PERSON_1", "Anna Petrova")])
-        }))
-        .unwrap();
+        let owner = Owner::Project(project.clone());
+        name(&vault, &owner, "Anna Petrova");
         let new = |project: Option<String>| {
             (vault.create_document(NewDocument {
                 project,
@@ -472,10 +479,7 @@ mod tests {
         let filed = new(Some(project));
         (vault.update_document(&filed, |d| d.exclude_from_ai = true)).unwrap();
         let unfiled = new(None);
-        (vault.update_document(&unfiled, |d| {
-            d.mapping.merge(&[person("PERSON_1", "Boris Ivanov")])
-        }))
-        .unwrap();
+        name(&vault, &Owner::Document(unfiled.clone()), "Boris Ivanov");
         let originals = |id: &str| -> Vec<String> {
             (vault.known_identities(id).unwrap().into_iter())
                 .flat_map(|i| i.originals)

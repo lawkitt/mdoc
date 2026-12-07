@@ -160,6 +160,15 @@ impl ReplyMap {
         }
     }
 
+    /// `map`, read token by token: each token's span and its identity in
+    /// `map`.
+    pub(crate) fn read(map: RestoreMap, tokens: Vec<(Range<usize>, Option<usize>)>) -> Self {
+        Self {
+            map,
+            tokens: Some(tokens),
+        }
+    }
+
     /// The identities it restores with.
     pub fn identities(&self) -> &[ExportedIdentity] {
         self.map.identities()
@@ -581,70 +590,6 @@ impl Mapping {
         ends.into_iter()
             .map(|end| end.map_or(0, |(end, _)| end))
             .collect()
-    }
-
-    /// What each alias token of `reply` means in this mapping, read as a
-    /// [`RestoreMap`] of it reads them: current aliases before earlier ones,
-    /// forgotten identities left out. One binding per alias, in the order
-    /// the reply first uses it. For a reply with no tab to say what its
-    /// tokens meant: the Restore extension's and `deliver_reply`'s.
-    pub fn bindings(&self, reply: &str) -> Vec<Binding> {
-        self.read_aliases(reply).0
-    }
-
-    /// [`Self::bindings`] token by token, as a reply is saved since #1595:
-    /// each alias token of `reply` with the identity its alias is bound to,
-    /// `None` for one that names no one here.
-    pub fn name_tokens(&self, reply: &str) -> Vec<NameToken> {
-        self.read_aliases(reply).1
-    }
-
-    fn read_aliases(&self, reply: &str) -> (Vec<Binding>, Vec<NameToken>) {
-        // Each identity's own aliases, restored as the one it shows as: a
-        // merged one's alias still names it.
-        let live: Vec<(&Identity, ExportedIdentity)> = (self.identities.iter())
-            .filter_map(|identity| Some((identity, self.export_of(&self.root(identity).id)?)))
-            .collect();
-        // One entry per alias, so a token tells which alias it read.
-        let current = live
-            .iter()
-            .map(|(identity, e)| (identity, e, &identity.alias, identity.custom));
-        let earlier = live.iter().flat_map(|(identity, e)| {
-            (identity.previous.iter()).map(move |alias| (identity, e, alias, false))
-        });
-        let entries: Vec<_> = current.chain(earlier).collect();
-        let map = RestoreMap::new(
-            (entries.iter())
-                .map(|(_, e, alias, custom)| single(e, alias, *custom))
-                .collect(),
-        );
-        // An alias as written names its holder: the matcher reads a looser
-        // spelling of a generated alias first (names-replies.md).
-        let mut exact: HashMap<&str, usize> = HashMap::new();
-        for (at, (_, _, alias, _)) in entries.iter().enumerate() {
-            exact.entry(alias.as_str()).or_insert(at);
-        }
-        let mut bindings: Vec<Binding> = Vec::new();
-        let mut tokens: Vec<NameToken> = Vec::new();
-        for token in map.tokens(reply) {
-            let written = reply.get(token.range.clone()).and_then(|t| exact.get(t));
-            let read = written.copied().or(token.identity).map(|at| entries[at]);
-            let name = read.map(|(identity, _, alias, custom)| {
-                match bindings.iter().find(|b| b.alias == *alias) {
-                    Some(binding) => binding.identity.clone(),
-                    None => {
-                        bindings.push(Binding {
-                            alias: alias.clone(),
-                            identity: identity.id.clone(),
-                            custom,
-                        });
-                        identity.id.clone()
-                    }
-                }
-            });
-            tokens.push(NameToken::new(token.range.start, token.range.end, name));
-        }
-        (bindings, tokens)
     }
 
     /// What a reply saved with `bindings` restores with: each bound
