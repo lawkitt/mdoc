@@ -1327,3 +1327,39 @@ fn a_save_never_gives_its_revision_to_a_tab_with_other_text(cx: &mut TestAppCont
         (written.revision, written.markdown.as_str())
     );
 }
+
+/// #1731's review, finding 6: an Unfiled document renders its review as
+/// its table shows its names now when it opens, as a Project's member does.
+/// Renamed through another handle while it was closed, it reopens showing
+/// the new alias and saves the text it shows.
+#[gpui::test]
+fn an_unfiled_document_reopens_with_a_name_renamed_elsewhere(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    settle(cx);
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let id = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
+    assert_eq!(text_of(&tabs, cx), "PERSON_1 met ORG_1.");
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+    cx.run_until_parked();
+
+    let root = vault(&tabs, cx).root().to_path_buf();
+    let other = Vault::open(&root, &[3; 32]).unwrap();
+    let owner = mdoc_vault::Owner::Document(id.as_str().to_string());
+    let door = other.names_of(id.as_str(), &owner).unwrap();
+    let person = (door.names().into_iter())
+        .find(|name| name.alias == "PERSON_1")
+        .unwrap();
+    door.rename(&person.id, "CLIENT").unwrap();
+
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(id.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(text_of(&tabs, cx), "CLIENT met ORG_1.");
+    settle(cx);
+    assert_eq!(
+        other.document(id.as_str()).unwrap().markdown,
+        "CLIENT met ORG_1."
+    );
+}
