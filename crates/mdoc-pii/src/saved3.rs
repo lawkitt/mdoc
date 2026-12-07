@@ -947,12 +947,40 @@ impl SavedReview {
                 views[&occurrence.name.name].alias.clone()
             };
             let identity = store.identity(&occurrence.name.name);
-            steps.push(SavedStep {
-                identity,
-                before,
-                after: alias,
-                category: views[&occurrence.name.name].category,
-                predecessor: None,
+            let category = views[&occurrence.name.name].category;
+            // Text that is the alias of the group a merged name shows as
+            // was a merge's edit: a step on the group after the name's
+            // own, as the merge leaves it, so the name claims no alias of
+            // its group's.
+            let root = store.root(&occurrence.name.name);
+            let own = &views[&occurrence.name.name].alias;
+            let predecessor =
+                (root != occurrence.name.name && alias == store.view(&root).alias && alias != *own)
+                    .then(|| {
+                        steps.push(SavedStep {
+                            identity,
+                            before: before.clone(),
+                            after: own.clone(),
+                            category,
+                            predecessor: None,
+                        });
+                        steps.len() - 1
+                    });
+            steps.push(match predecessor {
+                Some(at) => SavedStep {
+                    identity: store.identity(&root),
+                    before: own.clone(),
+                    after: alias,
+                    category,
+                    predecessor: Some(at),
+                },
+                None => SavedStep {
+                    identity,
+                    before,
+                    after: alias,
+                    category,
+                    predecessor: None,
+                },
             });
             applied.push(Applied2 {
                 id: occurrence.id,

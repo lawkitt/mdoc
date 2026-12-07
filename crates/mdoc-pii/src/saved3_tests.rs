@@ -1659,3 +1659,26 @@ fn a_left_off_wording_is_still_proposed_in_the_session() {
     review.add_manual(text, 0..7, Category::Person).unwrap();
     assert!(review.save_names(text).unwrap().left_off.is_empty());
 }
+
+/// #1589, a1, property test seeds 103 and 1: an occurrence a merge moved
+/// to its group reopens as the merge left it, a step on the group after
+/// its name's own, so the merged name claims no alias of its group's.
+#[test]
+fn a_merged_occurrence_reopens_claiming_only_its_groups_alias() {
+    let (mut review, text, door, [(ann, _), (bob, _)]) = ann_and_bob();
+    review.merge_identity(ann, bob).unwrap();
+    let (plans, _) = review.merged_occurrences(&[(ann, bob)]);
+    let text = review.rewrite(&text, &plans, 1);
+    assert_eq!(text, "PERSON_2 met PERSON_2.");
+    let saved = review.save_names(&text).unwrap();
+    let reopened = Review::restore_names(saved, &text, door, 0).unwrap();
+    let claims: Vec<(String, NameId)> = (reopened.export_identities().into_iter())
+        .flat_map(|identity| {
+            let aliases = std::iter::once(identity.alias).chain(identity.previous);
+            aliases.map(move |alias| (alias, identity.id.clone()))
+        })
+        .collect();
+    let holders = (claims.iter()).filter(|(alias, _)| alias == "PERSON_2");
+    assert_eq!(holders.count(), 1, "{claims:?}");
+    assert!(reopened.render(&text).is_empty());
+}

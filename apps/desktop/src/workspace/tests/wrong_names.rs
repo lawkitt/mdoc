@@ -2688,6 +2688,23 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 0, 1, true),
         ],
     ),
+    // Three documents moved into one Project, whose links win: a reopened
+    // review gave a linked name's occurrence its group's alias as the
+    // name's own, so PERSON_1 named two ids. Fixed by reopening that edit
+    // as a step on the group, as a merge leaves it (#1589, a1).
+    (
+        1,
+        &[
+            op(Mark, 0, 0, true),
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+        ],
+    ),
     (
         139,
         &[
