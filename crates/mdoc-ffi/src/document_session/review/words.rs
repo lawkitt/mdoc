@@ -348,16 +348,12 @@ mod tests {
             ])
         );
         // The identity lists the new wording, not the old one.
-        let rows = document.review.export_identities();
+        document.sync_ids();
+        let rows =
+            crate::document_session::snapshot::of("", &Default::default(), &document, None, true)
+                .identities;
         let person = rows.iter().find(|r| r.alias == "PERSON_1").unwrap();
-        assert_eq!(
-            person
-                .originals
-                .iter()
-                .map(|o| o.as_ref())
-                .collect::<Vec<_>>(),
-            [NAME]
-        );
+        assert_eq!(person.originals, [NAME]);
         // One step, named for the new words, focused on them.
         let (step, focus) = document.undo_step().unwrap();
         assert_eq!(step.kind, StepKind::FixWords);
@@ -443,10 +439,10 @@ mod tests {
         };
         let before = applied(&document);
         let undo = document.undo.len();
-        let person = (document.review.export_identities().into_iter())
-            .find(|i| i.alias == "PERSON_1")
+        let names = document.review.names();
+        names
+            .forget(&names.alias_holder("PERSON_1").unwrap())
             .unwrap();
-        document.review.names().forget(&person.id).unwrap();
         let alias = at(&text, "PERSON_1", 1);
         let draft = document.draft(&alias).unwrap();
         let words = at(&draft.text, NAME, 0);
@@ -470,10 +466,10 @@ mod tests {
                 .collect()
         };
         let before = kept(&document);
-        let person = (document.review.export_identities().into_iter())
-            .find(|i| i.alias == "PERSON_1")
+        let names = document.review.names();
+        names
+            .forget(&names.alias_holder("PERSON_1").unwrap())
             .unwrap();
-        document.review.names().forget(&person.id).unwrap();
         assert!(document.fix_words(first, at(&text, NAME, 0)).is_err());
         assert_eq!(kept(&document), before);
     }

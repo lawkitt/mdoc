@@ -1265,19 +1265,19 @@ mod tests {
             identity(&document, "Bo Lee"),
         );
         document.link(ann, bo).unwrap();
-        let wordings = |document: &ReviewText| -> Vec<String> {
-            document
-                .review
-                .export_identities()
+        let wordings = |document: &mut ReviewText| -> Vec<String> {
+            document.sync_ids();
+            super::super::snapshot::of("", &Default::default(), document, None, true)
+                .identities
                 .into_iter()
-                .flat_map(|e| e.originals.into_iter().map(|o| o.to_string()))
+                .flat_map(|row| row.originals)
                 .collect()
         };
-        assert!(wordings(&document).contains(&"Ann Lee".to_string()));
+        assert!(wordings(&mut document).contains(&"Ann Lee".to_string()));
         document
             .not_a_name(range(text, "Ann Lee", 0), Scope::This)
             .unwrap();
-        assert_eq!(wordings(&document), ["Bo Lee"]);
+        assert_eq!(wordings(&mut document), ["Bo Lee"]);
     }
 
     /// This one takes off only that mark; a mark from a selection goes the
@@ -1382,9 +1382,11 @@ mod tests {
         document.link(identities[1], identities[0]).unwrap();
         assert_eq!(document.text, "PERSON_1 met PERSON_1.");
         assert_eq!(document.review.active_identities(), [identities[0]]);
-        // The retired alias still restores.
-        let exported = document.review.export_identities();
-        assert_eq!(exported[0].previous, ["PERSON_2"]);
+        // The merged name keeps its alias, so it still restores.
+        let names = document.door.names();
+        let held = names.alias_holder("PERSON_2").unwrap();
+        let root = names.alias_holder("PERSON_1").unwrap();
+        assert_eq!(names.name(&held).unwrap().merged_into, Some(root));
     }
 
     // ---- Undo, redo and the identity tools -------------------------
@@ -1434,7 +1436,9 @@ mod tests {
     }
 
     fn id_of(document: &ReviewText, alias: &str) -> u64 {
-        document.review.identity_by_alias(alias).unwrap()
+        (document.review.active_identities().into_iter())
+            .find(|id| document.review.identity(*id).unwrap().alias == alias)
+            .unwrap()
     }
 
     fn aliases(document: &mut ReviewText) -> Vec<String> {
