@@ -145,11 +145,12 @@ impl std::error::Error for Unrecorded {}
 /// the first of its keys whose live name holds it; one only forgotten
 /// names held is left out, with its mentions, and one no name holds keeps
 /// its category instead. A replaced occurrence names `taken[id]`, the name
-/// its step took it from, while that is the table's.
+/// its step took it from, while that is the table's; a pinned one the door
+/// refused a name is [`Unrecorded`].
 fn by_name(
     saved: &Saved2,
     names: &dyn Names,
-    taken: &HashMap<u64, NameRef>,
+    taken: &HashMap<u64, Option<NameRef>>,
 ) -> Result<SavedReview, Unrecorded> {
     let identities: HashMap<u64, &Identity> = saved.identities.iter().map(|i| (i.id, i)).collect();
     // An identity's key, if the table knows it: a key the door refused to
@@ -270,9 +271,13 @@ fn by_name(
         };
         let mut keys = keys_of(identity);
         keys.extend(key(first.identity));
-        let name = (taken.get(&occurrence.id).filter(ours).cloned())
-            .or_else(|| refer(&keys, &first.before))
-            .ok_or_else(|| Unrecorded(occurrence.range.clone()))?;
+        let unrecorded = || Unrecorded(occurrence.range.clone());
+        let name = match taken.get(&occurrence.id) {
+            Some(None) => return Err(unrecorded()),
+            Some(Some(name)) if ours(&name) => Some(name.clone()),
+            _ => None,
+        };
+        let name = (name.or_else(|| refer(&keys, &first.before))).ok_or_else(unrecorded)?;
         applied.push(SavedApplied {
             id: occurrence.id,
             range: occurrence.range.clone(),
@@ -365,11 +370,18 @@ impl Review {
         by_name(&self.save(), self.names.names.as_ref(), &self.taken())
     }
 
-    /// The name each replaced occurrence's step took it from.
-    fn taken(&self) -> HashMap<u64, NameRef> {
+    /// The name each replaced occurrence's step took it from, and none
+    /// for a pinned one whose name the door refused.
+    fn taken(&self) -> HashMap<u64, Option<NameRef>> {
         (self.tracking.applied.iter())
-            .filter_map(|applied| Some((applied.id, applied.step.name.clone()?)))
+            .filter(|applied| applied.step.pinned || applied.step.name.is_some())
+            .map(|applied| (applied.id, applied.step.name.clone()))
             .collect()
+    }
+
+    /// Whether identity `other`'s name is one of identity `identity`'s.
+    fn same_group(&self, identity: u64, other: u64) -> bool {
+        (self.identity(other)).is_some_and(|other| self.in_group(identity, &other.key))
     }
 
     /// The keys of identity `identity`'s names: its own, then those merged
@@ -416,21 +428,26 @@ impl Review {
             .map(|plan| {
                 let predecessor = self.tracking.at(&plan.range).map(|o| &o.step);
                 let wording = predecessor.map_or(plan.before.as_ref(), |step| step.original());
-                if let Some(pin) = self.tracking.assignment(&plan.range) {
-                    let key = self.identity(pin.identity).map(|i| i.key.as_str());
-                    let name = (pin.name.clone()).or_else(|| number(door, key?, wording));
-                    return (name, true);
+                // A pin's name is the one its wording was written into;
+                // none, when the door refused it, saves nothing (#1670's
+                // review, finding 5).
+                if let Some(pin) = (self.tracking.assignment(&plan.range))
+                    .filter(|pin| self.same_group(plan.identity, pin.identity))
+                {
+                    return (pin.name.clone(), true);
                 }
-                // A pinned step, or one whose name is still in this
-                // group, keeps its source: identity operations never move
-                // it. Otherwise the wording is read from its new group.
+                // A step whose name, or whose identity, is still in this
+                // group keeps its source: identity operations never move
+                // it, even under a policy staged before them (finding 1).
+                // A step moved to another name reads its wording from its
+                // new group (finding 3).
                 match predecessor {
-                    Some(step) if step.pinned => (step.name.clone(), true),
                     Some(step)
                         if (step.name.as_ref())
-                            .is_some_and(|name| self.in_group(plan.identity, &name.name)) =>
+                            .is_some_and(|name| self.in_group(plan.identity, &name.name))
+                            || self.same_group(plan.identity, step.identity) =>
                     {
-                        (step.name.clone(), false)
+                        (step.name.clone(), step.pinned)
                     }
                     _ => {
                         let name = source(plan.identity, wording)
@@ -460,13 +477,15 @@ impl Review {
             .map(|applied| (applied.id, applied.name.clone()))
             .collect();
         let saved = saved.format_2(text, names.as_ref())?;
-        // The proposals, which have no name yet, with their wordings.
-        let proposals: Vec<(u64, Category, Vec<String>)> = (saved.identities.iter())
+        // The proposals, which have no name yet, with their wordings and
+        // the variants that spell them.
+        type Wordings = Vec<(u64, String)>;
+        let proposals: Vec<(u64, Category, Wordings)> = (saved.identities.iter())
             .filter(|identity| identity.key.is_empty())
             .map(|identity| {
                 let wordings = (saved.variants.iter())
                     .filter(|v| v.identity == identity.id)
-                    .map(|v| v.original.clone());
+                    .map(|v| (v.id, v.original.clone()));
                 (identity.id, identity.category, wordings.collect::<Vec<_>>())
             })
             .filter(|(_, _, wordings)| !wordings.is_empty())
@@ -478,30 +497,64 @@ impl Review {
             step.name = taken.get(&applied.id).cloned();
             applied.step = Arc::new(step);
         }
+        // Each pin's name is the one of its identity's names holding its
+        // wording: its own, else the one merged into it that it was
+        // pinned under (#1670's review, finding 2).
+        let door = review.names.names.clone();
+        let names: Vec<Option<NameRef>> = (review.tracking.assignments.iter())
+            .map(|pin| {
+                let wording = match review.tracking.at(&pin.range) {
+                    Some(applied) => applied.step.original(),
+                    None => text.get(pin.range.clone())?,
+                };
+                (review.group_keys(pin.identity).iter())
+                    .find_map(|key| number(door.as_ref(), key, wording))
+            })
+            .collect();
+        for (pin, name) in review.tracking.assignments.iter_mut().zip(names) {
+            pin.name = name;
+        }
         // Each proposal takes a name (#1653, item 6): the one name that
         // holds its wording already, which a review of the same document
         // reopened before gave it, else a new one, as discovery names a
-        // wording it finds. Each spelling it has is the name's wording, as
-        // discovery remembers a spelling it finds of a known identity.
+        // wording it finds; a name this review has already, its identity
+        // (#1670's review, finding 6). Each spelling it has is the name's
+        // wording, as discovery remembers a spelling it finds of a known
+        // identity.
         for (id, category, wordings) in &proposals {
             let door = review.names.names.clone();
-            let held = (holder(door.as_ref(), *category, &wordings[0]))
-                .filter(|held| review.identity_by_key(&held.name).is_none())
-                .and_then(|held| Some((held.name.clone(), door.name(&held.name)?.alias)));
-            let (key, alias) = match held {
-                Some(held) => held,
-                None => review.issue(*category, Some(&wordings[0])),
+            let held = holder(door.as_ref(), *category, &wordings[0].1);
+            let id = match held
+                .as_ref()
+                .and_then(|held| review.identity_by_key(&held.name))
+            {
+                Some(existing) => {
+                    for (variant, _) in wordings {
+                        (review.link_variant(*variant, existing))
+                            .map_err(|_| RestoreError::Mismatch)?;
+                    }
+                    existing
+                }
+                None => {
+                    let held = held
+                        .and_then(|held| Some((held.name.clone(), door.name(&held.name)?.alias)));
+                    let (key, alias) = match held {
+                        Some(held) => held,
+                        None => review.issue(*category, Some(&wordings[0].1)),
+                    };
+                    review.identities.add(Identity {
+                        id: *id,
+                        key,
+                        alias,
+                        category: *category,
+                        owner: None,
+                        custom_alias: false,
+                    });
+                    *id
+                }
             };
-            review.identities.add(Identity {
-                id: *id,
-                key,
-                alias,
-                category: *category,
-                owner: None,
-                custom_alias: false,
-            });
-            for wording in &wordings[1..] {
-                review.remember_normalized(wording, *category, *id);
+            for (_, wording) in &wordings[1..] {
+                review.remember_normalized(wording, *category, id);
             }
         }
         if !proposals.is_empty() {

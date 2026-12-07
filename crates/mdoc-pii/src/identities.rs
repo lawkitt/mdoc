@@ -2528,7 +2528,7 @@ impl Review {
     }
     /// [`Self::assign_variant`] as an identity operation makes it: no
     /// wording changes its name.
-    fn link_variant(&mut self, group: u64, target: u64) -> Result<(), String> {
+    pub(crate) fn link_variant(&mut self, group: u64, target: u64) -> Result<(), String> {
         self.revision.advance();
         self.variant(group)
             .ok_or("Variant is no longer available.")?;

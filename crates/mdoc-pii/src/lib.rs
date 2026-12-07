@@ -912,6 +912,30 @@ impl Review {
         self.revision.advance();
         self.tracking.commit(history, added);
     }
+    /// Before pending mentions are given a name and applied in one action,
+    /// which pins none of them, each `(range, identity)`'s wording joins
+    /// that identity's own name, as [`Review::commit_assignment`] writes
+    /// it, so its replacement is saved under it (#1670's review, finding
+    /// 4). The first name the door refuses is the error.
+    pub fn choose_names(&mut self, pins: &[(Range<usize>, u64)]) -> Result<(), String> {
+        for (range, identity) in pins {
+            let wording: Arc<str> = match self.tracking.at(range) {
+                Some(applied) => Arc::from(applied.step.original()),
+                None => match self.source.get(range.clone()) {
+                    Some(wording) => Arc::from(wording),
+                    None => continue,
+                },
+            };
+            let Some(key) = self.identity(*identity).map(|i| i.key.clone()) else {
+                continue;
+            };
+            if key.is_empty() {
+                continue;
+            }
+            (self.names.names.add_wording(&key, &wording)).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
     /// Pin one occurrence to an identity, separating homonyms within a variant.
     /// Its wording joins that identity's own name, which its occurrence is
     /// saved under once applied; a pin already in the identity's group
@@ -1710,7 +1734,15 @@ impl Review {
             if source.get(applied.range.clone()) != Some(applied.step.after.as_ref()) {
                 return Err("Replacement changed. Review it again.".into());
             }
-            if let Some(identity) = self.identity(applied.step.identity)
+            // An occurrence shows as the identity of the name it was taken
+            // from, once that left its step's group (an Unmerge, #1670's
+            // review).
+            let step = &applied.step;
+            let id = (step.name.as_ref())
+                .filter(|name| !self.in_group(step.identity, &name.name))
+                .and_then(|name| self.identity_by_key(&name.name))
+                .unwrap_or(step.identity);
+            if let Some(identity) = self.identity(id)
                 && applied.step.after != self.shown_alias(identity)
             {
                 plans.push(ReplacementPlan {

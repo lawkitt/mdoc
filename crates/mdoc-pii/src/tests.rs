@@ -4698,7 +4698,10 @@ fn a_split_never_takes_an_alias_the_text_or_another_name_holds() {
 /// A door whose store refuses the actions it names; `new_name:<wording>`
 /// refuses a new name only for that wording, and `new_name:once` only the
 /// first new name its test asks for.
-struct Refusing(Arc<dyn Names>, &'static [&'static str]);
+pub(crate) struct Refusing(
+    pub(crate) Arc<dyn Names>,
+    pub(crate) &'static [&'static str],
+);
 
 impl Refusing {
     fn refuses(&self, action: &str) -> Result<(), NameError> {
