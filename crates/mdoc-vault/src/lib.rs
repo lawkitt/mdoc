@@ -148,6 +148,10 @@ pub enum VaultError {
     /// another handle moved it since; nothing was written (#1706).
     #[error("Another window or app moved the document since it opened.")]
     Moved,
+    /// A write for the document at one revision found another write
+    /// since, by another handle or app; nothing was written (#1706).
+    #[error("Another window or app changed the document since it opened.")]
+    Changed,
     /// A fault hook stopped a write; the handle writes nothing more.
     #[error("The Vault handle stopped at an injected fault.")]
     Crashed,

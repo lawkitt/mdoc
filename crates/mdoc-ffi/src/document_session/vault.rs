@@ -317,8 +317,15 @@ impl DocumentSession {
         {
             return Ok(false);
         }
-        if let Some(id) = document.vault.as_ref().and_then(|p| p.id.as_ref()) {
-            vault.delete_document(id.clone())?;
+        // Another handle's newer text or review stays (#1732): the
+        // session keeps its document, and its save is refused.
+        if let Some(place) = &document.vault
+            && let Some(id) = &place.id
+        {
+            let _writes = vault.lock_writes();
+            if !vault.store().delete_document_at(id, place.revision)? {
+                return Ok(false);
+            }
         }
         *guard = None;
         Ok(true)
@@ -710,7 +717,7 @@ impl Pending {
         let store = vault.store();
         let id = self.place.id.clone().ok_or_else(changed_elsewhere)?;
         let stored = store.document(&id)?;
-        if stored.revision != self.place.revision || stored.project != self.place.project {
+        if stored.content_revision > self.place.revision || stored.project != self.place.project {
             return Err(changed_elsewhere());
         }
         // Another handle may write between the check above and the one
@@ -728,17 +735,15 @@ impl Pending {
         };
         let ready = self.ready();
         // Checked again under the Vault's own lock: another handle's move
-        // since writes nothing (#1706); its other write since is never
-        // overwritten (it is rewritten unchanged instead).
+        // or write since writes nothing (#1706).
         let (revision, place) = (self.place.revision, self.place.project.clone());
-        let mut moved = false;
         let saved = store
-            .update_document_at(&id, place.as_deref(), |record| {
-                if record.revision != revision {
-                    moved = true;
-                    return;
+            .update_document_at(&id, place.as_deref(), revision, |record| {
+                // A rename here is written as it is made: a title written
+                // since by another handle is the newer one (#1732).
+                if record.revision == revision {
+                    record.title.clone_from(&self.title);
                 }
-                record.title.clone_from(&self.title);
                 record.origin = self.origin.into();
                 record.markdown.clone_from(&self.text);
                 record.notes.clone_from(&self.notes);
@@ -756,13 +761,13 @@ impl Pending {
                 record.set_ready(ready);
             })
             .map_err(|error| match error {
-                mdoc_vault::VaultError::Moved => changed_elsewhere(),
+                mdoc_vault::VaultError::Moved | mdoc_vault::VaultError::Changed => {
+                    changed_elsewhere()
+                }
                 error => error.into(),
             })?;
-        if moved {
-            return Err(changed_elsewhere());
-        }
         self.place.revision = saved.revision;
+        self.title.clone_from(&saved.title);
         Ok(Written {
             id,
             project,

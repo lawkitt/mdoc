@@ -928,11 +928,36 @@ fn a_new_document_follows_its_first_line_and_goes_when_empty() {
     assert!(empty.snapshot().is_err());
 }
 
-/// A save never overwrites a change another write made to the record since
-/// this session read it (a rename elsewhere): it is refused until the
-/// document is opened again.
+/// An empty new document another handle wrote text into since this
+/// session read it stays: leaving it deletes nothing, and the session
+/// keeps it (#1732).
 #[test]
-fn a_save_never_overwrites_a_change_made_elsewhere() {
+fn an_empty_document_with_newer_text_elsewhere_is_never_discarded() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = DocumentSession::new();
+    session
+        .import_text_as(String::new(), "New document".into(), DocumentOrigin::New)
+        .unwrap();
+    let saved = session.save_into_vault(vault.clone()).unwrap();
+    let other = mdoc_vault::Vault::open(scratch.path().join("vault"), &KEY).unwrap();
+    other
+        .update_document(&saved.id, |d| d.markdown = "Typed on the desktop.".into())
+        .unwrap();
+
+    assert!(!session.discard_if_empty_in_vault(vault.clone()).unwrap());
+    assert_eq!(
+        vault.store().document(&saved.id).unwrap().markdown,
+        "Typed on the desktop."
+    );
+    assert!(session.snapshot().is_ok());
+}
+
+/// A rename made elsewhere since this session read the record is the
+/// newer title: the save writes its text and review, and keeps that title
+/// (#1732).
+#[test]
+fn a_save_keeps_a_title_renamed_elsewhere() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let (session, saved) = saved(&vault, None, "Ann Lee wrote.", &["Ann Lee"], "Letter");
@@ -941,13 +966,12 @@ fn a_save_never_overwrites_a_change_made_elsewhere() {
         .unwrap();
     let text = session.snapshot().unwrap().text;
     session.keep(at(&text, "PERSON_1", 0), Scope::This).unwrap();
-    assert!(matches!(
-        session.save_into_vault(vault.clone()),
-        Err(CoreError::Project { .. })
-    ));
+    let text = session.snapshot().unwrap().text;
+    session.save_into_vault(vault.clone()).unwrap();
     let stored = vault.store().document(&saved.id).unwrap();
     assert_eq!(stored.title, "Renamed elsewhere");
-    assert_eq!(stored.markdown, "PERSON_1 wrote.");
+    assert_eq!(stored.markdown, text);
+    assert_ne!(stored.markdown, "PERSON_1 wrote.");
 }
 
 /// A document opened from the Vault takes the names its Project changed

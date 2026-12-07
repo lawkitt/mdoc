@@ -544,6 +544,7 @@ const WRITES: &[&str] = &[
     "set_notes",
     "save_document",
     "delete_document",
+    "delete_document_at",
     "delete_unfiled_documents",
     "update_user_lists",
     "save_user_lists",
