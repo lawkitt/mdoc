@@ -856,24 +856,32 @@ impl Review {
     }
     /// [`Self::repropose_kept_names`], its holders as an export gives them.
     pub fn repropose_kept(&mut self, holders: &[restore::ExportedIdentity], history: u64) -> usize {
-        // None: not a name there. Some(None): held by several.
-        let holder = |review: &Self, wording: &Arc<str>| -> Option<Option<u64>> {
+        // None: not a name there. Some(None): held by several. Some(at):
+        // by `holders[at]` alone.
+        let holder = |wording: &Arc<str>| -> Option<Option<usize>> {
             let held = (holders.iter())
                 .filter(|h| h.originals.iter().any(|o| o == wording))
                 .count();
             match held {
                 0 => None,
-                1 => {
-                    let at = restore::sole_holder(holders, std::slice::from_ref(wording))?;
-                    Some(review.identity_by_key(&holders[at].id))
-                }
+                1 => Some(Some(restore::sole_holder(
+                    holders,
+                    std::slice::from_ref(wording),
+                )?)),
                 _ => Some(None),
             }
         };
+        // One holder: its identity here, made under its id when this
+        // review never had it, so no second name is made for the wording
+        // (Codex on #1716, finding 4).
+        let sole = |review: &mut Self, at: usize, wording: &str| -> u64 {
+            let holder = &holders[at];
+            review.identity_of_name(holder.category, wording, &holder.id, &holder.alias)
+        };
         // Kept everywhere: the wording's variant.
-        let groups: Vec<(u64, Option<u64>)> = (self.variants().iter())
+        let groups: Vec<(u64, Option<usize>)> = (self.variants().iter())
             .filter(|variant| variant.kept && !self.cancelled_mark(variant.id))
-            .filter_map(|variant| Some((variant.id, holder(self, &variant.original)?)))
+            .filter_map(|variant| Some((variant.id, holder(&variant.original)?)))
             .collect();
         // Several holders: asked as a name of its own, one per wording,
         // whatever the Keep was pinned to before (round 3, finding 8). One
@@ -889,13 +897,13 @@ impl Review {
             id
         };
         let mut proposed = 0;
-        for (group, identity) in &groups {
-            let target = match identity {
-                Some(identity) => *identity,
+        for (group, at) in &groups {
+            let Some(variant) = self.variant(*group).cloned() else {
+                continue;
+            };
+            let target = match at {
+                Some(at) => sole(self, *at, &variant.original),
                 None => {
-                    let Some(variant) = self.variant(*group).cloned() else {
-                        continue;
-                    };
                     let Some(own) = own_for(self, &variant.original, variant.category) else {
                         continue;
                     };
@@ -908,16 +916,17 @@ impl Review {
         }
         // Kept occurrences: each is proposed, for that identity when one
         // holds it.
-        let found: Vec<(Range<usize>, Arc<str>, Option<u64>)> = (self.kept_mentions().into_iter())
-            .filter_map(|(range, wording, _)| {
-                let identity = holder(self, &wording)?;
-                Some((range, wording, identity))
-            })
-            .collect();
+        let found: Vec<(Range<usize>, Arc<str>, Option<usize>)> =
+            (self.kept_mentions().into_iter())
+                .filter_map(|(range, wording, _)| {
+                    let at = holder(&wording)?;
+                    Some((range, wording, at))
+                })
+                .collect();
         let mut mentions = Vec::new();
-        for (range, wording, identity) in found {
-            let target = match identity {
-                Some(identity) => Some(identity),
+        for (range, wording, at) in found {
+            let target = match at {
+                Some(at) => Some(sole(self, at, &wording)),
                 None => {
                     let category = (holders.iter())
                         .find(|h| h.originals.contains(&wording))
