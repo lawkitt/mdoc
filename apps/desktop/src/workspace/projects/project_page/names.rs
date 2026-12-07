@@ -172,16 +172,19 @@ impl Workspace {
                     .into_any_element(),
             );
             for row in rows {
-                elements.push(self.name_row(&project.id, row, open, cx));
+                elements.push(self.name_row(&project.id, &names, row, open, cx));
             }
         }
         let shown = rows.len();
         (elements, shown)
     }
 
+    /// One row of the list; `names` is the table the list read once for
+    /// this draw (#1665: each refresh reads the whole mapping).
     fn name_row(
         &self,
         project: &str,
+        names: &StandInNames,
         row: &list::Row,
         open: &[OpenMember],
         cx: &mut Context<Self>,
@@ -319,13 +322,12 @@ impl Workspace {
                     ),
             );
         }
-        let names = self.project_names(project);
         for member in &row.members {
             let wording = member.wordings.first().map_or("", |(_, w)| w);
             let (project, id) = (project.to_string(), member.id.clone());
             // A merge the Project's mapping holds stays (#1527 Decision 19):
             // no Unmerge until the names table is the Vault's.
-            let saved = names.as_ref().is_some_and(|n| n.saved_link(&id));
+            let saved = names.saved_link(&id);
             let unmerge = (!saved).then(|| {
                 self.page_control(
                     SharedString::from(format!("project-unmerge-{}", member.alias)),
@@ -392,10 +394,7 @@ impl Workspace {
                     into,
                     error: NameError::OtherCategory,
                 } => {
-                    let theirs = self
-                        .project_names(project)
-                        .and_then(|names| names.shown(into))
-                        .map(|n| n.category);
+                    let theirs = names.shown(into).map(|n| n.category);
                     match theirs {
                         Some(theirs) => (text::other_category(theirs.label()), Some(theirs)),
                         None => (text::NAME_CHANGED.into(), None),
@@ -596,6 +595,21 @@ impl Workspace {
                 .map(|n| n.id),
         );
         group
+    }
+
+    /// The aliases of `group`, in its order (`name_group`'s: the name,
+    /// then those merged into it).
+    pub(in crate::workspace) fn group_aliases(
+        &self,
+        project: &str,
+        group: &[NameId],
+    ) -> Vec<String> {
+        let Some(names) = self.project_names(project) else {
+            return Vec::new();
+        };
+        (group.iter())
+            .filter_map(|id| names.name(id).map(|name| name.alias))
+            .collect()
     }
 
     /// After forgetting `id` in the mapping: the table forgets its group.
