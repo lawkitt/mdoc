@@ -151,14 +151,13 @@ impl Workspace {
                 if self.projects.moving.contains(&document) {
                     return;
                 }
-                let (saved, unsaved, title, bound) = view.read_with(cx, |view, _| {
+                let (saved, unsaved, title) = view.read_with(cx, |view, _| {
                     let name = view.display_name();
                     let stem = name.strip_suffix(".md").unwrap_or(&name).to_string();
                     (
                         view.reply.saved_id(),
                         view.reply.unsaved(),
                         text::reply_to(stem),
-                        view.reply.bound(),
                     )
                 });
                 let unready = unsaved.as_ref().and_then(|_| self.names_unsaved(tab, cx));
@@ -178,19 +177,15 @@ impl Workspace {
                     }
                     Some((markdown, revision)) => {
                         let from = SharedFrom::Document(document.as_str().to_string());
-                        // Each token means whom the box read it as, not
-                        // whoever the table gives its alias now (#1572).
-                        let bound = Some(bound.clone());
                         // One fill of the box makes one reply, its id kept
                         // across edits: a document promoted from it still
                         // finds it. Deleted meanwhile, it is saved anew.
                         let updated = match &saved {
-                            Some(old) => match vault.update_shared_reply_bound(
+                            Some(old) => match vault.update_shared_reply(
                                 old,
                                 &from,
                                 title.clone(),
                                 markdown.clone(),
-                                bound.clone(),
                             ) {
                                 Err(VaultError::NotFound { .. }) => None,
                                 result => Some(result),
@@ -198,7 +193,7 @@ impl Workspace {
                             None => None,
                         };
                         let result = updated.unwrap_or_else(|| {
-                            vault.save_shared_reply_bound(&from, title, None, markdown, bound)
+                            vault.save_shared_reply(&from, title, None, markdown)
                         });
                         match result {
                             Ok(reply) => {
