@@ -385,14 +385,12 @@ fn reopening_a_project_document_restores_its_mapping(cx: &mut TestAppContext) {
             view.project.link().map(|l| l.name.as_str()),
             Some("Petrova")
         );
-        let applied: Vec<_> = (view.pii.review().applied().iter())
-            .map(|a| a.step.before.to_string())
-            .collect();
-        assert_eq!(applied, ["Anna Petrova"]);
-        assert!(
-            view.has_applied_aliases(),
-            "Copy for AI and Paste AI Reply apply"
-        );
+        // It names in its Project's table; an alias in its text is not
+        // matched to a name (names-deleted.md).
+        let names = view.pii.review().known_names();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].alias, "PERSON_1");
+        assert!(view.pii.review().applied().is_empty());
     });
     // Its review saves with it, and the next open restores that instead.
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
@@ -491,7 +489,8 @@ fn a_move_renumbers_proposes_follows_renames_and_undoes(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to PERSON_1.");
 
-    // A rename in the first document reaches the second as its own edit.
+    // A rename in the first document reaches the second outside its Undo
+    // (names-saved.md): an Undo there takes back its own Apply.
     let first_view = view_of(&tabs, cx, first);
     first_view.update(cx, |view, cx| {
         let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
@@ -505,7 +504,7 @@ fn a_move_renumbers_proposes_follows_renames_and_undoes(cx: &mut TestAppContext)
     });
     cx.dispatch_action(mdoc_editor::Undo);
     cx.run_until_parked();
-    assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to PERSON_1.");
+    assert_eq!(text_of(&second_view, cx), "PERSON_2 wrote to Anna Petrova.");
 
     // Expanding the Project is remembered in the session.
     tabs.update(cx, |tabs, _| {

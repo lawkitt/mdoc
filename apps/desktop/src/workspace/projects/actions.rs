@@ -263,7 +263,7 @@ impl Workspace {
             // Its review came back as saved, or it has none: it shows its
             // names as the table does, and proposes those it lacks.
             view.project.attach(Some(link));
-            view.follow_names(cx);
+            view.follow_names_at_open(cx);
             if !restored {
                 // A member moved mid-edit opens with its review cleared.
                 view.owe_if_left_mid_edit(cx);

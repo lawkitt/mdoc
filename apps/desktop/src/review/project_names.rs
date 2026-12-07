@@ -7,7 +7,10 @@ mod view;
 use super::text;
 use crate::{document::DocumentView, document::markdown_search};
 use gpui::{AppContext, Context, Focusable, Window};
-use mdoc_pii::render::{Forgotten, Rendering};
+use mdoc_pii::{
+    names::NameRef,
+    render::{Forgotten, Rendering},
+};
 
 impl DocumentView {
     /// Forget the names `ids` (one and those merged into it) in this tab
@@ -52,12 +55,20 @@ impl DocumentView {
     }
     /// Follow the table after an action on it: render the text, and
     /// propose the names it holds that this tab lacks where the text has
-    /// their wordings.
+    /// their wordings, a left-off one too (names-saved.md, `left_off`).
     pub(crate) fn follow_names(&mut self, cx: &mut Context<Self>) {
+        self.follow_names_but(&[], cx);
+    }
+    /// [`Self::follow_names`] at a reopen: the wordings its review left
+    /// off are not proposed again (#1527 Decision 55).
+    pub(crate) fn follow_names_at_open(&mut self, cx: &mut Context<Self>) {
+        let off = self.pii.review.left_off().to_vec();
+        self.follow_names_but(&off, cx);
+    }
+    fn follow_names_but(&mut self, left_off: &[NameRef], cx: &mut Context<Self>) {
         self.render_names(cx);
         let text = self.editor.read(cx).text().to_owned();
-        let off = self.pii.review.left_off().to_vec();
-        if self.pii.review.propose_known_but(&text, &off) > 0 {
+        if self.pii.review.propose_known_but(&text, left_off) > 0 {
             self.review_changed(cx);
         }
         cx.notify();

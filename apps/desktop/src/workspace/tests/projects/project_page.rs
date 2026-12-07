@@ -261,7 +261,11 @@ fn page_document_activation_is_explicit(cx: &mut TestAppContext) {
     // The member opened from the page has its Project's names.
     cx.update(|_, cx| {
         assert_eq!(view.read(cx).project.link().unwrap().id, id);
-        assert_eq!(view.read(cx).pii.review().applied().len(), 1);
+        let names = view.read(cx).pii.review().known_names();
+        assert!(
+            names.iter().any(|name| name.alias == "PERSON_1"),
+            "{names:?}"
+        );
     });
 }
 
