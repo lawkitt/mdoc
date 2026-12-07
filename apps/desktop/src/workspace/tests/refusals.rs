@@ -730,50 +730,6 @@ fn a_cancelled_mark_leaves_no_known_name(cx: &mut TestAppContext) {
     }
 }
 
-/// #1451: an Unfiled document an earlier build saved in the bad state, its
-/// mapping still holding the word, comes right at its next save.
-#[gpui::test]
-fn a_cancelled_mark_saved_by_an_earlier_build_clears(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let id = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "letter.md",
-        TEXT,
-        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
-    );
-    let view = active(&tabs, cx);
-    written(cx);
-    mark_by_hand(&view, cx, "lease");
-    written(cx);
-    cancel_mark(cx);
-    written(cx);
-    let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
-    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(id, window, cx));
-    written(cx);
-    let vault = vault(&tabs, cx);
-    // As that build left it: nothing left off, not Ready.
-    vault
-        .update_document(document.as_str(), |d| {
-            assert!(!d.mapping.not_names.is_empty());
-            d.mapping.not_names.clear();
-            d.set_ready(false);
-        })
-        .unwrap();
-    assert!(vault.text_for_ai(document.as_str()).is_err());
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.open_vault_document(document.clone(), window, cx)
-    });
-    cx.run_until_parked();
-    let view = active(&tabs, cx);
-    let (left, refused, copied) = leaves(&view, cx);
-    assert_eq!((left, refused), (0, None));
-    assert!(copied.ends_with("about the lease."), "{copied}");
-}
-
 /// Guard of #1451: Cancel on a mark of a name the user kept changes
 /// nothing: it stays kept, known and refused.
 #[gpui::test]
@@ -1016,7 +972,8 @@ fn a_cancelled_mark_leaves_not_a_name_of_another_wording_alone(cx: &mut TestAppC
     written(cx);
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(id, cx).unwrap());
     let stored = vault(&tabs, cx).document(document.as_str()).unwrap();
-    let wordings: Vec<_> = (stored.mapping.identities.iter())
+    let owner = mdoc_vault::Owner::Document(stored.id.clone());
+    let wordings: Vec<_> = (table_identities(&vault(&tabs, cx), owner).iter())
         .flat_map(|i| i.originals.clone())
         .collect();
     assert_eq!(wordings, ["Anna Petrova", "acme"]);

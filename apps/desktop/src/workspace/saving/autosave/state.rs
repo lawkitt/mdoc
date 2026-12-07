@@ -4,7 +4,7 @@
 
 use crate::workspace::saving::document_writer::DocumentWriter;
 use crate::workspace::saving::text;
-use mdoc_pii::{restore::ExportedIdentity, saved::SavedReview};
+use mdoc_pii::saved::SavedReview;
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{MoveUndo, NewDocument, ProjectDocuments, ReviewCounts};
 
@@ -75,24 +75,6 @@ pub(in crate::workspace) enum Ran {
     Holds,
 }
 
-/// A document's names as its review holds them.
-pub(in crate::workspace) struct Names {
-    pub(super) identities: Vec<ExportedIdentity>,
-    pub(super) kept: Vec<(String, String)>,
-    pub(super) not_names: Vec<(String, String)>,
-    /// Marks taken back, by identity id (`Review::cancelled_pairs`).
-    pub(super) cancelled: Vec<(String, String)>,
-    /// Merges made here this session (`Review::merge_ops`), and those an
-    /// Undo took back (`Review::split_keys`), all of them every save: only
-    /// an Unfiled document's own mapping takes them here. A Project takes
-    /// each merge once, at its fold (`Review::unsent_merge_ops`), and keeps
-    /// it (#1527 Decision 19).
-    pub(super) merges: Vec<(ExportedIdentity, String)>,
-    pub(super) split: Vec<String>,
-    /// What its numbering gave, which its mapping keeps while Unfiled.
-    pub(super) given: Vec<(mdoc_pii::Category, u64)>,
-}
-
 /// What a job writes of one tab's document, read at the head of the
 /// queue: the window's copy of its Project when its names wait to be
 /// written, then its text, review and names when they changed.
@@ -116,10 +98,11 @@ pub(in crate::workspace) struct Save {
     pub(super) title: Option<String>,
     /// Its review, whose ranges are in `markdown`.
     pub(super) review: Option<SavedReview>,
+    /// The same review as the Vault stores it (format 3), or why it
+    /// can't be.
+    pub(super) stored: Result<Option<mdoc_pii::saved::v3::SavedReview>, String>,
     /// A conversion's notes, kept with its original.
     pub(super) notes: Option<Notes>,
-    /// Its names, kept with it while it is Unfiled.
-    pub(super) names: Names,
     /// Scanned, and no proposals left: its text is Ready.
     pub(super) ready: bool,
     /// An edit changed paragraphs not scanned since: saved unscanned, so

@@ -508,7 +508,12 @@ fn forget_with_no_member_open_reaches_the_projects_names(cx: &mut TestAppContext
     let key = (project(&tabs, cx, &id).mapping.identities.last())
         .map(|i| i.id.clone())
         .unwrap();
-    let door = tabs.update(cx, |tabs, _| tabs.projects.numbers(&id).unwrap());
+    let door = tabs.update(cx, |tabs, _| {
+        let vault = tabs.opened_vault().unwrap();
+        vault
+            .names(&mdoc_vault::Owner::Project(id.clone()))
+            .unwrap()
+    });
     tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
     cx.run_until_parked();
     tabs.update(cx, |tabs, cx| tabs.forget_project_identity(&id, &key, cx));

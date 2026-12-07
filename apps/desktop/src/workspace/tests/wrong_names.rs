@@ -1201,8 +1201,8 @@ impl Run<'_> {
         let vault = vault(&self.tabs, self.cx);
         let names = (vault.projects().into_iter())
             .filter_map(|summary| {
-                let project = vault.project(&summary.id).ok()?;
-                Some((summary.id, project.mapping.identities))
+                let owner = mdoc_vault::Owner::Project(summary.id.clone());
+                Some((summary.id, table_identities(&vault, owner)))
             })
             .collect();
         let places: BTreeMap<_, _> = (vault.documents().into_iter())
@@ -1210,7 +1210,7 @@ impl Run<'_> {
             .collect();
         let unfiled = (places.iter())
             .filter(|(_, place)| place.is_none())
-            .filter_map(|(id, _)| Some((id.clone(), vault.document(id).ok()?.mapping.identities)))
+            .map(|(id, _)| (id.clone(), table_identities(&vault, mdoc_vault::Owner::Document(id.clone()))))
             .collect();
         let notice =
             (self.cx).update(|_, cx| (self.tabs.read(cx).notices.message()).map(str::to_owned));

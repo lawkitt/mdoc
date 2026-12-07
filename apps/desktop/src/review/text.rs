@@ -581,3 +581,11 @@ pub(super) fn needs_aliases(action: &str) -> String {
          Apply replacements, copy the text for the AI, then paste its reply here."
     )
 }
+
+/// A new document's review whose names couldn't join its table in the
+/// Vault: its review isn't written until they do.
+pub(crate) fn names_not_in_vault(error: impl Display) -> String {
+    format!("Its names could not be saved: {error}")
+}
+pub(crate) const ALIASES_CHANGED: &str = "its aliases changed on joining the Vault";
+pub(crate) const NAMES_IN_MEMORY: &str = "they are not in the Vault yet";

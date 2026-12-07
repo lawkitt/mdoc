@@ -233,6 +233,37 @@ impl Workspace {
         self.forget_project_identities(id, &[identity.to_string()], false, cx);
     }
 
+    /// Forget `names` of Project `id` in its table, with each name linked
+    /// to them. A name the table doesn't hold, or holds forgotten, is
+    /// already as asked.
+    fn forget_in_table(&self, id: &str, names: &[String]) -> Result<(), String> {
+        let (Some(vault), Some(project)) = (self.vault.vault(), self.projects.project(id)) else {
+            return Ok(());
+        };
+        let door = (vault.names(&mdoc_vault::Owner::Project(id.to_string())))
+            .map_err(|error| error.to_string())?;
+        let mut ids: Vec<String> = Vec::new();
+        for linked in names
+            .iter()
+            .flat_map(|name| project.mapping.linked_ids(name))
+        {
+            if !ids.contains(&linked) {
+                ids.push(linked);
+            }
+        }
+        for name in &ids {
+            match mdoc_pii::names::Names::forget(door.as_ref(), name) {
+                Ok(())
+                | Err(
+                    mdoc_pii::names::NameError::Unknown(_)
+                    | mdoc_pii::names::NameError::Forgotten(_),
+                ) => {}
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        Ok(())
+    }
+
     /// Forget `names` of Project `id`, each with the identities merged
     /// into it (#1527 Decision 16). What the open members purge is taken
     /// before anything is erased (#1665): erasing one name can leave
@@ -246,6 +277,13 @@ impl Workspace {
         confirmed: bool,
         cx: &mut Context<Self>,
     ) {
+        // The Project's table forgets them first, each one transaction: a
+        // refusal leaves the mapping and the members as they were.
+        if let Err(error) = self.forget_in_table(id, names) {
+            self.notices.post(text::names_not_written(&error));
+            cx.notify();
+            return;
+        }
         let Some((forgotten, exported)) = self.projects.edit(id, |project| {
             let mut ids: Vec<String> = Vec::new();
             for linked in names
@@ -269,7 +307,6 @@ impl Workspace {
         };
         self.write_project(id, cx);
         let ids: Vec<String> = forgotten.iter().map(|i| i.id.clone()).collect();
-        self.projects.forget_names(id, &ids);
         let aliases: Vec<&str> = (forgotten.iter())
             .flat_map(|i| {
                 std::iter::once(i.alias.as_str()).chain(i.previous.iter().map(String::as_str))

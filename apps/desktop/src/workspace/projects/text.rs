@@ -153,6 +153,14 @@ pub(crate) const CREATE: &str = "Create";
 pub(crate) fn could_not_create(name: &str, error: impl std::fmt::Display) -> String {
     format!("Could not create “{name}”: {error}")
 }
+/// A change to a Project's names that its table refused or couldn't keep.
+pub(crate) fn names_not_written(error: impl std::fmt::Display) -> String {
+    format!("Names not changed: {error}")
+}
+/// A Project member whose names couldn't be read: it doesn't open.
+pub(crate) fn names_not_read(error: impl std::fmt::Display) -> String {
+    format!("Could not read its Project's names: {error}")
+}
 /// A taken name, numbered: "Lease 2".
 pub(crate) fn numbered(name: &str, n: usize) -> String {
     format!("{name} {n}")

@@ -161,7 +161,7 @@ impl Workspace {
         }
     }
 
-    /// A stored document's row, with the names it lives with as stored;
+    /// A stored document's row, with its owner's table as stored;
     /// `None` when it can't be read or holds no alias.
     fn stored_row(
         &self,
@@ -171,15 +171,16 @@ impl Workspace {
     ) -> Option<ShelfDocument> {
         let id = VaultId::parse(&summary.id)?;
         let document = vault.document(&summary.id).ok()?;
-        let (names, project) = match &document.project {
+        let (owner, project) = match &document.project {
             Some(project) => {
                 let stored = vault.project(project).ok()?;
                 let link =
                     (self.projects.link(project)).unwrap_or_else(|| ProjectLink::of(&stored));
-                (stored.mapping.exported(), Some(link))
+                (mdoc_vault::Owner::Project(project.clone()), Some(link))
             }
-            None => (document.mapping.exported(), None),
+            None => (mdoc_vault::Owner::Document(summary.id.clone()), None),
         };
+        let names = vault.names(&owner).ok()?.table().exported();
         // Checked against names the Vault doesn't hold yet, it could leave
         // with one of them as written.
         let unwritten = self.projects.moving.contains(&id)

@@ -41,7 +41,7 @@ fn an_unfiled_documents_names_are_kept_with_it_across_a_restart(cx: &mut TestApp
     let document = stored(&tabs, cx, tab);
     assert_eq!(document.project, None);
     assert_eq!(document.markdown, "PERSON_1 met ORG_1.");
-    let names: Vec<_> = (document.mapping.exported().into_iter())
+    let names: Vec<_> = (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Document(document.id.clone())).into_iter())
         .map(|identity| (identity.alias, identity.originals[0].to_string()))
         .collect();
     assert_eq!(
@@ -72,10 +72,6 @@ fn move_to_new_project_names_it_after_the_document_and_keeps_its_names(cx: &mut 
     assert_eq!(identity.alias, "PERSON_1");
     assert_eq!(identity.originals, ["Anna Petrova"]);
     assert_eq!(stored(&tabs, cx, tab).project.as_deref(), Some(id.as_str()));
-    assert!(
-        stored(&tabs, cx, tab).mapping.is_empty(),
-        "the Project holds its names"
-    );
     let view = active(&tabs, cx);
     assert_eq!(text_of(&view, cx), "PERSON_1 met ORG_1.");
     cx.update(|_, cx| {
@@ -557,7 +553,7 @@ fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestA
     assert_eq!(document.project, None);
     assert_eq!(document.markdown, "PERSON_1 signed.");
     assert_eq!(
-        document.mapping.exported()[0].originals[0].as_ref(),
+        table_names(&vault(&tabs, cx), mdoc_vault::Owner::Document(document.id.clone()))[0].originals[0].as_ref(),
         "Boris Ivanov"
     );
     let view = view_of(&tabs, cx, second);
@@ -642,7 +638,7 @@ fn move_to_unfiled_keeps_the_names_its_text_uses(cx: &mut TestAppContext) {
     let document = stored(&tabs, cx, first);
     assert_eq!(document.project, None);
     assert_eq!(document.markdown, "PERSON_1 met ORG_1.");
-    assert_eq!(document.mapping.exported().len(), 2);
+    assert_eq!(table_names(&vault(&tabs, cx), mdoc_vault::Owner::Document(document.id.clone())).len(), 2);
     let view = view_of(&tabs, cx, first);
     cx.update(|_, cx| {
         assert!(view.read(cx).project.link().is_none());
@@ -1466,7 +1462,7 @@ fn a_name_applied_while_a_project_delete_waits_moves_with_its_member(cx: &mut Te
         "{}",
         document.markdown
     );
-    let names = document.mapping.exported();
+    let names = table_names(&vault, mdoc_vault::Owner::Document(document.id.clone()));
     assert!(
         names
             .iter()

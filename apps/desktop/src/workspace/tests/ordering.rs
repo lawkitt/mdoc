@@ -438,8 +438,8 @@ fn check(
 ) {
     let vault = mdoc_vault::Vault::open(root, &[3; 32]).unwrap();
     let names_of = |document: &mdoc_vault::Document| match &document.project {
-        Some(project) => vault.project(project).unwrap().mapping.exported(),
-        None => document.mapping.exported(),
+        Some(project) => table_names(&vault, mdoc_vault::Owner::Project(project.clone())),
+        None => table_names(&vault, mdoc_vault::Owner::Document(document.id.clone())),
     };
     let replies: Vec<String> = (vault.replies().into_iter())
         .filter_map(|reply| vault.reply(&reply.id).ok())

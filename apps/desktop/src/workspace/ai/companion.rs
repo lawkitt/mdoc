@@ -260,9 +260,20 @@ impl Workspace {
         if let Some(view) = tab.filter(|view| view.read(cx).lifecycle.ready()) {
             return replaceable(view.read(cx).pii.review());
         }
-        // #1597 a1: save_names / restore_names on the table. Until then a
-        // closed document proposes nothing, as one never reviewed.
-        Some(Vec::new())
+        // A closed one's, back over its text through its owner's table; a
+        // document never reviewed proposes nothing.
+        let vault = self.vault.vault()?;
+        let stored = vault.document(document).ok()?;
+        let Some(saved) = stored.review else {
+            return Some(Vec::new());
+        };
+        let owner = match stored.project {
+            Some(project) => mdoc_vault::Owner::Project(project),
+            None => mdoc_vault::Owner::Document(document.to_string()),
+        };
+        let names = vault.names_of(document, &owner).ok()?;
+        let review = mdoc_pii::Review::restore_names(saved, &stored.markdown, names, 0).ok()?;
+        replaceable(&review)
     }
 
     /// The tab that has Vault document `document`, if one does.

@@ -520,7 +520,13 @@ fn needs_review(
     proposed: &[&str],
     kept: &[&str],
 ) {
+    let vault = vault(tabs, cx);
+    let owner = match vault.document(&fixture.lease_doc).unwrap().project {
+        Some(project) => mdoc_vault::Owner::Project(project),
+        None => mdoc_vault::Owner::Document(fixture.lease_doc.clone()),
+    };
     let mut review = mdoc_pii::Review::default();
+    review.set_names(vault.names_of(&fixture.lease_doc, &owner).unwrap());
     for name in proposed.iter().chain(kept) {
         let at = text.find(name).unwrap();
         let id = review
@@ -530,11 +536,11 @@ fn needs_review(
             review.keep(id, None);
         }
     }
-    // #1597 a1: the review is saved on the table.
-    let _ = review;
-    vault(tabs, cx)
+    let saved = review.save_names(text).unwrap();
+    vault
         .update_document(&fixture.lease_doc, |d| {
             d.markdown = text.into();
+            d.review = Some(saved);
             d.scanned = true;
             d.set_ready(false);
         })
