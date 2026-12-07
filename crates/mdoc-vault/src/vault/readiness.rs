@@ -16,6 +16,7 @@ use crate::{
 };
 use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
 use sha2::Digest;
+use std::ops::Range;
 
 /// Whether a Document may leave for an AI now: Copy for AI, Share, the
 /// shelf, the AI connector.
@@ -102,7 +103,21 @@ impl Document {
         if !self.scanned && !self.names_checked_by_hand {
             return Readiness::NotReviewed;
         }
-        match RestoreMap::new(known.identities.clone()).known_names(&self.markdown) {
+        // A saved review that does not open over its text and table says
+        // nothing of how its names show now.
+        let Some(render) = &known.render else {
+            return Readiness::NotReviewed;
+        };
+        // The text as it leaves, each name as it shows now (Decision 54),
+        // with its Not a name and Keep occurrences blanked: the document's
+        // own marks (Decision 49), by place, never by spelling.
+        let (mut sent, exempt) = rendered(&self.markdown, render, &known.exempt);
+        for range in exempt {
+            if let Some(blank) = sent.get(range.clone()).map(|text| " ".repeat(text.len())) {
+                sent.replace_range(range, &blank);
+            }
+        }
+        match RestoreMap::new(known.exported.clone()).known_names(&sent) {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,
             0 => Readiness::ChangedSinceReview,
             missed => Readiness::NamesNotReplaced(missed),
@@ -119,8 +134,44 @@ struct Known {
     /// The revision of the table read.
     revision: u64,
     /// The edits that make each replaced occurrence the alias its name
-    /// shows as in that table (Decision 54); none read for a check alone.
-    render: Vec<(std::ops::Range<usize>, String)>,
+    /// shows as in that table (Decision 54), in source order; `None` when
+    /// its saved review does not open there.
+    render: Option<Vec<(Range<usize>, String)>>,
+    /// Its Not a name and Keep occurrences in its stored text.
+    exempt: Vec<Range<usize>>,
+}
+
+/// `text` with `edits` made (in source order, apart) and `ranges`, none
+/// crossing an edit, moved with it.
+fn rendered(
+    text: &str,
+    edits: &[(Range<usize>, String)],
+    ranges: &[Range<usize>],
+) -> (String, Vec<Range<usize>>) {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for (range, alias) in edits {
+        out.push_str(&text[from..range.start]);
+        out.push_str(alias);
+        from = range.end;
+    }
+    out.push_str(&text[from..]);
+    let moved = |at: usize| {
+        (edits.iter())
+            .filter(|(range, _)| range.end <= at)
+            .fold(at as isize, |at, (range, alias)| {
+                at + alias.len() as isize - range.len() as isize
+            }) as usize
+    };
+    let ranges = (ranges.iter())
+        .filter(|range| {
+            !edits
+                .iter()
+                .any(|(edit, _)| edit.start < range.end && range.start < edit.end)
+        })
+        .map(|range| moved(range.start)..moved(range.end))
+        .collect();
+    (out, ranges)
 }
 
 impl Known {
@@ -139,7 +190,8 @@ impl Known {
             identities,
             exported,
             revision: table.revision,
-            render: Vec::new(),
+            render: Some(Vec::new()),
+            exempt: Vec::new(),
         }
     }
 }
@@ -221,10 +273,21 @@ impl Vault {
             };
             (document, known, at)
         };
-        let chars = document.markdown.chars().count();
-        let words = document.markdown.split_whitespace().count();
+        let stored = (
+            document.markdown.chars().count(),
+            document.markdown.split_whitespace().count(),
+        );
+        let checked = checked_for_ai(document, &known);
+        // Sized as it leaves when it may (Decision 54).
+        let (chars, words) = match &checked {
+            Ok(text) => (
+                text.markdown.chars().count(),
+                text.markdown.split_whitespace().count(),
+            ),
+            Err(_) => stored,
+        };
         Ok(AiRead {
-            checked: checked_for_ai(document, &known),
+            checked,
             chars,
             words,
             at,
@@ -243,20 +306,7 @@ impl Vault {
         if document.exclude_from_ai {
             return Err(VaultError::ExcludedFromAi);
         }
-        let mut known = self.known_of(&document)?;
-        if let Some(review) = &document.review {
-            let owner = match &document.project {
-                Some(project) => Owner::Project(project.clone()),
-                None => Owner::Document(document.id.clone()),
-            };
-            let door = names::MemoryNames::of(names::read_table(&self.access, &owner)?);
-            // A review that does not open over its text leaves it as stored.
-            known.render =
-                mdoc_pii::Review::restore_names(review.clone(), &document.markdown, door, 0)
-                    .map(|review| review.render(&document.markdown))
-                    .unwrap_or_default();
-            known.render.sort_by_key(|(range, _)| range.start);
-        }
+        let known = self.known_of(&document)?;
         Ok((document, known))
     }
 
@@ -293,14 +343,31 @@ impl Vault {
             None => Owner::Document(document.id.clone()),
         };
         let table = names::read_table(&self.access, &owner)?;
-        // Its Not a name wordings, as its review saved them.
+        // Its Not a name wordings, as its review saved them: a selection
+        // copied by hand is checked without them.
         let not_names: Vec<String> = (document.review.iter())
             .flat_map(|review| &review.exclusions)
             .filter(|exclusion| exclusion.silent)
             .filter_map(|exclusion| document.markdown.get(exclusion.range.clone()))
             .map(str::to_string)
             .collect();
-        Ok(Known::of(&table, &not_names))
+        let mut known = Known::of(&table, &not_names);
+        if let Some(review) = &document.review {
+            known.exempt = (review.exclusions.iter())
+                .map(|exclusion| exclusion.range.clone())
+                .collect();
+            // How its names show in the table now (Decision 54).
+            let door = names::MemoryNames::of(table);
+            known.render =
+                mdoc_pii::Review::restore_names(review.clone(), &document.markdown, door, 0)
+                    .ok()
+                    .map(|review| {
+                        let mut render = review.render(&document.markdown);
+                        render.sort_by_key(|(range, _)| range.start);
+                        render
+                    });
+        }
+        Ok(known)
     }
 }
 
@@ -312,9 +379,9 @@ fn checked_for_ai(mut document: Document, known: &Known) -> Result<AiText, Readi
         not => return Err(not),
     }
     // Its names as they show now; the stored text stays (Decision 54).
-    for (range, alias) in known.render.iter().rev() {
-        document.markdown.replace_range(range.clone(), alias);
-    }
+    // Ready, its review opened.
+    let render = known.render.as_deref().unwrap_or_default();
+    document.markdown = rendered(&document.markdown, render, &[]).0;
     // The aliases a reopened document relinks as applied, as the editor's
     // Copy for AI names them.
     let names = RestoreMap::new(known.exported.clone());

@@ -359,8 +359,9 @@ pub struct DocumentSummary {
     #[serde(default)]
     pub counts: Option<ReviewCounts>,
     /// The names its saved review refers to (#1527 Decision 34), for
-    /// [`crate::Vault::names_in_use`]. Empty until saved reviews refer to
-    /// names by id (#1596).
+    /// [`crate::Vault::names_in_use`]: its wordings', seeds' and owns', its
+    /// replaced occurrences' and its assignments', each once, sorted. A
+    /// Keep, a Not a name and an owner pair use no name.
     #[serde(default)]
     pub names: Vec<NameId>,
 }
@@ -379,9 +380,23 @@ impl DocumentSummary {
             updated: document.updated,
             source_sha256: (document.original.as_ref()).map(|original| original.sha256.clone()),
             counts: document.counts,
-            names: Vec::new(),
+            names: (document.review.as_ref()).map_or_else(Vec::new, names_used),
         }
     }
+}
+
+/// The names `review` refers to (#1527 Decision 34), each once, sorted.
+fn names_used(review: &SavedReview) -> Vec<NameId> {
+    let names: std::collections::BTreeSet<&NameId> = (review.wordings.iter())
+        .flat_map(|wording| {
+            (wording.name.iter().chain(&wording.seed))
+                .map(|r| &r.name)
+                .chain(&wording.own)
+        })
+        .chain(review.applied.iter().map(|applied| &applied.name.name))
+        .chain(review.assignments.iter().map(|assignment| &assignment.name))
+        .collect();
+    names.into_iter().cloned().collect()
 }
 
 /// What an AI Reply belongs to.

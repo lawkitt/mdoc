@@ -640,3 +640,120 @@ fn names_made_before_the_vault_join_the_owners_table() {
     assert_eq!(names.len(), 2);
     assert_ne!(ann.alias, "PERSON_1", "Bob holds it there");
 }
+
+/// A review over `text` whose one replaced occurrence, `range`, is name
+/// `name`'s wording 0.
+fn applied_review(range: std::ops::Range<usize>, name: &str) -> mdoc_pii::saved::v3::SavedReview {
+    mdoc_pii::saved::v3::SavedReview {
+        applied: vec![mdoc_pii::saved::v3::SavedApplied {
+            id: 1,
+            range,
+            name: mdoc_pii::names::NameRef {
+                name: name.into(),
+                wording: 0,
+            },
+        }],
+        next_id: 2,
+        ..Default::default()
+    }
+}
+
+/// Codex on #1692, finding 1: Not a name spares its own occurrence only,
+/// never another of the same spelling in the document.
+#[test]
+fn not_a_name_spares_only_its_own_occurrence() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = project_with(&vault, &[person("PERSON_1", &["Anna Petrova", "Grace"])]);
+    let text = "A Grace period. Grace signed.";
+    let letter = document(&vault, Some(&project), text);
+    let review = mdoc_pii::saved::v3::SavedReview {
+        exclusions: vec![mdoc_pii::saved::v3::SavedExclusion {
+            id: 1,
+            range: 2..7,
+            name: None,
+            silent: true,
+        }],
+        ..Default::default()
+    };
+    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
+    save_ready(&vault, &letter);
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+    assert!(vault.text_for_ai(&letter).is_err());
+}
+
+/// Codex on #1692, finding 2: the text is checked as it leaves. A name
+/// renamed since to another name's wording sends that wording.
+#[test]
+fn a_name_renamed_to_another_names_wording_does_not_leave() {
+    use mdoc_pii::names::Names;
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = project_with(
+        &vault,
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Leah"]),
+        ],
+    );
+    let owner = Owner::Project(project.clone());
+    let anna = vault.names(&owner).unwrap().names().remove(0);
+    let letter = document(&vault, Some(&project), "PERSON_1 signed.");
+    let review = applied_review(0..8, &anna.id);
+    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
+    save_ready(&vault, &letter);
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+
+    (vault.names(&owner).unwrap().rename(&anna.id, "Leah")).unwrap();
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+    assert!(vault.text_for_ai(&letter).is_err());
+}
+
+/// Codex on #1692, finding 3: a saved review that does not open over its
+/// text and table never leaves with the aliases as stored.
+#[test]
+fn a_review_that_does_not_open_is_not_ready() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = project_with(&vault, &[person("PERSON_1", &["Anna Petrova"])]);
+    let letter = document(&vault, Some(&project), "PERSON_1 signed.");
+    let review = applied_review(0..8, "0123456789abcdef0123456789abcdef");
+    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
+    save_ready(&vault, &letter);
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::NotReviewed);
+    assert!(vault.text_for_ai(&letter).is_err());
+}
+
+/// Decision 34: the names a saved review refers to are in use, also once
+/// the Vault opens again, read from the manifest.
+#[test]
+fn a_saved_reviews_names_are_in_use() {
+    use mdoc_pii::names::Names;
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = project_with(
+        &vault,
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+        ],
+    );
+    let owner = Owner::Project(project.clone());
+    let anna = vault.names(&owner).unwrap().names().remove(0);
+    let letter = document(&vault, Some(&project), "PERSON_1 signed.");
+    let review = applied_review(0..8, &anna.id);
+    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
+    let used = |vault: &Vault| vault.names_in_use(&owner).unwrap();
+    assert_eq!(used(&vault), [anna.id.clone()].into_iter().collect());
+    drop(vault);
+    assert_eq!(
+        used(&folder.open()),
+        [anna.id.clone()].into_iter().collect()
+    );
+}
