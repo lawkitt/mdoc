@@ -565,11 +565,10 @@ impl DocumentView {
                     .clone();
                 let target = match target {
                     Some(target) => target,
-                    None => review.split_identity(
-                        selected.step.category,
-                        selected.step.original(),
-                        None,
-                    )?,
+                    None => {
+                        let wording = review.split_wording(&selected)?;
+                        review.split_identity(selected.step.category, &wording, None)?
+                    }
                 };
                 review
                     .identity(target)

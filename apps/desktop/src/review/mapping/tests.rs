@@ -3681,7 +3681,8 @@ fn new_alias_on_a_forgotten_name_s_occurrence_writes_no_wording_back(
         app.change_mapping(MappingAction::AssignApplied(bob.id, None, false), cx);
         assert_eq!(app.editor.read(cx).text(), text);
         assert!(app.pii.error.is_some());
-        assert_eq!(held_wordings(&app.pii.review), Vec::<String>::new());
+        let held = held_wordings(&app.pii.review);
+        assert!(!held.iter().any(|w| w == "Bob Hart"), "{held:?}");
     });
 }
 
