@@ -81,7 +81,13 @@ fn active_window(cx: &mut VisualTestContext) -> Option<gpui::AnyWindowHandle> {
 /// reply restores and its document is a shelf row.
 fn name_anna(fixture: &Fixture) {
     let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
-    seed_name(&vault, &fixture.lease, Person, &["Anna Petrova"], "PERSON_1");
+    seed_name(
+        &vault,
+        &fixture.lease,
+        Person,
+        &["Anna Petrova"],
+        "PERSON_1",
+    );
     vault.flush().unwrap();
 }
 

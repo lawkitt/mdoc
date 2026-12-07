@@ -213,9 +213,7 @@ impl ReviewUi {
         self.door = door;
     }
     /// The table in memory it names in; none once it names in the Vault.
-    pub(crate) fn memory_names(
-        &self,
-    ) -> Option<std::sync::Arc<mdoc_pii::local_names::LocalNames>> {
+    pub(crate) fn memory_names(&self) -> Option<std::sync::Arc<mdoc_pii::local_names::LocalNames>> {
         match &self.door {
             ReviewDoor::Memory(names) => Some(names.clone()),
             ReviewDoor::Vault(_) => None,

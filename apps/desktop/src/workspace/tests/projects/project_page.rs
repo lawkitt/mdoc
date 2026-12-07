@@ -125,7 +125,10 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
     });
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
-    assert!((table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter()).any(|i| i.alias == alias));
+    assert!(
+        (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
+            .any(|i| i.alias == alias)
+    );
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.confirm_forget_project_identity(&id, &key, &alias, window, cx)
     });
@@ -147,7 +150,10 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
     let saved = vault(&tabs, cx).project(&id).unwrap();
     assert_eq!(saved.colour, Some(Colour::Teal));
     assert_eq!(saved.name, "Petrova v Northwind");
-    assert!(!(table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter()).any(|i| i.alias == alias));
+    assert!(
+        !(table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
+            .any(|i| i.alias == alias)
+    );
     // The member's text never changes for any of it.
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
     let text = vault(&tabs, cx)
@@ -580,9 +586,12 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
     let (tabs, cx, _, id) = in_project(cx, dir.path());
     tabs.update(cx, |tabs, cx| {
         tabs.add_project_name(&id, "Bob", cx);
-        let bob = table_identities(&tabs.opened_vault().unwrap(), mdoc_vault::Owner::Project(id.clone()))
-            .pop()
-            .unwrap();
+        let bob = table_identities(
+            &tabs.opened_vault().unwrap(),
+            mdoc_vault::Owner::Project(id.clone()),
+        )
+        .pop()
+        .unwrap();
         assert_eq!(bob.alias, "PERSON_2");
         tabs.forget_project_identity(&id, &bob.id, cx);
     });
@@ -607,7 +616,7 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
     });
     assert!(
         (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
-        .any(|identity| identity.alias == "PERSON_3" && identity.wording() == "Carol")
+            .any(|identity| identity.alias == "PERSON_3" && identity.wording() == "Carol")
     );
 }
 
@@ -810,7 +819,11 @@ fn the_counts_follow_documents_replies_and_names(cx: &mut TestAppContext) {
             (
                 w.members(&id).len(),
                 w.project_replies(&id).len(),
-                table_names(&w.opened_vault().unwrap(), mdoc_vault::Owner::Project(id.clone())).len(),
+                table_names(
+                    &w.opened_vault().unwrap(),
+                    mdoc_vault::Owner::Project(id.clone()),
+                )
+                .len(),
             )
         })
     };

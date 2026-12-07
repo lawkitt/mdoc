@@ -77,7 +77,13 @@ fn add_duplicate(
 
 /// Name `twin` joins `into` in the Project's table, as a member's merge
 /// saved: the page holds no step for it.
-fn merge_saved(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str, twin: &str, into: &str) {
+fn merge_saved(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    id: &str,
+    twin: &str,
+    into: &str,
+) {
     tabs.update(cx, |tabs, cx| {
         let names = tabs.project_names(id).unwrap();
         crate::names::Names::merge(&*names, twin, into).unwrap();
@@ -281,9 +287,10 @@ fn a_saved_merge_has_no_unmerge_and_forget_takes_both(cx: &mut TestAppContext) {
     click(cx, "project-forget-PERSON_1".into());
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
-    let left: Vec<_> = (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).into_iter())
-        .map(|i| i.alias)
-        .collect();
+    let left: Vec<_> = (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone()))
+        .into_iter())
+    .map(|i| i.alias)
+    .collect();
     assert!(
         !left.iter().any(|a| a == "PERSON_1" || a == "PERSON_2"),
         "{left:?}"

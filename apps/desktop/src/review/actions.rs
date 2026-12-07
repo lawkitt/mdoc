@@ -92,7 +92,12 @@ impl DocumentView {
             .collect();
         let assigned: Vec<mdoc_pii::names::NameId> = (saved.assignments.iter())
             .map(|assignment| assignment.name.clone())
-            .chain(saved.wordings.iter().filter_map(|wording| wording.own.clone()))
+            .chain(
+                saved
+                    .wordings
+                    .iter()
+                    .filter_map(|wording| wording.own.clone()),
+            )
             .collect();
         let uses = Uses {
             refs: &refs,
@@ -109,7 +114,9 @@ impl DocumentView {
         let (saved, moved) = saved.translated(&text, &by, &alias);
         // A new document's table held nothing an alias could clash with.
         if moved != text {
-            return Err(super::text::names_not_in_vault(super::text::ALIASES_CHANGED));
+            return Err(super::text::names_not_in_vault(
+                super::text::ALIASES_CHANGED,
+            ));
         }
         let review = Review::restore_names(saved, &text, names.clone(), history)
             .map_err(|e| format!("{e:?}"))?;

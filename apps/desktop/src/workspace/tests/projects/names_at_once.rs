@@ -91,18 +91,18 @@ impl Members<'_> {
     fn names(&mut self) -> Vec<(String, Vec<String>)> {
         let vault = vault(&self.tabs, self.cx);
         (table_names(&vault, mdoc_vault::Owner::Project(self.project.clone())).into_iter())
-        .map(|identity| {
-            // A group's members may hold the same wording: a matched
-            // name arrives linked to its holder (names-moves.md).
-            let mut originals: Vec<String> = Vec::new();
-            for wording in &identity.originals {
-                if !originals.iter().any(|o| **o == **wording) {
-                    originals.push(wording.to_string());
+            .map(|identity| {
+                // A group's members may hold the same wording: a matched
+                // name arrives linked to its holder (names-moves.md).
+                let mut originals: Vec<String> = Vec::new();
+                for wording in &identity.originals {
+                    if !originals.iter().any(|o| **o == **wording) {
+                        originals.push(wording.to_string());
+                    }
                 }
-            }
-            (identity.alias, originals)
-        })
-        .collect()
+                (identity.alias, originals)
+            })
+            .collect()
     }
 
     /// Paste AI Reply in `view`; the saved reply's id.
@@ -893,9 +893,7 @@ fn forget_takes_the_merged_name_and_undo_brings_none_back(cx: &mut TestAppContex
     m.undo(&first);
     m.settle();
     let stored = project_rows(&m.tabs, m.cx, &m.project);
-    let known: Vec<String> = (stored.iter())
-        .flat_map(|i| i.originals.clone())
-        .collect();
+    let known: Vec<String> = (stored.iter()).flat_map(|i| i.originals.clone()).collect();
     assert!(known.is_empty(), "{known:?}");
 }
 

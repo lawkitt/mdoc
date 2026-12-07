@@ -255,10 +255,10 @@ fn a_name_its_project_forgot_arrives_with_a_move_and_restores(cx: &mut TestAppCo
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
     settle(cx);
     let forgotten = (project_rows(&tabs, cx, &second).iter())
-    .find(|i| i.originals.iter().any(|o| o == "Clara Moss"))
-    .expect("the second Project holds Clara")
-    .id
-    .clone();
+        .find(|i| i.originals.iter().any(|o| o == "Clara Moss"))
+        .expect("the second Project holds Clara")
+        .id
+        .clone();
     tabs.update(cx, |tabs, cx| {
         tabs.forget_project_identity(&second, &forgotten, cx)
     });
@@ -330,9 +330,9 @@ fn a_renamed_name_its_project_forgot_arrives_without_its_old_alias(cx: &mut Test
     tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
     settle(cx);
     let forgotten = (project_rows(&tabs, cx, &second).iter())
-    .find(|i| i.originals.iter().any(|o| o == "Clara Moss"))
-    .expect("the second Project holds Clara")
-    .clone();
+        .find(|i| i.originals.iter().any(|o| o == "Clara Moss"))
+        .expect("the second Project holds Clara")
+        .clone();
     tabs.update(cx, |tabs, cx| {
         tabs.forget_project_identity(&second, &forgotten.id, cx)
     });
@@ -423,10 +423,10 @@ fn a_rewritten_forgotten_alias_never_takes_a_cancelled_marks(cx: &mut TestAppCon
     settle(cx);
     assert_eq!(text(&tabs, cx, letter), "PERSON_1 met Boris Ivanov.");
     let anna = (project_rows(&tabs, cx, &first).iter())
-    .find(|i| i.originals.iter().any(|o| o == "Anna Petrova"))
-    .unwrap()
-    .id
-    .clone();
+        .find(|i| i.originals.iter().any(|o| o == "Anna Petrova"))
+        .unwrap()
+        .id
+        .clone();
     tabs.update(cx, |tabs, cx| {
         tabs.forget_project_identity(&first, &anna, cx)
     });

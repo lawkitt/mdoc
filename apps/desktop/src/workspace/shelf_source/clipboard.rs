@@ -76,7 +76,11 @@ impl Workspace {
     /// a person.
     fn project_source(&self, id: &str, name: &str) -> ClipboardSource {
         let name = match self.projects.project(id) {
-            Some(_) => RestoreMap::new(self.project_exported(id)).pseudonymize(name).0,
+            Some(_) => {
+                RestoreMap::new(self.project_exported(id))
+                    .pseudonymize(name)
+                    .0
+            }
             None => name.to_string(),
         };
         ClipboardSource::Project {

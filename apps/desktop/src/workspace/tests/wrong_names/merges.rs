@@ -100,7 +100,7 @@ fn an_undo_in_one_member_leaves_the_others_merge(cx: &mut TestAppContext) {
     );
     assert_eq!(text(&b, cx), "ORG_1 paid ORG_1.", "the merge stands in B");
     let elm = (project_rows(&tabs, cx, &project).into_iter())
-    .find(|identity| identity.originals.iter().any(|o| o == "Elm Row LLP"))
-    .unwrap();
+        .find(|identity| identity.originals.iter().any(|o| o == "Elm Row LLP"))
+        .unwrap();
     assert!(elm.merged_into.is_some(), "the Project keeps the merge");
 }

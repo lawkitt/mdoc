@@ -299,7 +299,8 @@ impl Workspace {
 
     /// Project `id`'s names, one per group, as its members show them.
     pub(in crate::workspace) fn project_exported(&self, id: &str) -> Vec<ExportedIdentity> {
-        self.project_table(id).map_or_else(Vec::new, |table| crate::names::exported(&table))
+        self.project_table(id)
+            .map_or_else(Vec::new, |table| crate::names::exported(&table))
     }
 
     /// A member tab's names changed: its Project's lists take its Keeps

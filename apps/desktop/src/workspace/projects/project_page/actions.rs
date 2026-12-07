@@ -5,9 +5,9 @@
 use super::state::{Place, Segment};
 use super::{ProjectPage, header_control};
 use crate::document::markdown_search::{SearchInput, SearchInputEvent};
+use crate::names::{NameError, Names};
 use crate::workspace::ProjectLink;
 use crate::workspace::Workspace;
-use crate::names::{NameError, Names};
 use crate::workspace::projects::text;
 use gpui::{Context, Focusable, PathPromptOptions, Window, prelude::*, px};
 use mdoc_store::document_id::{DocumentId, VaultId};

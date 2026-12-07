@@ -3,8 +3,7 @@
 //! them to the Vault one at a time.
 
 use super::state::{
-    Captured, Failed, Job, Notes, Op, Ran, Save, TabWriteError, Write, Wrote,
-    first_line_title,
+    Captured, Failed, Job, Notes, Op, Ran, Save, TabWriteError, Write, Wrote, first_line_title,
 };
 use crate::workspace::saving::text;
 use crate::workspace::{Workspace, saving::document_writer::Target};

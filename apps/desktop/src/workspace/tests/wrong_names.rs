@@ -947,7 +947,10 @@ impl Run<'_> {
             let tabs = self.tabs.read(cx);
             tabs.projects.project(&project)?;
             let vault = tabs.opened_vault()?;
-            Some(table_identities(&vault, mdoc_vault::Owner::Project(project.clone())))
+            Some(table_identities(
+                &vault,
+                mdoc_vault::Owner::Project(project.clone()),
+            ))
         });
         let mut identities: Vec<_> = (identities.unwrap_or_default().into_iter())
             .filter(|identity| !identity.originals.is_empty())
@@ -1046,7 +1049,10 @@ impl Run<'_> {
                 let tabs = self.tabs.read(cx);
                 tabs.projects.project(&project)?;
                 let vault = tabs.opened_vault()?;
-                Some(table_identities(&vault, mdoc_vault::Owner::Project(project.clone())))
+                Some(table_identities(
+                    &vault,
+                    mdoc_vault::Owner::Project(project.clone()),
+                ))
             });
             for identity in identities.unwrap_or_default() {
                 for alias in std::iter::once(&identity.alias).chain(&identity.previous) {
@@ -1213,7 +1219,12 @@ impl Run<'_> {
             .collect();
         let unfiled = (places.iter())
             .filter(|(_, place)| place.is_none())
-            .map(|(id, _)| (id.clone(), table_identities(&vault, mdoc_vault::Owner::Document(id.clone()))))
+            .map(|(id, _)| {
+                (
+                    id.clone(),
+                    table_identities(&vault, mdoc_vault::Owner::Document(id.clone())),
+                )
+            })
             .collect();
         let notice =
             (self.cx).update(|_, cx| (self.tabs.read(cx).notices.message()).map(str::to_owned));
@@ -1293,7 +1304,10 @@ impl Run<'_> {
                 let tabs = self.tabs.read(cx);
                 tabs.projects.project(&project)?;
                 let vault = tabs.opened_vault()?;
-                Some(table_identities(&vault, mdoc_vault::Owner::Project(project.clone())))
+                Some(table_identities(
+                    &vault,
+                    mdoc_vault::Owner::Project(project.clone()),
+                ))
             });
             let identities = identities.unwrap_or_default();
             let person = |wording: &String| NAMES.iter().position(|(name, _)| name == wording);
@@ -1354,7 +1368,10 @@ impl Run<'_> {
             let tabs = self.tabs.read(cx);
             tabs.projects.project(project)?;
             let vault = tabs.opened_vault()?;
-            Some(table_identities(&vault, mdoc_vault::Owner::Project(project.to_string())))
+            Some(table_identities(
+                &vault,
+                mdoc_vault::Owner::Project(project.to_string()),
+            ))
         });
         let identities = identities.unwrap_or_default();
         let root = |id: &str| {

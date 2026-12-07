@@ -367,7 +367,7 @@ fn open_tab<'a>(
             .iter()
             .map(|applied| applied.step.after.as_ref())
             .collect(),
-        pending: review.remaining(),
+        pending: view.pending(),
         checking: review.awaiting_discovery() || review.edits_unscanned(),
         names: names.to_vec(),
         project: view.project.link().cloned(),

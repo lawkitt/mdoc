@@ -280,33 +280,43 @@ fn an_undone_saved_mark_autosaves_ready_with_the_name_kept(cx: &mut TestAppConte
     view.update_in(cx, |view, window, cx| {
         view.pii.set_reviewing(true);
         // Scanned: a document with nothing left to replace is reviewed.
-        view.pii.add_scan(mdoc_store::settings::PiiConfig::default());
-        (view.pii.review_mut())
-            .add_manual(text, 0.."Anna Petrova".len(), Person)
-            .unwrap();
+        view.pii
+            .add_scan(mdoc_store::settings::PiiConfig::default());
+        view.editor.update(cx, |editor, cx| {
+            editor.set_selection(0.."Anna Petrova".len(), cx)
+        });
+        view.add_manual_candidate(Some(Person), window, cx);
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
     cx.run_until_parked();
     written(cx);
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(letter, cx).unwrap());
-    let readiness = |cx: &mut VisualTestContext| {
-        vault(&tabs, cx).readiness(document.as_str()).unwrap()
-    };
+    let readiness =
+        |cx: &mut VisualTestContext| vault(&tabs, cx).readiness(document.as_str()).unwrap();
     assert_eq!(readiness(cx), mdoc_vault::Readiness::Ready);
-    view.update_in(cx, |view, window, cx| {
-        view.editor
-            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
-    });
-    cx.run_until_parked();
+    // Its Replace undone, then its mark.
+    for _ in 0..2 {
+        view.update_in(cx, |view, window, cx| {
+            view.editor
+                .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+        });
+        cx.run_until_parked();
+    }
     written(cx);
     assert!(
-        view.read_with(cx, |view, cx| view.editor.read(cx).text().contains("Anna Petrova")),
+        view.read_with(cx, |view, cx| view
+            .editor
+            .read(cx)
+            .text()
+            .contains("Anna Petrova")),
         "the Undo took the mark back"
     );
     assert_eq!(readiness(cx), mdoc_vault::Readiness::Ready);
     let names = table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(project));
     assert!(
-        names.iter().any(|name| name.originals.iter().any(|o| &**o == "Anna Petrova")),
+        names
+            .iter()
+            .any(|name| name.originals.iter().any(|o| &**o == "Anna Petrova")),
         "the table keeps the name"
     );
 }

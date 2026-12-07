@@ -190,7 +190,13 @@ fn a_known_name_written_out_offers_review(cx: &mut TestAppContext) {
     );
     let project = new_project(&tabs, cx, letter);
     written(cx);
-    seed_name(&vault(&tabs, cx), &project, Person, &["Boris Ivanov"], "PERSON_2");
+    seed_name(
+        &vault(&tabs, cx),
+        &project,
+        Person,
+        &["Boris Ivanov"],
+        "PERSON_2",
+    );
     let view = active(&tabs, cx);
     // The tab can't know it before the click: its button copies.
     assert_eq!(view.read_with(cx, |view, cx| view.copy_step(cx)), None);
@@ -786,11 +792,11 @@ fn a_cancelled_mark_another_document_knows_stays_the_projects(cx: &mut TestAppCo
     assert_eq!((left, copied.as_str()), (1, "before"));
     assert!(refused.is_some());
     assert_eq!(other.read_with(cx, |v, _| v.pii.review().remaining()), 1);
-    let stored = table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(project.clone()));
-    assert!(
-        (stored.iter())
-            .any(|name| name.originals.iter().any(|o| &**o == "lease"))
+    let stored = table_names(
+        &vault(&tabs, cx),
+        mdoc_vault::Owner::Project(project.clone()),
     );
+    assert!((stored.iter()).any(|name| name.originals.iter().any(|o| &**o == "lease")));
 }
 
 /// Mark `word` by hand in `category`, as a pick in the pill's menu does.

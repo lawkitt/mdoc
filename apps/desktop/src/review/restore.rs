@@ -52,8 +52,53 @@ impl DocumentView {
     /// being ready.
     pub(crate) fn known_identities(&self) -> Vec<ExportedIdentity> {
         let review = &self.pii.review;
+        let off = self.left_off();
+        let mut names = review.export_identities();
+        names.extend(self.project.names().iter().cloned());
+        for name in &mut names {
+            let id = name.id.clone();
+            name.originals.retain(|wording| !off(&id, wording));
+        }
+        names.extend(
+            (review.known_variants())
+                .filter(|variant| {
+                    let key = review.identity(variant.identity).map(|i| i.key.as_str());
+                    !key.is_some_and(|key| off(key, &variant.original))
+                })
+                .map(|variant| ExportedIdentity {
+                    id: String::new(),
+                    absorbed: Vec::new(),
+                    alias: variant.replacement.clone(),
+                    previous: Vec::new(),
+                    category: variant.category,
+                    custom: false,
+                    originals: vec![variant.original.clone()],
+                }),
+        );
+        names
+    }
+    /// Pending mentions as readiness counts them: a wording an Undo left
+    /// off here is proposed but excused (#1527 Decision 55).
+    pub(crate) fn pending(&self) -> usize {
+        let review = &self.pii.review;
+        let off = self.left_off();
+        (review.variants().iter())
+            .filter(|variant| {
+                let key = review.identity(variant.identity).map(|i| i.key.as_str());
+                !key.is_some_and(|key| off(key, &variant.original))
+            })
+            .map(|variant| variant.mentions.len())
+            .sum()
+    }
+    /// Whether a name's wording is one an Undo left off here, by the
+    /// name's group and the wording (#1527 Decision 55).
+    fn left_off(&self) -> impl Fn(&str, &str) -> bool {
+        let review = &self.pii.review;
         let door = review.names();
-        let group = |key: &str| door.shown(key).map(|root| root.id);
+        let group = {
+            let door = door.clone();
+            move |key: &str| door.shown(key).map(|root| root.id)
+        };
         let left_off: Vec<(String, Arc<str>)> = (review.left_off().iter())
             .filter_map(|left| {
                 let wordings = door.name(&left.name)?.wordings;
@@ -61,33 +106,12 @@ impl DocumentView {
                 Some((group(&left.name)?, wording))
             })
             .collect();
-        let off = |key: &str, wording: &str| {
+        move |key: &str, wording: &str| {
             !left_off.is_empty()
                 && group(key).is_some_and(|shown| {
                     (left_off.iter()).any(|(g, w)| *g == shown && **w == *wording)
                 })
-        };
-        let mut names = review.export_identities();
-        names.extend(self.project.names().iter().cloned());
-        for name in &mut names {
-            let id = name.id.clone();
-            name.originals.retain(|wording| !off(&id, wording));
         }
-        names.extend((review.known_variants())
-            .filter(|variant| {
-                let key = review.identity(variant.identity).map(|i| i.key.as_str());
-                !key.is_some_and(|key| off(key, &variant.original))
-            })
-            .map(|variant| ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                alias: variant.replacement.clone(),
-                previous: Vec::new(),
-                category: variant.category,
-                custom: false,
-                originals: vec![variant.original.clone()],
-            }));
-        names
     }
     /// How many known names the text still holds as written: what keeps an
     /// applied tab from being ready, as the shelf counts it.

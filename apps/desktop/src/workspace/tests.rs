@@ -528,7 +528,10 @@ fn project(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> md
 
 /// The names `owner`'s table holds, as identity rows: the earlier
 /// aliases as `previous`, the wordings not erased as `originals`.
-fn table_identities(vault: &mdoc_vault::Vault, owner: mdoc_vault::Owner) -> Vec<mdoc_vault::Identity> {
+fn table_identities(
+    vault: &mdoc_vault::Vault,
+    owner: mdoc_vault::Owner,
+) -> Vec<mdoc_vault::Identity> {
     let table = vault.names(&owner).unwrap().table();
     (table.names.iter())
         .map(|name| mdoc_vault::Identity {
@@ -572,7 +575,9 @@ fn seed_name(
     alias: &str,
 ) -> String {
     use mdoc_pii::names::Names;
-    let names = vault.names(&mdoc_vault::Owner::Project(project.to_string())).unwrap();
+    let names = vault
+        .names(&mdoc_vault::Owner::Project(project.to_string()))
+        .unwrap();
     let alias = (!alias.is_empty()).then_some(alias);
     let made = names.new_name(category, wordings, alias).unwrap();
     made[0].name.clone()
@@ -632,7 +637,13 @@ fn saved_project(vault: &mdoc_vault::Vault) -> (String, String) {
             pinned: false,
         })
         .unwrap();
-    seed_name(vault, &project.id, mdoc_pii::Category::Person, &["Anna Petrova"], "PERSON_1");
+    seed_name(
+        vault,
+        &project.id,
+        mdoc_pii::Category::Person,
+        &["Anna Petrova"],
+        "PERSON_1",
+    );
     let document = vault
         .create_document(mdoc_vault::NewDocument {
             project: Some(project.id.clone()),

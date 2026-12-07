@@ -72,8 +72,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, id: &str) -
 fn add(d: &mut Driver, id: &str, category: Category, wording: &str) -> Result<String> {
     let name = d.change(|w, _, cx| {
         let names = w.project_names(id).ok_or("the fixture Project's names")?;
-        let made = (names.new_name(category, &[wording], None))
-            .map_err(|e| format!("{e:?}"))?;
+        let made = (names.new_name(category, &[wording], None)).map_err(|e| format!("{e:?}"))?;
         w.project_names_changed(id, cx);
         made.first()
             .map(|made| made.name.clone())

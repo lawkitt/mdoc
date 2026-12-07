@@ -547,7 +547,13 @@ impl Fixture<'_> {
                 );
             }
             Scenario::NameOnlyTheVaultKnows => {
-                seed_name(&vault(&tabs, cx), &self.project, Person, &["Boris Ivanov"], "PERSON_2");
+                seed_name(
+                    &vault(&tabs, cx),
+                    &self.project,
+                    Person,
+                    &["Boris Ivanov"],
+                    "PERSON_2",
+                );
             }
         }
         match scenario {
@@ -1249,7 +1255,10 @@ fn names_found_again_are_folded(cx: &mut TestAppContext) {
         assert!(view.project_save_pending(), "its names wait for the fold");
     });
     written(fixture.cx);
-    let names = table_identities(&vault(&tabs, fixture.cx), mdoc_vault::Owner::Project(project));
+    let names = table_identities(
+        &vault(&tabs, fixture.cx),
+        mdoc_vault::Owner::Project(project),
+    );
     let boris = |i: &mdoc_vault::Identity| i.originals.iter().any(|o| o == "Boris Ivanov");
     assert!(names.iter().any(boris), "{names:?}");
 }

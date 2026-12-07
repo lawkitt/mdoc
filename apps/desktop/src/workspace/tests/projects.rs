@@ -41,9 +41,13 @@ fn an_unfiled_documents_names_are_kept_with_it_across_a_restart(cx: &mut TestApp
     let document = stored(&tabs, cx, tab);
     assert_eq!(document.project, None);
     assert_eq!(document.markdown, "PERSON_1 met ORG_1.");
-    let names: Vec<_> = (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Document(document.id.clone())).into_iter())
-        .map(|identity| (identity.alias, identity.originals[0].to_string()))
-        .collect();
+    let names: Vec<_> = (table_names(
+        &vault(&tabs, cx),
+        mdoc_vault::Owner::Document(document.id.clone()),
+    )
+    .into_iter())
+    .map(|identity| (identity.alias, identity.originals[0].to_string()))
+    .collect();
     assert_eq!(
         names,
         [
@@ -549,7 +553,12 @@ fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestA
     assert_eq!(document.project, None);
     assert_eq!(document.markdown, "PERSON_1 signed.");
     assert_eq!(
-        table_names(&vault(&tabs, cx), mdoc_vault::Owner::Document(document.id.clone()))[0].originals[0].as_ref(),
+        table_names(
+            &vault(&tabs, cx),
+            mdoc_vault::Owner::Document(document.id.clone())
+        )[0]
+        .originals[0]
+            .as_ref(),
         "Boris Ivanov"
     );
     let view = view_of(&tabs, cx, second);
@@ -631,7 +640,14 @@ fn move_to_unfiled_keeps_the_names_its_text_uses(cx: &mut TestAppContext) {
     let document = stored(&tabs, cx, first);
     assert_eq!(document.project, None);
     assert_eq!(document.markdown, "PERSON_1 met ORG_1.");
-    assert_eq!(table_names(&vault(&tabs, cx), mdoc_vault::Owner::Document(document.id.clone())).len(), 2);
+    assert_eq!(
+        table_names(
+            &vault(&tabs, cx),
+            mdoc_vault::Owner::Document(document.id.clone())
+        )
+        .len(),
+        2
+    );
     let view = view_of(&tabs, cx, first);
     cx.update(|_, cx| {
         assert!(view.read(cx).project.link().is_none());
@@ -641,7 +657,11 @@ fn move_to_unfiled_keeps_the_names_its_text_uses(cx: &mut TestAppContext) {
     });
     // The Project stays, with the names it had.
     assert_eq!(
-        table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(project.clone())).len(),
+        table_names(
+            &vault(&tabs, cx),
+            mdoc_vault::Owner::Project(project.clone())
+        )
+        .len(),
         2
     );
     assert!(vault(&tabs, cx).documents_in(Some(&project)).is_empty());
@@ -1026,8 +1046,20 @@ fn merge_hint_dismissal_survives_project_reopen(cx: &mut TestAppContext) {
             pinned: false,
         })
         .unwrap();
-    seed_name(&store, &project.id, mdoc_pii::Category::Person, &["Maya Bennett"], "PERSON_1");
-    seed_name(&store, &project.id, mdoc_pii::Category::Person, &["Ms Bennett"], "PERSON_2");
+    seed_name(
+        &store,
+        &project.id,
+        mdoc_pii::Category::Person,
+        &["Maya Bennett"],
+        "PERSON_1",
+    );
+    seed_name(
+        &store,
+        &project.id,
+        mdoc_pii::Category::Person,
+        &["Ms Bennett"],
+        "PERSON_2",
+    );
     let document = store
         .create_document(mdoc_vault::NewDocument {
             project: Some(project.id.clone()),
@@ -1916,7 +1948,10 @@ fn a_projects_names_saved_with_a_member_are_unwritten_until_the_save_ends(cx: &m
     // Its fold, scheduled again by the commit, settles too.
     settle(cx);
     cx.update(|_, cx| assert!(!tabs.read(cx).project_unwritten(&project, cx)));
-    let names = table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(project.clone()));
+    let names = table_names(
+        &vault(&tabs, cx),
+        mdoc_vault::Owner::Project(project.clone()),
+    );
     assert!(
         names
             .iter()
@@ -2064,7 +2099,10 @@ fn a_move_numbers_against_a_members_name_still_waiting_for_its_fold(cx: &mut Tes
         tabs.move_tab(moved, Some(project.clone()), window, cx);
     });
     settle(cx);
-    let names = table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(project.clone()));
+    let names = table_names(
+        &vault(&tabs, cx),
+        mdoc_vault::Owner::Project(project.clone()),
+    );
     let restore = |markdown: &str| {
         mdoc_pii::restore::RestoreMap::new(names.clone())
             .restore_in_place(markdown)
