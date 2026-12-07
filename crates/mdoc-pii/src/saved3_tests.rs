@@ -1440,6 +1440,8 @@ fn a_reassignment_back_to_its_seed_survives_a_reopen() {
 #[test]
 fn a_translated_cue_never_reads_a_new_alias() {
     let text = "PERSON_1 Ann came.";
+    // Where "Ann" is.
+    const ANN: std::ops::Range<usize> = 9..12;
     let saved = SavedReview {
         applied: vec![SavedApplied {
             id: 1,
@@ -1453,7 +1455,7 @@ fn a_translated_cue_never_reads_a_new_alias() {
             id: 2,
             name: None,
             category: Some(Category::Person),
-            mentions: vec![9..12],
+            mentions: vec![ANN],
             source: None,
             keep: None,
             keep_default: false,
@@ -1476,7 +1478,7 @@ fn a_translated_cue_never_reads_a_new_alias() {
     let alias = |id: &str| (id == "y").then(|| "PERSON_2".to_owned());
     let (moved, text) = saved.translated(text, &by, &alias);
     assert_eq!(text, "PERSON_2 Ann came.");
-    assert_eq!(moved.wordings[0].mentions, [9..12]);
+    assert_eq!(moved.wordings[0].mentions, [ANN]);
     assert_eq!(moved.wordings[0].cues, None);
 }
 
