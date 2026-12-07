@@ -776,24 +776,20 @@ impl ReviewText {
         ids
     }
 
-    /// The dismissed pairs that are hints of this document's own names,
-    /// sorted: what a move into a new Project takes, without the rest of
-    /// its Project's.
+    /// The dismissed pairs between this document's own names, sorted:
+    /// what a move into a new Project takes, without the rest of its
+    /// Project's. Kept while another name hides the hint for now.
     pub fn own_dismissed_ids(&self) -> Vec<(NameId, NameId)> {
-        let mut ids: Vec<_> = (self.review.merge_hints().iter())
-            .filter_map(|hint| self.hint_ids(hint))
-            .filter_map(|(a, b)| {
-                if self.dismissed.contains(&(a.clone(), b.clone())) {
-                    Some((a, b))
-                } else {
-                    self.dismissed
-                        .contains(&(b.clone(), a.clone()))
-                        .then_some((b, a))
-                }
-            })
+        let own: HashSet<NameId> = (self.review.active_identities().into_iter())
+            .filter_map(|id| self.review.identity(id))
+            .map(|identity| identity.key.clone())
+            .filter(|key| !key.is_empty())
+            .collect();
+        let mut ids: Vec<_> = (self.dismissed.iter())
+            .filter(|(a, b)| own.contains(a) && own.contains(b))
+            .cloned()
             .collect();
         ids.sort_unstable();
-        ids.dedup();
         ids
     }
 

@@ -1772,6 +1772,44 @@ mod tests {
         assert!(reopened.link_hints.is_empty());
     }
 
+    /// A dismissal another name hides the hint of for now still goes with
+    /// its two names into a new Project: "Daniel Bennett" makes "Ms
+    /// Bennett" ambiguous, so no hint shows.
+    #[test]
+    fn a_dismissal_whose_hint_is_hidden_for_now_moves_with_its_names() {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let session = session(
+            "Maya Bennett met Ms Bennett. Daniel Bennett witnessed.",
+            "Letter",
+        );
+        select(&session, "Maya Bennett");
+        select(&session, "Ms Bennett");
+        let mut snapshot = session.snapshot().unwrap();
+        if snapshot.identities.len() == 1 {
+            snapshot = session
+                .new_alias(range_of(&snapshot, "Ms Bennett", 0))
+                .unwrap();
+        }
+        let hint = snapshot.link_hints[0].clone();
+        session.dismiss_hint(hint.from, hint.into).unwrap();
+        select(&session, "Daniel Bennett");
+        let snapshot = session.snapshot().unwrap();
+        assert_eq!(snapshot.identities.len(), 3);
+        session.replace_all().unwrap();
+        session.save_into_vault(vault.clone()).unwrap();
+        assert!(
+            session.snapshot().unwrap().link_hints.is_empty(),
+            "no hint while Ms Bennett could be either"
+        );
+
+        let moved = session
+            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
+            .unwrap();
+        let fresh = vault.store().project(&moved.project.unwrap().id).unwrap();
+        assert_eq!(fresh.dismissed_hint_ids.len(), 1);
+    }
+
     /// A move into a new Project takes only the dismissals of its own
     /// names: one another document of its Project made stays behind.
     #[test]
