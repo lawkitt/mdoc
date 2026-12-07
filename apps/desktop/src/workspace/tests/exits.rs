@@ -69,7 +69,7 @@ use crate::{
     shelf::shelf_ui::ShelfView,
     shelf::{Readiness, ShelfKey},
 };
-use mdoc_pii::{Category::Person, restore::ExportedIdentity};
+use mdoc_pii::Category::Person;
 use mdoc_store::document_id::VaultId;
 
 /// What the document says: Anna Petrova is its name, Boris Ivanov only a
@@ -440,12 +440,11 @@ fn ready(cx: &mut TestAppContext, via: Via, scenario: Scenario) -> Fixture<'_> {
         // A heading, reviewed with the rest, names the document to an AI.
         let store = vault(&tabs, cx);
         (store.update_document(document.as_str(), |document| {
-            document.markdown = format!(
-                "# {LIST_HEADING}
-
-{}",
-                document.markdown
-            );
+            let heading = format!("# {LIST_HEADING}\n\n");
+            document.markdown = heading.clone() + &document.markdown;
+            if let Some(review) = &mut document.review {
+                past(review, heading.len());
+            }
             document.set_ready(true);
         }))
         .unwrap();
@@ -548,19 +547,7 @@ impl Fixture<'_> {
                 );
             }
             Scenario::NameOnlyTheVaultKnows => {
-                vault(&tabs, cx)
-                    .update_project(&self.project, |project| {
-                        project.mapping.merge(&[ExportedIdentity {
-                            id: String::new(),
-                            absorbed: Vec::new(),
-                            alias: "PERSON_2".into(),
-                            previous: vec![],
-                            category: Person,
-                            custom: false,
-                            originals: vec!["Boris Ivanov".into()],
-                        }])
-                    })
-                    .unwrap();
+                seed_name(&vault(&tabs, cx), &self.project, Person, &["Boris Ivanov"], "PERSON_2");
             }
         }
         match scenario {
@@ -839,6 +826,25 @@ fn dana(text: &str) -> Vec<mdoc_pii::Detection> {
             recognizer: mdoc_pii::Recognizer::Model,
         })
         .collect()
+}
+
+/// `review`'s positions moved `by` bytes on: text put before all of it.
+fn past(review: &mut mdoc_pii::saved::v3::SavedReview, by: usize) {
+    use mdoc_pii::saved::v3::Cue;
+    let on = |range: &mut std::ops::Range<usize>| *range = range.start + by..range.end + by;
+    for wording in &mut review.wordings {
+        wording.mentions.iter_mut().for_each(on);
+        for cue in wording.cues.iter_mut().flatten() {
+            *cue = match *cue {
+                Cue::Before(at) => Cue::Before(at + by),
+                Cue::After(at) => Cue::After(at + by),
+            };
+        }
+    }
+    review.pending.iter_mut().for_each(|m| on(&mut m.range));
+    review.applied.iter_mut().for_each(|a| on(&mut a.range));
+    review.assignments.iter_mut().for_each(|a| on(&mut a.range));
+    review.exclusions.iter_mut().for_each(|e| on(&mut e.range));
 }
 
 /// The heading [`Via::ConnectorList`]'s document is given: its label once

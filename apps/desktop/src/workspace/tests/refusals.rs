@@ -10,7 +10,7 @@ use crate::{
     review::refusal::{Refusal, Step},
     shelf::{Readiness, ShelfKey},
 };
-use mdoc_pii::{Category::Person, restore::ExportedIdentity};
+use mdoc_pii::Category::Person;
 
 const TEXT: &str = "Anna Petrova wrote to Boris Ivanov about the lease.";
 
@@ -87,18 +87,6 @@ fn reviewing(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> bool {
     view.read_with(cx, |view, _| {
         view.replacements_open() && view.inspector == Inspector::Review
     })
-}
-
-fn person(alias: &str, original: &str) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: alias.into(),
-        previous: vec![],
-        category: Person,
-        custom: false,
-        originals: vec![original.into()],
-    }
 }
 
 /// Done when: names still proposed show "Replace 2 and copy" on the Share
@@ -202,10 +190,7 @@ fn a_known_name_written_out_offers_review(cx: &mut TestAppContext) {
     );
     let project = new_project(&tabs, cx, letter);
     written(cx);
-    (vault(&tabs, cx).update_project(&project, |project| {
-        project.mapping.merge(&[person("PERSON_2", "Boris Ivanov")])
-    }))
-    .unwrap();
+    seed_name(&vault(&tabs, cx), &project, Person, &["Boris Ivanov"], "PERSON_2");
     let view = active(&tabs, cx);
     // The tab can't know it before the click: its button copies.
     assert_eq!(view.read_with(cx, |view, cx| view.copy_step(cx)), None);

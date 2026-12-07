@@ -553,6 +553,22 @@ fn table_names(
     vault.names(&owner).unwrap().table().exported()
 }
 
+/// Give Project `project`'s table a name: `wordings` under `alias`, or
+/// under the next free alias when `alias` is empty. Its id.
+fn seed_name(
+    vault: &mdoc_vault::Vault,
+    project: &str,
+    category: mdoc_pii::Category,
+    wordings: &[&str],
+    alias: &str,
+) -> String {
+    use mdoc_pii::names::Names;
+    let names = vault.names(&mdoc_vault::Owner::Project(project.to_string())).unwrap();
+    let alias = (!alias.is_empty()).then_some(alias);
+    let made = names.new_name(category, wordings, alias).unwrap();
+    made[0].name.clone()
+}
+
 /// The window's Vault.
 fn vault(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Arc<mdoc_vault::Vault> {
     cx.update(|_, cx| tabs.read(cx).opened_vault().unwrap())
@@ -607,21 +623,7 @@ fn saved_project(vault: &mdoc_vault::Vault) -> (String, String) {
             pinned: false,
         })
         .unwrap();
-    vault
-        .update_project(&project.id, |project| {
-            project
-                .mapping
-                .merge(&[mdoc_pii::restore::ExportedIdentity {
-                    id: String::new(),
-                    absorbed: Vec::new(),
-                    alias: "PERSON_1".into(),
-                    previous: vec![],
-                    category: mdoc_pii::Category::Person,
-                    custom: false,
-                    originals: vec!["Anna Petrova".into()],
-                }])
-        })
-        .unwrap();
+    seed_name(vault, &project.id, mdoc_pii::Category::Person, &["Anna Petrova"], "PERSON_1");
     let document = vault
         .create_document(mdoc_vault::NewDocument {
             project: Some(project.id.clone()),

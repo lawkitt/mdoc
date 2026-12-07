@@ -1031,15 +1031,6 @@ fn merge_hint_dismissal_survives_project_reopen(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
     let store = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
-    let person = |alias: &str, name: &str| mdoc_pii::restore::ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: alias.into(),
-        previous: vec![],
-        category: mdoc_pii::Category::Person,
-        custom: false,
-        originals: vec![name.into()],
-    };
     let project = store
         .create_project(mdoc_vault::NewProject {
             name: "Bennett".into(),
@@ -1047,14 +1038,8 @@ fn merge_hint_dismissal_survives_project_reopen(cx: &mut TestAppContext) {
             pinned: false,
         })
         .unwrap();
-    store
-        .update_project(&project.id, |project| {
-            project.mapping.merge(&[
-                person("PERSON_1", "Maya Bennett"),
-                person("PERSON_2", "Ms Bennett"),
-            ])
-        })
-        .unwrap();
+    seed_name(&store, &project.id, mdoc_pii::Category::Person, &["Maya Bennett"], "PERSON_1");
+    seed_name(&store, &project.id, mdoc_pii::Category::Person, &["Ms Bennett"], "PERSON_2");
     let document = store
         .create_document(mdoc_vault::NewDocument {
             project: Some(project.id.clone()),
