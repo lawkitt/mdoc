@@ -341,3 +341,81 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
         "{left:?}"
     );
 }
+
+/// #1665 P1: Forget purges from what it saw before erasing anything. B
+/// saved as merged into A, A's last wording taken off with Not a name in
+/// an open member, and B's id sorting first: erasing B first used to leave
+/// A with nothing to forget, so the member kept A and its Undo history,
+/// and an Undo gave the forgotten name back.
+#[gpui::test]
+fn forget_purges_every_name_it_asked_about_from_open_members(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, tab, id) = in_project(cx, dir.path());
+    let view = super::view_of(&tabs, cx, tab);
+    let anna = key_of(&tabs, cx, &id, "PERSON_1");
+    let twin = "00000000000000000000000000000000".to_string();
+    assert!(twin < anna, "B's id sorts first");
+    tabs.update(cx, |tabs, cx| {
+        let _ = tabs.project_names(&id);
+        tabs.projects.edit(&id, |project| {
+            project.mapping.merge(&[ExportedIdentity {
+                id: twin.clone(),
+                absorbed: Vec::new(),
+                alias: "PERSON_2".into(),
+                previous: Vec::new(),
+                category: Category::Person,
+                custom: false,
+                originals: vec!["A. Petrova".into()],
+            }]);
+            let at = (project.mapping.identities.iter()).position(|i| i.id == twin)?;
+            project.mapping.identities[at].merged_into = Some(anna.clone());
+            Some(())
+        });
+        tabs.project_names_changed(&id, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let identity = view.pii.review().applied()[0].step.identity;
+        view.not_a_name_identity(identity, cx);
+    });
+    super::settle(cx);
+    let originals = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext, key: &str| {
+        (project(tabs, cx, &id).mapping.identity(key)).map(|i| i.originals.clone())
+    };
+    assert_eq!(
+        originals(&tabs, cx, &anna),
+        Some(Vec::new()),
+        "A's last wording left"
+    );
+    open_names(&tabs, cx, &id);
+    assert!(shown(cx, "project-identity-PERSON_1".into()));
+
+    click(cx, "project-forget-PERSON_1".into());
+    cx.simulate_prompt_answer("Forget Identity");
+    cx.run_until_parked();
+    let held = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            (view.pii.review().export_identities().into_iter())
+                .filter(|i| i.id == anna || i.id == twin)
+                .map(|i| i.alias)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(held(cx), Vec::<String>::new(), "the member forgot A and B");
+    view.update_in(cx, |view, window, cx| {
+        view.editor
+            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+    });
+    cx.run_until_parked();
+    assert_eq!(held(cx), Vec::<String>::new(), "no Undo gives A back");
+    let wordings: Vec<String> = view.read_with(cx, |view, _| {
+        (view.pii.review().export_identities().into_iter())
+            .flat_map(|i| i.originals)
+            .map(|w| w.to_string())
+            .collect()
+    });
+    assert!(
+        !wordings.iter().any(|w| w == "Anna Petrova"),
+        "{wordings:?}"
+    );
+}

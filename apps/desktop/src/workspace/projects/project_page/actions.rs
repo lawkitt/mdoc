@@ -180,9 +180,7 @@ impl Workspace {
                         return;
                     }
                     // A merge made in the names list goes with it too.
-                    for name in group {
-                        this.forget_project_identity(&id, &name, cx);
-                    }
+                    this.forget_project_identities(&id, &group, true, cx);
                     this.forget_project_name(&id, &identity, cx);
                     if let Some(page) = this.project_ui.page.as_ref().filter(|page| page.id == id) {
                         window.focus(&page.add.read(cx).focus_handle(cx), cx);
@@ -206,21 +204,48 @@ impl Workspace {
             .all(|linked| group.contains(&linked))
     }
 
-    /// Forget identity `identity` of Project `id`, by its id.
+    /// Forget identity `identity` of Project `id`, by its id (tests).
+    #[cfg(test)]
     pub(in crate::workspace) fn forget_project_identity(
         &mut self,
         id: &str,
         identity: &str,
         cx: &mut Context<Self>,
     ) {
-        // The identities merged into it go with it (#1527 Decision 16).
+        self.forget_project_identities(id, &[identity.to_string()], false, cx);
+    }
+
+    /// Forget `names` of Project `id`, each with the identities merged
+    /// into it (#1527 Decision 16). What the open members purge is taken
+    /// before anything is erased (#1665): erasing one name can leave
+    /// another with nothing left to erase, and it goes all the same.
+    /// `confirmed`: the members purge even when the mapping had nothing
+    /// left to erase.
+    fn forget_project_identities(
+        &mut self,
+        id: &str,
+        names: &[String],
+        confirmed: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some((forgotten, exported)) = self.projects.edit(id, |project| {
-            let group: Vec<_> = (project.mapping.linked_ids(identity).iter())
+            let mut ids: Vec<String> = Vec::new();
+            for linked in names
+                .iter()
+                .flat_map(|name| project.mapping.linked_ids(name))
+            {
+                if !ids.contains(&linked) {
+                    ids.push(linked);
+                }
+            }
+            let group: Vec<_> = (ids.iter())
                 .filter_map(|id| project.mapping.identity(id).cloned())
                 .collect();
-            project
-                .forget_identity(identity)
-                .then(|| (group, project.mapping.exported()))
+            let mut erased = false;
+            for name in names {
+                erased |= project.forget_identity(name);
+            }
+            (erased || confirmed).then(|| (group, project.mapping.exported()))
         }) else {
             return;
         };
