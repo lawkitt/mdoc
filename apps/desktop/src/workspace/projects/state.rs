@@ -174,23 +174,16 @@ impl Projects {
         self.counted();
     }
 
-    /// A move wrote `project`: take its mapping, keeping what this window
+    /// A move wrote `project`: take its revision, keeping what this window
     /// changed in its other fields since it last wrote them.
     pub(in crate::workspace) fn moved(&mut self, project: Project) {
         let id = project.id.clone();
-        self.moved_mapping(project);
-        self.numbered(&id);
-    }
-
-    fn moved_mapping(&mut self, project: Project) {
         match self.projects.iter_mut().find(|p| p.id == project.id) {
-            Some(kept) => {
-                kept.mapping = project.mapping;
-                kept.revision = project.revision;
-            }
+            Some(kept) => kept.revision = project.revision,
             None => self.projects.push(project),
         }
         self.counted();
+        self.numbered(&id);
     }
 
     pub(in crate::workspace) fn remove(&mut self, id: &str) -> bool {
@@ -399,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn a_move_brings_its_mapping_and_keeps_the_windows_other_changes() {
+    fn a_move_brings_its_revision_and_keeps_the_windows_other_changes() {
         let mut projects = Projects::default();
         let mut kept = project('a', "Mine", false, 1);
         kept.skip = vec!["PERSON".into()];
@@ -408,16 +401,10 @@ mod tests {
         written.name = "Stale".into();
         written.skip.clear();
         written.revision = 7;
-        written.mapping.not_names.push(mdoc_vault::NotName {
-            document: "d".repeat(32),
-            identity: "a".repeat(32),
-            wording: "Anna".into(),
-        });
         projects.moved(written.clone());
         let now = projects.project(&kept.id).unwrap();
         assert_eq!(now.name, "Mine");
         assert_eq!(now.skip, ["PERSON"]);
-        assert_eq!(now.mapping, written.mapping);
         assert_eq!(now.revision, 7);
         assert!(projects.remove(&kept.id));
         assert!(!projects.remove(&kept.id));
