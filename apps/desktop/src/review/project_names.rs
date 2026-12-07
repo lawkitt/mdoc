@@ -26,9 +26,6 @@ impl DocumentView {
         self.review_changed(cx);
         self.follow_names(cx);
     }
-    /// Follow the table after an action on it: render the text, and
-    /// propose the names it holds that this tab lacks where the text has
-    /// their wordings.
     /// The key of this tab's identity called `alias` (tests).
     #[cfg(test)]
     pub(crate) fn key_of(&self, alias: &str) -> String {
@@ -53,6 +50,9 @@ impl DocumentView {
         self.follow_replaced_review(cx);
         self.review_changed(cx);
     }
+    /// Follow the table after an action on it: render the text, and
+    /// propose the names it holds that this tab lacks where the text has
+    /// their wordings.
     pub(crate) fn follow_names(&mut self, cx: &mut Context<Self>) {
         self.render_names(cx);
         let text = self.editor.read(cx).text().to_owned();

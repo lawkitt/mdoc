@@ -266,7 +266,8 @@ enum Scenario {
     /// tab, or by another writer in the stored text.
     MappedNameAsWritten,
     /// Boris Ivanov joins the Project's names in the Vault from outside the
-    /// window, which never hears of it: only the Vault's check knows.
+    /// window, which never hears of it: only the Vault's check and the
+    /// tab's own reading of the table at a copy know.
     NameOnlyTheVaultKnows,
     /// Another writer adds a sentence naming no one the Project knows to
     /// the stored text: changed since its review, with no known name in it,
@@ -1314,6 +1315,11 @@ fn taken_out_fails_only(cx: &mut TestAppContext, gate: Gate) {
             &[Scenario::NameOnlyTheVaultKnows]
         };
         for &scenario in scenarios {
+            // An open tab reads its Project's table when it copies, so the
+            // editor's unchecked copy replaces a name only the Vault holds.
+            if gate == Gate::EditorCopyForAi && scenario == Scenario::NameOnlyTheVaultKnows {
+                continue;
+            }
             let faults = run(cx, exit, scenario);
             if exit.gate == gate {
                 assert!(
