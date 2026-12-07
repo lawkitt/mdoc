@@ -151,11 +151,11 @@ impl DocumentView {
         self.pii.finding_names() || self.save_scheduled()
     }
 
-    /// Domain changes schedule spellcheck and a fold into the Project. Derived review data
+    /// Domain changes schedule spellcheck and reach the Project. Derived review data
     /// needs no bump here: it follows `Review::revision`.
     pub(crate) fn review_changed(&mut self, cx: &mut Context<Self>) {
         self.refresh_review_exclusions(cx);
-        self.schedule_project_save(cx);
+        self.mapping_changed(cx);
     }
     pub(super) fn refresh_review_exclusions(&mut self, cx: &mut Context<Self>) {
         self.sync_annotations(cx);
@@ -769,7 +769,7 @@ impl DocumentView {
                     .all(|edit| edit.range.is_empty() && edit.new_len == 0)
         }) {
             self.schedule_spellcheck(false, cx);
-            self.schedule_project_save(cx);
+            self.mapping_changed(cx);
         }
         cx.notify();
     }

@@ -247,7 +247,6 @@ impl Workspace {
                 && review == view.session.document.review
                 && !ready_unwritten(view, cx)
                 && !self.document_writer.has(&target)
-                && !view.project_save_pending()
             {
                 return;
             }
@@ -405,10 +404,8 @@ impl Workspace {
     ) -> Ran {
         let job = match (&target, write) {
             (Target::Project(id, _), Write::Project(change)) => {
-                // Its open members' names waiting for their fold go too.
-                if let Err(error) = self.fold_members(&[Some(id.clone())], cx) {
-                    self.notices.post(text::project_names_not_kept(&error));
-                }
+                // Its open members' names still being found go too.
+                self.find_members_names_now(&[Some(id.clone())], cx);
                 Job::Project(id.clone(), change)
             }
             (Target::Tab(tab), Write::Create) => match self.new_document_of(*tab, cx) {
@@ -632,8 +629,9 @@ impl Workspace {
     /// 0130): its names join its Project first, which may renumber an alias
     /// the Project retired in its text, and only then its text, review and
     /// names are read. The window's copy of its Project comes along while
-    /// its names wait to be written. `fold`: fold its names even when no
-    /// change waits for its fold (moves, deletes, exports and the quit).
+    /// its names wait to be written. `fold`: its names still being found
+    /// are found now and its Project takes them (moves, deletes, exports
+    /// and the quit).
     /// `None` when there is nothing to write.
     pub(in crate::workspace) fn capture(
         &mut self,
@@ -663,14 +661,9 @@ impl Workspace {
                 }
             });
         }
-        let waiting = view.update(cx, |view, cx| {
-            if fold {
-                view.find_names_now(cx);
-            }
-            view.take_project_save()
-        });
-        if fold || waiting {
-            self.fold_into_project(id, cx)?;
+        if fold {
+            view.update(cx, |view, cx| view.find_names_now(cx));
+            self.member_changed(id, cx);
         }
         let save = {
             let view = view.read(cx);
@@ -721,7 +714,7 @@ impl Workspace {
             // A Not a name its saved text no longer restores leaves the
             // Project now.
             if member {
-                self.project_changed(tab, cx);
+                self.member_changed(tab, cx);
             }
         }
     }

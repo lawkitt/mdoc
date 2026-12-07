@@ -312,26 +312,17 @@ impl Workspace {
             .map_or_else(Vec::new, |table| crate::names::known(&table))
     }
 
-    /// A member tab's names changed: its Project's lists take its Keeps
-    /// and manual marks, and its other open members show the table.
-    pub(in crate::workspace) fn project_changed(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Err(error) = self.fold_into_project(id, cx) {
-            self.notices.post(text::names_not_kept(&error));
-        }
-    }
-
-    /// [`Self::project_changed`]. Its names are in the Project's table
-    /// already, each action one transaction through its door.
-    pub(in crate::workspace) fn fold_into_project(
-        &mut self,
-        id: u64,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    /// A member tab's names changed, as the change is made: its Project's
+    /// lists take its Keeps and manual marks, one change of the Project
+    /// each, and its other open members show the table. Its names are in
+    /// the Project's table already, each action one transaction through its
+    /// door.
+    pub(in crate::workspace) fn member_changed(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(view) = self.tab_view(id) else {
-            return Ok(());
+            return;
         };
         let Some(link) = view.read(cx).project.link().cloned() else {
-            return Ok(());
+            return;
         };
         let not_names = view.read(cx).pii.review().not_a_name_pairs();
         // Its Keeps and manual marks since the last save, for the Project's
@@ -371,11 +362,13 @@ impl Workspace {
             }
             (!changes.is_empty()).then_some(changes)
         });
-        // Every open member knows the Project's names now, a new wording of
-        // a name included: a hand copy of it is marked and the shelf counts
-        // it as written out (#1209). Each shows its names as the table has
-        // them, outside Undo, and proposes the names it lacks.
-        self.project_names_changed(&link.id, cx);
+        // Every other open member knows the Project's names now, a new
+        // wording of a name included: a hand copy of it is marked and the
+        // shelf counts it as written out (#1209). Each shows its names as the
+        // table has them, outside Undo, and proposes the names it lacks. The
+        // member itself shows its change already; following it again would
+        // only answer its change with another.
+        self.project_names_changed_but(&link.id, Some(&view), cx);
         if let Some(changes) = lists
             && self.change_project(&link.id, ProjectChange::Lists(changes), cx)
             && let Some(project) = self.projects.project(&link.id)
@@ -383,7 +376,6 @@ impl Workspace {
             let lists = project.lists.clone();
             self.project_lists_changed(&link.id, &lists, cx);
         }
-        Ok(())
     }
 
     /// A name the Project should replace before any document mentions it.
@@ -607,8 +599,9 @@ impl Workspace {
             self.change_project(&project_id, ProjectChange::Name(name.clone()), cx);
             for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {
                 view.update(cx, |view, cx| {
-                    let effect = view.project.project_renamed(&project_id, &name);
-                    view.carry_out_project_link(effect, cx);
+                    if view.project.project_renamed(&project_id, &name) {
+                        cx.notify();
+                    }
                 });
             }
         }
@@ -734,8 +727,9 @@ impl Workspace {
         };
         for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {
             view.update(cx, |view, cx| {
-                let effect = view.project.project_skip_changed(project_id, &skip);
-                view.carry_out_project_link(effect, cx);
+                if view.project.project_skip_changed(project_id, &skip) {
+                    cx.notify();
+                }
             });
         }
         cx.notify();

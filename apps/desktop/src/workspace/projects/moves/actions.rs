@@ -232,20 +232,15 @@ impl Workspace {
         let from = self.project_of(id);
         let before = vault.document(id).ok();
         let title = before.as_ref().map(|d| d.title.clone()).unwrap_or_default();
-        // The Projects it writes hold every open member's names, a change
-        // still waiting for its fold included: the move numbers the
-        // document's names against all of them (ADR 0130).
+        // The Projects it writes hold every open member's names, those
+        // still being found included: the move numbers the document's names
+        // against all of them (ADR 0130).
         let places = match &op {
             Op::Move { to } => vec![from.clone(), to.clone()],
             Op::Undo { undo, .. } => vec![from.clone(), undo.project.clone()],
             _ => vec![from.clone()],
         };
-        if let Err(error) = self.fold_members(&places, cx) {
-            self.projects.moving.remove(&document);
-            self.notices.post(text::move_names_not_kept(&title, &error));
-            cx.notify();
-            return Ran::Ended;
-        }
+        self.find_members_names_now(&places, cx);
         // The Project an Undo deleted with the move, and whether its page
         // shows.
         let mut gone = None;
@@ -395,18 +390,19 @@ impl Workspace {
         self.hold_for_reloads()
     }
 
-    /// Fold the names of every open member of `projects` whose change waits
-    /// for its fold, or whose names are still being found, for a job about to write those Projects.
-    pub(in crate::workspace) fn fold_members(
+    /// Every open member of `projects` whose names are still being found
+    /// finds them now, and its Project takes them, for a job about to write
+    /// those Projects.
+    pub(in crate::workspace) fn find_members_names_now(
         &mut self,
         projects: &[Option<String>],
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) {
         let tabs: Vec<u64> = (self.tabs.iter())
             .filter(|tab| {
                 tab.view().is_some_and(|view| {
                     let view = view.read(cx);
-                    (view.project_save_pending() || view.pii.review().awaiting_discovery())
+                    view.pii.review().awaiting_discovery()
                         && (view.project.link())
                             .is_some_and(|link| projects.iter().flatten().any(|p| *p == link.id))
                 })
@@ -415,14 +411,10 @@ impl Workspace {
             .collect();
         for tab in tabs {
             if let Some(view) = self.tab_view(tab) {
-                view.update(cx, |view, cx| {
-                    view.find_names_now(cx);
-                    view.take_project_save()
-                });
+                view.update(cx, |view, cx| view.find_names_now(cx));
             }
-            self.fold_into_project(tab, cx)?;
+            self.member_changed(tab, cx);
         }
-        Ok(())
     }
 
     /// A job that started reloads holds the writer until they end: no
@@ -520,8 +512,7 @@ impl Workspace {
             .unwrap_or_default();
         view.update(cx, |view, cx| {
             record.caret = view.editor.read(cx).cursor();
-            let (_, effect) = view.project.leave();
-            view.carry_out_project_link(Some(effect), cx);
+            view.project.leave();
         });
         match self.load_document(id, DocumentId::Vault(document.clone()), record, window, cx) {
             Some(generation) => {

@@ -205,7 +205,7 @@ fn review_host_performance(cx: &mut TestAppContext) {
         let id = view.pii.review().identity_by_alias("PERSON_1").unwrap();
         view.rename_identity(id, "CLIENT", cx).unwrap();
     });
-    tabs.update(cx, |tabs, cx| tabs.project_changed(first, cx));
+    tabs.update(cx, |tabs, cx| tabs.member_changed(first, cx));
     cx.run_until_parked();
     draw(cx);
     eprintln!(

@@ -406,7 +406,7 @@ fn a_wording_another_member_adds_marks_the_copy(cx: &mut TestAppContext) {
         view.apply_all_pii(&PiiApplyAll, window, cx);
     });
     cx.run_until_parked();
-    tabs.update(cx, |tabs, cx| tabs.project_changed(first, cx));
+    tabs.update(cx, |tabs, cx| tabs.member_changed(first, cx));
     cx.run_until_parked();
     let originals = (table_names(
         &vault(&tabs, cx),

@@ -1199,7 +1199,7 @@ fn a_merge_reaches_another_member_and_a_rename_after_it(cx: &mut TestAppContext)
     let button = cx.debug_bounds(selector).unwrap().center();
     cx.simulate_click(button, Default::default());
     cx.run_until_parked();
-    tabs.update(cx, |tabs, cx| tabs.project_changed(first, cx));
+    tabs.update(cx, |tabs, cx| tabs.member_changed(first, cx));
     cx.run_until_parked();
     cx.update(|_, cx| {
         let other = second_view.read(cx);
@@ -1215,7 +1215,7 @@ fn a_merge_reaches_another_member_and_a_rename_after_it(cx: &mut TestAppContext)
         let org = view.pii.review().identity_by_alias("ORG_1").unwrap();
         view.rename_identity(org, "COMPANY", cx).unwrap();
     });
-    tabs.update(cx, |tabs, cx| tabs.project_changed(second, cx));
+    tabs.update(cx, |tabs, cx| tabs.member_changed(second, cx));
     cx.run_until_parked();
     cx.update(|_, cx| {
         assert_eq!(
@@ -2056,10 +2056,10 @@ fn an_older_load_ending_never_ends_a_moves_hold(cx: &mut TestAppContext) {
 }
 
 /// Found by the interleaving test (ADR 0130): a document moved into a
-/// Project while another member's new name waits for its fold is numbered
-/// against that name too, so the two never share an alias.
+/// Project just after another member found a new name is numbered against
+/// that name too, so the two never share an alias.
 #[gpui::test]
-fn a_move_numbers_against_a_members_name_still_waiting_for_its_fold(cx: &mut TestAppContext) {
+fn a_move_numbers_against_another_members_new_name(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Person;
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());

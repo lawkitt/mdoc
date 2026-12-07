@@ -397,20 +397,9 @@ pub(crate) fn projects_not_opened(failed: usize) -> String {
         )
     }
 }
-/// A member's names could not be folded into its Project.
-pub(crate) fn names_not_kept(error: impl std::fmt::Display) -> String {
-    format!("Could not keep the Project's names: {error}")
-}
 /// A move that could not start.
 pub(crate) fn could_not_move_curly(title: &str, error: impl std::fmt::Display) -> String {
     format!("Could not move \u{201c}{title}\u{201d}: {error}")
-}
-/// A move whose Projects' names could not be kept first.
-pub(crate) fn move_names_not_kept(title: &str, error: impl std::fmt::Display) -> String {
-    format!(
-        "Could not move \u{201c}{title}\u{201d}: its Project's names could not be kept. \
-                 {error}"
-    )
 }
 /// A move the Vault refused.
 pub(crate) fn could_not_move(title: &str, error: impl std::fmt::Display) -> String {

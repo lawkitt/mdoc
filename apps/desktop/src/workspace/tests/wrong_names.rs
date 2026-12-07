@@ -1196,7 +1196,6 @@ impl Run<'_> {
                 let view = view.read(cx);
                 tabs.write_pending_for(tab, cx)
                     || view.unsaved(cx)
-                    || view.project_save_pending()
                     || view.reply.unsaved().is_some()
             });
         }

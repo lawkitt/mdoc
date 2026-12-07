@@ -610,8 +610,8 @@ fn a_stored_row_waits_for_its_projects_unwritten_names(cx: &mut TestAppContext) 
     };
     assert_eq!(state(cx), Readiness::Ready);
 
-    // The memo names Boris Ivanov: its mapping change waits to be folded
-    // into the Project, then the Project's write.
+    // The memo names Boris Ivanov: its review waits to be written, and
+    // the Project's lists with it.
     let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
         let text = view.editor.read(cx).text().to_owned();

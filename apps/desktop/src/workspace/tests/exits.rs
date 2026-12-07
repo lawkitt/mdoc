@@ -709,8 +709,6 @@ impl Fixture<'_> {
             (view.editor).update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
         });
         type_after_undo(&view, self.cx);
-        // Its waiting fold was taken by an earlier write, without him.
-        view.update(self.cx, |view, _| view.take_project_save());
         let document = self.document.clone();
         tabs.update_in(self.cx, |tabs, window, cx| {
             view.update(cx, |view, _| view.lose_discovery());
@@ -1258,15 +1256,12 @@ fn names_found_again_are_folded(cx: &mut TestAppContext) {
         (view.editor).update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
     });
     type_after_undo(&view, fixture.cx);
-    // Its waiting fold was taken by an earlier write, without him.
-    view.update(fixture.cx, |view, _| {
+    view.read_with(fixture.cx, |view, _| {
         assert!(view.pii.review().awaiting_discovery());
-        view.take_project_save();
     });
     fixture.cx.run_until_parked();
     view.read_with(fixture.cx, |view, _| {
         assert!(!view.pii.review().awaiting_discovery());
-        assert!(view.project_save_pending(), "its names wait for the fold");
     });
     written(fixture.cx);
     let names = table_identities(

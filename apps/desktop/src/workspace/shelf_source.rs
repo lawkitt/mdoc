@@ -305,13 +305,17 @@ impl Workspace {
     }
 
     /// Project `id`'s changes in the window are not all in the Vault yet: a
-    /// change's write waits or runs, or an open member's mapping change
-    /// waits to be folded into it.
+    /// change's write waits or runs, or an open member's review is not
+    /// written, so the Vault reads its old replacements.
     pub(super) fn project_unwritten(&self, id: &str, cx: &App) -> bool {
         self.document_writer.has_project(id)
-            || self.tabs.iter().filter_map(|tab| tab.view()).any(|view| {
-                let view = view.read(cx);
-                view.project_save_pending() && view.project.link().is_some_and(|l| l.id == id)
+            || self.tabs.iter().any(|tab| {
+                tab.view().is_some_and(|view| {
+                    let view = view.read(cx);
+                    view.project.is(id)
+                        && (view.saved_review() != view.session.document.review
+                            || self.write_pending_for(tab.id(), cx))
+                })
             })
     }
 }

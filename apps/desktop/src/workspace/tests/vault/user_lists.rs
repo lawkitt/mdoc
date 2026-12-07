@@ -31,6 +31,72 @@ fn settle(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+/// Keep every mention of `wording` in `view`, with no wait after.
+fn keep_now(view: &Entity<DocumentView>, wording: &str, cx: &mut VisualTestContext) {
+    view.update(cx, |view, cx| {
+        let text = view.editor.read(cx).text().to_owned();
+        let start = text.find(wording).unwrap();
+        let review = view.pii.review_mut();
+        let variant = review.add_manual(&text, start..start + wording.len(), Organization);
+        let variant = variant.unwrap();
+        let mentions: Vec<_> = (review.candidates().iter())
+            .filter(|c| c.variant == variant)
+            .map(|c| (variant, c.range.clone()))
+            .collect();
+        review.keep_mentions(mentions);
+        view.review_changed(cx);
+    });
+}
+
+/// A member and its Project, the member's tab open.
+fn member<'a>(
+    cx: &'a mut TestAppContext,
+    dir: &std::path::Path,
+    text: &str,
+) -> (
+    Entity<Workspace>,
+    &'a mut VisualTestContext,
+    Entity<DocumentView>,
+    String,
+) {
+    let (tabs, cx) = boot_home(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let tab = open_applied(&tabs, cx, dir, "a.md", text, &[("Anna Petrova", Person)]);
+    let view = active(&tabs, cx);
+    new_project(&tabs, cx, tab);
+    let id = cx.update(|_, cx| view.read(cx).project.link().unwrap().id.clone());
+    (tabs, cx, view, id)
+}
+
+/// A Keep reaches its Project's lists as it is made: no pause holds it
+/// (#1624 B2).
+#[gpui::test]
+fn a_keep_reaches_its_projects_lists_with_no_wait(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, view, id) = member(cx, dir.path(), "Anna Petrova met staff at Riverside.");
+    keep_now(&view, "Riverside", cx);
+    cx.run_until_parked();
+    assert_eq!(
+        vault(&tabs, cx).project(&id).unwrap().lists.never,
+        ["Riverside"]
+    );
+}
+
+/// Two Keeps made one after the other are two changes of the Project's
+/// lists: neither is lost (#1624 B2).
+#[gpui::test]
+fn two_quick_keeps_both_reach_the_projects_lists(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "Anna Petrova met staff at Riverside and Elm Court.";
+    let (tabs, cx, view, id) = member(cx, dir.path(), text);
+    keep_now(&view, "Riverside", cx);
+    keep_now(&view, "Elm Court", cx);
+    cx.run_until_parked();
+    let mut never = vault(&tabs, cx).project(&id).unwrap().lists.never;
+    never.sort();
+    assert_eq!(never, ["Elm Court", "Riverside"]);
+}
+
 #[gpui::test]
 fn a_keep_in_one_project_stays_out_of_another(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
