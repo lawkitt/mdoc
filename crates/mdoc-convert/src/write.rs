@@ -15,8 +15,8 @@ use mdoc_pii::{
     names::{NameId, NameRef, Translation, WordingNo},
     restore::{ExportedIdentity, RestoreMap, parse_alias},
     saved::v3::{
-        Cue, FORMAT, SavedApplied, SavedAssignment, SavedExclusion, SavedMention, SavedReview,
-        SavedWording,
+        Cue, FORMAT, Label, SavedApplied, SavedAssignment, SavedExclusion, SavedMention,
+        SavedReview, SavedWording,
     },
 };
 use mdoc_vault::{NamesTable, names::Name};
@@ -26,9 +26,11 @@ use std::{ops::Range, sync::Arc};
 /// reference a name of `table`, as `Review::save_names` would save it over
 /// that table (`by_name`). A reference goes, of the identities it may
 /// name, to the first whose live name holds its wording, else to the first
-/// whose name was forgotten.
+/// whose name was forgotten. A date of birth's labels are kept as their
+/// positions in `markdown`, the review's text, as `by_name` places them.
 pub(crate) fn written(
     review: &old::SavedReview,
+    markdown: &str,
     admitted: &Admitted,
     ids: &Ids,
     table: &NamesTable,
@@ -39,6 +41,14 @@ pub(crate) fn written(
         ids,
         table,
     };
+    // Every range a cue may be read at, as `by_name` gathers them.
+    let ranges: Vec<Range<usize>> = (review.variants.iter())
+        .flat_map(|v| v.mentions.iter())
+        .chain(review.pending.iter().map(|c| &c.range))
+        .chain(review.applied.iter().map(|a| &a.range))
+        .chain(review.assignments.iter().map(|a| &a.range))
+        .cloned()
+        .collect();
     let mut wordings = Vec::new();
     for variant in &review.variants {
         let named = review
@@ -51,11 +61,12 @@ pub(crate) fn written(
         let cues = (variant.cues.clone())
             .map(|cues| {
                 (cues.into_iter())
-                    .map(serde_json::from_value::<Cue>)
-                    .collect::<Result<Vec<Cue>, _>>()
+                    .map(serde_json::from_value::<Label>)
+                    .collect::<Result<Vec<Label>, _>>()
             })
             .transpose()
-            .map_err(|_| Reason::DoesNotOpen)?;
+            .map_err(|_| Reason::DoesNotOpen)?
+            .and_then(|labels| Cue::placed(&labels, markdown, &ranges));
         let wording = SavedWording {
             id: variant.id,
             category: name.is_none().then_some(variant.category),
@@ -73,6 +84,7 @@ pub(crate) fn written(
             cues,
             managed: variant.managed,
             own: variant.own.and_then(|own| own_name(&names, own)),
+            seed: seed(&names, variant),
             automatic: review.policy.automatic.contains(&variant.id),
             every_mention: review.policy.every_mention.contains(&variant.id),
             surname: variant.surname,
@@ -170,6 +182,20 @@ fn unnamed_occurrence() -> Result<Option<SavedApplied>, Reason> {
 /// for it or that name is forgotten.
 fn own_name(names: &Names<'_>, own: u64) -> Option<NameId> {
     (names.key(own)).filter(|id| names.table.name(id).is_some_and(|name| !name.forgotten()))
+}
+
+/// A spelling the user moved to another name keeps the name it came from,
+/// as `by_name` writes it (Decision 98): the wording that name holds it
+/// under, else its first slot.
+fn seed(names: &Names<'_>, variant: &old::SavedVariant) -> Option<NameRef> {
+    let review = names.review;
+    let linked = (review.policy.variants.iter()).any(|(id, _)| *id == variant.id)
+        && !review.policy.automatic.contains(&variant.id);
+    let seed = names.key(variant.identity).filter(|_| linked)?;
+    Some(names.held(&seed, &variant.original).unwrap_or(NameRef {
+        name: seed,
+        wording: 0,
+    }))
 }
 
 /// Decision 101: a wording no name holds, such as a Keep or a Not a name

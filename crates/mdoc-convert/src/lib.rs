@@ -288,7 +288,8 @@ fn convert_document(
             let mut admitted = review::incoming(&review, owner.ids, &table);
             admitted.translation =
                 admit(&admitted.incoming, &mut table, None, new_id).map_err(Reason::Names)?;
-            let mut written = write::written(&review, &admitted, owner.ids, &table)?;
+            let mut written =
+                write::written(&review, &record.markdown, &admitted, owner.ids, &table)?;
             write::strays(&mut written, &record.markdown, &table, owner.mapping)?;
             (written, Some(admitted))
         }
