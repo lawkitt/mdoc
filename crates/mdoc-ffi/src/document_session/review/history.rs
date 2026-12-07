@@ -6,6 +6,10 @@
 use super::ReviewText;
 use crate::CoreError;
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
+use mdoc_pii::{
+    names::NameRef,
+    tracking::{Applied, ReplacementPlan},
+};
 use std::ops::Range;
 
 /// As desktop's editor (`UNDO_LIMIT`).
@@ -211,6 +215,7 @@ impl ReviewText {
         };
         self.sync_ids();
         let marked = self.review.marks();
+        let (forgotten, from) = (self.review.forgotten_applied(), self.history);
         let current = Saved {
             history: self.history,
             text: std::mem::replace(&mut self.text, previous.text),
@@ -225,6 +230,7 @@ impl ReviewText {
         self.travel(before, previous.history);
         self.reconcile(true);
         self.render_followed();
+        self.keep_forgotten(&forgotten, from);
         // A wording whose every mark it took back is left off until marked
         // again (#1527 Decision 55). Redo needs no call: its mark ends it.
         self.review.took_back(marked);
@@ -237,6 +243,7 @@ impl ReviewText {
             return false;
         };
         self.sync_ids();
+        let (forgotten, from) = (self.review.forgotten_applied(), self.history);
         let current = Saved {
             history: self.history,
             text: std::mem::replace(&mut self.text, next.text),
@@ -251,6 +258,7 @@ impl ReviewText {
         self.travel(before, next.history);
         self.reconcile(false);
         self.render_followed();
+        self.keep_forgotten(&forgotten, from);
         true
     }
 
@@ -289,6 +297,25 @@ impl ReviewText {
     /// step, so Undo goes on to the state before and Redo stays.
     pub(super) fn correct_aliases(&mut self) {
         let plans = (self.review.alias_corrections(&self.text)).unwrap_or_default();
+        self.correct_in_place(&plans, None);
+    }
+
+    /// Each occurrence of a name forgotten since that the travel from
+    /// state `from` took back (`before`: its replaced occurrences then)
+    /// stays replaced, under that name's alias, pinned to it: Undo leaves
+    /// it where it is (#1698, Decision 52). In place of this state.
+    fn keep_forgotten(&mut self, before: &[Applied], from: u64) {
+        if before.is_empty() {
+            return;
+        }
+        let pins = self.review.forgotten_plans(before, from, &self.text);
+        let (plans, names): (Vec<ReplacementPlan>, Vec<NameRef>) = pins.into_iter().unzip();
+        self.correct_in_place(&plans, Some(names));
+    }
+
+    /// `plans` made in place of this state: no step, so Undo goes on to the
+    /// state before and Redo stays. `names`: each plan pinned to that name.
+    fn correct_in_place(&mut self, plans: &[ReplacementPlan], names: Option<Vec<NameRef>>) {
         if plans.is_empty() {
             return;
         }
@@ -302,7 +329,10 @@ impl ReviewText {
             rendered: self.rendered,
         });
         self.edits.clear();
-        let _ = self.commit_plans(&plans, None);
+        let _ = match names {
+            None => self.commit_plans(plans, None),
+            Some(names) => self.commit_pinned(plans, names),
+        };
         self.base = None;
         // Undo's focus, in this state's text, and Redo's, in the text it
         // starts from, move with the correction (Codex on #1697, finding 5).

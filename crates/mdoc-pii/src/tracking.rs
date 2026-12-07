@@ -123,6 +123,25 @@ pub(super) fn rebase<T>(
     *items = kept;
     removed
 }
+/// `range` across sorted `edits`: shifted by those before it, carried to
+/// what replaced it by one of exactly it; none when one cuts into it.
+fn carry(range: Range<usize>, edits: &[SourceEdit]) -> Option<Range<usize>> {
+    let mut delta = 0isize;
+    for edit in edits {
+        if edit.range == range {
+            let start = range.start.saturating_add_signed(delta);
+            return Some(start..start + edit.new_len);
+        }
+        if edit.range.end <= range.start {
+            delta += edit.new_len as isize - edit.range.len() as isize;
+        } else if edit.range.start < range.end {
+            return None;
+        } else {
+            break;
+        }
+    }
+    Some(range.start.saturating_add_signed(delta)..range.end.saturating_add_signed(delta))
+}
 fn merge<T>(items: &mut Vec<T>, added: Vec<T>, key: impl Fn(&T) -> usize) {
     if added.is_empty() {
         return;
@@ -551,6 +570,31 @@ impl Tracking {
             }
         }
         self.current = Some(target);
+    }
+    /// `range` of state `from`'s text, where it lies in the current state's,
+    /// through the state both came from; none once an edit cut into it or
+    /// a line leaves the journal. An edit of exactly `range` carries it to
+    /// what replaced it (#1698).
+    pub(crate) fn carried(&self, from: u64, range: Range<usize>) -> Option<Range<usize>> {
+        let to = self.current?;
+        let common = self.common_ancestor(from, to)?;
+        let mut range = range;
+        let mut at = from;
+        while at != common {
+            let delta = self.journal.get(&at)?;
+            range = carry(range, &inverse_edits(&delta.edits))?;
+            at = delta.before;
+        }
+        let mut path = Vec::new();
+        let mut at = to;
+        while at != common {
+            path.push(at);
+            at = self.journal.get(&at)?.before;
+        }
+        for id in path.into_iter().rev() {
+            range = carry(range, &self.journal.get(&id)?.edits)?;
+        }
+        Some(range)
     }
     /// The latest state `a` and `b` both came from, as the journal has
     /// them; none when either's line leaves it.
