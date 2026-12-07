@@ -168,12 +168,11 @@ final class LibraryModel {
     /// Moved by each name action, so the list reads its names again.
     private var namesChanged = 0
 
-    /// A Project's names, through the door: from `details` when the page
-    /// has read them already, so it reads them once.
-    func names(of project: ProjectID, details: ProjectDetails? = nil) -> any ProjectNames {
+    /// A Project's names, through the door.
+    func names(of project: ProjectID) -> any ProjectNames {
         _ = snapshot
         _ = namesChanged
-        return library.projectNames(project, details: details ?? self.details(of: project))
+        return library.projectNames(project)
     }
 
     /// The Project whose names list showed last, read again when mdoc
@@ -196,10 +195,15 @@ final class LibraryModel {
     }
 
     /// The names list's rows: one per group, with its unused marker,
-    /// merged names and duplicates.
-    func nameRows(of project: ProjectID) -> [NameRow] {
+    /// merged names and duplicates; `.failure` when the names couldn't be
+    /// read, so the list shows the error, not an empty or stale list.
+    func nameRows(of project: ProjectID) -> Result<[NameRow], NameRefusal> {
         let names = names(of: project)
-        return NameRow.rows(names.names(), inUse: names.namesInUse())
+        do {
+            return .success(NameRow.rows(try names.names(), inUse: try names.namesInUse()))
+        } catch {
+            return .failure(error as? NameRefusal ?? .storage(error.localizedDescription))
+        }
     }
 
     /// One name action on a Project's names: its refusal, else nil.

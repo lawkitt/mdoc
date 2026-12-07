@@ -48,27 +48,25 @@ final class ProjectPageTests: XCTestCase {
         XCTAssertTrue(library.replies(in: seeded.harbour).isEmpty)
 
         let details = library.details(of: seeded.ellison)
-        XCTAssertFalse(details.names.isEmpty, "the quotation's replaced names")
-        // The real core's names are read-only until #1642: no action, and
-        // none counts as unused.
-        XCTAssertFalse(library.names(of: seeded.ellison).canChange)
-        let rows = library.nameRows(of: seeded.ellison)
-        XCTAssertEqual(Set(rows.map(\.name.alias)), Set(details.names.map(\.alias)))
+        // The Project's names are the Vault's table's (#1642).
+        let rows = try library.nameRows(of: seeded.ellison).get()
+        XCTAssertFalse(rows.isEmpty, "the quotation's replaced names")
         XCTAssertFalse(rows.contains(where: \.unused))
         let groups = NameRow.grouped(rows, matching: "")
-        XCTAssertEqual(groups.map(\.0), Category.allCases.filter { category in details.names.contains { $0.category == category } })
+        XCTAssertEqual(groups.map(\.0), Category.allCases.filter { category in rows.contains { $0.name.category == category } })
         XCTAssertEqual(groups.flatMap(\.1).count, rows.count)
         let name = try XCTUnwrap(rows.first { !$0.wordings.isEmpty })
         let byWording = NameRow.grouped(rows, matching: String(name.wordings[0].prefix(5)).uppercased())
         XCTAssertTrue(byWording.flatMap(\.1).contains(name), "found by a wording, in any case")
         XCTAssertTrue(NameRow.grouped(rows, matching: name.name.alias).flatMap(\.1).contains(name))
         XCTAssertTrue(NameRow.grouped(rows, matching: "zzzz-no-such-name").isEmpty)
-        XCTAssertEqual(
-            library.changeNames(of: seeded.ellison) { try $0.forget(name.id) }, .readOnly,
-            "the real core's names change in documents for now")
+        XCTAssertNil(
+            library.changeNames(of: seeded.ellison) { try $0.forget(name.name.id, seen: [name.name.id] + name.members.map(\.id)) },
+            "the real core's names change on the page")
+        XCTAssertFalse(try library.nameRows(of: seeded.ellison).get().contains(name), "forgotten")
         XCTAssertTrue(details.always.isEmpty && details.never.isEmpty, "the phones add nothing to them")
 
-        XCTAssertEqual(library.details(of: seeded.harbour).names, [], "nothing replaced there yet")
+        XCTAssertEqual(try library.nameRows(of: seeded.harbour).get(), [], "nothing replaced there yet")
     }
 
     /// New Project: its page opens, and what + adds there lands in it. A

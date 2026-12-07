@@ -450,8 +450,9 @@ final class RealCoreTests: XCTestCase {
     }
 
     /// Move to Project re-aliases the document for the Project it joins; the
-    /// Project it left stays, and Undo moves it back with the old aliases
-    /// and takes its names out of the Project it joined.
+    /// Project it left stays, and Undo moves it back with the old aliases.
+    /// The Project it joined keeps the names the move gave it: a table
+    /// holds what it was given (names-move-undo, Undo).
     func testMoveToProjectAndUndoThroughTheCore() throws {
         let core = try core()
         let letter = try reviewed(core)
@@ -482,7 +483,7 @@ final class RealCoreTests: XCTestCase {
         XCTAssertEqual(undone.to?.id, ellison)
         XCTAssertEqual(letter.snapshot().markdown, before)
         XCTAssertEqual(letter.snapshot().projectID, ellison)
-        XCTAssertFalse(try aliases(other, core).contains("EMAIL_2"), "the names the move added went")
+        XCTAssertTrue(try aliases(other, core).contains("EMAIL_2"), "the names the move added stay")
         XCTAssertTrue(try aliases(other, core).contains("EMAIL_1"))
 
         let fresh = try core.library.moveDocument(letter.id, to: .newProject(name: "Fresh"))

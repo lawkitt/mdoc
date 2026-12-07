@@ -178,6 +178,28 @@ final class AppShellTests: XCTestCase {
         XCTAssertNil(app.documents.model(for: seeded.letter), "seen: let go")
     }
 
+    /// An Undo the names refuse, because another document changed the
+    /// name since (#1645, Decision 52), says so in a toast, and the name
+    /// stays as it is now.
+    func testAStaleUndoSaysAnotherDocumentChangedTheName() throws {
+        let app = try app()
+        app.open(seeded.letter)
+        let letter = try XCTUnwrap(app.openModel)
+        letter.replaceAllPending()
+        let maya = try XCTUnwrap(letter.snapshot.candidates.first { $0.original == "Maya Ellison" })
+        letter.select(maya.id)
+        XCTAssertEqual(letter.rename(to: "CLIENT"), .done)
+        let quotation = try seeded.session(seeded.quotation)
+        let there = try XCTUnwrap(quotation.snapshot().candidates.first { $0.original == "Maya Ellison" })
+        _ = try quotation.rename(there.id, scope: .all, to: "WITNESS")
+
+        letter.undo()
+        XCTAssertEqual(
+            letter.toast?.text, "Another document changed this name since. Its names stay as they are now.")
+        XCTAssertTrue(letter.snapshot.markdown.contains("WITNESS"), "the name as it is now")
+        XCTAssertFalse(letter.snapshot.markdown.contains("CLIENT"))
+    }
+
     /// A move that takes apart names merged where the document came from
     /// says so, as the desktop does, in the toast after the move's own
     /// (#1546); its Undo drops it.
@@ -226,12 +248,12 @@ final class AppShellTests: XCTestCase {
         let app = try app()
         let undoable = ToastMessage(text: "Deleted", actionTitle: "Undo", action: {})
         app.show(undoable)
-        app.say("Saved")
+        app.say("Saved elsewhere")
         XCTAssertEqual(app.toast?.id, undoable.id, "the Undo keeps its time")
         let ended = Date.now
         app.toastEnded(undoable.id)
         let said = try XCTUnwrap(app.toast)
-        XCTAssertEqual(said.text, "Saved")
+        XCTAssertEqual(said.text, "Saved elsewhere")
         XCTAssertGreaterThanOrEqual(said.created, ended)
         app.toastEnded(said.id)
         XCTAssertNil(app.toast)

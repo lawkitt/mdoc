@@ -102,8 +102,8 @@ final class AppModel {
             if launch.seedsRestorePlaces {
                 UITestSeed.seedRestorePlaces(in: app)
             }
-            if launch.tableNames {
-                UITestSeed.seedTableNames(in: app)
+            if launch.seedsNames {
+                UITestSeed.seedNames(in: app)
             }
             #endif
             return app

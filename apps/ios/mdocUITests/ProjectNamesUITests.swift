@@ -1,7 +1,7 @@
 import XCTest
 
-/// A Project page's names list on the Vault's table (#1642,
-/// `MDOC_TABLE_NAMES=1`), with the names `UITestSeed.reviewNames` makes:
+/// A Project page's names list (#1642, `MDOC_SEED_NAMES=1`), with the
+/// names `UITestSeed.reviewNames` makes:
 /// Merge from "Same name as …" across categories after Change,
 /// Unmerge, Rename refused for an alias another name holds and saved for
 /// a free one, and Forget's question. The rules behind them
@@ -16,7 +16,7 @@ final class ProjectNamesUITests: XCTestCase {
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-mdoc-ui-testing"]
-        app.launchEnvironment["MDOC_TABLE_NAMES"] = "1"
+        app.launchEnvironment["MDOC_SEED_NAMES"] = "1"
         app.launch()
         MdocUITest.revealSidebar(app)
         let project = app.descendants(matching: .any)

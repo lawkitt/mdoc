@@ -37,11 +37,10 @@ struct LaunchConfiguration: Sendable, Equatable {
     /// Project document and an Unfiled document, both reviewed
     /// (`UITestSeed.seedRestorePlaces`).
     var seedsRestorePlaces = false
-    /// `MDOC_TABLE_NAMES=1`: reviews and Projects' names lists on the
-    /// Vault's table (#1642), with a Project, "Names check", reviewed into
-    /// it (`UITestSeed.seedTableNames`). A release takes the table up with
-    /// #1622 part 2b.
-    var tableNames = false
+    /// `MDOC_SEED_NAMES=1`: a Project, "Names check", with a letter
+    /// reviewed into it, for its names list's UI test
+    /// (`UITestSeed.seedNames`).
+    var seedsNames = false
     /// `MDOC_UI_READINESS` (`changed` or `excluded`): every saved document
     /// reads as changed since its review, or excluded from AI. Only a
     /// computer makes either today, so the refusals' UI tests stand in.
@@ -67,7 +66,7 @@ struct LaunchConfiguration: Sendable, Equatable {
         showsTips = environment["MDOC_SHOW_TIPS"] == "1"
         uiNotice = environment["MDOC_UI_NOTICE"]
         seedsRestorePlaces = environment["MDOC_SEED_RESTORE"] == "1"
-        tableNames = environment["MDOC_TABLE_NAMES"] == "1"
+        seedsNames = environment["MDOC_SEED_NAMES"] == "1"
         uiReadiness = switch environment["MDOC_UI_READINESS"] {
         case "changed": .changedSinceReview
         case "excluded": .excludedFromAI

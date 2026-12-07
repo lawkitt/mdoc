@@ -116,15 +116,6 @@ struct LibrarySnapshot: Sendable, Equatable {
     }
 }
 
-/// One of a Project's names on its page: its alias, its category and the
-/// wordings it stands for, the one restore puts back first.
-struct ProjectNameRow: Identifiable, Hashable, Sendable {
-    var alias: String
-    var category: Category
-    var originals: [String]
-    var id: String { alias }
-}
-
 /// A wording on a Project's Always list, in the category scans propose it
 /// in.
 struct AlwaysWording: Hashable, Sendable {
@@ -132,14 +123,13 @@ struct AlwaysWording: Hashable, Sendable {
     var category: Category
 }
 
-/// What a Project's page shows beside its documents and replies: its names
-/// and its Always and Never lists.
+/// What a Project's page shows beside its documents, replies and names:
+/// its Always and Never lists.
 struct ProjectDetails: Equatable, Sendable {
-    var names: [ProjectNameRow]
     var always: [AlwaysWording]
     var never: [String]
 
-    static let empty = ProjectDetails(names: [], always: [], never: [])
+    static let empty = ProjectDetails(always: [], never: [])
 }
 
 /// What deleting a Project that has documents does with them (#1091
@@ -498,6 +488,10 @@ struct DocumentSnapshot: Equatable, Sendable {
     var undoStep: HistoryStep? = nil
     /// What Redo would make again; after an undo, what it undid.
     var redoStep: HistoryStep? = nil
+    /// The last Undo or Redo the names refused, in the core's words:
+    /// another document changed the name since, and the text shows the
+    /// names as they are now (#1645). Gone with the next step.
+    var refused: String? = nil
 
     /// The core's count of mentions in each state; nil for a snapshot the
     /// core did not make, which counts `candidates`.
@@ -667,6 +661,9 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
     case fileFailed(String)
     /// Rename: another identity has this alias. Same as is the way to it.
     case aliasTaken(alias: String, by: IdentityID)
+    /// Rename: a name of the Project holds the alias, or held it, and no
+    /// identity of this document has it (Decision 27). The name's id.
+    case aliasHeld(alias: String, by: String)
     /// The mention or identity is no longer in the review.
     case nameNotFound
     /// A change refused, in the core's words or the app's.
@@ -710,6 +707,8 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
             String(localized: "mdoc could not save this change: \(reason)")
         case .aliasTaken(let alias, let by):
             NameRefusal.aliasHeld(alias: alias, by: by.rawValue).message
+        case .aliasHeld(let alias, let by):
+            NameRefusal.aliasHeld(alias: alias, by: by).message
         case .nameNotFound:
             String(localized: "That name is no longer in the document.")
         // Sentences of the core's (a blank title, the Project a document is

@@ -70,41 +70,13 @@ final class ProjectNamesTests: XCTestCase {
         XCTAssertTrue(NameRow.grouped(rows, matching: "zzzz").isEmpty)
     }
 
-    /// The real core's names, until #1642: one row per alias the mapping
-    /// exports, each in use, every action refused.
-    func testTheRealCoresNamesAreReadOnly() throws {
-        let names = ReadOnlyNames([
-            ProjectNameRow(alias: "PERSON_1", category: .person, originals: ["Ann Lee"]),
-            ProjectNameRow(alias: "PERSON_1", category: .person, originals: ["A. Lee", "Ann Lee"]),
-            ProjectNameRow(alias: "ORG_1", category: .organization, originals: ["Harbour Ltd"]),
-        ])
-        let rows = NameRow.rows(names.names(), inUse: names.namesInUse())
-        XCTAssertEqual(rows.map(\.name.alias), ["PERSON_1", "ORG_1"])
-        XCTAssertEqual(rows[0].wordings, ["Ann Lee", "A. Lee"])
-        XCTAssertFalse(rows.contains { $0.unused || !$0.duplicates.isEmpty })
-        XCTAssertFalse(names.canChange)
-        XCTAssertThrowsError(try names.rename("PERSON_1", to: "Client")) { XCTAssertEqual($0 as? NameRefusal, .readOnly) }
-        XCTAssertThrowsError(try names.forget("PERSON_1")) { XCTAssertEqual($0 as? NameRefusal, .readOnly) }
-    }
-
-    /// The real core's names come from the details the page read already
-    /// (#1653), and building them is linear: thousands of aliases, each
-    /// held by several rows, read at once.
-    func testTheRealCoresNamesAreReadOnceAndLinearly() throws {
-        let seeded = try Fixture.seeded()
-        let library = Fixture.app(seeded).library
-        let read = ProjectDetails(
-            names: [ProjectNameRow(alias: "PERSON_9", category: .person, originals: ["Read once"])], always: [], never: [])
-        XCTAssertEqual(library.names(of: seeded.ellison, details: read).names().map(\.alias), ["PERSON_9"])
-
-        let many = (1...20_000).flatMap { number in
-            (1...3).map { ProjectNameRow(alias: "PERSON_\(number)", category: .person, originals: ["Name \(number)", "N\($0)"]) }
-        }
-        let started = Date()
-        let names = ReadOnlyNames(many)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2, "linear in the names")
-        XCTAssertEqual(names.names().count, 20_000)
-        XCTAssertEqual(names.names()[0].wordings, ["Name 1", "N1", "N2", "N3"])
+    /// A library with no Vault reads no names: the list shows why, and
+    /// every action is refused.
+    func testAStandInsNamesCantBeRead() {
+        let names = NoNames()
+        XCTAssertThrowsError(try names.names()) { XCTAssertEqual($0 as? NameRefusal, .storage("The library isn't open.")) }
+        XCTAssertEqual(NameRefusal.storage("The library isn't open.").readMessage, "The library isn't open.")
+        XCTAssertThrowsError(try names.forget("PERSON_1", seen: ["PERSON_1"]))
     }
 
     // MARK: On the Vault's table (#1642)
@@ -124,12 +96,18 @@ final class ProjectNamesTests: XCTestCase {
         func view(_ alias: String) throws -> NameView {
             try XCTUnwrap(names.names().first { $0.alias == alias }, alias)
         }
+
+        /// Another handle of the Vault, as the Restore extension's or
+        /// another window's.
+        func elsewhere() throws -> CoreNames {
+            let other = try RealCore.make(storage: storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
+            return CoreNames(vault: try XCTUnwrap(other.library as? RealLibrary).vault, project: project)
+        }
     }
 
     private func table() throws -> Table {
         let (core, storage) = try Fixture.core()
         let library = try XCTUnwrap(core.library as? RealLibrary)
-        library.useTableNames()
         let project = try Fixture.createProject(UITestSeed.namesProject, in: core)
         let session = try library.importDocument(.text(UITestSeed.namesLetter), title: "Names letter", into: project)
         _ = try session.recognize(observer: TestObserver())
@@ -143,21 +121,20 @@ final class ProjectNamesTests: XCTestCase {
     }
 
     /// The list reads the table the review made: every name with its
-    /// wordings and link, and the duplicate across categories. Which names
-    /// a document refers to is recorded with #1622, so until then no row
-    /// shows Unused.
+    /// wordings and link, and the duplicate across categories. The core
+    /// can't tell yet which names a document refers to, so no row shows
+    /// Unused.
     func testTheListReadsTheVaultsTable() throws {
         let table = try table()
-        XCTAssertTrue(table.names.canChange)
-        let names = table.names.names()
+        let names = try table.names.names()
         XCTAssertEqual(names.map(\.alias), ["PERSON_1", "PERSON_2", "PERSON_3", "ORG_1", "ORG_2"])
         XCTAssertEqual(try table.view("PERSON_2").wordings, ["Bob Roe", "B. Roe"])
         XCTAssertEqual(try table.view("PERSON_3").mergedInto, try table.id("PERSON_2"))
-        let rows = NameRow.rows(names, inUse: table.names.namesInUse())
+        let rows = NameRow.rows(names, inUse: try table.names.namesInUse())
         XCTAssertEqual(rows.map(\.name.alias), ["PERSON_1", "PERSON_2", "ORG_1", "ORG_2"])
         XCTAssertEqual(try row(rows, table.id("PERSON_2")).members.map(\.alias), ["PERSON_3"])
         XCTAssertEqual(try row(rows, table.id("PERSON_1")).duplicates.map(\.other.alias), ["ORG_2"])
-        XCTAssertFalse(rows.contains(where: \.unused), "until #1622")
+        XCTAssertFalse(rows.contains(where: \.unused))
     }
 
     /// Each action changes the table, and a refused one comes back as the
@@ -166,7 +143,7 @@ final class ProjectNamesTests: XCTestCase {
         let table = try table()
         let names = table.names
         let (ann, bob, other) = try (table.id("PERSON_1"), table.id("PERSON_2"), table.id("ORG_2"))
-        let before = names.names()
+        let before = try names.names()
         XCTAssertThrowsError(try names.rename(other, to: "PERSON_2")) {
             XCTAssertEqual($0 as? NameRefusal, .aliasHeld(alias: "PERSON_2", by: bob))
         }
@@ -174,24 +151,24 @@ final class ProjectNamesTests: XCTestCase {
         XCTAssertThrowsError(try names.merge(other, into: ann)) {
             XCTAssertEqual($0 as? NameRefusal, .otherCategory(.person))
         }
-        XCTAssertEqual(names.names(), before, "a refusal changes nothing")
+        XCTAssertEqual(try names.names(), before, "a refusal changes nothing")
 
         try names.setCategory(other, to: .person)
-        XCTAssertEqual(names.names().first { $0.id == other }?.category, .person)
+        XCTAssertEqual(try names.names().first { $0.id == other }?.category, .person)
         try names.merge(other, into: ann)
-        XCTAssertEqual(names.names().first { $0.id == other }?.mergedInto, ann)
+        XCTAssertEqual(try names.names().first { $0.id == other }?.mergedInto, ann)
         XCTAssertThrowsError(try names.merge(other, into: ann), "merged already") {
             XCTAssertEqual($0 as? NameRefusal, .changed)
         }
         try names.unmerge(other)
-        XCTAssertNil(names.names().first { $0.id == other }?.mergedInto)
+        XCTAssertNil(try names.names().first { $0.id == other }?.mergedInto)
         try names.rename(other, to: "CLIENT")
-        XCTAssertEqual(names.names().first { $0.id == other }?.alias, "CLIENT")
+        XCTAssertEqual(try names.names().first { $0.id == other }?.alias, "CLIENT")
 
-        try names.forget(bob)
-        let rows = NameRow.rows(names.names(), inUse: [])
+        try names.forget(bob, seen: [bob, table.id("PERSON_3")])
+        let rows = NameRow.rows(try names.names(), inUse: [])
         XCTAssertFalse(rows.contains { $0.id == bob }, "its row leaves the list")
-        XCTAssertEqual(names.names().first { $0.alias == "PERSON_3" }?.wordings, [], "with its merged names' wordings")
+        XCTAssertEqual(try names.names().first { $0.alias == "PERSON_3" }?.wordings, [], "with its merged names' wordings")
         XCTAssertThrowsError(try names.rename(bob, to: "Bob")) { XCTAssertEqual($0 as? NameRefusal, .changed) }
     }
 
@@ -208,13 +185,49 @@ final class ProjectNamesTests: XCTestCase {
         let table = try table()
         let library = table.app.library
         let (ann, bob, other) = try (table.id("PERSON_1"), table.id("PERSON_2"), table.id("ORG_2"))
-        XCTAssertTrue(library.names(of: table.project).canChange)
         XCTAssertEqual(library.changeNames(of: table.project) { try $0.rename(ann, to: "PERSON_2") },
                        .aliasHeld(alias: "PERSON_2", by: bob))
         XCTAssertEqual(library.changeNames(of: table.project) { try $0.merge(other, into: ann) }, .otherCategory(.person))
         XCTAssertNil(library.changeNames(of: table.project) { try $0.setCategory(other, to: .person) })
         XCTAssertNil(library.changeNames(of: table.project) { try $0.merge(other, into: ann) })
-        XCTAssertEqual(library.nameRows(of: table.project).map(\.name.alias), ["PERSON_1", "PERSON_2", "ORG_1"])
+        XCTAssertEqual(try library.nameRows(of: table.project).get().map(\.name.alias), ["PERSON_1", "PERSON_2", "ORG_1"])
+    }
+
+    /// Forget erases the group the list showed when it was asked, or
+    /// nothing: another window's change to the group meanwhile refuses it
+    /// (ADR 0130), and the list then shows the group as it is.
+    func testForgetRefusesAGroupChangedMeanwhile() throws {
+        let table = try table()
+        let list = NamesListModel(library: table.app.library, projectID: table.project)
+        let (bob, dee) = try (table.id("PERSON_2"), table.id("PERSON_3"))
+        list.forgetting = try XCTUnwrap(try list.read().get().first { $0.id == bob })
+        try table.elsewhere().unmerge(dee)
+        list.forget()
+        XCTAssertEqual(list.refusals[bob], .changed)
+        XCTAssertEqual(try table.view("PERSON_2").wordings, ["Bob Roe", "B. Roe"], "nothing erased")
+        XCTAssertEqual(try table.view("PERSON_3").wordings, ["Dee"])
+        let now = try XCTUnwrap(try list.read().get().first { $0.id == bob })
+        XCTAssertTrue(now.members.isEmpty, "the group as it is now")
+
+        list.forgetting = now
+        list.forget()
+        XCTAssertTrue(list.refusals.isEmpty)
+        XCTAssertTrue(try table.view("PERSON_2").forgotten)
+        XCTAssertFalse(try table.view("PERSON_3").forgotten, "apart since: not forgotten")
+    }
+
+    /// A read of the table that fails shows as an error, not as an empty
+    /// or stale list.
+    func testAFailedReadShowsAsAnError() throws {
+        let table = try table()
+        let library = table.app.library
+        XCTAssertFalse(try library.nameRows(of: table.project).get().isEmpty)
+        let other = try RealCore.make(storage: table.storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
+        try other.library.deleteProject(table.project, documents: .deleteDocuments)
+        XCTAssertThrowsError(try table.names.names(), "the Project is gone")
+        guard case .failure = library.nameRows(of: table.project) else {
+            return XCTFail("the list shows the failed read")
+        }
     }
 
     /// What another handle of the Vault changed shows once the list reads
@@ -223,12 +236,10 @@ final class ProjectNamesTests: XCTestCase {
         let table = try table()
         let ann = try table.id("PERSON_1")
         XCTAssertFalse(table.names.reload(), "nothing changed elsewhere")
-        let other = try RealCore.make(storage: table.storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
-        let otherLibrary = try XCTUnwrap(other.library as? RealLibrary)
-        try CoreNames(vault: otherLibrary.vault, project: table.project).rename(ann, to: "CLIENT")
+        try table.elsewhere().rename(ann, to: "CLIENT")
         XCTAssertEqual(try table.view("PERSON_1").id, ann, "not read yet")
         table.app.library.reloadNames(of: table.project)
-        XCTAssertEqual(table.app.library.nameRows(of: table.project).first?.name.alias, "CLIENT")
+        XCTAssertEqual(try table.app.library.nameRows(of: table.project).get().first?.name.alias, "CLIENT")
         XCTAssertFalse(table.names.reload(), "read once")
     }
 
@@ -239,10 +250,8 @@ final class ProjectNamesTests: XCTestCase {
         let table = try table()
         let library = table.app.library
         library.reloadNames(of: table.project)
-        let other = try RealCore.make(storage: table.storage, keys: FixedVaultKeyStore(), physicalMemory: Fixture.belowFloor)
-        let otherLibrary = try XCTUnwrap(other.library as? RealLibrary)
-        try CoreNames(vault: otherLibrary.vault, project: table.project).rename(table.id("PERSON_1"), to: "CLIENT")
+        try table.elsewhere().rename(table.id("PERSON_1"), to: "CLIENT")
         table.app.takeInChanges()
-        XCTAssertEqual(library.nameRows(of: table.project).first?.name.alias, "CLIENT")
+        XCTAssertEqual(try library.nameRows(of: table.project).get().first?.name.alias, "CLIENT")
     }
 }
