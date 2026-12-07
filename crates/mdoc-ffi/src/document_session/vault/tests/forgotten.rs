@@ -3,20 +3,22 @@
 //! forgotten name's own alias, its wording never back in the text.
 use super::*;
 
-fn id_of(vault: &Vault, project: &str, wording: &str) -> String {
+pub(super) fn id_of(vault: &Vault, project: &str, wording: &str) -> String {
     (vault.project_names(project.into()).unwrap().into_iter())
         .find(|n| n.wordings.iter().any(|w| w == wording))
         .unwrap()
         .id
 }
 
-fn text(session: &DocumentSession) -> String {
+pub(super) fn text(session: &DocumentSession) -> String {
     session.snapshot().unwrap().text
 }
 
 /// A member of a Project, saved with "Ann Lee" replaced, opened again,
 /// " Noted." typed and scanned, then "Bob Hart" marked and replaced.
-fn replaced_bob(scratch: &Scratch) -> (Arc<Vault>, String, String, Arc<DocumentSession>) {
+pub(super) fn replaced_bob(
+    scratch: &Scratch,
+) -> (Arc<Vault>, String, String, Arc<DocumentSession>) {
     let vault = vault(scratch);
     let project = vault.create_project("Lease".into()).unwrap();
     let (_, stored) = saved(
