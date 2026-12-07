@@ -30,8 +30,12 @@ staged, then published by one small record. In order:
    it will be, for its own kind and id. One over the Vault's file limit
    is `VaultError::TooLarge` with that kind and id, as for any write,
    and nothing is written.
-2. Each sealed `Put` is written and synced to `commit/<kind>-<id>.enc`,
-   in a folder at the Vault's root that no scan lists.
+2. Each entry's folder takes a new file, a `Put`'s made if missing: one
+   that does not is an error, and nothing is published, so a Project
+   delete that cannot write one of its Documents leaves it in the
+   Project. Each sealed `Put` is then written and synced to
+   `commit/<kind>-<id>.enc`, in a folder at the Vault's root that no scan
+   lists.
 3. `commit.enc` at the root, sealed under a new `ObjectKind::Commit`,
    lists every entry as a `Listed`. It is written through a synced temp
    file and a rename, which is the commit point.
