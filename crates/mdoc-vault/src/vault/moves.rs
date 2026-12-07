@@ -1026,9 +1026,8 @@ fn realias(
         }
     }
     // A format 3 review moves with #1622 part 2b-core; none is restored here.
-    let saved: Option<Review> = None;
-    let kept = saved.is_some();
-    let mut review = saved.unwrap_or_default();
+    let kept = false;
+    let mut review = Review::default();
     review.reserve_aliases(&from.reserved_aliases());
     // A move adds names to `to`; it never links two names `to` holds or
     // changes one (#1527 Decision 21). The group `to` shows a name in: the one of its

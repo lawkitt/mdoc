@@ -118,6 +118,9 @@ struct Known {
     exported: Vec<ExportedIdentity>,
     /// The revision of the table read.
     revision: u64,
+    /// The edits that make each replaced occurrence the alias its name
+    /// shows as in that table (Decision 54); none read for a check alone.
+    render: Vec<(std::ops::Range<usize>, String)>,
 }
 
 impl Known {
@@ -136,6 +139,7 @@ impl Known {
             identities,
             exported,
             revision: table.revision,
+            render: Vec::new(),
         }
     }
 }
@@ -239,7 +243,20 @@ impl Vault {
         if document.exclude_from_ai {
             return Err(VaultError::ExcludedFromAi);
         }
-        let known = self.known_of(&document)?;
+        let mut known = self.known_of(&document)?;
+        if let Some(review) = &document.review {
+            let owner = match &document.project {
+                Some(project) => Owner::Project(project.clone()),
+                None => Owner::Document(document.id.clone()),
+            };
+            let door = names::MemoryNames::of(names::read_table(&self.access, &owner)?);
+            // A review that does not open over its text leaves it as stored.
+            known.render =
+                mdoc_pii::Review::restore_names(review.clone(), &document.markdown, door, 0)
+                    .map(|review| review.render(&document.markdown))
+                    .unwrap_or_default();
+            known.render.sort_by_key(|(range, _)| range.start);
+        }
         Ok((document, known))
     }
 
@@ -289,10 +306,14 @@ impl Vault {
 
 /// The one outbound check: `document`'s readiness against `known`, the
 /// names its owner held when it was read.
-fn checked_for_ai(document: Document, known: &Known) -> Result<AiText, Readiness> {
+fn checked_for_ai(mut document: Document, known: &Known) -> Result<AiText, Readiness> {
     match document.readiness(known) {
         Readiness::Ready => {}
         not => return Err(not),
+    }
+    // Its names as they show now; the stored text stays (Decision 54).
+    for (range, alias) in known.render.iter().rev() {
+        document.markdown.replace_range(range.clone(), alias);
     }
     // The aliases a reopened document relinks as applied, as the editor's
     // Copy for AI names them.

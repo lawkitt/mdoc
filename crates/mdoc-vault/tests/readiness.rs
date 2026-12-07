@@ -557,3 +557,44 @@ fn the_names_check_is_stored_only_when_given() {
     let read: mdoc_vault::Document = serde_json::from_value(older).unwrap();
     assert!(!read.names_checked_by_hand);
 }
+
+/// Decision 54: a closed document leaves with the aliases its names show
+/// as now, and its stored text stays as it was saved.
+#[test]
+fn a_closed_document_leaves_with_its_names_aliases_as_they_are_now() {
+    use mdoc_pii::names::{NameRef, Names};
+    use mdoc_pii::saved::v3::{SavedApplied, SavedReview};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = project_with(&vault, &[person("PERSON_1", &["Anna Petrova"])]);
+    let owner = Owner::Project(project.clone());
+    let anna = vault.names(&owner).unwrap().names().remove(0);
+    let text = "PERSON_1 signed.";
+    let letter = document(&vault, Some(&project), text);
+    let review = SavedReview {
+        applied: vec![SavedApplied {
+            id: 1,
+            range: 0.."PERSON_1".len(),
+            name: NameRef {
+                name: anna.id.clone(),
+                wording: anna.wordings[0].0,
+            },
+        }],
+        next_id: 2,
+        ..Default::default()
+    };
+    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
+    save_ready(&vault, &letter);
+
+    vault
+        .names(&owner)
+        .unwrap()
+        .rename(&anna.id, "CLIENT")
+        .unwrap();
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
+    assert_eq!(
+        vault.text_for_ai(&letter).unwrap(),
+        handoff::for_ai("CLIENT signed.", ["CLIENT"])
+    );
+    assert_eq!(vault.document(&letter).unwrap().markdown, text);
+}
