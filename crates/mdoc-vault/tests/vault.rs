@@ -1,10 +1,11 @@
 //! The Vault through its public interface, on a temp folder with an
 //! injected key (#1091, Testing Decisions, seam 1). Only the documented
 //! layout (ADR 0125) is touched directly, to damage or replace a file.
+#[cfg(unix)]
+use mdoc_vault::ProjectDocuments;
 use mdoc_vault::{
     Colour, Document, DocumentOrigin, Fault, FaultHook, ManifestCheck, NewDocument, NewProject,
-    ObjectKind, Project, ProjectDocuments, ProjectSummary, Saved, SourceKind, Stage, Vault,
-    VaultError,
+    ObjectKind, Project, ProjectSummary, Saved, SourceKind, Stage, Vault, VaultError,
 };
 use std::{
     path::{Path, PathBuf},
