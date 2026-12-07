@@ -75,12 +75,10 @@ enum UITestSeed {
     /// The names check's letter: each name once, Ann Lee twice.
     static let namesLetter = "Ann Lee met Bob Roe and Dee at Acme. Later Ann Lee wrote to B. Roe."
 
-    /// A Project whose letter is reviewed into the Vault's table (#1642,
-    /// `MDOC_TABLE_NAMES=1`), for its names list: the names
-    /// `reviewNames` makes.
-    static func seedTableNames(in app: AppModel) {
+    /// A Project with a letter reviewed into it (`MDOC_SEED_NAMES=1`),
+    /// for its names list: the names `reviewNames` makes.
+    static func seedNames(in app: AppModel) {
         guard let library = app.core.library as? RealLibrary else { return }
-        library.useTableNames()
         guard let project = try? library.vault.createProject(name: namesProject) else { return }
         Task {
             let title = "Names letter"

@@ -1,8 +1,8 @@
 //! Project, Document and AI Reply records (#1091 Decision 16), stored as
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
-use crate::mapping::{Binding, Mapping};
-use mdoc_pii::{Category, names::NameId, saved::SavedReview};
+use crate::mapping::Mapping;
+use mdoc_pii::{Category, names::NameId, saved::v3::SavedReview};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
 
@@ -134,15 +134,12 @@ pub struct Document {
     /// leaves ([`crate::Vault::readiness`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_fingerprint: Option<String>,
-    /// Its own identities while Unfiled; empty in a Project, whose mapping
-    /// it shares.
-    #[serde(default, skip_serializing_if = "Mapping::is_empty")]
-    pub mapping: Mapping,
     /// The review as it stood at the last save (#1091 Decision 16), so a
-    /// reopened Document needs no rescan; `None` until it has one. Its
-    /// ranges are in `markdown` as saved with it: restore it only over that
-    /// text (`mdoc_pii::Review::restore` refuses ranges that do not fit).
-    /// A move clears it, as its text and mapping change.
+    /// reopened Document needs no rescan; `None` until it has one. Format
+    /// 3: positions and references to its owner's table, no alias or
+    /// wording text (#1527 Decision 33). Its ranges are in `markdown` as
+    /// saved with it: restore it only over that text and that table
+    /// (`mdoc_pii::Review::restore_names`). A move clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<SavedReview>,
     /// The Source Original kept in `original.enc`; `None` for a pasted or
@@ -358,10 +355,17 @@ pub struct DocumentSummary {
     #[serde(default)]
     pub counts: Option<ReviewCounts>,
     /// The names its saved review refers to (#1527 Decision 34), for
-    /// [`crate::Vault::names_in_use`]. Empty until saved reviews refer to
-    /// names by id (#1596).
+    /// [`crate::Vault::names_in_use`]: its wordings', seeds' and owns', its
+    /// replaced occurrences' and its assignments', each once, sorted. A
+    /// Keep, a Not a name and an owner pair use no name.
     #[serde(default)]
     pub names: Vec<NameId>,
+    /// The names it hides: its replaced occurrences' and its assignments',
+    /// each once, sorted. Another document of its owner may send a wording
+    /// of a group none of them hides written out, if it kept or left it
+    /// off (#1527 Decision 55).
+    #[serde(default)]
+    pub hidden: Vec<NameId>,
 }
 
 impl DocumentSummary {
@@ -378,9 +382,34 @@ impl DocumentSummary {
             updated: document.updated,
             source_sha256: (document.original.as_ref()).map(|original| original.sha256.clone()),
             counts: document.counts,
-            names: Vec::new(),
+            names: (document.review.as_ref()).map_or_else(Vec::new, names_used),
+            hidden: (document.review.as_ref()).map_or_else(Vec::new, names_hidden),
         }
     }
+}
+
+/// The names `review` refers to (#1527 Decision 34), each once, sorted.
+fn names_used(review: &SavedReview) -> Vec<NameId> {
+    let names: std::collections::BTreeSet<&NameId> = (review.wordings.iter())
+        .flat_map(|wording| {
+            (wording.name.iter().chain(&wording.seed))
+                .map(|r| &r.name)
+                .chain(&wording.own)
+        })
+        .chain(review.applied.iter().map(|applied| &applied.name.name))
+        .chain(review.assignments.iter().map(|assignment| &assignment.name))
+        .collect();
+    names.into_iter().cloned().collect()
+}
+
+/// The names `review` hides: its replaced occurrences' and its
+/// assignments', each once, sorted.
+fn names_hidden(review: &SavedReview) -> Vec<NameId> {
+    let names: std::collections::BTreeSet<&NameId> = (review.applied.iter())
+        .map(|applied| &applied.name.name)
+        .chain(review.assignments.iter().map(|assignment| &assignment.name))
+        .collect();
+    names.into_iter().cloned().collect()
 }
 
 /// What an AI Reply belongs to.
@@ -419,14 +448,8 @@ pub struct Reply {
     pub markdown: String,
     /// Seconds since the Unix epoch.
     pub created: u64,
-    /// Saved before its tokens named names (#1595): one per alias and
-    /// identity, two when its tokens read one alias as two people. Read,
-    /// never written: a reply saved since has none, and its tokens name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bindings: Option<Vec<Binding>>,
-    /// Each alias token in order, with what it reads (#1572); `None` only
-    /// for one saved before 0.5.0 without a tab, which restores alias by
-    /// alias through its bindings.
+    /// Each alias token in order, with what it reads (#1572); `None`:
+    /// none read yet, and it restores nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<Vec<NameToken>>,
 }
@@ -440,34 +463,21 @@ pub struct NameToken {
     pub end: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<NameId>,
-    /// Saved before (`Reply::bindings`): the binding it reads, by index.
-    /// Read, never written.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub binding: Option<usize>,
 }
 
 impl NameToken {
     /// A token of `start..end` that reads `name`.
     pub fn new(start: usize, end: usize, name: Option<NameId>) -> Self {
-        Self {
-            start,
-            end,
-            name,
-            binding: None,
-        }
+        Self { start, end, name }
     }
 }
 
 impl Reply {
-    /// Each id it is bound to, once, in order: its tokens' names, or,
-    /// saved before, its bindings' identities.
+    /// Each id it is bound to, once, in order: its tokens' names.
     pub fn bound_ids(&self) -> Vec<&str> {
-        let ids: Vec<&str> = match &self.bindings {
-            Some(bindings) => bindings.iter().map(|b| b.identity.as_str()).collect(),
-            None => (self.tokens.iter().flatten())
-                .filter_map(|token| token.name.as_deref())
-                .collect(),
-        };
+        let ids: Vec<&str> = (self.tokens.iter().flatten())
+            .filter_map(|token| token.name.as_deref())
+            .collect();
         let mut once: Vec<&str> = Vec::with_capacity(ids.len());
         for id in ids {
             if !once.contains(&id) {
@@ -496,16 +506,24 @@ pub struct ReplySummary {
     pub title: String,
     pub source_app: Option<String>,
     pub created: u64,
+    /// The names its tokens read, each once, sorted: what a `left_off`
+    /// wording of its document is read against (Decision 55).
+    #[serde(default)]
+    pub names: Vec<NameId>,
 }
 
 impl ReplySummary {
     pub fn of(reply: &Reply) -> Self {
+        let names: std::collections::BTreeSet<&NameId> = (reply.tokens.iter().flatten())
+            .filter_map(|token| token.name.as_ref())
+            .collect();
         Self {
             id: reply.id.clone(),
             owner: reply.owner.clone(),
             title: reply.title.clone(),
             source_app: reply.source_app.clone(),
             created: reply.created,
+            names: names.into_iter().cloned().collect(),
         }
     }
 }

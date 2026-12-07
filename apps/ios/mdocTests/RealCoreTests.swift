@@ -182,9 +182,10 @@ final class RealCoreTests: XCTestCase {
             reopened.snapshot().reply?.restored.text, "Write to maya.ellison@example.com.", "listed when opened again")
     }
 
-    /// A saved reply restores by the identity each alias meant when it was
-    /// saved (#1091 Decision 18): what the pane shows follows the names as
-    /// saved, once a tap's change is saved.
+    /// A saved reply restores by the names its aliases name (#1091
+    /// Decision 18). Not a name is the document's own mark and leaves the
+    /// Project's table alone (#1527 Decision 49): the reply still restores
+    /// the name, saved or undone.
     @MainActor
     func testASavedReplyFollowsTheNamesAsSaved() throws {
         let core = try core()
@@ -194,7 +195,8 @@ final class RealCoreTests: XCTestCase {
         _ = try session.restoreReply("Write to \(email.alias).")
         _ = try session.notAName(email.id, scope: .all)
         try session.saveChanges()
-        XCTAssertEqual(session.snapshot().reply?.restored.text, "Write to \(email.alias).", "no longer a name")
+        XCTAssertEqual(
+            session.snapshot().reply?.restored.text, "Write to maya.ellison@example.com.", "the table still names it")
         _ = try session.undo()
         try session.saveChanges()
         XCTAssertEqual(session.snapshot().reply?.restored.text, "Write to maya.ellison@example.com.")
@@ -315,24 +317,30 @@ final class RealCoreTests: XCTestCase {
         XCTAssertEqual(try core.library.saveDeferred(), [], "saved once")
     }
 
-    /// The sample's proposals, when the phone locks before they save: in
-    /// review at once, saved on unlock, as a scan's result.
-    func testSampleProposalsWhileLockedAreSavedOnUnlock() throws {
+    /// The sample's proposals while the phone is locked: the Vault's
+    /// table refuses their names, so the document says to unlock and
+    /// changes nothing, and they are proposed again, and saved, on unlock.
+    func testSampleProposalsWhileLockedAreProposedAgainOnUnlock() throws {
         let core = try core()
         let sample = SampleDocument.english
         let session = try core.library.importDocument(.text(sample.text), title: sample.title, into: nil)
         _ = try session.recognize(observer: TestObserver())
+        let before = session.snapshot()
         try Fixture.setVault(storage, writable: false)
         defer {
             try? Fixture.setVault(storage, writable: true)
             ProtectedData.isAvailable = true
         }
         ProtectedData.isAvailable = false
-        let proposed = try session.propose(sample.names)
-        XCTAssertEqual(proposed.phase, .reviewing)
+        XCTAssertThrowsError(try session.propose(sample.names)) { XCTAssertEqual($0 as? CoreError, .unlockToName) }
+        XCTAssertEqual(session.snapshot().markdown, before.markdown, "nothing lost")
+        XCTAssertEqual(session.snapshot().candidates.count, before.candidates.count, "nothing proposed yet")
+        XCTAssertEqual(try core.library.saveDeferred(), [], "still locked")
         ProtectedData.isAvailable = true
         try Fixture.setVault(storage, writable: true)
         XCTAssertEqual(try core.library.saveDeferred(), [session.id])
+        XCTAssertEqual(session.snapshot().phase, .reviewing)
+        XCTAssertGreaterThan(session.snapshot().candidates.count, before.candidates.count, "proposed again")
         XCTAssertEqual(try self.core().library.snapshot().documents.first?.phase, .reviewing)
     }
 
@@ -450,8 +458,9 @@ final class RealCoreTests: XCTestCase {
     }
 
     /// Move to Project re-aliases the document for the Project it joins; the
-    /// Project it left stays, and Undo moves it back with the old aliases
-    /// and takes its names out of the Project it joined.
+    /// Project it left stays, and Undo moves it back with the old aliases.
+    /// The Project it joined keeps the names the move gave it: a table
+    /// holds what it was given (names-move-undo, Undo).
     func testMoveToProjectAndUndoThroughTheCore() throws {
         let core = try core()
         let letter = try reviewed(core)
@@ -482,7 +491,7 @@ final class RealCoreTests: XCTestCase {
         XCTAssertEqual(undone.to?.id, ellison)
         XCTAssertEqual(letter.snapshot().markdown, before)
         XCTAssertEqual(letter.snapshot().projectID, ellison)
-        XCTAssertFalse(try aliases(other, core).contains("EMAIL_2"), "the names the move added went")
+        XCTAssertTrue(try aliases(other, core).contains("EMAIL_2"), "the names the move added stay")
         XCTAssertTrue(try aliases(other, core).contains("EMAIL_1"))
 
         let fresh = try core.library.moveDocument(letter.id, to: .newProject(name: "Fresh"))

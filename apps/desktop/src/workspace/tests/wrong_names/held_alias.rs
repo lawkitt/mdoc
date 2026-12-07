@@ -48,7 +48,7 @@ fn holders(
     id: &str,
     alias: &str,
 ) -> Vec<Vec<String>> {
-    (project(tabs, cx, id).mapping.identities.into_iter())
+    (project_rows(tabs, cx, id).into_iter())
         .filter(|i| i.alias == alias || i.previous.iter().any(|p| p == alias))
         .map(|i| i.originals)
         .collect()

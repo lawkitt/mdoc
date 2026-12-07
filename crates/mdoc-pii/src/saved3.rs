@@ -445,7 +445,61 @@ impl Review {
     /// ids are names of its door, which it reads and never writes.
     /// `text` is the text it is saved with, as `restore_names` takes it.
     pub fn save_names(&self, text: &str) -> Result<SavedReview, Unrecorded> {
-        by_name(&self.save(), text, self.names.names.as_ref(), &self.taken())
+        let mut saved = by_name(&self.save(), text, self.names.names.as_ref(), &self.taken())?;
+        let marks = self.marks();
+        saved.left_off = (self.left_off.iter())
+            .filter(|name| !marks.contains(name))
+            .cloned()
+            .collect();
+        Ok(saved)
+    }
+
+    /// The wordings it marks now: those of its replaced occurrences, and
+    /// each wording marked by hand and still proposed, not kept, that the
+    /// table holds (#1451, marked by mistake). A proposal a scan or the
+    /// table seeded is no mark. A host reads them before an Undo and gives
+    /// them to [`Self::took_back`] after it.
+    pub fn marks(&self) -> Vec<NameRef> {
+        let door = self.names.names.as_ref();
+        let applied =
+            (self.tracking.applied.iter()).filter_map(|applied| applied.step.name.clone());
+        // A mark an Undo took out of place keeps its priority: only one in
+        // place counts, though a seed gives its wording mentions again.
+        let by_hand = (self.variants().iter())
+            .filter(|variant| !variant.kept && !variant.mentions.is_empty())
+            .filter(|variant| self.mark_priority(variant) > 0)
+            .filter_map(|variant| {
+                let key = &self.identity(variant.identity)?.key;
+                number(door, key, &variant.original)
+            });
+        let mut marks: Vec<NameRef> = Vec::new();
+        for name in applied.chain(by_hand) {
+            if !marks.contains(&name) {
+                marks.push(name);
+            }
+        }
+        marks
+    }
+
+    /// The wordings an Undo took the mark of here (Decision 55), until a
+    /// mark of one again: what a host leaves out of the names it checks
+    /// the open document against.
+    pub fn left_off(&self) -> &[NameRef] {
+        &self.left_off
+    }
+
+    /// After an Undo, with `before`, its [`Self::marks`] read before it:
+    /// each wording whose every mark the Undo took back is left off
+    /// (#1527 Decision 55) until a mark of it again. Called after Undo
+    /// only, never after Redo or an edit: a Redo that marks it again, or a
+    /// new mark, ends it with no call.
+    pub fn took_back(&mut self, before: Vec<NameRef>) {
+        let marks = self.marks();
+        for name in before {
+            if !marks.contains(&name) && !self.left_off.contains(&name) {
+                self.left_off.push(name);
+            }
+        }
     }
 
     /// The name each replaced occurrence's step took it from, and none
@@ -475,13 +529,17 @@ impl Review {
     /// Whether name `name` is one of identity `identity`'s: its own, one
     /// merged into it here, or one its door shows in its group (a merge
     /// staged under the policy before it).
+    /// A name the table linked when the review was reopened is in the
+    /// group the door shows it in, whatever this review merged since: a
+    /// merge it followed comes apart with the door's Unmerge.
     pub(crate) fn in_group(&self, identity: u64, name: &str) -> bool {
         let door = self.names.names.as_ref();
-        self.group_keys(identity).contains(&name)
-            || (self.identity(identity))
-                .and_then(|identity| door.shown(&identity.key))
-                .zip(door.shown(name))
-                .is_some_and(|(group, shown)| group.id == shown.id)
+        let shown = (self.identity(identity))
+            .and_then(|identity| door.shown(&identity.key))
+            .zip(door.shown(name))
+            .is_some_and(|(group, shown)| group.id == shown.id);
+        let own = self.identity(identity).is_some_and(|i| i.key == name);
+        own || shown || (!self.grouped.contains(name) && self.group_keys(identity).contains(&name))
     }
 
     /// The name each of `plans`' steps takes its occurrence from, read
@@ -554,6 +612,7 @@ impl Review {
         let taken: HashMap<u64, NameRef> = (saved.applied.iter())
             .map(|applied| (applied.id, applied.name.clone()))
             .collect();
+        let left_off = saved.left_off.clone();
         let saved = saved.format_2(text, names.as_ref())?;
         // The proposals, which have no name yet, with their wordings and
         // the variants that spell them.
@@ -569,6 +628,7 @@ impl Review {
             .filter(|(_, _, wordings)| !wordings.is_empty())
             .collect();
         let mut review = Self::restore_over(saved, text, Some(names), history)?;
+        review.left_off = left_off;
         // Each step is its occurrence's own.
         for applied in &mut review.tracking.applied {
             let mut step = applied.step.as_ref().clone();
@@ -891,12 +951,40 @@ impl SavedReview {
                 views[&occurrence.name.name].alias.clone()
             };
             let identity = store.identity(&occurrence.name.name);
-            steps.push(SavedStep {
-                identity,
-                before,
-                after: alias,
-                category: views[&occurrence.name.name].category,
-                predecessor: None,
+            let category = views[&occurrence.name.name].category;
+            // Text that is the alias of the group a merged name shows as
+            // was a merge's edit: a step on the group after the name's
+            // own, as the merge leaves it, so the name claims no alias of
+            // its group's.
+            let root = store.root(&occurrence.name.name);
+            let own = &views[&occurrence.name.name].alias;
+            let predecessor =
+                (root != occurrence.name.name && alias == store.view(&root).alias && alias != *own)
+                    .then(|| {
+                        steps.push(SavedStep {
+                            identity,
+                            before: before.clone(),
+                            after: own.clone(),
+                            category,
+                            predecessor: None,
+                        });
+                        steps.len() - 1
+                    });
+            steps.push(match predecessor {
+                Some(at) => SavedStep {
+                    identity: store.identity(&root),
+                    before: own.clone(),
+                    after: alias,
+                    category,
+                    predecessor: Some(at),
+                },
+                None => SavedStep {
+                    identity,
+                    before,
+                    after: alias,
+                    category,
+                    predecessor: None,
+                },
             });
             applied.push(Applied2 {
                 id: occurrence.id,

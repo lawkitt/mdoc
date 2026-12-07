@@ -4643,36 +4643,6 @@ fn a_category_change_skips_an_alias_the_text_holds() {
     assert_eq!(review.identity(ann).unwrap().alias, "ORG_2");
 }
 
-/// #1632's review, round 2: Unmerge is an action of its own. Its door
-/// unlinks the name, which takes its mentions and earlier aliases back;
-/// Undo merges it again and Redo unmerges it again.
-#[test]
-fn an_unmerge_goes_through_the_door_and_undoes() {
-    let (mut review, ann, bob) = ann_and_bob();
-    review.rename_identity(bob, "WITNESS").unwrap();
-    let bob_key = review.identity(bob).unwrap().key.clone();
-    review.merge_identity(bob, ann).unwrap();
-    let merged = review.identity_snapshot();
-    review.unmerge_identity(bob).unwrap();
-    let unmerged = review.identity_snapshot();
-    assert_eq!(review.names().name(&bob_key).unwrap().merged_into, None);
-    assert_eq!(review.identity(bob).unwrap().alias, "WITNESS");
-    assert!(!review.earlier_aliases(ann).contains(&"WITNESS".to_string()));
-    let bobs: Vec<_> = (review.variants().iter())
-        .filter(|v| review.variant_identity(v.id) == Some(bob))
-        .collect();
-    assert_eq!(bobs.len(), 1, "Bob's mention is his again");
-    assert_eq!(
-        review.unmerge_identity(bob),
-        Err("That name is not merged into another.".into())
-    );
-    review.restore_identity_snapshot(merged);
-    assert!(review.names().name(&bob_key).unwrap().merged_into.is_some());
-    review.restore_identity_snapshot(unmerged);
-    assert_eq!(review.names().name(&bob_key).unwrap().merged_into, None);
-    assert!(review.take_name_refusals().is_empty());
-}
-
 /// #1632's review, round 2, finding 1: a scoped split under a custom alias
 /// the text holds as a word, or another name holds, is refused before its
 /// door makes a name.
@@ -4905,24 +4875,6 @@ fn a_reassigned_alias_follows_the_door() {
     review.names().rename(&key, "COUNSEL").unwrap();
     review.refresh("Ann met Bob.");
     assert_eq!(review.identity(ann).unwrap().alias, "COUNSEL");
-}
-
-/// #1632's review, round 3, finding 5: Unmerge leaves a wording the
-/// remaining names hold too where it is: which homonym is not known.
-#[test]
-fn an_unmerge_leaves_a_shared_wording() {
-    let source = "Ann met Ann.";
-    let mut review = Review::default();
-    review.refresh(source);
-    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
-    let ann = review.variant_identity(group).unwrap();
-    let other = review
-        .split_identity(Category::Person, "Ann", None)
-        .unwrap();
-    review.commit_assignment(0, 8..11, other);
-    review.merge_identity(other, ann).unwrap();
-    review.unmerge_identity(other).unwrap();
-    assert_eq!(review.variant_identity(group), Some(ann));
 }
 
 /// #1632's review, round 3, finding 6: a split's alias skips a word of
@@ -5531,4 +5483,30 @@ fn a_refused_mark_again_leaves_the_undone_mark_to_redo() {
         .map(|(w, c)| (w.to_string(), c))
         .collect();
     assert_eq!(redone, marked);
+}
+
+/// names-housekeeping on #1693: a Keep taken back for Replace pins its
+/// occurrence under the name that holds its wording, so a save by name
+/// records it.
+#[test]
+fn a_kept_mention_replaced_saves_by_name() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let detected = |range| Detection {
+        range,
+        category: Category::Person,
+        score: 0.9,
+        recognizer: crate::Recognizer::Model,
+    };
+    review.ingest(source, vec![detected(0..3)]).unwrap();
+    let group = review.candidates()[0].variant;
+    review.keep_mentions([(group, 0..3)]);
+    assert_eq!(review.kept_mentions().len(), 1);
+    review.propose_kept_mentions(source, std::slice::from_ref(&(0..3)));
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    assert_eq!(text, "PERSON_1 met Bob.");
+    let saved = review.save_names(&text).expect("recorded by name");
+    assert_eq!(saved.applied.len(), 1);
 }

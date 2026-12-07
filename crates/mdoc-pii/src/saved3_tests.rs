@@ -1054,30 +1054,6 @@ fn a_proposal_saved_before_discovery_settles_comes_back_from_its_pending_mention
     assert_eq!(held(door.as_ref(), &identity.key), ["Ann"]);
 }
 
-/// An unmerge never changes a source: an occurrence applied under the
-/// merged group keeps its own name, and the unmerged name gains no other
-/// wording.
-#[test]
-fn an_unmerge_keeps_each_occurrence_s_name() {
-    let (mut review, text, door, [(ann, ann_key), (bob, bob_key)]) = ann_and_bob();
-    review.merge_identity(bob, ann).unwrap();
-    let (plans, _) = review.merged_occurrences(&[(bob, ann)]);
-    let text = review.rewrite(&text, &plans, 1);
-    review.unmerge_identity(bob).unwrap();
-    let plans = review.alias_corrections(&text).unwrap();
-    let text = review.rewrite(&text, &plans, 2);
-    // #1670's review, missed requirement: Bob shows his own alias again.
-    let alias = |id: u64| review.identity(id).unwrap().alias.clone();
-    assert_eq!(text, format!("{} met {}.", alias(ann), alias(bob)));
-    assert_eq!(held(door.as_ref(), &ann_key), ["Ann"]);
-    assert_eq!(held(door.as_ref(), &bob_key), ["Bob"]);
-    let saved = review.save_names(&text).unwrap();
-    let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();
-    assert_eq!(names, [&ann_key, &bob_key]);
-    let restored = Review::restore_names(saved.clone(), &text, door, 0).unwrap();
-    assert_eq!(restored.save_names(&text).unwrap().applied, saved.applied);
-}
-
 /// #1653, gap 13: a spelling moved to another name joins that name when it
 /// moves, so its mentions apply and save under it.
 #[test]
@@ -1501,4 +1477,208 @@ fn a_translated_cue_moves_with_its_label() {
     assert_eq!(moved.wordings[0].cues, Some(shifted.clone()));
     let labels = |cues: &[Cue], text: &str| cues.iter().map(|c| c.label(text)).collect::<Vec<_>>();
     assert_eq!(labels(&shifted, &text), labels(&cues, SOURCE));
+}
+
+/// A table holding Ann Lee, and her wording.
+fn ann_lee() -> (Arc<crate::local_names::LocalNames>, NameRef) {
+    let door = crate::local_names::LocalNames::new();
+    let ann = door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
+    (door, ann[0].clone())
+}
+
+/// A review of `text` over `door` whose each ALIAS, Ann Lee's alias
+/// there, is a mark of her, saved with `left_off`; and the text.
+fn ann_marked(
+    door: &Arc<crate::local_names::LocalNames>,
+    ann: &NameRef,
+    text: &str,
+    left_off: Vec<NameRef>,
+) -> (Review, String) {
+    let alias = door.name(&ann.name).unwrap().alias;
+    let text = text.replace("ALIAS", &alias);
+    let applied = (text.match_indices(&alias).enumerate())
+        .map(|(n, (start, _))| SavedApplied {
+            id: n as u64 + 1,
+            range: start..start + alias.len(),
+            name: ann.clone(),
+        })
+        .collect();
+    let saved = SavedReview {
+        applied,
+        left_off,
+        next_id: 100,
+        ..Default::default()
+    };
+    let review = Review::restore_names(saved, &text, door.clone(), 0).unwrap();
+    (review, text)
+}
+
+/// An Undo that took back a mark leaves its wording off (Decision 55),
+/// also one made and undone before any save, until a mark of it again.
+#[test]
+fn an_undo_leaves_the_marks_wording_off_until_it_is_marked_again() {
+    let (door, ann) = ann_lee();
+    let (marked, _) = ann_marked(&door, &ann, "ALIAS signed.", Vec::new());
+    let before = marked.marks();
+    assert_eq!(before, std::slice::from_ref(&ann));
+    // As the Undo left it: the wording back, no mark.
+    let (mut undone, text) = ann_marked(&door, &ann, "Ann Lee signed.", Vec::new());
+    undone.took_back(before);
+    let saved = undone.save_names(&text).unwrap();
+    assert_eq!(saved.left_off, std::slice::from_ref(&ann));
+    // Saved and reopened, it stays off.
+    let (reopened, text) = ann_marked(&door, &ann, "Ann Lee signed.", saved.left_off);
+    assert_eq!(
+        reopened.save_names(&text).unwrap().left_off,
+        std::slice::from_ref(&ann)
+    );
+    // Marked again, it is not.
+    let (again, text) = ann_marked(&door, &ann, "ALIAS signed.", vec![ann.clone()]);
+    assert!(again.save_names(&text).unwrap().left_off.is_empty());
+}
+
+/// An alias typed over is no Undo: nothing is left off, also for a
+/// wording an earlier Undo left off and a mark took back since.
+#[test]
+fn an_alias_typed_over_leaves_nothing_off() {
+    let (door, ann) = ann_lee();
+    for left_off in [Vec::new(), vec![ann.clone()]] {
+        let (mut review, text) = ann_marked(&door, &ann, "ALIAS signed.", left_off);
+        let alias = text.find(" signed.").unwrap();
+        let typed = "Ann Lee signed.";
+        review.on_transaction(
+            &mdoc_history::EditorTransaction {
+                revision: 1,
+                changes: vec![mdoc_history::HistoryChange {
+                    before: 0,
+                    after: 1,
+                    edits: vec![mdoc_history::SourceEdit {
+                        range: 0..alias,
+                        new_len: "Ann Lee".len(),
+                    }],
+                }],
+                retained: vec![0, 1],
+            },
+            typed,
+        );
+        assert!(review.marks().is_empty(), "the edit took the mark");
+        assert!(review.save_names(typed).unwrap().left_off.is_empty());
+    }
+}
+
+/// `took_back` leaves off only the marks the Undo took.
+#[test]
+fn took_back_leaves_off_only_marks_gone() {
+    let (door, ann) = ann_lee();
+    let (mut review, text) = ann_marked(&door, &ann, "ALIAS signed.", Vec::new());
+    review.took_back(vec![ann]);
+    assert!(review.save_names(&text).unwrap().left_off.is_empty());
+}
+
+/// A hand mark only proposed, never replaced, is a mark too (#1451's
+/// "marked by mistake"): undone, its wording is left off; marked by hand
+/// again, it is not. A proposal the table seeds is no mark.
+#[test]
+fn an_undone_hand_mark_only_proposed_is_left_off() {
+    let (door, ann) = ann_lee();
+    let text = "Ann Lee signed.";
+    let (mut marked, _) = ann_marked(&door, &ann, text, Vec::new());
+    assert!(marked.marks().is_empty(), "nothing marked yet");
+    marked.add_manual(text, 0..7, Category::Person).unwrap();
+    let before = marked.marks();
+    assert_eq!(before.len(), 1);
+    let wording = door.name(&before[0].name).unwrap().wordings;
+    assert!(
+        wording
+            .iter()
+            .any(|(n, w)| *n == before[0].wording && &**w == "Ann Lee")
+    );
+    // As the Undo left it.
+    let (mut undone, _) = ann_marked(&door, &ann, text, Vec::new());
+    undone.took_back(before.clone());
+    assert_eq!(undone.save_names(text).unwrap().left_off, before);
+    // Marked by hand again, it is not left off.
+    undone.add_manual(text, 0..7, Category::Person).unwrap();
+    assert!(undone.save_names(text).unwrap().left_off.is_empty());
+}
+
+/// Ann Lee as a host seeds her from `door`'s table.
+fn ann_known(
+    door: &Arc<crate::local_names::LocalNames>,
+    ann: &NameRef,
+) -> crate::restore::ExportedIdentity {
+    crate::restore::ExportedIdentity {
+        id: ann.name.clone(),
+        absorbed: Vec::new(),
+        alias: door.name(&ann.name).unwrap().alias,
+        previous: Vec::new(),
+        category: Category::Person,
+        custom: false,
+        originals: vec![Arc::from("Ann Lee")],
+    }
+}
+
+/// A hand mark undone keeps its variant's priority, but it is no mark
+/// once the Undo took it out of place: a table seed giving the wording a
+/// mention again neither counts it nor ends left_off (a1's shelf trace).
+#[test]
+fn an_undone_hand_mark_seeded_again_stays_left_off() {
+    let (door, ann) = ann_lee();
+    let text = "Ann Lee signed.";
+    let (mut review, _) = ann_marked(&door, &ann, text, Vec::new());
+    let snapshot = review.identity_snapshot();
+    review.add_manual(text, 0..7, Category::Person).unwrap();
+    let (from, to) = (review.revision(), review.revision() + 1);
+    review.commit_identity_snapshot(from, to, snapshot.clone());
+    let before = review.marks();
+    assert_eq!(before.len(), 1);
+    review.restore_identity_snapshot(snapshot);
+    review.refresh(text);
+    review.took_back(before.clone());
+    review.seed(&[ann_known(&door, &ann)], text);
+    review.refresh(text);
+    assert!(review.marks().is_empty(), "{:?}", review.marks());
+    assert_eq!(review.save_names(text).unwrap().left_off, before);
+}
+
+/// Left off is a readiness and outbound excuse, never a filter on the
+/// session (Decision 55): a left-off wording the host seeds is still
+/// proposed, and `left_off` reads it until a mark of it again.
+#[test]
+fn a_left_off_wording_is_still_proposed_in_the_session() {
+    let (door, ann) = ann_lee();
+    let text = "Ann Lee signed.";
+    let known = [ann_known(&door, &ann)];
+    let (mut review, _) = ann_marked(&door, &ann, text, vec![ann.clone()]);
+    assert_eq!(review.left_off(), std::slice::from_ref(&ann));
+    review.seed(&known, text);
+    assert_eq!(review.remaining(), 1);
+    review.refresh(text);
+    assert_eq!(review.remaining(), 1, "also after rediscovery");
+    assert_eq!(review.left_off(), std::slice::from_ref(&ann));
+    review.add_manual(text, 0..7, Category::Person).unwrap();
+    assert!(review.save_names(text).unwrap().left_off.is_empty());
+}
+
+/// #1589, a1, property test seeds 103 and 1: an occurrence a merge moved
+/// to its group reopens as the merge left it, a step on the group after
+/// its name's own, so the merged name claims no alias of its group's.
+#[test]
+fn a_merged_occurrence_reopens_claiming_only_its_groups_alias() {
+    let (mut review, text, door, [(ann, _), (bob, _)]) = ann_and_bob();
+    review.merge_identity(ann, bob).unwrap();
+    let (plans, _) = review.merged_occurrences(&[(ann, bob)]);
+    let text = review.rewrite(&text, &plans, 1);
+    assert_eq!(text, "PERSON_2 met PERSON_2.");
+    let saved = review.save_names(&text).unwrap();
+    let reopened = Review::restore_names(saved, &text, door, 0).unwrap();
+    let claims: Vec<(String, NameId)> = (reopened.export_identities().into_iter())
+        .flat_map(|identity| {
+            let aliases = std::iter::once(identity.alias).chain(identity.previous);
+            aliases.map(move |alias| (alias, identity.id.clone()))
+        })
+        .collect();
+    let holders = (claims.iter()).filter(|(alias, _)| alias == "PERSON_2");
+    assert_eq!(holders.count(), 1, "{claims:?}");
+    assert!(reopened.render(&text).is_empty());
 }

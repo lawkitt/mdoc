@@ -181,7 +181,7 @@ impl Tracking {
                         .any(|a| a.identity == id)
             })
     }
-    pub(crate) fn forget_identity(&mut self, id: u64) {
+    pub(crate) fn forget_identity(&mut self, id: u64, keep_applied: bool) {
         let keep = |applied: &Applied| {
             let mut step = Some(applied.step.as_ref());
             while let Some(current) = step {
@@ -192,7 +192,9 @@ impl Tracking {
             }
             true
         };
-        self.applied.retain(keep);
+        if !keep_applied {
+            self.applied.retain(keep);
+        }
         self.assignments
             .retain(|assignment| assignment.identity != id);
         self.exclusions
@@ -604,6 +606,19 @@ impl Tracking {
                 }
             })
             .collect()
+    }
+    /// The pin of `range`, if any, saved under `name` from now on.
+    pub(crate) fn name_pin(&mut self, range: &Range<usize>, name: Option<crate::names::NameRef>) {
+        let index = self
+            .assignments
+            .partition_point(|a| a.range.start < range.start);
+        if let Some(pin) = self
+            .assignments
+            .get_mut(index)
+            .filter(|a| a.range == *range)
+        {
+            pin.name = name;
+        }
     }
     pub(crate) fn assignment(&self, range: &Range<usize>) -> Option<&Assignment> {
         let index = self

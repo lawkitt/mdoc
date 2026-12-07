@@ -86,6 +86,7 @@ extension CoreError {
         case .io(let message): .fileFailed(message)
         case .pendingProposals(let count): .pendingReview(Int(count))
         case .aliasTaken(let alias, let identity): .aliasTaken(alias: alias, by: IdentityID(rawValue: String(identity)))
+        case .aliasHeld(let alias, let by): .aliasHeld(alias: alias, by: by)
         case .nameNotFound: .nameNotFound
         case .refused(let message): .refused(message)
         case .storage(let message): .saveFailed(message)
@@ -240,10 +241,6 @@ final class RealLibrary: Library, @unchecked Sendable {
     /// an edit's scan then runs the rules in its place, as Try a sample's
     /// proposals stand in for Find names. A phone never does (`scanEdits`).
     var rulesStandInForNameFinder = false
-    /// The UI suite's `MDOC_TABLE_NAMES=1` and the tests: reviews and the
-    /// names list on the Vault's table (`Vault.setTableNames`), which a
-    /// release takes up with #1622 part 2b.
-    var namesFromTable = false
     #endif
     /// Runs once Delete Project has begun listing the Project's documents
     /// and imports, before it has both: a test saves an import there, as
@@ -523,27 +520,14 @@ final class RealLibrary: Library, @unchecked Sendable {
         ProjectSummary(try core { try vault.createProject(name: name) })
     }
 
-    /// A Project's names: the mapping's, read-only, until #1622 part 2b
-    /// puts reviews on the Vault's table; on it (#1642) where a test has.
-    func projectNames(_ projectID: ProjectID, details: ProjectDetails) -> any ProjectNames {
-        #if DEBUG
-        if namesFromTable { return CoreNames(vault: vault, project: projectID) }
-        #endif
-        return ReadOnlyNames(details.names)
+    /// A Project's names, on the Vault's table (#1642).
+    func projectNames(_ projectID: ProjectID) -> any ProjectNames {
+        CoreNames(vault: vault, project: projectID)
     }
-
-    #if DEBUG
-    /// Puts reviews and the names list on the Vault's table.
-    func useTableNames() {
-        _ = vault.setTableNames(on: true)
-        namesFromTable = true
-    }
-    #endif
 
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails {
         let page = try core { try vault.projectPage(id: projectID.rawValue) }
         return ProjectDetails(
-            names: page.names.map { ProjectNameRow(alias: $0.alias, category: $0.category, originals: $0.originals) },
             always: page.always.map { AlwaysWording(wording: $0.wording, category: $0.category) },
             never: page.never)
     }
@@ -1096,7 +1080,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             candidates: candidates, identities: identities, original: original,
             reply: reply, replies: replies, notice: review.notice, leftOut: review.leftOut,
             mergeHints: review.linkHints, canUndo: review.canUndo, canRedo: review.canRedo,
-            undoStep: review.undoStep, redoStep: review.redoStep,
+            undoStep: review.undoStep, redoStep: review.redoStep, refused: review.refused,
             counts: MentionCounts(proposed: Int(review.proposed), replaced: Int(review.replaced), kept: Int(review.kept)),
             origin: ffi.info()?.origin ?? .ordinary, promotedFrom: promotedFrom())
     }
@@ -1475,9 +1459,22 @@ final class RealSession: DocumentSession, @unchecked Sendable {
 
     /// Try a sample's names, proposed where they occur, as a scan's: the
     /// core finds them and counts the document as scanned.
+    ///
+    /// The Vault's table takes their names at once, so while the phone is
+    /// locked it refuses them: nothing changes, and they are proposed
+    /// again, and saved, once it unlocks (`unlockToName`).
     func propose(_ names: [SampleDocument.Name]) throws -> DocumentSnapshot {
         let names = names.map { ProposedName(wording: $0.wording, category: $0.category) }
-        _ = try core { try ffi.review(action: .proposeNames(names: names)) }
+        do {
+            _ = try core { try ffi.review(action: .proposeNames(names: names)) }
+        } catch {
+            guard !ProtectedData.isAvailable else { throw error }
+            library.saveOnUnlock(id) { [self] in
+                _ = try core { try ffi.review(action: .proposeNames(names: names)) }
+                try save()
+            }
+            throw CoreError.unlockToName
+        }
         // Stored proposals stand in for the scan, and save as its result
         // does: when the phone locks first, once it unlocks.
         try saveAfterJob { [self] in try save() }
@@ -1677,8 +1674,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             return saved
         }
         guard let saved else { return }
-        library.report(.saved(id, rejoined: saved.rejoined))
-        if saved.namesStayMerged { library.report(.namesStayMerged(id)) }
+        library.report(.saved(id))
     }
 
     /// The save that ends a job: the first one makes the document in the
@@ -1693,7 +1689,6 @@ final class RealSession: DocumentSession, @unchecked Sendable {
         ffi.setNoNameFinder(noNameFinder: library.findsNoNames)
         let saved = try core { try ffi.saveIntoVault(vault: library.vault) }
         recordSaved(vaultID: saved.id)
-        if saved.namesStayMerged { library.report(.namesStayMerged(id)) }
     }
 
     /// Runs `body` while no save of this session runs, nor starts.

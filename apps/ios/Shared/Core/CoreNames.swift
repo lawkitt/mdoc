@@ -13,20 +13,23 @@ final class CoreNames: ProjectNames {
         self.project = project.rawValue
     }
 
-    var canChange: Bool { true }
-
-    func names() -> [NameView] {
-        ((try? vault.projectNames(projectId: project)) ?? []).map { name in
+    /// A failed read throws, so the list shows the error, not an empty or
+    /// stale list.
+    func names() throws -> [NameView] {
+        var read: [TableName] = []
+        try refused { read = try vault.projectNames(projectId: project) }
+        return read.map { name in
             NameView(id: name.id, alias: name.alias, category: name.category, wordings: name.wordings,
                      mergedInto: name.mergedInto, forgotten: name.forgotten)
         }
     }
 
-    /// Every name, so no row shows Unused: the names a saved document
-    /// refers to are recorded with #1622 part 2b, and until then the core
-    /// can't tell which are unused.
-    func namesInUse() -> Set<String> {
-        Set(names().map(\.id))
+    /// The names the Project's documents refer to, as their last saves
+    /// recorded them (Decision 34).
+    func namesInUse() throws -> Set<String> {
+        var used: [String] = []
+        try refused { used = try vault.namesInUse(projectId: project) }
+        return Set(used)
     }
 
     func rename(_ name: String, to alias: String) throws {
@@ -45,14 +48,17 @@ final class CoreNames: ProjectNames {
         try refused { try vault.unmergeName(projectId: project, name: name) }
     }
 
-    func forget(_ name: String) throws {
-        try refused { try vault.forgetName(projectId: project, name: name) }
+    func forget(_ name: String, seen: [String]) throws {
+        try refused { try vault.forgetName(projectId: project, name: name, seen: seen) }
     }
 
     /// Reads the table as stored (Decision 35): true when another handle,
-    /// such as the Restore extension, changed it since.
-    func reload() -> Bool {
-        (try? vault.reloadNames(projectId: project)) ?? false
+    /// such as the Restore extension, changed it since. A failed read
+    /// throws, so the list shows the error, not the names read before.
+    func reload() throws -> Bool {
+        var changed = false
+        try refused { changed = try vault.reloadNames(projectId: project) }
+        return changed
     }
 
     private func refused(_ action: () throws -> Void) throws {

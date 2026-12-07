@@ -1,7 +1,7 @@
 import XCTest
 
-/// A Project page's names list on the Vault's table (#1642,
-/// `MDOC_TABLE_NAMES=1`), with the names `UITestSeed.reviewNames` makes:
+/// A Project page's names list (#1642, `MDOC_SEED_NAMES=1`), with the
+/// names `UITestSeed.reviewNames` makes:
 /// Merge from "Same name as …" across categories after Change,
 /// Unmerge, Rename refused for an alias another name holds and saved for
 /// a free one, and Forget's question. The rules behind them
@@ -16,7 +16,7 @@ final class ProjectNamesUITests: XCTestCase {
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-mdoc-ui-testing"]
-        app.launchEnvironment["MDOC_TABLE_NAMES"] = "1"
+        app.launchEnvironment["MDOC_SEED_NAMES"] = "1"
         app.launch()
         MdocUITest.revealSidebar(app)
         let project = app.descendants(matching: .any)
@@ -45,6 +45,22 @@ final class ProjectNamesUITests: XCTestCase {
         let button = app.buttons[item].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: MdocUITest.timeout), item)
         button.tap()
+    }
+
+    /// Rename's alert, `alias` typed over the alias in its field and
+    /// saved. Save is tapped once the field holds the alias and Save takes
+    /// taps, and the alert is gone after: on a phone, a tap the moment
+    /// typing ends missed Save and left the alert up.
+    @MainActor
+    private func rename(_ app: XCUIApplication, to alias: String) {
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: MdocUITest.timeout))
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + alias)
+        XCTAssertTrue(field.wait(until: NSPredicate(format: "value == %@", alias), timeout: MdocUITest.timeout), "the field holds \(alias)")
+        let save = app.alerts.buttons["Save"]
+        XCTAssertTrue(save.waitUntilHittable(timeout: MdocUITest.timeout))
+        save.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5), "the alert closes")
     }
 
     @MainActor
@@ -81,19 +97,14 @@ final class ProjectNamesUITests: XCTestCase {
 
         // Rename to PERSON_2, Bob Roe's alias: refused, nothing changes.
         menu(app, "PERSON_4", "Rename…")
-        let field = app.alerts.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: MdocUITest.timeout))
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "PERSON_2")
-        app.alerts.buttons["Save"].tap()
+        rename(app, to: "PERSON_2")
         let refusal = row(app, "PERSON_4").staticTexts["project-name-refusal"]
         XCTAssertTrue(refusal.waitForExistence(timeout: MdocUITest.timeout))
         XCTAssertEqual(refusal.label, "PERSON_2 is another name's alias, given to it or used before. Choose another alias.")
 
         // A free alias is saved.
         menu(app, "PERSON_4", "Rename…")
-        XCTAssertTrue(field.waitForExistence(timeout: MdocUITest.timeout))
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "CLIENT")
-        app.alerts.buttons["Save"].tap()
+        rename(app, to: "CLIENT")
         XCTAssertTrue(row(app, "CLIENT").waitForExistence(timeout: MdocUITest.timeout))
         XCTAssertFalse(row(app, "PERSON_4").exists)
 

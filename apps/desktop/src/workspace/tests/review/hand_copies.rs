@@ -408,13 +408,14 @@ fn a_wording_another_member_adds_marks_the_copy(cx: &mut TestAppContext) {
     cx.run_until_parked();
     tabs.update(cx, |tabs, cx| tabs.project_changed(first, cx));
     cx.run_until_parked();
-    let originals = cx.update(|_, cx| {
-        let project = tabs.read(cx).projects.project(&project).cloned().unwrap();
-        let identity = (project.mapping.exported().into_iter())
-            .find(|i| i.alias == "PERSON_1")
-            .unwrap();
-        identity.originals
-    });
+    let originals = (table_names(
+        &vault(&tabs, cx),
+        mdoc_vault::Owner::Project(project.clone()),
+    ))
+    .into_iter()
+    .find(|i| i.alias == "PERSON_1")
+    .unwrap()
+    .originals;
     assert!(
         originals.iter().any(|o| &**o == "Annushka"),
         "{originals:?}"

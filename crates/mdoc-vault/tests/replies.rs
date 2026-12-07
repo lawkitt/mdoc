@@ -1,13 +1,12 @@
 //! AI Replies through the Vault's public interface (#1091, Testing
-//! Decisions, seam 1: a reply that still restores correctly after a move,
-//! and two handles on one folder): a reply keeps its text as received and
-//! the identity each alias meant, and restores from those identities'
-//! originals now (Decision 18).
-use mdoc_pii::{Category, restore::ExportedIdentity};
+//! Decisions, two handles on one folder): a reply keeps its text as
+//! received and the name each token meant, and restores from its owner's
+//! table now (docs/specs/names-replies.md).
+use mdoc_pii::{Category, names::Names, restore::ExportedIdentity};
 use mdoc_vault::{
-    Binding, DocumentOrigin, Fault, FaultHook, ManifestCheck, Mapping, NewDocument, NewProject,
-    NewReply, ObjectKind, Project, ProjectDocuments, Reply, ReplyHandle, ReplyOwner, SharedFrom,
-    SourceKind, Stage, Vault, VaultError,
+    DocumentOrigin, Fault, FaultHook, ManifestCheck, NewDocument, NewProject, NewReply, ObjectKind,
+    Owner, Project, ProjectDocuments, Reply, ReplyHandle, ReplyOwner, SharedFrom, SourceKind,
+    Stage, Vault, VaultError,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -41,10 +40,21 @@ fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
     }
 }
 
-fn mapping(exported: &[ExportedIdentity]) -> Mapping {
-    let mut mapping = Mapping::default();
-    mapping.merge(exported);
-    mapping
+/// `names` made in `owner`'s table, each under its alias: a generated one
+/// when it is the next.
+fn seed(vault: &Vault, owner: &Owner, names: &[ExportedIdentity]) {
+    let door = vault.names(owner).unwrap();
+    for name in names {
+        let wordings: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
+        let next = door.next_alias(name.category) == Some(name.alias.clone());
+        let alias = (name.custom || !next).then_some(name.alias.as_str());
+        (door.new_name(name.category, &wordings, alias)).unwrap();
+    }
+}
+
+/// The id of the name holding `alias` in `owner`'s table.
+fn id_of(vault: &Vault, owner: &Owner, alias: &str) -> String {
+    vault.names(owner).unwrap().alias_holder(alias).unwrap()
 }
 
 fn new_project(vault: &Vault, name: &str, names: &[ExportedIdentity]) -> Project {
@@ -54,9 +64,8 @@ fn new_project(vault: &Vault, name: &str, names: &[ExportedIdentity]) -> Project
             ..NewProject::default()
         })
         .unwrap();
-    vault
-        .update_project(&project.id, |p| p.mapping.merge(names))
-        .unwrap()
+    seed(vault, &Owner::Project(project.id.clone()), names);
+    project
 }
 
 fn new_document(vault: &Vault, project: Option<&str>, markdown: &str) -> String {
@@ -75,10 +84,7 @@ fn new_document(vault: &Vault, project: Option<&str>, markdown: &str) -> String 
 /// An Unfiled document with its own names.
 fn unfiled(vault: &Vault, markdown: &str, names: &[ExportedIdentity]) -> String {
     let document = new_document(vault, None, markdown);
-    let local = mapping(names);
-    vault
-        .update_document(&document, |d| d.mapping = local)
-        .unwrap();
+    seed(vault, &Owner::Document(document.clone()), names);
     document
 }
 
@@ -122,27 +128,16 @@ fn a_reply_keeps_its_text_and_the_identity_each_alias_meant() {
             person("PERSON_2", &["Boris Petrov"]),
         ],
     );
+    let owner = Owner::Project(project.id.clone());
     let (anna, boris) = (
-        project
-            .mapping
-            .identity_named("PERSON_1")
-            .unwrap()
-            .id
-            .clone(),
-        project
-            .mapping
-            .identity_named("PERSON_2")
-            .unwrap()
-            .id
-            .clone(),
+        id_of(&vault, &owner, "PERSON_1"),
+        id_of(&vault, &owner, "PERSON_2"),
     );
     let text = "Person 1 wrote to PERSON_2; PERSON_9 and PERSON_2 agree.";
     let reply = save(&vault, ReplyOwner::Project(project.id.clone()), text);
     assert_eq!(reply.markdown, text, "as received");
     assert_eq!(reply.source_app.as_deref(), Some("Claude"));
-    // Each token names the identity its alias is bound to; none is
-    // written as a binding (#1595).
-    assert_eq!(reply.bindings, None);
+    // Each token names the name holding its alias (#1595).
     let names: Vec<_> = (reply.tokens.iter().flatten())
         .map(|t| (&text[t.start..t.end], t.name.as_deref()))
         .collect();
@@ -175,108 +170,9 @@ fn a_reply_keeps_its_text_and_the_identity_each_alias_meant() {
     assert_eq!(ids(&vault.project_replies(&project.id)), [reply.id]);
 }
 
-/// The item's first Done-when: a reply saved on an Unfiled document follows
-/// it into a Project whose aliases mean other people, and on into another
-/// Project and back, and restores the same people each time.
-#[test]
-fn a_reply_restores_the_same_people_after_its_document_moves() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let note = unfiled(
-        &vault,
-        "PERSON_1 wrote to PERSON_2.",
-        &[
-            person("PERSON_1", &["Ann Lee"]),
-            person("PERSON_2", &["Bob Hart"]),
-        ],
-    );
-    let reply = save(
-        &vault,
-        ReplyOwner::Document(note.clone()),
-        "PERSON_1 thanks PERSON_2.",
-    );
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee thanks Bob Hart.");
-    assert_eq!(
-        ids(&vault.document_replies(&note)),
-        std::slice::from_ref(&reply.id)
-    );
-    // In the Memo, PERSON_1 is Bob and PERSON_2 is Carl.
-    let memo = new_project(
-        &vault,
-        "Memo",
-        &[
-            person("PERSON_1", &["Bob Hart"]),
-            person("PERSON_2", &["Carl Diaz"]),
-        ],
-    );
-    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
-    assert_eq!(moved.document.markdown, "PERSON_3 wrote to PERSON_1.");
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee thanks Bob Hart.");
-    assert_eq!(
-        ids(&vault.project_replies(&memo.id)),
-        std::slice::from_ref(&reply.id)
-    );
-    // On into the Brief, where PERSON_1 is Ann and PERSON_2 is Dan.
-    let brief = new_project(
-        &vault,
-        "Brief",
-        &[
-            person("PERSON_1", &["Ann Lee"]),
-            person("PERSON_2", &["Dan Moss"]),
-        ],
-    );
-    let onward = vault.move_document(&note, Some(&brief.id)).unwrap();
-    assert_eq!(onward.document.markdown, "PERSON_1 wrote to PERSON_4.");
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee thanks Bob Hart.");
-    assert!(vault.project_replies(&memo.id).is_empty());
-    assert_eq!(
-        ids(&vault.project_replies(&brief.id)),
-        std::slice::from_ref(&reply.id)
-    );
-    // Back to Unfiled, and into the Memo again and undone: the same people
-    // still.
-    vault.move_document(&note, None).unwrap();
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee thanks Bob Hart.");
-    let undo = vault.move_document(&note, Some(&memo.id)).unwrap().undo;
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee thanks Bob Hart.");
-    vault.undo_move(&undo).unwrap();
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee thanks Bob Hart.");
-    drop(vault);
-    assert_eq!(
-        restored(&folder.open(), &reply.id),
-        "Ann Lee thanks Bob Hart."
-    );
-}
-
-/// A reply saved for a document while it is in a Project follows it out to
-/// Unfiled, and one saved for the Project stays with it.
-#[test]
-fn a_reply_saved_in_a_project_restores_after_its_document_leaves() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let memo = new_project(
-        &vault,
-        "Memo",
-        &[
-            person("PERSON_1", &["Bob Hart"]),
-            person("PERSON_2", &["Carl Diaz"]),
-        ],
-    );
-    let letter = new_document(&vault, Some(&memo.id), "PERSON_1 met PERSON_2.");
-    let followed = save(&vault, ReplyOwner::Document(letter.clone()), "PERSON_2.");
-    let stays = save(&vault, ReplyOwner::Project(memo.id.clone()), "PERSON_2.");
-    let brief = new_project(&vault, "Brief", &[person("PERSON_1", &["Carl Diaz"])]);
-    vault.move_document(&letter, Some(&brief.id)).unwrap();
-    vault.move_document(&letter, None).unwrap();
-    assert_eq!(restored(&vault, &followed.id), "Carl Diaz.");
-    assert_eq!(restored(&vault, &stays.id), "Carl Diaz.");
-    assert_eq!(ids(&vault.project_replies(&memo.id)), [stays.id]);
-    assert_eq!(ids(&vault.document_replies(&letter)), [followed.id]);
-}
-
-/// A merge in the Project folds one identity into another; a reply bound
-/// to either restores with the one left, and an alias the reply never
-/// bound is not read with whoever has it now.
+/// A merge in the Project folds one name into another; a token of either
+/// restores the group's wording, and an alias the reply never named is not
+/// read with whoever has it now.
 #[test]
 fn a_reply_restores_the_same_people_after_a_merge() {
     let folder = Folder::new();
@@ -294,41 +190,21 @@ fn a_reply_restores_the_same_people_after_a_merge() {
         ReplyOwner::Project(project.id.clone()),
         "PERSON_2 and PERSON_1 and PERSON_3.",
     );
-    // A document merged PERSON_2 into PERSON_1.
-    let mut merged = person("PERSON_1", &["Maya Bennett", "Ms Bennett"]);
-    merged.id = project
-        .mapping
-        .identity_named("PERSON_1")
-        .unwrap()
-        .id
-        .clone();
-    merged.absorbed = vec![
-        project
-            .mapping
-            .identity_named("PERSON_2")
-            .unwrap()
-            .id
-            .clone(),
-    ];
-    merged.previous = vec!["PERSON_2".into()];
-    let mut own = person("PERSON_2", &["Ms Bennett"]);
-    own.id = merged.absorbed[0].clone();
-    let project = vault
-        .update_project(&project.id, |p| {
-            p.mapping
-                .fold_document(&[merged.clone()], &[(own, merged.id.clone())], None);
-            p.mapping.merge(&[person("PERSON_3", &["Tom Reed"])]);
-        })
-        .unwrap();
-    assert_eq!(project.mapping.exported().len(), 2);
+    let owner = Owner::Project(project.id.clone());
+    let door = vault.names(&owner).unwrap();
+    let (maya, ms) = (
+        id_of(&vault, &owner, "PERSON_1"),
+        id_of(&vault, &owner, "PERSON_2"),
+    );
+    door.merge(&ms, &maya).unwrap();
+    seed(&vault, &owner, &[person("PERSON_3", &["Tom Reed"])]);
     assert_eq!(
         restored(&vault, &reply.id),
         "Maya Bennett and Maya Bennett and PERSON_3."
     );
 }
 
-/// A forgotten identity stops restoring at once, in a Project and after a
-/// move; the reply keeps its text.
+/// A forgotten name stops restoring at once; the reply keeps its text.
 #[test]
 fn a_forgotten_identity_stops_restoring() {
     let folder = Folder::new();
@@ -346,27 +222,13 @@ fn a_forgotten_identity_stops_restoring() {
         ReplyOwner::Project(project.id.clone()),
         "PERSON_1 and PERSON_2.",
     );
-    vault
-        .update_project(&project.id, |p| {
-            assert!(p.forget_identity(&p.mapping.identity_named("PERSON_1").unwrap().id.clone()))
-        })
-        .unwrap();
+    let owner = Owner::Project(project.id.clone());
+    let anna = id_of(&vault, &owner, "PERSON_1");
+    vault.names(&owner).unwrap().forget(&anna).unwrap();
     let restored_now = vault.restore_reply(&reply.id).unwrap();
     assert_eq!(restored_now.text, "PERSON_1 and Boris Petrov.");
     assert_eq!(restored_now.unresolved.len(), 1);
     assert_eq!(vault.reply(&reply.id).unwrap().markdown, reply.markdown);
-    // A name moved in from Unfiled and forgotten there.
-    let note = unfiled(&vault, "PERSON_1.", &[person("PERSON_1", &["Ann Lee"])]);
-    let moved_reply = save(&vault, ReplyOwner::Document(note.clone()), "PERSON_1.");
-    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
-    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
-    assert_eq!(moved.document.markdown, "PERSON_2.");
-    vault
-        .update_project(&memo.id, |p| {
-            assert!(p.forget_identity(&p.mapping.identity_named("PERSON_2").unwrap().id.clone()))
-        })
-        .unwrap();
-    assert_eq!(restored(&vault, &moved_reply.id), "PERSON_1.");
 }
 
 /// The app and the Restore extension: a reply one handle saves is picked
@@ -464,12 +326,10 @@ fn the_extensions_handle_writes_only_replies() {
         source_app: Some("Claude".into()),
         markdown: "PERSON_1 agrees.".into(),
     };
-    let (owner, mapping) = extension
-        .shared_owner(&SharedFrom::Project(ivanov.id.clone()))
-        .unwrap();
-    assert_eq!(owner, ReplyOwner::Project(ivanov.id.clone()));
-    let preview = (mapping.reply_map(&mapping.bindings("PERSON_1 agrees.")))
-        .restore_in_place("PERSON_1 agrees.")
+    let owner = ReplyOwner::Project(ivanov.id.clone());
+    let preview = (extension.names_table(&owner).unwrap())
+        .preview_map("PERSON_1 agrees.")
+        .restore("PERSON_1 agrees.")
         .text;
     assert_eq!(preview, "Anna Ivanova agrees.");
     let for_project = extension
@@ -663,7 +523,6 @@ fn deleting_an_owner_deletes_its_replies() {
         assert!(vault.reply(&own.id).is_err());
         match mode {
             ProjectDocuments::MoveToUnfiled => {
-                assert_eq!(restored(&vault, &letters.id), "Bob Hart.");
                 assert_eq!(ids(&vault.document_replies(&letter)), [letters.id]);
                 vault.delete_document(&letter).unwrap();
             }
@@ -760,111 +619,6 @@ fn a_reply_file_under_another_id_does_not_open() {
     assert_eq!(ids(&vault.replies()), [reply.id]);
 }
 
-/// Review 1: a Document's replies bring the names they are bound to when
-/// it moves, even names its text no longer uses: into a Project, back by
-/// undo, and out to Unfiled when its Project is deleted.
-#[test]
-fn a_moved_document_brings_the_names_its_replies_need() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    // The reply was saved when the note named both; now it names Ann only.
-    let note = unfiled(
-        &vault,
-        "PERSON_1 met PERSON_2.",
-        &[
-            person("PERSON_1", &["Ann Lee"]),
-            person("PERSON_2", &["Bob Hart"]),
-        ],
-    );
-    let reply = save(
-        &vault,
-        ReplyOwner::Document(note.clone()),
-        "PERSON_1, PERSON_2.",
-    );
-    vault
-        .update_document(&note, |d| d.markdown = "PERSON_1 wrote.".into())
-        .unwrap();
-    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Carl Diaz"])]);
-    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
-    assert_eq!(moved.document.markdown, "PERSON_2 wrote.");
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee, Bob Hart.");
-    let joined = moved.project.clone().unwrap();
-    let bob = (joined.mapping.identities.iter()).find(|i| i.originals == ["Bob Hart"]);
-    assert_eq!(bob.unwrap().alias, "PERSON_3", "a fresh alias there");
-    vault.undo_move(&moved.undo).unwrap();
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee, Bob Hart.");
-    // Out of a Project by deleting it: the names its reply needs come along.
-    let brief = new_project(
-        &vault,
-        "Brief",
-        &[
-            person("PERSON_1", &["Ann Lee"]),
-            person("PERSON_2", &["Bob Hart"]),
-        ],
-    );
-    let letter = new_document(&vault, Some(&brief.id), "PERSON_1 and PERSON_2.");
-    let letter_reply = save(&vault, ReplyOwner::Document(letter.clone()), "PERSON_2.");
-    vault
-        .update_document(&letter, |d| d.markdown = "PERSON_1.".into())
-        .unwrap();
-    vault
-        .delete_project(&brief.id, ProjectDocuments::MoveToUnfiled)
-        .unwrap();
-    assert_eq!(restored(&vault, &letter_reply.id), "Bob Hart.");
-}
-
-/// Review 2: an id a forgotten identity still answers to is not folded
-/// into another identity, so a reply bound to it stays unrestored.
-#[test]
-fn an_id_a_forgotten_identity_keeps_is_not_folded_elsewhere() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let project = new_project(
-        &vault,
-        "Lee",
-        &[
-            person("PERSON_1", &["A. Lee"]),
-            person("PERSON_2", &["Ann Lee"]),
-        ],
-    );
-    let note = unfiled(&vault, "PERSON_1.", &[person("PERSON_1", &["Ann Lee"])]);
-    let reply = save(&vault, ReplyOwner::Document(note.clone()), "PERSON_1.");
-    let moved = vault.move_document(&note, Some(&project.id)).unwrap();
-    assert_eq!(moved.document.markdown, "PERSON_2.");
-    vault.move_document(&note, None).unwrap();
-    vault
-        .update_project(&project.id, |p| {
-            assert!(p.forget_identity(&p.mapping.identity_named("PERSON_2").unwrap().id.clone()));
-            p.mapping.identities[0].originals.push("Ann Lee".into());
-        })
-        .unwrap();
-    vault.move_document(&note, Some(&project.id)).unwrap();
-    assert_eq!(restored(&vault, &reply.id), "PERSON_1.");
-}
-
-/// Review 3: undoing a move keeps a name it added while a reply saved for
-/// the Project meanwhile is bound to it.
-#[test]
-fn undoing_a_move_keeps_names_a_project_reply_is_bound_to() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let note = unfiled(
-        &vault,
-        "PERSON_1 wrote.",
-        &[person("PERSON_1", &["Ann Lee"])],
-    );
-    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
-    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
-    assert_eq!(moved.document.markdown, "PERSON_2 wrote.");
-    let reply = save(
-        &vault,
-        ReplyOwner::Project(memo.id.clone()),
-        "PERSON_2 agreed.",
-    );
-    vault.undo_move(&moved.undo).unwrap();
-    assert_eq!(restored(&vault, &reply.id), "Ann Lee agreed.");
-}
-
 /// Review 4: a reply that cannot be read for now may be the owner's, so
 /// deleting the owner is refused and nothing goes.
 #[test]
@@ -958,8 +712,8 @@ fn a_reply_from_a_tab_keeps_the_tabs_bindings() {
         .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bound))
         .unwrap();
     assert_eq!(reply.bound_ids(), [boris.id.as_str(), &"c".repeat(32)]);
-    // Boris is in no stored mapping yet: neither token restores, and
-    // neither reads as Anna.
+    // Boris is in no stored table: neither token restores, and neither
+    // reads as Anna.
     assert_eq!(restored(&vault, &reply.id), "PERSON_1 and PERSON_2.");
     // Without the tab's word, the stored names bind it.
     let plain = vault
@@ -983,9 +737,11 @@ fn a_reply_restores_each_token_as_its_tab_read_it() {
             person("PERSON_2", &["Boris Ivanov"]),
         ],
     );
-    let stored = vault.document(&note).unwrap().mapping.exported();
-    let id = |alias: &str| stored.iter().find(|e| e.alias == alias).unwrap().id.clone();
-    let (anna, boris) = (id("PERSON_1"), id("PERSON_2"));
+    let owner = Owner::Document(note.clone());
+    let (anna, boris) = (
+        id_of(&vault, &owner, "PERSON_1"),
+        id_of(&vault, &owner, "PERSON_2"),
+    );
     let markdown = "PERSON_2 owes PERSON_2. Today.";
     let mut bound = mdoc_vault::Bound::default();
     let first = bound.bind("PERSON_2", &anna, false);
@@ -1034,9 +790,7 @@ fn a_bad_span_is_left_and_one_person_counts_once() {
         "PERSON_1 and PERSON_2.",
         &[person("PERSON_1", &["Anna Petrova"])],
     );
-    let anna = vault.document(&note).unwrap().mapping.exported()[0]
-        .id
-        .clone();
+    let anna = id_of(&vault, &Owner::Document(note.clone()), "PERSON_1");
     let from = SharedFrom::Document(note.clone());
     let token = |start, end, binding| mdoc_vault::ReplyToken {
         start,
@@ -1071,13 +825,9 @@ fn a_bad_span_is_left_and_one_person_counts_once() {
     assert_eq!(restored(&vault, &bad.id), markdown);
 }
 
-/// A reply saved before 0.5.0 has bindings and no tokens: it reads, and
-/// restores alias by alias as it did (at rest an alias names one identity,
-/// so that is exact). One saved with a tab's tokens read by binding reads
-/// too. One saved now, with or without a tab, writes tokens that name and
-/// no bindings (#1595).
+/// A reply saved now writes tokens that name and no bindings (#1595).
 #[test]
-fn a_reply_saved_before_reads_and_one_saved_now_names() {
+fn a_reply_saved_now_names() {
     let folder = Folder::new();
     let vault = folder.open();
     let note = unfiled(
@@ -1085,8 +835,7 @@ fn a_reply_saved_before_reads_and_one_saved_now_names() {
         "PERSON_1.",
         &[person("PERSON_1", &["Anna Petrova"])],
     );
-    let mapping = vault.document(&note).unwrap().mapping;
-    let anna = mapping.identity_named("PERSON_1").unwrap().id.clone();
+    let anna = id_of(&vault, &Owner::Document(note.clone()), "PERSON_1");
     let from = SharedFrom::Document(note.clone());
     let plain = vault
         .save_shared_reply(&from, "Reply".into(), None, "PERSON_1 agrees.".into())
@@ -1098,119 +847,195 @@ fn a_reply_saved_before_reads_and_one_saved_now_names() {
         serde_json::json!([{"start": 0, "end": 8, "name": anna}])
     );
     assert_eq!(serde_json::from_value::<Reply>(json).unwrap(), plain);
-    let saved_before = |extra: serde_json::Value| {
-        let mut json = serde_json::to_value(&plain).unwrap();
-        json.as_object_mut().unwrap().remove("tokens");
-        let binding = serde_json::json!({"alias": "PERSON_1", "identity": anna});
-        json["bindings"] = serde_json::json!([binding]);
-        for (key, value) in extra.as_object().unwrap() {
-            json[key] = value.clone();
-        }
-        serde_json::from_value::<Reply>(json).unwrap()
-    };
-    let by_alias = saved_before(serde_json::json!({}));
-    let by_binding = saved_before(serde_json::json!({
-        "tokens": [{"start": 0, "end": 8, "binding": 0}]
-    }));
-    assert_eq!(by_alias.tokens, None);
-    assert_eq!(by_binding.tokens.as_ref().unwrap()[0].binding, Some(0));
-    for reply in [&plain, &by_alias, &by_binding] {
-        assert_eq!(reply.bound_ids(), [anna.as_str()]);
-        assert_eq!(
-            mapping.saved_reply_map(reply).restore(&reply.markdown).text,
-            "Anna Petrova agrees."
-        );
-    }
-    // Written again as read: a reply saved before keeps its shape.
-    let again = serde_json::to_value(&by_binding).unwrap();
-    assert_eq!(
-        again["tokens"],
-        serde_json::json!([{"start": 0, "end": 8, "binding": 0}])
-    );
+    assert_eq!(restored(&vault, &plain.id), "Anna Petrova agrees.");
 }
 
-/// #1676 review: a token that is an alias as written names that alias's
-/// holder, though a looser reading of it is another's generated alias
-/// (docs/specs/names-replies.md, Reading its tokens).
+/// A reply saved on an Unfiled document follows it into a Project whose
+/// aliases mean other people, on into another Project, back to Unfiled and
+/// in again, undone, and restores the same people each time: a move
+/// carries its tokens' names into the table it joins.
 #[test]
-fn a_token_names_the_holder_of_its_alias_as_written() {
+fn a_reply_restores_the_same_people_after_its_document_moves() {
     let folder = Folder::new();
     let vault = folder.open();
-    let mut boris = person("PERSON-1", &["Boris Ivanov"]);
-    boris.custom = true;
-    let anna = person("PERSON_1", &["Anna Petrova"]);
-    let note = unfiled(&vault, "PERSON_1 and PERSON-1.", &[anna, boris]);
-    let mapping = vault.document(&note).unwrap().mapping;
-    let id = |alias: &str| mapping.identity_named(alias).unwrap().id.clone();
-    let from = SharedFrom::Document(note.clone());
-    let text = "PERSON-1 agrees with PERSON_1.";
-    let saved = vault
-        .save_shared_reply(&from, "Reply".into(), None, text.into())
-        .unwrap();
-    let names: Vec<_> = (saved.tokens.iter().flatten())
-        .map(|token| (&text[token.start..token.end], token.name.clone()))
-        .collect();
-    assert_eq!(
-        names,
-        [
-            ("PERSON-1", Some(id("PERSON-1"))),
-            ("PERSON_1", Some(id("PERSON_1")))
-        ]
+    let note = unfiled(
+        &vault,
+        "PERSON_1 wrote to PERSON_2.",
+        &[
+            person("PERSON_1", &["Ann Lee"]),
+            person("PERSON_2", &["Bob Hart"]),
+        ],
     );
-    assert_eq!(
-        mapping.saved_reply_map(&saved).restore(text).text,
-        "Boris Ivanov agrees with Anna Petrova."
+    let reply = save(
+        &vault,
+        ReplyOwner::Document(note.clone()),
+        "PERSON_1 thanks PERSON_2.",
     );
+    let same = "Ann Lee thanks Bob Hart.";
+    assert_eq!(restored(&vault, &reply.id), same);
+    // In the Memo, PERSON_1 is Bob and PERSON_2 is Carl.
+    let memo = new_project(
+        &vault,
+        "Memo",
+        &[
+            person("PERSON_1", &["Bob Hart"]),
+            person("PERSON_2", &["Carl Diaz"]),
+        ],
+    );
+    vault.move_document(&note, Some(&memo.id)).unwrap();
+    assert_eq!(restored(&vault, &reply.id), same);
+    assert_eq!(
+        ids(&vault.project_replies(&memo.id)),
+        std::slice::from_ref(&reply.id)
+    );
+    // On into the Brief, where PERSON_1 is Ann and PERSON_2 is Dan.
+    let brief = new_project(
+        &vault,
+        "Brief",
+        &[
+            person("PERSON_1", &["Ann Lee"]),
+            person("PERSON_2", &["Dan Moss"]),
+        ],
+    );
+    vault.move_document(&note, Some(&brief.id)).unwrap();
+    assert_eq!(restored(&vault, &reply.id), same);
+    assert!(vault.project_replies(&memo.id).is_empty());
+    vault.move_document(&note, None).unwrap();
+    assert_eq!(restored(&vault, &reply.id), same);
+    let undo = vault.move_document(&note, Some(&memo.id)).unwrap().undo;
+    assert_eq!(restored(&vault, &reply.id), same);
+    vault.undo_move(&undo).unwrap();
+    assert_eq!(restored(&vault, &reply.id), same);
+    drop(vault);
+    assert_eq!(restored(&folder.open(), &reply.id), same);
 }
 
-/// Review of #1530, round 2, finding 4: a reply bound to an id that a new
-/// one replaced (another document's Not a name emptied it, and this one
-/// still calls the wording a name) restores with the new one; a forgotten
-/// identity, which nothing replaced, still restores nothing.
+/// A reply saved for a document while it is in a Project follows it out to
+/// Unfiled, and one saved for the Project stays with it.
 #[test]
-fn a_reply_follows_the_id_that_replaced_its_own() {
-    let mut ann = person("PERSON_1", &["Ann Lee"]);
-    ann.id = "a".into();
-    let mut bob = person("PERSON_2", &["Bob Hart"]);
-    bob.id = "b".into();
-    let mut mapping = mapping(&[ann.clone(), bob]);
-    let other = "1".repeat(32);
-    let own = "2".repeat(32);
-    mapping.drop_wordings(&[("a".into(), "Ann Lee".into())], &other, |_| false);
-    // This document took the alias off it and still calls Ann Lee a name.
-    ann.alias = "PERSON_3".into();
-    let follow = mapping.merge_from(&[ann], Some(&own));
-    assert!(follow.iter().any(|f| f.id != "a"), "a new id: {follow:?}");
-    let bound = |alias: &str, identity: &str| Binding {
-        alias: alias.into(),
-        identity: identity.into(),
-        custom: false,
-    };
-    let restored = mapping
-        .reply_map(&[bound("PERSON_1", "a")])
-        .restore_in_place("PERSON_1 agrees.")
-        .text;
-    assert_eq!(restored, "Ann Lee agrees.");
-    // Forgotten: its wordings gone, its record and aliases kept.
-    (mapping.identities.iter_mut())
-        .filter(|i| i.id == "b")
-        .for_each(|i| i.originals.clear());
-    let restored = mapping
-        .reply_map(&[bound("PERSON_2", "b")])
-        .restore_in_place("PERSON_2 agrees.")
-        .text;
-    assert_eq!(restored, "PERSON_2 agrees.");
+fn a_reply_saved_in_a_project_restores_after_its_document_leaves() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = new_project(
+        &vault,
+        "Memo",
+        &[
+            person("PERSON_1", &["Bob Hart"]),
+            person("PERSON_2", &["Carl Diaz"]),
+        ],
+    );
+    let letter = new_document(&vault, Some(&memo.id), "PERSON_1 met PERSON_2.");
+    let followed = save(&vault, ReplyOwner::Document(letter.clone()), "PERSON_2.");
+    let stays = save(&vault, ReplyOwner::Project(memo.id.clone()), "PERSON_2.");
+    let brief = new_project(&vault, "Brief", &[person("PERSON_1", &["Carl Diaz"])]);
+    vault.move_document(&letter, Some(&brief.id)).unwrap();
+    vault.move_document(&letter, None).unwrap();
+    assert_eq!(restored(&vault, &followed.id), "Carl Diaz.");
+    assert_eq!(restored(&vault, &stays.id), "Carl Diaz.");
+    assert_eq!(ids(&vault.project_replies(&memo.id)), [stays.id]);
+    assert_eq!(ids(&vault.document_replies(&letter)), [followed.id]);
 }
 
-/// Review of #1531: two names a reply is bound to that share a wording stay
-/// two people when their document moves, though its text uses neither.
+/// A document's replies bring the names they name when it moves, even
+/// names its text no longer uses, and change no name the place it joins
+/// held: into a Project, back by Undo, and out to Unfiled when its Project
+/// is deleted.
+#[test]
+fn a_moved_document_brings_the_names_its_replies_need() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    // The reply was saved when the note named both; now it names Ann only.
+    let note = unfiled(
+        &vault,
+        "PERSON_1 met PERSON_2.",
+        &[
+            person("PERSON_1", &["Ann Lee"]),
+            person("PERSON_2", &["Bob Hart"]),
+        ],
+    );
+    let reply = save(
+        &vault,
+        ReplyOwner::Document(note.clone()),
+        "PERSON_1, PERSON_2.",
+    );
+    vault
+        .update_document(&note, |d| d.markdown = "PERSON_1 wrote.".into())
+        .unwrap();
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Carl Diaz"])]);
+    let carl = id_of(&vault, &Owner::Project(memo.id.clone()), "PERSON_1");
+    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
+    assert_eq!(restored(&vault, &reply.id), "Ann Lee, Bob Hart.");
+    let there = Owner::Project(memo.id.clone());
+    assert_eq!(
+        id_of(&vault, &there, "PERSON_1"),
+        carl,
+        "Carl keeps his alias"
+    );
+    let held = vault.names(&there).unwrap().table();
+    let alias = |wording: &str| {
+        let name = held
+            .names
+            .iter()
+            .find(|n| n.wordings.iter().flatten().any(|w| w == wording));
+        name.unwrap().alias.clone()
+    };
+    assert_eq!(alias("Ann Lee"), "PERSON_3", "a fresh alias there");
+    assert_eq!(alias("Bob Hart"), "PERSON_2", "an alias free there stays");
+    vault.undo_move(&moved.undo).unwrap();
+    assert_eq!(restored(&vault, &reply.id), "Ann Lee, Bob Hart.");
+    // Out of a Project by deleting it: the names its reply needs come along.
+    let brief = new_project(
+        &vault,
+        "Brief",
+        &[
+            person("PERSON_1", &["Ann Lee"]),
+            person("PERSON_2", &["Bob Hart"]),
+        ],
+    );
+    let letter = new_document(&vault, Some(&brief.id), "PERSON_1 and PERSON_2.");
+    let letter_reply = save(&vault, ReplyOwner::Document(letter.clone()), "PERSON_2.");
+    vault
+        .update_document(&letter, |d| d.markdown = "PERSON_1.".into())
+        .unwrap();
+    vault
+        .delete_project(&brief.id, ProjectDocuments::MoveToUnfiled)
+        .unwrap();
+    assert_eq!(restored(&vault, &letter_reply.id), "Bob Hart.");
+}
+
+/// Undoing a move keeps every name it brought where it went: a reply saved
+/// for that Project meanwhile on a name the document's reply brought still
+/// restores.
+#[test]
+fn undoing_a_move_keeps_names_a_project_reply_is_bound_to() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let note = unfiled(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Ann Lee"])],
+    );
+    save(&vault, ReplyOwner::Document(note.clone()), "PERSON_1.");
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
+    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
+    let reply = save(
+        &vault,
+        ReplyOwner::Project(memo.id.clone()),
+        "PERSON_2 agreed.",
+    );
+    vault.undo_move(&moved.undo).unwrap();
+    assert_eq!(restored(&vault, &reply.id), "Ann Lee agreed.");
+}
+
+/// Two names a reply names that share a wording stay two people when
+/// their document moves, though its text uses neither.
 #[test]
 fn reply_only_homonyms_stay_apart_through_a_move() {
     let folder = Folder::new();
     let vault = folder.open();
     let note = unfiled(
         &vault,
-        "PERSON_1 met PERSON_2.",
+        "Nothing here.",
         &[
             person("PERSON_1", &["J. L. Penrow", "Penrow"]),
             person("PERSON_2", &["M. K. Penrow", "Penrow"]),
@@ -1221,93 +1046,123 @@ fn reply_only_homonyms_stay_apart_through_a_move() {
         ReplyOwner::Document(note.clone()),
         "PERSON_1, PERSON_2.",
     );
-    vault
-        .update_document(&note, |d| d.markdown = "Nothing here.".into())
-        .unwrap();
     let empty = new_project(&vault, "Empty", &[]);
     vault.move_document(&note, Some(&empty.id)).unwrap();
     assert_eq!(restored(&vault, &reply.id), "J. L. Penrow, M. K. Penrow.");
 }
 
-/// Review of #1531, round 2, finding 3: a reply-only name that shares a
-/// wording with a name the document's text uses stays its own person when
-/// the document moves into an empty Project.
+/// A name forgotten where the document was arrives forgotten with its
+/// reply's token: the reply restores no wording of it where it goes.
 #[test]
-fn a_reply_only_homonym_of_a_name_in_the_text_stays_apart() {
+fn a_reply_on_a_forgotten_name_restores_nothing_after_a_move() {
     let folder = Folder::new();
     let vault = folder.open();
-    // J. L. Penrow's full name and Penrow, both replaced in the text.
-    let source = "J. L. Penrow signed. Penrow left.";
-    let mut review = mdoc_pii::Review::default();
-    review.refresh(source);
-    let full = review.add_manual(source, 0..12, Category::Person).unwrap();
-    let plans = review.pending_plans(source, &Default::default()).unwrap();
-    let text = review.rewrite(source, &plans, 0);
-    review.refresh(&text);
-    assert_eq!(text, "PERSON_1 signed. PERSON_1 left.");
-    let jl = review
-        .identity(review.variant_identity(full).unwrap())
-        .unwrap();
-    assert_eq!(jl.alias, "PERSON_1");
-    let mut exported = review.export_identities();
-    assert_eq!(exported.len(), 1);
-    let mut mk = person("PERSON_2", &["M. K. Penrow", "Penrow"]);
-    mk.id = "1".repeat(32);
-    exported.push(mk);
-    let note = unfiled(&vault, &text, &exported);
-    let saved = review.save();
-    vault
-        .update_document(&note, |d| d.review = Some(saved.clone()))
-        .unwrap();
-    let reply = save(
+    let note = unfiled(
         &vault,
-        ReplyOwner::Document(note.clone()),
-        "PERSON_1, PERSON_2.",
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Ann Lee"])],
     );
-    let empty = new_project(&vault, "Empty", &[]);
-    vault.move_document(&note, Some(&empty.id)).unwrap();
-    assert_eq!(restored(&vault, &reply.id), "J. L. Penrow, M. K. Penrow.");
+    let reply = save(&vault, ReplyOwner::Document(note.clone()), "PERSON_1.");
+    let own = Owner::Document(note.clone());
+    let ann = id_of(&vault, &own, "PERSON_1");
+    vault.names(&own).unwrap().forget(&ann).unwrap();
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
+    vault.move_document(&note, Some(&memo.id)).unwrap();
+    assert_eq!(restored(&vault, &reply.id), "PERSON_1.");
+    let held = vault
+        .names(&Owner::Project(memo.id.clone()))
+        .unwrap()
+        .table();
+    assert!(
+        held.names
+            .iter()
+            .flat_map(|n| n.wordings.iter().flatten())
+            .all(|w| w != "Ann Lee")
+    );
 }
 
-/// A name only a reply uses comes along with a move, and never takes a
-/// forgotten alias the moved text still shows (#1550, review finding 1).
+/// A reply on a merged name restores the group's wording after its
+/// document moves, the merge arriving with it.
 #[test]
-fn a_reply_only_name_never_takes_a_forgotten_alias_a_move_keeps() {
+fn a_move_keeps_the_name_a_merged_group_restores_as() {
     let folder = Folder::new();
     let vault = folder.open();
-    let lease = new_project(
+    let note = unfiled(
         &vault,
-        "Lease",
+        "PERSON_1 and PERSON_2.",
         &[
-            person("PERSON_1", &["Boris Ivanov"]),
-            person("PERSON_2", &["Clara Moss"]),
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Petrova"]),
         ],
     );
-    let note = new_document(&vault, Some(&lease.id), "PERSON_1 wrote.");
+    let own = Owner::Document(note.clone());
+    let (anna, petrova) = (
+        id_of(&vault, &own, "PERSON_1"),
+        id_of(&vault, &own, "PERSON_2"),
+    );
+    vault.names(&own).unwrap().merge(&petrova, &anna).unwrap();
     let reply = save(
         &vault,
         ReplyOwner::Document(note.clone()),
-        "PERSON_2 thanks.",
+        "PERSON_2 wrote.",
     );
-    let boris = (vault.project(&lease.id).unwrap().mapping)
-        .identity_named("PERSON_1")
-        .unwrap()
-        .id
-        .clone();
-    vault
-        .update_project(&lease.id, |p| assert!(p.forget_identity(&boris)))
-        .unwrap();
-    let empty = new_project(&vault, "Empty", &[]);
-    vault.move_document(&note, Some(&empty.id)).unwrap();
-    let moved = vault.document(&note).unwrap().markdown;
-    let mapping = vault.project(&empty.id).unwrap().mapping;
-    let shown = moved.strip_suffix(" wrote.").expect(&moved);
-    assert!(
-        (mapping.identities.iter())
-            .filter(|i| i.names(shown))
-            .all(|i| i.originals.is_empty()),
-        "{shown} restores no one: {:?}",
-        mapping.identities
+    assert_eq!(restored(&vault, &reply.id), "Anna Petrova wrote.");
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
+    vault.move_document(&note, Some(&memo.id)).unwrap();
+    assert_eq!(restored(&vault, &reply.id), "Anna Petrova wrote.");
+}
+
+/// A group merged where the document was comes apart where two names hold
+/// the wordings its text uses, and the move says so (#1527 Decision 21):
+/// with its names in the tables alone.
+#[test]
+fn a_merged_group_two_names_hold_where_it_goes_comes_apart() {
+    use mdoc_pii::names::NameRef;
+    use mdoc_pii::saved::v3::{SavedApplied, SavedReview};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "PERSON_1 and PERSON_1.";
+    let note = unfiled(
+        &vault,
+        text,
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Petrova"]),
+        ],
     );
-    assert_eq!(restored(&vault, &reply.id), "Clara Moss thanks.");
+    let own = Owner::Document(note.clone());
+    let door = vault.names(&own).unwrap();
+    let (anna, petrova) = (
+        id_of(&vault, &own, "PERSON_1"),
+        id_of(&vault, &own, "PERSON_2"),
+    );
+    door.merge(&petrova, &anna).unwrap();
+    let applied = |id: u64, at: usize, name: &str| SavedApplied {
+        id,
+        range: at..at + "PERSON_1".len(),
+        name: NameRef {
+            name: name.to_string(),
+            wording: 0,
+        },
+    };
+    let review = SavedReview {
+        applied: vec![applied(1, 0, &anna), applied(2, 13, &petrova)],
+        next_id: 3,
+        ..SavedReview::default()
+    };
+    (vault.update_document(&note, |d| d.review = Some(review))).unwrap();
+    let memo = new_project(
+        &vault,
+        "Memo",
+        &[
+            person("PERSON_1", &["Petrova"]),
+            person("PERSON_2", &["Anna Petrova"]),
+        ],
+    );
+    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
+    assert!(moved.apart);
+    assert_eq!(moved.document.markdown, "PERSON_2 and PERSON_1.");
+    let whole = new_project(&vault, "Whole", &[]);
+    let note = unfiled(&vault, text, &[person("PERSON_1", &["Anna Petrova"])]);
+    assert!(!vault.move_document(&note, Some(&whole.id)).unwrap().apart);
 }

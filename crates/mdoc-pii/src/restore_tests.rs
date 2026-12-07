@@ -1012,7 +1012,7 @@ fn a_case_number_alias_restores_like_any_alias() {
 }
 
 #[test]
-fn reply_restoration_reads_a_legacy_marked_wording_without_stray_markers() {
+fn reply_restoration_reads_a_raw_marked_wording_without_stray_markers() {
     for (original, expected) in [
         (
             "Pellam* *Rooke* *Holdings* *Ltd",
@@ -1650,8 +1650,6 @@ fn a_rewrite_of_aliases_keeps_pending_proposals() {
     assert_eq!(review.candidates().len(), 1, "Boris is still proposed");
     assert_eq!(review.applied()[0].range, 0..6);
     assert!(!review.edits_unscanned());
-    let saved = review.save();
-    assert!(!saved.awaits_discovery());
 }
 
 /// Review of #1531: a wording two identities of the arriving document hold

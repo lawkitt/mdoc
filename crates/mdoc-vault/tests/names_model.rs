@@ -4,8 +4,10 @@
 //!
 //! The host's part of each action (which occurrences are marked, a
 //! document's Undo, a reply's tokens) is written here as the specs give
-//! it; the table's part is the door's. A move admits the document's
-//! names with `Vault::admit_names` (#1595), then the Vault moves it.
+//! it; the table's part is the door's. A move saves the document's
+//! review and its replies as the host would, then `Vault::move_document`
+//! (or `Vault::undo_move`) carries them, and the harness reads back what
+//! the move wrote (#1595).
 //!
 //! Where the model and the spec differ, the core follows the spec unless a
 //! bridge says otherwise; each bridge names its difference, reported on
@@ -25,9 +27,8 @@ use mdoc_pii::{
     saved::v3::{SavedApplied, SavedReview},
 };
 use mdoc_vault::{
-    DocumentOrigin, NameToken, NamesTable, NewDocument, NewProject, Owner, Reply, ReplyOwner,
-    SourceKind, Vault,
-    names::{self, Carried, Uses},
+    Bound, DocumentOrigin, MoveUndo, NewDocument, NewProject, NewReply, Owner, ReplyOwner,
+    ReplyToken, SourceKind, Vault,
 };
 use std::{
     cell::RefCell,
@@ -53,10 +54,11 @@ enum Step {
     /// Each slot: the reference before, and the one set.
     Marks(Vec<(usize, Option<NameRef>, NameRef)>),
     Table(NameStep),
-    /// A move: the place it left, and its translation inverted.
+    /// A move: the place it left, and what the Vault takes to move it
+    /// back; `None` for a move the Vault never saw.
     Move {
         from: PlaceId,
-        back: Translation,
+        undo: Option<MoveUndo>,
     },
 }
 
@@ -83,6 +85,8 @@ struct VaultCore {
     /// Each reply's document and tokens: the alias a token holds and the
     /// name it is bound to.
     replies: BTreeMap<ReplyId, (DocId, Vec<(String, NameId)>)>,
+    /// The id each reply has in the Vault, once a move saved it.
+    stored: BTreeMap<ReplyId, String>,
     /// The model compares names by a small `Copy` id.
     ids: RefCell<(HashMap<NameId, u32>, Vec<NameId>)>,
     /// A fault the harness's own tests give the door, to show a comparison
@@ -172,6 +176,7 @@ impl VaultCore {
             places: BTreeMap::new(),
             docs: BTreeMap::new(),
             replies: BTreeMap::new(),
+            stored: BTreeMap::new(),
             ids: RefCell::new((HashMap::new(), Vec::new())),
             fault: None,
             temp,
@@ -328,11 +333,84 @@ impl VaultCore {
         (refs, replies)
     }
 
-    /// `doc` moves to `to`: its names come through `Vault::admit_names`
-    /// (`back` for the Undo of a move), then the Vault moves it, and its
-    /// references and replies' tokens follow the translation. A move
-    /// between two Unfiled places keeps its own table, and every id.
-    fn transfer(&mut self, doc: DocId, to: PlaceId, back: Option<&Translation>) -> Translation {
+    /// `doc` saved as the host saves it before a move: its text, each
+    /// marked occurrence under the alias its name shows and the rest as
+    /// worded, its review one applied mark per slot, and each of its
+    /// replies stored again with the names its tokens are bound to
+    /// (Decision 59).
+    fn save(&mut self, doc: DocId) {
+        let entry = &self.docs[&doc];
+        let mut text = String::new();
+        let mut applied = Vec::new();
+        for (slot, (occurrence, reference)) in entry.text.iter().zip(&entry.refs).enumerate() {
+            if slot > 0 {
+                text.push_str(", ");
+            }
+            let start = text.len();
+            match reference {
+                Some(reference) => {
+                    let shown = entry.door.shown(&reference.name).expect("a name");
+                    text.push_str(&shown.alias);
+                    applied.push(SavedApplied {
+                        id: slot as u64,
+                        range: start..text.len(),
+                        name: reference.clone(),
+                    });
+                }
+                None => text.push_str(&occurrence.wording),
+            }
+        }
+        let review = SavedReview {
+            applied,
+            ..SavedReview::default()
+        };
+        let id = entry.id.clone();
+        (self.vault)
+            .update_document(&id, |document| {
+                document.markdown = text;
+                document.review = Some(review);
+            })
+            .expect("saved");
+        let ours: Vec<ReplyId> = (self.replies.iter())
+            .filter(|(_, (of, _))| *of == doc)
+            .map(|(reply, _)| *reply)
+            .collect();
+        for reply in ours {
+            if let Some(stored) = self.stored.remove(&reply) {
+                self.vault.delete_reply(&stored).expect("deleted");
+            }
+            let mut markdown = String::new();
+            let mut bound = Bound::default();
+            for (written, name) in &self.replies[&reply].1 {
+                if !markdown.is_empty() {
+                    markdown.push(' ');
+                }
+                let start = markdown.len();
+                markdown.push_str(written);
+                let binding = bound.bind(written, name, false);
+                bound.tokens.push(ReplyToken {
+                    start,
+                    end: markdown.len(),
+                    binding: Some(binding),
+                });
+            }
+            let new = NewReply {
+                owner: ReplyOwner::Document(id.clone()),
+                title: "Answer".into(),
+                source_app: None,
+                markdown,
+            };
+            let saved = self.vault.save_reply_bound(new, &bound).expect("a reply");
+            self.stored.insert(reply, saved.id);
+        }
+    }
+
+    /// `doc` moves to `to` (back, with the `undo` its move gave): saved,
+    /// then moved by the Vault, and its references and its replies'
+    /// tokens read back as the move wrote them. A move between two
+    /// Unfiled places keeps its own table, and every id. What moves it
+    /// back; `None` for a move the Vault never saw.
+    fn transfer(&mut self, doc: DocId, to: PlaceId, undo: Option<&MoveUndo>) -> Option<MoveUndo> {
         let from = self.docs[&doc].place;
         let source = self.places[&from]
             .owner
@@ -345,179 +423,60 @@ impl VaultCore {
             self.docs.get_mut(&doc).expect("a document").own = views.clone();
             self.places.get_mut(&from).expect("a place").frozen = Some(views);
         }
-        let translation = if source == target {
-            Translation::default()
-        } else {
-            let (refs, replies) = self.uses(doc);
-            let uses = Uses {
-                refs: &refs,
-                assigned: &[],
-                replies: &replies,
+        let moved = (source != target).then(|| {
+            self.save(doc);
+            let moved = match undo {
+                Some(undo) => self.vault.undo_move(undo),
+                None => {
+                    let project = match &target {
+                        Owner::Project(project) => Some(project.as_str()),
+                        Owner::Document(_) => None,
+                    };
+                    self.vault.move_document(&id, project)
+                }
             };
-            // A filed document's own table, which it joins when it goes
-            // Unfiled again, opens no door while it is filed: such a move
-            // is not compared with `carry`.
-            let tables = |owner: &Owner| {
-                let door = self.vault.names(owner).ok()?;
-                Some(NamesTable::clone(&door.table()))
-            };
-            let (left, joined) = (tables(&source), tables(&target));
-            let translation = (self.vault)
-                .admit_names(&id, &source, &target, &uses, back)
-                .expect("admitted");
-            if let (Some(left), Some(joined)) = (left, joined) {
-                let after = tables(&target).expect("the table joined");
-                self.carry_agrees(doc, &left, joined, &after, &translation, back);
-            }
-            translation
-        };
-        if self.places[&from].kind == PlaceKind::Project
-            || self.places[&to].kind == PlaceKind::Project
-        {
-            let project = match &target {
-                Owner::Project(project) => Some(project.as_str()),
-                Owner::Document(_) => None,
-            };
-            self.vault.move_document(&id, project).expect("moved");
-        }
+            moved.expect("moved")
+        });
         let place = self.places.get_mut(&to).expect("a place");
         if place.kind == PlaceKind::Unfiled {
             place.owner = Some(target.clone());
             place.frozen = None;
         }
-        let name = |id: &NameId| translation.names.get(id).unwrap_or(id).clone();
         let door = self.vault.names_of(&id, &target).expect("a door");
         let entry = self.docs.get_mut(&doc).expect("a document");
-        for reference in entry.refs.iter_mut().flatten() {
-            *reference = match translation.wordings.get(reference) {
-                Some(moved) => moved.clone(),
-                None => NameRef {
-                    name: name(&reference.name),
-                    wording: reference.wording,
-                },
-            };
+        if let Some(moved) = &moved {
+            let review = moved.document.review.as_ref().expect("its review");
+            entry.refs = vec![None; entry.text.len()];
+            for applied in &review.applied {
+                // The text the move wrote shows each mark as its name is
+                // shown where it went.
+                let shown = door.shown(&applied.name.name).expect("a name");
+                let written = &moved.document.markdown[applied.range.clone()];
+                assert_eq!(written, shown.alias, "{:?}", moved.document.markdown);
+                entry.refs[applied.id as usize] = Some(applied.name.clone());
+            }
         }
         entry.place = to;
         entry.door = door;
         entry.undone.clear();
         entry.redo.clear();
-        for (of, tokens) in self.replies.values_mut() {
-            if *of == doc {
-                for token in tokens {
-                    token.1 = name(&token.1);
+        if moved.is_some() {
+            for (reply, (of, tokens)) in &mut self.replies {
+                if *of != doc {
+                    continue;
                 }
+                let stored = self.vault.reply(&self.stored[reply]).expect("a reply");
+                let read = stored.tokens.iter().flatten();
+                *tokens = read
+                    .map(|token| {
+                        let written = &stored.markdown[token.start..token.end];
+                        let name = token.name.clone().expect("a bound token");
+                        (written.to_string(), name)
+                    })
+                    .collect();
             }
         }
-        translation
-    }
-
-    /// `names::carry`, the move's pure core, over `doc` as a saved review
-    /// and its replies as stored, from `left` into `joined`, answers as
-    /// `admit_names` did into `after`: the same table, with the fresh ids
-    /// that gave, the inverted translation, each occurrence under the alias
-    /// its name shows there, and each token's name translated.
-    fn carry_agrees(
-        &self,
-        doc: DocId,
-        left: &NamesTable,
-        joined: NamesTable,
-        after: &NamesTable,
-        translation: &Translation,
-        back: Option<&Translation>,
-    ) {
-        let alias = |table: &NamesTable, id: &str| {
-            let shown = table.shown_id(id).unwrap_or(id);
-            table.name(shown).expect("a name").alias.clone()
-        };
-        let refs: Vec<NameRef> = self.docs[&doc].refs.iter().flatten().cloned().collect();
-        let mut text = String::new();
-        let mut applied = Vec::new();
-        for (at, reference) in refs.iter().enumerate() {
-            let start = text.len();
-            text.push_str(&alias(left, &reference.name));
-            applied.push(SavedApplied {
-                id: at as u64,
-                range: start..text.len(),
-                name: reference.clone(),
-            });
-            text.push(' ');
-        }
-        let review = SavedReview {
-            applied,
-            ..SavedReview::default()
-        };
-        let replies: Vec<Reply> = (self.replies.iter())
-            .filter(|(_, (of, _))| *of == doc)
-            .map(|(reply, (_, tokens))| {
-                let mut markdown = String::new();
-                let mut named = Vec::new();
-                for (written, id) in tokens {
-                    let start = markdown.len();
-                    markdown.push_str(written);
-                    named.push(NameToken::new(start, markdown.len(), Some(id.clone())));
-                    markdown.push(' ');
-                }
-                Reply {
-                    id: format!("{}", reply.0),
-                    owner: ReplyOwner::Document(self.docs[&doc].id.clone()),
-                    title: "Answer".into(),
-                    source_app: None,
-                    markdown,
-                    created: 0,
-                    bindings: None,
-                    tokens: Some(named),
-                }
-            })
-            .collect();
-        let held: BTreeSet<&str> = joined.names.iter().map(|name| name.id.as_str()).collect();
-        let mut fresh = (after.names.iter())
-            .map(|name| name.id.clone())
-            .filter(|id| !held.contains(id.as_str()) && !translation.names.contains_key(id))
-            .collect::<Vec<_>>()
-            .into_iter();
-        let mut new_id = || Ok(fresh.next().expect("as many fresh ids as admit_names gave"));
-        let carried = Carried {
-            text: &text,
-            review: &review,
-            replies: &replies,
-        };
-        let carry = names::carry(carried, left, joined, back, &mut new_id).expect("carried");
-        assert_eq!(
-            (&carry.table.names, &carry.table.given),
-            (&after.names, &after.given),
-            "carry's table and admit_names' apart"
-        );
-        let inverted: BTreeMap<NameId, NameId> = (translation.names.iter())
-            .map(|(from, to)| (to.clone(), from.clone()))
-            .collect();
-        assert_eq!(
-            carry.back.names.iter().collect::<BTreeMap<_, _>>(),
-            inverted.iter().collect::<BTreeMap<_, _>>(),
-            "carry's back"
-        );
-        for (applied, reference) in carry.review.applied.iter().zip(&refs) {
-            let moved = match translation.wordings.get(reference) {
-                Some(moved) => moved.clone(),
-                None => NameRef {
-                    name: (translation.names.get(&reference.name))
-                        .unwrap_or(&reference.name)
-                        .clone(),
-                    wording: reference.wording,
-                },
-            };
-            assert_eq!(applied.name, moved, "carry's occurrence of {reference:?}");
-            let shows = alias(after, &moved.name);
-            assert_eq!(carry.text.get(applied.range.clone()), Some(shows.as_str()));
-        }
-        for reply in &replies {
-            let moved = carry.replies.iter().find(|moved| moved.id == reply.id);
-            let tokens = moved.unwrap_or(reply).tokens.as_ref().expect("tokens");
-            for (token, was) in tokens.iter().zip(reply.tokens.iter().flatten()) {
-                let was = was.name.as_ref().expect("a name");
-                let want = translation.names.get(was);
-                assert_eq!(token.name.as_ref(), want, "carry's token of {was}");
-            }
-        }
+        moved.map(|moved| moved.undo)
     }
 
     /// Where moving `doc` to `to` (back with `back`) would bring what
@@ -698,6 +657,8 @@ impl NamesCore for VaultCore {
             "a deleted document's Unfiled table is gone (Decision 66): {stored:?}"
         );
         self.replies.retain(|_, (of, _)| *of != doc);
+        let replies = &self.replies;
+        self.stored.retain(|reply, _| replies.contains_key(reply));
     }
 
     fn name_wording(&mut self, doc: DocId, slots: &[usize]) -> Outcome {
@@ -876,13 +837,10 @@ impl NamesCore for VaultCore {
             return Err(Refusal::NotApplicable);
         }
         let from = entry.place;
-        let translation = self.transfer(doc, to, None);
+        let undo = self.transfer(doc, to, None);
         let entry = self.docs.get_mut(&doc).expect("a document");
         // Gap 11: the move's own Undo is the only step left.
-        entry.undo = vec![Step::Move {
-            from,
-            back: inverse(&translation),
-        }];
+        entry.undo = vec![Step::Move { from, undo }];
         Ok(())
     }
 
@@ -899,8 +857,8 @@ impl NamesCore for VaultCore {
         match step {
             // Decision 37: a move back, never refused; the move cleared the
             // document's Redo.
-            Step::Move { from, back } => {
-                self.transfer(doc, from, Some(&back));
+            Step::Move { from, undo } => {
+                self.transfer(doc, from, undo.as_ref());
                 self.docs.get_mut(&doc).expect("a document").undo.clear();
             }
             // An occurrence of a name forgotten since stays (Decision 52).
@@ -1095,18 +1053,6 @@ impl NamesCore for VaultCore {
     }
 }
 
-/// `translation` the other way: for the Undo of the move it made.
-fn inverse(translation: &Translation) -> Translation {
-    Translation {
-        names: (translation.names.iter())
-            .map(|(from, to)| (to.clone(), from.clone()))
-            .collect(),
-        wordings: (translation.wordings.iter())
-            .map(|(from, to)| (to.clone(), from.clone()))
-            .collect(),
-    }
-}
-
 /// The points where the model's transfer and names-moves.md bring a move's
 /// names apart (#1589 note); `VaultCore::differs` reads them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -1187,7 +1133,9 @@ fn compare_faulty(
         let moving = match &action {
             Action::Move { doc, to, .. } if core.place_of(*doc) != *to => Some((*doc, *to, None)),
             Action::Undo(doc) => match core.docs.get(doc).and_then(|entry| entry.undo.last()) {
-                Some(Step::Move { from, back }) => Some((*doc, *from, Some(back))),
+                Some(Step::Move { from, undo }) => {
+                    Some((*doc, *from, undo.as_ref().map(|undo| &undo.back)))
+                }
                 _ => None,
             },
             _ => None,

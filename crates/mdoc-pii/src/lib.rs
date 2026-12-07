@@ -230,6 +230,10 @@ pub struct Review {
     /// merge another document makes after shows once this review follows
     /// it.
     grouped: HashSet<String>,
+    /// The wordings whose mark here an Undo took back, until a mark of
+    /// one again (#1527 Decision 55): saved as `left_off`. Outside the
+    /// undo history, as an Undo writes it.
+    left_off: Vec<names::NameRef>,
 }
 
 /// A review's door: a table of its own until its document's owner gives
@@ -459,6 +463,10 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 impl Review {
     pub fn on_transaction(&mut self, transaction: &mdoc_history::EditorTransaction, source: &str) {
         self.revision.advance();
+        // A wording marked here again is no longer left off, whatever
+        // this transaction does to the mark: only an Undo leaves it off.
+        let marks = self.marks();
+        self.left_off.retain(|name| !marks.contains(name));
         self.settle_scanned();
         let unchanged_source = self.source.as_ref() == source;
         if self.tracking.on_transaction(transaction) {
@@ -942,20 +950,26 @@ impl Review {
     /// keeps its name (#1653).
     pub fn commit_assignment(&mut self, history: u64, range: Range<usize>, identity: u64) {
         self.revision.advance();
-        let carried = (self.tracking.assignment(&range))
+        let name = self.pin_name(&range, identity);
+        self.tracking
+            .commit_assignment(history, range, identity, name);
+    }
+    /// The name a pin of `range` to `identity` is saved under: the one it
+    /// has, while in the identity's group, else the identity's own name,
+    /// its wording written there; none when the door refuses it.
+    fn pin_name(&self, range: &Range<usize>, identity: u64) -> Option<names::NameRef> {
+        let carried = (self.tracking.assignment(range))
             .and_then(|pin| pin.name.clone())
             .filter(|name| self.in_group(identity, &name.name));
-        let name = carried.or_else(|| {
-            let wording: Arc<str> = match self.tracking.at(&range) {
+        carried.or_else(|| {
+            let wording: Arc<str> = match self.tracking.at(range) {
                 Some(applied) => Arc::from(applied.step.original()),
                 None => Arc::from(self.source.get(range.clone())?),
             };
             let key = &self.identity(identity)?.key;
             (!key.is_empty()).then_some(())?;
             self.names.names.add_wording(key, &wording).ok()
-        });
-        self.tracking
-            .commit_assignment(history, range, identity, name);
+        })
     }
     pub fn refresh(&mut self, source: &str) {
         self.revision.advance();
@@ -1749,11 +1763,17 @@ impl Review {
             }
             // An occurrence shows as the identity of the name it was taken
             // from, once that left its step's group (an Unmerge, #1670's
-            // review).
+            // review): of the group the door shows that name in, when this
+            // review has it.
             let step = &applied.step;
+            let door = self.names.names.as_ref();
             let id = (step.name.as_ref())
                 .filter(|name| !self.in_group(step.identity, &name.name))
-                .and_then(|name| self.identity_by_key(&name.name))
+                .and_then(|name| {
+                    (door.shown(&name.name))
+                        .and_then(|group| self.identity_by_key(&group.id))
+                        .or_else(|| self.identity_by_key(&name.name))
+                })
                 .unwrap_or(step.identity);
             if let Some(identity) = self.identity(id)
                 && applied.step.after != self.shown_alias(identity)
@@ -1776,6 +1796,14 @@ impl Review {
         self.refresh(source);
         let ranges: HashSet<_> = ranges.iter().map(|r| (r.start, r.end)).collect();
         let mentions = self.tracking.propose_kept(&ranges);
+        // Each is pinned to the identity it was kept under, by the name
+        // that holds its wording: a pin with none saves nothing.
+        for mention in &mentions {
+            if let Some(identity) = mention.identity {
+                let name = self.pin_name(&mention.range, identity);
+                self.tracking.name_pin(&mention.range, name);
+            }
+        }
         for mention in &mentions {
             let category = mention
                 .identity

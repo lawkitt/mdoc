@@ -32,21 +32,17 @@ pub(in crate::workspace) struct VaultLoaded {
     unconverted: bool,
     warning: Option<String>,
     left_out: Option<String>,
-    /// An Unfiled document's own names, for a load without its review.
-    names: Option<LocalNames>,
-    /// An Unfiled document's door to its names, from its own mapping.
-    numbers: Option<std::sync::Arc<mdoc_pii::local_names::LocalNames>>,
+    /// Its door to its owner's table, its Project's or its own.
+    door: crate::review::ReviewDoor,
+    /// Its review as stored, by name in that table.
+    review: Option<mdoc_pii::saved::v3::SavedReview>,
+    /// An Unfiled document's names, with its retired aliases, when it has
+    /// no stored review: a promoted reply's, say. Its review seeds from them.
+    seed: Option<(Vec<mdoc_pii::restore::ExportedIdentity>, Vec<String>)>,
     /// Its private notes.
     notes: String,
     /// The AI Reply it was promoted from.
     from_reply: Option<String>,
-}
-
-/// An Unfiled document's names, as its mapping keeps them.
-pub(in crate::workspace) struct LocalNames {
-    identities: Vec<mdoc_pii::restore::ExportedIdentity>,
-    reserved: Vec<String>,
-    not_names: Vec<(String, String)>,
 }
 
 /// Read Vault document `id`; a document with a Source gets a viewing copy
@@ -89,23 +85,29 @@ pub(in crate::workspace) fn load_from_vault(
             original.info.left_out.clone(),
         )
     });
-    let names = (stored.project.is_none() && !stored.mapping.is_empty()).then(|| LocalNames {
-        identities: stored.mapping.exported(),
-        reserved: stored.mapping.reserved_aliases_for(&stored.id),
-        not_names: stored.mapping.not_names_of(&stored.id),
-    });
-    let numbers = (stored.project.is_none()).then(|| {
-        let names = mdoc_pii::local_names::LocalNames::seeded(
-            &stored.mapping.numbers(0),
-            &crate::workspace::projects::door_names(&stored.mapping),
-        );
-        names.hold_forgotten(&crate::workspace::projects::forgotten_names(
-            &stored.mapping,
-        ));
-        names
-    });
+    // Its review names through its owner's table.
+    let owner = match &stored.project {
+        Some(project) => mdoc_vault::Owner::Project(project.clone()),
+        None => mdoc_vault::Owner::Document(id.as_str().to_string()),
+    };
+    let door = crate::review::ReviewDoor::Vault(
+        (vault.names_of(id.as_str(), &owner)).map_err(|error| text::could_not_open(&error))?,
+    );
+    let seed = match &owner {
+        mdoc_vault::Owner::Document(_) if stored.review.is_none() => {
+            let table = (vault.names(&owner))
+                .map_err(|error| text::could_not_open(&error))?
+                .table();
+            (!table.names.is_empty()).then(|| {
+                (
+                    crate::names::exported(&table),
+                    crate::names::retired_aliases(&table),
+                )
+            })
+        }
+        _ => None,
+    };
     let mut document = Document::in_vault(id, stored.markdown);
-    document.review = stored.review;
     document.ready = stored.ready_fingerprint.is_some();
     document.scanned = stored.scanned;
     Ok(Loaded {
@@ -118,8 +120,9 @@ pub(in crate::workspace) fn load_from_vault(
             unconverted,
             warning,
             left_out,
-            names,
-            numbers,
+            door,
+            review: stored.review,
+            seed,
             notes: stored.notes,
             from_reply: stored.from_reply,
         }),
@@ -346,16 +349,17 @@ impl Workspace {
                     }
                     match result {
                         Ok(Loaded { document, vault }) => {
-                            let review = document.review.clone();
                             view.session.replace(document);
                             let mut copy = None;
-                            let mut names = None;
-                            let mut numbers = None;
+                            let mut review = None;
+                            let mut seed = None;
+                            let mut door = None;
                             let mut source_error = None;
                             if let Some(vault) = vault {
                                 source_error = vault.source_error;
-                                names = vault.names;
-                                numbers = vault.numbers;
+                                review = vault.review;
+                                seed = vault.seed;
+                                door = Some(vault.door);
                                 view.load_notes(loading.as_str(), vault.notes, notes_writes, cx);
                                 view.from_reply = (vault.from_reply).map(|id| {
                                     crate::document::notes::FromReply { id, gone: false }
@@ -371,6 +375,11 @@ impl Workspace {
                                     && let Some(source) = copy.clone()
                                 {
                                     view.reset_pii(cx);
+                                    // Its conversion's review names through
+                                    // its owner's table too.
+                                    if let Some(door) = door.take() {
+                                        view.pii.set_door(door);
+                                    }
                                     view.import
                                         .queue_auto(source.extension().is_some_and(|ext| {
                                             ext.eq_ignore_ascii_case("pdf")
@@ -386,8 +395,8 @@ impl Workspace {
                                 view.session.source = copy.clone();
                             }
                             view.reset_pii(cx);
-                            if let Some(numbers) = numbers {
-                                view.pii.set_numbers(numbers);
+                            if let Some(door) = door {
+                                view.pii.set_door(door);
                             }
                             view.editor.update(cx, |editor, cx| {
                                 editor.set_text(view.session.document.saved.clone(), cx);
@@ -398,13 +407,10 @@ impl Workspace {
                                 editor.set_cursor(caret, cx);
                             });
                             // Its review comes back as it was: no rescan.
-                            // Without one (a move cleared it), an Unfiled
-                            // document's own names come back.
                             if let Some(review) = review {
-                                view.restore_review(review, cx);
-                            } else if let Some(names) = names {
-                                view.open_names(&names.identities, &names.reserved, cx);
-                                view.pii.review_mut().leave_off(&names.not_names);
+                                view.restore_stored_review(review, cx);
+                            } else if let Some((identities, reserved)) = seed {
+                                view.open_names(&identities, &reserved, cx);
                             }
                             view.owe_if_left_mid_edit(cx);
                             view.replace_images(view.save_directory(), window, cx);

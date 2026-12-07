@@ -45,28 +45,18 @@ pub struct Vault {
     writes: Mutex<()>,
     /// Moves Undo can still take back, and where text was shared from.
     undo: Mutex<Undo>,
-    /// Each mapping's numbering, by its owner (a Project's id, or an
-    /// Unfiled Document's), shared by every session of this handle that
-    /// has it open, so two never give one alias.
-    numbers: Mutex<HashMap<String, Arc<mdoc_pii::local_names::LocalNames>>>,
     /// Run once by a document's save once it holds the write lock, before
     /// it writes.
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
     pub(crate) during_save: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    /// Reviews act through the Vault's table (`door_for`,
-    /// `set_table_names`).
-    table_names: std::sync::atomic::AtomicBool,
 }
 
-/// Moves to undo, by the handle `DocumentMove::undo` gives, each with the
-/// share count when it was made; and the last share from each place
-/// (a Project, or Unfiled for `None`).
+/// Moves to undo, by the handle `DocumentMove::undo` gives.
 #[derive(Default)]
 struct Undo {
     count: u64,
-    moves: HashMap<u64, (MoveUndo, u64)>,
-    shared: HashMap<Option<String>, u64>,
+    moves: HashMap<u64, MoveUndo>,
 }
 
 /// The file family a Document was made from (#1091, source kind); named
@@ -212,22 +202,9 @@ impl Vault {
             store: mdoc_vault::Vault::open(root, &key)?,
             writes: Mutex::new(()),
             undo: Mutex::default(),
-            numbers: Mutex::default(),
             #[cfg(test)]
             during_save: Mutex::default(),
-            table_names: Default::default(),
         }))
-    }
-
-    /// For the UI suite only: reviews act through the Vault's table from
-    /// now on (`on`), not the mapping-seeded stand-in, so the suite can
-    /// seed real table names. The app calls it only in a Debug build
-    /// (`RealLibrary.useTableNames`): the core it links is built for
-    /// release, so Rust does not gate it. True: it took. Deleted with
-    /// #1622 part 2b, which puts every review on the table.
-    pub fn set_table_names(&self, on: bool) -> bool {
-        (self.table_names).store(on, std::sync::atomic::Ordering::Relaxed);
-        true
     }
 
     /// Take in what another handle wrote (the Restore extension's
@@ -253,13 +230,8 @@ impl Vault {
     /// A Project page: the Project, its documents and its names.
     pub fn project_page(&self, id: String) -> Result<ProjectPage, CoreError> {
         let project = self.store.project(&id)?;
-        let names = (project.mapping.exported().into_iter())
-            .map(|identity| ProjectName {
-                alias: identity.alias,
-                category: identity.category.into(),
-                originals: identity.originals.iter().map(|o| o.to_string()).collect(),
-            })
-            .collect();
+        let table = self.store.names(&Owner::Project(id.clone()))?;
+        let names = project_names(&mdoc_pii::names::Names::names(table.as_ref()));
         let always = (project.lists.always.iter())
             .map(|entry| ListedWording {
                 wording: entry.wording.clone(),
@@ -400,22 +372,8 @@ impl Vault {
         project_id: Option<String>,
     ) -> Result<DocumentMove, CoreError> {
         let _writes = self.lock_writes();
-        let moved = match project_id.as_deref() {
-            // An alias the Project's open sessions gave and have not saved
-            // yet is taken too.
-            Some(project) => {
-                let live = self.numbers(project, &self.store.project(project)?.mapping);
-                let moved = self
-                    .store
-                    .move_document_past(&id, project, &live.numbers())?;
-                if let Some(joined) = &moved.project {
-                    // What the move brought is never given again.
-                    self.numbers(project, &joined.mapping);
-                }
-                moved
-            }
-            None => self.store.move_document(&id, None)?,
-        };
+        // The names its open sessions gave are in the table already.
+        let moved = self.store.move_document(&id, project_id.as_deref())?;
         self.moved(moved)
     }
 
@@ -439,25 +397,14 @@ impl Vault {
 
     /// Undo of a move (`DocumentMove::undo`): the document moves back and
     /// its names take their old aliases there. The names the move added
-    /// where it went go again where nothing there uses them, unless text
-    /// was shared from there since (`text_for_ai`): a reply to it may name
-    /// them.
+    /// where it went stay in that table.
     pub fn undo_move(&self, undo: u64) -> Result<DocumentMove, CoreError> {
         let _writes = self.lock_writes();
-        let (mut back, made) = self
+        let back = self
             .lock_undo()
             .moves
             .remove(&undo)
             .ok_or_else(|| CoreError::invalid("That move can no longer be undone."))?;
-        let now = self.store.document(&back.document)?.project;
-        if self
-            .lock_undo()
-            .shared
-            .get(&now)
-            .is_some_and(|at| *at > made)
-        {
-            back.added.clear();
-        }
         let moved = self.store.undo_move(&back)?;
         self.moved(moved)
     }
@@ -489,11 +436,6 @@ impl Vault {
         };
         #[cfg(not(test))]
         let text = self.store.text_for_ai(&id)?;
-        let place = self.store.document(&id)?.project;
-        let mut undo = self.lock_undo();
-        undo.count += 1;
-        let count = undo.count;
-        undo.shared.insert(place, count);
         Ok(text)
     }
 
@@ -563,7 +505,7 @@ impl Vault {
         let mut undo = self.lock_undo();
         undo.count += 1;
         let handle = undo.count;
-        undo.moves.insert(handle, (moved.undo, handle));
+        undo.moves.insert(handle, moved.undo);
         drop(undo);
         Ok(DocumentMove {
             document: self.info(mdoc_vault::DocumentSummary::of(&document)),
@@ -580,8 +522,11 @@ impl Vault {
 pub(crate) trait Reads {
     fn projects(&self) -> Vec<mdoc_vault::ProjectSummary>;
     fn documents(&self) -> Vec<DocumentSummary>;
-    fn project(&self, id: &str) -> Result<Project, VaultError>;
     fn document(&self, id: &str) -> Result<mdoc_vault::Document, VaultError>;
+    fn names_table(
+        &self,
+        owner: &mdoc_vault::ReplyOwner,
+    ) -> Result<mdoc_vault::NamesTable, VaultError>;
 }
 
 macro_rules! reads {
@@ -593,11 +538,14 @@ macro_rules! reads {
             fn documents(&self) -> Vec<DocumentSummary> {
                 <$handle>::documents(self)
             }
-            fn project(&self, id: &str) -> Result<Project, VaultError> {
-                <$handle>::project(self, id)
-            }
             fn document(&self, id: &str) -> Result<mdoc_vault::Document, VaultError> {
                 <$handle>::document(self, id)
+            }
+            fn names_table(
+                &self,
+                owner: &mdoc_vault::ReplyOwner,
+            ) -> Result<mdoc_vault::NamesTable, VaultError> {
+                <$handle>::names_table(self, owner)
             }
         }
     };
@@ -664,6 +612,51 @@ fn document_info(store: &impl Reads, summary: DocumentSummary) -> DocumentInfo {
     }
 }
 
+/// Each name of a table's `names` that shows as itself, with the wordings
+/// of every name linked into it, each once, in the table's order: one read
+/// of the table, each link followed once (#1653, item 10).
+fn project_names(names: &[mdoc_pii::names::NameView]) -> Vec<ProjectName> {
+    let at: HashMap<&str, usize> = (names.iter().enumerate())
+        .map(|(index, name)| (name.id.as_str(), index))
+        .collect();
+    // The name each shows as: the end of its links.
+    let mut root: Vec<Option<usize>> = vec![None; names.len()];
+    for start in 0..names.len() {
+        let mut path = Vec::new();
+        let mut here = start;
+        let found = loop {
+            if let Some(found) = root[here] {
+                break found;
+            }
+            path.push(here);
+            match (names[here].merged_into.as_deref()).and_then(|into| at.get(into)) {
+                Some(&into) if path.len() <= names.len() => here = into,
+                _ => break here,
+            }
+        };
+        for index in path {
+            root[index] = Some(found);
+        }
+    }
+    let mut wordings: Vec<Vec<String>> = vec![Vec::new(); names.len()];
+    for (index, name) in names.iter().enumerate() {
+        let group = &mut wordings[root[index].unwrap_or(index)];
+        for (_, wording) in &name.wordings {
+            if !group.iter().any(|w| w == wording.as_ref()) {
+                group.push(wording.to_string());
+            }
+        }
+    }
+    (names.iter().zip(wordings))
+        .filter(|(name, originals)| name.merged_into.is_none() && !originals.is_empty())
+        .map(|(name, originals)| ProjectName {
+            alias: name.alias.clone(),
+            category: name.category.into(),
+            originals,
+        })
+        .collect()
+}
+
 /// Document `id` as opening it counts it, and whether its record was
 /// saved Ready (has a Ready fingerprint).
 fn count(
@@ -671,12 +664,10 @@ fn count(
     id: &str,
 ) -> Result<(crate::document_session::Counts, bool), CoreError> {
     let document = store.document(id)?;
-    let project = match &document.project {
-        Some(project) => Some(store.project(project)?),
-        None => None,
-    };
+    let table = store.names_table(&mdoc_vault::ReplyOwner::Document(document.id.clone()))?;
+    let names = crate::document_session::ReviewDoor::Table(mdoc_vault::MemoryNames::of(table));
     Ok((
-        crate::document_session::vault_counts(&document, project.as_ref()),
+        crate::document_session::vault_counts(&document, names)?,
         document.ready_fingerprint.is_some(),
     ))
 }
@@ -747,46 +738,6 @@ impl From<DocumentSourceKind> for mdoc_vault::SourceKind {
     }
 }
 
-/// A mapping's names for its door: each with its own aliases and
-/// wordings, and the ids linked or folded into it, so a fresh door holds
-/// each name as the mapping does (#1632's review, round 3, finding 3).
-pub(crate) fn door_names(
-    mapping: &mdoc_vault::Mapping,
-) -> Vec<mdoc_pii::restore::ExportedIdentity> {
-    (mapping.identities.iter())
-        .filter_map(|identity| {
-            let mut name = identity.exported()?;
-            let linked = (mapping.identities.iter())
-                .filter(|other| other.merged_into.as_deref() == Some(identity.id.as_str()));
-            name.absorbed.extend(linked.map(|other| other.id.clone()));
-            Some(name)
-        })
-        .collect()
-}
-
-/// The names `mapping` forgot, each id folded into one too, for its door
-/// to hold forgotten.
-pub(crate) fn forgotten_names(
-    mapping: &mdoc_vault::Mapping,
-) -> Vec<(String, String, mdoc_pii::Category)> {
-    (mapping.identities.iter())
-        .filter(|identity| identity.originals.is_empty())
-        .filter_map(|identity| {
-            let category =
-                (mdoc_pii::Category::ALL.iter()).find(|c| c.token() == identity.category)?;
-            // The ids folded into a forgotten name are forgotten with it
-            // (#1645, item 8).
-            let folded = (mapping.is_forgotten(identity))
-                .then_some(&identity.folded)
-                .into_iter()
-                .flatten();
-            let ids = std::iter::once(&identity.id).chain(folded);
-            Some(ids.map(|id| (id.clone(), identity.alias.clone(), *category)))
-        })
-        .flatten()
-        .collect()
-}
-
 impl Vault {
     /// Where a review of `document` (`None`: not saved yet) in `owner`
     /// finds its names: `owner`'s table in the Vault, each action checking
@@ -795,48 +746,10 @@ impl Vault {
         &self,
         document: Option<&str>,
         owner: &Owner,
-        mapping: &mdoc_vault::Mapping,
     ) -> Result<ReviewDoor, CoreError> {
-        // Fallback while saves write the mapping: a stand-in seeded from it.
-        // Goes with #1622 part 2b, which switches saves to format 3.
-        if !self.names_from_table() {
-            return Ok(ReviewDoor::Mapping(self.numbers(owner.id(), mapping)));
-        }
         Ok(ReviewDoor::Table(match document {
             Some(document) => self.store.names_of(document, owner)?,
             None => self.store.names(owner)?,
         }))
-    }
-
-    /// Whether reviews act through the Vault's table: only where
-    /// `set_table_names` turned it on, until #1622 part 2b.
-    fn names_from_table(&self) -> bool {
-        (self.table_names).load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// The door to the names of the mapping `owner` holds (a Project's id,
-    /// or an Unfiled Document's), made from `mapping` the first time and
-    /// taught what it holds every time after: `door_for`'s stand-in for
-    /// the Vault's table until #1622 part 2b.
-    pub(crate) fn numbers(
-        &self,
-        owner: &str,
-        mapping: &mdoc_vault::Mapping,
-    ) -> Arc<mdoc_pii::local_names::LocalNames> {
-        let mut all = self.numbers.lock().unwrap_or_else(|e| e.into_inner());
-        let exported = door_names(mapping);
-        let names = (all.entry(owner.to_string()))
-            .or_insert_with(|| {
-                mdoc_pii::local_names::LocalNames::seeded(&mapping.numbers(0), &exported)
-            })
-            .clone();
-        names.adopt(&exported);
-        names.hold_forgotten(&forgotten_names(mapping));
-        names.learn(
-            (mapping.identities.iter())
-                .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.iter().cloned())),
-        );
-        names.learn_given(mapping.numbers(0).given());
-        names
     }
 }

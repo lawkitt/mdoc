@@ -728,14 +728,9 @@ fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     let view = active(&tabs, cx);
     let ids = |view: &Entity<DocumentView>, cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
-            (view
-                .read(cx)
-                .pii
-                .review()
-                .export_identities_with_ids()
-                .iter())
-            .map(|(id, identity)| (*id, identity.alias.clone()))
-            .collect::<Vec<_>>()
+            (view.read(cx).pii.review().export_identities().into_iter())
+                .map(|identity| (identity.id, identity.alias))
+                .collect::<Vec<_>>()
         })
     };
     let reply = "PERSON_2 signs by DATE_1, then writes to ORG_1 and ORG_2.";
@@ -766,9 +761,8 @@ fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     check("its Project's delete", None, cx);
 }
 
-/// Review of #1490: a name applied while the move waits is renumbered as
-/// the move writes the tab, and the reply follows that before it takes the
-/// move's own aliases.
+/// Review of #1490: a reply written while the move waits behind another
+/// write follows the aliases the move gives its names.
 #[gpui::test]
 fn a_reply_follows_a_renumbering_the_move_itself_made(cx: &mut TestAppContext) {
     use mdoc_pii::Category::Person;
@@ -812,8 +806,7 @@ fn a_reply_follows_a_renumbering_the_move_itself_made(cx: &mut TestAppContext) {
     let restored = "Anna Petrova met Boris Ivanov.";
     assert_eq!(restored_reply(&view, cx), restored);
     cx.run_until_parked();
-    // The move waits behind another write. Meanwhile another member's Not a
-    // name retires PERSON_1 in the Project, as its save would.
+    // The move waits behind another write.
     let other_view = cx.update(|_, cx| {
         tabs.read(cx)
             .tabs
@@ -832,16 +825,6 @@ fn a_reply_follows_a_renumbering_the_move_itself_made(cx: &mut TestAppContext) {
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.autosave_all(window, cx);
         tabs.move_tab(tab, Some(to.clone()), window, cx);
-    });
-    let first_id = cx.update(|_, cx| tabs.read(cx).tab_document(first, cx).unwrap());
-    tabs.update(cx, |tabs, _| {
-        tabs.projects.edit(&from, |project| {
-            let anna = (project.mapping.identities.iter_mut())
-                .find(|identity| identity.alias == "PERSON_1")?;
-            anna.originals.clear();
-            anna.not_a_name_by = Some(first_id.as_str().to_string());
-            Some(())
-        })
     });
     // A change of the tab's own names folds into the Project with the move.
     view.update(cx, |view, cx| view.schedule_project_save(cx));

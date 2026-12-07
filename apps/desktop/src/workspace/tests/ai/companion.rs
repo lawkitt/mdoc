@@ -14,7 +14,7 @@ use crate::workspace::tests::ai::project::{
 use crate::workspace::tests::*;
 use crate::{ai::companion::CompanionView, shelf::menu_bar, shelf::shelf_ui::ShelfView};
 use mdoc_mcp::wire::{Answer, Call, Done, Kind};
-use mdoc_pii::{Category::Person, restore::ExportedIdentity};
+use mdoc_pii::Category::Person;
 use mdoc_store::document_id::VaultId as VaultIdOf;
 
 /// The menu bar item on, as at launch.
@@ -81,19 +81,13 @@ fn active_window(cx: &mut VisualTestContext) -> Option<gpui::AnyWindowHandle> {
 /// reply restores and its document is a shelf row.
 fn name_anna(fixture: &Fixture) {
     let vault = mdoc_vault::Vault::open(fixture.dir.path().join("vault"), &[3; 32]).unwrap();
-    vault
-        .update_project(&fixture.lease, |project| {
-            project.mapping.merge(&[ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                alias: "PERSON_1".into(),
-                previous: vec![],
-                category: Person,
-                custom: false,
-                originals: vec!["Anna Petrova".into()],
-            }])
-        })
-        .unwrap();
+    seed_name(
+        &vault,
+        &fixture.lease,
+        Person,
+        &["Anna Petrova"],
+        "PERSON_1",
+    );
     vault.flush().unwrap();
 }
 
@@ -520,7 +514,13 @@ fn needs_review(
     proposed: &[&str],
     kept: &[&str],
 ) {
+    let vault = vault(tabs, cx);
+    let owner = match vault.document(&fixture.lease_doc).unwrap().project {
+        Some(project) => mdoc_vault::Owner::Project(project),
+        None => mdoc_vault::Owner::Document(fixture.lease_doc.clone()),
+    };
     let mut review = mdoc_pii::Review::default();
+    review.set_names(vault.names_of(&fixture.lease_doc, &owner).unwrap());
     for name in proposed.iter().chain(kept) {
         let at = text.find(name).unwrap();
         let id = review
@@ -530,12 +530,12 @@ fn needs_review(
             review.keep(id, None);
         }
     }
-    let saved = review.save();
-    vault(tabs, cx)
+    let saved = review.save_names(text).unwrap();
+    vault
         .update_document(&fixture.lease_doc, |d| {
             d.markdown = text.into();
+            d.review = Some(saved);
             d.scanned = true;
-            d.review = Some(saved.clone());
             d.set_ready(false);
         })
         .unwrap();

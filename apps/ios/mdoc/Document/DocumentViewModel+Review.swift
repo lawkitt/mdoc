@@ -246,10 +246,12 @@ extension DocumentViewModel {
             }
         }
         announceEditUndo(true)
-        toast = nil
+        // A name another document changed since stays as it is now: the
+        // notice says so, in place of the step undone (#1645).
+        toast = snapshot.refused.map { ToastMessage(text: $0) }
         UIAccessibility.post(
             notification: .announcement,
-            argument: step.map { String(localized: "Undid \($0.label)") } ?? String(localized: "Undone"))
+            argument: snapshot.refused ?? step.map { String(localized: "Undid \($0.label)") } ?? String(localized: "Undone"))
     }
 
     func redo() {
@@ -261,6 +263,10 @@ extension DocumentViewModel {
                 $0.follow(step)
                 $0.changed()
             }
+        }
+        if let refused = snapshot.refused {
+            toast = ToastMessage(text: refused)
+            return
         }
         toast = ToastMessage(
             text: step.map { String(localized: "Redid \($0.label)") } ?? String(localized: "Redone"),
@@ -295,8 +301,11 @@ extension DocumentViewModel {
             if let identity = snapshot.identities.first(where: { $0.id == other }) {
                 return .taken(identity)
             }
-            // Held now or before (Decision 27): Same as can't take it.
             return .invalid(NameRefusal.aliasHeld(alias: alias, by: other.rawValue).message)
+        } catch CoreError.aliasHeld(_, let name) {
+            // Held now or before by a name not in this document (Decision
+            // 27): Same as can't take it.
+            return .invalid(NameRefusal.aliasHeld(alias: alias, by: name).message)
         } catch {
             return .invalid(error.localizedDescription)
         }
@@ -423,7 +432,14 @@ extension DocumentViewModel {
             return
         }
         storedNames = nil
-        perform(undoable: false) { try session.propose(names) }
+        do {
+            _ = try change(undoable: false, rethrowing: true) { try session.propose(names) }
+        } catch CoreError.unlockToName {
+            // Not an error: the proposals come once the phone unlocks.
+            toast = ToastMessage(text: CoreError.unlockToName.localizedDescription)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: Find in document

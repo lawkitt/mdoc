@@ -68,7 +68,6 @@ fn an_alias_another_name_holds_or_held_never_moves() {
 /// #1547: a Forget from the names list reaches a member closed meanwhile:
 /// reopened, it knows the name under no alias, its earlier one included.
 #[test]
-#[ignore = "#1622 part 2b (2b-ffi): sessions restore through restore_names"]
 fn a_forget_reaches_a_closed_member() {
     let scratch = Scratch::new();
     let vault = table_vault(&scratch);
@@ -82,14 +81,15 @@ fn a_forget_reaches_a_closed_member() {
     drop(first);
     let ann = named(&names(&vault, &project.id), "Ann Lee").id.clone();
     (vault.rename_name(project.id.clone(), ann.clone(), "WITNESS".into())).unwrap();
-    vault.forget_name(project.id.clone(), ann).unwrap();
+    vault
+        .forget_name(project.id.clone(), ann.clone(), vec![ann])
+        .unwrap();
     assert!(!reopened_knows(&vault, &stored.id, "Ann Lee"));
 }
 
 /// #1547: a member open across a Forget writes no forgotten name back
 /// when it saves, and reopened knows it no more.
 #[test]
-#[ignore = "#1622 part 2b (2b-ffi): sessions save through save_names"]
 fn a_save_after_a_forget_writes_no_forgotten_name() {
     let scratch = Scratch::new();
     let vault = table_vault(&scratch);
@@ -97,7 +97,7 @@ fn a_save_after_a_forget_writes_no_forgotten_name() {
     let text = "Ann Lee met Bob Hart.";
     let (open, stored) = saved(&vault, Some(&project.id), text, &["Ann Lee"], "One");
     let ann = named(&names(&vault, &project.id), "Ann Lee").id.clone();
-    vault.forget_name(project.id.clone(), ann.clone()).unwrap();
+    (vault.forget_name(project.id.clone(), ann.clone(), vec![ann.clone()])).unwrap();
     open.type_text(TextRange { start: 0, end: 0 }, "Note. ".into())
         .unwrap();
     open.end_typing();
@@ -113,7 +113,6 @@ fn a_save_after_a_forget_writes_no_forgotten_name() {
 /// #1551: a document moved in changes no name its destination held: each
 /// keeps its alias and wording, and the newcomer takes a fresh alias.
 #[test]
-#[ignore = "#1595 part c: a move admits its names through the table"]
 fn a_move_in_changes_no_name_the_destination_held() {
     let scratch = Scratch::new();
     let vault = table_vault(&scratch);
@@ -134,10 +133,10 @@ fn a_move_in_changes_no_name_the_destination_held() {
     assert_ne!(bob.alias, named(&after, "Ann Lee").alias);
 }
 
-/// #1551: a member moved out, its name forgotten in the Project, then
-/// moved back in gives the forgotten name no wording again. It holds
-/// already, as a move writes nothing to the table yet; it keeps #1595
-/// part c to it.
+/// #1527 Decision 60 (names-moves.md; names-build.md, invariant 6): a
+/// live name moved back in, its id forgotten there, stays forgotten; it
+/// comes as a new name under a fresh id, with its wordings. Only a move's
+/// Undo brings it in forgotten.
 #[test]
 fn a_forgotten_name_moved_back_in_stays_forgotten() {
     let scratch = Scratch::new();
@@ -148,16 +147,18 @@ fn a_forgotten_name_moved_back_in_stays_forgotten() {
     let (_, member) = saved(&vault, Some(&project.id), text, &["Ann Lee"], "Two");
     vault.move_document(member.id.clone(), None).unwrap();
     let ann = named(&names(&vault, &project.id), "Ann Lee").id.clone();
-    vault.forget_name(project.id.clone(), ann.clone()).unwrap();
+    (vault.forget_name(project.id.clone(), ann.clone(), vec![ann.clone()])).unwrap();
     (vault.move_document(member.id, Some(project.id.clone()))).unwrap();
     let after = names(&vault, &project.id);
     let forgotten = after.iter().find(|n| n.id == ann).unwrap();
     assert!(forgotten.forgotten && forgotten.wordings.is_empty());
-    assert!(
-        after
-            .iter()
-            .all(|n| n.wordings.iter().all(|w| w != "Ann Lee"))
-    );
+    let holder = named(&after, "Ann Lee");
+    assert!(holder.id != ann && !holder.forgotten);
+    let mut aliases: Vec<_> = after.iter().map(|n| n.alias.as_str()).collect();
+    aliases.sort_unstable();
+    let count = aliases.len();
+    aliases.dedup();
+    assert_eq!(aliases.len(), count, "no alias names two ids");
 }
 
 /// #1551: a merge moved out and back in changes no name held there: the

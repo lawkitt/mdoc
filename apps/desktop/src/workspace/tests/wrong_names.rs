@@ -945,8 +945,12 @@ impl Run<'_> {
         };
         let identities = self.cx.update(|_, cx| {
             let tabs = self.tabs.read(cx);
-            let project = tabs.projects.project(&project)?;
-            Some(project.mapping.identities.clone())
+            tabs.projects.project(&project)?;
+            let vault = tabs.opened_vault()?;
+            Some(table_identities(
+                &vault,
+                mdoc_vault::Owner::Project(project.clone()),
+            ))
         });
         let mut identities: Vec<_> = (identities.unwrap_or_default().into_iter())
             .filter(|identity| !identity.originals.is_empty())
@@ -1043,7 +1047,12 @@ impl Run<'_> {
         for project in projects {
             let identities = self.cx.update(|_, cx| {
                 let tabs = self.tabs.read(cx);
-                Some(tabs.projects.project(&project)?.mapping.identities.clone())
+                tabs.projects.project(&project)?;
+                let vault = tabs.opened_vault()?;
+                Some(table_identities(
+                    &vault,
+                    mdoc_vault::Owner::Project(project.clone()),
+                ))
             });
             for identity in identities.unwrap_or_default() {
                 for alias in std::iter::once(&identity.alias).chain(&identity.previous) {
@@ -1142,10 +1151,11 @@ impl Run<'_> {
             }
             merge.armed = false;
             if merge.folded {
-                // In a Project its merge stands: once the tab followed the
-                // Project back, in every member and in the Project.
+                // In a Project its Undo unmerges it there, unless the table
+                // refused it: once the tabs followed, every member shows
+                // the ids as the Project does (#1527 Decision 39).
                 self.settle();
-                return self.check_merge_stands(&ids, project.as_deref());
+                return self.check_members_follow(&ids, project.as_deref());
             }
             let now = self.claims_around(document);
             for (alias, id) in &self.world.merges[at].named {
@@ -1200,9 +1210,9 @@ impl Run<'_> {
     fn held(&mut self) -> Held {
         let vault = vault(&self.tabs, self.cx);
         let names = (vault.projects().into_iter())
-            .filter_map(|summary| {
-                let project = vault.project(&summary.id).ok()?;
-                Some((summary.id, project.mapping.identities))
+            .map(|summary| {
+                let owner = mdoc_vault::Owner::Project(summary.id.clone());
+                (summary.id, table_identities(&vault, owner))
             })
             .collect();
         let places: BTreeMap<_, _> = (vault.documents().into_iter())
@@ -1210,7 +1220,12 @@ impl Run<'_> {
             .collect();
         let unfiled = (places.iter())
             .filter(|(_, place)| place.is_none())
-            .filter_map(|(id, _)| Some((id.clone(), vault.document(id).ok()?.mapping.identities)))
+            .map(|(id, _)| {
+                (
+                    id.clone(),
+                    table_identities(&vault, mdoc_vault::Owner::Document(id.clone())),
+                )
+            })
             .collect();
         let notice =
             (self.cx).update(|_, cx| (self.tabs.read(cx).notices.message()).map(str::to_owned));
@@ -1288,7 +1303,12 @@ impl Run<'_> {
         for project in self.projects() {
             let identities = self.cx.update(|_, cx| {
                 let tabs = self.tabs.read(cx);
-                Some(tabs.projects.project(&project)?.mapping.identities.clone())
+                tabs.projects.project(&project)?;
+                let vault = tabs.opened_vault()?;
+                Some(table_identities(
+                    &vault,
+                    mdoc_vault::Owner::Project(project.clone()),
+                ))
             });
             let identities = identities.unwrap_or_default();
             let person = |wording: &String| NAMES.iter().position(|(name, _)| name == wording);
@@ -1347,7 +1367,12 @@ impl Run<'_> {
     fn project_links(&mut self, project: &str, ids: &(String, String)) -> bool {
         let identities = self.cx.update(|_, cx| {
             let tabs = self.tabs.read(cx);
-            Some(tabs.projects.project(project)?.mapping.identities.clone())
+            tabs.projects.project(project)?;
+            let vault = tabs.opened_vault()?;
+            Some(table_identities(
+                &vault,
+                mdoc_vault::Owner::Project(project.to_string()),
+            ))
         });
         let identities = identities.unwrap_or_default();
         let root = |id: &str| {
@@ -1370,9 +1395,10 @@ impl Run<'_> {
         root(&ids.0) == root(&ids.1)
     }
 
-    /// A merge the Project took, after an Undo: the Project still joins
-    /// its ids, and no open member shows them apart.
-    fn check_merge_stands(
+    /// A merge the Project took, after an Undo: no open member shows its
+    /// ids apart while the Project joins them, or together once it does
+    /// not.
+    fn check_members_follow(
         &mut self,
         ids: &(String, String),
         project: Option<&str>,
@@ -1380,9 +1406,7 @@ impl Run<'_> {
         let Some(project) = project else {
             return Ok(());
         };
-        if !self.project_links(project, ids) {
-            return Err("after a folded merge and its Undo, the Project split it".into());
-        }
+        let linked = self.project_links(project, ids);
         for document in 0..DOCUMENTS.len() {
             let Some(view) = self.view(document) else {
                 continue;
@@ -1400,10 +1424,14 @@ impl Run<'_> {
                 (identities.iter()).position(|e| e.id == id || e.absorbed.iter().any(|a| a == id))
             };
             if let (Some(a), Some(b)) = (holder(&ids.0), holder(&ids.1))
-                && a != b
+                && (a != b) == linked
             {
+                let (shown, project) = match linked {
+                    true => ("apart", "joins"),
+                    false => ("together", "splits"),
+                };
                 return Err(format!(
-                    "after a folded merge and its Undo, document {document} shows {} and {} apart",
+                    "after a folded merge and its Undo, document {document} shows {} and {} {shown} where the Project {project} them",
                     identities[a].alias, identities[b].alias
                 ));
             }
@@ -1790,7 +1818,7 @@ impl Run<'_> {
             self.check_reply("a saved reply", &reply.markdown, &stored.text)?;
             let shown = self.cx.update(|_, cx| {
                 let map = self.tabs.read(cx).reply_restore_map(&reply);
-                map.map(|map| map.restore(&reply.markdown).text)
+                map.map(|(reply, map)| map.restore(&reply.markdown).text)
             });
             let shown = shown.expect("the Vault reads");
             self.check_reply("a reply's page", &reply.markdown, &shown)?;
@@ -2664,6 +2692,23 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Move, 0, 1, true),
         ],
     ),
+    // Three documents moved into one Project, whose links win: a reopened
+    // review gave a linked name's occurrence its group's alias as the
+    // name's own, so PERSON_1 named two ids. Fixed by reopening that edit
+    // as a step on the group, as a merge leaves it (#1589, a1).
+    (
+        1,
+        &[
+            op(Mark, 0, 0, true),
+            op(Scan, 1, 0, true),
+            op(Apply, 1, 0, true),
+            op(Scan, 2, 0, true),
+            op(Apply, 2, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Move, 2, 1, true),
+        ],
+    ),
     (
         139,
         &[
@@ -2682,8 +2727,10 @@ const FOUND: &[(u64, &[Op])] = &[
         ],
     ),
     // A Forget in a member, then the Undo of an earlier move: the document
-    // went back Unfiled with two names given ORG_1. Fixed by refusing a
-    // move's Undo once names changed since (#1527 Decision 20).
+    // went back Unfiled with two names given ORG_1: the open review had
+    // dropped the forgotten name's occurrence, so its alias came back
+    // naming another. Fixed by keeping a forgotten name's replaced
+    // occurrences, as a reopened review does (#1589, a1).
     (
         18,
         &[
@@ -3717,18 +3764,10 @@ const FOUND: &[(u64, &[Op])] = &[
             op(Merge, 2, 0, true),
         ],
     ),
-];
-
-/// The sequences found that still break a rule, each an open issue, with
-/// what its failure says. The search skips their seeds.
-const OPEN: &[(u64, &str, &[Op])] = &[
-    // Found by #1572's sweep: after a merge, a Forget and moves, a move
-    // gives a name its destination held (ORG_1, Elm Row) Northwind's
-    // wording, unlinked.
-    // #1551.
+    // Was open (#1551); passes since the desktop reads the
+    // Project's names table (#1589).
     (
         2098,
-        "a move changed",
         &[
             op(Mark, 1, 2, true),
             op(MoveNew, 0, 0, true),
@@ -3743,13 +3782,10 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 1, true),
         ],
     ),
-    // Merged names meeting a move. The move rule: an Undo of a move takes
-    // a document back into the Project it left, after a merge there, and a
-    // name held there (PERSON_1, Boris) takes Clara's wording, unlinked.
-    // #1551.
+    // Was open (#1551); passes since the desktop reads the
+    // Project's names table (#1589).
     (
         1947,
-        "a move changed",
         &[
             op(MoveNew, 0, 0, true),
             op(Move, 1, 1, true),
@@ -3762,13 +3798,10 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(UndoMove, 1, 0, true),
         ],
     ),
-    // Merged names meeting a move, the move rule: after a merge, a Forget
-    // and a Project delete, a move back into the first Project gives a name
-    // held there (ORG_2, Elm Row) Northwind's wording, unlinked.
-    // #1551.
+    // Was open (#1551); passes since the desktop reads the
+    // Project's names table (#1589).
     (
         1326,
-        "a move changed",
         &[
             op(Scan, 2, 0, true),
             op(MoveNew, 0, 0, true),
@@ -3784,6 +3817,39 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Move, 1, 3, true),
         ],
     ),
+    // Was open (#1547); passes since the desktop reads the
+    // Project's names table (#1589).
+    (
+        2937,
+        &[
+            op(Mark, 0, 0, true),
+            op(MoveNew, 1, 0, true),
+            op(Close, 0, 0, true),
+            op(Move, 0, 1, true),
+            op(Forget, 1, 0, true),
+            op(Scan, 1, 0, true),
+            op(Apply, 0, 0, true),
+        ],
+    ),
+    // Was open (#1568); passes since the desktop reads the
+    // Project's names table (#1589).
+    (
+        3219,
+        &[
+            op(Scan, 1, 0, true),
+            op(MoveNew, 0, 0, true),
+            op(Move, 1, 1, true),
+            op(Scan, 2, 0, true),
+            op(UndoMove, 2, 0, true),
+            op(Move, 2, 1, true),
+            op(Merge, 0, 0, true),
+        ],
+    ),
+];
+
+/// The sequences found that still break a rule, each an open issue, with
+/// what its failure says. The search skips their seeds.
+const OPEN: &[(u64, &str, &[Op])] = &[
     // Class C: two merges in one member, after another member left the
     // Project; one alias names two ids in the first member. The merged
     // names never move.
@@ -3802,39 +3868,6 @@ const OPEN: &[(u64, &str, &[Op])] = &[
             op(Mark, 2, 0, true),
             op(Mark, 2, 4, true),
             op(Merge, 2, 1, true),
-        ],
-    ),
-    // From the sweep of 2825-3624 (#1550's lane): a Forget while document
-    // 0 is closed, then it opens and one alias names two ids in it. Fails
-    // on main too; likely #1547 (a Forget does not reach a closed
-    // document), for the hub to confirm.
-    // #1547.
-    (
-        2937,
-        "names two ids",
-        &[
-            op(Mark, 0, 0, true),
-            op(MoveNew, 1, 0, true),
-            op(Close, 0, 0, true),
-            op(Move, 0, 1, true),
-            op(Forget, 1, 0, true),
-            op(Scan, 1, 0, true),
-            op(Apply, 0, 0, true),
-        ],
-    ),
-    // Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
-    // #1568.
-    (
-        3219,
-        "is merged as",
-        &[
-            op(Scan, 1, 0, true),
-            op(MoveNew, 0, 0, true),
-            op(Move, 1, 1, true),
-            op(Scan, 2, 0, true),
-            op(UndoMove, 2, 0, true),
-            op(Move, 2, 1, true),
-            op(Merge, 0, 0, true),
         ],
     ),
 ];

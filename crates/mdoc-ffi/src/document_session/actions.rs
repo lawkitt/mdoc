@@ -54,7 +54,8 @@ pub enum ReviewAction {
         range: TextRange,
         category: Category,
     },
-    /// An alias another identity has fails with `ReviewError::AliasTaken`.
+    /// An alias another identity has fails with `ReviewError::AliasTaken`;
+    /// one another name of its door holds or held, with `AliasHeld`.
     Rename {
         mention: u64,
         scope: Scope,
@@ -347,7 +348,24 @@ impl Document {
                         identity,
                     });
                 }
-                self.review.rename(range, scope, alias)?;
+                if let Some(by) = self.review.alias_held_by(alias, own) {
+                    return Err(ReviewError::AliasHeld {
+                        alias: alias.to_owned(),
+                        by,
+                    });
+                }
+                if let Err(error) = self.review.rename(range, scope, alias) {
+                    // The refused write read the table as stored: a name
+                    // another handle gave the alias since holds it now
+                    // (Decision 27).
+                    return Err(match self.review.alias_held_by(alias, own) {
+                        Some(by) => ReviewError::AliasHeld {
+                            alias: alias.to_owned(),
+                            by,
+                        },
+                        None => error.into(),
+                    });
+                }
             }
             A::SetCategory {
                 mention,
@@ -627,6 +645,22 @@ mod tests {
         let renamed = session.review(rename("CLIENT")).unwrap();
         assert!(renamed.identities.iter().any(|i| i.alias == "CLIENT"));
         // Its own alias again is no refusal.
+        session.review(rename("CLIENT")).unwrap();
+        // One another name held before is refused and names it (Decision
+        // 27); its own earlier alias is not.
+        session.review(rename("WITNESS")).unwrap();
+        let rename_bob = |alias: &str| ReviewAction::Rename {
+            mention: id(&start, "Bob Hart", 0),
+            scope: Scope::All,
+            alias: alias.into(),
+        };
+        match session.review(rename_bob("CLIENT")) {
+            Err(ReviewError::AliasHeld { alias, by }) => {
+                assert_eq!(alias, "CLIENT");
+                assert!(!by.is_empty(), "the name that held it");
+            }
+            other => panic!("{other:?}"),
+        }
         session.review(rename("CLIENT")).unwrap();
     }
 

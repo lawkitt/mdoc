@@ -168,24 +168,38 @@ final class LibraryModel {
     /// Moved by each name action, so the list reads its names again.
     private var namesChanged = 0
 
-    /// A Project's names, through the door: from `details` when the page
-    /// has read them already, so it reads them once.
-    func names(of project: ProjectID, details: ProjectDetails? = nil) -> any ProjectNames {
+    /// A Project's names, through the door.
+    func names(of project: ProjectID) -> any ProjectNames {
         _ = snapshot
         _ = namesChanged
-        return library.projectNames(project, details: details ?? self.details(of: project))
+        return library.projectNames(project)
     }
 
     /// The Project whose names list showed last, read again when mdoc
     /// comes back (`reloadShownNames`).
     private var namesShown: ProjectID?
 
+    /// The Projects whose names the last reload couldn't read, with why:
+    /// their list shows the error until a reload reads them.
+    private var unreadNames: [ProjectID: NameRefusal] = [:]
+
     /// A Project's names read again as stored, for the list as it shows:
     /// the Restore extension or another window may have changed them
     /// (Decision 35).
     func reloadNames(of project: ProjectID) {
         namesShown = project
-        if names(of: project).reload() { namesChanged += 1 }
+        reread(names(of: project), of: project)
+    }
+
+    /// Reads `names` again as stored: the list reads them anew when they
+    /// changed, and shows the error when they couldn't be read.
+    private func reread(_ names: any ProjectNames, of project: ProjectID) {
+        do {
+            let changed = try names.reload()
+            if unreadNames.removeValue(forKey: project) != nil || changed { namesChanged += 1 }
+        } catch {
+            unreadNames[project] = error as? NameRefusal ?? .storage(error.localizedDescription)
+        }
     }
 
     /// The names list shown last, read again as stored when mdoc comes
@@ -196,10 +210,16 @@ final class LibraryModel {
     }
 
     /// The names list's rows: one per group, with its unused marker,
-    /// merged names and duplicates.
-    func nameRows(of project: ProjectID) -> [NameRow] {
+    /// merged names and duplicates; `.failure` when the names couldn't be
+    /// read, so the list shows the error, not an empty or stale list.
+    func nameRows(of project: ProjectID) -> Result<[NameRow], NameRefusal> {
         let names = names(of: project)
-        return NameRow.rows(names.names(), inUse: names.namesInUse())
+        if let unread = unreadNames[project] { return .failure(unread) }
+        do {
+            return .success(NameRow.rows(try names.names(), inUse: try names.namesInUse()))
+        } catch {
+            return .failure(error as? NameRefusal ?? .storage(error.localizedDescription))
+        }
     }
 
     /// One name action on a Project's names: its refusal, else nil.
@@ -208,7 +228,7 @@ final class LibraryModel {
     func changeNames(of project: ProjectID, _ action: (any ProjectNames) throws -> Void) -> NameRefusal? {
         let names = names(of: project)
         defer {
-            _ = names.reload()
+            reread(names, of: project)
             namesChanged += 1
         }
         do {

@@ -5,6 +5,7 @@
 use super::state::{Place, Segment};
 use super::{ProjectPage, header_control};
 use crate::document::markdown_search::{SearchInput, SearchInputEvent};
+use crate::names::{NameError, Names};
 use crate::workspace::ProjectLink;
 use crate::workspace::Workspace;
 use crate::workspace::projects::text;
@@ -191,12 +192,6 @@ impl Workspace {
                         this.ask_forget_project_identity(&id, &identity, &alias, true, window, cx);
                         return;
                     }
-                    // The mapping forgets each name's saved group with it:
-                    // only the names asked about, or nothing.
-                    if !this.forgets_only(&id, &group) {
-                        this.project_names_changed(&id, cx);
-                        return;
-                    }
                     // A merge made in the names list goes with it too.
                     this.forget_project_identities(&id, &group, true, cx);
                     this.forget_project_name(&id, &identity, cx);
@@ -207,19 +202,6 @@ impl Workspace {
             }
         })
         .detach();
-    }
-
-    /// Whether forgetting `group` in Project `id`'s mapping erases no name
-    /// outside it: each name's saved links take the names merged into it.
-    fn forgets_only(&self, id: &str, group: &[String]) -> bool {
-        let Some(project) = self.projects.project(id) else {
-            return false;
-        };
-        let mapping = &project.mapping;
-        (group.iter())
-            .flat_map(|name| mapping.linked_ids(name))
-            .filter(|linked| (mapping.identity(linked)).is_some_and(|i| !mapping.is_forgotten(i)))
-            .all(|linked| group.contains(&linked))
     }
 
     /// Forget identity `identity` of Project `id`, by its id (tests).
@@ -233,12 +215,12 @@ impl Workspace {
         self.forget_project_identities(id, &[identity.to_string()], false, cx);
     }
 
-    /// Forget `names` of Project `id`, each with the identities merged
-    /// into it (#1527 Decision 16). What the open members purge is taken
-    /// before anything is erased (#1665): erasing one name can leave
+    /// Forget `names` of Project `id` in its table, each with the names
+    /// merged into it (#1527 Decision 16). What the open members purge is
+    /// taken before anything is erased (#1665): erasing one name can leave
     /// another with nothing left to erase, and it goes all the same.
-    /// `confirmed`: the members purge even when the mapping had nothing
-    /// left to erase.
+    /// `confirmed`: the members purge even when the table had nothing left
+    /// to erase.
     fn forget_project_identities(
         &mut self,
         id: &str,
@@ -246,36 +228,44 @@ impl Workspace {
         confirmed: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some((forgotten, exported)) = self.projects.edit(id, |project| {
-            let mut ids: Vec<String> = Vec::new();
-            for linked in names
-                .iter()
-                .flat_map(|name| project.mapping.linked_ids(name))
-            {
+        let Some(table) = self.project_names(id) else {
+            return;
+        };
+        let mut ids: Vec<String> = Vec::new();
+        for name in names {
+            for linked in self.name_group(id, name) {
                 if !ids.contains(&linked) {
                     ids.push(linked);
                 }
             }
-            let group: Vec<_> = (ids.iter())
-                .filter_map(|id| project.mapping.identity(id).cloned())
-                .collect();
-            let mut erased = false;
-            for name in names {
-                erased |= project.forget_identity(name);
+        }
+        let group: Vec<_> = ids.iter().filter_map(|name| table.name(name)).collect();
+        // Each forget is one transaction: a refusal leaves the table and
+        // the members as they were.
+        let before = table.revision();
+        for name in names {
+            match table.forget(name) {
+                Ok(()) | Err(NameError::Unknown(_) | NameError::Forgotten(_)) => {}
+                Err(error) => {
+                    self.notices.post(text::names_not_written(&error));
+                    cx.notify();
+                    return;
+                }
             }
-            (erased || confirmed).then(|| (group, project.mapping.exported()))
-        }) else {
+        }
+        if table.revision() == before && !confirmed {
             return;
-        };
-        self.write_project(id, cx);
-        let ids: Vec<String> = forgotten.iter().map(|i| i.id.clone()).collect();
-        self.projects.forget_names(id, &ids);
-        let aliases: Vec<&str> = (forgotten.iter())
-            .flat_map(|i| {
-                std::iter::once(i.alias.as_str()).chain(i.previous.iter().map(String::as_str))
+        }
+        let exported = crate::names::exported(&table.table());
+        let ids: Vec<String> = group.iter().map(|name| name.id.clone()).collect();
+        let aliases: Vec<&str> = (group.iter())
+            .flat_map(|name| {
+                std::iter::once(name.alias.as_str()).chain(name.earlier.iter().map(String::as_str))
             })
             .collect();
-        let originals: Vec<String> = forgotten.iter().flat_map(|i| i.originals.clone()).collect();
+        let originals: Vec<String> = (group.iter())
+            .flat_map(|name| name.wordings.iter().map(|(_, wording)| wording.to_string()))
+            .collect();
         for view in self.tabs.iter().filter_map(|tab| tab.view()) {
             view.update(cx, |view, cx| {
                 if !view.project.is(id) {
@@ -284,6 +274,8 @@ impl Workspace {
                 view.forget_project_identity(&ids, &aliases, &originals, &exported, cx);
             });
         }
+        // A reply on show restores with the names as they are now.
+        self.refresh_reply_page(cx);
         cx.notify();
     }
 

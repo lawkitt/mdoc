@@ -24,7 +24,7 @@ pub(crate) use reply::{ReplyBox, SavedReplyRow, reply_marks};
 pub(crate) mod restore;
 pub(crate) mod restored_clipboard;
 mod scan;
-mod text;
+pub(crate) mod text;
 pub(crate) use restore::UNRESOLVED_ID;
 use scan::ScanJob;
 #[cfg(test)]
@@ -141,12 +141,33 @@ pub(crate) struct ReviewUi {
     popup_controls: std::cell::RefCell<std::collections::HashMap<gpui::ElementId, FocusHandle>>,
     /// What you did: memory only, as long as the tab.
     decisions: mdoc_pii::decisions::DecisionLog,
-    /// Where the review's new identities get their id and alias: its
-    /// Project's door, shared by its open members, or its own mapping's
-    /// while Unfiled. A review that replaces this one asks it too.
-    numbers: std::sync::Arc<mdoc_pii::local_names::LocalNames>,
+    /// Where the review's names live: its owner's table in the Vault, or
+    /// a table in memory with no Vault. A review that replaces this one
+    /// asks it too.
+    door: ReviewDoor,
+    /// Its document's stored review did not open: it alone records what
+    /// the document's aliases stand for, so no save replaces it
+    /// (names-saved.md, `restore`).
+    pub(crate) unopened: bool,
     /// Writes an entry's time; renders and tests fix it.
     clock: fn() -> String,
+}
+/// Where a review's names live (docs/specs/names-commit.md).
+#[derive(Clone)]
+pub(crate) enum ReviewDoor {
+    /// A table in memory: a review with no Vault, or one loading.
+    Memory(std::sync::Arc<mdoc_pii::local_names::LocalNames>),
+    /// Its owner's table in the Vault, each action one transaction that
+    /// checks the document is still the owner's (`Vault::names_of`).
+    Vault(std::sync::Arc<dyn mdoc_pii::names::Names>),
+}
+impl ReviewDoor {
+    fn attach(&self, review: &mut Review) {
+        match self {
+            Self::Memory(names) => names.attach(review),
+            Self::Vault(names) => review.set_names(names.clone()),
+        }
+    }
 }
 impl Drop for ReviewUi {
     fn drop(&mut self) {
@@ -155,9 +176,9 @@ impl Drop for ReviewUi {
 }
 impl ReviewUi {
     pub fn new(theme: Rc<Cell<crate::ui::style::Theme>>, cx: &mut Context<DocumentView>) -> Self {
-        let numbers = mdoc_pii::local_names::LocalNames::new();
+        let door = ReviewDoor::Memory(mdoc_pii::local_names::LocalNames::new());
         let mut review = Review::default();
-        numbers.attach(&mut review);
+        door.attach(&mut review);
         Self {
             review,
             reviewing: false,
@@ -187,25 +208,48 @@ impl ReviewUi {
             popup_controls: Default::default(),
             decisions: Default::default(),
             clock: decisions::local_time,
-            numbers,
+            door,
+            unopened: false,
         }
     }
-    /// The review asks `numbers` for new identities from now on.
-    pub(crate) fn set_numbers(
-        &mut self,
-        numbers: std::sync::Arc<mdoc_pii::local_names::LocalNames>,
-    ) {
-        numbers.attach(&mut self.review);
-        self.numbers = numbers;
+    /// The review names through `door` from now on.
+    pub(crate) fn set_door(&mut self, door: ReviewDoor) {
+        door.attach(&mut self.review);
+        self.door = door;
     }
-    /// Its door, for its mapping to keep what it gave.
-    pub(crate) fn numbers(&self) -> &mdoc_pii::local_names::LocalNames {
-        &self.numbers
+    /// The table in memory it names in; none once it names in the Vault.
+    pub(crate) fn memory_names(&self) -> Option<std::sync::Arc<mdoc_pii::local_names::LocalNames>> {
+        match &self.door {
+            ReviewDoor::Memory(names) => Some(names.clone()),
+            ReviewDoor::Vault(_) => None,
+        }
+    }
+    /// Its owner's table in the Vault, through which a stored review
+    /// reopens; none while it names in memory.
+    pub(crate) fn vault_names(&self) -> Option<std::sync::Arc<dyn mdoc_pii::names::Names>> {
+        match &self.door {
+            ReviewDoor::Vault(names) => Some(names.clone()),
+            ReviewDoor::Memory(_) => None,
+        }
+    }
+    /// Take the aliases of its owner's forgotten names off every
+    /// identity's earlier aliases: they restore no one here, and a merge
+    /// the table refused for a forgotten name may have brought one in
+    /// (#1533).
+    pub(crate) fn drop_forgotten_aliases(&mut self) {
+        let ReviewDoor::Vault(names) = &self.door else {
+            return;
+        };
+        let retired: Vec<String> = (names.names().into_iter())
+            .filter(|name| name.forgotten)
+            .flat_map(|name| std::iter::once(name.alias).chain(name.earlier))
+            .collect();
+        self.review.drop_retired_aliases(&retired);
     }
     /// `review` takes this one's place, asking the same door.
     pub(crate) fn replace_review(&mut self, review: Review) {
         self.review = review;
-        self.numbers.attach(&mut self.review);
+        self.door.attach(&mut self.review);
     }
     fn cancel(&mut self) {
         if let Some(job) = &self.discovery_job {

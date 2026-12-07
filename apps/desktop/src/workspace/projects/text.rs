@@ -153,6 +153,14 @@ pub(crate) const CREATE: &str = "Create";
 pub(crate) fn could_not_create(name: &str, error: impl std::fmt::Display) -> String {
     format!("Could not create “{name}”: {error}")
 }
+/// A change to a Project's names that its table refused or couldn't keep.
+pub(crate) fn names_not_written(error: impl std::fmt::Display) -> String {
+    format!("Names not changed: {error}")
+}
+/// A Project member whose names couldn't be read: it doesn't open.
+pub(crate) fn names_not_read(error: impl std::fmt::Display) -> String {
+    format!("Could not read its Project's names: {error}")
+}
 /// A taken name, numbered: "Lease 2".
 pub(crate) fn numbered(name: &str, n: usize) -> String {
     format!("{name} {n}")
@@ -386,9 +394,6 @@ pub(crate) fn projects_not_opened(failed: usize) -> String {
         )
     }
 }
-/// An Undo crossed a merge the Project already has (#1527 Decision 19).
-pub(crate) const NAMES_STAY_MERGED: &str =
-    "These names stay merged: Undo can't separate names once the Project has merged them.";
 /// A member's names could not be folded into its Project.
 pub(crate) fn names_not_kept(error: impl std::fmt::Display) -> String {
     format!("Could not keep the Project's names: {error}")
@@ -407,11 +412,6 @@ pub(crate) fn move_names_not_kept(title: &str, error: impl std::fmt::Display) ->
 /// A move the Vault refused.
 pub(crate) fn could_not_move(title: &str, error: impl std::fmt::Display) -> String {
     format!("Could not move “{title}”: {error}")
-}
-/// An Undo of a move refused: names changed where it went or where it
-/// left since (#1527 Decision 20).
-pub(crate) fn move_not_undone(title: &str) -> String {
-    format!("“{title}” was not moved back: names changed since the move.")
 }
 /// Where a document went, for the toast.
 pub(crate) const UNFILED: &str = "Unfiled";

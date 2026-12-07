@@ -167,15 +167,14 @@ fn project_names(
     cx: &mut VisualTestContext,
     id: &str,
 ) -> Vec<(String, Vec<String>)> {
-    (project(tabs, cx, id).mapping.identities.into_iter())
+    (project_rows(tabs, cx, id).into_iter())
         .map(|identity| (identity.alias, identity.originals))
         .collect()
 }
 
 /// An Unfiled document's reply saved while two of its names are merged
-/// keeps each token's own person: its mapping's only writer may undo the
-/// merge (#1527 Decision 19), and its page then restores both, as the box
-/// does.
+/// keeps each token's own person: the merge's Undo unmerges it (#1527
+/// Decision 39), and its page then restores both, as the box does.
 #[gpui::test]
 fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -229,10 +228,11 @@ fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppCon
 }
 
 /// In a Project, a reply saved while its Project has two of its names
-/// merged: the Undo keeps them merged (#1527 Decision 19), so the box, the
-/// saved reply and its page all name the one person.
+/// merged: the Undo unmerges them in the Project's table (#1527 Decision
+/// 39), with no notice, so the box, the saved reply and its page restore
+/// each person again.
 #[gpui::test]
-fn a_reply_saved_during_a_projects_merge_keeps_it_after_an_undo(cx: &mut TestAppContext) {
+fn a_reply_saved_during_a_projects_merge_restores_both_after_its_undo(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
     cx.simulate_resize(size(px(1400.), px(850.)));
@@ -283,26 +283,26 @@ fn a_reply_saved_during_a_projects_merge_keeps_it_after_an_undo(cx: &mut TestApp
     let saved = vault(&tabs, cx).reply(&id).unwrap();
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
-    let one = "Boris Ivanov owes Boris Ivanov. Today.";
-    assert_eq!(text, "PERSON_2 lent to PERSON_2.", "the merge stays");
+    let restored = "Anna Petrova owes Boris Ivanov. Today.";
+    assert_eq!(text, "PERSON_1 lent to PERSON_2.", "the merge comes apart");
     assert_eq!(
         (reply.as_str(), boxed.as_str()),
-        ("PERSON_2 owes PERSON_2. Today.", one)
+        ("PERSON_1 owes PERSON_2. Today.", restored)
     );
-    assert!(notice.is_some_and(|n| n.starts_with("These names stay merged")));
-    assert_eq!(saved.markdown, "PERSON_2 owes PERSON_2. Today.");
-    // Each token keeps whom the box read it as (#1572): one alias, two ids,
-    // both restoring as the one the merge left.
+    assert_eq!(notice, None, "an Undo needs no notice");
+    // Saved anew: one alias per person again, each bound to its own.
+    assert_eq!(saved.markdown, "PERSON_1 owes PERSON_2. Today.");
     assert_eq!(saved.bound_ids().len(), 2);
-    assert_eq!(page_text(&tabs, cx), one, "the saved reply's page");
+    assert_eq!(page_text(&tabs, cx), restored, "the saved reply's page");
 }
 
-/// #1572: the box cleared after a save during a merge, then the merge
-/// undone. The saved reply holds one alias for two people, but each token
-/// keeps the id the box read it with, so its page restores each person
-/// where they stood, with no box left to repair it.
+/// The box cleared after a save during a merge, then the merge undone (an
+/// unmerge, Decision 39). Within one reply an alias names one name
+/// (Decision 76): the saved reply holds the merged alias twice, so its page
+/// restores that alias's holder for both tokens. #1572's per-token reading
+/// by the box was dropped in stage 2 (names-replies.md).
 #[gpui::test]
-fn a_cleared_box_leaves_its_reply_naming_one_person_twice(cx: &mut TestAppContext) {
+fn a_cleared_box_reply_restores_its_alias_holder_twice_after_an_unmerge(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
     cx.simulate_resize(size(px(1400.), px(850.)));
@@ -341,12 +341,13 @@ fn a_cleared_box_leaves_its_reply_naming_one_person_twice(cx: &mut TestAppContex
     settle(cx);
     let page_id = id.clone();
     let saved = vault(&tabs, cx).reply(&page_id).unwrap();
-    assert!(saved.markdown.contains("Today."), "the edit was saved");
+    assert_eq!(saved.markdown, "PERSON_2 owes PERSON_2. Today.");
+    assert_eq!(saved.bound_ids().len(), 1, "one alias names one name");
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
     assert_eq!(
         page_text(&tabs, cx),
-        "Anna Petrova owes Boris Ivanov. Today.",
-        "#1572: the saved reply restores one person twice"
+        "Boris Ivanov owes Boris Ivanov. Today.",
+        "the alias's holder, for both tokens"
     );
 }

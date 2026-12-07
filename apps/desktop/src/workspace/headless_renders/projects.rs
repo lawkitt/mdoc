@@ -70,8 +70,8 @@ pub(super) fn scenes(d: &mut Driver) -> Result<String> {
     // Its saved replies: one of the Project's, from ChatGPT.
     d.change(|w, _, cx| -> Result<()> {
         let vault = w.vault.vault().cloned().ok_or("fixture Vault")?;
-        let alias = (w.projects.project(&id))
-            .and_then(|project| project.mapping.exported().first().map(|i| i.alias.clone()))
+        let alias = (w.project_exported(&id).first())
+            .map(|i| i.alias.clone())
             .ok_or("a fixture name")?;
         vault
             .save_reply(mdoc_vault::NewReply {

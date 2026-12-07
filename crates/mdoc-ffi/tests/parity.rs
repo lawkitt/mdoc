@@ -934,9 +934,17 @@ fn vault_with_project(scratch: &Scratch, names: &[ExportedIdentity]) -> (Arc<Vau
                 ..Default::default()
             })
             .unwrap();
-        store
-            .update_project(&project.id, |p| p.mapping.merge(names))
+        let table = (store.names(&mdoc_vault::Owner::Project(project.id.clone()))).unwrap();
+        for name in names {
+            let wordings: Vec<&str> = name.originals.iter().map(|o| o.as_ref()).collect();
+            (mdoc_pii::names::Names::new_name(
+                table.as_ref(),
+                name.category,
+                &wordings,
+                Some(&name.alias),
+            ))
             .unwrap();
+        }
         project.id
     };
     let vault = Vault::open(root.display().to_string(), KEY.to_vec()).unwrap();
@@ -945,7 +953,7 @@ fn vault_with_project(scratch: &Scratch, names: &[ExportedIdentity]) -> (Arc<Vau
 
 /// A real Claude round trip, captured on desktop
 /// (`tests/fixtures/restore/claude-en`): the document joins a Project in
-/// the Vault holding the reviewed mapping, is saved there and opened again
+/// the Vault holding the reviewed names, is saved there and opened again
 /// by id, and Copy for AI and the Vault's outbound text give exactly what
 /// desktop put on the clipboard (`sent.md`), under today's note. The reply restores to
 /// `expected.md` through the session (desktop's reply box) and through the

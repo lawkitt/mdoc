@@ -3,8 +3,7 @@
 //! them to the Vault one at a time.
 
 use super::state::{
-    Captured, Failed, Job, Names, Notes, Op, Ran, Save, TabWriteError, Write, Wrote,
-    first_line_title,
+    Captured, Failed, Job, Notes, Op, Ran, Save, TabWriteError, Write, Wrote, first_line_title,
 };
 use crate::workspace::saving::text;
 use crate::workspace::{Workspace, saving::document_writer::Target};
@@ -35,6 +34,18 @@ pub(super) fn vault_save(
     let names = view.pii.review();
     // Proposals left as the window counts them (`remaining`), so Home and
     // the Project page say Needs review once the view is gone.
+    // As its document keeps it: by name in its owner's table, read
+    // through its door, which a review naming in memory doesn't have.
+    let stored = match (&review, view.pii.vault_names()) {
+        _ if view.pii.unopened => Err(crate::review::text::names_not_in_vault(
+            crate::review::text::REVIEW_DID_NOT_OPEN,
+        )),
+        (None, _) => Ok(None),
+        (Some(_), Some(_)) => (names.save_names(&text).map(Some)).map_err(|e| e.to_string()),
+        (Some(_), None) => Err(crate::review::text::names_not_in_vault(
+            crate::review::text::NAMES_IN_MEMORY,
+        )),
+    };
     let counts = review.as_ref().map(|_| ReviewCounts {
         proposed: names.remaining() as u64,
         replaced: names.applied().len() as u64,
@@ -47,20 +58,12 @@ pub(super) fn vault_save(
             .then(|| first_line_title(&text)),
         markdown: text,
         review,
+        stored,
         notes: view.session.source.is_some().then(|| Notes {
             warning: view.session.warning.clone(),
             left_out: view.session.left_out.clone(),
             password_protected: view.import.unlock().is_some(),
         }),
-        names: Names {
-            identities: names.export_identities(),
-            kept: names.kept_pairs(),
-            not_names: names.not_a_name_pairs(),
-            cancelled: names.cancelled_pairs(),
-            merges: names.merge_ops(),
-            split: names.split_keys(),
-            given: view.pii.numbers().given(),
-        },
         ready: crate::workspace::shelf_source::ready(view, cx),
         edits_unscanned: names.edits_unscanned(),
         scanned: view.session.document.scanned || !view.pii.scans().is_empty(),
@@ -91,9 +94,7 @@ pub(super) fn save_vault(
     id: &VaultId,
     save: &Save,
 ) -> Result<(), String> {
-    let bound = (!save.names.cancelled.is_empty())
-        .then(|| vault.reply_bound(id.as_str()))
-        .flatten();
+    let stored = save.stored.clone()?;
     vault
         .update_document(id.as_str(), |document| {
             // A phone's "I checked the names myself" was of the text as it
@@ -104,7 +105,7 @@ pub(super) fn save_vault(
             document.markdown.clone_from(&save.markdown);
             // Its text is written: it opens as text from now on.
             document.unconverted = false;
-            document.review.clone_from(&save.review);
+            document.review.clone_from(&stored);
             // Counted from the review it saves; none without one.
             document.counts = save.counts;
             if let (Some(notes), Some(original)) = (&save.notes, document.original.as_mut()) {
@@ -114,23 +115,6 @@ pub(super) fn save_vault(
             }
             if let Some(title) = &save.title {
                 document.title.clone_from(title);
-            }
-            // In a Project its names are the Project's.
-            if document.project.is_none() {
-                let (names, mapping) = (&save.names, &mut document.mapping);
-                mapping.keep_given(&names.given);
-                // Its own mapping, which no other document writes: an Undo
-                // here takes a merge back there too.
-                mapping.split(&names.split);
-                mapping.fold_document(&names.identities, &names.merges, Some(id.as_str()));
-                mapping.refill(&names.kept, id.as_str());
-                mapping.leave_off(
-                    &names.not_names,
-                    &names.cancelled,
-                    &names.identities,
-                    bound.as_ref(),
-                    id.as_str(),
-                );
             }
             // `scanned`: all of its text was scanned.
             document.scanned =
@@ -587,12 +571,21 @@ impl Workspace {
             return false;
         };
         let document = DocumentId::Vault(id.clone());
-        view.update(cx, |view, cx| {
+        let vault = self.vault.vault().cloned();
+        // A review whose names didn't join keeps naming in memory: its
+        // write fails saying so (`vault_save`), and the next one joins
+        // them again (`capture`).
+        let _joined = view.update(cx, |view, cx| {
             if view.session.document.id().is_none() {
                 view.session.document = Document::in_vault(id.clone(), markdown);
                 view.session.name = Some(title);
                 view.session.follows_first_line = follows;
                 cx.notify();
+            }
+            // Before its first write: its names go where its text does.
+            match &vault {
+                Some(vault) => view.join_vault(vault, id.as_str(), cx),
+                None => Ok(()),
             }
         });
         self.tabs.set_document(tab, Some(document));
@@ -694,6 +687,15 @@ impl Workspace {
             }
             document
         };
+        // A first write whose names did not join its table: they try
+        // again before each write.
+        if let Some(vault) = self.vault.vault().cloned() {
+            view.update(cx, |view, cx| {
+                if view.pii.memory_names().is_some() {
+                    let _ = view.join_vault(&vault, document.as_str(), cx);
+                }
+            });
+        }
         let waiting = view.update(cx, |view, cx| {
             if fold {
                 view.find_names_now(cx);

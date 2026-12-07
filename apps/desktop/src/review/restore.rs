@@ -12,6 +12,7 @@ use crate::{
 };
 use gpui::{App, Context, Window};
 use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
+use std::sync::Arc;
 
 /// Unresolved-token annotations: bit 62 plus the token's start offset.
 pub(crate) const UNRESOLVED_ID: u64 = 1 << 62;
@@ -42,25 +43,88 @@ impl ClipboardNotice {
 impl DocumentView {
     /// Applied aliases are in the text, so Copy for AI and Paste AI Response apply.
     pub(crate) fn has_applied_aliases(&self) -> bool {
-        !self.pii.review.applied().is_empty()
+        // A forgotten name's occurrences stay replaced, but restore nothing.
+        let review = &self.pii.review;
+        (review.applied().iter()).any(|applied| review.identity(applied.step.identity).is_some())
     }
     /// Every name the tab knows: its mapping, its Project's names and every
     /// variant, pending and kept ones included, but not a mark taken back
-    /// (#1451). Any of them left in the text keeps the tab from being ready.
+    /// (#1451), nor a wording an Undo left off here, by group and wording
+    /// (#1527 Decision 55). Any of them left in the text keeps the tab from
+    /// being ready.
     pub(crate) fn known_identities(&self) -> Vec<ExportedIdentity> {
         let review = &self.pii.review;
+        let off = self.left_off();
         let mut names = review.export_identities();
         names.extend(self.project.names().iter().cloned());
-        names.extend(review.known_variants().map(|variant| ExportedIdentity {
-            id: String::new(),
-            absorbed: Vec::new(),
-            alias: variant.replacement.clone(),
-            previous: Vec::new(),
-            category: variant.category,
-            custom: false,
-            originals: vec![variant.original.clone()],
-        }));
+        for name in &mut names {
+            let id = name.id.clone();
+            name.originals.retain(|wording| !off(&id, wording));
+        }
+        names.extend(
+            (review.known_variants())
+                .filter(|variant| {
+                    let key = review.identity(variant.identity).map(|i| i.key.as_str());
+                    !key.is_some_and(|key| off(key, &variant.original))
+                })
+                .map(|variant| ExportedIdentity {
+                    id: String::new(),
+                    absorbed: Vec::new(),
+                    alias: variant.replacement.clone(),
+                    previous: Vec::new(),
+                    category: variant.category,
+                    custom: false,
+                    originals: vec![variant.original.clone()],
+                }),
+        );
         names
+    }
+    /// Pending mentions as readiness counts them: a wording an Undo left
+    /// off here is proposed but excused (#1527 Decision 55).
+    pub(crate) fn pending(&self) -> usize {
+        let review = &self.pii.review;
+        let off = self.left_off();
+        (review.variants().iter())
+            .filter(|variant| {
+                let key = review.identity(variant.identity).map(|i| i.key.as_str());
+                !key.is_some_and(|key| off(key, &variant.original))
+            })
+            .map(|variant| variant.mentions.len())
+            .sum()
+    }
+    /// Whether a name's wording is one an Undo left off here (#1527
+    /// Decision 55) or one this document took off as Not a name, by the
+    /// name's group and the wording.
+    fn left_off(&self) -> impl Fn(&str, &str) -> bool {
+        let review = &self.pii.review;
+        let door = review.names();
+        let group = {
+            let door = door.clone();
+            move |key: &str| door.shown(key).map(|root| root.id)
+        };
+        // A Redo, or a new mark, of a wording marks it again: it is left
+        // off no more.
+        let marks = review.marks();
+        let mut left_off: Vec<(String, Arc<str>)> = (review.left_off().iter())
+            .filter(|left| !marks.contains(left))
+            .filter_map(|left| {
+                let wordings = door.name(&left.name)?.wordings;
+                let (_, wording) = wordings.into_iter().find(|(n, _)| *n == left.wording)?;
+                Some((group(&left.name)?, wording))
+            })
+            .collect();
+        // Not a name is the document's own mark: its wording is not
+        // counted, whatever other documents do (names-saved.md).
+        left_off.extend(
+            (review.not_a_name_pairs().into_iter())
+                .filter_map(|(key, wording)| Some((group(&key)?, Arc::from(wording)))),
+        );
+        move |key: &str, wording: &str| {
+            !left_off.is_empty()
+                && group(key).is_some_and(|shown| {
+                    (left_off.iter()).any(|(g, w)| *g == shown && **w == *wording)
+                })
+        }
     }
     /// How many known names the text still holds as written: what keeps an
     /// applied tab from being ready, as the shelf counts it.

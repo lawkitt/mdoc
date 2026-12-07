@@ -8,6 +8,7 @@ use mdoc_pii::{
     names::{NameError, NameId, NameRef, NameStep, NameStepKind, Named, WordingNo, valid_alias},
     restore::parse_alias,
 };
+use std::collections::BTreeSet;
 
 /// Makes a new name's id.
 pub(crate) type NewId<'a> = &'a mut dyn FnMut() -> Result<NameId, NameError>;
@@ -336,6 +337,25 @@ impl NamesTable {
             }
         }
         Ok(())
+    }
+
+    /// `forget` of the group the user saw: `seen` holds the ids of
+    /// `name` and of each name whose links passed through it, as shown.
+    /// `Changed` when the group is not that now (ADR 0130): `name` was
+    /// forgotten or linked into another since, or the group gained or
+    /// lost a name. Forgotten names show in no group, so none counts.
+    pub(crate) fn forget_seen(&mut self, name: &str, seen: &[NameId]) -> Result<(), NameError> {
+        let at = self.index(name)?;
+        let shown = &self.names[at];
+        let group: BTreeSet<&str> = (self.reached(name).into_iter())
+            .filter(|&at| !self.names[at].forgotten())
+            .map(|at| self.names[at].id.as_str())
+            .collect();
+        let seen: BTreeSet<&str> = seen.iter().map(String::as_str).collect();
+        if shown.forgotten() || shown.merged_into.is_some() || group != seen {
+            return Err(NameError::Changed);
+        }
+        self.forget(name)
     }
 
     /// `undo`: the step's opposite, while the table is as the step left

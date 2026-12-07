@@ -76,8 +76,8 @@ impl Workspace {
     /// a person.
     fn project_source(&self, id: &str, name: &str) -> ClipboardSource {
         let name = match self.projects.project(id) {
-            Some(project) => {
-                RestoreMap::new(project.mapping.exported())
+            Some(_) => {
+                RestoreMap::new(self.project_exported(id))
                     .pseudonymize(name)
                     .0
             }
@@ -108,7 +108,7 @@ impl Workspace {
     pub(crate) fn clipboard_names(&self, source: &ClipboardSource, cx: &App) -> ClipboardNames {
         match source {
             ClipboardSource::Project { id, .. } => match self.projects.project(id) {
-                Some(project) => ClipboardNames::Names(project.mapping.exported()),
+                Some(_) => ClipboardNames::Names(self.project_exported(id)),
                 None if self.vault.needs_key() => ClipboardNames::Locked,
                 None => ClipboardNames::Gone,
             },

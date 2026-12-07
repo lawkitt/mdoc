@@ -74,13 +74,11 @@ protocol Library: AnyObject, Sendable {
     /// New Project: an empty Project named `name`, trimmed; a blank name is
     /// refused.
     func createProject(named name: String) throws -> ProjectSummary
-    /// A Project page's names and its Always and Never lists.
+    /// A Project page's Always and Never lists.
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails
-    /// A Project's names for its page's list: read-only, from the
-    /// `projectDetails` the page read already, until #1622 part 2b puts
-    /// reviews on the Vault's table; the real core's tests act on the
-    /// table (`CoreNames`).
-    func projectNames(_ projectID: ProjectID, details: ProjectDetails) -> any ProjectNames
+    /// A Project's names for its page's list, on the Vault's table
+    /// (`CoreNames`).
+    func projectNames(_ projectID: ProjectID) -> any ProjectNames
     /// Deletes a Project with its own AI replies; its documents go to
     /// Unfiled or are deleted, as `documents` says. A document open in
     /// this run follows: moved, it opens again in Unfiled; deleted, nothing
@@ -100,12 +98,8 @@ protocol Library: AnyObject, Sendable {
 
 /// How a save that followed review taps went (`Library.observeSaves`).
 enum SaveEvent: Sendable {
-    /// Saved. `rejoined`: another document changed the Project meanwhile, and
-    /// joining it again may have renumbered this one's aliases.
-    case saved(DocumentID, rejoined: Bool)
-    /// The save merged again names an Undo here took apart: the Project
-    /// has their merge and keeps it (#1527 Decision 19).
-    case namesStayMerged(DocumentID)
+    /// Saved.
+    case saved(DocumentID)
     /// Not saved, and still to save.
     case failed(DocumentID, CoreError)
 }
@@ -125,9 +119,7 @@ extension Library {
     func discardIfEmpty(_ document: DocumentID) throws -> Bool { false }
     func createProject(named name: String) throws -> ProjectSummary { throw CoreError.noProject }
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails { throw CoreError.noProject }
-    func projectNames(_ projectID: ProjectID, details: ProjectDetails) -> any ProjectNames {
-        ReadOnlyNames(details.names)
-    }
+    func projectNames(_ projectID: ProjectID) -> any ProjectNames { NoNames() }
     func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion) throws { throw CoreError.noProject }
     func deleteDocuments(_ documents: [DocumentID]) throws {
         for document in documents { try deleteDocument(document) }

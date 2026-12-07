@@ -1,6 +1,5 @@
 //! The Project page's names list: one row per group of names, from the
-//! names table (a stand-in until #1597 gives each Project its stored
-//! table; see `project_names`). A row shows
+//! Project's names table in the Vault (`project_names`). A row shows
 //! Unused when no document refers to it (Decision 34), its linked names
 //! with Unmerge, the names apart from it that hold one of its wordings with
 //! Merge (Decisions 25 and 75), Rename, refused for an alias another name
@@ -8,13 +7,13 @@
 
 use super::view::empty_line;
 use crate::document::{DocumentView, markdown_search::SearchInput};
-use crate::names::{NameError, NameId, Names, StandInNames, list};
+use crate::names::{NameError, NameId, Names, list};
 use crate::workspace::Workspace;
 use crate::workspace::projects::{AddProjectName, ClearProjectName, text};
 use crate::{ui, ui::style};
 use gpui::{AnyElement, Context, Entity, Focusable, SharedString, Window, div, prelude::*, px};
 use mdoc_pii::Category;
-use mdoc_vault::Project;
+use mdoc_vault::{Owner, Project, VaultNames};
 use std::{collections::HashSet, sync::Arc};
 
 /// What the last action on a row refused, shown under that row.
@@ -32,49 +31,31 @@ pub(in crate::workspace) enum Refusal {
 pub(super) type OpenMember = (Entity<DocumentView>, String);
 
 impl Workspace {
-    /// Project `id`'s names, up to date with its mapping.
-    ///
-    /// The one place that moves to the Vault's door,
-    /// `vault.names(&Owner::Project(id))` and `vault.names_in_use(..)`, once
-    /// #1601 converts mappings into tables and #1597's documents read them.
-    pub(in crate::workspace) fn project_names(&self, id: &str) -> Option<Arc<StandInNames>> {
-        let project = self.projects.project(id)?;
-        Some(self.project_ui.names.of(id, &project.mapping))
+    /// Project `id`'s names: its table in the Vault, through the door.
+    pub(in crate::workspace) fn project_names(&self, id: &str) -> Option<Arc<VaultNames>> {
+        self.projects.project(id)?;
+        let vault = self.vault.vault()?;
+        vault.names(&Owner::Project(id.to_string())).ok()
     }
 
-    /// The names a document of Project `id` refers to: what the table
-    /// knows, and what the open members' reviews count.
+    /// The names a document of Project `id` refers to: what its saved
+    /// members' summaries hold, and what the open members' reviews count.
     fn names_in_use(
         &self,
-        names: &StandInNames,
+        id: &str,
+        names: &VaultNames,
         open: &[Entity<DocumentView>],
         cx: &gpui::App,
     ) -> HashSet<NameId> {
-        let mut in_use = names.names_in_use();
+        let mut in_use = (self.vault.vault())
+            .and_then(|vault| vault.names_in_use(&Owner::Project(id.to_string())).ok())
+            .unwrap_or_default();
         for name in names.names() {
             if open.iter().any(|view| count(view, &name.id, cx) > 0) {
                 in_use.insert(name.id);
             }
         }
         in_use
-    }
-
-    /// Member `view` saved into Project `id`: the names it refers to stay
-    /// used once its tab closes.
-    pub(in crate::workspace) fn note_names_used(
-        &self,
-        id: &str,
-        view: &Entity<DocumentView>,
-        cx: &gpui::App,
-    ) {
-        let Some(names) = self.project_names(id) else {
-            return;
-        };
-        let used: Vec<NameId> = (names.names().into_iter())
-            .filter(|name| count(view, &name.id, cx) > 0)
-            .map(|name| name.id)
-            .collect();
-        names.mark_used(used.iter().map(String::as_str));
     }
 
     /// The ids of Project `id`'s names in unused groups.
@@ -87,7 +68,7 @@ impl Workspace {
             return HashSet::new();
         };
         let open = self.open_members_of(id, cx);
-        let in_use = self.names_in_use(&names, &open, cx);
+        let in_use = self.names_in_use(id, &names, &open, cx);
         (list::rows(&names.names(), &in_use).iter())
             .filter(|row| row.unused)
             .flat_map(|row| row.ids().cloned().collect::<Vec<_>>())
@@ -107,9 +88,16 @@ impl Workspace {
             .collect()
     }
 
-    /// Project `id`'s names changed: its open members' panels mark the
-    /// unused ones again, and the page redraws.
+    /// Project `id`'s names changed: its open members follow its renames
+    /// and merges, each as an edit in its own history, their panels mark
+    /// the unused ones again, and the page redraws.
     pub(in crate::workspace) fn project_names_changed(&mut self, id: &str, cx: &mut Context<Self>) {
+        let exported = self.project_exported(id);
+        for view in self.open_members_of(id, cx) {
+            view.update(cx, |view, cx| {
+                view.sync_project_identities(&exported, &exported, cx);
+            });
+        }
         let unused = self.unused_project_names(id, cx);
         for view in self.open_members_of(id, cx) {
             view.update(cx, |view, cx| {
@@ -134,7 +122,7 @@ impl Workspace {
         };
         let p = self.window.theme.get().pdf_style();
         let views: Vec<_> = open.iter().map(|(view, _)| view.clone()).collect();
-        let in_use = self.names_in_use(&names, &views, cx);
+        let in_use = self.names_in_use(&project.id, &names, &views, cx);
         let rows: Vec<_> = list::rows(&names.names(), &in_use)
             .into_iter()
             .filter(|row| row.wordings().next().is_some())
@@ -184,7 +172,7 @@ impl Workspace {
     fn name_row(
         &self,
         project: &str,
-        names: &StandInNames,
+        names: &VaultNames,
         row: &list::Row,
         open: &[OpenMember],
         cx: &mut Context<Self>,
@@ -325,19 +313,15 @@ impl Workspace {
         for member in &row.members {
             let wording = member.wordings.first().map_or("", |(_, w)| w);
             let (project, id) = (project.to_string(), member.id.clone());
-            // A merge the Project's mapping holds stays (#1527 Decision 19):
-            // no Unmerge until the names table is the Vault's.
-            let saved = names.saved_link(&id);
-            let unmerge = (!saved).then(|| {
-                self.page_control(
+            let unmerge = self
+                .page_control(
                     SharedString::from(format!("project-unmerge-{}", member.alias)),
                     text::UNMERGE,
                     cx,
                 )
                 .on_click(
                     cx.listener(move |this, _, _, cx| this.unmerge_project_name(&project, &id, cx)),
-                )
-            });
+                );
             body = body.child(
                 div()
                     .flex()
@@ -352,7 +336,7 @@ impl Workspace {
                             .text_color(p.header_muted)
                             .child(text::merged_name(&member.alias, wording)),
                     )
-                    .children(unmerge),
+                    .child(unmerge),
             );
         }
         for duplicate in &row.duplicates {

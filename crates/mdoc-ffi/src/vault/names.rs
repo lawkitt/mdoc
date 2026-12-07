@@ -100,6 +100,16 @@ impl Vault {
         Ok(names.names().into_iter().map(TableName::from).collect())
     }
 
+    /// The names Project `project_id`'s documents refer to, as their last
+    /// saves recorded them (#1527 Decision 34), sorted: the list shows a
+    /// group of none of them as Unused.
+    pub fn names_in_use(&self, project_id: String) -> Result<Vec<String>, TableRefusal> {
+        let owner = Owner::Project(project_id);
+        let mut used: Vec<String> = self.store.names_in_use(&owner)?.into_iter().collect();
+        used.sort();
+        Ok(used)
+    }
+
     pub fn rename_name(
         &self,
         project_id: String,
@@ -143,9 +153,16 @@ impl Vault {
     }
 
     /// Erases the wordings of the name and of each name whose links pass
-    /// through it (Decision 16).
-    pub fn forget_name(&self, project_id: String, name: String) -> Result<(), TableRefusal> {
-        self.project_door(&project_id)?.forget(&name)?;
+    /// through it (Decision 16). `seen`: the ids of that group as the list
+    /// showed it when Forget was asked; `Changed` when it is not that now,
+    /// checked under the write lock (ADR 0130).
+    pub fn forget_name(
+        &self,
+        project_id: String,
+        name: String,
+        seen: Vec<String>,
+    ) -> Result<(), TableRefusal> {
+        self.project_door(&project_id)?.forget_seen(&name, &seen)?;
         Ok(())
     }
 

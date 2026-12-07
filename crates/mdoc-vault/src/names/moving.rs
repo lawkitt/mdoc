@@ -18,7 +18,7 @@ use mdoc_pii::{
         v3::{SavedReview, SavedWording},
     },
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 /// What a moving document holds, as stored.
 #[derive(Clone, Copy, Debug)]
@@ -43,14 +43,14 @@ pub struct Carry {
     pub back: Translation,
     /// The names applied in its text whose alias changed.
     pub renumbered: usize,
+    /// Whether a group merged where it was came apart where it goes: its
+    /// names joined two or more groups there (#1527 Decision 21).
+    pub apart: bool,
 }
 
 /// Why a move is refused. Nothing is written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// A reply saved before its tokens named names, which only the
-    /// converter reads: its id.
-    Unread(String),
     /// `admit` could not make an id or an alias.
     Names(NameError),
     /// The saved review does not open over its text and the table it
@@ -70,10 +70,8 @@ pub fn carry(
 ) -> Result<Carry, Refused> {
     let mut named: Vec<NameId> = Vec::new();
     for reply in carried.replies {
-        let (None, Some(tokens)) = (&reply.bindings, &reply.tokens) else {
-            return Err(Refused::Unread(reply.id.clone()));
-        };
-        for name in tokens.iter().filter_map(|token| token.name.as_ref()) {
+        let tokens = reply.tokens.iter().flatten();
+        for name in tokens.filter_map(|token| token.name.as_ref()) {
             if !named.contains(name) {
                 named.push(name.clone());
             }
@@ -123,18 +121,30 @@ pub fn carry(
     };
     let mut incoming = Incoming::of(from, &uses, back);
     // Decision 60 reads the alias a forgotten name has in the text, which a
-    // rename at the source before the Forget left as it was.
+    // rename at the source before the Forget left as it was: the held
+    // one's if the text shows it, else the first it shows (#1589 lane 1,
+    // finding 2). With no occurrence, its alias at the source.
     for name in incoming.names.iter_mut().filter(|name| name.forgotten) {
         let held = to.name(&name.id).filter(|held| held.forgotten());
-        let shows = (review.applied.iter())
+        let shown: Vec<&str> = (review.applied.iter())
             .filter(|applied| applied.name.name == name.id)
             .filter_map(|applied| carried.text.get(applied.range.clone()))
-            .any(|text| held.is_some_and(|held| held.alias == text));
-        if let Some(held) = held.filter(|_| shows) {
-            name.alias = held.alias.clone();
+            .collect();
+        let alias = (shown.iter())
+            .find(|text| held.is_some_and(|held| held.alias == **text))
+            .or(shown.first());
+        if let Some(alias) = alias.filter(|alias| **alias != name.alias) {
+            let generated = mdoc_pii::restore::parse_alias(alias);
+            name.custom = generated.is_none_or(|(category, _)| category != name.category);
+            name.alias = alias.to_string();
         }
     }
     let by = admit(&incoming, &mut to, back, new_id).map_err(Refused::Names)?;
+    let mut landed: HashMap<&str, &str> = HashMap::new();
+    let apart = (by.names.iter()).any(|(was, is)| match (from.shown_id(was), to.shown_id(is)) {
+        (Some(group), Some(there)) => *landed.entry(group).or_insert(there) != there,
+        _ => false,
+    });
 
     // The alias a name shows where the document goes: its group's, or its
     // own when forgotten.
@@ -183,6 +193,7 @@ pub fn carry(
         table: to,
         back: inverted(&by),
         renumbered: renumbered.len(),
+        apart,
     })
 }
 

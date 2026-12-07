@@ -83,9 +83,9 @@ in [CONTEXT.md](../../CONTEXT.md).
   gives the alias to another name, the move rewrites it to one the place
   never gave ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
   Decision 22).
-- A merge that has reached the Project stays merged: a document's Undo leaves
-  it, with a notice, and no member separates it
-  ([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 19).
+- A document's Undo of a merge unmerges it in the Project's table, and every
+  member follows ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
+  Decision 39; Decision 19 is superseded).
 - Encryption at rest protects against other people and casual inspection,
   not against malware running as the same user.
 - Pseudonymized text is still personal data; never call a Project or its output

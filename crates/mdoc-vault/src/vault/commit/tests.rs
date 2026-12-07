@@ -727,7 +727,7 @@ fn the_folders_synced_run_from_the_root_down() {
 fn admitting_names_finishes_a_commit_first() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("vault");
-    let ids = base(&root);
+    base(&root);
     let source = Vault::open(temp.path().join("source"), &KEY).unwrap();
     let new = NewProject {
         name: "Lease 3".into(),
@@ -749,18 +749,9 @@ fn admitting_names_finishes_a_commit_first() {
     ));
     drop(lock);
     drop(crashing);
-    let (from, to) = (
-        Owner::Project(ids.project.clone()),
-        Owner::Project(project.id.clone()),
-    );
-    let uses = crate::names::Uses {
-        refs: &[],
-        assigned: &[],
-        replies: &[],
-    };
-    reader
-        .admit_names(&ids.document, &from, &to, &uses, None)
-        .unwrap();
+    let to = Owner::Project(project.id.clone());
+    let incoming = crate::names::Incoming::default();
+    reader.admit_new(&to, &incoming).unwrap();
     assert_eq!(reader.project(&project.id).unwrap().name, "Lease 3");
     assert_clean(&root);
 }

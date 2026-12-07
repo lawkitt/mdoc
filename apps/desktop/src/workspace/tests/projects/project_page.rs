@@ -116,7 +116,7 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
         tabs.add_project_name(&id, "Project Bluebird", cx)
     });
     cx.run_until_parked();
-    let (key, alias) = (project(&tabs, cx, &id).mapping.identities.iter())
+    let (key, alias) = (project_rows(&tabs, cx, &id).into_iter())
         .find(|i| i.originals == ["Project Bluebird"])
         .map(|i| (i.id.clone(), i.alias.clone()))
         .unwrap();
@@ -125,7 +125,10 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
     });
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
-    assert!((project(&tabs, cx, &id).mapping.exported().iter()).any(|i| i.alias == alias));
+    assert!(
+        (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
+            .any(|i| i.alias == alias)
+    );
     tabs.update_in(cx, |tabs, window, cx| {
         tabs.confirm_forget_project_identity(&id, &key, &alias, window, cx)
     });
@@ -147,7 +150,10 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
     let saved = vault(&tabs, cx).project(&id).unwrap();
     assert_eq!(saved.colour, Some(Colour::Teal));
     assert_eq!(saved.name, "Petrova v Northwind");
-    assert!(!saved.mapping.exported().iter().any(|i| i.alias == alias));
+    assert!(
+        !(table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
+            .any(|i| i.alias == alias)
+    );
     // The member's text never changes for any of it.
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
     let text = vault(&tabs, cx)
@@ -302,7 +308,7 @@ fn names_filter_add_binding_and_every_page_control_are_keyboard_reachable(cx: &m
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert!(
-        (project(&tabs, cx, &id).mapping.identities.iter())
+        (project_rows(&tabs, cx, &id).into_iter())
             .any(|identity| identity.originals == ["New name by keyboard"])
     );
     assert_eq!(cx.update(|_, cx| add.read(cx).value().to_string()), "");
@@ -480,7 +486,7 @@ fn forgetting_an_unused_seed_cannot_reappear_when_typed_later(cx: &mut TestAppCo
     tabs.update(cx, |tabs, cx| {
         tabs.add_project_name(&id, "Forgotten Bluebird", cx)
     });
-    let (key, alias) = (project(&tabs, cx, &id).mapping.identities.last())
+    let (key, alias) = (project_rows(&tabs, cx, &id).last())
         .map(|i| (i.id.clone(), i.alias.clone()))
         .unwrap();
     tabs.update(cx, |tabs, cx| tabs.forget_project_identity(&id, &key, cx));
@@ -505,10 +511,15 @@ fn forget_with_no_member_open_reaches_the_projects_names(cx: &mut TestAppContext
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, tab, id) = in_project(cx, dir.path());
     tabs.update(cx, |tabs, cx| tabs.add_project_name(&id, "Bluebird", cx));
-    let key = (project(&tabs, cx, &id).mapping.identities.last())
+    let key = (project_rows(&tabs, cx, &id).last())
         .map(|i| i.id.clone())
         .unwrap();
-    let door = tabs.update(cx, |tabs, _| tabs.projects.numbers(&id).unwrap());
+    let door = tabs.update(cx, |tabs, _| {
+        let vault = tabs.opened_vault().unwrap();
+        vault
+            .names(&mdoc_vault::Owner::Project(id.clone()))
+            .unwrap()
+    });
     tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
     cx.run_until_parked();
     tabs.update(cx, |tabs, cx| tabs.forget_project_identity(&id, &key, cx));
@@ -575,10 +586,12 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
     let (tabs, cx, _, id) = in_project(cx, dir.path());
     tabs.update(cx, |tabs, cx| {
         tabs.add_project_name(&id, "Bob", cx);
-        let bob = (tabs.projects.project(&id).unwrap().mapping.identities)
-            .last()
-            .unwrap()
-            .clone();
+        let bob = table_identities(
+            &tabs.opened_vault().unwrap(),
+            mdoc_vault::Owner::Project(id.clone()),
+        )
+        .pop()
+        .unwrap();
         assert_eq!(bob.alias, "PERSON_2");
         tabs.forget_project_identity(&id, &bob.id, cx);
     });
@@ -602,13 +615,8 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
         );
     });
     assert!(
-        (vault(&tabs, cx)
-            .project(&id)
-            .unwrap()
-            .mapping
-            .exported()
-            .iter())
-        .any(|identity| identity.alias == "PERSON_3" && identity.wording() == "Carol")
+        (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
+            .any(|identity| identity.alias == "PERSON_3" && identity.wording() == "Carol")
     );
 }
 
@@ -811,7 +819,11 @@ fn the_counts_follow_documents_replies_and_names(cx: &mut TestAppContext) {
             (
                 w.members(&id).len(),
                 w.project_replies(&id).len(),
-                w.projects.project(&id).unwrap().mapping.exported().len(),
+                table_names(
+                    &w.opened_vault().unwrap(),
+                    mdoc_vault::Owner::Project(id.clone()),
+                )
+                .len(),
             )
         })
     };
