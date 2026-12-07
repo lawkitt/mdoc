@@ -1,6 +1,9 @@
 //! The Vault through its public interface, on a temp folder with an
 //! injected key (#1091, Testing Decisions, seam 1). Only the documented
 //! layout (ADR 0125) is touched directly, to damage or replace a file.
+mod common;
+
+use common::{Folder, KEY, new_document};
 #[cfg(unix)]
 use mdoc_vault::ProjectDocuments;
 use mdoc_vault::{
@@ -15,23 +18,9 @@ use std::{
     },
 };
 
-const KEY: [u8; 32] = [7; 32];
 const OTHER_KEY: [u8; 32] = [9; 32];
 
-struct Folder {
-    _temp: tempfile::TempDir,
-    root: PathBuf,
-}
-
 impl Folder {
-    fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        Self { _temp: temp, root }
-    }
-    fn open(&self) -> Vault {
-        Vault::open(&self.root, &KEY).unwrap()
-    }
     fn manifest(&self) -> PathBuf {
         self.root.join("manifest.enc")
     }
@@ -53,15 +42,11 @@ fn project(vault: &Vault, name: &str) -> Project {
 }
 
 fn document(vault: &Vault, project: Option<&str>, title: &str, markdown: &str) -> Document {
-    vault
-        .create_document(NewDocument {
-            project: project.map(String::from),
-            title: title.into(),
-            source_kind: SourceKind::Pdf,
-            origin: DocumentOrigin::Ordinary,
-            markdown: markdown.into(),
-        })
-        .unwrap()
+    let new = NewDocument {
+        source_kind: SourceKind::Pdf,
+        ..new_document(project, title, markdown)
+    };
+    vault.create_document(new).unwrap()
 }
 
 /// What a caller sees: Project names, and each listed Document's title,

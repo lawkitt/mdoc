@@ -3,79 +3,22 @@
 //! notes are sealed with their Document and never leave for an AI, Export
 //! Project writes them beside it, and a saved AI Reply becomes a new
 //! Document in its place that is reviewed like any other.
-use mdoc_pii::{Category, names::Names};
+mod common;
+
+use common::{Folder, KEY, Person, new_document, new_project, person, seed};
 use mdoc_vault::{
-    Document, DocumentOrigin, Fault, FaultHook, NewDocument, NewProject, NewReply, ObjectKind,
-    Owner, Readiness, ReplyOwner, SourceKind, Stage, Vault, VaultError,
+    Document, DocumentOrigin, Fault, FaultHook, NewReply, ObjectKind, Owner, Readiness, ReplyOwner,
+    SourceKind, Stage, Vault, VaultError,
 };
-use std::{path::PathBuf, sync::Arc};
-
-const KEY: [u8; 32] = [9; 32];
-
-struct Folder {
-    temp: tempfile::TempDir,
-    root: PathBuf,
-}
-
-impl Folder {
-    fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        Self { temp, root }
-    }
-    fn open(&self) -> Vault {
-        Vault::open(&self.root, &KEY).unwrap()
-    }
-}
-
-/// A name to make in a table: its alias, category and wordings.
-struct Person {
-    alias: String,
-    category: Category,
-    originals: Vec<Arc<str>>,
-}
-
-fn person(alias: &str, originals: &[&str]) -> Person {
-    Person {
-        alias: alias.into(),
-        category: Category::Person,
-        originals: originals.iter().map(|o| Arc::from(*o)).collect(),
-    }
-}
+use std::sync::Arc;
 
 fn project(vault: &Vault, name: &str, names: &[Person]) -> String {
-    let project = vault
-        .create_project(NewProject {
-            name: name.into(),
-            ..NewProject::default()
-        })
-        .unwrap();
-    seed(vault, &Owner::Project(project.id.clone()), names);
-    project.id
-}
-
-/// `names` made in `owner`'s table, each under its alias.
-fn seed(vault: &Vault, owner: &Owner, names: &[Person]) {
-    let door = vault.names(owner).unwrap();
-    for name in names {
-        let wordings: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
-        let next = door.next_alias(name.category) == Some(name.alias.clone());
-        let alias = (!next).then_some(name.alias.as_str());
-        (door.new_name(name.category, &wordings, alias)).unwrap();
-    }
+    new_project(vault, name, names).id
 }
 
 fn document(vault: &Vault, project: Option<&str>, title: &str, markdown: &str) -> String {
-    vault
-        .create_document(NewDocument {
-            project: project.map(String::from),
-            title: title.into(),
-            source_kind: SourceKind::Text,
-            origin: DocumentOrigin::Ordinary,
-            markdown: markdown.into(),
-        })
-        .unwrap()
-        .id
+    let new = new_document(project, title, markdown);
+    vault.create_document(new).unwrap().id
 }
 
 fn reply(vault: &Vault, owner: ReplyOwner, markdown: &str) -> String {
