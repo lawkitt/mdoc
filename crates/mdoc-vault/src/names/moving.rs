@@ -51,9 +51,6 @@ pub struct Carry {
 /// Why a move is refused. Nothing is written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// A reply saved before its tokens named names, which only the
-    /// converter reads: its id.
-    Unread(String),
     /// `admit` could not make an id or an alias.
     Names(NameError),
     /// The saved review does not open over its text and the table it
@@ -73,10 +70,8 @@ pub fn carry(
 ) -> Result<Carry, Refused> {
     let mut named: Vec<NameId> = Vec::new();
     for reply in carried.replies {
-        let (None, Some(tokens)) = (&reply.bindings, &reply.tokens) else {
-            return Err(Refused::Unread(reply.id.clone()));
-        };
-        for name in tokens.iter().filter_map(|token| token.name.as_ref()) {
+        let tokens = reply.tokens.iter().flatten();
+        for name in tokens.filter_map(|token| token.name.as_ref()) {
             if !named.contains(name) {
                 named.push(name.clone());
             }

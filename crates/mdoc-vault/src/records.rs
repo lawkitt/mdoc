@@ -1,7 +1,7 @@
 //! Project, Document and AI Reply records (#1091 Decision 16), stored as
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
-use crate::mapping::{Binding, Mapping};
+use crate::mapping::Mapping;
 use mdoc_pii::{Category, names::NameId, saved::v3::SavedReview};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
@@ -431,14 +431,8 @@ pub struct Reply {
     pub markdown: String,
     /// Seconds since the Unix epoch.
     pub created: u64,
-    /// Saved before its tokens named names (#1595): one per alias and
-    /// identity, two when its tokens read one alias as two people. Read,
-    /// never written: a reply saved since has none, and its tokens name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bindings: Option<Vec<Binding>>,
-    /// Each alias token in order, with what it reads (#1572); `None` only
-    /// for one saved before 0.5.0 without a tab, which restores alias by
-    /// alias through its bindings.
+    /// Each alias token in order, with what it reads (#1572); `None`:
+    /// none read yet, and it restores nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<Vec<NameToken>>,
 }
@@ -452,34 +446,21 @@ pub struct NameToken {
     pub end: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<NameId>,
-    /// Saved before (`Reply::bindings`): the binding it reads, by index.
-    /// Read, never written.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub binding: Option<usize>,
 }
 
 impl NameToken {
     /// A token of `start..end` that reads `name`.
     pub fn new(start: usize, end: usize, name: Option<NameId>) -> Self {
-        Self {
-            start,
-            end,
-            name,
-            binding: None,
-        }
+        Self { start, end, name }
     }
 }
 
 impl Reply {
-    /// Each id it is bound to, once, in order: its tokens' names, or,
-    /// saved before, its bindings' identities.
+    /// Each id it is bound to, once, in order: its tokens' names.
     pub fn bound_ids(&self) -> Vec<&str> {
-        let ids: Vec<&str> = match &self.bindings {
-            Some(bindings) => bindings.iter().map(|b| b.identity.as_str()).collect(),
-            None => (self.tokens.iter().flatten())
-                .filter_map(|token| token.name.as_deref())
-                .collect(),
-        };
+        let ids: Vec<&str> = (self.tokens.iter().flatten())
+            .filter_map(|token| token.name.as_deref())
+            .collect();
         let mut once: Vec<&str> = Vec::with_capacity(ids.len());
         for id in ids {
             if !once.contains(&id) {

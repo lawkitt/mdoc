@@ -231,7 +231,6 @@ impl Vault {
         };
         let reply = Reply {
             id: stored.id,
-            bindings: None,
             tokens: Some(tokens),
             owner,
             title,
@@ -251,7 +250,6 @@ impl Vault {
     ) -> Result<Reply, VaultError> {
         let reply = Reply {
             id: new_id()?,
-            bindings: None,
             tokens: Some(tokens),
             owner: new.owner,
             title: new.title,

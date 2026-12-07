@@ -42,7 +42,6 @@ impl Vault {
         };
         let mut new_id = || crate::new_id().map_err(|e| NameError::Store(e.to_string()));
         carry(carried, &source, joined, back, &mut new_id).map_err(|refused| match refused {
-            Refused::Unread(id) => VaultError::Names(format!("Reply {id} names no names yet")),
             Refused::Names(error) => VaultError::Names(error.to_string()),
             Refused::Review(error) => VaultError::Names(error.to_string()),
         })

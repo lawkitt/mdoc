@@ -1605,66 +1605,6 @@ impl Review {
             retired.retain(|alias| !aliases.contains(alias));
         }
     }
-    /// Take each earlier alias off its identity here where `held` (alias,
-    /// and the ids of the one identity that holds it) gives it to ids none
-    /// of which is that identity's or one merged into it: a mapping it
-    /// joins names another by it (property test seed 692). Kept, one alias
-    /// would name two ids.
-    pub fn drop_retired_aliases_held(&mut self, held: &[(String, Vec<String>)]) {
-        let gone: Vec<(u64, String)> = (self.identities.policy.retired.iter())
-            .flat_map(|(id, retired)| retired.iter().map(move |alias| (*id, alias)))
-            .filter(|(id, alias)| {
-                let own = |key: &String| {
-                    self.identity(*id).is_some_and(|i| i.key == *key)
-                        || self.identities.absorbed(*id).contains(key)
-                };
-                (held.iter()).any(|(a, keys)| a == *alias && !keys.iter().any(own))
-            })
-            .map(|(id, alias)| (id, alias.clone()))
-            .collect();
-        if gone.is_empty() {
-            return;
-        }
-        self.revision.advance();
-        let policy = Arc::make_mut(&mut self.identities.policy);
-        for (id, alias) in gone {
-            if let Some(retired) = policy.retired.get_mut(&id) {
-                retired.retain(|a| *a != alias);
-            }
-        }
-    }
-    /// Give each identity here that no mention uses (a cancelled mark, a
-    /// name merged away) and whose alias `held` gives another id a fresh
-    /// alias, none of `taken`: marked again, or brought back by an Undo, it
-    /// would stand beside that alias's holder (property test seed 819).
-    pub fn renumber_idle_held(&mut self, held: &[(String, Vec<String>)], taken: &[String]) {
-        let active = self.active_identities();
-        let idle: Vec<u64> = (self.identities.ids())
-            .filter(|id| !active.contains(id))
-            .filter(|id| {
-                self.identity(*id).is_some_and(|identity| {
-                    (held.iter()).any(|(alias, keys)| {
-                        *alias == identity.alias && !keys.contains(&identity.key)
-                    })
-                })
-            })
-            .collect();
-        if idle.is_empty() {
-            return;
-        }
-        self.revision.advance();
-        self.learn_aliases(
-            taken
-                .iter()
-                .chain(held.iter().map(|(alias, _)| alias))
-                .cloned(),
-        );
-        for id in idle {
-            // One its door refuses keeps its alias; the join follows.
-            let _ = self.renumber(id);
-        }
-        self.sync_identity_variants();
-    }
     /// Whether `alias` stands in the text as a whole word.
     fn in_text(&self, alias: &str) -> bool {
         self.source.match_indices(alias).any(|(start, _)| {
@@ -1813,54 +1753,6 @@ impl Review {
     /// when nothing here took `key` in.
     pub fn split_merged(&mut self, key: &str) -> Option<(u64, u64)> {
         self.take_merged_out(key, None)
-    }
-    /// [`Self::split_merged`] for a group this review took in whole, with
-    /// no record of `key` (seeded from a mapping after the merge): the
-    /// wordings of `own`, that name's record there, are its own again,
-    /// under its id and alias. `None` when the group holds none of them.
-    pub fn split_wordings(&mut self, own: &super::restore::ExportedIdentity) -> Option<(u64, u64)> {
-        let key = own.id.as_str();
-        let known =
-            (self.identities.ids()).any(|id| self.identity(id).is_some_and(|i| i.key == key));
-        if !known {
-            // The group showing its wordings: of two that took `key` in (a
-            // group merged into another keeps its list), the outer one.
-            let shown = |held: u64| -> Vec<u64> {
-                (self.variants().iter())
-                    .filter(|v| {
-                        self.variant_identity(v.id) == Some(held)
-                            && own.originals.contains(&v.original)
-                    })
-                    .map(|v| v.id)
-                    .collect()
-            };
-            let (_, groups) = (self.identities.ids())
-                .filter(|id| self.identities.absorbed(*id).iter().any(|k| k == key))
-                .map(|held| (held, shown(held)))
-                .find(|(_, groups)| !groups.is_empty())?;
-            self.revision.advance();
-            self.next_id += 1;
-            let id = self.next_id;
-            self.identities.add(Identity {
-                id,
-                key: key.to_string(),
-                alias: own.alias.clone(),
-                category: own.category,
-                owner: None,
-                custom_alias: own.custom,
-            });
-            let policy = Arc::make_mut(&mut self.identities.policy);
-            for group in &groups {
-                policy.variants.remove(group);
-                policy.automatic.remove(group);
-            }
-            for group in &groups {
-                if let Some(variant) = self.candidates.variant_mut(*group) {
-                    variant.identity = id;
-                }
-            }
-        }
-        self.split_merged(key)
     }
     fn take_merged_out(&mut self, key: &str, target: Option<u64>) -> Option<(u64, u64)> {
         let absorbs = |id: u64, key: &str| self.identities.absorbed(id).iter().any(|k| k == key);
@@ -2407,11 +2299,6 @@ impl Review {
             })
             .collect()
     }
-    /// A Vault move's numbering: the review numbers past it, as a door of
-    /// its own, until #1595 moves documents through the table.
-    pub fn set_numbering(&mut self, numbering: Arc<super::numbering::Numbers>) {
-        super::local_names::LocalNames::from_numbers(&numbering).attach_as(self, true);
-    }
     /// Where this review's new identities get their id and alias: its
     /// owner's names (docs/specs/names.md).
     pub fn set_names(&mut self, names: Arc<dyn Names>) {
@@ -2545,93 +2432,6 @@ impl Review {
     /// error leaves the identities as they were.
     pub fn merge_identity(&mut self, from: u64, target: u64) -> Result<(), String> {
         self.merge_identity_as(from, target, true)
-    }
-    /// Its door unlinks `id`'s name from the one it was merged into; the
-    /// names merged into it stay with it (docs/specs/names.md). Its
-    /// wordings, the ids merged into it and their earlier aliases come
-    /// back to it here; Undo merges it again (#1632's review, round 2).
-    pub fn unmerge_identity(&mut self, id: u64) -> Result<(), String> {
-        self.revision.advance();
-        let key = (self.identity(id))
-            .ok_or("Identity is no longer available.")?
-            .key
-            .clone();
-        let door = self.names.names.clone();
-        let root = (self.identities.ids())
-            .find(|r| self.identities.absorbed(*r).contains(&key))
-            .or_else(|| self.identity_by_key(&door.shown(&key)?.id))
-            .filter(|r| *r != id);
-        let step = door.unmerge(&key).map_err(|e| match e {
-            NameError::NotMerged => "That name is not merged into another.".to_string(),
-            e => e.to_string(),
-        })?;
-        self.record(step);
-        // What shows as `id` now goes back to it.
-        let shows_here = |k: &str| door.shown(k).is_some_and(|n| n.id == key);
-        if let Some(root) = root {
-            let policy = Arc::make_mut(&mut self.identities.policy);
-            let (back, stay): (Vec<String>, Vec<String>) = (policy.absorbed.remove(&root))
-                .unwrap_or_default()
-                .into_iter()
-                .partition(|k| shows_here(k));
-            if !stay.is_empty() {
-                policy.absorbed.insert(root, stay);
-            }
-            // Every name of a chain it was merged through lets it go too,
-            // and what goes back with it (#1662's review, finding 1): only
-            // those, its former ancestors, as the names that go keep their
-            // links among themselves (#1645, item 10).
-            let gone: HashSet<&String> = std::iter::once(&key).chain(&back).collect();
-            for absorbed in policy.absorbed.values_mut() {
-                if absorbed.contains(&key) {
-                    absorbed.retain(|k| !gone.contains(k));
-                }
-            }
-            policy.absorbed.retain(|_, absorbed| !absorbed.is_empty());
-            let own = door.name(&key).map(|n| n.alias);
-            let (earlier, stay): (Vec<String>, Vec<String>) = (policy.retired.remove(&root))
-                .unwrap_or_default()
-                .into_iter()
-                .partition(|a| door.alias_holder(a).is_some_and(|h| shows_here(&h)));
-            if !stay.is_empty() {
-                policy.retired.insert(root, stay);
-            }
-            let earlier: Vec<String> = (earlier.into_iter())
-                .filter(|a| Some(a) != own.as_ref())
-                .collect();
-            if !earlier.is_empty() {
-                policy.retired.entry(id).or_default().extend(earlier);
-            }
-            self.identities.absorb(id, back);
-            let mut wordings: Vec<Arc<str>> = Vec::new();
-            for k in std::iter::once(&key).chain(self.identities.absorbed(id)) {
-                let name = door.name(k).map(|n| n.wordings).unwrap_or_default();
-                wordings.extend(name.into_iter().map(|(_, w)| w));
-            }
-            // A wording the names left with `root` hold too stays: which
-            // homonym its mentions meant is not known (round 3, finding 5).
-            let root_key = self
-                .identity(root)
-                .map(|i| i.key.clone())
-                .unwrap_or_default();
-            let mut kept: Vec<Arc<str>> = Vec::new();
-            for k in std::iter::once(&root_key).chain(self.identities.absorbed(root)) {
-                let name = door.name(k).map(|n| n.wordings).unwrap_or_default();
-                kept.extend(name.into_iter().map(|(_, w)| w));
-            }
-            let groups: Vec<u64> = (self.variants().iter())
-                .filter(|g| self.variant_identity(g.id) == Some(root))
-                .filter(|g| wordings.contains(&g.original) && !kept.contains(&g.original))
-                .map(|g| g.id)
-                .collect();
-            for group in groups {
-                self.link_variant(group, id)?;
-            }
-        }
-        self.merged_away.remove(&key);
-        self.merges_sent.remove(&key);
-        self.sync_identity_variants();
-        Ok(())
     }
     /// [`Self::merge_identity`] made elsewhere and followed here (another
     /// member's merge, a join, a move): not this review's to send to the

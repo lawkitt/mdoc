@@ -1054,30 +1054,6 @@ fn a_proposal_saved_before_discovery_settles_comes_back_from_its_pending_mention
     assert_eq!(held(door.as_ref(), &identity.key), ["Ann"]);
 }
 
-/// An unmerge never changes a source: an occurrence applied under the
-/// merged group keeps its own name, and the unmerged name gains no other
-/// wording.
-#[test]
-fn an_unmerge_keeps_each_occurrence_s_name() {
-    let (mut review, text, door, [(ann, ann_key), (bob, bob_key)]) = ann_and_bob();
-    review.merge_identity(bob, ann).unwrap();
-    let (plans, _) = review.merged_occurrences(&[(bob, ann)]);
-    let text = review.rewrite(&text, &plans, 1);
-    review.unmerge_identity(bob).unwrap();
-    let plans = review.alias_corrections(&text).unwrap();
-    let text = review.rewrite(&text, &plans, 2);
-    // #1670's review, missed requirement: Bob shows his own alias again.
-    let alias = |id: u64| review.identity(id).unwrap().alias.clone();
-    assert_eq!(text, format!("{} met {}.", alias(ann), alias(bob)));
-    assert_eq!(held(door.as_ref(), &ann_key), ["Ann"]);
-    assert_eq!(held(door.as_ref(), &bob_key), ["Bob"]);
-    let saved = review.save_names(&text).unwrap();
-    let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();
-    assert_eq!(names, [&ann_key, &bob_key]);
-    let restored = Review::restore_names(saved.clone(), &text, door, 0).unwrap();
-    assert_eq!(restored.save_names(&text).unwrap().applied, saved.applied);
-}
-
 /// #1653, gap 13: a spelling moved to another name joins that name when it
 /// moves, so its mentions apply and save under it.
 #[test]

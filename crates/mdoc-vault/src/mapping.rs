@@ -527,65 +527,10 @@ impl Mapping {
             .collect()
     }
 
-    /// What a reply saved with `bindings` restores with: each bound
-    /// identity's originals now, under the alias it was bound by. An
-    /// identity gone or forgotten restores nothing, and an alias the reply
-    /// did not bind is never read with another identity that has it now.
-    pub fn reply_map(&self, bindings: &[Binding]) -> RestoreMap {
-        RestoreMap::new(
-            (bindings.iter())
-                .filter_map(|binding| {
-                    let identity = self.export_of(&self.bound(&binding.identity)?.id)?;
-                    Some(single(&identity, &binding.alias, binding.custom))
-                })
-                .collect(),
-        )
-    }
-
-    /// What saved reply `reply` restores with now: [`Self::reply_map`] of
-    /// its bindings, read token by token when the tab that saved it said
-    /// what each token meant (#1572), so one alias given to two people by
-    /// a merge restores each again once the merge is undone. A token whose
-    /// identity is gone or forgotten names no one.
+    /// What saved reply `reply` restores with now (#1595): each token
+    /// restores as the identity its name is bound to now, under the alias
+    /// the token holds; one gone or forgotten names no one.
     pub fn saved_reply_map(&self, reply: &crate::Reply) -> ReplyMap {
-        let Some(bindings) = &reply.bindings else {
-            return self.named_reply_map(reply);
-        };
-        let Some(tokens) = &reply.tokens else {
-            return ReplyMap {
-                map: self.reply_map(bindings),
-                tokens: None,
-            };
-        };
-        // One entry per identity it restores as now: two bindings a merge
-        // joined since count as one value, as the reply box counts them.
-        let mut used: Vec<ExportedIdentity> = Vec::new();
-        let at: Vec<Option<usize>> = (bindings.iter())
-            .map(|binding| {
-                let identity = self.export_of(&self.bound(&binding.identity)?.id)?;
-                let found = used.iter().position(|u| u.id == identity.id);
-                Some(found.unwrap_or_else(|| {
-                    used.push(single(&identity, &binding.alias, binding.custom));
-                    used.len() - 1
-                }))
-            })
-            .collect();
-        let tokens = (tokens.iter())
-            .map(|token| {
-                let index = token.binding.and_then(|b| at.get(b).copied().flatten());
-                (token.start..token.end, index)
-            })
-            .collect();
-        ReplyMap {
-            map: RestoreMap::new(used),
-            tokens: Some(tokens),
-        }
-    }
-
-    /// [`Self::saved_reply_map`] of a reply whose tokens name (#1595):
-    /// each token restores as the identity its name is bound to now, under
-    /// the alias the token holds; one gone or forgotten names no one.
-    fn named_reply_map(&self, reply: &crate::Reply) -> ReplyMap {
         let mut used: Vec<ExportedIdentity> = Vec::new();
         // Each name read once, its root exported once: a reply may hold
         // one alias thousands of times.
@@ -635,28 +580,6 @@ impl Mapping {
         Numbers::new(start, used, given)
     }
 
-    /// The highest number given or held per category, read as numbering
-    /// reads an alias ([`parse_alias`]): what a document arriving here may
-    /// not keep at or below, gaps included (`mdoc_pii::restore::plan_join_past`).
-    pub fn high_water(&self) -> Vec<(Category, u64)> {
-        let mut highest: Vec<(Category, u64)> = (self.given.iter())
-            .filter_map(|(token, number)| {
-                let category = Category::ALL.into_iter().find(|c| c.token() == token)?;
-                Some((category, *number))
-            })
-            .collect();
-        let held = (self.identities.iter())
-            .flat_map(|i| std::iter::once(&i.alias).chain(&i.previous))
-            .filter_map(|alias| parse_alias(alias));
-        for (category, number) in held {
-            match highest.iter_mut().find(|(c, _)| *c == category) {
-                Some((_, kept)) => *kept = (*kept).max(number),
-                None => highest.push((category, number)),
-            }
-        }
-        highest
-    }
-
     /// Keep what a numbering gave (`given`, [`Numbers::given`]), so one
     /// made again gives none of it.
     pub fn keep_given(&mut self, given: &[(Category, u64)]) {
@@ -685,16 +608,6 @@ impl Mapping {
     /// their originals are gone and cannot be seeded as live identities.
     pub fn reserved_aliases(&self) -> Vec<String> {
         self.reserved(|_| true)
-    }
-
-    /// The ids of identities forgotten here (not emptied by a Not a name),
-    /// with the ids folded into them: a saved review still holding one
-    /// forgets it too.
-    pub fn forgotten_ids(&self) -> Vec<String> {
-        (self.identities.iter())
-            .filter(|identity| self.is_forgotten(identity))
-            .flat_map(|identity| identity.ids().cloned())
-            .collect()
     }
 
     /// Whether `identity` is forgotten here: no wording left, not by a Not

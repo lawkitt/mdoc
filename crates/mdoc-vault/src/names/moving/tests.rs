@@ -1,7 +1,7 @@
 //! A move's names, the tables and records alone
 //! (docs/specs/names-move-undo.md).
 use super::*;
-use crate::{NameToken, ReplyOwner, mapping::Binding, names::Name};
+use crate::{NameToken, ReplyOwner, names::Name};
 use mdoc_pii::{
     Category::{self, Person},
     names::WordingNo,
@@ -79,7 +79,6 @@ fn reply(id: &str, markdown: &str, tokens: Vec<NameToken>) -> Reply {
         source_app: None,
         markdown: markdown.into(),
         created: 5,
-        bindings: None,
         tokens: Some(tokens),
     }
 }
@@ -205,25 +204,6 @@ fn an_undo_returns_every_name_to_its_id_and_alias() {
     assert_eq!(back.replies[0].tokens, replies[0].tokens);
     assert_eq!(back.table.names, source.names);
     assert_eq!(back.renumbered, 1);
-}
-
-/// A reply saved before its tokens named names refuses the move.
-#[test]
-fn a_reply_saved_before_refuses_the_move() {
-    let review = review(&[(0..8, at("a", 0))]);
-    let mut old = reply("old", "PERSON_1.", Vec::new());
-    old.bindings = Some(vec![Binding {
-        alias: "PERSON_1".into(),
-        identity: "a".into(),
-        custom: false,
-    }]);
-    let mut tokenless = reply("tokenless", "PERSON_1.", Vec::new());
-    tokenless.tokens = None;
-    for unread in [old, tokenless] {
-        let id = unread.id.clone();
-        let refused = moved(&review, &[unread], &source(), NamesTable::default(), None);
-        assert_eq!(refused, Err(Refused::Unread(id)));
-    }
 }
 
 /// Undone after the Project it returns to forgot Anna: she arrives

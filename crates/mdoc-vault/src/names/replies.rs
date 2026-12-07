@@ -155,13 +155,11 @@ impl NamesTable {
     /// What `reply` restores with from this table: each token as the
     /// primary wording of the group its name shows in, under the alias
     /// the token holds. A token of a forgotten or unknown name, or of a
-    /// group with no wording, names no one; so does every token of a reply
-    /// saved before its tokens named names, which only the converter
-    /// reads.
+    /// group with no wording, names no one.
     pub fn reply_map(&self, reply: &Reply) -> ReplyMap {
-        match (&reply.bindings, &reply.tokens) {
-            (None, Some(tokens)) => self.tokens_map(&reply.markdown, tokens),
-            _ => ReplyMap::empty(),
+        match &reply.tokens {
+            Some(tokens) => self.tokens_map(&reply.markdown, tokens),
+            None => ReplyMap::empty(),
         }
     }
 

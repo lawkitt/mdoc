@@ -4,9 +4,9 @@
 //! table now (docs/specs/names-replies.md).
 use mdoc_pii::{Category, names::Names, restore::ExportedIdentity};
 use mdoc_vault::{
-    Binding, DocumentOrigin, Fault, FaultHook, ManifestCheck, Mapping, NewDocument, NewProject,
-    NewReply, ObjectKind, Owner, Project, ProjectDocuments, Reply, ReplyHandle, ReplyOwner,
-    SharedFrom, SourceKind, Stage, Vault, VaultError,
+    DocumentOrigin, Fault, FaultHook, ManifestCheck, NewDocument, NewProject, NewReply, ObjectKind,
+    Owner, Project, ProjectDocuments, Reply, ReplyHandle, ReplyOwner, SharedFrom, SourceKind,
+    Stage, Vault, VaultError,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -38,12 +38,6 @@ fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
         custom: false,
         originals: originals.iter().map(|o| Arc::from(*o)).collect(),
     }
-}
-
-fn mapping(exported: &[ExportedIdentity]) -> Mapping {
-    let mut mapping = Mapping::default();
-    mapping.merge(exported);
-    mapping
 }
 
 /// `names` made in `owner`'s table, each under its alias: a generated one
@@ -143,9 +137,7 @@ fn a_reply_keeps_its_text_and_the_identity_each_alias_meant() {
     let reply = save(&vault, ReplyOwner::Project(project.id.clone()), text);
     assert_eq!(reply.markdown, text, "as received");
     assert_eq!(reply.source_app.as_deref(), Some("Claude"));
-    // Each token names the name holding its alias; none is
-    // written as a binding (#1595).
-    assert_eq!(reply.bindings, None);
+    // Each token names the name holding its alias (#1595).
     let names: Vec<_> = (reply.tokens.iter().flatten())
         .map(|t| (&text[t.start..t.end], t.name.as_deref()))
         .collect();
@@ -856,45 +848,6 @@ fn a_reply_saved_now_names() {
     );
     assert_eq!(serde_json::from_value::<Reply>(json).unwrap(), plain);
     assert_eq!(restored(&vault, &plain.id), "Anna Petrova agrees.");
-}
-
-/// Review of #1530, round 2, finding 4: a reply bound to an id that a new
-/// one replaced (another document's Not a name emptied it, and this one
-/// still calls the wording a name) restores with the new one; a forgotten
-/// identity, which nothing replaced, still restores nothing.
-#[test]
-fn a_reply_follows_the_id_that_replaced_its_own() {
-    let mut ann = person("PERSON_1", &["Ann Lee"]);
-    ann.id = "a".into();
-    let mut bob = person("PERSON_2", &["Bob Hart"]);
-    bob.id = "b".into();
-    let mut mapping = mapping(&[ann.clone(), bob]);
-    let other = "1".repeat(32);
-    let own = "2".repeat(32);
-    mapping.drop_wordings(&[("a".into(), "Ann Lee".into())], &other, |_| false);
-    // This document took the alias off it and still calls Ann Lee a name.
-    ann.alias = "PERSON_3".into();
-    let follow = mapping.merge_from(&[ann], Some(&own));
-    assert!(follow.iter().any(|f| f.id != "a"), "a new id: {follow:?}");
-    let bound = |alias: &str, identity: &str| Binding {
-        alias: alias.into(),
-        identity: identity.into(),
-        custom: false,
-    };
-    let restored = mapping
-        .reply_map(&[bound("PERSON_1", "a")])
-        .restore_in_place("PERSON_1 agrees.")
-        .text;
-    assert_eq!(restored, "Ann Lee agrees.");
-    // Forgotten: its wordings gone, its record and aliases kept.
-    (mapping.identities.iter_mut())
-        .filter(|i| i.id == "b")
-        .for_each(|i| i.originals.clear());
-    let restored = mapping
-        .reply_map(&[bound("PERSON_2", "b")])
-        .restore_in_place("PERSON_2 agrees.")
-        .text;
-    assert_eq!(restored, "PERSON_2 agrees.");
 }
 
 /// A reply saved on an Unfiled document follows it into a Project whose
