@@ -266,10 +266,10 @@ final class AppModel {
     /// shows once it is closed.
     func saved(_ event: SaveEvent) {
         switch event {
-        case .saved(let id, let rejoined):
+        case .saved(let id):
             library.refresh()
             // Its reply restores from the names as saved now.
-            if let model = documents.model(for: id), rejoined || model.snapshot.reply != nil { model.refresh() }
+            if let model = documents.model(for: id), model.snapshot.reply != nil { model.refresh() }
             // Whether it may leave now, as saved (#1209).
             documents.model(for: id)?.checkSaved()
         case .failed(let id, let error):

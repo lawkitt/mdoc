@@ -432,7 +432,14 @@ extension DocumentViewModel {
             return
         }
         storedNames = nil
-        perform(undoable: false) { try session.propose(names) }
+        do {
+            _ = try change(undoable: false, rethrowing: true) { try session.propose(names) }
+        } catch CoreError.unlockToName {
+            // Not an error: the proposals come once the phone unlocks.
+            toast = ToastMessage(text: CoreError.unlockToName.localizedDescription)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: Find in document

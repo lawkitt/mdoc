@@ -158,7 +158,6 @@ fn a_tap_waits_for_the_pending_save() {
     assert!(session.has_unsaved_changes());
     assert_eq!(on_disk(&vault, &id), LETTER, "not saved yet");
     let saved = save(&vault, &session);
-    assert!(!saved.rejoined);
     assert_eq!(saved.id, id);
     assert!(!session.has_unsaved_changes());
     assert_eq!(on_disk(&vault, &id), "PERSON_1 met Bob Hart and Cy Moss.");

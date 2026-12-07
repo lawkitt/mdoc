@@ -1459,9 +1459,22 @@ final class RealSession: DocumentSession, @unchecked Sendable {
 
     /// Try a sample's names, proposed where they occur, as a scan's: the
     /// core finds them and counts the document as scanned.
+    ///
+    /// The Vault's table takes their names at once, so while the phone is
+    /// locked it refuses them: nothing changes, and they are proposed
+    /// again, and saved, once it unlocks (`unlockToName`).
     func propose(_ names: [SampleDocument.Name]) throws -> DocumentSnapshot {
         let names = names.map { ProposedName(wording: $0.wording, category: $0.category) }
-        _ = try core { try ffi.review(action: .proposeNames(names: names)) }
+        do {
+            _ = try core { try ffi.review(action: .proposeNames(names: names)) }
+        } catch {
+            guard !ProtectedData.isAvailable else { throw error }
+            library.saveOnUnlock(id) { [self] in
+                _ = try core { try ffi.review(action: .proposeNames(names: names)) }
+                try save()
+            }
+            throw CoreError.unlockToName
+        }
         // Stored proposals stand in for the scan, and save as its result
         // does: when the phone locks first, once it unlocks.
         try saveAfterJob { [self] in try save() }
@@ -1661,7 +1674,7 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             return saved
         }
         guard let saved else { return }
-        library.report(.saved(id, rejoined: saved.rejoined))
+        library.report(.saved(id))
     }
 
     /// The save that ends a job: the first one makes the document in the

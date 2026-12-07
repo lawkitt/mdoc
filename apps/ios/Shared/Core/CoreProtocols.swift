@@ -98,9 +98,8 @@ protocol Library: AnyObject, Sendable {
 
 /// How a save that followed review taps went (`Library.observeSaves`).
 enum SaveEvent: Sendable {
-    /// Saved. `rejoined`: another document changed the Project meanwhile, and
-    /// joining it again may have renumbered this one's aliases.
-    case saved(DocumentID, rejoined: Bool)
+    /// Saved.
+    case saved(DocumentID)
     /// Not saved, and still to save.
     case failed(DocumentID, CoreError)
 }

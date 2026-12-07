@@ -59,9 +59,6 @@ pub struct SavedVaultChange {
     pub id: String,
     /// `None`: Unfiled.
     pub project_id: Option<String>,
-    /// Always false: names live in the table, so a save joins nothing.
-    /// Goes with the app's use of it.
-    pub rejoined: bool,
 }
 
 fn changed_elsewhere() -> CoreError {
@@ -223,7 +220,6 @@ impl DocumentSession {
         let change = SavedVaultChange {
             id: written.id.clone(),
             project_id: written.project.as_ref().map(|p| p.id.clone()),
-            rejoined: false,
         };
         document.vault_saved_as(&pending, written);
         Ok(Some(change))

@@ -666,6 +666,9 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
     case aliasHeld(alias: String, by: String)
     /// The mention or identity is no longer in the review.
     case nameNotFound
+    /// Names proposed while the phone is locked: the Vault can't take them
+    /// yet, and they are proposed again once it unlocks.
+    case unlockToName
     /// A change refused, in the core's words or the app's.
     case refused(String)
     /// A review change could not be saved.
@@ -711,6 +714,8 @@ enum CoreError: Error, Equatable, Sendable, LocalizedError {
             NameRefusal.aliasHeld(alias: alias, by: by).message
         case .nameNotFound:
             String(localized: "That name is no longer in the document.")
+        case .unlockToName:
+            String(localized: "Unlock to name: mdoc proposes the names once your iPhone is unlocked.")
         // Sentences of the core's (a blank title, the Project a document is
         // in already, a mention that moved) or of the app's, as they are.
         case .reviewChanged(let reason), .projectRefused(let reason), .invalid(let reason), .refused(let reason),
