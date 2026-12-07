@@ -40,8 +40,8 @@ pub(super) struct ReplyPage {
     loaded: Result<Reply, String>,
     editor: Entity<mdoc_editor::EditorState>,
     restored: RestoredText,
-    /// The identities `restored` was made with.
-    made_from: Option<Vec<ExportedIdentity>>,
+    /// The identities and the Markdown `restored` was made from.
+    made_from: Option<(Vec<ExportedIdentity>, String)>,
     /// The unresolved token Next unrecognized moves to after the last.
     next: usize,
     /// "Copied" shows on Copy reply until this ends; leaving the page

@@ -321,9 +321,9 @@ impl Workspace {
     /// Vault now: what the companion's Copy puts on the clipboard.
     pub(crate) fn companion_reply_text(&self, id: &str) -> Option<String> {
         let reply = self.vault.vault()?.reply(id).ok()?;
-        let map = (self.reply_restore_map(&reply))
+        let (reply, map) = (self.reply_restore_map(&reply))
             // Its owner is gone: nothing restores.
-            .unwrap_or_else(|_| mdoc_vault::ReplyMap::empty());
+            .unwrap_or_else(|_| (reply, mdoc_vault::ReplyMap::empty()));
         Some(map.restore(&reply.markdown).text)
     }
 

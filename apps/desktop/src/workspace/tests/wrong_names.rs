@@ -1814,7 +1814,7 @@ impl Run<'_> {
             self.check_reply("a saved reply", &reply.markdown, &stored.text)?;
             let shown = self.cx.update(|_, cx| {
                 let map = self.tabs.read(cx).reply_restore_map(&reply);
-                map.map(|map| map.restore(&reply.markdown).text)
+                map.map(|(reply, map)| map.restore(&reply.markdown).text)
             });
             let shown = shown.expect("the Vault reads");
             self.check_reply("a reply's page", &reply.markdown, &shown)?;

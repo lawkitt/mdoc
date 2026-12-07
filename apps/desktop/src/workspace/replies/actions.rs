@@ -334,20 +334,21 @@ impl Workspace {
         cx.notify();
     }
 
-    /// What reply `reply` restores with now: its tokens read against
-    /// its owner's table, the reply and the table as one moment's.
+    /// Reply `reply` as stored now, with what it restores with: its
+    /// Markdown, its tokens and its owner's table as one moment's.
     pub(in crate::workspace) fn reply_restore_map(
         &self,
         reply: &Reply,
-    ) -> Result<ReplyMap, VaultError> {
+    ) -> Result<(Reply, ReplyMap), VaultError> {
         let Some(vault) = self.vault.vault() else {
-            return Ok(ReplyMap::empty());
+            return Ok((reply.clone(), ReplyMap::empty()));
         };
         let (reply, table) = vault.reply_names(&reply.id)?;
-        Ok(table.reply_map(&reply))
+        let map = table.reply_map(&reply);
+        Ok((reply, map))
     }
 
-    /// Restore the shown reply again when the names it binds changed.
+    /// Restore the shown reply again when it or the names it binds changed.
     pub(in crate::workspace) fn refresh_reply_page(&mut self, cx: &mut Context<Self>) {
         let Some(page) = self.reply_page.as_ref() else {
             return;
@@ -355,13 +356,13 @@ impl Workspace {
         let Ok(reply) = &page.loaded else {
             return;
         };
-        let map = match self.reply_restore_map(reply) {
-            Ok(map) => map,
+        let (reply, map) = match self.reply_restore_map(reply) {
+            Ok(read) => read,
             // Its owner is gone: nothing restores.
-            Err(_) => ReplyMap::empty(),
+            Err(_) => (reply.clone(), ReplyMap::empty()),
         };
-        let identities = map.identities().to_vec();
-        if page.made_from.as_ref() == Some(&identities) {
+        let made_from = (map.identities().to_vec(), reply.markdown.clone());
+        if page.made_from.as_ref() == Some(&made_from) {
             return;
         }
         let restored = map.restore(&reply.markdown);
@@ -378,7 +379,8 @@ impl Workspace {
         });
         page.next = page.next.min(restored.unresolved.len());
         page.restored = restored;
-        page.made_from = Some(identities);
+        page.made_from = Some(made_from);
+        page.loaded = Ok(reply);
         cx.notify();
     }
 
