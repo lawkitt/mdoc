@@ -206,6 +206,7 @@ impl ReviewText {
             return false;
         };
         self.sync_ids();
+        let marked = self.review.marks();
         let current = Saved {
             history: self.history,
             text: std::mem::replace(&mut self.text, previous.text),
@@ -218,6 +219,9 @@ impl ReviewText {
         self.redo.push(current);
         self.travel(before, previous.history);
         self.reconcile(true);
+        // A wording whose every mark it took back is left off until marked
+        // again (#1527 Decision 55). Redo needs no call: its mark ends it.
+        self.review.took_back(marked);
         true
     }
 

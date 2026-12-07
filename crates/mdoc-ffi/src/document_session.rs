@@ -1037,7 +1037,7 @@ mod tests {
     /// as stored: an alias given before, even to a mark undone before any
     /// save, is never given again, and a save keeps what it gave.
     #[test]
-    #[ignore = "#1527 Decision 55: left_off (#1622, after 2b-core)"]
+    #[ignore = "#1694: marks() counts replaced occurrences only; a hand mark undone while proposed is not left off"]
     fn new_names_are_numbered_by_the_documents_mapping() {
         let scratch = Scratch::new();
         let vault = vault(&scratch);

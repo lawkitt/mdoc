@@ -1684,7 +1684,7 @@ fn below_the_floor_keep_on_a_later_proposed_name_keeps_its_mentions() {
 /// in its Unfiled document; its alias stays for a reply, and Redo knows the
 /// name again.
 #[test]
-#[ignore = "#1527 Decision 55: left_off (#1622, after 2b-core)"]
+#[ignore = "#1694: marks() counts replaced occurrences only; a hand mark undone while proposed is not left off"]
 fn an_undone_mark_that_was_saved_is_no_known_name() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
@@ -1751,11 +1751,9 @@ fn a_reply_to_an_undone_mark_restores_after_a_move_is_undone() {
         session.undo().unwrap();
         session.undo().unwrap();
         session.save_pending_into_vault(vault.clone()).unwrap();
-        // Bound before the save, the name still blocks. Bound after, its
-        // wording left off is #1527 Decision 55's (#1622, after 2b-core).
-        if !late {
-            assert!(knows(&vault, &saved.id, "signed"));
-        }
+        // Bound before the save, the name still blocks; bound after, its
+        // wording is left off (#1527 Decision 55).
+        assert_eq!(knows(&vault, &saved.id, "signed"), !late);
         let reply = early.unwrap_or_else(save_reply);
         let restores = |when: &str| {
             assert_eq!(
@@ -1793,7 +1791,7 @@ fn a_reply_to_an_undone_mark_restores_after_a_move_is_undone() {
 /// Codex on #1465: a mark renamed before its first save is left off, once
 /// both are undone, under the alias the Vault knows, reopened too.
 #[test]
-#[ignore = "#1527 Decision 55: left_off (#1622, after 2b-core)"]
+#[ignore = "#1694: marks() counts replaced occurrences only; a hand mark undone while proposed is not left off"]
 fn an_undone_renamed_mark_is_no_known_name() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
@@ -2583,5 +2581,40 @@ fn a_member_opens_with_a_rename_from_the_names_list() {
     assert_eq!(
         vault.project_names(project.id.clone()).unwrap()[0].alias,
         "CLIENT"
+    );
+}
+
+/// #1527 Decision 55 (#1694): a saved mark Undo takes back is left off:
+/// saved again, the document reads Ready, its name still in the table.
+#[test]
+fn an_undone_saved_mark_leaves_the_document_ready() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let text = "Ann Lee met Bob Hart.";
+    let (session, saved) = saved(&vault, None, text, &["Ann Lee"], "Letter");
+    let now = session.snapshot().unwrap().text;
+    (session.add_selection(at(&now, "Bob Hart", 0), Some(Category::Person))).unwrap();
+    session.replace_all().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    session.undo().unwrap();
+    session.undo().unwrap();
+    assert_eq!(session.snapshot().unwrap().text, "PERSON_1 met Bob Hart.");
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.readiness(saved.id.clone()).unwrap(),
+        crate::vault::Readiness::Ready
+    );
+    let names = table(&vault, mdoc_vault::Owner::Document(saved.id.clone()));
+    assert!(
+        (names.iter()).any(|(_, wordings)| wordings == "Bob Hart"),
+        "{names:?}"
+    );
+    // Redo marks it again: it counts.
+    session.redo().unwrap();
+    session.redo().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.readiness(saved.id).unwrap(),
+        crate::vault::Readiness::Ready
     );
 }
