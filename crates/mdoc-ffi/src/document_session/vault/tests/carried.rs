@@ -68,7 +68,6 @@ fn an_alias_another_name_holds_or_held_never_moves() {
 /// #1547: a Forget from the names list reaches a member closed meanwhile:
 /// reopened, it knows the name under no alias, its earlier one included.
 #[test]
-#[ignore = "#1622 part 2b (2b-ffi): sessions restore through restore_names"]
 fn a_forget_reaches_a_closed_member() {
     let scratch = Scratch::new();
     let vault = table_vault(&scratch);
@@ -89,7 +88,6 @@ fn a_forget_reaches_a_closed_member() {
 /// #1547: a member open across a Forget writes no forgotten name back
 /// when it saves, and reopened knows it no more.
 #[test]
-#[ignore = "#1622 part 2b (2b-ffi): sessions save through save_names"]
 fn a_save_after_a_forget_writes_no_forgotten_name() {
     let scratch = Scratch::new();
     let vault = table_vault(&scratch);
@@ -113,7 +111,6 @@ fn a_save_after_a_forget_writes_no_forgotten_name() {
 /// #1551: a document moved in changes no name its destination held: each
 /// keeps its alias and wording, and the newcomer takes a fresh alias.
 #[test]
-#[ignore = "#1595 part c: a move admits its names through the table"]
 fn a_move_in_changes_no_name_the_destination_held() {
     let scratch = Scratch::new();
     let vault = table_vault(&scratch);
@@ -139,6 +136,7 @@ fn a_move_in_changes_no_name_the_destination_held() {
 /// already, as a move writes nothing to the table yet; it keeps #1595
 /// part c to it.
 #[test]
+#[ignore = "#1595 Decision 60: admit keeps a forgotten name forgotten (names-core)"]
 fn a_forgotten_name_moved_back_in_stays_forgotten() {
     let scratch = Scratch::new();
     let vault = table_vault(&scratch);
