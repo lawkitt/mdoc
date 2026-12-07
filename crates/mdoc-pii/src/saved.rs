@@ -408,6 +408,7 @@ impl Review {
             scanned: Default::default(),
             merged_away: Default::default(),
             merges_sent: Default::default(),
+            grouped: Default::default(),
         };
         match names {
             Some(names) => {

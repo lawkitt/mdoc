@@ -507,6 +507,11 @@ impl Review {
         if !proposals.is_empty() {
             review.sync_identity_variants();
         }
+        let door = review.names.names.clone();
+        review.grouped = (review.identities.ids())
+            .filter_map(|id| review.identity(id).map(|i| i.key.clone()))
+            .filter(|key| door.shown(key).is_some_and(|group| group.id != *key))
+            .collect();
         Ok(review)
     }
 

@@ -225,6 +225,11 @@ pub struct Review {
     /// a merge is sent once (#1527 Decision 15; [`Self::unsent_merge_ops`]),
     /// and the Project keeps it whatever Undo does here (Decision 19).
     merges_sent: HashSet<String>,
+    /// Keys of its names the table showed merged into another when the
+    /// review was reopened: each shows as its group (#1653, item 3). A
+    /// merge another document makes after shows once this review follows
+    /// it.
+    grouped: HashSet<String>,
 }
 
 /// A review's door: a table of its own until its document's owner gives
@@ -1691,7 +1696,8 @@ impl Review {
         let group = (!identity.key.is_empty())
             .then(|| self.names.names.shown(&identity.key))
             .flatten()
-            .filter(|group| group.id != identity.key);
+            .filter(|group| group.id != identity.key)
+            .filter(|_| self.grouped.contains(&identity.key));
         group.map_or_else(
             || identity.alias.as_str().into(),
             |group| group.alias.into(),
