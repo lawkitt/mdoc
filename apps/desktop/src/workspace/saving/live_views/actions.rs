@@ -34,6 +34,9 @@ pub(in crate::workspace) struct VaultLoaded {
     left_out: Option<String>,
     /// Its door to its owner's table, its Project's or its own.
     door: crate::review::ReviewDoor,
+    /// Its Project, when reading its table before it opens found what
+    /// another handle changed since: the Project's open documents follow.
+    reloaded: Option<String>,
     /// Its review as stored, by name in that table.
     review: Option<mdoc_pii::saved::v3::SavedReview>,
     /// Its private notes.
@@ -87,10 +90,14 @@ pub(in crate::workspace) fn load_from_vault(
         Some(project) => mdoc_vault::Owner::Project(project.clone()),
         None => mdoc_vault::Owner::Document(id.as_str().to_string()),
     };
-    let door = crate::review::ReviewDoor::Vault(
-        (vault.names_of(id.as_str(), &owner)).map_err(|error| text::could_not_open(&error))?,
-        stored.project.clone(),
-    );
+    let names =
+        (vault.names_of(id.as_str(), &owner)).map_err(|error| text::could_not_open(&error))?;
+    // Its table as stored before it opens, another handle's changes
+    // included (Decision 35; names-actions.md, `reload`).
+    let reloaded = (names.reload().unwrap_or(false))
+        .then(|| stored.project.clone())
+        .flatten();
+    let door = crate::review::ReviewDoor::Vault(names, stored.project.clone());
     let mut document = Document::in_vault(id, stored.markdown);
     document.ready = stored.ready_fingerprint.is_some();
     document.scanned = stored.scanned;
@@ -105,6 +112,7 @@ pub(in crate::workspace) fn load_from_vault(
             warning,
             left_out,
             door,
+            reloaded,
             review: stored.review,
             notes: stored.notes,
             from_reply: stored.from_reply,
@@ -313,6 +321,16 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 let moved = this.projects.reloading.get(&loading) == Some(&generation);
                 this.move_reload_ended(&loading, generation, window, cx);
+                // Its Project's open documents show what reading its table
+                // found another handle changed, also when its tab went
+                // while it loaded: the table is read, and the next
+                // activation finds nothing new (Codex on #1712, finding 1).
+                let reloaded = (result.as_ref().ok())
+                    .and_then(|loaded| loaded.vault.as_ref())
+                    .and_then(|vault| vault.reloaded.clone());
+                if let Some(project) = &reloaded {
+                    this.project_names_changed(project, cx);
+                }
                 if !this.tabs.contains(id) {
                     // Its viewing copy may have been made after the tab went.
                     if let Some(dir) = this.viewing_dir(id) {

@@ -4,8 +4,10 @@
 pub(super) mod export_project;
 pub(super) mod folder_sheet;
 mod forgotten_redo;
+mod forgotten_travel;
 pub(super) mod move_into;
 mod names_at_once;
+mod names_elsewhere;
 mod names_list;
 pub(super) mod new_project;
 pub(super) mod project_page;
