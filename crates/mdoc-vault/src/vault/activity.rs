@@ -128,10 +128,14 @@ impl Vault {
         if read.project.as_deref() != Some(project) || read.exclude_from_ai || now_at != at {
             return Ok(None);
         }
-        // Another document's save that starts using a name it sends as a
-        // `left_off` wording bumps none of the three (Decision 55).
-        let leaves_off = (read.review.iter()).any(|review| !review.left_off.is_empty());
-        if leaves_off && !self.still_ready(&read)? {
+        // Another document's save that starts hiding a name it sends as a
+        // `left_off` or kept wording bumps none of the three (Decision 55;
+        // #1731's review, finding 1).
+        let excused = (read.review.iter()).any(|review| {
+            !review.left_off.is_empty()
+                || (review.exclusions.iter()).any(|e| !e.silent && e.name.is_some())
+        });
+        if excused && !self.still_ready(&read)? {
             return Ok(None);
         }
         let entry = AiActivity {
