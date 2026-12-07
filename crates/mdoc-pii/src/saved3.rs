@@ -529,13 +529,17 @@ impl Review {
     /// Whether name `name` is one of identity `identity`'s: its own, one
     /// merged into it here, or one its door shows in its group (a merge
     /// staged under the policy before it).
+    /// A name the table linked when the review was reopened is in the
+    /// group the door shows it in, whatever this review merged since: a
+    /// merge it followed comes apart with the door's Unmerge.
     pub(crate) fn in_group(&self, identity: u64, name: &str) -> bool {
         let door = self.names.names.as_ref();
-        self.group_keys(identity).contains(&name)
-            || (self.identity(identity))
-                .and_then(|identity| door.shown(&identity.key))
-                .zip(door.shown(name))
-                .is_some_and(|(group, shown)| group.id == shown.id)
+        let shown = (self.identity(identity))
+            .and_then(|identity| door.shown(&identity.key))
+            .zip(door.shown(name))
+            .is_some_and(|(group, shown)| group.id == shown.id);
+        let own = self.identity(identity).is_some_and(|i| i.key == name);
+        own || shown || (!self.grouped.contains(name) && self.group_keys(identity).contains(&name))
     }
 
     /// The name each of `plans`' steps takes its occurrence from, read

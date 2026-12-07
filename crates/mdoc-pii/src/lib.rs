@@ -1763,11 +1763,17 @@ impl Review {
             }
             // An occurrence shows as the identity of the name it was taken
             // from, once that left its step's group (an Unmerge, #1670's
-            // review).
+            // review): of the group the door shows that name in, when this
+            // review has it.
             let step = &applied.step;
+            let door = self.names.names.as_ref();
             let id = (step.name.as_ref())
                 .filter(|name| !self.in_group(step.identity, &name.name))
-                .and_then(|name| self.identity_by_key(&name.name))
+                .and_then(|name| {
+                    (door.shown(&name.name))
+                        .and_then(|group| self.identity_by_key(&group.id))
+                        .or_else(|| self.identity_by_key(&name.name))
+                })
                 .unwrap_or(step.identity);
             if let Some(identity) = self.identity(id)
                 && applied.step.after != self.shown_alias(identity)
