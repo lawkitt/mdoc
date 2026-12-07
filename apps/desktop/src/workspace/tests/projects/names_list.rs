@@ -304,7 +304,8 @@ fn a_saved_merge_has_no_unmerge_and_forget_takes_both(cx: &mut TestAppContext) {
 }
 
 /// Forget's group is the one its question asked about: a name that joins
-/// it while the dialog is open is not erased with it; Forget asks again.
+/// it while the dialog is open is not erased with it; Forget asks again,
+/// naming each alias and saying the group changed (#1665).
 #[gpui::test]
 fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -319,7 +320,12 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     };
 
     click(cx, "project-forget-PERSON_1".into());
-    assert!(cx.has_pending_prompt());
+    let (question, detail) = cx.pending_prompt().expect("Forget asks");
+    assert_eq!(question, "Forget identity “PERSON_1”?");
+    assert!(
+        detail.starts_with("Its originals are forgotten"),
+        "{detail}"
+    );
     // While it asks, PERSON_2 joins PERSON_1.
     tabs.update(cx, |tabs, cx| {
         let names = tabs.project_names(&id).unwrap();
@@ -330,7 +336,13 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     cx.run_until_parked();
     let kept = aliases(&tabs, cx);
     assert!(kept.iter().any(|a| a == "PERSON_1") && kept.iter().any(|a| a == "PERSON_2"));
-    assert!(cx.has_pending_prompt(), "it asks again");
+    let (question, detail) = cx.pending_prompt().expect("it asks again");
+    assert_eq!(question, "Forget identities “PERSON_1” and “PERSON_2”?");
+    assert!(
+        detail
+            .starts_with("The identities to forget changed since you were asked. Their originals"),
+        "{detail}"
+    );
 
     // Asked about the group as it is now, Forget takes both.
     cx.simulate_prompt_answer("Forget Identity");

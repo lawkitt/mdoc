@@ -598,6 +598,21 @@ impl Workspace {
         group
     }
 
+    /// The aliases of `group`, in its order (`name_group`'s: the name,
+    /// then those merged into it).
+    pub(in crate::workspace) fn group_aliases(
+        &self,
+        project: &str,
+        group: &[NameId],
+    ) -> Vec<String> {
+        let Some(names) = self.project_names(project) else {
+            return Vec::new();
+        };
+        (group.iter())
+            .filter_map(|id| names.name(id).map(|name| name.alias))
+            .collect()
+    }
+
     /// After forgetting `id` in the mapping: the table forgets its group.
     pub(in crate::workspace) fn forget_project_name(
         &mut self,

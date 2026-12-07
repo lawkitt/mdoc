@@ -151,15 +151,33 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.ask_forget_project_identity(id, identity, alias, false, window, cx);
+    }
+
+    /// Forget's question, naming each alias it erases; `changed`: it asks
+    /// again because that group changed while it asked (#1665).
+    fn ask_forget_project_identity(
+        &mut self,
+        id: &str,
+        identity: &str,
+        alias: &str,
+        changed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (id, identity, alias) = (id.to_string(), identity.to_string(), alias.to_string());
         // The names the question is about: a name that joins them while
         // it asks is not erased with them, and Forget asks again.
         let mut asked = self.name_group(&id, &identity);
+        let mut aliases = self.group_aliases(&id, &asked);
+        if aliases.is_empty() {
+            aliases.push(alias.clone());
+        }
         asked.sort();
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            &text::forget_identity_question(&alias),
-            Some(text::FORGET_IDENTITY_DETAIL),
+            &text::forget_identity_question(&aliases),
+            Some(&text::forget_identity_detail(aliases.len(), changed)),
             &[text::FORGET_IDENTITY, crate::ui::text::CANCEL],
             cx,
         );
@@ -170,7 +188,7 @@ impl Workspace {
                     group.sort();
                     if group != asked {
                         this.project_names_changed(&id, cx);
-                        this.confirm_forget_project_identity(&id, &identity, &alias, window, cx);
+                        this.ask_forget_project_identity(&id, &identity, &alias, true, window, cx);
                         return;
                     }
                     // The mapping forgets each name's saved group with it:
