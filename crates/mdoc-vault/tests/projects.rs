@@ -3,8 +3,8 @@
 //! Project deletion, with Document ids in place of paths.
 use mdoc_pii::Category;
 use mdoc_vault::{
-    DocumentOrigin, Fault, FaultHook, NewDocument, NewProject, ObjectKind,
-    Project, ProjectDocuments, Saved, SourceKind, Stage, UserLists, Vault, VaultError,
+    DocumentOrigin, Fault, FaultHook, NewDocument, NewProject, ObjectKind, Project,
+    ProjectDocuments, Saved, SourceKind, Stage, UserLists, Vault, VaultError,
 };
 use std::{
     path::PathBuf,
@@ -72,7 +72,6 @@ fn ids_in(vault: &Vault, project: Option<&str>) -> Vec<String> {
     ids.sort();
     ids
 }
-
 
 #[test]
 fn user_lists_are_sealed_and_survive_a_reopen() {
@@ -345,7 +344,7 @@ fn a_crash_deleting_a_project_is_finished_by_deleting_again() {
     let folder = Folder::new();
     let (project, documents) = {
         let vault = folder.open();
-            let (project, first) = saved(&vault, "PERSON_1 wrote.", "Lease");
+        let (project, first) = saved(&vault, "PERSON_1 wrote.", "Lease");
         let second = new_document(&vault, Some(&project), "Second", "PERSON_1 called.");
         let mut documents = vec![first, second];
         documents.sort();
