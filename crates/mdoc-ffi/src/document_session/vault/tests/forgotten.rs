@@ -62,7 +62,7 @@ fn undo_leaves_an_occurrence_of_a_name_forgotten_since() {
             vault.clone()
         };
         let bob = id_of(&by, &project, "Bob Hart");
-        by.forget_name(project.clone(), bob).unwrap();
+        forget_group(&by, &project, &bob).unwrap();
         if elsewhere {
             session.follow_names().unwrap();
         }
@@ -93,7 +93,7 @@ fn redo_leaves_an_occurrence_of_a_name_forgotten_since() {
             vault.clone()
         };
         let bob = id_of(&by, &project, "Bob Hart");
-        by.forget_name(project.clone(), bob).unwrap();
+        forget_group(&by, &project, &bob).unwrap();
         if elsewhere {
             session.follow_names().unwrap();
         }
@@ -124,7 +124,7 @@ fn saved_right_after_the_undo_it_reopens_replaced() {
             vault.clone()
         };
         let bob = id_of(&by, &project, "Bob Hart");
-        by.forget_name(project.clone(), bob).unwrap();
+        forget_group(&by, &project, &bob).unwrap();
         if elsewhere {
             session.follow_names().unwrap();
         }
@@ -146,7 +146,7 @@ fn redo_after_the_undos_keeps_what_is_replaced() {
     let scratch = Scratch::new();
     let (vault, project, id, session) = replaced_bob(&scratch);
     let bob = id_of(&vault, &project, "Bob Hart");
-    vault.forget_name(project.clone(), bob).unwrap();
+    forget_group(&vault, &project, &bob).unwrap();
     for _ in 0..3 {
         session.undo().unwrap();
     }
@@ -182,7 +182,7 @@ fn undo_past_a_wider_edit_leaves_the_occurrence_replaced() {
     session.replace(bob, Scope::All).unwrap();
     assert_eq!(text(&session), "PERSON_1 met PERSON_2!");
     let bob = id_of(&vault, &project.id, "Bob Hart");
-    vault.forget_name(project.id.clone(), bob).unwrap();
+    forget_group(&vault, &project.id, &bob).unwrap();
     for _ in 0..3 {
         session.undo().unwrap();
         assert!(!text(&session).contains("Bob Hart"), "{}", text(&session));
@@ -199,7 +199,7 @@ fn keep_of_a_forgotten_name_s_occurrence_shows_its_alias() {
         let scratch = Scratch::new();
         let (vault, project, _, session) = replaced_bob(&scratch);
         let bob = id_of(&vault, &project, "Bob Hart");
-        vault.forget_name(project.clone(), bob).unwrap();
+        forget_group(&vault, &project, &bob).unwrap();
         if undone {
             session.undo().unwrap();
         }
