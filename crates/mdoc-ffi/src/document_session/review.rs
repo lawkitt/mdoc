@@ -7,12 +7,15 @@
 //! one user action, typing coalesced into "Typing" steps (`typing`): Undo
 //! and Redo travel it as desktop's editor does (`history`), and the identity
 //! tools are desktop's mapping changes (`mapping`).
+mod door;
 mod history;
 mod ids;
 mod mapping;
 mod selection;
 mod typing;
 pub(crate) mod words;
+
+pub(crate) use door::ReviewDoor;
 
 use crate::CoreError;
 pub use history::StepKind;
@@ -92,7 +95,7 @@ pub(crate) struct ReviewText {
     /// Where the review's new identities get their id and alias: its
     /// Project's mapping, or its own while Unfiled. A review that replaces
     /// this one asks it too.
-    numbers: Arc<mdoc_pii::local_names::LocalNames>,
+    numbers: ReviewDoor,
     /// Following or joining the Project merged again names this review's
     /// Undo took apart, and no save has told the app yet
     /// (`SavedVaultChange::names_stay_merged`).
@@ -129,7 +132,7 @@ impl ReviewText {
         };
         let text = document.text.clone();
         document.review.refresh(&text);
-        document.set_numbers(Arc::default());
+        document.set_numbers(ReviewDoor::default());
         document
     }
 
@@ -157,9 +160,14 @@ impl ReviewText {
     }
 
     /// The review asks `numbers` for new identities from now on.
-    pub(crate) fn set_numbers(&mut self, numbers: Arc<mdoc_pii::local_names::LocalNames>) {
+    pub(crate) fn set_numbers(&mut self, numbers: ReviewDoor) {
         numbers.attach(&mut self.review);
         self.numbers = numbers;
+    }
+
+    /// It finds its names in its owner's table (`ReviewDoor::Table`).
+    pub(crate) fn on_table(&self) -> bool {
+        matches!(self.numbers, ReviewDoor::Table(_))
     }
 
     /// What its numbering gave, for its mapping to keep.

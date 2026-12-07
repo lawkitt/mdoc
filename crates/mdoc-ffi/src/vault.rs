@@ -13,19 +13,24 @@
 //! AI Replies are saved, listed, restored and deleted here too
 //! ([`replies`]); `ReplyVault` is the Restore extension's handle, which
 //! writes nothing but new replies.
+mod names;
 mod originals;
 mod replies;
 #[cfg(test)]
 mod tests;
 
+pub use names::{TableName, TableRefusal};
 pub use originals::OriginalFile;
 pub use replies::{ReplyInfo, ReplyOwner, ReplyVault, SavedReply, SharedFrom};
 
+use crate::document_session::ReviewDoor;
 use crate::{
     CoreError,
     document_session::{Category, DocumentOrigin, DocumentPhase},
 };
-use mdoc_vault::{Colour, DocumentSummary, MoveUndo, Moved, NewProject, Project, VaultError};
+use mdoc_vault::{
+    Colour, DocumentSummary, MoveUndo, Moved, NewProject, Owner, Project, VaultError,
+};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard},
@@ -49,6 +54,9 @@ pub struct Vault {
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
     pub(crate) during_save: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Reviews act through the Vault's table (`door_for`,
+    /// `set_table_names`).
+    table_names: std::sync::atomic::AtomicBool,
 }
 
 /// Moves to undo, by the handle `DocumentMove::undo` gives, each with the
@@ -207,7 +215,19 @@ impl Vault {
             numbers: Mutex::default(),
             #[cfg(test)]
             during_save: Mutex::default(),
+            table_names: Default::default(),
         }))
+    }
+
+    /// For the UI suite only: reviews act through the Vault's table from
+    /// now on (`on`), not the mapping-seeded stand-in, so the suite can
+    /// seed real table names. The app calls it only in a Debug build
+    /// (`RealLibrary.useTableNames`): the core it links is built for
+    /// release, so Rust does not gate it. True: it took. Deleted with
+    /// #1622 part 2b, which puts every review on the table.
+    pub fn set_table_names(&self, on: bool) -> bool {
+        (self.table_names).store(on, std::sync::atomic::Ordering::Relaxed);
+        true
     }
 
     /// Take in what another handle wrote (the Restore extension's
@@ -768,10 +788,36 @@ pub(crate) fn forgotten_names(
 }
 
 impl Vault {
+    /// Where a review of `document` (`None`: not saved yet) in `owner`
+    /// finds its names: `owner`'s table in the Vault, each action checking
+    /// that `document` is still `owner`'s (#1642).
+    pub(crate) fn door_for(
+        &self,
+        document: Option<&str>,
+        owner: &Owner,
+        mapping: &mdoc_vault::Mapping,
+    ) -> Result<ReviewDoor, CoreError> {
+        // Fallback while saves write the mapping: a stand-in seeded from it.
+        // Goes with #1622 part 2b, which switches saves to format 3.
+        if !self.names_from_table() {
+            return Ok(ReviewDoor::Mapping(self.numbers(owner.id(), mapping)));
+        }
+        Ok(ReviewDoor::Table(match document {
+            Some(document) => self.store.names_of(document, owner)?,
+            None => self.store.names(owner)?,
+        }))
+    }
+
+    /// Whether reviews act through the Vault's table: only where
+    /// `set_table_names` turned it on, until #1622 part 2b.
+    fn names_from_table(&self) -> bool {
+        (self.table_names).load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// The door to the names of the mapping `owner` holds (a Project's id,
     /// or an Unfiled Document's), made from `mapping` the first time and
-    /// taught what it holds every time after: a stand-in for the Vault's
-    /// table until #1597.
+    /// taught what it holds every time after: `door_for`'s stand-in for
+    /// the Vault's table until #1622 part 2b.
     pub(crate) fn numbers(
         &self,
         owner: &str,
