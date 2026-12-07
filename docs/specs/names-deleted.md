@@ -30,11 +30,11 @@ row is gone.
 | `crates/mdoc-pii/src/restore.rs` | `ExportedIdentity` | `NameView` |
 | | `export_identities`, `export_identities_with_ids`, `seed`, `seed_on_step`, `relink`, `reserve_aliases` | reads through the door; `Review::restore` |
 | | `plan_join`, `plan_join_past`, `JoinPlan`, `Linking`, `sole_holder`, `RestoreMap::realias`, `restored_aliases` | `admit`, `translated` |
-| `crates/mdoc-pii/src/identities.rs` | `Identity`, `IdentityStore`'s definitions, `edited`, `retired`, `primary`, `absorbed`, `dropped` and `normalized` | reads through the door |
-| | `rekey`, `follow_merge`, `move_merged`, `split_merged`, `split_wordings`, `take_merged_out`, `moved_occurrences`, `merge_ops`, `unsent_merge_ops`, `mark_merges_sent`, `split_keys`, `absorbed_keys`, `absorb`, `drop_own_keys`, `seed_restoration` | `merge`, `unmerge`, `render` |
-| | `drop_retired_aliases`, `drop_retired_aliases_held`, `renumber_idle_held`, `reassign_aliases`, `issue`, `allocate_alias`, `set_numbering`, `alias_taken` | the table's aliases |
-| | `forget_project_identity`, `forget_identity`, `cancelled_pairs`, `cancelled_wordings`, `lacks`, `identity_by_key`, `identity_by_alias` | `forget`, `render`, `left_off` |
-| | `rename_identity`, `recategorize_identity`, `merge_identity`, `merge_identity_as`, `merge_identity_into`, `new_identity` | calls of `rename`, `set_category`, `merge`, `name_wordings`, `new_name` |
+| `crates/mdoc-pii/src/identities.rs` | `Identity`, `IdentityStore`'s definitions, `edited`, `retired`, `primary`, `absorbed`, `dropped` and `normalized` | reads through the door; [#1700](https://github.com/lawkitt/mdoc/issues/1700) |
+| | `rekey`, `follow_merge`, `move_merged`, `split_merged`, `split_wordings`, `take_merged_out`, `moved_occurrences`, `merge_ops`, `unsent_merge_ops`, `mark_merges_sent`, `split_keys`, `absorbed_keys`, `absorb`, `drop_own_keys`, `seed_restoration` | `merge`, `unmerge`, `render`; the last three [#1700](https://github.com/lawkitt/mdoc/issues/1700) |
+| | `drop_retired_aliases`, `drop_retired_aliases_held`, `renumber_idle_held`, `reassign_aliases`, `issue`, `allocate_alias`, `set_numbering`, `alias_taken` | the table's aliases; `issue` and `alias_taken` [#1700](https://github.com/lawkitt/mdoc/issues/1700) |
+| | `forget_project_identity`, `forget_identity`, `cancelled_pairs`, `cancelled_wordings`, `lacks`, `identity_by_key`, `identity_by_alias` | `forget`, `render`, `left_off`; `forget_identity` [#1700](https://github.com/lawkitt/mdoc/issues/1700) |
+| | `rename_identity`, `recategorize_identity`, `merge_identity`, `merge_identity_as`, `merge_identity_into`, `new_identity` | calls of `rename`, `set_category`, `merge`, `name_wordings`, `new_name`; [#1700](https://github.com/lawkitt/mdoc/issues/1700) |
 | `crates/mdoc-pii/src/saved.rs` | format 2, `fill_keys`, `lacks_keys` | format 3 |
 | `crates/mdoc-ffi/src/document_session/` | `join_project`'s join, `rejoin_vault`, `follow_vault`, `open_review`'s join, `vault_pending`'s names, `Pending::write`'s fold, `write_names`, `used_elsewhere`, `Place.synced` | the door, `admit_new` |
 | | `ReviewText::join`, `join_past`, `join_now`, `open_mapping`, `follow_project`, `follow_now`, `follow_since`, `split_here`, `undone_here`, `merged_again`, `merges_sent`, `take_stays_merged` | `render`, `NameStep` |

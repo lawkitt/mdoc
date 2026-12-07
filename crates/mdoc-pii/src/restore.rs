@@ -377,15 +377,6 @@ impl RestoreMap {
             })
             .collect()
     }
-    /// The aliases of this map's identities that `text` restores, as
-    /// [`Self::tokens`] reads them: a Project keeps a Not a name wording
-    /// while another of its documents still needs it.
-    pub fn restored_aliases(&self, text: &str) -> Vec<String> {
-        self.tokens(text)
-            .into_iter()
-            .filter_map(|token| Some(self.identities[token.identity?].alias.clone()))
-            .collect()
-    }
     /// Alias-shaped tokens that name no identity of this map.
     pub fn unresolved(&self, text: &str) -> Vec<Range<usize>> {
         self.tokens(text)
@@ -919,13 +910,6 @@ impl Review {
     pub fn seed(&mut self, identities: &[ExportedIdentity], source: &str) -> Vec<u64> {
         self.seed_with(identities, source, false)
     }
-    /// [`Self::seed`] as part of the undo step being recorded: its new
-    /// proposals are switched on in the identity policy, so undoing the step
-    /// (to a policy from before it) withdraws them, as with a manual
-    /// addition. The caller commits the policy to that step.
-    pub fn seed_on_step(&mut self, identities: &[ExportedIdentity], source: &str) -> Vec<u64> {
-        self.seed_with(identities, source, true)
-    }
     fn seed_with(
         &mut self,
         identities: &[ExportedIdentity],
@@ -1099,18 +1083,6 @@ impl Review {
     }
 }
 
-/// Whether a join may link a document's identity to one of the Project's
-/// by wording, or only by id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Linking {
-    /// A member already in the Project, or a save retried against it: its
-    /// identities are the Project's by id or are their own.
-    ById,
-    /// A document arriving (a move, or a new document's first join): it
-    /// may also link by wording.
-    ByWording,
-}
-
 /// The one identity of `identities` that a wording of `originals` belongs
 /// to: a wording links only when exactly one identity holds it exactly, and
 /// such wordings must all point to the same identity. "Penrow" two people
@@ -1134,166 +1106,6 @@ pub fn sole_holder<S: AsRef<str>>(
         }
     }
     found
-}
-
-/// How a document joining a Project lines up with it.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct JoinPlan {
-    /// Identity id → alias, category and custom flag it takes.
-    pub changes: Vec<(u64, String, Category, bool)>,
-    /// Identity id → the id of the Project's identity it was found to be,
-    /// which it takes ([`Review::rekey`]).
-    pub keys: Vec<(u64, String)>,
-    /// (from, into): identities another document merged in the Project,
-    /// both here, to merge here too ([`Review::merge_identity`]).
-    pub merges: Vec<(u64, u64)>,
-    /// The Project's identities the document lacks; seed them so their
-    /// originals are proposed with the Project's aliases.
-    pub unmatched: Vec<ExportedIdentity>,
-}
-
-/// Align a document's identities with a Project's: an identity of the
-/// Project's id, or merged into one, takes its alias; else one with a
-/// wording only one of the Project's identities holds takes that one's
-/// alias and id; any other whose alias the Project already uses takes the
-/// next free number. Aliases are never reused.
-pub fn plan_join(
-    project: &[ExportedIdentity],
-    document: &[(u64, ExportedIdentity)],
-    reserved: &[String],
-    linking: Linking,
-) -> JoinPlan {
-    plan_join_past(project, document, reserved, &[], linking)
-}
-
-/// [`plan_join`] past `given`, the highest number the Project's numbering
-/// gave per category: a document's generated alias at or below it is taken
-/// (a gap an undone mark left included), and a fresh number comes after
-/// it. Compared as numbers, never listed.
-pub fn plan_join_past(
-    project: &[ExportedIdentity],
-    document: &[(u64, ExportedIdentity)],
-    reserved: &[String],
-    given: &[(Category, u64)],
-    linking: Linking,
-) -> JoinPlan {
-    let gave = |alias: &str| {
-        parse_alias(alias).is_some_and(|(category, number)| {
-            (given.iter()).any(|(c, highest)| *c == category && number <= *highest)
-        })
-    };
-    let names = |e: &ExportedIdentity| {
-        std::iter::once(e.alias.clone())
-            .chain(e.previous.iter().cloned())
-            .collect::<Vec<_>>()
-    };
-    // Aliases a document identity may not keep: the Project's, and other
-    // identities' earlier ones in this document.
-    let project_names: HashSet<String> = project
-        .iter()
-        .flat_map(names)
-        .chain(reserved.iter().cloned())
-        .collect();
-    // Aliases a fresh number may not take: every alias either side ever used.
-    let mut taken: HashSet<String> = project_names
-        .iter()
-        .cloned()
-        .chain(document.iter().flat_map(|(_, d)| names(d)))
-        .collect();
-    let mut counters: HashMap<Category, u64> = given.iter().copied().collect();
-    for alias in &taken {
-        if let Some((category, number)) = parse_alias(alias) {
-            let counter = counters.entry(category).or_default();
-            *counter = (*counter).max(number);
-        }
-    }
-    let mut matched = HashSet::new();
-    let mut plan = JoinPlan::default();
-    let mut assigned: Vec<(u64, String, Category, bool)> = Vec::new();
-    // An identity the Project merged into another this document has too is
-    // merged here; it takes no alias of its own.
-    for (id, doc) in document.iter().filter(|(_, doc)| !doc.id.is_empty()) {
-        let into = (project.iter())
-            .find(|c| c.absorbed.contains(&doc.id))
-            .and_then(|c| document.iter().find(|(_, d)| d.id == c.id));
-        if let Some((into, _)) = into {
-            plan.merges.push((*id, *into));
-        }
-    }
-    for (id, doc) in document {
-        if plan.merges.iter().any(|(from, _)| from == id) {
-            continue;
-        }
-        // Its own id first, or the identity it was merged into; then a
-        // wording.
-        let free = |c: &ExportedIdentity| !matched.contains(&std::ptr::from_ref(c));
-        let found = (!doc.id.is_empty())
-            .then(|| {
-                (project.iter())
-                    .position(|c| free(c) && (c.id == doc.id || c.absorbed.contains(&doc.id)))
-            })
-            .flatten()
-            .or_else(|| {
-                (linking == Linking::ByWording).then_some(())?;
-                // A wording another identity of this document holds too
-                // names no one in particular.
-                let own: Vec<&Arc<str>> = (doc.originals.iter())
-                    .filter(|o| {
-                        !(document.iter()).any(|(other, d)| other != id && d.originals.contains(o))
-                    })
-                    .collect();
-                sole_holder(project, &own).filter(|at| free(&project[*at]))
-            });
-        let target = match found {
-            Some(index) => {
-                let c = &project[index];
-                matched.insert(std::ptr::from_ref(c));
-                if !c.id.is_empty() && c.id != doc.id {
-                    plan.keys.push((*id, c.id.clone()));
-                }
-                (c.alias.clone(), c.category, c.custom)
-            }
-            None if project_names.contains(&doc.alias)
-                || gave(&doc.alias)
-                || doc
-                    .previous
-                    .iter()
-                    .any(|alias| project_names.contains(alias) || gave(alias))
-                || assigned.iter().any(|a| a.1 == doc.alias)
-                || document
-                    .iter()
-                    .any(|(other, d)| other != id && d.previous.contains(&doc.alias)) =>
-            {
-                let counter = counters.entry(doc.category).or_default();
-                let alias = loop {
-                    *counter += 1;
-                    let alias = format!("{}_{counter}", doc.category.token());
-                    if !taken.contains(&alias) && !assigned.iter().any(|a| a.1 == alias) {
-                        break alias;
-                    }
-                };
-                (alias, doc.category, false)
-            }
-            None => (doc.alias.clone(), doc.category, doc.custom),
-        };
-        taken.insert(target.0.clone());
-        assigned.push((*id, target.0, target.1, target.2));
-    }
-    plan.changes = assigned
-        .into_iter()
-        .filter(|(id, alias, category, _)| {
-            document
-                .iter()
-                .find(|(d, _)| d == id)
-                .is_some_and(|(_, d)| d.alias != *alias || d.category != *category)
-        })
-        .collect();
-    plan.unmatched = project
-        .iter()
-        .filter(|c| !matched.contains(&std::ptr::from_ref(*c)))
-        .cloned()
-        .collect();
-    plan
 }
 
 #[cfg(test)]

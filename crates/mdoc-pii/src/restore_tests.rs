@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn retired_project_aliases_survive_discovery_and_renumber_join_collisions() {
+fn retired_project_aliases_survive_discovery() {
     let mut review = Review::default();
     review.reserve_aliases(&["PERSON_2".into(), "PERSON_7".into(), "RETIRED".into()]);
     review.refresh("Carol");
@@ -9,19 +9,8 @@ fn retired_project_aliases_survive_discovery_and_renumber_join_collisions() {
     let id = review.variant_identity(group).unwrap();
     assert_eq!(review.identity(id).unwrap().alias, "PERSON_8");
     assert!(review.rename_identity(id, "RETIRED").is_err());
-    let document = vec![(10, identity("PERSON_2", Category::Person, &["Carol"]))];
-    let plan = plan_join(
-        &[],
-        &document,
-        &["PERSON_2".into(), "PERSON_7".into()],
-        Linking::ByWording,
-    );
-    assert_eq!(
-        plan.changes,
-        [(10, "PERSON_8".into(), Category::Person, false)]
-    );
 }
-use super::Linking;
+
 use crate::{Detection, Recognizer};
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 
@@ -382,45 +371,6 @@ fn relinked_alias_tokens_become_restorable_applied_replacements() {
 }
 
 #[test]
-fn joining_takes_project_aliases_and_renumbers_collisions() {
-    let mut anna = identity("PERSON_1", Category::Person, &["Anna Petrova"]);
-    anna.previous = vec!["PERSON_3".into()];
-    let project = vec![
-        anna,
-        identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
-    ];
-    let document = vec![
-        // Boris collides with the Project's PERSON_1.
-        (
-            10,
-            identity("PERSON_1", Category::Person, &["Boris Ivanov"]),
-        ),
-        // Anna is already in the Project under PERSON_1.
-        (
-            11,
-            identity(
-                "PERSON_2",
-                Category::Person,
-                &["A. Petrova", "Anna Petrova"],
-            ),
-        ),
-        // EMAIL_1 is free in the Project and keeps its alias.
-        (12, identity("EMAIL_1", Category::Email, &["b@x.example"])),
-    ];
-    let plan = plan_join(&project, &document, &[], Linking::ByWording);
-    assert_eq!(
-        plan.changes,
-        [
-            (10, "PERSON_4".into(), Category::Person, false),
-            (11, "PERSON_1".into(), Category::Person, false),
-        ],
-        "PERSON_3 is retired, so Boris skips it"
-    );
-    assert_eq!(plan.unmatched.len(), 1);
-    assert_eq!(plan.unmatched[0].alias, "ORG_1");
-}
-
-#[test]
 fn reassigning_aliases_swaps_without_collisions_and_corrects_applied_text() {
     let source = "Anna Petrova met Boris Ivanov.";
     let mut review = Review::default();
@@ -461,26 +411,6 @@ fn reassigning_aliases_swaps_without_collisions_and_corrects_applied_text() {
             .reassign_aliases(&[(anna, "PERSON_1".into(), Category::Person, false)])
             .is_err(),
         "two active identities may not share an alias"
-    );
-}
-
-#[test]
-fn joining_never_hands_out_an_alias_the_document_used_before() {
-    let project = vec![identity("PERSON_1", Category::Person, &["Anna Petrova"])];
-    let mut boris = identity("PERSON_3", Category::Person, &["Boris Ivanov"]);
-    boris.previous = vec!["PERSON_2".into()];
-    let document = vec![
-        (10, boris),
-        // Collides with the Project; PERSON_2 and PERSON_3 are this document's.
-        (
-            11,
-            identity("PERSON_1", Category::Person, &["Ivan Sidorov"]),
-        ),
-    ];
-    let plan = plan_join(&project, &document, &[], Linking::ByWording);
-    assert_eq!(
-        plan.changes,
-        [(11, "PERSON_4".into(), Category::Person, false)]
     );
 }
 
@@ -1038,7 +968,7 @@ fn reply_restoration_reads_a_raw_marked_wording_without_stray_markers() {
 }
 
 #[test]
-fn saved_raw_originals_survive_reopen_relink_revert_and_join() {
+fn saved_raw_originals_survive_reopen_relink_and_revert() {
     for (original, category) in [
         ("27 Wisp Lane<br>Norwich NR2 8ZZ", Category::Address),
         ("Ann&#97; Petrova", Category::Person),
@@ -1084,9 +1014,6 @@ fn saved_raw_originals_survive_reopen_relink_revert_and_join() {
         assert_eq!(restored, source, "{original}");
         let exported = reopened.export_identities_with_ids();
         assert_eq!(exported[0].1.originals, saved[0].originals);
-        let joined = plan_join(&saved, &exported, &[], Linking::ByWording);
-        assert!(joined.changes.is_empty(), "{original}: {joined:?}");
-        assert!(joined.unmatched.is_empty(), "{original}: {joined:?}");
     }
 }
 
@@ -1111,8 +1038,6 @@ fn an_old_raw_mapping_keeps_its_alias_on_save() {
         let exported = review.export_identities_with_ids();
         assert_eq!(exported[0].1.originals, old[0].originals, "{original}");
         assert_eq!(exported[0].1.alias, alias, "{original}");
-        let joined = plan_join(&old, &exported, &[], Linking::ByWording);
-        assert_eq!(joined, JoinPlan::default(), "{original}");
     }
 }
 
@@ -1599,32 +1524,6 @@ fn a_td1_composite_in_a_table_or_on_a_line_of_other_length_settles_or_vetoes() {
     assert_eq!(apply(&map, &text), text);
 }
 
-/// A join matches by id before any wording: the Project's identity of an
-/// identity's id gives it its alias, one the Project merged into another
-/// this document has too is merged here, and the same wording under
-/// another id is someone else's.
-#[test]
-fn a_join_follows_ids() {
-    let with = |alias: &str, id: &str, originals: &[&str], absorbed: &[&str]| ExportedIdentity {
-        id: id.into(),
-        absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
-        ..identity(alias, Category::Person, originals)
-    };
-    let project = [
-        with("PERSON_1", "a", &["Anna Petrova", "A. Petrova"], &["b"]),
-        with("CLIENT", "c", &["Clara Moss"], &[]),
-    ];
-    let document = [
-        (1, with("PERSON_1", "a", &["Anna Petrova"], &[])),
-        (2, with("PERSON_2", "b", &["A. Petrova"], &[])),
-        (3, with("PERSON_3", "c", &["C. Moss"], &[])),
-    ];
-    let plan = plan_join(&project, &document, &[], Linking::ByWording);
-    assert_eq!(plan.merges, [(2, 1)]);
-    assert_eq!(plan.changes, [(3, "CLIENT".into(), Category::Person, true)]);
-    assert!(plan.keys.is_empty());
-}
-
 /// A rewrite of aliases keeps the proposals still pending, owes no scan,
 /// and moves applied ranges with the text.
 #[test]
@@ -1650,24 +1549,6 @@ fn a_rewrite_of_aliases_keeps_pending_proposals() {
     assert_eq!(review.candidates().len(), 1, "Boris is still proposed");
     assert_eq!(review.applied()[0].range, 0..6);
     assert!(!review.edits_unscanned());
-}
-
-/// Review of #1531: a wording two identities of the arriving document hold
-/// links to none of the Project's, though only one there holds it.
-#[test]
-fn a_wording_two_document_identities_hold_links_nowhere() {
-    let with = |alias: &str, id: &str, originals: &[&str]| ExportedIdentity {
-        id: id.into(),
-        ..identity(alias, Category::Person, originals)
-    };
-    let project = [with("PERSON_1", "a", &["J. L. Penrow", "Penrow"])];
-    let document = [
-        (1, with("PERSON_1", "b", &["Penrow"])),
-        (2, with("PERSON_2", "c", &["M. K. Penrow", "Penrow"])),
-    ];
-    let plan = plan_join(&project, &document, &[], Linking::ByWording);
-    assert!(plan.keys.is_empty(), "neither takes J. L. Penrow's id");
-    assert_eq!(plan.unmatched.len(), 1);
 }
 
 /// Review of #1531: a wording two seeded identities hold is proposed as an

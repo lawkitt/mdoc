@@ -344,8 +344,6 @@ impl Review {
             revision: Default::default(),
             awaiting_discovery: saved.awaiting_discovery,
             scanned: Default::default(),
-            merged_away: Default::default(),
-            merges_sent: Default::default(),
             grouped: Default::default(),
             left_off: Default::default(),
         };

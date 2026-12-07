@@ -260,10 +260,8 @@ final class AppModel {
     }
 
     /// A save that followed taps ended: the lists show the document as
-    /// saved, and a document whose Project changed elsewhere shows its review
-    /// as joined again; a toast says when names an Undo took apart stay
-    /// merged. A failure shows on the document, or over whatever
-    /// shows once it is closed.
+    /// saved, and its reply restores from the names as saved now. A failure
+    /// shows on the document, or over whatever shows once it is closed.
     func saved(_ event: SaveEvent) {
         switch event {
         case .saved(let id):

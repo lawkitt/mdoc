@@ -22,8 +22,12 @@ pub use history::StepKind;
 pub(crate) use history::{Focus, Step};
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
-    Category, Detection, IdentitySnapshot, Review, merge_hints::MergeHint, names::Translation,
-    restore::ExportedIdentity, saved::v3::SavedReview, tracking::ReplacementPlan,
+    Category, Detection, IdentitySnapshot, Review,
+    merge_hints::MergeHint,
+    names::{NameId, Translation},
+    restore::ExportedIdentity,
+    saved::v3::SavedReview,
+    tracking::ReplacementPlan,
 };
 use mdoc_vault::names::{Incoming, IncomingName};
 use std::{
@@ -80,9 +84,9 @@ pub(crate) struct ReviewText {
     base: Option<history::Saved>,
     /// The step in progress's edits, one sorted batch per transaction.
     edits: Vec<Vec<SourceEdit>>,
-    /// Merge hints dismissed here or in the Project, by the wordings that
-    /// matched (`MergeHint::pair`).
-    dismissed: HashSet<(Arc<str>, Arc<str>)>,
+    /// Merge hints dismissed here or in the Project, by their two names'
+    /// ids (`Project::dismissed_hint_ids`, #1527 Decision 82).
+    dismissed: HashSet<(NameId, NameId)>,
     /// Mention ids that survive changes (`ids`).
     pub ids: ids::MentionIds,
     /// The text's hash, taken when it changes: an app keeps what it built
@@ -90,10 +94,9 @@ pub(crate) struct ReviewText {
     pub text_revision: u64,
     /// The run of typing the next typed edit may join (`typing`).
     typing: typing::Run,
-    /// Where the review's new identities get their id and alias: its
-    /// Project's mapping, or its own while Unfiled. A review that replaces
-    /// this one asks it too.
-    numbers: ReviewDoor,
+    /// Where the review's names live: its owner's table, or a stand-in
+    /// until it has one. A review that replaces this one asks it too.
+    door: ReviewDoor,
     /// The last Undo or Redo its names refused: another document changed
     /// a name since (#1645). Until the next step.
     pub(super) refused: Option<String>,
@@ -128,7 +131,7 @@ impl ReviewText {
         };
         let text = document.text.clone();
         document.review.refresh(&text);
-        document.set_numbers(ReviewDoor::default());
+        document.set_door(ReviewDoor::default());
         document
     }
 
@@ -150,8 +153,8 @@ impl ReviewText {
         door: ReviewDoor,
         admit: impl FnOnce(&Incoming) -> Result<Translation, CoreError>,
     ) -> Result<(), CoreError> {
-        let ReviewDoor::StandIn(local) = &self.numbers else {
-            self.set_numbers(door);
+        let ReviewDoor::StandIn(local) = &self.door else {
+            self.set_door(door);
             return Ok(());
         };
         // A table that held names before brings those this review lacks
@@ -181,7 +184,7 @@ impl ReviewText {
         // Nothing to translate: the review goes on over the table as it
         // is, its Undo and the scan and discovery it owes with it.
         if names.is_empty() {
-            self.set_numbers(door);
+            self.set_door(door);
             if held {
                 self.propose_door_names();
             }
@@ -207,7 +210,7 @@ impl ReviewText {
                 .collect(),
         };
         let by = admit(&incoming)?;
-        self.set_numbers(door);
+        self.set_door(door);
         // Every name kept its id and wording numbers and shows as it did
         // (an Unfiled first save): the review goes on over the table as it
         // is, its Undo and the discovery it owes with it.
@@ -259,7 +262,7 @@ impl ReviewText {
                 mdoc_pii::saved::RestoreError::Mismatch.to_string(),
             ));
         }
-        let door = self.numbers.clone();
+        let door = self.door.clone();
         let names = door.names();
         let alias = |id: &str| names.shown(id).map(|name| name.alias);
         // A reopen or an admission is no move: what it leaves off stays
@@ -280,7 +283,7 @@ impl ReviewText {
             let dismissed = std::mem::take(&mut self.dismissed);
             *self = Self::new(text);
             self.dismissed = dismissed;
-            self.set_numbers(door);
+            self.set_door(door);
         }
         self.reopen(saved)
     }
@@ -294,27 +297,27 @@ impl ReviewText {
             text_revision: self.text_revision,
             ..Default::default()
         };
-        let names = self.numbers.names();
+        let names = self.door.names();
         reopened.review = Review::restore_names(saved, &reopened.text, names, reopened.history)
             .map_err(|error| CoreError::review(error.to_string()))?;
-        reopened.set_numbers(self.numbers.clone());
+        reopened.set_door(self.door.clone());
         reopened.dismissed = std::mem::take(&mut self.dismissed);
         *self = reopened;
         self.sync_ids();
         Ok(())
     }
 
-    /// The review asks `numbers` for new identities from now on.
     /// Whether its names are still its stand-in's, not yet a table's.
     pub(crate) fn stands_in(&self) -> bool {
-        matches!(self.numbers, ReviewDoor::StandIn(_))
+        matches!(self.door, ReviewDoor::StandIn(_))
     }
 
-    pub(crate) fn set_numbers(&mut self, numbers: ReviewDoor) {
-        numbers.attach(&mut self.review);
-        self.followed = numbers.names().revision();
+    /// The review asks `door` for its names from now on.
+    pub(crate) fn set_door(&mut self, door: ReviewDoor) {
+        door.attach(&mut self.review);
+        self.followed = door.names().revision();
         self.rendered = self.followed;
-        self.numbers = numbers;
+        self.door = door;
     }
 
     /// Its door's table as it is now, followed (#1696): a rename, merge,
@@ -324,7 +327,7 @@ impl ReviewText {
     /// reaches later is brought in line too. False when its door has not
     /// changed since it last followed.
     pub(crate) fn follow(&mut self) -> Result<bool, CoreError> {
-        let door = self.numbers.names();
+        let door = self.door.names();
         door.reload()
             .map_err(|error| CoreError::review(error.to_string()))?;
         let revision = door.revision();
@@ -392,7 +395,7 @@ impl ReviewText {
     /// `left_off` names: a mark here Undo took back stays off until
     /// another document names it (#1527 Decision 55).
     pub(crate) fn propose_door_names_but(&mut self, left_off: &[mdoc_pii::names::NameRef]) {
-        let door = self.numbers.names();
+        let door = self.door.names();
         let off: Vec<(String, Arc<str>)> = (left_off.iter())
             .filter_map(|at| {
                 let view = door.name(&at.name)?;
@@ -423,12 +426,12 @@ impl ReviewText {
 
     /// Every alias its door's names hold now or held.
     pub(crate) fn door_aliases(&self) -> Vec<String> {
-        self.numbers.aliases()
+        self.door.aliases()
     }
 
     /// Every name its door holds, as a restore map takes them.
     pub(crate) fn door_identities(&self) -> Vec<mdoc_pii::restore::ExportedIdentity> {
-        self.numbers.identities()
+        self.door.identities()
     }
 
     /// Every mention's range, proposed, replaced or kept, in source order.
@@ -720,16 +723,25 @@ impl ReviewText {
 
     // ---- Merge hints --------------------------------------------------------
 
-    /// Merge hints without the dismissed ones
-    /// (`MappingUi::hint_dismissed`).
+    /// Merge hints without the dismissed ones.
     pub fn merge_hints(&self) -> Vec<MergeHint> {
         let mut hints = self.review.merge_hints();
         hints.retain(|hint| {
-            let (a, b) = &hint.pair;
-            !self.dismissed.contains(&(a.clone(), b.clone()))
-                && !self.dismissed.contains(&(b.clone(), a.clone()))
+            !(self.hint_ids(hint)).is_some_and(|(a, b)| {
+                self.dismissed.contains(&(a.clone(), b.clone())) || self.dismissed.contains(&(b, a))
+            })
         });
         hints
+    }
+
+    /// The ids of a hint's two names, `from`'s first.
+    fn hint_ids(&self, hint: &MergeHint) -> Option<(NameId, NameId)> {
+        let id = |identity| {
+            (self.review.identity(identity))
+                .map(|i| i.key.clone())
+                .filter(|key| !key.is_empty())
+        };
+        Some((id(hint.from)?, id(hint.into)?))
     }
 
     /// × on the hint from `from` into `into`: it stays hidden, and saving
@@ -739,28 +751,22 @@ impl ReviewText {
             .merge_hints()
             .into_iter()
             .find(|hint| hint.from == from && hint.into == into)
+            .and_then(|hint| self.hint_ids(&hint))
             .ok_or_else(|| CoreError::review("That hint is no longer shown."))?;
-        self.dismissed.insert(hint.pair);
+        self.dismissed.insert(hint);
         Ok(())
     }
 
-    /// Hints the Project's documents dismissed (`dismiss_project_hints`).
-    pub fn dismiss_pairs(&mut self, pairs: &[(String, String)]) {
-        for (a, b) in pairs {
-            self.dismissed
-                .insert((Arc::from(a.as_str()), Arc::from(b.as_str())));
-        }
+    /// Hints the Project's documents dismissed (`Project::dismissed_hint_ids`).
+    pub fn dismiss_ids(&mut self, ids: &[(NameId, NameId)]) {
+        self.dismissed.extend(ids.iter().cloned());
     }
 
-    /// Every dismissed pair, sorted, for the Project (`dismissed_hint_pairs`).
-    pub fn dismissed_pairs(&self) -> Vec<(String, String)> {
-        let mut pairs: Vec<_> = self
-            .dismissed
-            .iter()
-            .map(|(a, b)| (a.to_string(), b.to_string()))
-            .collect();
-        pairs.sort_unstable();
-        pairs
+    /// Every dismissed pair of ids, sorted, for the Project.
+    pub fn dismissed_ids(&self) -> Vec<(NameId, NameId)> {
+        let mut ids: Vec<_> = self.dismissed.iter().cloned().collect();
+        ids.sort_unstable();
+        ids
     }
 
     // ---- Transitions --------------------------------------------------------
@@ -1816,9 +1822,10 @@ mod tests {
         assert_eq!(document.review.merge_hints().len(), 1);
         assert_eq!(document.undo.len(), steps, "no step");
         assert!(document.dismiss_hint(from, into).is_err(), "hidden already");
-        // The Project keeps it hidden in another document.
+        // A reopened review keeps it hidden by its names' ids.
         let mut other = hinted();
-        other.dismiss_pairs(&document.dismissed_pairs());
-        assert!(other.merge_hints().is_empty());
+        assert_eq!(other.merge_hints().len(), 1);
+        other.dismiss_ids(&document.dismissed_ids());
+        assert_eq!(other.merge_hints().len(), 1, "another table's names");
     }
 }

@@ -3725,15 +3725,12 @@ fn a_mark_taken_back_is_not_known_and_redo_knows_it_again() {
     let marked = review.identity_snapshot();
     take_back(&mut review, source, before.clone());
     assert!(known(&review).is_empty());
-    assert_eq!(review.cancelled_wordings(), ["lease"]);
     assert_eq!(review.proposed_wording_category("lease"), None);
     let reopened = Review::restore(review.save(), source, 0).unwrap();
     assert!(known(&reopened).is_empty());
-    assert_eq!(reopened.cancelled_wordings(), review.cancelled_wordings());
 
     take_back(&mut review, source, marked);
     assert_eq!(known(&review), ["lease"]);
-    assert!(review.cancelled_wordings().is_empty());
     assert_eq!(review.remaining(), 2);
 
     take_back(&mut review, source, before);
@@ -3768,7 +3765,6 @@ fn a_mark_taken_back_keeps_what_was_known_already() {
     review.keep(id, Some(at));
     take_back(&mut review, source, before);
     assert_eq!(known(&review), ["Boris Ivanov"]);
-    assert!(review.cancelled_wordings().is_empty());
     // A Project's.
     let names = ingest_names(source, &["Anna Petrova"]).export_identities();
     let mut project = Review::default();
@@ -3776,19 +3772,12 @@ fn a_mark_taken_back_keeps_what_was_known_already() {
     let before = mark(&mut project, source, "Anna Petrova", Category::Person);
     take_back(&mut project, source, before);
     assert_eq!(known(&project), ["Anna Petrova"]);
-    // A Project's whose join was undone.
-    let mut joined = Review::default();
-    let before = joined.identity_snapshot();
-    joined.seed_on_step(&names, source);
-    take_back(&mut joined, source, before);
-    assert_eq!(known(&joined), ["Anna Petrova"]);
     // One still replaced.
     let mut replaced = Review::default();
     let before = mark(&mut replaced, source, "Boris Ivanov", Category::Person);
     let text = crate::restore::tests::apply_pending(&mut replaced, source, 1);
     take_back(&mut replaced, &text, before);
     assert_eq!(known(&replaced), ["Boris Ivanov"]);
-    assert!(replaced.cancelled_wordings().is_empty());
     assert_eq!(replaced.export_identities().len(), 1);
 }
 
@@ -4277,9 +4266,9 @@ fn a_name_rekeyed_back_never_absorbs_its_own_key() {
         let group = review.add_manual(source, range, Category::Person).unwrap();
         review.variant_identity(group).unwrap()
     };
-    let (ann, bob) = (id(&mut review, 0..3), id(&mut review, 8..11));
+    let ann = id(&mut review, 0..3);
+    id(&mut review, 8..11);
     let key = review.identity(ann).unwrap().key.clone();
-    let bob_key = review.identity(bob).unwrap().key.clone();
     review.rekey(ann, "the Project's").unwrap();
     review.rekey(ann, &key).unwrap();
     let own = |review: &Review| {
@@ -4288,17 +4277,6 @@ fn a_name_rekeyed_back_never_absorbs_its_own_key() {
             .map(|e| e.absorbed)
     };
     assert_eq!(own(&review), Some(vec!["the Project's".to_string()]));
-    let before = review.identity_snapshot();
-    review.merge_identity(ann, bob).unwrap();
-    let ops = review.merge_ops();
-    assert_eq!(ops.len(), 1);
-    assert_eq!(
-        (ops[0].0.id.as_str(), ops[0].1.as_str()),
-        (key.as_str(), bob_key.as_str())
-    );
-    review.restore_identity_snapshot(before);
-    assert!(review.merge_ops().is_empty(), "undone: no merge stands");
-    assert_eq!(review.split_keys(), [key], "undone: the mapping splits it");
 }
 
 /// Review of seed 4164's fix: a review saved, or a name list exported, by an
