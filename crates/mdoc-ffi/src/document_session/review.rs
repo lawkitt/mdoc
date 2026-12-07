@@ -279,6 +279,12 @@ impl ReviewText {
             .collect();
         let (mut saved, text) = saved.translated(&self.text, by, &alias);
         saved.left_off = left_off;
+        // A hint dismissed here stays dismissed under the names `by` gives
+        // (Codex on #1704, finding 2).
+        let to = |id: NameId| by.names.get(&id).cloned().unwrap_or(id);
+        self.dismissed = (std::mem::take(&mut self.dismissed).into_iter())
+            .map(|(a, b)| (to(a), to(b)))
+            .collect();
         if text != self.text {
             let dismissed = std::mem::take(&mut self.dismissed);
             *self = Self::new(text);

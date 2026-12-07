@@ -908,14 +908,6 @@ impl Review {
     /// original becomes a known wording proposed with its existing alias.
     /// Returns the new identity ids, in the order of `identities`.
     pub fn seed(&mut self, identities: &[ExportedIdentity], source: &str) -> Vec<u64> {
-        self.seed_with(identities, source, false)
-    }
-    fn seed_with(
-        &mut self,
-        identities: &[ExportedIdentity],
-        source: &str,
-        on_step: bool,
-    ) -> Vec<u64> {
         self.revision.advance();
         let mut ids = Vec::with_capacity(identities.len());
         // A wording two of them hold names neither: it is proposed as its
@@ -971,9 +963,8 @@ impl Review {
             };
             ids.push(id);
             for original in &exported.originals {
-                if !on_step
-                    && let Some(group) = (self.candidates.by_original(original))
-                        .filter(|group| self.cancelled_mark(*group))
+                if let Some(group) = (self.candidates.by_original(original))
+                    .filter(|group| self.cancelled_mark(*group))
                 {
                     // Linked to a name it holds: its door has the name.
                     let Ok(mark) = self.set_aside_mark(group, exported.category, Some(id)) else {
@@ -985,13 +976,7 @@ impl Review {
                     }
                     continue;
                 }
-                if let Some(group) = self.candidates.by_original(original) {
-                    // A proposal an undone join withdrew returns on this
-                    // step, for the identity seeded now; a Keep stays.
-                    if on_step && self.withdrawn(group) {
-                        self.set_kept(group, false);
-                        let _ = self.assign_variant(group, id);
-                    }
+                if self.candidates.by_original(original).is_some() {
                     continue;
                 }
                 // One its door refuses a name is not proposed, nor asked
@@ -1018,7 +1003,7 @@ impl Review {
                     mentions: Vec::new(),
                     source_variant: None,
                     kept: false,
-                    keep_default: on_step,
+                    keep_default: false,
                     priority: 0,
                     detected: false,
                     recognizer: None,
@@ -1028,9 +1013,6 @@ impl Review {
                     own: None,
                     surname: false,
                 });
-                if on_step {
-                    self.set_kept(self.next_id, false);
-                }
                 self.remember_normalized(original, exported.category, id);
             }
         }
