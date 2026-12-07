@@ -47,6 +47,7 @@ pub(crate) fn written(
         .chain(review.pending.iter().map(|c| &c.range))
         .chain(review.applied.iter().map(|a| &a.range))
         .chain(review.assignments.iter().map(|a| &a.range))
+        .chain(review.exclusions.iter().map(|e| &e.range))
         .cloned()
         .collect();
     let mut wordings = Vec::new();

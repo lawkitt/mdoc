@@ -609,6 +609,39 @@ fn cues_are_read_as_format_3s() {
     assert_eq!(reasons, [&Reason::DoesNotOpen]);
 }
 
+/// Review of #1683, finding 5: a cue is read at a Keep or Not a name
+/// range too, as `by_name` reads it, so one anchored there comes.
+#[test]
+fn a_cue_at_an_exclusion_comes() {
+    let mut names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    names.not_names.push(mdoc_vault::NotName {
+        document: "d1".into(),
+        identity: "a".into(),
+        wording: "Annie".into(),
+    });
+    let text = "PERSON_1 met Dr Annie.";
+    let mut saved = review(
+        text,
+        &[seen(
+            "a",
+            "PERSON_1",
+            Category::Person,
+            &["Anna Petrova", "Annie"],
+        )],
+    );
+    saved["variants"][0]["cues"] = json!([{"Before": "met dr"}]);
+    let answer = admitted(&project_of(&names, &[(text, saved)]));
+    assert_eq!(answer.failed, []);
+    let review = &answer.documents[0].1.review;
+    let exclusions: Vec<_> = review.exclusions.iter().map(|e| e.range.clone()).collect();
+    assert_eq!(exclusions, [16..21]);
+    let cues: Vec<_> = review.wordings.iter().map(|w| w.cues.clone()).collect();
+    assert!(
+        cues.contains(&Some(vec![v3::Cue::Before(16)])),
+        "{cues:?}"
+    );
+}
+
 /// A spelling the user moved to another name keeps the name it came
 /// from as its seed, as `save_names` writes it (Decision 98).
 #[test]
