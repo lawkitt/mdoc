@@ -817,7 +817,7 @@ impl Run<'_> {
     /// The identities of `document`'s review with an id, by alias.
     fn identities(&mut self, view: &Entity<DocumentView>) -> Vec<ExportedIdentity> {
         let mut identities: Vec<_> = (view
-            .read_with(self.cx, |view, _| view.pii.review().export_identities()))
+            .read_with(self.cx, |view, _| view.pii.review().known_names()))
         .into_iter()
         .filter(|e| !e.id.is_empty())
         .collect();
@@ -981,7 +981,7 @@ impl Run<'_> {
             let Some(view) = self.view(member) else {
                 continue;
             };
-            let exported = view.read_with(self.cx, |view, _| view.pii.review().export_identities());
+            let exported = view.read_with(self.cx, |view, _| view.pii.review().known_names());
             for e in &exported {
                 if e.id == target.id || e.absorbed.contains(&target.id) {
                     forgotten.extend(names_of(e));
@@ -1028,7 +1028,7 @@ impl Run<'_> {
                 (
                     view.project.link().map(|link| link.id.clone()),
                     view.lifecycle.ready(),
-                    review.export_identities(),
+                    review.known_names(),
                     groups,
                 )
             });
@@ -1415,7 +1415,7 @@ impl Run<'_> {
             let (member, identities) = view.read_with(self.cx, |view, _| {
                 (
                     view.project.link().map(|link| link.id.clone()),
-                    view.pii.review().export_identities(),
+                    view.pii.review().known_names(),
                 )
             });
             if member.as_deref() != Some(project) {
@@ -1680,9 +1680,8 @@ impl Run<'_> {
             return Ok(());
         }
         self.world.reached.copies += 1;
-        let map = RestoreMap::new(
-            view.read_with(self.cx, |view, _| view.pii.review().export_identities()),
-        );
+        let map =
+            RestoreMap::new(view.read_with(self.cx, |view, _| view.pii.review().known_names()));
         self.check_copy(document, "Copy for AI", &copied, &map)
     }
 
@@ -1777,7 +1776,7 @@ impl Run<'_> {
             let (text, identities, ready) = view.read_with(self.cx, |view, cx| {
                 (
                     view.editor.read(cx).text().to_owned(),
-                    view.pii.review().export_identities(),
+                    view.pii.review().known_names(),
                     view.lifecycle.ready(),
                 )
             });

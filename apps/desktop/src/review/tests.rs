@@ -5,7 +5,7 @@ use crate::{
     ui::style::Theme,
 };
 use gpui::{App, Context, Entity, Focusable, Window, px};
-use mdoc_pii::{Category, Review};
+use mdoc_pii::{Category, Review, names::Names};
 use mdoc_store::{document::Document, settings};
 use std::{
     ops::Range,
@@ -56,7 +56,7 @@ fn forgetting_a_project_identity_rejects_an_older_scan_result(cx: &mut gpui::Tes
             }]),
             cx,
         );
-        assert!(app.pii.review.export_identities().is_empty());
+        assert!(live_names(app).is_empty());
         assert_eq!(app.editor.read(cx).text(), "Anna");
     });
 }
@@ -2266,7 +2266,7 @@ fn merge_hint_live_panel_merge_undo_and_dismiss(cx: &mut gpui::TestAppContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(cx.debug_bounds(merge).is_none());
     app.update(cx, |app, cx| {
-        let identities = app.pii.review.export_identities();
+        let identities = live_names(app);
         assert_eq!(identities.len(), 1);
         assert_eq!(identities[0].alias, "PERSON_1");
         assert_eq!(identities[0].wording(), "Maya Bennett");
@@ -2284,17 +2284,13 @@ fn merge_hint_live_panel_merge_undo_and_dismiss(cx: &mut gpui::TestAppContext) {
         cx.debug_bounds(merge).is_some(),
         "one Undo restores the hint"
     );
-    app.update(cx, |app, _| {
-        assert_eq!(app.pii.review.export_identities().len(), 2)
-    });
+    app.update(cx, |app, _| assert_eq!(live_names(app).len(), 2));
     let button = cx.debug_bounds(dismiss).unwrap().center();
     cx.simulate_click(button, Default::default());
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(cx.debug_bounds(merge).is_none());
-    app.update(cx, |app, _| {
-        assert_eq!(app.pii.review.export_identities().len(), 2)
-    });
+    app.update(cx, |app, _| assert_eq!(live_names(app).len(), 2));
     // Dismissals are unordered pairs and live outside undo history.
     app.update(cx, |app, _| {
         let (from, into) = app.hint_names(&hint).unwrap();
@@ -2359,11 +2355,11 @@ fn merge_hint_applied_alias_keeps_restoring_and_merge_is_one_undo(cx: &mut gpui:
             app.editor.read(cx).text(),
             "PERSON_1 signed. PERSON_1 agreed."
         );
-        let identities = app.pii.review.export_identities();
+        let identities = live_names(app);
         assert_eq!(identities.len(), 1);
-        assert_eq!(identities[0].previous, ["PERSON_2"]);
-        let restored =
-            mdoc_pii::restore::RestoreMap::new(identities.clone()).restore("PERSON_1 met PERSON_2");
+        // PERSON_2 is the merged name's: it restores through the merge.
+        assert_eq!(identities[0].absorbed.len(), 1);
+        let restored = app.pii.review.known_map().restore("PERSON_1 met PERSON_2");
         assert_eq!(restored.unresolved, 0);
         assert_eq!(
             restored
@@ -2373,14 +2369,13 @@ fn merge_hint_applied_alias_keeps_restoring_and_merge_is_one_undo(cx: &mut gpui:
                 .collect::<Vec<_>>(),
             ["Maya Bennett", "Maya Bennett"]
         );
-        // Reopening or reseeding a Project must retain the retired alias for
-        // later replies.
-        let mut reopened = Review::default();
-        reopened.seed(&identities, "Maya Bennett");
-        let map = mdoc_pii::restore::RestoreMap::new(reopened.export_identities());
-        assert_eq!(map.restore("PERSON_2").restored, 1);
-        let next = reopened.new_identity(Category::Person);
-        assert_eq!(reopened.identity(next).unwrap().alias, "PERSON_3");
+        // The table keeps the retired alias for later replies, and never
+        // hands it to a new name.
+        let names = app.pii.memory_names().unwrap();
+        assert_eq!(
+            names.next_alias(Category::Person).as_deref(),
+            Some("PERSON_3")
+        );
     });
     let undo = cx.debug_bounds("replacement-notice-undo").unwrap().center();
     cx.simulate_click(undo, Default::default());
@@ -2390,7 +2385,7 @@ fn merge_hint_applied_alias_keeps_restoring_and_merge_is_one_undo(cx: &mut gpui:
             app.editor.read(cx).text(),
             "PERSON_1 signed. PERSON_2 agreed."
         );
-        assert_eq!(app.pii.review.export_identities().len(), 2);
+        assert_eq!(live_names(app).len(), 2);
     });
 }
 
@@ -2403,22 +2398,14 @@ fn merge_hint_retains_target_primary_for_equal_length_wordings(cx: &mut gpui::Te
     });
     cx.run_until_parked();
     let hint = app.update_in(cx, |app, window, cx| {
-        let identities = ["Павлова Марина", "Марина Павлова"]
-            .into_iter()
-            .enumerate()
-            .map(|(i, name)| mdoc_pii::restore::ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                alias: format!("PERSON_{}", i + 1),
-                previous: vec![],
-                category: Category::Person,
-                custom: false,
-                originals: vec![name.into()],
-            })
-            .collect::<Vec<_>>();
-        app.pii.review.seed(&identities, source);
+        let names = app.pii.memory_names().unwrap();
+        for (i, name) in ["Павлова Марина", "Марина Павлова"].into_iter().enumerate()
+        {
+            let alias = format!("PERSON_{}", i + 1);
+            (names.new_name(Category::Person, &[name], Some(&alias))).unwrap();
+        }
         app.pii.reviewing = true;
-        app.review_changed(cx);
+        app.follow_names(cx);
         app.apply_all_pii(&PiiApplyAll, window, cx);
         let hint = app.pii.review.merge_hints().remove(0);
         assert_eq!(hint.wording.as_ref(), "Павлова Марина");
@@ -2436,7 +2423,7 @@ fn merge_hint_retains_target_primary_for_equal_length_wordings(cx: &mut gpui::Te
     cx.simulate_click(merge, Default::default());
     cx.run_until_parked();
     app.update(cx, |app, _| {
-        let exported = app.pii.review.export_identities();
+        let exported = live_names(app);
         assert_eq!(exported.len(), 1);
         assert_eq!(exported[0].wording(), "Павлова Марина");
         assert_eq!(exported[0].alias, "PERSON_1");
@@ -2817,4 +2804,13 @@ fn a_refused_mark_opens_the_review_panel_to_say_why(cx: &mut gpui::TestAppContex
         assert_eq!(app.pii.error(), Some(refused.as_str()));
         assert!(app.pii.mapping.open);
     });
+}
+
+/// The names its table holds with a wording, none merged into another.
+fn live_names(app: &DocumentView) -> Vec<mdoc_pii::restore::ExportedIdentity> {
+    let known = app.pii.review.known_names();
+    let merged: Vec<_> = (known.iter()).flat_map(|e| e.absorbed.clone()).collect();
+    (known.into_iter())
+        .filter(|e| !merged.contains(&e.id))
+        .collect()
 }

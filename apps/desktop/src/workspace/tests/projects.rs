@@ -1625,14 +1625,21 @@ fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppCont
         let (project, document) = saved_project(&vault);
         // Saved by the app, it has its review: a move carries the names
         // in it.
-        let text = vault.document(&document).unwrap().markdown;
+        // "PERSON_1" replaced "Anna Petrova".
+        use mdoc_pii::names::Names;
         let owner = mdoc_vault::Owner::Project(project.clone());
-        let known = vault.known_identities(&document).unwrap();
-        let mut review = mdoc_pii::Review::default();
-        review.set_names(vault.names_of(&document, &owner).unwrap());
-        let ids = review.seed(&known, &text);
-        review.relink(&text, &known, &ids, 0);
-        let saved = review.save_names(&text).unwrap();
+        let names = vault.names(&owner).unwrap();
+        let anna = names.alias_holder("PERSON_1").unwrap();
+        let name = names.add_wording(&anna, "Anna Petrova").unwrap();
+        let saved = mdoc_pii::saved::v3::SavedReview {
+            applied: vec![mdoc_pii::saved::v3::SavedApplied {
+                id: 1,
+                range: 0..8,
+                name,
+            }],
+            next_id: 2,
+            ..Default::default()
+        };
         vault
             .update_document(&document, |d| d.review = Some(saved))
             .unwrap();

@@ -488,7 +488,7 @@ fn forget_purges_every_name_it_asked_about_from_open_members(cx: &mut TestAppCon
     cx.run_until_parked();
     let held = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, _| {
-            (view.pii.review().export_identities().into_iter())
+            (view.pii.review().known_names().into_iter())
                 .filter(|i| i.id == anna || i.id == twin)
                 .map(|i| i.alias)
                 .collect::<Vec<_>>()
@@ -502,7 +502,7 @@ fn forget_purges_every_name_it_asked_about_from_open_members(cx: &mut TestAppCon
     cx.run_until_parked();
     assert_eq!(held(cx), Vec::<String>::new(), "no Undo gives A back");
     let wordings: Vec<String> = view.read_with(cx, |view, _| {
-        (view.pii.review().export_identities().into_iter())
+        (view.pii.review().known_names().into_iter())
             .flat_map(|i| i.originals)
             .map(|w| w.to_string())
             .collect()

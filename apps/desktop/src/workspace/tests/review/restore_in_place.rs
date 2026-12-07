@@ -724,7 +724,7 @@ fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     let view = active(&tabs, cx);
     let ids = |view: &Entity<DocumentView>, cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
-            (view.read(cx).pii.review().export_identities().into_iter())
+            (view.read(cx).pii.review().known_names().into_iter())
                 .map(|identity| (identity.id, identity.alias))
                 .collect::<Vec<_>>()
         })

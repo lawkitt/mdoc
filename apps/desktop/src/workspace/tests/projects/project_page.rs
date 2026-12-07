@@ -178,7 +178,7 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
         assert!(w.tabs.contains(tab));
         let view = w.tabs.get(tab).unwrap().view().unwrap().read(cx);
         assert!(view.project.link().is_none());
-        assert!(!view.pii.review().export_identities().is_empty());
+        assert!(!view.pii.review().known_names().is_empty());
     });
     assert!(vault(&tabs, cx).project(&id).is_err());
     let text = vault(&tabs, cx)
@@ -500,9 +500,7 @@ fn forgetting_an_unused_seed_cannot_reappear_when_typed_later(cx: &mut TestAppCo
         view.editor
             .update(cx, |editor, cx| editor.set_text(source.clone(), cx));
         view.pii.review_mut().refresh(&source);
-        assert!(
-            !(view.pii.review().export_identities().iter()).any(|identity| identity.alias == alias)
-        );
+        assert!(!(view.pii.review().known_names().iter()).any(|identity| identity.alias == alias));
     });
 }
 
@@ -612,7 +610,7 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
     let view = active(&tabs, cx);
     cx.update(|_, cx| {
         assert_eq!(view.read(cx).editor.read(cx).text(), "PERSON_3");
-        let identities = view.read(cx).pii.review().export_identities();
+        let identities = view.read(cx).pii.review().known_names();
         assert!(
             (identities.iter())
                 .any(|identity| identity.alias == "PERSON_3" && identity.wording() == "Carol")
