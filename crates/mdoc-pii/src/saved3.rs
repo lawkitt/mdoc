@@ -454,15 +454,25 @@ impl Review {
         Ok(saved)
     }
 
-    /// The wordings its replaced occurrences are marks of now. A host
-    /// reads them before an Undo and gives them to [`Self::took_back`]
-    /// after it.
+    /// The wordings it marks now: those of its replaced occurrences, and
+    /// each wording marked by hand and still proposed, not kept, that the
+    /// table holds (#1451, marked by mistake). A proposal a scan or the
+    /// table seeded is no mark. A host reads them before an Undo and gives
+    /// them to [`Self::took_back`] after it.
     pub fn marks(&self) -> Vec<NameRef> {
+        let door = self.names.names.as_ref();
+        let applied =
+            (self.tracking.applied.iter()).filter_map(|applied| applied.step.name.clone());
+        let by_hand = (self.variants().iter())
+            .filter(|variant| variant.priority > 0 && !variant.kept && !variant.mentions.is_empty())
+            .filter_map(|variant| {
+                let key = &self.identity(variant.identity)?.key;
+                number(door, key, &variant.original)
+            });
         let mut marks: Vec<NameRef> = Vec::new();
-        for name in (self.tracking.applied.iter()).filter_map(|applied| applied.step.name.as_ref())
-        {
-            if !marks.contains(name) {
-                marks.push(name.clone());
+        for name in applied.chain(by_hand) {
+            if !marks.contains(&name) {
+                marks.push(name);
             }
         }
         marks

@@ -1574,3 +1574,30 @@ fn took_back_leaves_off_only_marks_gone() {
     review.took_back(vec![ann]);
     assert!(review.save_names(&text).unwrap().left_off.is_empty());
 }
+
+/// A hand mark only proposed, never replaced, is a mark too (#1451's
+/// "marked by mistake"): undone, its wording is left off; marked by hand
+/// again, it is not. A proposal the table seeds is no mark.
+#[test]
+fn an_undone_hand_mark_only_proposed_is_left_off() {
+    let (door, ann) = ann_lee();
+    let text = "Ann Lee signed.";
+    let (mut marked, _) = ann_marked(&door, &ann, text, Vec::new());
+    assert!(marked.marks().is_empty(), "nothing marked yet");
+    marked.add_manual(text, 0..7, Category::Person).unwrap();
+    let before = marked.marks();
+    assert_eq!(before.len(), 1);
+    let wording = door.name(&before[0].name).unwrap().wordings;
+    assert!(
+        wording
+            .iter()
+            .any(|(n, w)| *n == before[0].wording && &**w == "Ann Lee")
+    );
+    // As the Undo left it.
+    let (mut undone, _) = ann_marked(&door, &ann, text, Vec::new());
+    undone.took_back(before.clone());
+    assert_eq!(undone.save_names(text).unwrap().left_off, before);
+    // Marked by hand again, it is not left off.
+    undone.add_manual(text, 0..7, Category::Person).unwrap();
+    assert!(undone.save_names(text).unwrap().left_off.is_empty());
+}
