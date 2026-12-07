@@ -448,6 +448,11 @@ impl VaultCore {
             let review = moved.document.review.as_ref().expect("its review");
             entry.refs = vec![None; entry.text.len()];
             for applied in &review.applied {
+                // The text the move wrote shows each mark as its name is
+                // shown where it went.
+                let shown = door.shown(&applied.name.name).expect("a name");
+                let written = &moved.document.markdown[applied.range.clone()];
+                assert_eq!(written, shown.alias, "{:?}", moved.document.markdown);
                 entry.refs[applied.id as usize] = Some(applied.name.clone());
             }
         }

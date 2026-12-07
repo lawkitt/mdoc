@@ -408,11 +408,6 @@ pub(crate) fn move_names_not_kept(title: &str, error: impl std::fmt::Display) ->
 pub(crate) fn could_not_move(title: &str, error: impl std::fmt::Display) -> String {
     format!("Could not move “{title}”: {error}")
 }
-/// An Undo of a move refused: names changed where it went or where it
-/// left since (#1527 Decision 20).
-pub(crate) fn move_not_undone(title: &str) -> String {
-    format!("“{title}” was not moved back: names changed since the move.")
-}
 /// Where a document went, for the toast.
 pub(crate) const UNFILED: &str = "Unfiled";
 /// The toast after an Undo.

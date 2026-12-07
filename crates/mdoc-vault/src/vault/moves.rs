@@ -123,24 +123,40 @@ impl Vault {
     /// moves it, carrying the move's translation back, so each name
     /// returns to the id it had there; a name the user changed meanwhile
     /// moves as it is now. Every name the move brought stays where it
-    /// went, as replies saved there may name it.
-    ///
-    /// Refused with [`VaultError::ChangedSinceMove`], writing nothing, once
-    /// the Document is no longer where the move put it.
+    /// went, as replies saved there may name it. Never refused for what
+    /// changed since (docs/specs/names-move-undo.md, Undo): moved on since,
+    /// it moves back as an ordinary move; back already, it stays, and the
+    /// answer is where it is.
     pub fn undo_move(&self, undo: &MoveUndo) -> Result<Moved, VaultError> {
         let lock = self.write_lock()?;
         if !is_id(&undo.document) {
             return Err(VaultError::InvalidId);
         }
         let stored: Document = self.load_record(&undo.document)?;
-        if stored.project != undo.went && stored.project != undo.project {
-            return Err(VaultError::ChangedSinceMove);
+        if stored.project == undo.project {
+            let project = (stored.project.as_deref())
+                .map(|id| self.load_record::<Project>(id))
+                .transpose()?;
+            return Ok(Moved {
+                undo: MoveUndo {
+                    document: stored.id.clone(),
+                    project: stored.project.clone(),
+                    went: stored.project.clone(),
+                    back: Translation::default(),
+                },
+                document: stored,
+                project,
+                left: None,
+                renumbered: 0,
+                apart: false,
+            });
         }
+        let back = (stored.project == undo.went).then_some(&undo.back);
         let target = undo
             .project
             .as_deref()
             .map_or(Target::Unfiled, Target::Project);
-        self.move_locked(&lock, &undo.document, target, Some(&undo.back))
+        self.move_locked(&lock, &undo.document, target, back)
     }
 
     /// A review begun before the Vault (on a `MemoryNames`, or a phone's

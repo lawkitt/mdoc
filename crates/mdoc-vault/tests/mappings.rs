@@ -1340,3 +1340,24 @@ fn exported_is_export_of_each_identity() {
         "a's wordings are its group's"
     );
 }
+
+/// Undo of a move is never refused for what changed since
+/// (docs/specs/names-move-undo.md, Undo): moved on since, it moves back
+/// as an ordinary move; moved back by hand since, it finds it home.
+#[test]
+fn undoing_a_move_is_never_refused_for_a_move_since() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (a, document) = saved(&vault, "Nothing.", &[], "A");
+    let (b, _) = saved(&vault, "Nothing.", &[], "B");
+    let (c, _) = saved(&vault, "Nothing.", &[], "C");
+    let first = vault.move_document(&document, Some(&b)).unwrap();
+    vault.move_document(&document, Some(&c)).unwrap();
+    let back = vault.undo_move(&first.undo).unwrap();
+    assert_eq!(back.document.project.as_deref(), Some(a.as_str()));
+    let second = vault.move_document(&document, Some(&b)).unwrap();
+    vault.move_document(&document, Some(&a)).unwrap();
+    let home = vault.undo_move(&second.undo).unwrap();
+    assert_eq!(home.document.project.as_deref(), Some(a.as_str()));
+    assert_eq!(ids_in(&vault, Some(&a)), [document]);
+}

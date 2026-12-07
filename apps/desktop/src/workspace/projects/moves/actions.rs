@@ -401,10 +401,7 @@ impl Workspace {
             }
             Err(error) => {
                 self.projects.moving.remove(&document);
-                self.notices.post(match error {
-                    VaultError::ChangedSinceMove => text::move_not_undone(&title),
-                    error => text::could_not_move(&title, &error),
-                });
+                self.notices.post(text::could_not_move(&title, &error));
                 if let Some(tab) = self.find_document(&DocumentId::Vault(document), None, cx) {
                     self.autosave(tab, window, cx);
                 }

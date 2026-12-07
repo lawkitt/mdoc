@@ -127,10 +127,6 @@ pub enum VaultError {
     /// A move into the Project, or into Unfiled, the document is in.
     #[error("The document is there already.")]
     AlreadyThere,
-    /// The Undo of a move, once names changed where the document went or
-    /// where it left (#1527 Decision 20); nothing was written.
-    #[error("Names changed since the move, so it was not undone.")]
-    ChangedSinceMove,
     /// A move could not line the document's names up with its new
     /// mapping; nothing was written.
     #[error("The document's names could not be lined up: {0}")]
