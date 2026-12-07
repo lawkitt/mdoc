@@ -344,6 +344,49 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     );
 }
 
+/// Forget reads its group again under the write lock: a merge another
+/// handle made while it asked, which this window has not seen, erases
+/// nothing, and Forget asks again (#1706).
+#[gpui::test]
+fn forget_asks_again_when_another_handle_changed_its_group(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = in_project(cx, dir.path());
+    let twin = add_duplicate(&tabs, cx, &id, "PERSON_2", Category::Person, "Anna Petrova");
+    let anna = key_of(&tabs, cx, &id, "PERSON_1");
+    open_names(&tabs, cx, &id);
+
+    click(cx, "project-forget-PERSON_1".into());
+    assert_eq!(
+        cx.pending_prompt().expect("Forget asks").0,
+        "Forget identity “PERSON_1”?"
+    );
+    // While it asks, another handle joins PERSON_2 to PERSON_1.
+    let root = cx.update(|_, cx| tabs.read(cx).vault.vault().unwrap().root().to_path_buf());
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let names = other
+        .names(&mdoc_vault::Owner::Project(id.clone()))
+        .unwrap();
+    crate::names::Names::merge(&*names, &twin, &anna).unwrap();
+    cx.simulate_prompt_answer("Forget Identity");
+    cx.run_until_parked();
+    let kept = table_aliases(&tabs, cx, &id);
+    assert!(kept.iter().any(|a| a == "PERSON_1") && kept.iter().any(|a| a == "PERSON_2"));
+    let (question, detail) = cx.pending_prompt().expect("it asks again");
+    assert_eq!(question, "Forget identities “PERSON_1” and “PERSON_2”?");
+    assert!(
+        detail.starts_with("The identities to forget changed"),
+        "{detail}"
+    );
+
+    cx.simulate_prompt_answer("Forget Identity");
+    cx.run_until_parked();
+    let left = table_aliases(&tabs, cx, &id);
+    assert!(
+        !left.iter().any(|a| a == "PERSON_1" || a == "PERSON_2"),
+        "{left:?}"
+    );
+}
+
 /// #1665 P1: Forget purges every name it asked about from open members.
 /// B saved as merged into A, and A marked Not a name in an open member:
 /// the member forgets A and its Undo history, so no Undo gives the

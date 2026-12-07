@@ -5,7 +5,7 @@
 use super::state::{Place, Segment};
 use super::{ProjectPage, header_control};
 use crate::document::markdown_search::{SearchInput, SearchInputEvent};
-use crate::names::{NameError, Names};
+use crate::names::{NameError, NameId, Names};
 use crate::workspace::ProjectLink;
 use crate::workspace::Workspace;
 use crate::workspace::projects::text;
@@ -185,15 +185,17 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             if answer.await.ok() == Some(0) {
                 let _ = this.update_in(cx, |this, window, cx| {
-                    let mut group = this.name_group(&id, &identity);
-                    group.sort();
-                    if group != asked {
+                    // The group is read again under the write lock: one
+                    // another window or handle changed meanwhile asks again.
+                    let names = [identity.clone()];
+                    if !this.forget_project_identities(&id, &names, Some(&asked), cx) {
+                        if let Some(table) = this.project_names(&id) {
+                            let _ = table.reload();
+                        }
                         this.project_names_changed(&id, cx);
                         this.ask_forget_project_identity(&id, &identity, &alias, true, window, cx);
                         return;
                     }
-                    // A merge made in the names list goes with it too.
-                    this.forget_project_identities(&id, &group, true, cx);
                     this.forget_project_name(&id, &identity, cx);
                     if let Some(page) = this.project_ui.page.as_ref().filter(|page| page.id == id) {
                         window.focus(&page.add.read(cx).focus_handle(cx), cx);
@@ -212,27 +214,29 @@ impl Workspace {
         identity: &str,
         cx: &mut Context<Self>,
     ) {
-        self.forget_project_identities(id, &[identity.to_string()], false, cx);
+        self.forget_project_identities(id, &[identity.to_string()], None, cx);
     }
 
     /// Forget `names` of Project `id` in its table, each with the names
     /// merged into it (#1527 Decision 16). What the open members purge is
     /// taken before anything is erased (#1665): erasing one name can leave
     /// another with nothing left to erase, and it goes all the same.
-    /// `confirmed`: the members purge even when the table had nothing left
-    /// to erase.
+    /// `confirmed`: the group its prompt showed, one name's: the table
+    /// forgets it only while it is that group (#1706), else nothing is
+    /// erased and this answers false; the members purge even when the
+    /// table had nothing left to erase.
     fn forget_project_identities(
         &mut self,
         id: &str,
         names: &[String],
-        confirmed: bool,
+        confirmed: Option<&[NameId]>,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let Some(table) = self.project_names(id) else {
-            return;
+            return true;
         };
-        let mut ids: Vec<String> = Vec::new();
-        for name in names {
+        let mut ids: Vec<String> = confirmed.map(<[_]>::to_vec).unwrap_or_default();
+        for name in names.iter().filter(|_| confirmed.is_none()) {
             for linked in self.name_group(id, name) {
                 if !ids.contains(&linked) {
                     ids.push(linked);
@@ -244,17 +248,22 @@ impl Workspace {
         // the members as they were.
         let before = table.revision();
         for name in names {
-            match table.forget(name) {
+            let forgot = match confirmed {
+                Some(shown) => table.forget_seen(name, shown),
+                None => table.forget(name),
+            };
+            match forgot {
                 Ok(()) | Err(NameError::Unknown(_) | NameError::Forgotten(_)) => {}
+                Err(NameError::Changed) if confirmed.is_some() => return false,
                 Err(error) => {
                     self.notices.post(text::names_not_written(&error));
                     cx.notify();
-                    return;
+                    return true;
                 }
             }
         }
-        if table.revision() == before && !confirmed {
-            return;
+        if table.revision() == before && confirmed.is_none() {
+            return true;
         }
         let exported = crate::names::exported(&table.table());
         let ids: Vec<String> = group.iter().map(|name| name.id.clone()).collect();
@@ -277,6 +286,7 @@ impl Workspace {
         // A reply on show restores with the names as they are now.
         self.refresh_reply_page(cx);
         cx.notify();
+        true
     }
 
     pub(in crate::workspace) fn show_project_page(
