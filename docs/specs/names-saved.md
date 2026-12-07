@@ -37,13 +37,15 @@ pub struct SavedWording {
     pub detected: bool,
     pub recognizer: Option<Recognizer>,
     pub mid_sentence: bool,
-    pub cues: Option<Vec<Cue>>,
+    pub cues: Option<Vec<Cue>>, // None: every mention counts
     pub managed: bool,
     pub own: Option<NameRef>,
+    pub seed: Option<NameRef>, // a user link: the name it moved from
     pub automatic: bool,
     pub every_mention: bool,
     pub surname: bool,
 }
+pub enum Cue { Before(usize), After(usize) } // where a label is read
 pub struct SavedMention { pub id: u64, pub wording: u64, pub range: Range<usize> }
 pub struct SavedApplied { pub id: u64, pub range: Range<usize>, pub name: NameRef }
 pub struct SavedAssignment { pub id: u64, pub range: Range<usize>, pub name: NameId }
@@ -55,6 +57,7 @@ pub struct SavedExclusion {
 }
 
 impl Review {
+    pub fn save(&self, text: &str) -> Result<SavedReview, Unrecorded>;
     pub fn restore(saved: SavedReview, text: &str, names: Arc<dyn Names>,
         history: u64) -> Result<Self, RestoreError>;
     pub fn render(&self, text: &str) -> Vec<(Range<usize>, String)>;
@@ -67,6 +70,16 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
 - A pending mention's and an exclusion's wording is the text at its range;
   an applied occurrence's alias is the text at its range, and its wording
   is `name.wording` in the table.
+- A date of birth's cue keeps a kind and a position, never its label's
+  text (Decision 97): `Before(at)` is the label `text` reads before `at`,
+  `After(at)` the one it reads after. A save places each label at the
+  first of the review's own range starts (`Before`) or ends (`After`)
+  where `text` reads it, so `save` takes the text it is saved with. A
+  label read at none of them saves the wording's cues as `None`: every
+  mention counts, never fewer than before.
+- A user link keeps its `seed`, the name its spelling was moved from
+  (Decision 98), so the review reads it as reassigned after a reopen; a
+  link propagation made has none.
 - A wording no name was picked for keeps its category, which neither the
   table nor the text holds for it; a category is no alias and no wording.
 - Format 2's `identities`, `steps`, `normalized`, `occupied_tokens`,
@@ -75,10 +88,10 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   its `category` once it has a name are not stored: each is read from
   the table or the text.
 - Its fields are public plain data, so the converter builds one.
-- `restore` checks that every range lies on character boundaries, that
-  each list is in source order, that applied ranges do not overlap and
-  each holds a `valid_replacement`, and that every id is a name of the
-  table.
+- `restore` checks that every range and cue position lies on character
+  boundaries, that each list is in source order, that applied ranges do
+  not overlap and each holds a `valid_replacement`, and that every id is a
+  name of the table.
 - `UnknownName` and `Mismatch` open no review, and no save replaces a
   review that did not open, because it is the only record of what the
   document's aliases stand for.

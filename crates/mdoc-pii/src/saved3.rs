@@ -10,9 +10,11 @@ use super::{
     SavedCandidate, SavedExclusion as Exclusion2, SavedPolicy, SavedReview as Saved2, SavedStep,
     SavedVariant, fits,
 };
-pub use crate::discovery::Cue;
+/// A date of birth's label as format 2 keeps it: its text.
+pub use crate::discovery::Cue as Label;
 use crate::{
     Category, Identity, Recognizer, Review,
+    discovery::{cue_after, cue_before},
     identities::normalization_key,
     names::{NameId, NameRef, NameView, Names, Translation},
     tracking::{ReplacementPlan, StepName},
@@ -88,14 +90,72 @@ pub struct SavedWording {
     pub detected: bool,
     pub recognizer: Option<Recognizer>,
     pub mid_sentence: bool,
+    /// Where the labels a date of birth counts its mentions after are read
+    /// (Decision 97). `None`: every mention counts.
     pub cues: Option<Vec<Cue>>,
     pub managed: bool,
     /// A managed surname's fallback: its name, never a wording of it
     /// (Decision 100).
     pub own: Option<NameId>,
+    /// A spelling the user moved to another name: the name it came from
+    /// (Decision 98).
+    pub seed: Option<NameRef>,
     pub automatic: bool,
     pub every_mention: bool,
     pub surname: bool,
+}
+
+/// Where a date of birth's label is read (Decision 97): before the text
+/// at a position, as a label before the date is, or after it, as one after
+/// the date is. Never the label's text, which may be a name's wording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cue {
+    Before(usize),
+    After(usize),
+}
+
+impl Cue {
+    fn at(self) -> usize {
+        match self {
+            Self::Before(at) | Self::After(at) => at,
+        }
+    }
+
+    /// The label `text` reads here.
+    fn label(self, text: &str) -> Label {
+        match self {
+            Self::Before(at) => Label::Before(cue_before(text, at)),
+            Self::After(at) => Label::After(cue_after(text, at)),
+        }
+    }
+
+    /// `labels` as positions of `text`: each at the first of `ranges`, in
+    /// source order, where `text` reads it, a label before at a range's
+    /// start and one after at its end. `None` when one reads at none of
+    /// them: a wording saved so counts every mention, never fewer than
+    /// before.
+    pub fn placed(labels: &[Label], text: &str, ranges: &[Range<usize>]) -> Option<Vec<Self>> {
+        let positions = |at: fn(&Range<usize>) -> usize| {
+            let mut positions: Vec<usize> = (ranges.iter().map(at))
+                .filter(|&at| text.is_char_boundary(at))
+                .collect();
+            positions.sort_unstable();
+            positions.dedup();
+            positions
+        };
+        let (starts, ends) = (positions(|r| r.start), positions(|r| r.end));
+        (labels.iter())
+            .map(|label| {
+                let (positions, cue): (&[usize], fn(usize) -> Self) = match label {
+                    Label::Before(_) => (&starts, Self::Before),
+                    Label::After(_) => (&ends, Self::After),
+                };
+                (positions.iter())
+                    .map(|&at| cue(at))
+                    .find(|cue| cue.label(text) == *label)
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -142,15 +202,16 @@ impl std::fmt::Display for Unrecorded {
 
 impl std::error::Error for Unrecorded {}
 
-/// `saved`, this open review's own format 2, by name: its identities' ids
-/// are names of `names`, which it reads and never writes. A wording names
-/// the first of its keys whose live name holds it; one only forgotten
-/// names held is left out, with its mentions, and one no name holds keeps
-/// its category instead. A replaced occurrence names `taken[id]`, the name
-/// its step took it from, while that is the table's; a pinned one the door
-/// refused a name is [`Unrecorded`].
+/// `saved`, this open review's own format 2 over `text`, by name: its
+/// identities' ids are names of `names`, which it reads and never writes.
+/// A wording names the first of its keys whose live name holds it; one
+/// only forgotten names held is left out, with its mentions, and one no
+/// name holds keeps its category instead. A replaced occurrence names
+/// `taken[id]`, the name its step took it from, while that is the table's;
+/// a pinned one the door refused a name is [`Unrecorded`].
 fn by_name(
     saved: &Saved2,
+    text: &str,
     names: &dyn Names,
     taken: &HashMap<u64, Option<NameRef>>,
 ) -> Result<SavedReview, Unrecorded> {
@@ -200,6 +261,21 @@ fn by_name(
         keys.iter().find_map(|key| number(names, key, text))
     };
     let gone = |key: &&str| names.name(key).is_some_and(|view| view.forgotten);
+    // A cue is read at one of the review's own ranges.
+    let ranges: Vec<Range<usize>> = (saved.variants.iter())
+        .flat_map(|v| v.mentions.iter())
+        .chain(saved.pending.iter().map(|c| &c.range))
+        .chain(saved.applied.iter().map(|a| &a.range))
+        .chain(saved.assignments.iter().map(|a| &a.range))
+        .chain(saved.exclusions.iter().map(|e| &e.range))
+        .cloned()
+        .collect();
+    let numbered = |key: &str, text: &str| {
+        number(names, key, text).unwrap_or(NameRef {
+            name: key.to_owned(),
+            wording: 0,
+        })
+    };
     let mut dropped = std::collections::HashSet::new();
     let wordings = (saved.variants.iter())
         .filter_map(|variant| {
@@ -217,6 +293,11 @@ fn by_name(
             let own = (variant.own.and_then(key))
                 .filter(|own| names.name(own).is_some_and(|view| !view.forgotten))
                 .map(str::to_owned);
+            // A user's link keeps the name it moved its spelling from.
+            let linked =
+                links.contains_key(&variant.id) && !saved.policy.automatic.contains(&variant.id);
+            let seed = (key(variant.identity).filter(|_| linked))
+                .map(|seed| numbered(seed, &variant.original));
             Some(SavedWording {
                 id: variant.id,
                 category: name.is_none().then_some(variant.category),
@@ -229,9 +310,11 @@ fn by_name(
                 detected: variant.detected,
                 recognizer: variant.recognizer,
                 mid_sentence: variant.mid_sentence,
-                cues: variant.cues.clone(),
+                cues: (variant.cues.as_deref())
+                    .and_then(|labels| Cue::placed(labels, text, &ranges)),
                 managed: variant.managed,
                 own,
+                seed,
                 automatic: saved.policy.automatic.contains(&variant.id),
                 every_mention: saved.policy.every_mention.contains(&variant.id),
                 surname: variant.surname,
@@ -361,8 +444,9 @@ fn holder(door: &dyn Names, category: Category, wording: &str) -> Option<NameRef
 impl Review {
     /// This review as its document keeps it, in format 3: its identities'
     /// ids are names of its door, which it reads and never writes.
-    pub fn save_names(&self) -> Result<SavedReview, Unrecorded> {
-        by_name(&self.save(), self.names.names.as_ref(), &self.taken())
+    /// `text` is the text it is saved with, as `restore_names` takes it.
+    pub fn save_names(&self, text: &str) -> Result<SavedReview, Unrecorded> {
+        by_name(&self.save(), text, self.names.names.as_ref(), &self.taken())
     }
 
     /// The name each replaced occurrence's step took it from, and none
@@ -609,7 +693,9 @@ impl SavedReview {
         };
         let ok = wordings.len() == self.wordings.len()
             && self.wordings.iter().all(|wording| {
-                source_ends(wording) && wording.mentions.iter().all(|range| fits(text, range))
+                source_ends(wording)
+                    && wording.mentions.iter().all(|range| fits(text, range))
+                    && (wording.cues.iter().flatten()).all(|cue| text.is_char_boundary(cue.at()))
             })
             && self
                 .pending
@@ -641,7 +727,7 @@ impl SavedReview {
         // Every id is a name of the table.
         let mut views: HashMap<NameId, NameView> = HashMap::new();
         let referred = (self.wordings.iter())
-            .flat_map(|w| w.name.iter().map(|r| &r.name).chain(&w.own))
+            .flat_map(|w| (w.name.iter().chain(&w.seed).map(|r| &r.name)).chain(&w.own))
             .chain(self.applied.iter().map(|a| &a.name.name))
             .chain(self.assignments.iter().map(|a| &a.name))
             .chain(self.exclusions.iter().filter_map(|e| e.name.as_ref()))
@@ -735,15 +821,20 @@ impl SavedReview {
         for (wording, original) in &kept {
             let (own, target, category, replacement) = match &wording.name {
                 Some(name) => {
-                    let own = store.identity(&name.name);
+                    let named = store.identity(&name.name);
                     let root = store.root(&name.name);
                     let target = store.identity(&root);
-                    if target != own {
+                    if target != named {
                         let keys = absorbed.entry(target).or_default();
                         if !keys.contains(&name.name) {
                             keys.push(name.name.clone());
                         }
                     }
+                    // A spelling the user moved keeps its seed, so the
+                    // policy links it to the name it shows as.
+                    let own = (wording.seed.as_ref())
+                        .filter(|seed| live(&seed.name))
+                        .map_or(named, |seed| store.identity(&seed.name));
                     let shown = store.view(&root);
                     (own, target, shown.category, shown.alias)
                 }
@@ -768,7 +859,8 @@ impl SavedReview {
                 detected: wording.detected,
                 recognizer: wording.recognizer,
                 mid_sentence: wording.mid_sentence,
-                cues: wording.cues.clone(),
+                cues: (wording.cues.as_ref())
+                    .map(|cues| cues.iter().map(|cue| cue.label(text)).collect()),
                 managed: wording.managed,
                 own: (wording.own.as_ref())
                     .filter(|own| live(own))
@@ -925,6 +1017,7 @@ impl SavedReview {
         for wording in &mut self.wordings {
             wording.name = wording.name.as_ref().map(reference);
             wording.own = wording.own.as_ref().map(name);
+            wording.seed = wording.seed.as_ref().map(reference);
         }
         // Each occurrence's new text, in source order.
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
@@ -965,6 +1058,12 @@ impl SavedReview {
         };
         for wording in &mut self.wordings {
             wording.mentions.iter_mut().for_each(shift);
+            for cue in wording.cues.iter_mut().flatten() {
+                *cue = match *cue {
+                    Cue::Before(at) => Cue::Before(moved_to(&lengths, at, false)),
+                    Cue::After(at) => Cue::After(moved_to(&lengths, at, true)),
+                };
+            }
         }
         self.pending.iter_mut().for_each(|m| shift(&mut m.range));
         self.applied.iter_mut().for_each(|a| shift(&mut a.range));

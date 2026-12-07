@@ -304,7 +304,8 @@ fn a_mention_assigned_and_applied_at_once_is_saved_under_its_name(cx: &mut gpui:
         assert!(app.pii.error.is_none(), "{:?}", app.pii.error);
         let review = &app.pii.review;
         let key = review.identity(carter).unwrap().key.clone();
-        let saved = review.save_names().unwrap();
+        let text = app.editor.read(cx).text().to_owned();
+        let saved = review.save_names(&text).unwrap();
         let first = saved.applied.iter().find(|a| a.range.start == 0).unwrap();
         assert_eq!(first.name.name, key);
     });
