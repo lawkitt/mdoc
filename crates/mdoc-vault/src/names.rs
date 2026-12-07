@@ -9,6 +9,7 @@
 //! changed. [`MemoryNames`] applies the same rules to a table in memory,
 //! for a review begun before the Vault.
 mod admit;
+mod moving;
 mod rules;
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,7 @@ use mdoc_pii::{
     },
     restore::MAX_ALIAS_NUMBER,
 };
+pub use moving::{Carried, Carry, Refused, carry};
 use rules::NewId;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -471,6 +473,13 @@ pub struct MemoryNames {
 impl MemoryNames {
     pub fn new() -> Arc<Self> {
         Arc::default()
+    }
+
+    /// Over `table`, as it stands.
+    pub(crate) fn of(table: NamesTable) -> Arc<Self> {
+        Arc::new(Self {
+            table: Mutex::new(Arc::new(table)),
+        })
     }
 
     pub fn table(&self) -> NamesTable {

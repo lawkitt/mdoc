@@ -22,8 +22,13 @@ use mdoc_names_model::{
 use mdoc_pii::{
     Category,
     names::{NameCheck, NameError, NameId, NameRef, NameStep, NameView, Named, Names, Translation},
+    saved::v3::{SavedApplied, SavedReview},
 };
-use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault, names::Uses};
+use mdoc_vault::{
+    DocumentOrigin, NameToken, NamesTable, NewDocument, NewProject, Owner, Reply, ReplyOwner,
+    SourceKind, Vault,
+    names::{self, Carried, Uses},
+};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -349,9 +354,22 @@ impl VaultCore {
                 assigned: &[],
                 replies: &replies,
             };
-            (self.vault)
+            // A filed document's own table, which it joins when it goes
+            // Unfiled again, opens no door while it is filed: such a move
+            // is not compared with `carry`.
+            let tables = |owner: &Owner| {
+                let door = self.vault.names(owner).ok()?;
+                Some(NamesTable::clone(&door.table()))
+            };
+            let (left, joined) = (tables(&source), tables(&target));
+            let translation = (self.vault)
                 .admit_names(&id, &source, &target, &uses, back)
-                .expect("admitted")
+                .expect("admitted");
+            if let (Some(left), Some(joined)) = (left, joined) {
+                let after = tables(&target).expect("the table joined");
+                self.carry_agrees(doc, &left, joined, &after, &translation, back);
+            }
+            translation
         };
         if self.places[&from].kind == PlaceKind::Project
             || self.places[&to].kind == PlaceKind::Project
@@ -391,6 +409,115 @@ impl VaultCore {
             }
         }
         translation
+    }
+
+    /// `names::carry`, the move's pure core, over `doc` as a saved review
+    /// and its replies as stored, from `left` into `joined`, answers as
+    /// `admit_names` did into `after`: the same table, with the fresh ids
+    /// that gave, the inverted translation, each occurrence under the alias
+    /// its name shows there, and each token's name translated.
+    fn carry_agrees(
+        &self,
+        doc: DocId,
+        left: &NamesTable,
+        joined: NamesTable,
+        after: &NamesTable,
+        translation: &Translation,
+        back: Option<&Translation>,
+    ) {
+        let alias = |table: &NamesTable, id: &str| {
+            let shown = table.shown_id(id).unwrap_or(id);
+            table.name(shown).expect("a name").alias.clone()
+        };
+        let refs: Vec<NameRef> = self.docs[&doc].refs.iter().flatten().cloned().collect();
+        let mut text = String::new();
+        let mut applied = Vec::new();
+        for (at, reference) in refs.iter().enumerate() {
+            let start = text.len();
+            text.push_str(&alias(left, &reference.name));
+            applied.push(SavedApplied {
+                id: at as u64,
+                range: start..text.len(),
+                name: reference.clone(),
+            });
+            text.push(' ');
+        }
+        let review = SavedReview {
+            applied,
+            ..SavedReview::default()
+        };
+        let replies: Vec<Reply> = (self.replies.iter())
+            .filter(|(_, (of, _))| *of == doc)
+            .map(|(reply, (_, tokens))| {
+                let mut markdown = String::new();
+                let mut named = Vec::new();
+                for (written, id) in tokens {
+                    let start = markdown.len();
+                    markdown.push_str(written);
+                    named.push(NameToken::new(start, markdown.len(), Some(id.clone())));
+                    markdown.push(' ');
+                }
+                Reply {
+                    id: format!("{}", reply.0),
+                    owner: ReplyOwner::Document(self.docs[&doc].id.clone()),
+                    title: "Answer".into(),
+                    source_app: None,
+                    markdown,
+                    created: 0,
+                    bindings: None,
+                    tokens: Some(named),
+                }
+            })
+            .collect();
+        let held: BTreeSet<&str> = joined.names.iter().map(|name| name.id.as_str()).collect();
+        let mut fresh = (after.names.iter())
+            .map(|name| name.id.clone())
+            .filter(|id| !held.contains(id.as_str()) && !translation.names.contains_key(id))
+            .collect::<Vec<_>>()
+            .into_iter();
+        let mut new_id = || Ok(fresh.next().expect("as many fresh ids as admit_names gave"));
+        let carried = Carried {
+            text: &text,
+            review: &review,
+            replies: &replies,
+        };
+        let carry = names::carry(carried, left, joined, back, &mut new_id).expect("carried");
+        assert_eq!(
+            (&carry.table.names, &carry.table.given),
+            (&after.names, &after.given),
+            "carry's table and admit_names' apart"
+        );
+        let inverted: BTreeMap<NameId, NameId> = (translation.names.iter())
+            .map(|(from, to)| (to.clone(), from.clone()))
+            .collect();
+        assert_eq!(
+            carry.back.names.iter().collect::<BTreeMap<_, _>>(),
+            inverted.iter().collect::<BTreeMap<_, _>>(),
+            "carry's back"
+        );
+        for (applied, reference) in carry.review.applied.iter().zip(&refs) {
+            let moved = match translation.wordings.get(reference) {
+                Some(moved) => moved.clone(),
+                None => NameRef {
+                    name: (translation.names.get(&reference.name))
+                        .unwrap_or(&reference.name)
+                        .clone(),
+                    wording: reference.wording,
+                },
+            };
+            assert_eq!(applied.name, moved, "carry's occurrence of {reference:?}");
+            let shows = alias(after, &moved.name);
+            assert_eq!(carry.text.get(applied.range.clone()), Some(shows.as_str()));
+        }
+        for reply in &replies {
+            let moved = carry.replies.iter().find(|moved| moved.id == reply.id);
+            let tokens = moved.unwrap_or(reply).tokens.as_ref().expect("tokens");
+            for (token, was) in tokens.iter().zip(reply.tokens.iter().flatten()) {
+                let was = was.name.as_ref().expect("a name");
+                let want = translation.names.get(was);
+                assert_eq!(token.name.as_ref(), want, "carry's token of {was}");
+            }
+        }
     }
 
     /// Where moving `doc` to `to` (back with `back`) would bring what
