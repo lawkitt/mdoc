@@ -109,13 +109,15 @@ enum Target<'a> {
 /// Where a move goes, loaded.
 enum Landing {
     Project(Project),
+    /// A Project the move makes: its first write is in the move's commit.
+    New(Project),
     Unfiled(Mapping),
 }
 
 impl Landing {
     fn mapping(&self) -> &Mapping {
         match self {
-            Self::Project(project) => &project.mapping,
+            Self::Project(project) | Self::New(project) => &project.mapping,
             Self::Unfiled(mapping) => mapping,
         }
     }
@@ -129,11 +131,11 @@ impl Vault {
     /// The Project it left keeps its identities. Refused for a Document
     /// already there.
     ///
-    /// The Project joined is saved first, then the Document, then the
-    /// Project left; a step that fails puts the earlier ones back, and a
-    /// crash between them leaves at most unused names in the Project
-    /// joined. A copy of the Document saved after the move is skipped as
-    /// stale: open it again.
+    /// The Document, the Projects it joined and left, the table it joins
+    /// and the replies whose tokens changed are written as one commit:
+    /// a failure or a crash leaves the move whole or not at all. A copy of
+    /// the Document saved after the move is skipped as stale: open it
+    /// again.
     pub fn move_document(&self, document: &str, to: Option<&str>) -> Result<Moved, VaultError> {
         let lock = self.write_lock()?;
         let target = match to {
@@ -156,8 +158,9 @@ impl Vault {
         self.move_locked(&lock, document, Target::Project(to, Some(live)), None)
     }
 
-    /// [`Self::move_document`] into a new Project. A move that fails leaves
-    /// no new Project behind; a crash may leave it, empty.
+    /// [`Self::move_document`] into a new Project, whose first write is in
+    /// the move's commit: a move that fails or crashes leaves no new
+    /// Project behind.
     pub fn move_document_to_new_project(
         &self,
         document: &str,
@@ -449,31 +452,20 @@ impl Vault {
             Target::Project(_, Some(live)) => (live.aliases(), live.given()),
             _ => (Vec::new(), Vec::new()),
         };
-        let (to, made) = match target {
+        let to = match target {
             Target::Project(id, _) if stored.project.as_deref() == Some(id) => {
                 return Err(VaultError::AlreadyThere);
             }
-            Target::Project(id, _) => (Landing::Project(self.load_record(id)?), None),
-            Target::New(new, setup) => {
-                let project = self.create_project_locked(lock, new, setup)?;
-                (Landing::Project(project.clone()), Some(project.id))
-            }
+            Target::Project(id, _) => Landing::Project(self.load_record(id)?),
+            Target::New(new, setup) => Landing::New(Self::new_project(new, setup)?),
             Target::Unfiled(_) if stored.project.is_none() => return Err(VaultError::AlreadyThere),
-            Target::Unfiled(mapping) => (Landing::Unfiled(mapping), None),
+            Target::Unfiled(mapping) => Landing::Unfiled(mapping),
         };
         let live = (live_aliases.as_slice(), live_given.as_slice());
-        let moved = self.move_into(lock, &stored, from, &to, live, undo);
-        if moved.is_err()
-            && self.check_alive().is_ok()
-            && let Some(made) = made
-        {
-            let _ = super::remove_sealed(&crate::manifest::project_path(&self.root, &made));
-            let _ = self.forget_deleted::<Project>(&made);
-        }
-        moved
+        self.move_into(lock, &stored, from, &to, live, undo)
     }
 
-    /// The move's writes, each putting the earlier ones back when it fails.
+    /// The move, read and then written as one commit.
     fn move_into(
         &self,
         lock: &WriteLock<'_>,
@@ -487,7 +479,7 @@ impl Vault {
         // joins, read before anything is written: a move it refuses writes
         // nothing.
         let to_owner = match to {
-            Landing::Project(project) => Owner::Project(project.id.clone()),
+            Landing::Project(project) | Landing::New(project) => Owner::Project(project.id.clone()),
             Landing::Unfiled(_) => Owner::Document(stored.id.clone()),
         };
         let review = stored.review.clone().unwrap_or_default();
@@ -557,18 +549,24 @@ impl Vault {
                 .map(|i| i.id.clone())
                 .collect();
         };
+        let mut fold = |joined: &mut Project| {
+            let before = joined.mapping.clone();
+            // The forgotten aliases its text shows first, so no name the
+            // move adds takes one (#1550).
+            joined.mapping.reserve_strays(&strays);
+            links.extend(joined.mapping.arriving(&linked, live.0));
+            joined.mapping.fold_document(&exported, &links, None);
+            joined.mapping.adopt(&bound, &before, &brought, live.0);
+            gather(&before, &joined.mapping);
+        };
         let (joined, local) = match to {
             Landing::Project(project) => {
-                let joined = self.updated::<Project>(&project.id, |joined| {
-                    let before = joined.mapping.clone();
-                    // The forgotten aliases its text shows first, so no
-                    // name the move adds takes one (#1550).
-                    joined.mapping.reserve_strays(&strays);
-                    links.extend(joined.mapping.arriving(&linked, live.0));
-                    joined.mapping.fold_document(&exported, &links, None);
-                    joined.mapping.adopt(&bound, &before, &brought, live.0);
-                    gather(&before, &joined.mapping);
-                })?;
+                let joined = self.updated::<Project>(&project.id, fold)?;
+                (Some(joined), Mapping::default())
+            }
+            Landing::New(project) => {
+                let mut joined = project.clone();
+                fold(&mut joined);
                 (Some(joined), Mapping::default())
             }
             Landing::Unfiled(mapping) => {
@@ -625,7 +623,7 @@ impl Vault {
             document: moved,
             project: joined,
             left,
-            apart,
+            apart: apart || carried.apart,
         })
     }
 

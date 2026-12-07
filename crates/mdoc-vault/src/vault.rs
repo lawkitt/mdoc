@@ -436,6 +436,16 @@ impl Vault {
         new: NewProject,
         setup: impl FnOnce(&mut Project),
     ) -> Result<Project, VaultError> {
+        let project = Self::new_project(new, setup)?;
+        self.write_record(lock, &project)?;
+        Ok(project)
+    }
+
+    /// A new Project from `new`, set up by `setup`: not written.
+    fn new_project(
+        new: NewProject,
+        setup: impl FnOnce(&mut Project),
+    ) -> Result<Project, VaultError> {
         let now = now();
         let mut project = Project {
             id: new_id()?,
@@ -452,7 +462,6 @@ impl Vault {
             dismissed_hint_ids: Vec::new(),
         };
         setup(&mut project);
-        self.write_record(lock, &project)?;
         Ok(project)
     }
 

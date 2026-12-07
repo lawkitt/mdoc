@@ -1196,48 +1196,59 @@ fn moving_back_keeps_added_names_while_a_document_does_not_open() {
     assert_eq!(restored_in(&vault, &memo_project, "PERSON_2"), "Ann Lee");
 }
 
-/// A crash part way through moving into a new Project leaves the document
-/// where it was; at most the new Project stays, empty.
+/// A crash at any write of a move into a new Project leaves it whole or
+/// not at all: the document in the new Project, or where it was with no
+/// new Project behind (#1527 Decision 38).
 #[test]
 fn a_crash_moving_into_a_new_project_loses_nothing() {
-    let folder = Folder::new();
-    let (project, letter) = {
+    for at in 0.. {
+        let folder = Folder::new();
+        let (project, letter) = {
+            let vault = folder.open();
+            saved(
+                &vault,
+                "PERSON_1 wrote.",
+                &[person("PERSON_1", &["Ann Lee"])],
+                "Letter",
+            )
+        };
+        let steps = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hook: FaultHook = {
+            let steps = steps.clone();
+            Arc::new(move |_| match steps.fetch_add(1, Ordering::SeqCst) == at {
+                true => Fault::Crash,
+                false => Fault::Continue,
+            })
+        };
+        let vault = Vault::open_with_hook(&folder.root, &KEY, hook).unwrap();
+        let new = NewProject {
+            name: "New".into(),
+            ..NewProject::default()
+        };
+        let moved = vault.move_document_to_new_project(&letter, new);
+        let crashed = matches!(moved, Err(VaultError::Crashed));
+        assert!(crashed || moved.is_ok(), "{moved:?}");
+        drop(vault);
         let vault = folder.open();
-        saved(
-            &vault,
-            "PERSON_1 wrote.",
-            &[person("PERSON_1", &["Ann Lee"])],
-            "Letter",
-        )
-    };
-    let hook: FaultHook = {
-        let letter = letter.clone();
-        Arc::new(move |step| {
-            if step.kind == ObjectKind::Document && step.id == letter {
-                return Fault::Crash;
+        let others: Vec<_> = (vault.projects().into_iter())
+            .filter(|p| p.id != project)
+            .collect();
+        match others.as_slice() {
+            [] => assert_eq!(
+                ids_in(&vault, Some(&project)),
+                std::slice::from_ref(&letter),
+                "crash at write {at}"
+            ),
+            [new] => {
+                assert_eq!(new.name, "New");
+                assert_eq!(ids_in(&vault, Some(&new.id)), std::slice::from_ref(&letter));
+                assert!(ids_in(&vault, Some(&project)).is_empty());
             }
-            Fault::Continue
-        })
-    };
-    let vault = Vault::open_with_hook(&folder.root, &KEY, hook).unwrap();
-    let new = NewProject {
-        name: "New".into(),
-        ..NewProject::default()
-    };
-    assert!(matches!(
-        vault.move_document_to_new_project(&letter, new),
-        Err(VaultError::Crashed)
-    ));
-    drop(vault);
-    let vault = folder.open();
-    assert_eq!(text(&vault, &letter), "PERSON_1 wrote.");
-    assert_eq!(
-        ids_in(&vault, Some(&project)),
-        std::slice::from_ref(&letter)
-    );
-    for other in vault.projects().into_iter().filter(|p| p.id != project) {
-        assert_eq!(other.name, "New");
-        assert!(ids_in(&vault, Some(&other.id)).is_empty());
+            more => panic!("crash at write {at}: {more:?}"),
+        }
+        if !crashed {
+            break;
+        }
     }
 }
 

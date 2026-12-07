@@ -1158,3 +1158,58 @@ fn a_move_keeps_the_name_a_merged_group_restores_as() {
     vault.move_document(&note, Some(&memo.id)).unwrap();
     assert_eq!(restored(&vault, &reply.id), "Anna Petrova wrote.");
 }
+
+/// A group merged where the document was comes apart where two names hold
+/// the wordings its text uses, and the move says so (#1527 Decision 21):
+/// with its names in the tables alone.
+#[test]
+fn a_merged_group_two_names_hold_where_it_goes_comes_apart() {
+    use mdoc_pii::names::NameRef;
+    use mdoc_pii::saved::v3::{SavedApplied, SavedReview};
+    let folder = Folder::new();
+    let vault = folder.open();
+    let text = "PERSON_1 and PERSON_1.";
+    let note = unfiled(
+        &vault,
+        text,
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Petrova"]),
+        ],
+    );
+    let own = Owner::Document(note.clone());
+    let door = vault.names(&own).unwrap();
+    let (anna, petrova) = (
+        id_of(&vault, &own, "PERSON_1"),
+        id_of(&vault, &own, "PERSON_2"),
+    );
+    door.merge(&petrova, &anna).unwrap();
+    let applied = |id: u64, at: usize, name: &str| SavedApplied {
+        id,
+        range: at..at + "PERSON_1".len(),
+        name: NameRef {
+            name: name.to_string(),
+            wording: 0,
+        },
+    };
+    let review = SavedReview {
+        applied: vec![applied(1, 0, &anna), applied(2, 13, &petrova)],
+        next_id: 3,
+        ..SavedReview::default()
+    };
+    (vault.update_document(&note, |d| d.review = Some(review))).unwrap();
+    let memo = new_project(
+        &vault,
+        "Memo",
+        &[
+            person("PERSON_1", &["Petrova"]),
+            person("PERSON_2", &["Anna Petrova"]),
+        ],
+    );
+    let moved = vault.move_document(&note, Some(&memo.id)).unwrap();
+    assert!(moved.apart);
+    assert_eq!(moved.document.markdown, "PERSON_2 and PERSON_1.");
+    let whole = new_project(&vault, "Whole", &[]);
+    let note = unfiled(&vault, text, &[person("PERSON_1", &["Anna Petrova"])]);
+    assert!(!vault.move_document(&note, Some(&whole.id)).unwrap().apart);
+}

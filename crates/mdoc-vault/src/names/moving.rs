@@ -18,7 +18,7 @@ use mdoc_pii::{
         v3::{SavedReview, SavedWording},
     },
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 /// What a moving document holds, as stored.
 #[derive(Clone, Copy, Debug)]
@@ -43,6 +43,9 @@ pub struct Carry {
     pub back: Translation,
     /// The names applied in its text whose alias changed.
     pub renumbered: usize,
+    /// Whether a group merged where it was came apart where it goes: its
+    /// names joined two or more groups there (#1527 Decision 21).
+    pub apart: bool,
 }
 
 /// Why a move is refused. Nothing is written.
@@ -135,6 +138,11 @@ pub fn carry(
         }
     }
     let by = admit(&incoming, &mut to, back, new_id).map_err(Refused::Names)?;
+    let mut landed: HashMap<&str, &str> = HashMap::new();
+    let apart = (by.names.iter()).any(|(was, is)| match (from.shown_id(was), to.shown_id(is)) {
+        (Some(group), Some(there)) => *landed.entry(group).or_insert(there) != there,
+        _ => false,
+    });
 
     // The alias a name shows where the document goes: its group's, or its
     // own when forgotten.
@@ -183,6 +191,7 @@ pub fn carry(
         table: to,
         back: inverted(&by),
         renumbered: renumbered.len(),
+        apart,
     })
 }
 
