@@ -572,8 +572,9 @@ impl Workspace {
         };
         let document = DocumentId::Vault(id.clone());
         let vault = self.vault.vault().cloned();
-        // A review whose names didn't join keeps naming in memory, and its
-        // write fails saying so (`vault_save`).
+        // A review whose names didn't join keeps naming in memory: its
+        // write fails saying so (`vault_save`), and the next one joins
+        // them again (`capture`).
         let _joined = view.update(cx, |view, cx| {
             if view.session.document.id().is_none() {
                 view.session.document = Document::in_vault(id.clone(), markdown);
@@ -686,6 +687,15 @@ impl Workspace {
             }
             document
         };
+        // A first write whose names did not join its table: they try
+        // again before each write.
+        if let Some(vault) = self.vault.vault().cloned() {
+            view.update(cx, |view, cx| {
+                if view.pii.memory_names().is_some() {
+                    let _ = view.join_vault(&vault, document.as_str(), cx);
+                }
+            });
+        }
         let waiting = view.update(cx, |view, cx| {
             if fold {
                 view.find_names_now(cx);

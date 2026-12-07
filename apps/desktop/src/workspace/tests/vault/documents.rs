@@ -1149,3 +1149,35 @@ fn a_review_of_a_document_converted_on_open_saves(cx: &mut TestAppContext) {
     assert!(!saved.unconverted);
     assert!(saved.review.is_some_and(|review| review.applied.len() == 1));
 }
+
+/// Review of #1705: a review whose names did not join its new document's
+/// table names in memory; the next write joins them, and it saves.
+#[gpui::test]
+fn names_that_did_not_join_join_at_the_next_write(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on(cx, dir.path(), Session::default());
+    cx.dispatch_action(New);
+    cx.run_until_parked();
+    cx.simulate_input("Anna Petrova wrote.");
+    wait(cx, 1000);
+    let listed = documents(dir.path());
+    assert_eq!(listed.len(), 1);
+    let view = active(&tabs, cx);
+    // As a failed first join leaves it: its names in memory.
+    view.update_in(cx, |view, window, cx| {
+        let memory = mdoc_pii::local_names::LocalNames::new();
+        view.pii.set_door(crate::review::ReviewDoor::Memory(memory));
+        view.pii.replace_review(mdoc_pii::Review::default());
+        let text = view.editor.read(cx).text().to_string();
+        view.pii.set_reviewing(true);
+        (view.pii.review_mut())
+            .add_manual(&text, 0..12, mdoc_pii::Category::Person)
+            .unwrap();
+        view.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    cx.run_until_parked();
+    wait(cx, 1000);
+    let saved = open_vault(dir.path()).document(&listed[0].id).unwrap();
+    assert!(saved.review.is_some_and(|review| review.applied.len() == 1));
+    view.read_with(cx, |view, _| assert!(view.pii.vault_names().is_some()));
+}
