@@ -121,7 +121,7 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
         .map(|i| (i.id.clone(), i.alias.clone()))
         .unwrap();
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.confirm_forget_project_identity(&id, &key, &alias, window, cx)
+        tabs.confirm_forget_project_name(&id, &key, &alias, window, cx)
     });
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
@@ -130,7 +130,7 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
             .any(|i| i.alias == alias)
     );
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.confirm_forget_project_identity(&id, &key, &alias, window, cx)
+        tabs.confirm_forget_project_name(&id, &key, &alias, window, cx)
     });
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
@@ -178,7 +178,7 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
         assert!(w.tabs.contains(tab));
         let view = w.tabs.get(tab).unwrap().view().unwrap().read(cx);
         assert!(view.project.link().is_none());
-        assert!(!view.pii.review().known_names().is_empty());
+        assert!(!crate::names::held(view.pii.review()).is_empty());
     });
     assert!(vault(&tabs, cx).project(&id).is_err());
     let text = vault(&tabs, cx)
@@ -261,7 +261,7 @@ fn page_document_activation_is_explicit(cx: &mut TestAppContext) {
     // The member opened from the page has its Project's names.
     cx.update(|_, cx| {
         assert_eq!(view.read(cx).project.link().unwrap().id, id);
-        let names = view.read(cx).pii.review().known_names();
+        let names = crate::names::held(view.read(cx).pii.review());
         assert!(
             names.iter().any(|name| name.alias == "PERSON_1"),
             "{names:?}"
@@ -493,14 +493,16 @@ fn forgetting_an_unused_seed_cannot_reappear_when_typed_later(cx: &mut TestAppCo
     let (key, alias) = (project_rows(&tabs, cx, &id).last())
         .map(|i| (i.id.clone(), i.alias.clone()))
         .unwrap();
-    tabs.update(cx, |tabs, cx| tabs.forget_project_identity(&id, &key, cx));
+    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&id, &key, cx));
     let view = active(&tabs, cx);
     view.update(cx, |view, cx| {
         let source = format!("{} Forgotten Bluebird", view.editor.read(cx).text());
         view.editor
             .update(cx, |editor, cx| editor.set_text(source.clone(), cx));
         view.pii.review_mut().refresh(&source);
-        assert!(!(view.pii.review().known_names().iter()).any(|identity| identity.alias == alias));
+        assert!(
+            !(crate::names::held(view.pii.review()).iter()).any(|identity| identity.alias == alias)
+        );
     });
 }
 
@@ -524,7 +526,7 @@ fn forget_with_no_member_open_reaches_the_projects_names(cx: &mut TestAppContext
     });
     tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
     cx.run_until_parked();
-    tabs.update(cx, |tabs, cx| tabs.forget_project_identity(&id, &key, cx));
+    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&id, &key, cx));
     assert!(door.name(&key).unwrap().forgotten);
     let named = door
         .name_wordings(&[(mdoc_pii::Category::Person, "Bluebird")])
@@ -595,7 +597,7 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
         .pop()
         .unwrap();
         assert_eq!(bob.alias, "PERSON_2");
-        tabs.forget_project_identity(&id, &bob.id, cx);
+        tabs.forget_project_group(&id, &bob.id, cx);
     });
     cx.run_until_parked();
     let member = open_applied(
@@ -610,7 +612,7 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
     let view = active(&tabs, cx);
     cx.update(|_, cx| {
         assert_eq!(view.read(cx).editor.read(cx).text(), "PERSON_3");
-        let identities = view.read(cx).pii.review().known_names();
+        let identities = crate::names::held(view.read(cx).pii.review());
         assert!(
             (identities.iter())
                 .any(|identity| identity.alias == "PERSON_3" && &*identity.originals[0] == "Carol")

@@ -524,7 +524,12 @@ impl Review {
     fn group_keys(&self, identity: u64) -> Vec<&str> {
         let own = self.identity(identity).map(|i| i.key.as_str());
         (own.into_iter())
-            .chain(self.absorbed_keys(identity).iter().map(String::as_str))
+            .chain(
+                self.identities
+                    .absorbed(identity)
+                    .iter()
+                    .map(String::as_str),
+            )
             .filter(|key| !key.is_empty())
             .collect()
     }
@@ -715,12 +720,16 @@ impl Review {
             .filter(|key| door.shown(key).is_some_and(|group| group.id != *key))
             .collect();
         // A name forgotten since, here or elsewhere, keeps its aliases in
-        // the table: none is an earlier alias here (Decision 16, #1696).
-        let retired: Vec<String> = (door.names().into_iter())
+        // the table: none is an earlier alias here (Decision 16, #1696). A
+        // merge may have brought one in from an identity this review still
+        // had; kept, every join would number its holder again (#1533).
+        let forgotten: Vec<String> = (door.names().into_iter())
             .filter(|name| name.forgotten)
             .flat_map(|name| std::iter::once(name.alias).chain(name.earlier))
             .collect();
-        self.drop_retired_aliases(&retired);
+        if self.identities.drop_retired(&forgotten) {
+            self.revision.advance();
+        }
     }
 
     /// For each replaced occurrence whose text is not the alias of the
@@ -1112,7 +1121,6 @@ impl SavedReview {
             policy,
             normalized,
             occupied_tokens: Vec::new(),
-            reserved_tokens: Vec::new(),
             next_id: store.next_id,
             manual_priority: self.manual_priority,
             awaiting_discovery,

@@ -120,12 +120,12 @@ impl DocumentSession {
                         Some((left.name.clone(), wording.to_string()))
                     }),
             );
-            for mut name in review.known_names() {
+            for mut name in door.names() {
                 let id = name.id.clone();
-                (name.originals).retain(|w| !off.iter().any(|(k, o)| *k == id && **o == **w));
+                (name.wordings).retain(|(_, w)| !off.iter().any(|(k, o)| *k == id && **o == **w));
                 identities.push(name);
             }
-            let known = RestoreMap::new(identities);
+            let known = RestoreMap::from_names(identities);
             return (document.review)
                 .check_selection(range, true, &known)
                 .map(Into::into);

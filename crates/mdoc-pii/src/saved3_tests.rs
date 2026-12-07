@@ -11,7 +11,7 @@ fn door(review: &Review) -> Arc<dyn Names> {
 
 /// The name that shows `alias` in `review`.
 fn key(review: &Review, alias: &str) -> NameId {
-    (review.export_identities_with_ids().into_iter())
+    (review.names_here().into_iter())
         .find(|(_, identity)| identity.alias == alias)
         .map(|(_, identity)| identity.id)
         .unwrap_or_else(|| panic!("no name shows {alias}"))
@@ -21,7 +21,7 @@ fn key(review: &Review, alias: &str) -> NameId {
 /// the identity ids a restore gives out afresh.
 fn shown(review: &Review) -> impl PartialEq + std::fmt::Debug {
     let key = |id: u64| review.identity(id).map(|identity| identity.key.clone());
-    let mut identities: Vec<_> = (review.export_identities_with_ids().into_iter())
+    let mut identities: Vec<_> = (review.names_here().into_iter())
         .map(|(_, identity)| identity)
         .collect();
     identities.sort_by(|a, b| a.id.cmp(&b.id));
@@ -58,7 +58,7 @@ fn wordings(review: &Review) -> Vec<String> {
         .map(|variant| variant.original.to_string())
         .collect();
     all.extend(
-        (review.export_identities_with_ids().into_iter())
+        (review.names_here().into_iter())
             .flat_map(|(_, identity)| identity.originals)
             .map(|wording| wording.to_string()),
     );
@@ -205,7 +205,7 @@ fn forgetting_a_merged_pair_s_root_forgets_both() {
     let door = door(&review);
     let (bob, ann) = (
         key(&review, "WITNESS"),
-        (review.export_identities_with_ids().into_iter())
+        (review.names_here().into_iter())
             .find(|(_, identity)| identity.originals.iter().any(|w| w.as_ref() == "Ann"))
             .map(|(_, identity)| identity.id)
             .unwrap(),
@@ -661,7 +661,7 @@ fn a_spelling_s_own_name_is_written_as_its_id() {
         .local
         .as_ref()
         .unwrap()
-        .adopt(&[crate::restore::ExportedIdentity {
+        .adopt(&[crate::local_names::Taught {
             id: "alias-only".into(),
             absorbed: Vec::new(),
             alias: "ALIAS_ONLY".into(),
@@ -697,7 +697,7 @@ fn occurrences_of_names_merged_then_forgotten_apart_keep_their_own_names() {
     let mut text = review.rewrite(source, &plans, 0);
     for (history, from) in [(1, bob), (2, carol)] {
         review.merge_identity(from, ann).unwrap();
-        let (plans, _) = review.merged_occurrences(&[(from, ann)]);
+        let plans = crate::tests::merged_plans(&review, &[(from, ann)]);
         text = review.rewrite(&text, &plans, history);
     }
     let door = door(&review);
@@ -737,7 +737,7 @@ fn a_merged_name_s_occurrence_of_a_shared_wording_keeps_its_own_name() {
     let key = review.identity(other).unwrap().key.clone();
     let own = door.name(&key).unwrap().alias;
     review.merge_identity(other, alex).unwrap();
-    let (plans, _) = review.merged_occurrences(&[(other, alex)]);
+    let plans = crate::tests::merged_plans(&review, &[(other, alex)]);
     let text = review.rewrite(&text, &plans, 1);
     door.forget(&key).unwrap();
     let saved = review.save_names(&text).unwrap();
@@ -928,7 +928,7 @@ fn a_staged_merge_keeps_each_moved_occurrence_s_own_name() {
     let (mut review, _, door, [(ann, ann_key), (bob, bob_key)]) = ann_and_bob();
     let before = review.identity_snapshot();
     review.merge_identity(bob, ann).unwrap();
-    let (plans, _) = review.merged_occurrences(&[(bob, ann)]);
+    let plans = crate::tests::merged_plans(&review, &[(bob, ann)]);
     review.stage_identity_snapshot(before);
     let added = review.prepare_replacements(&plans);
     let names: Vec<_> = (added.iter())
@@ -946,7 +946,7 @@ fn a_staged_merge_keeps_each_moved_occurrence_s_own_name() {
 fn an_alias_edit_keeps_a_forgotten_name_s_occurrence() {
     let (mut review, text, door, [(ann, ann_key), (bob, bob_key)]) = ann_and_bob();
     review.merge_identity(bob, ann).unwrap();
-    let (plans, _) = review.merged_occurrences(&[(bob, ann)]);
+    let plans = crate::tests::merged_plans(&review, &[(bob, ann)]);
     let text = review.rewrite(&text, &plans, 1);
     door.forget(&bob_key).unwrap();
     review.rename_identity(ann, "CLIENT").unwrap();
@@ -1018,13 +1018,13 @@ fn merged_again(staged: bool) {
     let plans = review.pending_plans(source, &HashMap::new()).unwrap();
     let text = review.rewrite(source, &plans, 0);
     review.merge_identity(bob, ann).unwrap();
-    let (plans, _) = review.merged_occurrences(&[(bob, ann)]);
+    let plans = crate::tests::merged_plans(&review, &[(bob, ann)]);
     let text = review.rewrite(&text, &plans, 1);
     let door = door(&review);
     door.forget(&keys[1]).unwrap();
     let before = review.identity_snapshot();
     review.merge_identity(ann, carol).unwrap();
-    let (plans, _) = review.merged_occurrences(&[(ann, carol)]);
+    let plans = crate::tests::merged_plans(&review, &[(ann, carol)]);
     assert_eq!(plans.len(), 2);
     let after = review.identity_snapshot();
     if staged {
@@ -1061,7 +1061,8 @@ fn a_pinned_mention_is_saved_under_its_pinned_name() {
     let door = door(&review);
     assert_eq!(held(door.as_ref(), &ann_key), ["Alex"]);
     review.merge_identity(ann, dan).unwrap();
-    let (plans, pins) = review.merged_occurrences(&[(ann, dan)]);
+    let plans = crate::tests::merged_plans(&review, &[(ann, dan)]);
+    let pins = crate::tests::merged_pins(&review, &[(ann, dan)]);
     assert!(plans.is_empty());
     for (range, identity) in pins {
         review.commit_assignment(0, range, identity);
@@ -1278,7 +1279,7 @@ fn a_reopened_pin_merged_writes_its_wording_into_no_other_name() {
     let mut restored = Review::restore_names(round_trip(&saved), &source, door.clone(), 0).unwrap();
     let [ann, bob] = [&ann_key, &bob_key].map(|key| restored.identity_by_key(key).unwrap());
     restored.merge_identity(bob, ann).unwrap();
-    let (_, pins) = restored.merged_occurrences(&[(bob, ann)]);
+    let pins = crate::tests::merged_pins(&restored, &[(bob, ann)]);
     assert!(!pins.is_empty());
     for (range, identity) in pins {
         restored.commit_assignment(0, range, identity);
@@ -1292,7 +1293,7 @@ fn a_reopened_pin_merged_writes_its_wording_into_no_other_name() {
 fn a_pin_merged_then_saved_comes_back_with_its_wording_s_name() {
     let (mut review, source, door, [(ann, ann_key), (bob, bob_key)]) = pinned_bob();
     review.merge_identity(bob, ann).unwrap();
-    let (_, pins) = review.merged_occurrences(&[(bob, ann)]);
+    let pins = crate::tests::merged_pins(&review, &[(bob, ann)]);
     for (range, identity) in pins {
         review.commit_assignment(0, range, identity);
     }
@@ -1658,18 +1659,10 @@ fn an_undone_hand_mark_only_proposed_is_left_off() {
 }
 
 /// Ann Lee as a host seeds her from `door`'s table.
-fn ann_known(
-    door: &Arc<crate::local_names::LocalNames>,
-    ann: &NameRef,
-) -> crate::restore::ExportedIdentity {
-    crate::restore::ExportedIdentity {
-        id: ann.name.clone(),
-        absorbed: Vec::new(),
-        alias: door.name(&ann.name).unwrap().alias,
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: vec![Arc::from("Ann Lee")],
+fn ann_known(door: &Arc<crate::local_names::LocalNames>, ann: &NameRef) -> NameView {
+    NameView {
+        wordings: vec![(ann.wording, Arc::from("Ann Lee"))],
+        ..door.name(&ann.name).unwrap()
     }
 }
 
@@ -1690,7 +1683,7 @@ fn an_undone_hand_mark_seeded_again_stays_left_off() {
     review.restore_identity_snapshot(snapshot);
     review.refresh(text);
     review.took_back(before.clone());
-    review.seed(&[ann_known(&door, &ann)], text);
+    crate::tests::seeded(&mut review, &[ann_known(&door, &ann)], text);
     review.refresh(text);
     assert!(review.marks().is_empty(), "{:?}", review.marks());
     assert_eq!(review.save_names(text).unwrap().left_off, before);
@@ -1706,7 +1699,7 @@ fn a_left_off_wording_is_still_proposed_in_the_session() {
     let known = [ann_known(&door, &ann)];
     let (mut review, _) = ann_marked(&door, &ann, text, vec![ann.clone()]);
     assert_eq!(review.left_off(), std::slice::from_ref(&ann));
-    review.seed(&known, text);
+    crate::tests::seeded(&mut review, &known, text);
     assert_eq!(review.remaining(), 1);
     review.refresh(text);
     assert_eq!(review.remaining(), 1, "also after rediscovery");
@@ -1722,12 +1715,12 @@ fn a_left_off_wording_is_still_proposed_in_the_session() {
 fn a_merged_occurrence_reopens_claiming_only_its_groups_alias() {
     let (mut review, text, door, [(ann, _), (bob, _)]) = ann_and_bob();
     review.merge_identity(ann, bob).unwrap();
-    let (plans, _) = review.merged_occurrences(&[(ann, bob)]);
+    let plans = crate::tests::merged_plans(&review, &[(ann, bob)]);
     let text = review.rewrite(&text, &plans, 1);
     assert_eq!(text, "PERSON_2 met PERSON_2.");
     let saved = review.save_names(&text).unwrap();
     let reopened = Review::restore_names(saved, &text, door, 0).unwrap();
-    let claims: Vec<(String, NameId)> = (reopened.export_identities().into_iter())
+    let claims: Vec<(String, NameId)> = (crate::tests::here(&reopened).into_iter())
         .flat_map(|identity| {
             let aliases = std::iter::once(identity.alias).chain(identity.previous);
             aliases.map(move |alias| (alias, identity.id.clone()))

@@ -8,7 +8,7 @@ use crate::records::{NameToken, Reply};
 use mdoc_pii::{
     Category,
     names::NameId,
-    restore::{ExportedIdentity, RestoreMap, RestoredText, Spelling, read_spellings},
+    restore::{RestoreMap, RestoredText, Spelling, read_spellings},
 };
 use std::{collections::HashMap, sync::Arc};
 
@@ -126,49 +126,6 @@ impl NamesTable {
             .as_deref()
     }
 
-    /// Every wording of the table, one entry per group under the alias it
-    /// shows, its members' aliases as earlier ones: what readiness and
-    /// `check_selection` find in a text, and the aliases a reopened
-    /// document relinks. A forgotten name, and a group with no wording,
-    /// gives none.
-    pub fn exported(&self) -> Vec<ExportedIdentity> {
-        let mut groups: Vec<ExportedIdentity> = Vec::new();
-        let mut at: HashMap<&str, usize> = HashMap::new();
-        for name in &self.names {
-            let Some(shown) = self.shown_id(&name.id).filter(|_| !name.forgotten()) else {
-                continue;
-            };
-            let Some(root) = self.name(shown) else {
-                continue;
-            };
-            let group = *at.entry(shown).or_insert_with(|| {
-                groups.push(ExportedIdentity {
-                    id: root.id.clone(),
-                    absorbed: Vec::new(),
-                    alias: root.alias.clone(),
-                    previous: Vec::new(),
-                    category: root.category,
-                    custom: root.custom,
-                    originals: Vec::new(),
-                });
-                groups.len() - 1
-            });
-            let group = &mut groups[group];
-            if name.id != root.id {
-                group.previous.push(name.alias.clone());
-            }
-            group.previous.extend(name.earlier.iter().cloned());
-            group.originals.extend(
-                name.wordings
-                    .iter()
-                    .flatten()
-                    .map(|w| Arc::from(w.as_str())),
-            );
-        }
-        groups.retain(|group| !group.originals.is_empty());
-        groups
-    }
-
     /// `reply` restored from this table: each token as the primary
     /// wording of the group its name shows in, under the alias the token
     /// holds. A token of a forgotten or unknown name, or of a group with
@@ -176,7 +133,7 @@ impl NamesTable {
     pub fn restore_reply(&self, reply: &Reply) -> RestoredText {
         match &reply.tokens {
             Some(tokens) => self.restore_tokens(&reply.markdown, tokens),
-            None => RestoreMap::new(Vec::new()).restore_in_place(&reply.markdown),
+            None => RestoreMap::default().restore_in_place(&reply.markdown),
         }
     }
 
@@ -188,7 +145,7 @@ impl NamesTable {
 
     fn restore_tokens(&self, markdown: &str, tokens: &[NameToken]) -> RestoredText {
         let map = RestoreMap::from_names(self.views());
-        let at: HashMap<&str, usize> = (map.identities().iter().enumerate())
+        let at: HashMap<&str, usize> = (map.names().iter().enumerate())
             .map(|(index, identity)| (identity.id.as_str(), index))
             .collect();
         let read: Vec<_> = (tokens.iter())

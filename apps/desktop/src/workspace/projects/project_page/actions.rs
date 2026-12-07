@@ -144,7 +144,7 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(in crate::workspace) fn confirm_forget_project_identity(
+    pub(in crate::workspace) fn confirm_forget_project_name(
         &mut self,
         id: &str,
         identity: &str,
@@ -152,12 +152,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ask_forget_project_identity(id, identity, alias, false, window, cx);
+        self.ask_forget_project_name(id, identity, alias, false, window, cx);
     }
 
     /// Forget's question, naming each alias it erases; `changed`: it asks
     /// again because that group changed while it asked (#1665).
-    fn ask_forget_project_identity(
+    fn ask_forget_project_name(
         &mut self,
         id: &str,
         identity: &str,
@@ -207,7 +207,7 @@ impl Workspace {
                                         .is_some_and(|shown| shown.id == identity)
                             });
                             if listed {
-                                this.ask_forget_project_identity(
+                                this.ask_forget_project_name(
                                     &id, &identity, &alias, true, window, cx,
                                 );
                             } else {
@@ -227,9 +227,10 @@ impl Workspace {
         .detach();
     }
 
-    /// Forget identity `identity` of Project `id`, by its id (tests).
+    /// Forget name `identity` of Project `id` with its group, by its id
+    /// (tests).
     #[cfg(test)]
-    pub(in crate::workspace) fn forget_project_identity(
+    pub(in crate::workspace) fn forget_project_group(
         &mut self,
         id: &str,
         identity: &str,

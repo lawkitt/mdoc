@@ -37,7 +37,7 @@ fn a_move_is_undone_once_its_projects_names_changed(cx: &mut TestAppContext) {
         .unwrap()
         .id;
     tabs.update(cx, |tabs, cx| {
-        tabs.forget_project_identity(&project, &anna, cx)
+        tabs.forget_project_group(&project, &anna, cx)
     });
     cx.run_until_parked();
     tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
@@ -119,8 +119,8 @@ fn text(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, tab: u64) -> Strin
 fn merge(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, tab: u64, from: &str, into: &str) {
     view_of(tabs, cx, tab).update(cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias(from).unwrap();
-        let into = review.identity_by_alias(into).unwrap();
+        let from = crate::names::called(review, from).unwrap();
+        let into = crate::names::called(review, into).unwrap();
         view.merge_identities(from, into, cx);
     });
     settle(cx);
@@ -293,7 +293,7 @@ fn a_name_its_project_forgot_arrives_with_a_move_and_restores(cx: &mut TestAppCo
         .id
         .clone();
     tabs.update(cx, |tabs, cx| {
-        tabs.forget_project_identity(&second, &forgotten, cx)
+        tabs.forget_project_group(&second, &forgotten, cx)
     });
     settle(cx);
     move_tab(&tabs, cx, letter, Some(&second));
@@ -367,7 +367,7 @@ fn a_renamed_name_its_project_forgot_arrives_without_its_old_alias(cx: &mut Test
         .expect("the second Project holds Clara")
         .clone();
     tabs.update(cx, |tabs, cx| {
-        tabs.forget_project_identity(&second, &forgotten.id, cx)
+        tabs.forget_project_group(&second, &forgotten.id, cx)
     });
     settle(cx);
     let view = cx.update(|_, cx| {
@@ -380,11 +380,7 @@ fn a_renamed_name_its_project_forgot_arrives_without_its_old_alias(cx: &mut Test
             .clone()
     });
     view.update(cx, |view, cx| {
-        let id = view
-            .pii
-            .review()
-            .identity_by_alias(&forgotten.alias)
-            .unwrap();
+        let id = crate::names::called(view.pii.review(), &forgotten.alias).unwrap();
         view.rename_identity(id, "CLARA", cx).unwrap();
     });
     settle(cx);
@@ -401,7 +397,7 @@ fn a_renamed_name_its_project_forgot_arrives_without_its_old_alias(cx: &mut Test
             );
         }
     }
-    let exported = view.read_with(cx, |view, _| view.pii.review().known_names());
+    let exported = view.read_with(cx, |view, _| crate::names::held(view.pii.review()));
     assert!(
         !(exported.iter()).any(|e| e.previous.contains(&forgotten.alias)),
         "{exported:?}"
@@ -460,9 +456,7 @@ fn a_rewritten_forgotten_alias_never_takes_a_cancelled_marks(cx: &mut TestAppCon
         .unwrap()
         .id
         .clone();
-    tabs.update(cx, |tabs, cx| {
-        tabs.forget_project_identity(&first, &anna, cx)
-    });
+    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&first, &anna, cx));
     settle(cx);
     let memo = open_applied(
         &tabs,

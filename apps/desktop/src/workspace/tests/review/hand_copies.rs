@@ -400,7 +400,7 @@ fn a_wording_another_member_adds_marks_the_copy(cx: &mut TestAppContext) {
             .find(|c| c.range.start == start)
             .unwrap()
             .variant;
-        let person = review.identity_by_alias("PERSON_1").unwrap();
+        let person = crate::names::called(review, "PERSON_1").unwrap();
         review.assign_variant(variant, person).unwrap();
         view.review_changed(cx);
         view.apply_all_pii(&PiiApplyAll, window, cx);

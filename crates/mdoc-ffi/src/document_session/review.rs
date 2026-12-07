@@ -404,7 +404,7 @@ impl ReviewText {
                 .retain(|(_, wording)| carrier.get(wording) == Some(&at));
         }
         holders.retain(|name| !name.wordings.is_empty());
-        if self.review.repropose_kept_names(&holders, self.history) > 0 {
+        if self.review.repropose_kept(&holders, self.history) > 0 {
             self.sync_ids();
         }
     }

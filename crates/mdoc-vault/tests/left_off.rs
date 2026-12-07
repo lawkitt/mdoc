@@ -135,7 +135,7 @@ fn an_undone_mark_is_left_off_until_another_document_names_it() {
     assert!(
         !known
             .iter()
-            .any(|n| n.originals.iter().any(|o| &**o == "Ann Lee"))
+            .any(|n| n.wordings.iter().any(|(_, o)| &**o == "Ann Lee"))
     );
     // The table keeps the name.
     let door = vault.names(&Owner::Project(project.clone())).unwrap();
@@ -152,7 +152,7 @@ fn an_undone_mark_is_left_off_until_another_document_names_it() {
     assert!(
         known
             .iter()
-            .any(|n| n.originals.iter().any(|o| &**o == "Ann Lee"))
+            .any(|n| n.wordings.iter().any(|(_, o)| &**o == "Ann Lee"))
     );
 }
 

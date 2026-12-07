@@ -44,7 +44,7 @@ impl DocumentView {
     #[cfg(test)]
     pub(crate) fn key_of(&self, alias: &str) -> String {
         let review = &self.pii.review;
-        let id = (review.identity_by_alias(alias)).expect("an identity has the alias");
+        let id = crate::names::called(review, alias).expect("an identity has the alias");
         review.identity(id).unwrap().key.clone()
     }
     /// A saved review, back over the tab's text (the companion's tests,

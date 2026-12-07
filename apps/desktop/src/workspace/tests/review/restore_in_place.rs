@@ -2,7 +2,7 @@
 //! view, and the reply saved to the Vault.
 use crate::review::CompareMode;
 use crate::workspace::tests::*;
-use mdoc_pii::{Category, restore::ExportedIdentity};
+use mdoc_pii::Category;
 
 /// Open the Inspector's Share tab and draw it, so the reply box exists.
 fn open_share(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
@@ -41,8 +41,15 @@ fn summary(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
     cx.update(|_, cx| view.read(cx).reply.summary())
 }
 
+/// A name of a captured reply: its alias, category and wordings.
+struct Captured {
+    alias: String,
+    category: Category,
+    originals: Vec<Arc<str>>,
+}
+
 /// An `identities.json` of a captured reply (tests/fixtures/restore/README.md).
-fn captured_identities(json: &str) -> Vec<ExportedIdentity> {
+fn captured_identities(json: &str) -> Vec<Captured> {
     let list: serde_json::Value = serde_json::from_str(json).unwrap();
     let strings = |value: &serde_json::Value| -> Vec<String> {
         value
@@ -59,14 +66,7 @@ fn captured_identities(json: &str) -> Vec<ExportedIdentity> {
                 .iter()
                 .find(|c| c.token() == entry["category"].as_str().unwrap())
                 .unwrap();
-            let generated = alias
-                .split_once('_')
-                .is_some_and(|(p, n)| p == category.token() && n.parse::<u64>().is_ok());
-            ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                custom: !generated,
-                previous: strings(&entry["previous"]),
+            Captured {
                 originals: strings(&entry["originals"])
                     .iter()
                     .map(|o| Arc::from(o.as_str()))
@@ -613,7 +613,7 @@ fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     let view = active(&tabs, cx);
     let ids = |view: &Entity<DocumentView>, cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
-            (view.read(cx).pii.review().known_names().into_iter())
+            (crate::names::held(view.read(cx).pii.review()).into_iter())
                 .map(|identity| (identity.id, identity.alias))
                 .collect::<Vec<_>>()
         })

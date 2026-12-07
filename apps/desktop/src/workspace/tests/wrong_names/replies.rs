@@ -30,7 +30,7 @@ fn a_reply_in_an_earlier_alias_restores_once_saved(cx: &mut TestAppContext) {
     // no earlier alias; one it still gives (text holding it) is set here.
     view.update(cx, |view, cx| {
         let review = view.pii.review_mut();
-        let anna = review.identity_by_alias("PERSON_1").unwrap();
+        let anna = crate::names::called(review, "PERSON_1").unwrap();
         review.rename_identity(anna, "WITNESS").unwrap();
         view.review_changed(cx);
     });
@@ -134,11 +134,11 @@ fn a_second_member_cannot_give_its_name_an_alias_the_first_took(cx: &mut TestApp
     settle(cx);
     let (first, second) = (cx_view(&tabs, cx, first), cx_view(&tabs, cx, second));
     second.update(cx, |view, cx| {
-        let id = view.pii.review().identity_by_alias("ORG_2").unwrap();
+        let id = crate::names::called(view.pii.review(), "ORG_2").unwrap();
         view.rename_identity(id, "CLIENT", cx).unwrap();
     });
     first.update(cx, |view, cx| {
-        let id = view.pii.review().identity_by_alias("ORG_1").unwrap();
+        let id = crate::names::called(view.pii.review(), "ORG_1").unwrap();
         assert!(view.rename_identity(id, "CLIENT", cx).is_err());
         assert_eq!(view.pii.review().identity(id).unwrap().alias, "ORG_1");
     });
@@ -195,8 +195,8 @@ fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppCon
     settle(cx);
     view.update(cx, |view, cx| {
         let review = view.pii.review();
-        let anna = review.identity_by_alias("PERSON_1").unwrap();
-        let boris = review.identity_by_alias("PERSON_2").unwrap();
+        let anna = crate::names::called(review, "PERSON_1").unwrap();
+        let boris = crate::names::called(review, "PERSON_2").unwrap();
         view.merge_identities(anna, boris, cx);
     });
     settle(cx);
@@ -251,8 +251,8 @@ fn a_cleared_box_reply_restores_its_alias_holder_twice_after_an_unmerge(cx: &mut
     settle(cx);
     view.update(cx, |view, cx| {
         let review = view.pii.review();
-        let anna = review.identity_by_alias("PERSON_1").unwrap();
-        let boris = review.identity_by_alias("PERSON_2").unwrap();
+        let anna = crate::names::called(review, "PERSON_1").unwrap();
+        let boris = crate::names::called(review, "PERSON_2").unwrap();
         view.merge_identities(anna, boris, cx);
     });
     settle(cx);
@@ -355,7 +355,7 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
     );
 
     second.update(cx, |view, cx| {
-        let boris = view.pii.review().identity_by_alias(&boris).unwrap();
+        let boris = crate::names::called(view.pii.review(), &boris).unwrap();
         view.rename_identity(boris, "PAYER", cx).unwrap();
     });
     cx.run_until_parked();
@@ -366,8 +366,8 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
 
     second.update(cx, |view, cx| {
         let review = view.pii.review();
-        let carl = review.identity_by_alias(&carl).unwrap();
-        let boris = review.identity_by_alias("PAYER").unwrap();
+        let carl = crate::names::called(review, &carl).unwrap();
+        let boris = crate::names::called(review, "PAYER").unwrap();
         view.merge_identities(carl, boris, cx);
     });
     cx.run_until_parked();

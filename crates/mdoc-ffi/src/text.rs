@@ -50,7 +50,7 @@ impl RestoredReply {
             (spelled.entry(name.alias.clone())).or_insert_with(|| name.id.clone());
         }
         let map = RestoreMap::from_names(names);
-        let at: HashMap<&str, usize> = (map.identities().iter().enumerate())
+        let at: HashMap<&str, usize> = (map.names().iter().enumerate())
             .map(|(index, identity)| (identity.id.as_str(), index))
             .collect();
         let read: Vec<_> = (map.tokens(reply).into_iter())

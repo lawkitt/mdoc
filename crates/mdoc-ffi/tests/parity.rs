@@ -93,7 +93,7 @@ fn propose_names(review: &mut Review, names: &[Captured], source: &str) {
 }
 
 /// The review's identity showing `alias`.
-fn identity_by_alias(review: &Review, alias: &str) -> u64 {
+fn identity_called(review: &Review, alias: &str) -> u64 {
     (review.active_identities().into_iter())
         .find(|id| review.identity(*id).unwrap().alias == alias)
         .unwrap()
@@ -742,7 +742,7 @@ fn identity_tools_and_undo_match_desktop() {
         let start = snapshot.text.match_indices(wording).nth(nth).unwrap().0;
         start..start + wording.len()
     };
-    let id = |desktop: &Desktop, alias: &str| identity_by_alias(&desktop.review, alias);
+    let id = |desktop: &Desktop, alias: &str| identity_called(&desktop.review, alias);
 
     // Replace Maya Bennett's mentions; keep Ann Lee's second.
     let maya = at(&snapshot, "Maya Bennett", 0);
@@ -846,7 +846,7 @@ fn scoped_identity_tools_and_undo_match_desktop() {
         let start = snapshot.text.match_indices(wording).nth(nth).unwrap().0;
         start..start + wording.len()
     };
-    let id = |desktop: &Desktop, alias: &str| identity_by_alias(&desktop.review, alias);
+    let id = |desktop: &Desktop, alias: &str| identity_called(&desktop.review, alias);
 
     // Category, All: Acme becomes an organization (`correct_category`).
     let acme = at(&snapshot, "Acme Ltd", 0);

@@ -3,7 +3,7 @@
 //! notes are sealed with their Document and never leave for an AI, Export
 //! Project writes them beside it, and a saved AI Reply becomes a new
 //! Document in its place that is reviewed like any other.
-use mdoc_pii::{Category, names::Names, restore::ExportedIdentity};
+use mdoc_pii::{Category, names::Names};
 use mdoc_vault::{
     Document, DocumentOrigin, Fault, FaultHook, NewDocument, NewProject, NewReply, ObjectKind,
     Owner, Readiness, ReplyOwner, SourceKind, Stage, Vault, VaultError,
@@ -28,19 +28,22 @@ impl Folder {
     }
 }
 
-fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
+/// A name to make in a table: its alias, category and wordings.
+struct Person {
+    alias: String,
+    category: Category,
+    originals: Vec<Arc<str>>,
+}
+
+fn person(alias: &str, originals: &[&str]) -> Person {
+    Person {
         alias: alias.into(),
-        previous: Vec::new(),
         category: Category::Person,
-        custom: false,
         originals: originals.iter().map(|o| Arc::from(*o)).collect(),
     }
 }
 
-fn project(vault: &Vault, name: &str, names: &[ExportedIdentity]) -> String {
+fn project(vault: &Vault, name: &str, names: &[Person]) -> String {
     let project = vault
         .create_project(NewProject {
             name: name.into(),
@@ -52,7 +55,7 @@ fn project(vault: &Vault, name: &str, names: &[ExportedIdentity]) -> String {
 }
 
 /// `names` made in `owner`'s table, each under its alias.
-fn seed(vault: &Vault, owner: &Owner, names: &[ExportedIdentity]) {
+fn seed(vault: &Vault, owner: &Owner, names: &[Person]) {
     let door = vault.names(owner).unwrap();
     for name in names {
         let wordings: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
@@ -290,9 +293,9 @@ fn a_project_reply_promotes_into_its_project_and_is_kept() {
     let table = vault
         .names_table(&ReplyOwner::Project(memo.clone()))
         .unwrap();
-    let names = (table.exported().into_iter())
-        .flat_map(|identity| identity.originals)
-        .filter(|original| promoted.markdown.contains(original.as_ref()))
+    let names = (table.views().into_iter())
+        .flat_map(|name| name.wordings)
+        .filter(|(_, wording)| promoted.markdown.contains(wording.as_ref()))
         .count();
     assert_eq!(names, 2);
     // A text save keeps where it came from.

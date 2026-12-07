@@ -9,27 +9,24 @@ use std::{
     sync::Arc,
 };
 
-/// One identity as another document needs it: its id, aliases and original
-/// wordings. The id is how a document and its mapping know it is one person;
-/// they never work that out from an alias or a wording.
+/// One name a restore map reads: its id in its table (empty for a
+/// wording no name holds yet), its alias and category, and its wordings.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ExportedIdentity {
-    /// The identity's id in its mapping ([`super::Identity::key`]).
+pub struct RestoreName {
     pub id: String,
-    /// Ids of identities merged into this one, which its mapping folds in.
-    pub absorbed: Vec<String>,
     pub alias: String,
-    /// Earlier aliases still present in applied text (e.g. before a rename).
-    pub previous: Vec<String>,
     pub category: Category,
     pub custom: bool,
-    /// The primary wording first: the one an alias restores to.
     pub originals: Vec<Arc<str>>,
 }
-impl ExportedIdentity {
-    pub fn wording(&self) -> &str {
-        &self.originals[0]
-    }
+
+/// A name as a map is built from it: with its earlier aliases and the
+/// name it is merged into.
+#[derive(Clone)]
+struct Entry {
+    name: RestoreName,
+    earlier: Vec<String>,
+    merged_into: Option<String>,
 }
 
 /// The highest number a generated alias takes: what nine digits hold.
@@ -49,25 +46,23 @@ pub fn parse_alias(value: &str) -> Option<(Category, u64)> {
 }
 
 /// Each identity's group's primary wording (names-replies.md, Restoring):
-/// the fullest wording of the name it shows as, the entry whose
-/// `absorbed` holds it, followed to the end; when that name has none, the
+/// the fullest wording of the name it shows as, the one it is merged
+/// into, followed to the end; when that name has none, the
 /// fullest over the names merged into it. Fullest by
 /// [`crate::view::wording_rank`], then the lowest number. With each
 /// identity's group, the index of the name it shows as.
-fn group_primaries(identities: &[ExportedIdentity]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
-    let at: HashMap<&str, usize> = (identities.iter().enumerate())
-        .map(|(index, identity)| (identity.id.as_str(), index))
+fn group_primaries(entries: &[Entry]) -> (Vec<usize>, Vec<Option<Arc<str>>>) {
+    let at: HashMap<&str, usize> = (entries.iter().enumerate())
+        .filter(|(_, entry)| !entry.name.id.is_empty())
+        .map(|(index, entry)| (entry.name.id.as_str(), index))
         .collect();
-    let mut into: Vec<Option<usize>> = vec![None; identities.len()];
-    for (index, identity) in identities.iter().enumerate() {
-        for id in &identity.absorbed {
-            if let Some(&member) = at.get(id.as_str())
-                && member != index
-            {
-                into[member] = Some(index);
-            }
-        }
-    }
+    let into: Vec<Option<usize>> = (entries.iter().enumerate())
+        .map(|(index, entry)| {
+            let target = *at.get(entry.merged_into.as_deref()?)?;
+            (target != index).then_some(target)
+        })
+        .collect();
+    let identities: Vec<&RestoreName> = entries.iter().map(|entry| &entry.name).collect();
     let shown = |mut index: usize| {
         for _ in 0..identities.len() {
             match into[index] {
@@ -100,7 +95,15 @@ fn group_primaries(identities: &[ExportedIdentity]) -> (Vec<usize>, Vec<Option<A
 /// Alias lookup for one source document's identities.
 #[derive(Clone, Debug, Default)]
 pub struct RestoreMap {
-    identities: Vec<ExportedIdentity>,
+    identities: Vec<RestoreName>,
+    /// Each name's earlier aliases, which name it too.
+    earlier: Vec<Vec<String>>,
+    /// Each name's merge link, as it was built.
+    merged_into: Vec<Option<String>>,
+    /// The aliases of names its table forgot, current and earlier, that no
+    /// name here holds: a token written as one names no one, never a
+    /// looser spelling of another's alias (#1716's review, finding 1).
+    retired: Vec<String>,
     /// Reply-only readable primaries; saved originals remain exact source.
     wordings: Vec<Arc<str>>,
     /// Each identity's group: the index of the name it shows as, whose
@@ -114,7 +117,7 @@ pub struct RestoreMap {
 /// forgotten whose group holds a wording, with the ids linked into it. A
 /// forgotten name has no wording and is no member, so it restores nothing
 /// (names-replies.md, Restoring).
-pub(crate) fn exported_of(names: &[crate::names::NameView]) -> Vec<ExportedIdentity> {
+fn entries_of(names: &[crate::names::NameView]) -> Vec<Entry> {
     let by_id: HashMap<&str, &crate::names::NameView> = (names.iter())
         .map(|name| (name.id.as_str(), name))
         .collect();
@@ -148,17 +151,16 @@ pub(crate) fn exported_of(names: &[crate::names::NameView]) -> Vec<ExportedIdent
     }
     (names.iter())
         .filter(|name| kept.contains(name.id.as_str()))
-        .map(|name| ExportedIdentity {
-            id: name.id.clone(),
-            absorbed: (names.iter())
-                .filter(|other| other.merged_into.as_ref() == Some(&name.id))
-                .map(|other| other.id.clone())
-                .collect(),
-            alias: name.alias.clone(),
-            previous: name.earlier.clone(),
-            category: name.category,
-            custom: name.custom,
-            originals: (name.wordings.iter()).map(|(_, w)| w.clone()).collect(),
+        .map(|name| Entry {
+            name: RestoreName {
+                id: name.id.clone(),
+                alias: name.alias.clone(),
+                category: name.category,
+                custom: name.custom,
+                originals: (name.wordings.iter()).map(|(_, w)| w.clone()).collect(),
+            },
+            earlier: name.earlier.clone(),
+            merged_into: name.merged_into.clone(),
         })
         .collect()
 }
@@ -183,19 +185,20 @@ pub fn read_spellings(
     text: &str,
     spellings: &[Spelling<'_>],
 ) -> Vec<(Range<usize>, Option<usize>)> {
-    let map = RestoreMap::new(
-        (spellings.iter())
-            .map(|spelling| ExportedIdentity {
+    let entries = (spellings.iter())
+        .map(|spelling| Entry {
+            name: RestoreName {
                 id: String::new(),
-                absorbed: Vec::new(),
                 alias: spelling.alias.to_owned(),
-                previous: Vec::new(),
                 category: spelling.category,
                 custom: spelling.custom,
                 originals: vec![spelling.wording.clone()],
-            })
-            .collect(),
-    );
+            },
+            earlier: Vec::new(),
+            merged_into: None,
+        })
+        .collect();
+    let map = RestoreMap::build(entries, Vec::new());
     let mut exact: HashMap<&str, usize> = HashMap::new();
     for (at, spelling) in spellings.iter().enumerate() {
         exact.entry(spelling.alias).or_insert(at);
@@ -205,6 +208,14 @@ pub fn read_spellings(
             let written = text.get(token.range.clone()).and_then(|t| exact.get(t));
             (token.range, written.copied().or(token.identity))
         })
+        .collect()
+}
+
+/// The aliases, current and earlier, of `names` its table forgot.
+fn retired_of(names: &[crate::names::NameView]) -> Vec<String> {
+    (names.iter())
+        .filter(|name| name.forgotten)
+        .flat_map(|name| std::iter::once(name.alias.clone()).chain(name.earlier.clone()))
         .collect()
 }
 
@@ -229,9 +240,9 @@ pub struct Pending {
 /// restores to: what an occurrence of a wording a narrowing erased
 /// restores to (#1717).
 pub(crate) fn group_primary(names: &[crate::names::NameView], id: &str) -> Option<Arc<str>> {
-    let identities = exported_of(names);
-    let (_, primaries) = group_primaries(&identities);
-    let at = identities.iter().position(|identity| identity.id == id)?;
+    let entries = entries_of(names);
+    let (_, primaries) = group_primaries(&entries);
+    let at = entries.iter().position(|entry| entry.name.id == id)?;
     primaries[at].clone()
 }
 
@@ -239,29 +250,26 @@ impl RestoreMap {
     /// The map of `restorable`: its names as [`Self::from_names`] takes
     /// them, then each pending wording under its own alias.
     pub fn from_restorable(restorable: Restorable) -> Self {
-        let mut identities = exported_of(&restorable.names);
-        identities.extend(
-            restorable
-                .pending
-                .into_iter()
-                .map(|pending| ExportedIdentity {
-                    id: String::new(),
-                    absorbed: Vec::new(),
-                    alias: pending.alias,
-                    previous: Vec::new(),
-                    category: pending.category,
-                    custom: false,
-                    originals: vec![pending.wording],
-                }),
-        );
-        Self::new(identities)
+        let mut entries = entries_of(&restorable.names);
+        entries.extend(restorable.pending.into_iter().map(|pending| Entry {
+            name: RestoreName {
+                id: String::new(),
+                alias: pending.alias,
+                category: pending.category,
+                custom: false,
+                originals: vec![pending.wording],
+            },
+            earlier: Vec::new(),
+            merged_into: None,
+        }));
+        Self::build(entries, retired_of(&restorable.names))
     }
     /// The map of a table's names, as its door gives them: a token
     /// restores to the primary wording of the group its name shows in,
     /// the shown name's fullest or else its members'; a token of a
     /// forgotten name stays as written (names-replies.md, Restoring).
     pub fn from_names(names: Vec<crate::names::NameView>) -> Self {
-        Self::new(exported_of(&names))
+        Self::build(entries_of(&names), retired_of(&names))
     }
     /// `text`, a reply, restored from a table's names: each alias token
     /// read over every alias of the names, current and earlier, forgotten
@@ -270,7 +278,7 @@ impl RestoreMap {
     /// stays as written, never read as a looser spelling of another's
     /// alias (names-replies.md, Restoring).
     pub fn restore_reply(names: &[crate::names::NameView], text: &str) -> RestoredText {
-        let map = Self::new(exported_of(names));
+        let map = Self::build(entries_of(names), retired_of(names));
         let at: HashMap<&str, usize> = (map.identities.iter().enumerate())
             .map(|(index, identity)| (identity.id.as_str(), index))
             .collect();
@@ -295,8 +303,11 @@ impl RestoreMap {
             .collect();
         map.restore_read(text, &read)
     }
-    pub fn new(identities: Vec<ExportedIdentity>) -> Self {
-        let (shown, primaries) = group_primaries(&identities);
+    fn build(entries: Vec<Entry>, retired: Vec<String>) -> Self {
+        let (shown, primaries) = group_primaries(&entries);
+        let identities: Vec<RestoreName> = entries.iter().map(|e| e.name.clone()).collect();
+        let earlier: Vec<Vec<String>> = entries.iter().map(|e| e.earlier.clone()).collect();
+        let merged_into = entries.into_iter().map(|e| e.merged_into).collect();
         let wordings = identities
             .iter()
             .zip(primaries)
@@ -321,10 +332,8 @@ impl RestoreMap {
             .iter()
             .enumerate()
             .map(|(index, identity)| (true, &identity.alias, index));
-        let previous = identities
-            .iter()
-            .enumerate()
-            .flat_map(|(index, identity)| identity.previous.iter().map(move |p| (false, p, index)));
+        let previous = (earlier.iter().enumerate())
+            .flat_map(|(index, earlier)| earlier.iter().map(move |p| (false, p, index)));
         for (current, alias, index) in current.chain(previous) {
             // A custom alias matches exactly, even one that looks generated.
             let custom_alias = current && identities[index].custom;
@@ -338,16 +347,32 @@ impl RestoreMap {
         }
         // Longer custom aliases win where one contains another.
         custom.sort_by_key(|(alias, _)| std::cmp::Reverse(alias.len()));
+        let held = |alias: &String| {
+            (identities.iter()).any(|name| name.alias == *alias)
+                || earlier.iter().flatten().any(|earlier| earlier == alias)
+        };
+        let mut retired: Vec<String> = retired.into_iter().filter(|a| !held(a)).collect();
+        retired.sort();
+        retired.dedup();
         Self {
             identities,
+            earlier,
+            merged_into,
+            retired,
             wordings,
             shown,
             generated,
             custom,
         }
     }
-    pub fn identities(&self) -> &[ExportedIdentity] {
+    /// Its names, indexed as [`Token::identity`] and
+    /// [`RestoredText::restored`] index them.
+    pub fn names(&self) -> &[RestoreName] {
         &self.identities
+    }
+    /// Whether `written` is name `index`'s alias, current or earlier.
+    fn written_as(&self, index: usize, written: &str) -> bool {
+        self.identities[index].alias == written || self.earlier[index].iter().any(|p| p == written)
     }
     pub fn is_empty(&self) -> bool {
         self.identities.is_empty()
@@ -381,15 +406,25 @@ impl RestoreMap {
                 }
             }
         }
+        // A reading written as a forgotten name's alias, not as its own
+        // name's, names no one: a custom `PERSON-2` forgotten is never the
+        // loose spelling of a live `PERSON_2` (#1716's review, finding 1).
+        // Only readings are vetoed, at the reader's own bounds: a retired
+        // alias that is a plain word finds nothing in a text by itself
+        // (#1727's review, findings 1 and 2).
+        for token in &mut tokens {
+            if let Some(index) = token.identity {
+                let written = &text[token.range.clone()];
+                if !self.written_as(index, written) && self.retired.iter().any(|a| a == written) {
+                    token.identity = None;
+                }
+            }
+        }
         // Where two readings cover the same span, the one naming an identity
         // wins, and of those the one written as its alias: a custom
         // `PERSON-1` is its holder's, not the loose spelling of `PERSON_1`.
         let exact = |t: &Token| {
-            t.identity.is_some_and(|index| {
-                let identity = &self.identities[index];
-                let written = &text[t.range.clone()];
-                written == identity.alias || identity.previous.iter().any(|p| p == written)
-            })
+            (t.identity).is_some_and(|index| self.written_as(index, &text[t.range.clone()]))
         };
         tokens.sort_by_key(|t| {
             (
@@ -484,18 +519,24 @@ impl RestoreMap {
         if !references && matches!(decoded, Cow::Borrowed(_)) {
             return self.leftovers(text);
         }
-        let identities = self
+        let entries = (self
             .identities
             .iter()
-            .cloned()
-            .map(|mut identity| {
-                for original in &mut identity.originals {
-                    *original = Arc::from(super::view::decoded(original).as_ref());
-                }
-                identity
-            })
-            .collect();
-        Self::new(identities).leftovers(&decoded)
+            .zip(&self.earlier)
+            .zip(&self.merged_into))
+        .map(|((name, earlier), merged_into)| {
+            let mut name = name.clone();
+            for original in &mut name.originals {
+                *original = Arc::from(super::view::decoded(original).as_ref());
+            }
+            Entry {
+                name,
+                earlier: earlier.clone(),
+                merged_into: merged_into.clone(),
+            }
+        })
+        .collect();
+        Self::build(entries, self.retired.clone()).leftovers(&decoded)
     }
     fn leftovers(&self, text: &str) -> usize {
         let whole = self.originals_in(text);
@@ -611,16 +652,14 @@ impl RestoreMap {
         found
     }
     /// Alias tokens of `text` written exactly as an identity's current or
-    /// earlier alias, in source order: the ones a reopened document relinks
-    /// as applied (see `Review::relink`), so Copy for AI names the same.
+    /// earlier alias, in source order: what a stored document's text
+    /// holds of its names.
     pub fn exact_aliases<'t>(&self, text: &'t str) -> Vec<&'t str> {
         self.tokens(text)
             .into_iter()
             .filter_map(|token| {
-                let identity = &self.identities[token.identity?];
-                let written = &text[token.range];
-                (written == identity.alias || identity.previous.iter().any(|p| p == written))
-                    .then_some(written)
+                let written = &text[token.range.clone()];
+                self.written_as(token.identity?, written).then_some(written)
             })
             .collect()
     }
@@ -722,45 +761,6 @@ impl RestoreMap {
             unresolved,
         }
     }
-    /// Rewrite `text`'s alias tokens so they keep naming the same identities
-    /// after their aliases change: a token naming identity `i` of
-    /// this map takes `aliases[i]` when that is `Some`. All tokens are read
-    /// against this map first, so swapped aliases swap back correctly. A
-    /// reshaped generated token (`person 1`) keeps its shape and takes the
-    /// new number when the category stays; any other token becomes the new
-    /// alias. Returns `None` when nothing changed.
-    pub fn realias(&self, text: &str, aliases: &[Option<String>]) -> Option<String> {
-        let mut out = String::with_capacity(text.len());
-        let mut at = 0;
-        for token in self.tokens(text) {
-            let Some(alias) = token
-                .identity
-                .and_then(|index| aliases.get(index))
-                .and_then(Option::as_deref)
-            else {
-                continue;
-            };
-            let old = &text[token.range.clone()];
-            let new = match (generated_tokens(old, &|_| None).first(), parse_alias(alias)) {
-                (Some((range, (category, _), _)), Some((new_category, number)))
-                    if range.len() == old.len() && *category == new_category =>
-                {
-                    let digits = old.bytes().rev().take_while(u8::is_ascii_digit).count();
-                    format!("{}{number}", &old[..old.len() - digits])
-                }
-                _ => alias.to_string(),
-            };
-            if new != old {
-                out.push_str(&text[at..token.range.start]);
-                out.push_str(&new);
-                at = token.range.end;
-            }
-        }
-        (at > 0).then(|| {
-            out.push_str(&text[at..]);
-            out
-        })
-    }
 }
 
 /// A reply restored for reading in place.
@@ -778,7 +778,7 @@ pub struct RestoredText {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
     pub range: Range<usize>,
-    /// Index into [`RestoreMap::identities`]; `None` for an unresolved token.
+    /// Index into [`RestoreMap::names`]; `None` for an unresolved token.
     pub identity: Option<usize>,
 }
 
@@ -1024,25 +1024,25 @@ fn zone_number_reading<'w>(
     }
 }
 
+/// An identity as [`Review::names_here`] gives it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Here {
+    /// Its name's id ([`super::Identity::key`]).
+    pub(crate) id: String,
+    pub(crate) alias: String,
+    pub(crate) custom: bool,
+    /// Its earlier aliases its text still holds.
+    pub(crate) previous: Vec<String>,
+    pub(crate) category: Category,
+    /// The primary wording first.
+    pub(crate) originals: Vec<Arc<str>>,
+}
+
 impl Review {
-    /// Reserve retired Project aliases without retaining any original wording:
-    /// its door holds them, so none is given and a rename to one is refused.
-    pub fn reserve_aliases(&mut self, aliases: &[String]) {
-        self.revision.advance();
-        if let Some(local) = &self.names.local {
-            local.reserve(aliases.iter().cloned());
-        }
-    }
-    /// This document's identities with the aliases its text contains, for
-    /// restoring AI output and seeding another document's review.
-    pub fn export_identities(&self) -> Vec<ExportedIdentity> {
-        self.export_identities_with_ids()
-            .into_iter()
-            .map(|(_, e)| e)
-            .collect()
-    }
-    /// [`Self::export_identities`] with each identity's id in this review.
-    pub fn export_identities_with_ids(&self) -> Vec<(u64, ExportedIdentity)> {
+    /// Each identity this document still replaces or proposes, by its id
+    /// here, with the aliases its text holds and its wordings, the
+    /// primary first: what its merge hints compare and a merge retires.
+    pub(crate) fn names_here(&self) -> Vec<(u64, Here)> {
         #[derive(Default)]
         struct Entry {
             aliases: Vec<String>,
@@ -1163,65 +1163,47 @@ impl Review {
                     .retain(|a| *a != identity.alias && !retired.contains(a));
                 Some((
                     id,
-                    ExportedIdentity {
+                    Here {
                         id: identity.key.clone(),
-                        absorbed: self.identities.absorbed(id).to_vec(),
                         alias: identity.alias.clone(),
+                        custom: identity.custom_alias,
                         previous: entry.aliases,
                         category: identity.category,
-                        custom: identity.custom_alias,
                         originals: entry.originals,
                     },
                 ))
             })
             .collect()
     }
-    /// Start this (empty) review with another document's identities: each
-    /// original becomes a known wording proposed with its existing alias.
-    /// Returns the new identity ids, in the order of `identities`.
-    pub fn seed(&mut self, identities: &[ExportedIdentity], source: &str) -> Vec<u64> {
-        self.seed_proposing(identities, source).0
-    }
-    /// [`Self::seed`], with how many wordings it proposed: a mark put back
-    /// or a new proposal. One its door refuses (`NameError::Gone` for a
-    /// document moved away) is none (#1718's review, finding 2).
+    /// Propose the wordings of `names`, names its door holds, that this
+    /// review lacks: each a known wording with its name's alias, or a mark
+    /// put back. Returns the ids of the identities they take here, in the
+    /// order of `names`, and how many wordings it proposed. One its door
+    /// refuses (`NameError::Gone` for a document moved away) is none
+    /// (#1718's review, finding 2).
     pub(crate) fn seed_proposing(
         &mut self,
-        identities: &[ExportedIdentity],
+        names: &[crate::names::NameView],
         source: &str,
     ) -> (Vec<u64>, usize) {
         self.revision.advance();
-        let mut ids = Vec::with_capacity(identities.len());
+        let mut ids = Vec::with_capacity(names.len());
         let mut proposed = 0;
         // A wording two of them hold names neither: it is proposed as its
         // own identity, for the user to link.
         let shared = |original: &Arc<str>| {
-            (identities.iter())
-                .filter(|e| e.originals.contains(original))
+            (names.iter())
+                .filter(|name| name.wordings.iter().any(|(_, w)| w == original))
                 .nth(1)
                 .is_some()
         };
-        // Every name they bring is in the door, under its id, before any
-        // alias is issued here; one with no id yet under the id it takes
-        // here, unless this review has it already.
-        let identities: Vec<ExportedIdentity> = (identities.iter())
-            .map(|exported| {
-                let mut exported = exported.clone();
-                if exported.id.is_empty() {
-                    exported.id = super::new_key();
-                }
-                exported
-            })
-            .collect();
-        if let Some(local) = &self.names.local {
-            local.adopt(&identities);
-        }
-        let identities = identities.as_slice();
+        let door = self.names.names.clone();
+        let table = door.names();
         let mut refused: HashSet<Arc<str>> = HashSet::new();
-        for exported in identities {
+        for name in names {
             // An identity this review has by its id already takes the
             // wordings: one id is one identity.
-            let known = self.identity_by_key(&exported.id);
+            let known = self.identity_by_key(&name.id);
             let id = match known {
                 Some(id) => id,
                 None => {
@@ -1229,28 +1211,28 @@ impl Review {
                     let id = self.next_id;
                     self.identities.add(super::Identity {
                         id,
-                        key: exported.id.clone(),
-                        alias: exported.alias.clone(),
-                        category: exported.category,
+                        key: name.id.clone(),
+                        alias: name.alias.clone(),
+                        category: name.category,
                         owner: None,
-                        custom_alias: exported.custom,
+                        custom_alias: name.custom,
                     });
-                    self.identities.seed_restoration(
-                        id,
-                        &exported.previous,
-                        &exported.absorbed,
-                        exported.originals.first(),
-                    );
+                    let absorbed: Vec<String> = (table.iter())
+                        .filter(|other| other.merged_into.as_ref() == Some(&name.id))
+                        .map(|other| other.id.clone())
+                        .collect();
+                    let first = name.wordings.first().map(|(_, w)| w);
+                    (self.identities).seed_restoration(id, &name.earlier, &absorbed, first);
                     id
                 }
             };
             ids.push(id);
-            for original in &exported.originals {
+            for (_, original) in &name.wordings {
                 if let Some(group) = (self.candidates.by_original(original))
                     .filter(|group| self.cancelled_mark(*group))
                 {
                     // Linked to a name it holds: its door has the name.
-                    let Ok(mark) = self.set_aside_mark(group, exported.category, Some(id)) else {
+                    let Ok(mark) = self.set_aside_mark(group, name.category, Some(id)) else {
                         continue;
                     };
                     self.put_back_mark(mark);
@@ -1268,7 +1250,7 @@ impl Review {
                 // review, finding 3).
                 let id = match shared(original) {
                     true if refused.contains(original) => continue,
-                    true => match self.named_identity_for(exported.category, original) {
+                    true => match self.named_identity_for(name.category, original) {
                         Ok(id) => id,
                         Err(_) => {
                             refused.insert(original.clone());
@@ -1287,8 +1269,8 @@ impl Review {
                     id: self.next_id,
                     original: original.clone(),
                     identity: id,
-                    category: exported.category,
-                    replacement: exported.alias.clone(),
+                    category: name.category,
+                    replacement: name.alias.clone(),
                     mentions: Vec::new(),
                     source_variant: None,
                     kept: false,
@@ -1302,82 +1284,13 @@ impl Review {
                     own: None,
                     surname: false,
                 });
-                self.remember_normalized(original, exported.category, id);
+                self.remember_normalized(original, name.category, id);
                 proposed += 1;
             }
         }
         self.refresh(source);
         (ids, proposed)
     }
-    /// Treat alias tokens already in `source` as applied replacements of the
-    /// seeded identities `ids`, so a reopened document can restore them. Only
-    /// exact current or earlier aliases count; reshaped tokens are left alone.
-    /// Recorded against editor history state `history`. Returns the count.
-    pub fn relink(
-        &mut self,
-        source: &str,
-        identities: &[ExportedIdentity],
-        ids: &[u64],
-        history: u64,
-    ) -> usize {
-        self.revision.advance();
-        let map = RestoreMap::new(identities.to_vec());
-        let plans: Vec<_> = map
-            .tokens(source)
-            .into_iter()
-            .filter_map(|token| {
-                let index = token.identity?;
-                let exported = &identities[index];
-                let text = &source[token.range.clone()];
-                (text == exported.alias || exported.previous.iter().any(|p| p == text)).then(|| {
-                    super::tracking::ReplacementPlan {
-                        range: token.range,
-                        before: Arc::from(exported.wording()),
-                        after: Arc::from(text),
-                        category: exported.category,
-                        identity: ids[index],
-                    }
-                })
-            })
-            // Not over tracked provenance, at its bounds or across them: a
-            // token reaching into a tracked alias is not one alias.
-            .filter(|plan| {
-                !(self.tracking.applied.iter())
-                    .any(|a| a.range.start < plan.range.end && plan.range.start < a.range.end)
-            })
-            .collect();
-        // None replaces a tracked occurrence.
-        let names = self.step_names(&plans);
-        let added = self.tracking.prepare(&plans, &names);
-        let count = added.len();
-        self.tracking.commit(history, added);
-        count
-    }
-}
-
-/// The one identity of `identities` that a wording of `originals` belongs
-/// to: a wording links only when exactly one identity holds it exactly, and
-/// such wordings must all point to the same identity. "Penrow" two people
-/// hold joins neither.
-pub fn sole_holder<S: AsRef<str>>(
-    identities: &[ExportedIdentity],
-    originals: &[S],
-) -> Option<usize> {
-    let mut found = None;
-    for original in originals {
-        let mut holders = (identities.iter().enumerate())
-            .filter(|(_, c)| c.originals.iter().any(|o| o.as_ref() == original.as_ref()))
-            .map(|(at, _)| at);
-        let (Some(at), None) = (holders.next(), holders.next()) else {
-            continue;
-        };
-        match found {
-            None => found = Some(at),
-            Some(other) if other != at => return None,
-            Some(_) => {}
-        }
-    }
-    found
 }
 
 #[cfg(test)]

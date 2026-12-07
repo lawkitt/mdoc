@@ -643,38 +643,6 @@ impl Review {
     pub fn assignments(&self) -> &[Assignment] {
         &self.tracking.assignments
     }
-    /// After [`Self::merge_identity`] of each (from, into) in `merged`: the
-    /// plans that give the applied mentions of `from` the identity and alias
-    /// of `into`, and the occurrences pinned to `from` pinned to `into`
-    /// instead, as a merge made here moves them.
-    pub fn merged_occurrences(
-        &self,
-        merged: &[(u64, u64)],
-    ) -> (Vec<ReplacementPlan>, Vec<(Range<usize>, u64)>) {
-        let into = |identity: u64| {
-            merged
-                .iter()
-                .find(|(from, _)| *from == identity)
-                .map(|m| m.1)
-        };
-        let plans = (self.tracking.applied.iter())
-            .filter_map(|applied| {
-                let target = into(applied.step.identity)?;
-                let identity = self.identity(target)?;
-                Some(ReplacementPlan {
-                    range: applied.range.clone(),
-                    before: applied.step.after.clone(),
-                    after: identity.alias.as_str().into(),
-                    category: identity.category,
-                    identity: target,
-                })
-            })
-            .collect();
-        let pins = (self.tracking.assignments.iter())
-            .filter_map(|pin| Some((pin.range.clone(), into(pin.identity)?)))
-            .collect();
-        (plans, pins)
-    }
     /// Whether provenance was recorded against this editor history state.
     pub fn matches_history(&self, history: u64) -> bool {
         self.tracking.matches_history(history)
@@ -851,23 +819,16 @@ impl Review {
     /// proposal is that identity's here, by its id; with several it is
     /// asked as its own name, under none of them. Other Keeps survive the
     /// move. The review is at history state `history`. Returns how many.
-    pub fn repropose_kept_names(&mut self, holders: &[names::NameView], history: u64) -> usize {
-        self.repropose_kept(&restore::exported_of(holders), history)
-    }
-    /// [`Self::repropose_kept_names`], its holders as an export gives them.
-    pub fn repropose_kept(&mut self, holders: &[restore::ExportedIdentity], history: u64) -> usize {
+    pub fn repropose_kept(&mut self, holders: &[names::NameView], history: u64) -> usize {
         // None: not a name there. Some(None): held by several. Some(at):
         // by `holders[at]` alone.
         let holder = |wording: &Arc<str>| -> Option<Option<usize>> {
-            let held = (holders.iter())
-                .filter(|h| h.originals.iter().any(|o| o == wording))
-                .count();
-            match held {
-                0 => None,
-                1 => Some(Some(restore::sole_holder(
-                    holders,
-                    std::slice::from_ref(wording),
-                )?)),
+            let mut held = (holders.iter().enumerate())
+                .filter(|(_, h)| h.wordings.iter().any(|(_, w)| w == wording))
+                .map(|(at, _)| at);
+            match (held.next(), held.next()) {
+                (None, _) => None,
+                (Some(at), None) => Some(Some(at)),
                 _ => Some(None),
             }
         };
@@ -876,7 +837,14 @@ impl Review {
         // (Codex on #1716, finding 4).
         let sole = |review: &mut Self, at: usize, wording: &str| -> u64 {
             let holder = &holders[at];
-            review.identity_of_name(holder.category, wording, &holder.id, &holder.alias)
+            if let Some(id) = review.identity_by_key(&holder.id) {
+                return id;
+            }
+            review.revision.advance();
+            let (wording, key) = (Some(wording.into()), holder.id.clone());
+            let id = review.add_identity(holder.category, wording, key, holder.alias.clone());
+            review.show_names();
+            id
         };
         // Kept everywhere: the wording's variant.
         let groups: Vec<(u64, Option<usize>)> = (self.variants().iter())
@@ -929,7 +897,7 @@ impl Review {
                 Some(at) => Some(sole(self, at, &wording)),
                 None => {
                     let category = (holders.iter())
-                        .find(|h| h.originals.contains(&wording))
+                        .find(|h| h.wordings.iter().any(|(_, w)| *w == wording))
                         .map_or(Category::Person, |h| h.category);
                     own_for(self, &wording, category)
                 }

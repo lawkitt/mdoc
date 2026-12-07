@@ -466,7 +466,7 @@ fn restore_clipboard_uses_one_project_and_counts_what_it_did() {
 }
 
 fn preview_of(text: &str) -> Option<Preview> {
-    preview_lines(text, &RestoreMap::from_restorable(names()))
+    preview_lines(text, &names())
 }
 
 #[test]
@@ -666,11 +666,14 @@ fn the_display_title_drops_only_a_markdown_extension() {
 /// the preview has collapsed it.
 #[test]
 fn a_preview_masks_an_original_stored_with_odd_spacing() {
-    let names = RestoreMap::from_names(vec![identity(
-        "PERSON_1",
-        Category::Person,
-        &["Anna  Petrova", "Boris\u{a0}Ivanov"],
-    )]);
+    let names = Restorable {
+        names: vec![identity(
+            "PERSON_1",
+            Category::Person,
+            &["Anna  Petrova", "Boris\u{a0}Ivanov"],
+        )],
+        pending: Vec::new(),
+    };
     for text in [
         "ORG_1 met Anna  **Petrova** about the agreement today.",
         "ORG_1 met Boris\u{a0}Ivanov about the agreement today.",
@@ -786,7 +789,10 @@ fn a_single_huge_line_is_read_only_up_to_the_limit() {
 /// furniture, so the name is still masked whole.
 #[test]
 fn an_initial_on_its_own_line_keeps_the_name_masked() {
-    let names = RestoreMap::from_names(vec![identity("PERSON_2", Category::Person, &["J. Smith"])]);
+    let names = Restorable {
+        names: vec![identity("PERSON_2", Category::Person, &["J. Smith"])],
+        pending: Vec::new(),
+    };
     let preview = preview_lines(
         "J.\nSmith signed the agreement with the employer today.\n",
         &names,

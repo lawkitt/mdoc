@@ -2,7 +2,7 @@
 //! Decisions, two handles on one folder): a reply keeps its text as
 //! received and the name each token meant, and restores from its owner's
 //! table now (docs/specs/names-replies.md).
-use mdoc_pii::{Category, names::Names, restore::ExportedIdentity};
+use mdoc_pii::{Category, names::Names};
 use mdoc_vault::{
     DocumentOrigin, Fault, FaultHook, ManifestCheck, NewDocument, NewProject, NewReply, ObjectKind,
     Owner, Project, ProjectDocuments, Reply, ReplyHandle, ReplyOwner, SharedFrom, SourceKind,
@@ -28,12 +28,17 @@ impl Folder {
     }
 }
 
-fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
+/// A name to make in a table: its alias, category and wordings.
+struct Person {
+    alias: String,
+    category: Category,
+    custom: bool,
+    originals: Vec<Arc<str>>,
+}
+
+fn person(alias: &str, originals: &[&str]) -> Person {
+    Person {
         alias: alias.into(),
-        previous: Vec::new(),
         category: Category::Person,
         custom: false,
         originals: originals.iter().map(|o| Arc::from(*o)).collect(),
@@ -42,7 +47,7 @@ fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
 
 /// `names` made in `owner`'s table, each under its alias: a generated one
 /// when it is the next.
-fn seed(vault: &Vault, owner: &Owner, names: &[ExportedIdentity]) {
+fn seed(vault: &Vault, owner: &Owner, names: &[Person]) {
     let door = vault.names(owner).unwrap();
     for name in names {
         let wordings: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
@@ -57,7 +62,7 @@ fn id_of(vault: &Vault, owner: &Owner, alias: &str) -> String {
     vault.names(owner).unwrap().alias_holder(alias).unwrap()
 }
 
-fn new_project(vault: &Vault, name: &str, names: &[ExportedIdentity]) -> Project {
+fn new_project(vault: &Vault, name: &str, names: &[Person]) -> Project {
     let project = vault
         .create_project(NewProject {
             name: name.into(),
@@ -82,7 +87,7 @@ fn new_document(vault: &Vault, project: Option<&str>, markdown: &str) -> String 
 }
 
 /// An Unfiled document with its own names.
-fn unfiled(vault: &Vault, markdown: &str, names: &[ExportedIdentity]) -> String {
+fn unfiled(vault: &Vault, markdown: &str, names: &[Person]) -> String {
     let document = new_document(vault, None, markdown);
     seed(vault, &Owner::Document(document.clone()), names);
     document

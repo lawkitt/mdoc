@@ -1,8 +1,7 @@
 use super::*;
-use crate::restore::{ExportedIdentity, tests::apply_pending};
+use crate::restore::tests::apply_pending;
 use crate::{Category, Detection, Recognizer};
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
-use std::sync::Arc;
 
 const LETTER: &str =
     "Ann Lee signed the lease.\n\nBob Hart paid the rent.\n\nThe term ends in May.";
@@ -44,17 +43,9 @@ fn at(text: &str, words: &str) -> Range<usize> {
 }
 
 fn known(names: &[(&str, &str)]) -> RestoreMap {
-    RestoreMap::new(
+    RestoreMap::from_names(
         (names.iter())
-            .map(|(alias, original)| ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                alias: (*alias).into(),
-                previous: Vec::new(),
-                category: Category::Person,
-                custom: false,
-                originals: vec![Arc::from(*original)],
-            })
+            .map(|(alias, original)| crate::tests::view(alias, Category::Person, &[original]))
             .collect(),
     )
 }

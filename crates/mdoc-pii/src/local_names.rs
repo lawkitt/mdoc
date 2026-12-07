@@ -14,7 +14,7 @@ use super::{
         NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names,
         valid_alias,
     },
-    restore::{ExportedIdentity, MAX_ALIAS_NUMBER, parse_alias},
+    restore::{MAX_ALIAS_NUMBER, parse_alias},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -63,9 +63,20 @@ struct Table {
     at: HashMap<NameId, usize>,
     aliases: HashMap<String, usize>,
     given: HashMap<Category, u64>,
-    /// Aliases its mapping retired (a forgotten name's, one Not a name
-    /// took): no rename takes one.
-    retired: std::collections::HashSet<String>,
+}
+
+/// A name as [`LocalNames::adopt`] takes it from a review's identities:
+/// under its id, with its aliases, wordings and the ids merged into it.
+/// The review's own identities go with #1700, and this with them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Taught {
+    pub(crate) id: String,
+    pub(crate) absorbed: Vec<String>,
+    pub(crate) alias: String,
+    pub(crate) previous: Vec<String>,
+    pub(crate) category: Category,
+    pub(crate) custom: bool,
+    pub(crate) originals: Vec<Arc<str>>,
 }
 
 /// The door over a table in memory: see the module's comment.
@@ -83,7 +94,7 @@ impl LocalNames {
     /// held already takes the aliases and wordings it lacks, but for a
     /// forgotten one, which takes no wording. The ids merged into a name
     /// new to it are linked into it.
-    pub fn adopt(&self, names: &[ExportedIdentity]) {
+    pub(crate) fn adopt(&self, names: &[Taught]) {
         let mut table = self.lock();
         let mut new = HashSet::new();
         let mut taught = false;
@@ -155,28 +166,6 @@ impl LocalNames {
         }
     }
 
-    /// Names its mapping forgot, each `(id, alias, category)`: held
-    /// forgotten, so no review that still has one gives it a wording back
-    /// (#1650's review, finding 1).
-    pub fn hold_forgotten(&self, names: &[(NameId, String, Category)]) {
-        let mut table = self.lock();
-        for (id, alias, category) in names.iter().filter(|(id, _, _)| !id.is_empty()) {
-            let at = match table.at.get(id) {
-                Some(&at) => at,
-                None => table.push(Name {
-                    id: id.clone(),
-                    custom: false,
-                    ..Name::alias_only(alias.clone(), *category)
-                }),
-            };
-            let name = &mut table.names[at];
-            if name.wordings.is_empty() {
-                name.wordings.push(None);
-            }
-            name.wordings.iter_mut().for_each(|w| *w = None);
-        }
-    }
-
     /// Aliases held now or before by names it does not know: each is
     /// taken for good, by a name with no wording.
     pub fn learn(&self, aliases: impl IntoIterator<Item = String>) {
@@ -187,19 +176,6 @@ impl LocalNames {
                 table.push(Name::alias_only(alias, category));
             }
         }
-    }
-
-    /// The numbers given, the highest per category: never given again.
-    /// Aliases its mapping retired: held for good, and no rename takes one.
-    pub fn reserve(&self, aliases: impl IntoIterator<Item = String>) {
-        let aliases: Vec<String> = aliases.into_iter().collect();
-        self.learn(aliases.iter().cloned());
-        self.lock().retired.extend(aliases);
-    }
-
-    /// Whether its mapping retired `alias`.
-    pub fn retired(&self, alias: &str) -> bool {
-        self.lock().retired.contains(alias)
     }
 
     /// A new name holding `alias` and no wording, unless a name holds it.
@@ -220,13 +196,6 @@ impl LocalNames {
             });
             Ok(id)
         })
-    }
-
-    /// The aliases its mapping retired.
-    pub fn reserved(&self) -> Vec<String> {
-        let mut aliases: Vec<String> = self.lock().retired.iter().cloned().collect();
-        aliases.sort();
-        aliases
     }
 
     pub fn learn_given(&self, given: impl IntoIterator<Item = (Category, u64)>) {
@@ -280,12 +249,11 @@ impl LocalNames {
             && let Some(local) = &review.names.local
         {
             let before = local.names();
-            self.adopt(&(before.iter().map(exported).collect::<Vec<_>>()));
+            self.adopt(&(before.iter().map(taught).collect::<Vec<_>>()));
             let given = (before.iter())
                 .flat_map(|n| std::iter::once(&n.alias).chain(&n.earlier))
                 .filter_map(|alias| parse_alias(alias));
             self.learn_given(given.collect::<Vec<_>>());
-            self.reserve(local.reserved());
         }
         review.set_door(super::Door {
             names: self.clone(),
@@ -372,8 +340,8 @@ fn checks(kind: &NameStepKind, prior: &HashMap<NameId, u64>, at: u64) -> Vec<Nam
 }
 
 /// A view as `adopt` takes it.
-fn exported(view: &NameView) -> ExportedIdentity {
-    ExportedIdentity {
+fn taught(view: &NameView) -> Taught {
+    Taught {
         id: view.id.clone(),
         absorbed: Vec::new(),
         alias: view.alias.clone(),
@@ -1024,7 +992,7 @@ mod tests {
     #[test]
     fn adopted_names_keep_their_ids_aliases_and_wordings() {
         let names = LocalNames::new();
-        let boris = ExportedIdentity {
+        let boris = Taught {
             id: "b".repeat(32),
             absorbed: Vec::new(),
             alias: "PERSON_7".into(),

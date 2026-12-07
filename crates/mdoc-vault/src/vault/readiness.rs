@@ -14,10 +14,7 @@ use crate::{
     names::{self, NamesTable, Owner},
     records::Document,
 };
-use mdoc_pii::{
-    names::NameView,
-    restore::{ExportedIdentity, RestoreMap},
-};
+use mdoc_pii::{names::NameView, restore::RestoreMap};
 use sha2::Digest;
 use std::ops::Range;
 
@@ -152,20 +149,6 @@ struct Known {
 }
 
 impl Known {
-    /// `identities` without the wordings it may leave off now: read
-    /// against them, `left_off` excuses a spelling in its own group only.
-    fn without_left_off(&self, identities: &[ExportedIdentity]) -> Vec<ExportedIdentity> {
-        (identities.iter().cloned())
-            .filter_map(|mut identity| {
-                let left =
-                    |o: &str| (self.left_off.iter()).any(|(g, w)| *g == identity.id && w == o);
-                let originals = std::mem::take(&mut identity.originals);
-                identity.originals = originals.into_iter().filter(|o| !left(o)).collect();
-                (!identity.originals.is_empty()).then_some(identity)
-            })
-            .collect()
-    }
-
     /// Every name a text it sends may not hold written out, without the
     /// wordings it may leave off now, each in its own group only.
     fn counted(&self) -> Vec<NameView> {
@@ -179,44 +162,14 @@ impl Known {
             .collect()
     }
 
-    /// Its names one per group, as [`Vault::known_identities`] hands them
-    /// on until B4 (#1624): under the shown name's alias, its members'
-    /// aliases and earlier ones as `previous`, every wording but those it
-    /// marked Not a name. A group with none gives none.
-    fn exported(&self) -> Vec<ExportedIdentity> {
-        let mut groups: Vec<ExportedIdentity> = Vec::new();
-        for (name, shown) in self.names.iter().filter(|(name, _)| !name.forgotten) {
-            let Some((root, _)) = self.names.iter().find(|(root, _)| root.id == *shown) else {
-                continue;
-            };
-            let at = match groups.iter().position(|group| group.id == root.id) {
-                Some(at) => at,
-                None => {
-                    groups.push(ExportedIdentity {
-                        id: root.id.clone(),
-                        absorbed: Vec::new(),
-                        alias: root.alias.clone(),
-                        previous: Vec::new(),
-                        category: root.category,
-                        custom: root.custom,
-                        originals: Vec::new(),
-                    });
-                    groups.len() - 1
-                }
-            };
-            let group = &mut groups[at];
-            if name.id != root.id {
-                group.previous.push(name.alias.clone());
-            }
-            group.previous.extend(name.earlier.iter().cloned());
-            group.originals.extend(
-                (name.wordings.iter())
-                    .map(|(_, wording)| wording.clone())
-                    .filter(|wording| !self.not_names.iter().any(|w| w == wording.as_ref())),
-            );
+    /// [`Self::counted`] without the wordings it marked Not a name either:
+    /// what a selection copied by hand is checked against.
+    fn known(&self) -> Vec<NameView> {
+        let mut names = self.counted();
+        for name in &mut names {
+            (name.wordings).retain(|(_, w)| !self.not_names.iter().any(|n| n == w.as_ref()));
         }
-        groups.retain(|group| !group.originals.is_empty());
-        groups
+        names
     }
 
     /// Every name of the table as its door reads it.
@@ -287,11 +240,11 @@ impl Vault {
     /// against them (`mdoc_pii::selection`); excluded from AI does not stop
     /// that. The Document and the names are read under the write lock, so
     /// they are one moment's (#1198).
-    pub fn known_identities(&self, id: &str) -> Result<Vec<ExportedIdentity>, VaultError> {
+    pub fn known_identities(&self, id: &str) -> Result<Vec<NameView>, VaultError> {
         let _lock = self.held_lock()?;
         let document = self.document(id)?;
         let known = self.known_of(&document)?;
-        Ok(known.without_left_off(&known.exported()))
+        Ok(known.known())
     }
 
     /// Whether the Document `id`, as stored, may leave for an AI now:
@@ -728,8 +681,8 @@ mod tests {
         name(&vault, &Owner::Document(unfiled.clone()), "Boris Ivanov");
         let originals = |id: &str| -> Vec<String> {
             (vault.known_identities(id).unwrap().into_iter())
-                .flat_map(|i| i.originals)
-                .map(|o| o.to_string())
+                .flat_map(|i| i.wordings)
+                .map(|(_, o)| o.to_string())
                 .collect()
         };
         assert_eq!(originals(&filed), ["Anna Petrova"]);

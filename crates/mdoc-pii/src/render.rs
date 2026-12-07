@@ -9,8 +9,7 @@
 //! so Undo goes on to the state before the last step.
 use super::{
     Applied, Review,
-    names::NameRef,
-    restore::{ExportedIdentity, RestoreMap},
+    names::{NameRef, NameView},
     tracking::ReplacementPlan,
 };
 use std::{
@@ -117,20 +116,6 @@ impl Review {
         self.refresh(text);
     }
 
-    /// Every name its door holds with a wording, and each name one of those
-    /// is merged into on the way to the name it shows as, with the ids
-    /// linked into it, as a restore map takes them: a group whose shown
-    /// name has no wording restores its members' fullest.
-    pub fn known_names(&self) -> Vec<ExportedIdentity> {
-        crate::restore::exported_of(&self.names.names.names())
-    }
-
-    /// Its door's names, as readiness, `check_selection` and its proposals
-    /// of known names read them.
-    pub fn known_map(&self) -> RestoreMap {
-        RestoreMap::new(self.known_names())
-    }
-
     /// The names its door holds that it lacks, proposed where `text`, its
     /// text now, holds their wordings: another document's, or those a
     /// review begun elsewhere joins. No step. Returns how many wordings it
@@ -162,14 +147,15 @@ impl Review {
                 Some((root(&at.name), wording.clone()))
             })
             .collect();
-        let mut names: Vec<(String, ExportedIdentity)> = (self.known_names().into_iter())
+        let mut names: Vec<(String, NameView)> = (door.names().into_iter())
+            .filter(|name| !name.forgotten)
             .map(|name| (root(&name.id), name))
             .collect();
         // The root first, so a wording its group holds twice is the root's.
         names.sort_by_key(|(group, name)| *group != name.id);
         let mut holders: HashMap<Arc<str>, HashSet<String>> = HashMap::new();
         for (group, name) in &names {
-            for wording in &name.originals {
+            for (_, wording) in &name.wordings {
                 holders
                     .entry(wording.clone())
                     .or_default()
@@ -178,15 +164,15 @@ impl Review {
         }
         let known: HashSet<Arc<str>> = self.known_variants().map(|v| v.original.clone()).collect();
         let mut taken: HashSet<Arc<str>> = HashSet::new();
-        let lacking: Vec<ExportedIdentity> = (names.into_iter())
+        let lacking: Vec<NameView> = (names.into_iter())
             .filter_map(|(group, mut name)| {
-                name.originals.retain(|wording| {
+                name.wordings.retain(|(_, wording)| {
                     holders.get(wording).is_some_and(|held| held.len() == 1)
                         && !off.iter().any(|(at, w)| *at == group && w == wording)
                         && !known.contains(wording)
                         && taken.insert(wording.clone())
                 });
-                (!name.originals.is_empty()).then_some(name)
+                (!name.wordings.is_empty()).then_some(name)
             })
             .collect();
         if lacking.is_empty() {

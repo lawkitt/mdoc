@@ -389,7 +389,7 @@ fn reopening_a_project_document_restores_its_mapping(cx: &mut TestAppContext) {
         );
         // It names in its Project's table; an alias in its text is not
         // matched to a name (names-deleted.md).
-        let names = view.pii.review().known_names();
+        let names = crate::names::held(view.pii.review());
         assert_eq!(names.len(), 1);
         assert_eq!(names[0].alias, "PERSON_1");
         assert!(view.pii.review().applied().is_empty());
@@ -495,7 +495,7 @@ fn a_move_renumbers_proposes_follows_renames_and_undoes(cx: &mut TestAppContext)
     // (names-saved.md): an Undo there takes back its own Apply.
     let first_view = view_of(&tabs, cx, first);
     first_view.update(cx, |view, cx| {
-        let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
+        let anna = crate::names::called(view.pii.review(), "PERSON_1").unwrap();
         view.rename_identity(anna, "BUYER", cx).unwrap();
     });
     settle(cx);
@@ -1212,7 +1212,7 @@ fn a_merge_reaches_another_member_and_a_rename_after_it(cx: &mut TestAppContext)
     });
     // The unrelated trailing identity must still follow an ordinary rename.
     second_view.update(cx, |view, cx| {
-        let org = view.pii.review().identity_by_alias("ORG_1").unwrap();
+        let org = crate::names::called(view.pii.review(), "ORG_1").unwrap();
         view.rename_identity(org, "COMPANY", cx).unwrap();
     });
     tabs.update(cx, |tabs, cx| tabs.member_changed(second, cx));
@@ -1255,13 +1255,12 @@ fn a_move_gives_the_projects_open_members_its_names_at_once(cx: &mut TestAppCont
         &[("Boris Ivanov", Person)],
     );
     move_tab(&tabs, cx, second, Some(&project));
-    // The open member knows Boris as PERSON_2 before any fold: it can't
-    // give that alias to someone else.
+    // The open member's door knows Boris as PERSON_2 before any fold: it
+    // can't give that alias to someone else.
     let first_view = view_of(&tabs, cx, first);
     cx.update(|_, cx| {
-        let review = first_view.read(cx).pii.review();
-        let boris = review.identity_by_alias("PERSON_2").unwrap();
-        assert_eq!(review.identity(boris).unwrap().alias, "PERSON_2");
+        let door = first_view.read(cx).pii.review().names();
+        assert!(door.alias_holder("PERSON_2").is_some());
     });
     first_view.update(cx, |view, cx| {
         let id = view.pii.review_mut().new_identity(Person);
