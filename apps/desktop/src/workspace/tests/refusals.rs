@@ -722,9 +722,10 @@ fn a_cancelled_mark_leaves_no_known_name(cx: &mut TestAppContext) {
 }
 
 /// Guard of #1451: Cancel on a mark of a name the user kept changes
-/// nothing: it stays kept, known and refused.
+/// takes the mark back: the wording is left off, and a left-off wording no
+/// other document hides is excused (names-saved.md, Readiness, Decision 55).
 #[gpui::test]
-fn a_cancelled_mark_of_a_kept_name_still_refuses(cx: &mut TestAppContext) {
+fn a_cancelled_mark_of_a_kept_name_is_left_off(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot(cx, Session::default());
     cx.simulate_resize(size(px(1400.), px(850.)));
@@ -751,13 +752,26 @@ fn a_cancelled_mark_of_a_kept_name_still_refuses(cx: &mut TestAppContext) {
     mark_by_hand(&view, cx, "Boris Ivanov");
     written(cx);
     cancel_mark(cx);
-    let (left, refused, copied) = leaves(&view, cx);
-    assert_eq!((left, copied.as_str()), (1, "before"));
-    assert!(refused.is_some());
+    let (_, refused, copied) = leaves(&view, cx);
+    assert_eq!(refused, None);
+    assert!(
+        copied.ends_with("PERSON_1 wrote to Boris Ivanov about the lease."),
+        "{copied}"
+    );
+    view.read_with(cx, |view, _| {
+        let review = view.pii.review();
+        assert_eq!(
+            (review.left_off().len(), review.remaining()),
+            (1, 0),
+            "left off"
+        );
+    });
 }
 
 /// Guard of #1451: a mark saved into a Project, which another document
-/// there knows by now, stays the Project's name when it is cancelled.
+/// there proposes by now, stays the Project's name when it is cancelled.
+/// Left off here, it is excused: a proposal pending in another document
+/// hides nothing (names-saved.md, Readiness).
 #[gpui::test]
 fn a_cancelled_mark_another_document_knows_stays_the_projects(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -788,9 +802,9 @@ fn a_cancelled_mark_another_document_knows_stays_the_projects(cx: &mut TestAppCo
     written(cx);
     assert_eq!(other.read_with(cx, |v, _| v.pii.review().remaining()), 1);
     cancel_mark(cx);
-    let (left, refused, copied) = leaves(&view, cx);
-    assert_eq!((left, copied.as_str()), (1, "before"));
-    assert!(refused.is_some());
+    let (_, refused, copied) = leaves(&view, cx);
+    assert_eq!(refused, None);
+    assert!(copied.ends_with("about the lease."), "{copied}");
     assert_eq!(other.read_with(cx, |v, _| v.pii.review().remaining()), 1);
     let stored = table_names(
         &vault(&tabs, cx),
@@ -929,8 +943,9 @@ fn a_second_cancelled_mark_brings_the_first_back_no_more(cx: &mut TestAppContext
     assert!(copied.ends_with("about the lease."), "{copied}");
 }
 
-/// Codex on #1465: a mark taken back keeps only its own wording in the
-/// mapping: Not a name on another of the same alias still removes that one.
+/// Codex on #1465: a mark taken back and Not a name on another wording of
+/// the same name are this document's marks: the table keeps both wordings
+/// (Decision 49), and the document leaves with both as written.
 #[gpui::test]
 fn a_cancelled_mark_leaves_not_a_name_of_another_wording_alone(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -967,13 +982,18 @@ fn a_cancelled_mark_leaves_not_a_name_of_another_wording_alone(cx: &mut TestAppC
     let wordings: Vec<_> = (table_identities(&vault(&tabs, cx), owner).iter())
         .flat_map(|i| i.originals.clone())
         .collect();
-    assert_eq!(wordings, ["Anna Petrova", "acme"]);
+    assert_eq!(wordings, ["Anna Petrova", "ACME", "acme"]);
+    let (_, refused, copied) = leaves(&view, cx);
+    assert_eq!(refused, None);
+    assert!(copied.ends_with("PERSON_1 of ACME met acme."), "{copied}");
 }
 
 /// Codex on #1465: a word whose mark was taken back before any save is
 /// proposed when another member gives it to the Project. The member's scan
 /// asks the Project's names, which keep the name the mark made, so it takes
 /// that name and alias: one name, never two (#1633; `name_wordings`).
+/// Proposed there, it hides nothing; once the member replaces it, the
+/// word left off here no longer leaves (names-saved.md, Readiness).
 #[gpui::test]
 fn a_members_name_is_proposed_where_its_mark_was_cancelled(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -1025,8 +1045,26 @@ fn a_members_name_is_proposed_where_its_mark_was_cancelled(cx: &mut TestAppConte
     view.read_with(cx, |v, _| assert_eq!(v.pii.review().remaining(), 1));
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(letter, window, cx));
     let (_, refused, copied) = leaves(&view, cx);
+    assert_eq!(refused, None);
+    assert!(copied.ends_with("about the lease."), "{copied}");
+
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(other, window, cx));
+    cx.run_until_parked();
+    member.update_in(cx, |member, window, cx| {
+        member.apply_all_pii(&PiiApplyAll, window, cx)
+    });
+    written(cx);
+    member.read_with(cx, |m, cx| {
+        assert!(!m.editor.read(cx).text().contains("lease"))
+    });
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(letter, window, cx));
+    cx.run_until_parked();
+    let (_, refused, copied) = leaves(&view, cx);
     assert_eq!(copied, "before");
-    assert_eq!(refused.as_deref(), Some("1 proposal is left to review."));
+    assert!(
+        refused.is_some_and(|r| r.starts_with("1 known name")),
+        "replaced there"
+    );
 }
 
 /// #1645, item 9: a mark by hand its names refuse (no alias left past a

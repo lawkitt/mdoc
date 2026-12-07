@@ -90,8 +90,9 @@ impl DocumentView {
             .map(|variant| variant.mentions.len())
             .sum()
     }
-    /// Whether a name's wording is one an Undo left off here, by the
-    /// name's group and the wording (#1527 Decision 55).
+    /// Whether a name's wording is one an Undo left off here (#1527
+    /// Decision 55) or one this document took off as Not a name, by the
+    /// name's group and the wording.
     fn left_off(&self) -> impl Fn(&str, &str) -> bool {
         let review = &self.pii.review;
         let door = review.names();
@@ -99,13 +100,23 @@ impl DocumentView {
             let door = door.clone();
             move |key: &str| door.shown(key).map(|root| root.id)
         };
-        let left_off: Vec<(String, Arc<str>)> = (review.left_off().iter())
+        // A Redo, or a new mark, of a wording marks it again: it is left
+        // off no more.
+        let marks = review.marks();
+        let mut left_off: Vec<(String, Arc<str>)> = (review.left_off().iter())
+            .filter(|left| !marks.contains(left))
             .filter_map(|left| {
                 let wordings = door.name(&left.name)?.wordings;
                 let (_, wording) = wordings.into_iter().find(|(n, _)| *n == left.wording)?;
                 Some((group(&left.name)?, wording))
             })
             .collect();
+        // Not a name is the document's own mark: its wording is not
+        // counted, whatever other documents do (names-saved.md).
+        left_off.extend(
+            (review.not_a_name_pairs().into_iter())
+                .filter_map(|(key, wording)| Some((group(&key)?, Arc::from(wording)))),
+        );
         move |key: &str, wording: &str| {
             !left_off.is_empty()
                 && group(key).is_some_and(|shown| {
