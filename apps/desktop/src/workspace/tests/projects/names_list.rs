@@ -58,6 +58,14 @@ fn alias_now(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str, key
     })
 }
 
+/// Every alias the Project's table holds and has not forgotten, a merged
+/// name's included: an export lists it under its group's.
+fn table_aliases(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> Vec<String> {
+    (table_names(&vault(tabs, cx), mdoc_vault::Owner::Project(id.into())).into_iter())
+        .flat_map(|group| std::iter::once(group.alias).chain(group.previous))
+        .collect()
+}
+
 /// A second name with `wording`, as a fold from another member would
 /// bring: the table takes it unused.
 fn add_duplicate(
@@ -242,24 +250,19 @@ fn forget_asks_first_and_takes_the_names_merged_into_it(cx: &mut TestAppContext)
     open_names(&tabs, cx, &id);
     click(cx, "project-merge-PERSON_2-PERSON_1".into());
     assert!(shown(cx, "project-unmerge-PERSON_2".into()));
-    let aliases = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        (table_names(&vault(tabs, cx), mdoc_vault::Owner::Project(id.clone())).into_iter())
-            .map(|i| i.alias)
-            .collect::<Vec<_>>()
-    };
 
     // Decision 39: it asks, and Cancel keeps both.
     click(cx, "project-forget-PERSON_1".into());
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
-    let kept = aliases(&tabs, cx);
+    let kept = table_aliases(&tabs, cx, &id);
     assert!(kept.iter().any(|a| a == "PERSON_1") && kept.iter().any(|a| a == "PERSON_2"));
     assert!(shown(cx, "project-identity-PERSON_1".into()));
 
     click(cx, "project-forget-PERSON_1".into());
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
-    let left = aliases(&tabs, cx);
+    let left = table_aliases(&tabs, cx, &id);
     assert!(
         !left.iter().any(|a| a == "PERSON_1" || a == "PERSON_2"),
         "{left:?}"
@@ -269,11 +272,11 @@ fn forget_asks_first_and_takes_the_names_merged_into_it(cx: &mut TestAppContext)
     assert!(shown(cx, "project-identity-ORG_1".into()));
 }
 
-/// A merge the Project already holds (made in a member) shows with no
-/// Unmerge: the Project keeps it (Decision 19), and Forget takes both, as
-/// the page shows them.
+/// A merge the Project already holds (made in a member) is a link of the
+/// table like any: the row offers its Unmerge (Decisions 30 and 48), and
+/// Forget takes both, as the page shows them.
 #[gpui::test]
-fn a_saved_merge_has_no_unmerge_and_forget_takes_both(cx: &mut TestAppContext) {
+fn a_saved_merge_has_unmerge_and_forget_takes_both(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, _, id) = in_project(cx, dir.path());
     open_names(&tabs, cx, &id);
@@ -282,15 +285,12 @@ fn a_saved_merge_has_no_unmerge_and_forget_takes_both(cx: &mut TestAppContext) {
     merge_saved(&tabs, cx, &id, &twin, &anna);
     assert!(shown(cx, "project-identity-PERSON_1".into()));
     assert!(!shown(cx, "project-identity-PERSON_2".into()));
-    assert!(!shown(cx, "project-unmerge-PERSON_2".into()));
+    assert!(shown(cx, "project-unmerge-PERSON_2".into()));
 
     click(cx, "project-forget-PERSON_1".into());
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
-    let left: Vec<_> = (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone()))
-        .into_iter())
-    .map(|i| i.alias)
-    .collect();
+    let left = table_aliases(&tabs, cx, &id);
     assert!(
         !left.iter().any(|a| a == "PERSON_1" || a == "PERSON_2"),
         "{left:?}"
@@ -308,11 +308,6 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     let twin = add_duplicate(&tabs, cx, &id, "PERSON_2", Category::Person, "Anna Petrova");
     let anna = key_of(&tabs, cx, &id, "PERSON_1");
     open_names(&tabs, cx, &id);
-    let aliases = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        (table_names(&vault(tabs, cx), mdoc_vault::Owner::Project(id.clone())).into_iter())
-            .map(|i| i.alias)
-            .collect::<Vec<_>>()
-    };
 
     click(cx, "project-forget-PERSON_1".into());
     let (question, detail) = cx.pending_prompt().expect("Forget asks");
@@ -329,7 +324,7 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     });
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
-    let kept = aliases(&tabs, cx);
+    let kept = table_aliases(&tabs, cx, &id);
     assert!(kept.iter().any(|a| a == "PERSON_1") && kept.iter().any(|a| a == "PERSON_2"));
     let (question, detail) = cx.pending_prompt().expect("it asks again");
     assert_eq!(question, "Forget identities “PERSON_1” and “PERSON_2”?");
@@ -342,7 +337,7 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     // Asked about the group as it is now, Forget takes both.
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
-    let left = aliases(&tabs, cx);
+    let left = table_aliases(&tabs, cx, &id);
     assert!(
         !left.iter().any(|a| a == "PERSON_1" || a == "PERSON_2"),
         "{left:?}"
