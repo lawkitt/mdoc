@@ -8,7 +8,7 @@
 use super::{Document, DocumentOrigin, DocumentSession, ReviewSnapshot, no_document};
 use crate::{
     CoreError, ReviewError,
-    vault::{DocumentSourceKind, ProjectInfo, Vault},
+    vault::{DocumentMove, DocumentSourceKind, ProjectInfo, Vault},
 };
 use mdoc_pii::{names::NameId, saved::v3::SavedReview};
 use mdoc_vault::{NewDocument, Owner, Project};
@@ -248,6 +248,27 @@ impl DocumentSession {
         let document = guard.as_mut().ok_or_else(no_document)?;
         document.retitle_in_vault(&vault, &title, DocumentOrigin::Ordinary)?;
         Ok(title)
+    }
+
+    /// Move to New Project, through the Vault: the document saved here
+    /// goes into a new Project named `name`, which keeps the merge hints
+    /// dismissed here. An Unfiled document's are only in this review until
+    /// then. Save first: the host opens the moved document again.
+    pub fn move_to_new_project_in_vault(
+        &self,
+        vault: Arc<Vault>,
+        name: String,
+    ) -> Result<DocumentMove, CoreError> {
+        let _saving = self.lock_saving();
+        let (id, dismissed) = {
+            let guard = self.lock_document();
+            let document = guard.as_ref().ok_or_else(no_document)?;
+            let id = (document.vault.as_ref())
+                .and_then(|place| place.id.clone())
+                .ok_or_else(|| CoreError::project("Move the document once it is saved."))?;
+            (id, document.review.dismissed_ids())
+        };
+        vault.move_to_new_project(&id, &name, dismissed)
     }
 
     /// `follow_first_line` for a document in the Vault, or to be saved

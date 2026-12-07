@@ -476,23 +476,26 @@ final class RealLibrary: Library, @unchecked Sendable {
     }
 
     func moveDocument(_ document: DocumentID, to target: ProjectChoice) throws -> ProjectMove {
-        try move(document) { id in
+        try move(document) { session, id in
             switch target {
             case .existing(let project): try vault.moveDocument(id: id, projectId: project.rawValue)
-            case .newProject(let name): try vault.moveDocumentToNewProject(id: id, name: name)
+            // The session's dismissed merge hints go with it (#1704).
+            case .newProject(let name): try session.moveToNewProject(named: name)
             }
         }
     }
 
     func undoMove(_ move: ProjectMove) throws -> ProjectMove {
-        try self.move(move.document) { _ in try vault.undoMove(undo: move.undo) }
+        try self.move(move.document) { _, _ in try vault.undoMove(undo: move.undo) }
     }
 
     /// A saved document's move through the Vault. The move has happened
     /// once the core returns, so the result stands even if the session
     /// cannot open the changed document at once: it opens it on its next
     /// use.
-    private func move(_ document: DocumentID, _ call: (String) throws -> DocumentMove) throws -> ProjectMove {
+    private func move(
+        _ document: DocumentID, _ call: (RealSession, String) throws -> DocumentMove
+    ) throws -> ProjectMove {
         guard let session = try session(for: document) as? RealSession else { throw CoreError.notFound }
         guard let vaultID = session.vaultID else {
             throw CoreError.refused(String(localized: "Move the document once it is read."))
@@ -500,7 +503,7 @@ final class RealLibrary: Library, @unchecked Sendable {
         // The move rewrites the document and the session opens it again:
         // what the taps changed is saved first.
         try session.saveChanges()
-        let moved = try core { try call(vaultID) }
+        let moved = try core { try call(session, vaultID) }
         lock.withLock { projectNames.removeAll() }
         noteChange()
         // Its text and Project changed in the Vault: the session opens it
@@ -933,6 +936,12 @@ final class RealSession: DocumentSession, @unchecked Sendable {
             throw CoreError.refused(String(localized: "Rename the document once it is read."))
         }
         _ = try saving.withLock { try core { try ffi.renameInVault(vault: library.vault, title: title) } }
+    }
+
+    /// Move to New Project through the core, which carries the merge
+    /// hints dismissed here into the new Project.
+    fileprivate func moveToNewProject(named name: String) throws -> DocumentMove {
+        try saving.withLock { try ffi.moveToNewProjectInVault(vault: library.vault, name: name) }
     }
 
     /// `RealLibrary.discardIfEmpty`: the core removes the document, with no
