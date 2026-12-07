@@ -3,10 +3,7 @@
 //! names. GPUI-free.
 
 use crate::app::clock;
-use mdoc_pii::{
-    local_names::LocalNames,
-    restore::{ExportedIdentity, RestoreMap},
-};
+use mdoc_pii::{local_names::LocalNames, restore::ExportedIdentity};
 use mdoc_vault::{Colour, Mapping, Project, ProjectSummary};
 use std::collections::HashSet;
 
@@ -235,23 +232,6 @@ pub(in crate::workspace) fn keep_fields(stored: &mut Project, project: &Project)
     stored.lists.clone_from(&project.lists);
     stored.skip.clone_from(&project.skip);
     stored.dismissed_hints.clone_from(&project.dismissed_hints);
-}
-
-/// How many of `names` that `text` uses took another alias.
-pub(super) fn count_renumbered(
-    text: &str,
-    names: &[ExportedIdentity],
-    aliases: &[Option<String>],
-) -> usize {
-    let map = RestoreMap::new(names.to_vec());
-    let mut seen = HashSet::new();
-    (map.tokens(text).into_iter())
-        .filter_map(|token| token.identity)
-        .filter(|index| seen.insert(*index))
-        .filter(|index| {
-            (aliases[*index].as_ref()).is_some_and(|alias| *alias != names[*index].alias)
-        })
-        .count()
 }
 
 /// The names `mapping` forgot, each id folded into one too, for its door

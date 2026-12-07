@@ -14,7 +14,7 @@ mod staging;
 pub use activity::{ACTIVITY_KEPT, AiActivity, AiEvent};
 pub use deliveries::{Delivered, NewDelivery};
 pub use export::{Exported, ORIGINALS};
-pub use moves::{MoveUndo, Moved, Names, ProjectDocuments};
+pub use moves::{MoveUndo, Moved, ProjectDocuments};
 pub use readiness::{AiRead, AiText, ReadAt, Readiness};
 pub use replies::ReplyHandle;
 pub use staging::StagedImport;
@@ -1311,7 +1311,6 @@ fn new_document(id: String, new: NewDocument, original: Option<Original>) -> Doc
         scanned: false,
         names_checked_by_hand: false,
         ready_fingerprint: None,
-        mapping: Mapping::default(),
         review: None,
         original,
         counts: None,

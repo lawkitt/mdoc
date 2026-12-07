@@ -59,14 +59,11 @@ pub struct Vault {
     table_names: std::sync::atomic::AtomicBool,
 }
 
-/// Moves to undo, by the handle `DocumentMove::undo` gives, each with the
-/// share count when it was made; and the last share from each place
-/// (a Project, or Unfiled for `None`).
+/// Moves to undo, by the handle `DocumentMove::undo` gives.
 #[derive(Default)]
 struct Undo {
     count: u64,
-    moves: HashMap<u64, (MoveUndo, u64)>,
-    shared: HashMap<Option<String>, u64>,
+    moves: HashMap<u64, MoveUndo>,
 }
 
 /// The file family a Document was made from (#1091, source kind); named
@@ -400,22 +397,8 @@ impl Vault {
         project_id: Option<String>,
     ) -> Result<DocumentMove, CoreError> {
         let _writes = self.lock_writes();
-        let moved = match project_id.as_deref() {
-            // An alias the Project's open sessions gave and have not saved
-            // yet is taken too.
-            Some(project) => {
-                let live = self.numbers(project, &self.store.project(project)?.mapping);
-                let moved = self
-                    .store
-                    .move_document_past(&id, project, &live.numbers())?;
-                if let Some(joined) = &moved.project {
-                    // What the move brought is never given again.
-                    self.numbers(project, &joined.mapping);
-                }
-                moved
-            }
-            None => self.store.move_document(&id, None)?,
-        };
+        // The names its open sessions gave are in the table already.
+        let moved = self.store.move_document(&id, project_id.as_deref())?;
         self.moved(moved)
     }
 
@@ -439,25 +422,14 @@ impl Vault {
 
     /// Undo of a move (`DocumentMove::undo`): the document moves back and
     /// its names take their old aliases there. The names the move added
-    /// where it went go again where nothing there uses them, unless text
-    /// was shared from there since (`text_for_ai`): a reply to it may name
-    /// them.
+    /// where it went stay in that table.
     pub fn undo_move(&self, undo: u64) -> Result<DocumentMove, CoreError> {
         let _writes = self.lock_writes();
-        let (mut back, made) = self
+        let back = self
             .lock_undo()
             .moves
             .remove(&undo)
             .ok_or_else(|| CoreError::invalid("That move can no longer be undone."))?;
-        let now = self.store.document(&back.document)?.project;
-        if self
-            .lock_undo()
-            .shared
-            .get(&now)
-            .is_some_and(|at| *at > made)
-        {
-            back.added.clear();
-        }
         let moved = self.store.undo_move(&back)?;
         self.moved(moved)
     }
@@ -489,11 +461,6 @@ impl Vault {
         };
         #[cfg(not(test))]
         let text = self.store.text_for_ai(&id)?;
-        let place = self.store.document(&id)?.project;
-        let mut undo = self.lock_undo();
-        undo.count += 1;
-        let count = undo.count;
-        undo.shared.insert(place, count);
         Ok(text)
     }
 
@@ -563,7 +530,7 @@ impl Vault {
         let mut undo = self.lock_undo();
         undo.count += 1;
         let handle = undo.count;
-        undo.moves.insert(handle, (moved.undo, handle));
+        undo.moves.insert(handle, moved.undo);
         drop(undo);
         Ok(DocumentMove {
             document: self.info(mdoc_vault::DocumentSummary::of(&document)),

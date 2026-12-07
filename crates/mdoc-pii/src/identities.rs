@@ -19,8 +19,7 @@ pub struct Identity {
     pub id: u64,
     /// The identity's id in its Project or Unfiled mapping: everything that
     /// crosses between this review and the mapping names the identity by
-    /// it. Empty only in a review saved before ids, until
-    /// [`super::saved::SavedReview::fill_keys`] runs.
+    /// it.
     #[serde(default)]
     pub key: String,
     pub alias: String,

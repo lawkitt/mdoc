@@ -61,18 +61,15 @@ impl Vault {
     }
 
     /// Write the moved `document`, as settled over its stored revision,
-    /// with `projects` as settled for the commit (the one it joined and the
-    /// one it left, their mappings as the move left them; #1622 part
-    /// 2b-core takes them out), `to`'s table as `carried` left it and the
-    /// replies whose tokens it changed, in one commit; the table only when
-    /// it changed. The
-    /// handle's door of `to` then shows the table, before the lock is
-    /// released. The document as written.
+    /// `made`, the new Project it joins, `to`'s table as `carried` left it
+    /// and the replies whose tokens it changed, in one commit; the table
+    /// only when it changed. The handle's door of `to` then shows the
+    /// table, before the lock is released. The document as written.
     pub(super) fn commit_carried(
         &self,
         lock: &WriteLock<'_>,
         document: Document,
-        projects: &[&Project],
+        made: Option<&Project>,
         to: &Owner,
         carried: &Carry,
     ) -> Result<Document, VaultError> {
@@ -94,7 +91,7 @@ impl Vault {
             &document.id,
             serde_json::to_vec(&document),
         )?];
-        for project in projects {
+        if let Some(project) = made {
             entries.push(put(
                 ObjectKind::Project,
                 &project.id,

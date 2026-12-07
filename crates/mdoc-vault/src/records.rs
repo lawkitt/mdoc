@@ -134,10 +134,6 @@ pub struct Document {
     /// leaves ([`crate::Vault::readiness`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_fingerprint: Option<String>,
-    /// Its own identities while Unfiled; empty in a Project, whose mapping
-    /// it shares.
-    #[serde(default, skip_serializing_if = "Mapping::is_empty")]
-    pub mapping: Mapping,
     /// The review as it stood at the last save (#1091 Decision 16), so a
     /// reopened Document needs no rescan; `None` until it has one. Format
     /// 3: positions and references to its owner's table, no alias or

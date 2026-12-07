@@ -6,8 +6,8 @@
 //! AI text.
 use mdoc_pii::{Category, handoff, names::Names, restore::ExportedIdentity};
 use mdoc_vault::{
-    Document, DocumentOrigin, Mapping, NewDocument, NewProject, Owner, Readiness, SourceKind,
-    Vault, VaultError,
+    Document, DocumentOrigin, NewDocument, NewProject, Owner, Readiness, SourceKind, Vault,
+    VaultError,
 };
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
@@ -467,8 +467,8 @@ fn share_number(name: &str) -> usize {
 }
 
 /// A share's name holds nothing of the stored title (#1205): not a name
-/// the Project knows, not one only another document gave it, not a real
-/// name nobody reviewed (Clara Moss), not an alias, not an ordinary word.
+/// the Project knows, not a real name nobody reviewed (Clara Moss), not
+/// an alias, not an ordinary word.
 /// The letter's text never mentions any of them, so it is Ready.
 #[test]
 fn a_share_name_holds_nothing_of_the_stored_title() {
@@ -483,13 +483,6 @@ fn a_share_name_holds_nothing_of_the_stored_title() {
     );
     let letter = document(&vault, Some(&project), "PERSON_1 signed.");
     let note = document(&vault, None, "PERSON_1 signed.");
-    vault
-        .update_document(&note, |d| {
-            let mut mapping = Mapping::default();
-            mapping.merge(&[person("PERSON_1", &["Anna Petrova"])]);
-            d.mapping = mapping;
-        })
-        .unwrap();
     let titles = [
         "Boris Ivanov: Anna Petrova lease",
         "Clara Moss v Brightwater Joinery Ltd",

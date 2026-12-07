@@ -271,7 +271,7 @@ fn a_project_reply_promotes_into_its_project_and_is_kept() {
     assert_eq!(promoted.origin, DocumentOrigin::Ordinary);
     assert_eq!(promoted.from_reply.as_deref(), Some(id.as_str()));
     assert!(promoted.original.is_none() && promoted.review.is_none());
-    assert!(!promoted.scanned && promoted.mapping.is_empty());
+    assert!(!promoted.scanned);
     assert_eq!(
         vault.readiness(&promoted.id).unwrap(),
         Readiness::NotReviewed

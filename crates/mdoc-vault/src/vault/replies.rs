@@ -7,7 +7,7 @@ use crate::{
     clock::now,
     is_id,
     manifest::{Entry, Record, reply_path},
-    mapping::{Bound, Identity, Mapping, ReplyMap},
+    mapping::{Bound, ReplyMap},
     names::{self, Incoming, NamesTable, Owner, Uses, admit},
     new_id,
     records::{
@@ -141,6 +141,14 @@ impl Vault {
         let lock = self.write_lock()?;
         let tokens = self.owner_table(&new.owner)?.name_tokens(&new.markdown);
         self.save_bound_locked(&lock, new, tokens)
+    }
+
+    /// [`Self::save_reply`] of a reply whose tab says what each of its
+    /// tokens meant (`bound`): kept as it is, never read again against the
+    /// stored table.
+    pub fn save_reply_bound(&self, new: NewReply, bound: &Bound) -> Result<Reply, VaultError> {
+        let lock = self.write_lock()?;
+        self.save_bound_locked(&lock, new, bound.name_tokens())
     }
 
     /// Save an AI Reply to text shared from `from`, owned as #1091
@@ -470,42 +478,6 @@ impl Vault {
             }
         }
         Some(bound)
-    }
-
-    /// The identities in `from` that `document`'s replies are bound to and
-    /// that the move did not carry with its text (`carried`): they go along
-    /// too, so the replies still restore where the document goes.
-    pub(super) fn reply_identities(
-        &self,
-        document: &str,
-        from: &Mapping,
-        carried: &[Vec<String>],
-    ) -> Result<Vec<Identity>, VaultError> {
-        let (replies, _) = self.current_replies()?;
-        let mut identities: Vec<Identity> = Vec::new();
-        for summary in replies {
-            if !matches!(&summary.owner, ReplyOwner::Document(id) if id == document) {
-                continue;
-            }
-            let reply = match self.load_record::<Reply>(&summary.id) {
-                Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
-                Err(_) => continue,
-                Ok(reply) => reply,
-            };
-            for id in reply.bound_ids() {
-                let Some(identity) = from.bound(id) else {
-                    continue;
-                };
-                let known = |id: &String| {
-                    carried.iter().flatten().any(|c| c == id)
-                        || identities.iter().any(|i| i.id == *id)
-                };
-                if identity.exported().is_some() && !known(&identity.id) {
-                    identities.push(from.flattened(identity));
-                }
-            }
-        }
-        Ok(identities)
     }
 
     /// The reply `id` and the table it restores from, read under one

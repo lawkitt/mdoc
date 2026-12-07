@@ -1012,7 +1012,7 @@ fn a_case_number_alias_restores_like_any_alias() {
 }
 
 #[test]
-fn reply_restoration_reads_a_legacy_marked_wording_without_stray_markers() {
+fn reply_restoration_reads_a_raw_marked_wording_without_stray_markers() {
     for (original, expected) in [
         (
             "Pellam* *Rooke* *Holdings* *Ltd",

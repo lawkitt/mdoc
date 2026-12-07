@@ -220,9 +220,6 @@ impl Record for Document {
         }
         self.from_reply.clone_from(&stored.from_reply);
         self.unconverted &= stored.pending_conversion() && self.markdown.is_empty();
-        if self.project.is_some() {
-            self.mapping = crate::mapping::Mapping::default();
-        }
         self.created = stored.created;
         self.revision = revision;
         self.updated = now;

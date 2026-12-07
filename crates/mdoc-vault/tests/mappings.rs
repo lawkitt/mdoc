@@ -100,18 +100,8 @@ fn restored(mapping: &Mapping, reply: &str) -> String {
         .text
 }
 
-fn restored_in(vault: &Vault, project: &str, reply: &str) -> String {
-    restored(&vault.project(project).unwrap().mapping, reply)
-}
-
 fn text(vault: &Vault, document: &str) -> String {
     vault.document(document).unwrap().markdown
-}
-
-fn aliases(mapping: &Mapping, ids: &[String]) -> Vec<String> {
-    ids.iter()
-        .map(|id| mapping.identity(id).unwrap().alias.clone())
-        .collect()
 }
 
 fn ids_in(vault: &Vault, project: Option<&str>) -> Vec<String> {
@@ -483,24 +473,6 @@ fn forget_takes_the_identities_merged_in() {
     );
 }
 
-/// A mapping stored by v0.4.0 kept a merge as folded ids: it reads and
-/// restores as before.
-#[test]
-fn a_merge_stored_by_v0_4_0_reads_as_before() {
-    let stored = r#"{"identities": [{"id": "b", "alias": "PERSON_2",
-        "previous": ["PERSON_1"], "category": "PERSON",
-        "originals": ["Ms Bennett", "Maya Bennett"], "folded": ["a"]}]}"#;
-    let mapping: Mapping = serde_json::from_str(stored).unwrap();
-    assert_eq!(mapping.bound("a").unwrap().id, "b");
-    assert_eq!(mapping.exported()[0].absorbed, ["a"]);
-    assert_eq!(restored(&mapping, "PERSON_1."), "Ms Bennett.");
-    assert!(
-        !serde_json::to_string(&mapping)
-            .unwrap()
-            .contains("merged_into")
-    );
-}
-
 /// Two ids with one alias: the mapping's holder keeps it, and the other
 /// takes the next number no identity and nothing in the batch has, for
 /// its document to follow.
@@ -740,23 +712,6 @@ fn not_a_name_notes_name_their_identity_by_id() {
     assert!(reopened.mapping.reserved_aliases_for(&document).is_empty());
 }
 
-/// A note v0.4.0 wrote names its identity by alias: it takes the id once,
-/// as the mapping is read.
-#[test]
-fn a_note_from_v0_4_0_takes_its_identitys_id() {
-    let json = r#"{"identities":[{"id":"a","alias":"Seller","previous":["PERSON_1"],
-        "category":"PERSON","originals":["Alex Kim"]}],
-        "not_names":[{"document":"d","alias":"PERSON_1","wording":"Alex Kim"},
-        {"document":"d","alias":"PERSON_9","wording":"Gone"}]}"#;
-    let mapping: Mapping = serde_json::from_str(json).unwrap();
-    assert_eq!(
-        mapping.not_names_of("d"),
-        [("a".to_string(), "Alex Kim".to_string())]
-    );
-    let again: Mapping = serde_json::from_str(&serde_json::to_string(&mapping).unwrap()).unwrap();
-    assert_eq!(again, mapping);
-}
-
 #[test]
 fn user_lists_are_sealed_and_survive_a_reopen() {
     let folder = Folder::new();
@@ -847,129 +802,7 @@ fn a_project_keeps_its_own_lists() {
     assert!(vault.project(&b.id).unwrap().lists.is_empty());
 }
 
-/// A Document in a Project shares its mapping and keeps none of its own.
-#[test]
-fn a_document_in_a_project_keeps_no_mapping_of_its_own() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (_, filed) = saved(
-        &vault,
-        "PERSON_1 wrote.",
-        &[person("PERSON_1", &["Ann Lee"])],
-        "A",
-    );
-    let names = [person("PERSON_1", &["Ann Lee"])];
-    let filed = vault
-        .update_document(&filed, |d| d.mapping.merge(&names))
-        .unwrap();
-    assert!(filed.mapping.is_empty());
-    let unfiled = new_document(&vault, None, "Note", "PERSON_1 wrote.");
-    let unfiled = vault
-        .update_document(&unfiled, |d| d.mapping.merge(&names))
-        .unwrap();
-    let exported = unfiled.mapping.exported();
-    assert!(is_id(&exported[0].id));
-    assert_eq!(exported, [with_id(names[0].clone(), &exported[0].id)]);
-    drop(vault);
-    assert_eq!(folder.open().document(&unfiled.id).unwrap(), unfiled);
-}
-
 // The mobile core's move.
-
-/// Project `id`'s names holding `wordings`, each with whether a merge's link
-/// joins it to another.
-fn linked_names(vault: &Vault, id: &str, wordings: &[&str]) -> Vec<(String, bool)> {
-    let mapping = vault.project(id).unwrap().mapping;
-    (mapping.identities.iter())
-        .filter(|i| i.originals.iter().any(|o| wordings.contains(&o.as_str())))
-        .map(|i| {
-            let linked = i.merged_into.is_some()
-                || (mapping.identities.iter()).any(|j| j.merged_into.as_ref() == Some(&i.id));
-            (i.alias.clone(), linked)
-        })
-        .collect()
-}
-
-/// An Unfiled document whose Ann is merged into Bob.
-fn merged_unfiled(vault: &Vault) -> String {
-    let letter = new_document(vault, None, "Letter", "PERSON_2 met PERSON_2.");
-    let names = mapping(&[
-        person("PERSON_1", &["Ann Lee"]),
-        person("PERSON_2", &["Bob Hart"]),
-    ]);
-    (vault.update_document(&letter, |d| {
-        d.mapping = names;
-        let bob = d.mapping.identity_named("PERSON_2").unwrap().id.clone();
-        let ann = d
-            .mapping
-            .identities
-            .iter_mut()
-            .find(|i| i.alias == "PERSON_1");
-        ann.unwrap().merged_into = Some(bob);
-    }))
-    .unwrap();
-    letter
-}
-
-/// A merged group arrives whole where none of its names is held, link and
-/// all; that move's Undo never leaves the two apart there: they go with the
-/// document, or stay linked (#1527 Decision 19).
-#[test]
-fn undoing_a_move_that_brought_a_whole_merge_never_splits_it() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, _) = saved(
-        &vault,
-        "PERSON_1 wrote.",
-        &[person("PERSON_1", &["Carl Diaz"])],
-        "Memo",
-    );
-    let letter = merged_unfiled(&vault);
-    let moved = vault.move_document(&letter, Some(&project)).unwrap();
-    assert!(!moved.apart);
-    let arrived = linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]);
-    assert_eq!(arrived.len(), 2, "{arrived:?}");
-    assert!(arrived.iter().all(|(_, linked)| *linked), "{arrived:?}");
-    let back = vault.undo_move(&moved.undo).unwrap();
-    assert_eq!(back.document.project, None);
-    let after = linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]);
-    assert!(
-        after.iter().all(|(_, linked)| *linked),
-        "never apart: {after:?}"
-    );
-}
-
-/// A merged group meets a Project holding its names apart: the move takes
-/// it apart there and links nothing, and neither does its Undo.
-#[test]
-fn undoing_a_move_that_took_a_merge_apart_links_nothing() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, _) = saved(
-        &vault,
-        "PERSON_1 met PERSON_2.",
-        &[
-            person("PERSON_1", &["Ann Lee"]),
-            person("PERSON_2", &["Bob Hart"]),
-        ],
-        "Memo",
-    );
-    let letter = merged_unfiled(&vault);
-    let before = linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]);
-    assert!(before.iter().all(|(_, linked)| !linked));
-    let moved = vault.move_document(&letter, Some(&project)).unwrap();
-    assert!(moved.apart, "taken apart");
-    assert_eq!(
-        linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]),
-        before
-    );
-    let back = vault.undo_move(&moved.undo).unwrap();
-    assert_eq!(back.document.project, None);
-    assert_eq!(
-        linked_names(&vault, &project, &["Ann Lee", "Bob Hart"]),
-        before
-    );
-}
 
 #[test]
 fn a_move_into_where_it_is_or_a_missing_project_is_refused() {
@@ -1010,41 +843,6 @@ fn a_move_into_where_it_is_or_a_missing_project_is_refused() {
     assert_eq!(vault.projects().len(), 1);
 }
 
-/// New Project…: the document's names keep their aliases in a Project of
-/// their own; the Project it left stays.
-#[test]
-fn a_document_moves_into_a_new_project() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, letter) = saved(
-        &vault,
-        "PERSON_1 wrote.",
-        &[person("PERSON_1", &["Ann Lee"])],
-        "Letter",
-    );
-    let ann = vault.project(&project).unwrap().mapping.identities[0]
-        .id
-        .clone();
-    let moved = vault
-        .move_document_to_new_project(
-            &letter,
-            NewProject {
-                name: "Ivanov".into(),
-                ..NewProject::default()
-            },
-        )
-        .unwrap();
-    let joined = moved.project.unwrap();
-    assert_eq!(joined.name, "Ivanov");
-    assert_eq!(joined.mapping.exported().len(), 1);
-    assert_eq!(aliases(&joined.mapping, &moved.undo.added), ["PERSON_1"]);
-    assert_eq!(moved.undo.added, [ann], "the name keeps its id");
-    assert_eq!(text(&vault, &letter), "PERSON_1 wrote.");
-    assert_eq!(restored_in(&vault, &joined.id, "PERSON_1"), "Ann Lee");
-    assert_eq!(vault.projects().len(), 2);
-    assert!(ids_in(&vault, Some(&project)).is_empty());
-}
-
 /// Review of #1145, round 2 (P2): a new Project's settings are written
 /// with the move that makes it, and kept by the move's own write of it.
 #[test]
@@ -1072,128 +870,6 @@ fn a_new_projects_settings_come_with_the_move() {
     assert_eq!(stored.skip, ["money"]);
     assert_eq!(stored.dismissed_hints, [hint]);
     assert_eq!(stored, joined);
-}
-
-// Unfiled.
-
-/// A document moved out of a Project keeps, as its own mapping, the names
-/// its text uses, with their ids; the Project keeps them all.
-#[test]
-fn a_document_moved_to_unfiled_keeps_the_names_it_uses() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, memo) = saved(
-        &vault,
-        "PERSON_1 met PERSON_2 and Carl Diaz.",
-        &[
-            person("PERSON_1", &["Bob Hart"]),
-            person("PERSON_2", &["Ann Lee"]),
-            person("PERSON_3", &["Carl Diaz"]),
-            person("PERSON_4", &["Dan Roe"]),
-        ],
-        "Memo",
-    );
-    let before = vault.project(&project).unwrap().mapping;
-    let moved = vault.move_document(&memo, None).unwrap();
-    assert_eq!(moved.project, None);
-    assert_eq!(moved.document.project, None);
-    assert_eq!(
-        moved.document.markdown,
-        "PERSON_1 met PERSON_2 and Carl Diaz."
-    );
-    let local = &moved.document.mapping;
-    let kept: Vec<_> = (local.identities.iter())
-        .map(|i| (i.alias.as_str(), i.id.as_str()))
-        .collect();
-    let id = |alias| before.identity_named(alias).unwrap().id.as_str();
-    assert_eq!(
-        kept,
-        [
-            ("PERSON_1", id("PERSON_1")),
-            ("PERSON_2", id("PERSON_2")),
-            ("PERSON_3", id("PERSON_3")),
-        ],
-        "the names it uses, proposed ones too; no Dan"
-    );
-    assert!(local.identities.iter().all(|i| i.previous.is_empty()));
-    assert_eq!(
-        restored(local, "PERSON_2 and PERSON_1"),
-        "Ann Lee and Bob Hart"
-    );
-    assert_eq!(
-        moved.left.unwrap().mapping,
-        before,
-        "the Project keeps them"
-    );
-    assert_eq!(ids_in(&vault, None), std::slice::from_ref(&memo));
-    let back = vault.undo_move(&moved.undo).unwrap();
-    assert_eq!(back.document.project.as_deref(), Some(project.as_str()));
-    assert!(back.document.mapping.is_empty());
-    assert_eq!(
-        back.document.markdown,
-        "PERSON_1 met PERSON_2 and Carl Diaz."
-    );
-    assert_eq!(vault.project(&project).unwrap().mapping, before);
-}
-
-/// A wording a Document took off as Not a name, kept in the Project for
-/// another Document, does not come back as a name when it moves.
-#[test]
-fn a_moved_document_leaves_its_not_a_name_wordings_off() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, _) = saved(
-        &vault,
-        "PERSON_1 wrote.",
-        &[person("PERSON_1", &["Alex Kim"])],
-        "Lease",
-    );
-    let street = new_document(&vault, Some(&project), "Street", "Alex Kim Street is long.");
-    let id = vault.project(&project).unwrap().mapping.identities[0]
-        .id
-        .clone();
-    let pair = [(id, "Alex Kim".to_string())];
-    vault
-        .update_project(&project, |p| {
-            p.mapping.drop_wordings(&pair, &street, |_| true)
-        })
-        .unwrap();
-    let moved = vault.move_document(&street, None).unwrap();
-    assert!(
-        moved.document.mapping.is_empty(),
-        "{:?}",
-        moved.document.mapping
-    );
-    assert_eq!(moved.document.markdown, "Alex Kim Street is long.");
-}
-
-/// A Document that does not open may be in the Project, so moving back
-/// keeps the names the move added.
-#[test]
-fn moving_back_keeps_added_names_while_a_document_does_not_open() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (_, letter) = saved(
-        &vault,
-        "PERSON_1 wrote.",
-        &[person("PERSON_1", &["Ann Lee"])],
-        "Letter",
-    );
-    let (memo_project, _) = saved(
-        &vault,
-        "PERSON_1 wrote.",
-        &[person("PERSON_1", &["Bob Hart"])],
-        "Memo",
-    );
-    let moved = vault.move_document(&letter, Some(&memo_project)).unwrap();
-    let note = new_document(&vault, Some(&memo_project), "Note", "PERSON_2 called.");
-    let file = folder.root.join("docs").join(&note).join("doc.enc");
-    let mut bytes = std::fs::read(&file).unwrap();
-    let last = bytes.len() - 1;
-    bytes[last] ^= 1;
-    std::fs::write(&file, bytes).unwrap();
-    vault.undo_move(&moved.undo).unwrap();
-    assert_eq!(restored_in(&vault, &memo_project, "PERSON_2"), "Ann Lee");
 }
 
 /// A crash at any write of a move into a new Project leaves it whole or
@@ -1352,10 +1028,6 @@ fn a_crash_deleting_a_project_is_finished_by_deleting_again() {
         .unwrap();
     assert!(vault.projects().is_empty());
     assert_eq!(ids_in(&vault, None), documents);
-    for document in &documents {
-        let document = vault.document(document).unwrap();
-        assert_eq!(restored(&document.mapping, "PERSON_1"), "Ann Lee");
-    }
 }
 
 /// A Document that cannot be read for now may be in the Project: the
@@ -1418,13 +1090,6 @@ fn deleting_a_project_moves_its_documents_to_unfiled_or_deletes_them() {
     assert_eq!(ids_in(&vault, None), both);
     let brief_doc = vault.document(&brief).unwrap();
     assert_eq!(brief_doc.markdown, "PERSON_1 wrote.");
-    assert_eq!(restored(&brief_doc.mapping, "PERSON_1"), "Ann Lee");
-    assert_eq!(
-        brief_doc.mapping.identities.len(),
-        1,
-        "only the names it uses"
-    );
-    assert!(vault.document(&notes).unwrap().mapping.is_empty());
 
     let (gone_project, gone) = saved(
         &vault,
@@ -1626,101 +1291,6 @@ fn two_merges_in_one_save_link_both() {
             .collect();
         assert!(known.is_empty(), "{known:?}");
     }
-}
-
-/// A forgotten Document's name and its Project, as a Forget leaves them:
-/// the text "{text}" in Project "Lease" whose `names` are saved there, the
-/// identity named `forget` forgotten.
-fn forgotten_in(
-    vault: &Vault,
-    text: &str,
-    names: &[ExportedIdentity],
-    forget: &[&str],
-) -> (String, String) {
-    let (project, document) = saved(vault, text, names, "Lease");
-    let ids: Vec<String> = forget
-        .iter()
-        .map(|alias| {
-            (vault.project(&project).unwrap().mapping)
-                .identity_named(alias)
-                .unwrap()
-                .id
-                .clone()
-        })
-        .collect();
-    vault
-        .update_project(&project, |p| {
-            for id in &ids {
-                assert!(p.forget_identity(id));
-            }
-        })
-        .unwrap();
-    (project, document)
-}
-
-fn custom(alias: &str, originals: &[&str]) -> ExportedIdentity {
-    ExportedIdentity {
-        custom: true,
-        ..person(alias, originals)
-    }
-}
-
-/// Review of #1576 (Gemini, finding 3B): a forgotten alias inside a live
-/// custom one ("WITNESS" in "KEY-WITNESS") is the live one's text, never
-/// rewritten as a stray.
-#[test]
-fn a_forgotten_alias_inside_a_live_one_is_never_rewritten() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (_, letter) = forgotten_in(
-        &vault,
-        "KEY-WITNESS signed.",
-        &[
-            custom("WITNESS", &["Boris Ivanov"]),
-            custom("KEY-WITNESS", &["Clara Moss"]),
-        ],
-        &["WITNESS"],
-    );
-    let (to, _) = saved(
-        &vault,
-        "Nothing.",
-        &[custom("WITNESS", &["Dmitry Orlov"])],
-        "To",
-    );
-    vault.move_document(&letter, Some(&to)).unwrap();
-    let moved = text(&vault, &letter);
-    assert_eq!(
-        restored_in(&vault, &to, &moved),
-        "Clara Moss signed.",
-        "{moved:?}"
-    );
-}
-
-/// Review of #1576 (Gemini, finding 4D): two forgotten aliases never
-/// become one where the place forgot one of them under another alias.
-#[test]
-fn two_forgotten_aliases_stay_two_where_one_was_forgotten_as_the_other() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (_, letter) = forgotten_in(
-        &vault,
-        "PERSON_2 met PERSON_1.",
-        &[
-            with_id(person("PERSON_1", &["Zara Lane"]), "z"),
-            with_id(person("PERSON_2", &["Xena Holt"]), "x"),
-        ],
-        &["PERSON_1", "PERSON_2"],
-    );
-    let (to, _) = forgotten_in(
-        &vault,
-        "PERSON_1 wrote.",
-        &[with_id(person("PERSON_1", &["Xena Holt"]), "x")],
-        &["PERSON_1"],
-    );
-    vault.move_document(&letter, Some(&to)).unwrap();
-    let moved = text(&vault, &letter);
-    let words: Vec<&str> = moved.trim_end_matches('.').split(" met ").collect();
-    assert_ne!(words[0], words[1], "{moved:?}");
 }
 
 /// `exported` finds each group once (#1653 item 10) and gives what

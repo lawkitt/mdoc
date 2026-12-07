@@ -2,7 +2,6 @@
 //! and back with Undo; the job on the writer, the members it reloads, and
 //! the toast.
 
-use crate::workspace::projects::state::count_renumbered;
 use crate::workspace::projects::{MoveToast, text};
 use crate::workspace::{
     Workspace,
@@ -10,7 +9,6 @@ use crate::workspace::{
     saving::document_writer::Target,
 };
 use gpui::{Context, Window};
-use mdoc_pii::restore::ExportedIdentity;
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{MoveUndo, Moved, NewProject, ProjectDocuments, VaultError};
 use std::time::Duration;
@@ -317,12 +315,7 @@ impl Workspace {
                 {
                     let _ = self.write_tab_now(tab, &vault, cx);
                 }
-                let (names, aliases) = (before.as_ref())
-                    .and_then(|before| self.alias_changes(before, &moved))
-                    .unwrap_or_default();
-                let renumbered = before.as_ref().map_or(0, |before| {
-                    count_renumbered(&before.markdown, &names, &aliases)
-                });
+                let renumbered = moved.renumbered;
                 // The Projects as the window had them: what their open
                 // members follow is what the move changed since.
                 let before: Vec<(String, mdoc_vault::Mapping)> = (moved.project.iter())
@@ -543,37 +536,6 @@ impl Workspace {
                 }
             }
         }
-    }
-
-    /// The names `before` had where it was, each beside the alias the move
-    /// gave it, where a token for it can read otherwise now: the alias
-    /// differs, or the name had earlier ones, which the move leaves behind.
-    /// A moved document's names keep their ids. Read before the window takes
-    /// the move's Projects.
-    pub(in crate::workspace::projects) fn alias_changes(
-        &self,
-        before: &mdoc_vault::Document,
-        moved: &Moved,
-    ) -> Option<(Vec<ExportedIdentity>, Vec<Option<String>>)> {
-        let from = match &before.project {
-            Some(id) => &self.projects.project(id)?.mapping,
-            None => &before.mapping,
-        };
-        let to = match &moved.project {
-            Some(project) => &project.mapping,
-            None => &moved.document.mapping,
-        };
-        Some(
-            (from.identities.iter())
-                .filter_map(|identity| Some((identity, from.export_of(&identity.id)?)))
-                .map(|(identity, exported)| {
-                    let now = (to.bound(&identity.id))
-                        .map(|now| now.alias.clone())
-                        .filter(|alias| *alias != exported.alias || !exported.previous.is_empty());
-                    (exported, now)
-                })
-                .unzip(),
-        )
     }
 
     /// Load tab `id`'s document again from the Vault: a move rewrote it.
