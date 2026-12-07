@@ -25,7 +25,7 @@ row is gone.
 | `crates/mdoc-vault/src/vault/moves.rs` | `realias`, `stray_aliases`, `still_finding`, `move_into`, `place_document`, `put_back`, `drop_unused`, `move_document_past`, `Target`, `Landing` | `move_document`, `admit`, `commit` |
 | | `undo_move`, `check_undo`, `MoveUndo`, `Names`, `VaultError::ChangedSinceMove` | a move back |
 | `crates/mdoc-vault/src/vault/replies.rs` | `reply_identities`, `reply_bound`, `bound_or`, `bound_identities`, `save_shared_reply_bound`, `update_shared_reply_bound` | tokens read from the table |
-| `crates/mdoc-vault/src/manifest.rs` | `Record::keyed` | the converter |
+| `crates/mdoc-vault/src/manifest.rs` | `Record::keyed` | nothing: an old Vault is not converted |
 | `crates/mdoc-pii/src/numbering.rs` | `Numbering`, `Numbers` | `Names` |
 | `crates/mdoc-pii/src/restore.rs` | `ExportedIdentity` | `NameView` |
 | | `export_identities`, `export_identities_with_ids`, `seed`, `seed_on_step`, `relink`, `reserve_aliases` | reads through the door; `Review::restore` |
@@ -35,7 +35,7 @@ row is gone.
 | | `drop_retired_aliases`, `drop_retired_aliases_held`, `renumber_idle_held`, `reassign_aliases`, `issue`, `allocate_alias`, `set_numbering`, `alias_taken` | the table's aliases |
 | | `forget_project_identity`, `forget_identity`, `cancelled_pairs`, `cancelled_wordings`, `lacks`, `identity_by_key`, `identity_by_alias` | `forget`, `render`, `left_off` |
 | | `rename_identity`, `recategorize_identity`, `merge_identity`, `merge_identity_as`, `merge_identity_into`, `new_identity` | calls of `rename`, `set_category`, `merge`, `name_wordings`, `new_name` |
-| `crates/mdoc-pii/src/saved.rs` | format 2, `fill_keys`, `lacks_keys` | format 3; the converter |
+| `crates/mdoc-pii/src/saved.rs` | format 2, `fill_keys`, `lacks_keys` | format 3 |
 | `crates/mdoc-ffi/src/document_session/` | `join_project`'s join, `rejoin_vault`, `follow_vault`, `open_review`'s join, `vault_pending`'s names, `Pending::write`'s fold, `write_names`, `used_elsewhere`, `Place.synced` | the door, `admit_new` |
 | | `ReviewText::join`, `join_past`, `join_now`, `open_mapping`, `follow_project`, `follow_now`, `follow_since`, `split_here`, `undone_here`, `merged_again`, `merges_sent`, `take_stays_merged` | `render`, `NameStep` |
 | | `ReviewText.numbers`, `set_numbers`, `given`, `dismiss_pairs`, `dismissed_pairs`; `FOLLOWS`, `StepKind::JoinProject`, `names_stay_merged`, `SavedVaultChange.rejoined` | the door; hints by id |
@@ -57,5 +57,4 @@ row is gone.
   change.
 - `Vault::refresh`, `ReplyHandle::refresh` and the manifest's check,
   which learn the commit and the old shapes
-  ([names-commit.md](names-commit.md),
-  [names-converter.md](names-converter.md)).
+  ([names-commit.md](names-commit.md)).

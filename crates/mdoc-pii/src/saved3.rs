@@ -1,8 +1,7 @@
 //! Format 3 of a saved review (docs/specs/names-saved.md, #1622): positions
 //! and references only. Every alias and wording is read from the owner's
 //! names table, or from the text at a position; the saved value holds
-//! neither. Only the converter (`mdoc-convert`) reads an older format and
-//! builds this one from its public fields; an open review saves as this one
+//! neither. An open review saves as this one
 //! through [`Review::save_names`] and opens through
 //! [`Review::restore_names`], as format 2 over its owner's door.
 use super::{
@@ -53,7 +52,7 @@ pub struct SavedReview {
     pub awaiting_discovery: bool,
 }
 
-/// An empty review of this format, for the converter to fill.
+/// An empty review of this format.
 impl Default for SavedReview {
     fn default() -> Self {
         Self {

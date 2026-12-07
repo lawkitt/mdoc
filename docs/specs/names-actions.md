@@ -30,7 +30,7 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   when its app or window becomes active and before it opens a document,
   then renders; the share extension reads `names_table` afresh for each
   reply.
-- A move, `admit_new` and the converter's commit put the table they
+- A move and `admit_new` put the table they
   wrote in the handle's `VaultNames` before they release the lock
   ([names-move-undo.md](names-move-undo.md)).
 - On `NameError::Gone` the host reloads the document where it is now,
