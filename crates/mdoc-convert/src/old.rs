@@ -213,6 +213,10 @@ pub(crate) struct ReplyToken {
     /// An index into the reply's bindings; `None`: it named no one.
     #[serde(default)]
     pub binding: Option<usize>,
+    /// The identity id it names, for a reply saved since #1595, which has
+    /// no bindings.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// An old AI Reply: its text in aliases and its bindings.
@@ -228,6 +232,8 @@ pub(crate) struct Reply {
     #[serde(rename = "created")]
     _created: u64,
     pub markdown: String,
+    /// Empty for a reply saved since #1595: its tokens name.
+    #[serde(default)]
     pub bindings: Vec<Binding>,
     /// `None` for a reply saved without a tab, or before 0.5.0.
     #[serde(default)]

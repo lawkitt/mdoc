@@ -684,8 +684,8 @@ impl Vault {
             let Ok(reply) = self.load_record::<Reply>(&summary.id) else {
                 return Ok(project.clone());
             };
-            for binding in &reply.bindings {
-                let Some(identity) = project.mapping.bound(&binding.identity) else {
+            for id in reply.bound_ids() {
+                let Some(identity) = project.mapping.bound(id) else {
                     continue;
                 };
                 if let Some(at) = candidates.iter().position(|(id, _)| *id == identity.id) {

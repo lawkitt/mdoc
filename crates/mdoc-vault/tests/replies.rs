@@ -140,14 +140,20 @@ fn a_reply_keeps_its_text_and_the_identity_each_alias_meant() {
     let reply = save(&vault, ReplyOwner::Project(project.id.clone()), text);
     assert_eq!(reply.markdown, text, "as received");
     assert_eq!(reply.source_app.as_deref(), Some("Claude"));
-    let bound = |alias: &str, identity: &str| Binding {
-        alias: alias.into(),
-        identity: identity.into(),
-        custom: false,
-    };
+    // Each token names the identity its alias is bound to; none is
+    // written as a binding (#1595).
+    assert_eq!(reply.bindings, None);
+    let names: Vec<_> = (reply.tokens.iter().flatten())
+        .map(|t| (&text[t.start..t.end], t.name.as_deref()))
+        .collect();
     assert_eq!(
-        reply.bindings,
-        [bound("PERSON_1", &anna), bound("PERSON_2", &boris)]
+        names,
+        [
+            ("Person 1", Some(anna.as_str())),
+            ("PERSON_2", Some(boris.as_str())),
+            ("PERSON_9", None),
+            ("PERSON_2", Some(boris.as_str())),
+        ]
     );
     let restored = vault.restore_reply(&reply.id).unwrap();
     assert_eq!(
@@ -951,14 +957,7 @@ fn a_reply_from_a_tab_keeps_the_tabs_bindings() {
     let reply = vault
         .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bound))
         .unwrap();
-    assert_eq!(
-        reply
-            .bindings
-            .iter()
-            .map(|b| b.identity.as_str())
-            .collect::<Vec<_>>(),
-        [boris.id.as_str(), &"c".repeat(32)]
-    );
+    assert_eq!(reply.bound_ids(), [boris.id.as_str(), &"c".repeat(32)]);
     // Boris is in no stored mapping yet: neither token restores, and
     // neither reads as Anna.
     assert_eq!(restored(&vault, &reply.id), "PERSON_1 and PERSON_2.");
@@ -1007,7 +1006,7 @@ fn a_reply_restores_each_token_as_its_tab_read_it() {
     let reply = vault
         .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bound))
         .unwrap();
-    assert_eq!(reply.bindings.len(), 2, "one alias, two people");
+    assert_eq!(reply.bound_ids(), [&anna, &boris], "one alias, two people");
     let both = "Anna Petrova owes Boris Ivanov. Today.";
     assert_eq!(restored(&vault, &reply.id), both);
     assert_eq!(
@@ -1072,11 +1071,13 @@ fn a_bad_span_is_left_and_one_person_counts_once() {
     assert_eq!(restored(&vault, &bad.id), markdown);
 }
 
-/// A reply saved before 0.5.0 has no tokens: it reads, and restores alias
-/// by alias as it did (at rest an alias names one identity, so that is
-/// exact). One saved without a tab writes none.
+/// A reply saved before 0.5.0 has bindings and no tokens: it reads, and
+/// restores alias by alias as it did (at rest an alias names one identity,
+/// so that is exact). One saved with a tab's tokens read by binding reads
+/// too. One saved now, with or without a tab, writes tokens that name and
+/// no bindings (#1595).
 #[test]
-fn a_reply_without_tokens_reads_and_restores_by_alias() {
+fn a_reply_saved_before_reads_and_one_saved_now_names() {
     let folder = Folder::new();
     let vault = folder.open();
     let note = unfiled(
@@ -1084,19 +1085,81 @@ fn a_reply_without_tokens_reads_and_restores_by_alias() {
         "PERSON_1.",
         &[person("PERSON_1", &["Anna Petrova"])],
     );
+    let mapping = vault.document(&note).unwrap().mapping;
+    let anna = mapping.identity_named("PERSON_1").unwrap().id.clone();
     let from = SharedFrom::Document(note.clone());
     let plain = vault
         .save_shared_reply(&from, "Reply".into(), None, "PERSON_1 agrees.".into())
         .unwrap();
-    assert_eq!(plain.tokens, None);
     let json = serde_json::to_value(&plain).unwrap();
-    assert!(json.get("tokens").is_none(), "nothing new is written");
-    let old: Reply = serde_json::from_value(json).unwrap();
-    assert_eq!(old, plain);
-    let mapping = vault.document(&note).unwrap().mapping;
+    assert!(json.get("bindings").is_none(), "no binding is written");
     assert_eq!(
-        mapping.saved_reply_map(&old).restore(&old.markdown).text,
-        "Anna Petrova agrees."
+        json["tokens"],
+        serde_json::json!([{"start": 0, "end": 8, "name": anna}])
+    );
+    assert_eq!(serde_json::from_value::<Reply>(json).unwrap(), plain);
+    let saved_before = |extra: serde_json::Value| {
+        let mut json = serde_json::to_value(&plain).unwrap();
+        json.as_object_mut().unwrap().remove("tokens");
+        let binding = serde_json::json!({"alias": "PERSON_1", "identity": anna});
+        json["bindings"] = serde_json::json!([binding]);
+        for (key, value) in extra.as_object().unwrap() {
+            json[key] = value.clone();
+        }
+        serde_json::from_value::<Reply>(json).unwrap()
+    };
+    let by_alias = saved_before(serde_json::json!({}));
+    let by_binding = saved_before(serde_json::json!({
+        "tokens": [{"start": 0, "end": 8, "binding": 0}]
+    }));
+    assert_eq!(by_alias.tokens, None);
+    assert_eq!(by_binding.tokens.as_ref().unwrap()[0].binding, Some(0));
+    for reply in [&plain, &by_alias, &by_binding] {
+        assert_eq!(reply.bound_ids(), [anna.as_str()]);
+        assert_eq!(
+            mapping.saved_reply_map(reply).restore(&reply.markdown).text,
+            "Anna Petrova agrees."
+        );
+    }
+    // Written again as read: a reply saved before keeps its shape.
+    let again = serde_json::to_value(&by_binding).unwrap();
+    assert_eq!(
+        again["tokens"],
+        serde_json::json!([{"start": 0, "end": 8, "binding": 0}])
+    );
+}
+
+/// #1676 review: a token that is an alias as written names that alias's
+/// holder, though a looser reading of it is another's generated alias
+/// (docs/specs/names-replies.md, Reading its tokens).
+#[test]
+fn a_token_names_the_holder_of_its_alias_as_written() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let mut boris = person("PERSON-1", &["Boris Ivanov"]);
+    boris.custom = true;
+    let anna = person("PERSON_1", &["Anna Petrova"]);
+    let note = unfiled(&vault, "PERSON_1 and PERSON-1.", &[anna, boris]);
+    let mapping = vault.document(&note).unwrap().mapping;
+    let id = |alias: &str| mapping.identity_named(alias).unwrap().id.clone();
+    let from = SharedFrom::Document(note.clone());
+    let text = "PERSON-1 agrees with PERSON_1.";
+    let saved = vault
+        .save_shared_reply(&from, "Reply".into(), None, text.into())
+        .unwrap();
+    let names: Vec<_> = (saved.tokens.iter().flatten())
+        .map(|token| (&text[token.start..token.end], token.name.clone()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("PERSON-1", Some(id("PERSON-1"))),
+            ("PERSON_1", Some(id("PERSON_1")))
+        ]
+    );
+    assert_eq!(
+        mapping.saved_reply_map(&saved).restore(text).text,
+        "Boris Ivanov agrees with Anna Petrova."
     );
 }
 
