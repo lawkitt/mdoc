@@ -449,12 +449,26 @@ impl DocumentView {
         let picked = picked.filter(|_| pickable);
         let category = picked.unwrap_or(guess);
         let before = self.editor.read(cx).history_id();
-        let Some(id) = self.checkpoint_review(cx, |review| {
-            review
-                .add_manual(&source, range.clone(), category)
-                .expect("validated unchanged selection")
+        let Some(marked) = self.checkpoint_review(cx, |review| {
+            review.add_manual(&source, range.clone(), category)
         }) else {
             return;
+        };
+        // The selection is valid, so only its names refuse the mark: the
+        // review is as it was, and the refusal shows (#1645, item 9).
+        let id = match marked {
+            Ok(id) => id,
+            Err(refused) => {
+                self.pii.error = Some(refused);
+                // The Review panel says why, so it opens (#1671's review,
+                // finding 4).
+                if !self.pii.mapping.open {
+                    self.pii.mapping.open_panel(window.focused(cx));
+                }
+                self.review_changed(cx);
+                cx.notify();
+                return;
+            }
         };
         let original = source[range.clone()].into();
         self.record_decision(

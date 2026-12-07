@@ -44,9 +44,9 @@ pub use mapping::{
 pub use names::{MemoryNames, NamesTable, Owner, VaultNames};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{
-    Colour, Document, DocumentOrigin, DocumentSummary, NewDocument, NewProject, NewReply, Original,
-    OriginalInfo, Project, ProjectSummary, Reply, ReplyOwner, ReplySummary, ReviewCounts,
-    SharedFrom, SourceKind, UserLists,
+    Colour, Document, DocumentOrigin, DocumentSummary, NameToken, NewDocument, NewProject,
+    NewReply, Original, OriginalInfo, Project, ProjectSummary, Reply, ReplyOwner, ReplySummary,
+    ReviewCounts, SharedFrom, SourceKind, UserLists,
 };
 pub use vault::{
     ACTIVITY_KEPT, AiActivity, AiEvent, AiRead, AiText, Delivered, Exported, Fault, FaultHook,

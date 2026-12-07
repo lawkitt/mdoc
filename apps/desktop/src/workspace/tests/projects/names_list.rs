@@ -304,7 +304,8 @@ fn a_saved_merge_has_no_unmerge_and_forget_takes_both(cx: &mut TestAppContext) {
 }
 
 /// Forget's group is the one its question asked about: a name that joins
-/// it while the dialog is open is not erased with it; Forget asks again.
+/// it while the dialog is open is not erased with it; Forget asks again,
+/// naming each alias and saying the group changed (#1665).
 #[gpui::test]
 fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -319,7 +320,12 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     };
 
     click(cx, "project-forget-PERSON_1".into());
-    assert!(cx.has_pending_prompt());
+    let (question, detail) = cx.pending_prompt().expect("Forget asks");
+    assert_eq!(question, "Forget identity “PERSON_1”?");
+    assert!(
+        detail.starts_with("Its originals are forgotten"),
+        "{detail}"
+    );
     // While it asks, PERSON_2 joins PERSON_1.
     tabs.update(cx, |tabs, cx| {
         let names = tabs.project_names(&id).unwrap();
@@ -330,7 +336,13 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
     cx.run_until_parked();
     let kept = aliases(&tabs, cx);
     assert!(kept.iter().any(|a| a == "PERSON_1") && kept.iter().any(|a| a == "PERSON_2"));
-    assert!(cx.has_pending_prompt(), "it asks again");
+    let (question, detail) = cx.pending_prompt().expect("it asks again");
+    assert_eq!(question, "Forget identities “PERSON_1” and “PERSON_2”?");
+    assert!(
+        detail
+            .starts_with("The identities to forget changed since you were asked. Their originals"),
+        "{detail}"
+    );
 
     // Asked about the group as it is now, Forget takes both.
     cx.simulate_prompt_answer("Forget Identity");
@@ -340,4 +352,123 @@ fn forget_asks_again_when_its_group_changed_while_it_asked(cx: &mut TestAppConte
         !left.iter().any(|a| a == "PERSON_1" || a == "PERSON_2"),
         "{left:?}"
     );
+}
+
+/// #1665 P1: Forget purges from what it saw before erasing anything. B
+/// saved as merged into A, A's last wording taken off with Not a name in
+/// an open member, and B's id sorting first: erasing B first used to leave
+/// A with nothing to forget, so the member kept A and its Undo history,
+/// and an Undo gave the forgotten name back.
+#[gpui::test]
+fn forget_purges_every_name_it_asked_about_from_open_members(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, tab, id) = in_project(cx, dir.path());
+    let view = super::view_of(&tabs, cx, tab);
+    let anna = key_of(&tabs, cx, &id, "PERSON_1");
+    let twin = "00000000000000000000000000000000".to_string();
+    assert!(twin < anna, "B's id sorts first");
+    tabs.update(cx, |tabs, cx| {
+        let _ = tabs.project_names(&id);
+        tabs.projects.edit(&id, |project| {
+            project.mapping.merge(&[ExportedIdentity {
+                id: twin.clone(),
+                absorbed: Vec::new(),
+                alias: "PERSON_2".into(),
+                previous: Vec::new(),
+                category: Category::Person,
+                custom: false,
+                originals: vec!["A. Petrova".into()],
+            }]);
+            let at = (project.mapping.identities.iter()).position(|i| i.id == twin)?;
+            project.mapping.identities[at].merged_into = Some(anna.clone());
+            Some(())
+        });
+        tabs.project_names_changed(&id, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let identity = view.pii.review().applied()[0].step.identity;
+        view.not_a_name_identity(identity, cx);
+    });
+    super::settle(cx);
+    let originals = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext, key: &str| {
+        (project(tabs, cx, &id).mapping.identity(key)).map(|i| i.originals.clone())
+    };
+    assert_eq!(
+        originals(&tabs, cx, &anna),
+        Some(Vec::new()),
+        "A's last wording left"
+    );
+    open_names(&tabs, cx, &id);
+    assert!(shown(cx, "project-identity-PERSON_1".into()));
+
+    click(cx, "project-forget-PERSON_1".into());
+    cx.simulate_prompt_answer("Forget Identity");
+    cx.run_until_parked();
+    let held = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            (view.pii.review().export_identities().into_iter())
+                .filter(|i| i.id == anna || i.id == twin)
+                .map(|i| i.alias)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(held(cx), Vec::<String>::new(), "the member forgot A and B");
+    view.update_in(cx, |view, window, cx| {
+        view.editor
+            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+    });
+    cx.run_until_parked();
+    assert_eq!(held(cx), Vec::<String>::new(), "no Undo gives A back");
+    let wordings: Vec<String> = view.read_with(cx, |view, _| {
+        (view.pii.review().export_identities().into_iter())
+            .flat_map(|i| i.originals)
+            .map(|w| w.to_string())
+            .collect()
+    });
+    assert!(
+        !wordings.iter().any(|w| w == "Anna Petrova"),
+        "{wordings:?}"
+    );
+}
+
+/// #1665 P2: drawing the names list refreshes the Project's table once,
+/// not once per row (each refresh reads the whole mapping): the count is
+/// the same with 3 rows as with 23.
+#[gpui::test]
+fn the_names_list_refreshes_its_table_once_per_draw(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = in_project(cx, dir.path());
+    open_names(&tabs, cx, &id);
+    let per_draw = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        let names = cx.update(|_, cx| tabs.read(cx).project_names(&id).unwrap());
+        let before = names.refreshes();
+        tabs.update(cx, |_, cx| cx.notify());
+        draw(cx);
+        names.refreshes() - before
+    };
+    let few = per_draw(&tabs, cx);
+    tabs.update(cx, |tabs, cx| {
+        tabs.projects.edit(&id, |project| {
+            let more: Vec<_> = (0..20)
+                .map(|n| ExportedIdentity {
+                    id: format!("{:032x}", n + 1),
+                    absorbed: Vec::new(),
+                    alias: format!("PERSON_{}", n + 10),
+                    previous: Vec::new(),
+                    category: Category::Person,
+                    custom: false,
+                    originals: vec![format!("Person Number{n}").into()],
+                })
+                .collect();
+            project.mapping.merge(&more);
+            Some(())
+        });
+        tabs.project_names_changed(&id, cx);
+    });
+    cx.run_until_parked();
+    assert!(shown(cx, "project-identity-PERSON_29".into()));
+    let many = per_draw(&tabs, cx);
+    assert!(few >= 1, "a draw reads the table");
+    assert_eq!(many, few, "one refresh per draw, not per row");
 }

@@ -64,6 +64,10 @@ pub struct IdentityPolicy {
     /// state undoes those it lacks and does again those it adds
     /// (Decision 39).
     log: Vec<u64>,
+    /// Each wording's source: the name it took when it joined an identity
+    /// or was moved to one, which a step of it is saved under (#1653). A
+    /// merge, alias edit, Forget or unmerge leaves it.
+    sources: HashMap<Arc<str>, crate::names::NameRef>,
 }
 pub type IdentitySnapshot = Arc<IdentityPolicy>;
 /// A review as a scan found it ([`Review::scan_start`]).
@@ -2305,21 +2309,42 @@ impl Review {
     /// holds it among the name's wordings.
     pub(super) fn remember_normalized(&mut self, wording: &str, category: Category, id: u64) {
         self.identities.index_wording(wording, category, id, false);
+        self.join_name(wording, id);
+    }
+    /// `wording` joins identity `id`'s name: the door holds it among the
+    /// name's wordings, and the number it gives is the wording's source.
+    /// The one place a wording is written into a name (#1653).
+    pub(super) fn join_name(&mut self, wording: &str, id: u64) {
         let Some(identity) = self.identities.get(id).filter(|i| !i.key.is_empty()) else {
             return;
         };
-        if let Err(NameError::Unknown(_)) = self.names.names.add_wording(&identity.key, wording)
-            && let Some(local) = &self.names.local
-        {
-            let wordings = vec![Arc::from(wording)];
-            local.adopt(&[held(
-                &identity.key,
-                &identity.alias,
-                identity.category,
-                identity.custom_alias,
-                wordings,
-            )]);
-        }
+        let door = self.names.names.clone();
+        let source = match door.add_wording(&identity.key, wording) {
+            Ok(source) => Some(source),
+            Err(NameError::Unknown(_)) => {
+                if let Some(local) = &self.names.local {
+                    let wordings = vec![Arc::from(wording)];
+                    local.adopt(&[held(
+                        &identity.key,
+                        &identity.alias,
+                        identity.category,
+                        identity.custom_alias,
+                        wordings,
+                    )]);
+                }
+                crate::saved::v3::number(door.as_ref(), &identity.key, wording)
+            }
+            Err(_) => None,
+        };
+        let policy = Arc::make_mut(&mut self.identities.policy);
+        match source {
+            Some(source) => policy.sources.insert(Arc::from(wording), source),
+            None => policy.sources.remove(wording),
+        };
+    }
+    /// The name `wording` took when it last joined an identity's name.
+    pub(crate) fn wording_source(&self, wording: &str) -> Option<&crate::names::NameRef> {
+        self.identities.policy.sources.get(wording)
     }
     /// The keys merged straight into identity `id`: those it absorbed but
     /// no identity it absorbed did before it.
@@ -2484,7 +2509,26 @@ impl Review {
         }
         id
     }
+    /// Link variant `group` to identity `target`, as the user moves it:
+    /// each wording that comes to name `target` so joins its name.
     pub fn assign_variant(&mut self, group: u64, target: u64) -> Result<(), String> {
+        let before: HashMap<u64, Option<u64>> = (self.variants().iter())
+            .map(|v| (v.id, self.variant_identity(v.id)))
+            .collect();
+        self.link_variant(group, target)?;
+        let moved: Vec<Arc<str>> = (self.variants().iter())
+            .filter(|v| self.variant_identity(v.id) == Some(target))
+            .filter(|v| before.get(&v.id).copied().flatten() != Some(target))
+            .map(|v| v.original.clone())
+            .collect();
+        for wording in moved {
+            self.join_name(&wording, target);
+        }
+        Ok(())
+    }
+    /// [`Self::assign_variant`] as an identity operation makes it: no
+    /// wording changes its name.
+    pub(crate) fn link_variant(&mut self, group: u64, target: u64) -> Result<(), String> {
         self.revision.advance();
         self.variant(group)
             .ok_or("Variant is no longer available.")?;
@@ -2535,10 +2579,14 @@ impl Review {
                 policy.absorbed.insert(root, stay);
             }
             // Every name of a chain it was merged through lets it go too,
-            // and what goes back with it (#1662's review, finding 1).
+            // and what goes back with it (#1662's review, finding 1): only
+            // those, its former ancestors, as the names that go keep their
+            // links among themselves (#1645, item 10).
             let gone: HashSet<&String> = std::iter::once(&key).chain(&back).collect();
             for absorbed in policy.absorbed.values_mut() {
-                absorbed.retain(|k| !gone.contains(k));
+                if absorbed.contains(&key) {
+                    absorbed.retain(|k| !gone.contains(k));
+                }
             }
             policy.absorbed.retain(|_, absorbed| !absorbed.is_empty());
             let own = door.name(&key).map(|n| n.alias);
@@ -2578,7 +2626,7 @@ impl Review {
                 .map(|g| g.id)
                 .collect();
             for group in groups {
-                self.assign_variant(group, id)?;
+                self.link_variant(group, id)?;
             }
         }
         self.merged_away.remove(&key);
@@ -2696,7 +2744,7 @@ impl Review {
             .map(|g| g.id)
             .collect();
         for group in groups {
-            self.assign_variant(group, target)?;
+            self.link_variant(group, target)?;
         }
         let owners: Vec<_> = self
             .active_identities()

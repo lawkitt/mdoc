@@ -330,3 +330,45 @@ fn a_name_unmerged_from_a_chain_stays_apart_when_reopened() {
         assert_eq!(door.name(&ann).unwrap().merged_into, None);
     }
 }
+
+/// #1645, item 10: a name unmerged from the middle of a chain (Ann→Bob→
+/// Mia→Zoe, unmerge Mia) takes its own along link by link: a reopened
+/// review keeps Ann under Bob and Bob under Mia, and Mia apart.
+#[test]
+fn a_name_unmerged_mid_chain_keeps_its_own_links_when_reopened() {
+    let source = "Ann met Bob, Mia and Zoe.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let ids: Vec<u64> = [0..3, 8..11, 13..16, 21..24]
+        .into_iter()
+        .map(|range| {
+            let group = review.add_manual(source, range, Category::Person).unwrap();
+            review.variant_identity(group).unwrap()
+        })
+        .collect();
+    review.merge_identity(ids[0], ids[1]).unwrap();
+    review.merge_identity(ids[1], ids[2]).unwrap();
+    review.merge_identity(ids[2], ids[3]).unwrap();
+    review.unmerge_identity(ids[2]).unwrap();
+    let saved = review.save();
+    let restored = Review::restore(round_trip(&saved), source, 0).unwrap();
+    let keys: Vec<String> = (ids.iter())
+        .map(|id| restored.identity(*id).unwrap().key.clone())
+        .collect();
+    let mut held = restored.held_names();
+    for order in [false, true] {
+        if order {
+            held.reverse();
+        }
+        let door = crate::local_names::LocalNames::new();
+        door.adopt(&held);
+        use crate::names::Names;
+        let into: Vec<_> = (keys.iter())
+            .map(|key| door.name(key).unwrap().merged_into)
+            .collect();
+        assert_eq!(
+            into,
+            [Some(keys[1].clone()), Some(keys[2].clone()), None, None]
+        );
+    }
+}

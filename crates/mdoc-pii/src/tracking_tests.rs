@@ -48,7 +48,7 @@ fn replace(
     from: u64,
     to: u64,
 ) {
-    let added = tracking.prepare(&[plan(range.clone(), before.into(), after.into())]);
+    let added = tracking.prepare(&[plan(range.clone(), before.into(), after.into())], &[]);
     edit(tracking, revision, from, to, range, after.len(), &[0, to]);
     tracking.commit(to, added);
 }
@@ -100,7 +100,7 @@ fn same_marker_is_not_same_original_and_pasted_tokens_have_no_provenance() {
         plan(5..8, "Bob".into(), "PERSON".into()),
         plan(9..13, "Anna".into(), "PERSON".into()),
     ];
-    let added = t.prepare(&plans);
+    let added = t.prepare(&plans, &[]);
     t.on_transaction(&EditorTransaction {
         revision: 1,
         changes: vec![HistoryChange {
@@ -154,7 +154,7 @@ fn metadata_history_stress_retains_shared_originals_and_prunes_reversible_deltas
     let plans: Vec<_> = (0..20_000)
         .map(|n| plan(14 * n..14 * n + 8, original.clone(), marker.clone()))
         .collect();
-    let added = tracking.prepare(&plans);
+    let added = tracking.prepare(&plans, &[]);
     let weak = Arc::downgrade(&added[0].step);
     assert!(added.iter().all(|o| Arc::ptr_eq(&o.step, &added[0].step)));
     tracking.on_transaction(&EditorTransaction {

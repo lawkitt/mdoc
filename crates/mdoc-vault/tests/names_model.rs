@@ -1231,11 +1231,18 @@ fn untied_replies(
             })
         };
         // A reply one side made and the other refused, or made shorter,
-        // is tied when a name it reads is.
+        // is tied when each token one side reads and the other lacks is:
+        // a tied token explains only itself, and the untied ones both
+        // read are the same, in order (#1649 item 9, #1674 review).
         let apart = match tokens.len() == theirs.len() {
             true => (tokens.iter().zip(&theirs))
                 .any(|(a, b)| a != b && !token_tied(a) && !token_tied(b)),
-            false => !tokens.iter().chain(&theirs).any(token_tied),
+            false => {
+                let untied_of = |side: &[Option<check::Group>]| -> Vec<_> {
+                    side.iter().filter(|t| !token_tied(t)).cloned().collect()
+                };
+                untied_of(&tokens) != untied_of(&theirs)
+            }
         };
         if apart {
             untied.push(format!("{reply:?}: model {tokens:?}, core {theirs:?}"));
@@ -1821,6 +1828,55 @@ fn a_wording_brought_apart_ties_only_its_own_places() {
     sharing(&mut aliases, &tied);
     let shared: Vec<&str> = aliases.own_alias.values().map(String::as_str).collect();
     assert_eq!(shared, ["DocId(3) 0", "CLIENT", "PERSON_2"]);
+}
+
+/// A faulty door that drops a reply's token of a name no move brought
+/// apart is found, though a token of one it brought survives: only the
+/// tokens one side lacks are waived, each by its own name (#1649 item 9).
+#[test]
+fn a_reply_missing_a_token_is_tied_only_by_that_token() {
+    let (mut core, mut model) = (VaultCore::new(), Model::new());
+    two_penrows(&mut core);
+    two_penrows(&mut model);
+    let wordings = BTreeSet::from([(PlaceId(1), "Penrow".to_owned())]);
+    let tied = Tied {
+        wordings: &wordings,
+        core: &core,
+        model: &model,
+    };
+    let token = |doc: DocId| {
+        Some((
+            BTreeSet::from([(doc, 0)]),
+            BTreeSet::from(["Penrow".to_owned()]),
+        ))
+    };
+    let reply = |tokens: Vec<Option<check::Group>>| check::Observation {
+        places: BTreeMap::from([(DocId(3), PlaceId(1)), (DocId(4), PlaceId(2))]),
+        restored: BTreeMap::new(),
+        replies: BTreeMap::from([(ReplyId(9), tokens)]),
+        shown: BTreeMap::new(),
+        own_alias: BTreeMap::new(),
+    };
+    let model_reads = reply(vec![token(DocId(3)), token(DocId(4))]);
+    // The door drops the untied token and keeps the tied one: found.
+    let dropped = reply(vec![token(DocId(3))]);
+    assert_eq!(untied_replies(&model_reads, &dropped, &tied).len(), 1);
+    // It drops the tied token: waived, by that token.
+    let kept_untied = reply(vec![token(DocId(4))]);
+    assert!(untied_replies(&model_reads, &kept_untied, &tied).is_empty());
+    // It drops the tied token and swaps two untied ones: found, as the
+    // tokens both keep are compared in order (#1674 review).
+    let other = |wording: &str| {
+        Some((
+            BTreeSet::from([(DocId(4), 1)]),
+            BTreeSet::from([wording.to_owned()]),
+        ))
+    };
+    let three = reply(vec![token(DocId(3)), token(DocId(4)), other("Ashdown")]);
+    let swapped = reply(vec![other("Ashdown"), token(DocId(4))]);
+    assert_eq!(untied_replies(&three, &swapped, &tied).len(), 1);
+    let kept = reply(vec![token(DocId(4)), other("Ashdown")]);
+    assert!(untied_replies(&three, &kept, &tied).is_empty());
 }
 
 /// Seed 1000064 shrunk: a reply moves with its document, and a token

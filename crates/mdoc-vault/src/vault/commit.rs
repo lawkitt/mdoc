@@ -55,8 +55,10 @@ impl Vault {
     /// Write `entries` all or nothing: each `Put` sealed and staged, then
     /// `commit.enc`, then each published. A record over the file limit is
     /// [`VaultError::TooLarge`] for it, and nothing is written; no total
-    /// limits a commit. Each object once; a Project, Document, Reply or
-    /// table of names.
+    /// limits the records' bytes. The listing is one sealed record, so
+    /// past about a million entries it is `TooLarge` for `commit.enc`
+    /// (#1527 Decision 103). Each object once; a Project, Document, Reply
+    /// or table of names.
     #[cfg_attr(not(test), expect(dead_code, reason = "the move commits (#1595 c)"))]
     pub(crate) fn commit(
         &self,

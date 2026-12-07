@@ -106,8 +106,8 @@ impl Vault {
             owner: ReplyOwner::Project(project.to_string()),
             title: title.chars().take(TITLE_CHARS).collect(),
             source_app: (!app.is_empty()).then(|| app.clone()),
-            bindings: mapping.bindings(&delivery.markdown),
-            tokens: None,
+            bindings: None,
+            tokens: Some(mapping.name_tokens(&delivery.markdown)),
             markdown: delivery.markdown,
             created: now(),
         };

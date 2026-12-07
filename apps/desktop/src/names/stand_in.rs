@@ -52,7 +52,7 @@ impl Saved {
 impl State {
     /// Takes in `mapping`'s identity at `at`, as a name unchanged since
     /// the table began.
-    fn push(&mut self, mapping: &Mapping, at: usize) {
+    fn push(&mut self, mapping: &Mapping, at: usize, forgotten: &Forgotten) {
         let identity = &mapping.identities[at];
         let Some(category) = Category::ALL
             .into_iter()
@@ -61,7 +61,7 @@ impl State {
             return;
         };
         let mut wordings: Vec<_> = identity.originals.iter().cloned().map(Some).collect();
-        if wordings.is_empty() && mapping.is_forgotten(identity) {
+        if wordings.is_empty() && forgotten.is(identity) {
             wordings.push(None);
         }
         for alias in std::iter::once(&identity.alias).chain(&identity.previous) {
@@ -77,7 +77,10 @@ impl State {
             merged_into: identity.merged_into.clone(),
             changed: 0,
         });
-        (self.saved).insert(identity.id.clone(), Saved::of(identity));
+        // A repeated id is its first record's, as the Vault reads it.
+        (self.saved)
+            .entry(identity.id.clone())
+            .or_insert_with(|| Saved::of(identity));
     }
 
     /// Takes in what the mapping changed in name `at` since `saved`: a
@@ -174,6 +177,41 @@ impl State {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times a refresh asked the mapping about forgotten groups
+    /// (tests).
+    pub(super) static FORGOTTEN_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Which of a mapping's identities are forgotten, found in one pass per
+/// refresh (#1673 review): `Mapping::is_forgotten` gathers the identity's
+/// group each time, so asking it per name made a refresh cubic. As it
+/// does, an identity is forgotten when it has no wording left, not by a
+/// Not a name, and no group that still shows holds it.
+pub(super) struct Forgotten {
+    /// The ids in a group that still shows: each exported group's own and
+    /// those merged into it.
+    shown: HashSet<String>,
+}
+
+impl Forgotten {
+    pub(super) fn of(mapping: &Mapping) -> Self {
+        #[cfg(test)]
+        FORGOTTEN_LOOKUPS.with(|n| n.set(n.get() + 1));
+        let shown = (mapping.exported().into_iter())
+            .flat_map(|group| std::iter::once(group.id).chain(group.absorbed))
+            .collect();
+        Self { shown }
+    }
+
+    pub(super) fn is(&self, identity: &Identity) -> bool {
+        identity.originals.is_empty()
+            && identity.not_a_name_by.is_none()
+            && !self.shown.contains(&identity.id)
+    }
+}
+
 fn view(name: &Name) -> NameView {
     NameView {
         id: name.id.clone(),
@@ -191,20 +229,26 @@ fn view(name: &Name) -> NameView {
 
 pub(crate) struct StandInNames {
     state: Mutex<State>,
+    /// How many times it took in its mapping (tests).
+    #[cfg(test)]
+    refreshes: std::sync::atomic::AtomicUsize,
 }
 
 impl StandInNames {
     /// The table `mapping` holds; every name in it counts as used.
     pub(crate) fn from_mapping(mapping: &Mapping) -> Self {
         let mut state = State::default();
+        let forgotten = Forgotten::of(mapping);
         for at in 0..mapping.identities.len() {
-            state.push(mapping, at);
+            state.push(mapping, at, &forgotten);
         }
         state.used = (state.table.names.iter())
             .map(|name| name.id.clone())
             .collect();
         Self {
             state: Mutex::new(state),
+            #[cfg(test)]
+            refreshes: Default::default(),
         }
     }
 
@@ -212,24 +256,42 @@ impl StandInNames {
     /// new wordings, wordings dropped, renames, links, and forgetting. A
     /// change made here that the mapping has not changed since stays.
     pub(crate) fn absorb(&self, mapping: &Mapping) {
+        #[cfg(test)]
+        (self.refreshes).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut state = self.lock();
         let mut changed = false;
+        // Each name's place, found once: a scan per entry made opening a
+        // large Project's names quadratic (#1665). A repeated id is its
+        // first record's, as the Vault reads it (#1673 review).
+        let mut places: HashMap<NameId, usize> = HashMap::new();
+        for (at, name) in state.table.names.iter().enumerate() {
+            places.entry(name.id.clone()).or_insert(at);
+        }
+        let forgotten = Forgotten::of(mapping);
+        let mut seen = HashSet::new();
         for (at, identity) in mapping.identities.iter().enumerate() {
-            let Some(i) = (state.table.names.iter()).position(|name| name.id == identity.id) else {
+            if !seen.insert(identity.id.as_str()) {
+                continue;
+            }
+            let Some(&i) = places.get(&identity.id) else {
                 for alias in std::iter::once(&identity.alias).chain(&identity.previous) {
                     state.yield_alias(&identity.id, alias, mapping);
                 }
-                state.push(mapping, at);
+                let before = state.table.names.len();
+                state.push(mapping, at, &forgotten);
+                if state.table.names.len() > before {
+                    places.insert(identity.id.clone(), before);
+                }
                 changed = true;
                 continue;
             };
             let saved =
                 (state.saved.insert(identity.id.clone(), Saved::of(identity))).unwrap_or_default();
-            if !mapping.is_forgotten(identity) && !state.table.names[i].forgotten() {
+            if !forgotten.is(identity) && !state.table.names[i].forgotten() {
                 changed |= state.take_in(i, &saved, identity, mapping);
             }
             let name = &mut state.table.names[i];
-            if mapping.is_forgotten(identity) {
+            if forgotten.is(identity) {
                 if !name.forgotten() {
                     if name.wordings.is_empty() {
                         name.wordings.push(None);
@@ -249,6 +311,12 @@ impl StandInNames {
         if changed {
             state.table.revision += 1;
         }
+    }
+
+    /// How many times it took in its mapping (tests).
+    #[cfg(test)]
+    pub(crate) fn refreshes(&self) -> usize {
+        (self.refreshes).load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// A member saved names `ids` into the Project: a document refers to

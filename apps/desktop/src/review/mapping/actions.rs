@@ -364,6 +364,21 @@ impl DocumentView {
             .iter()
             .map(|p| (p.range.clone(), p.after.to_string()))
             .collect();
+        // A mention given a name and applied at once is pinned by no
+        // assignment below: its wording joins that name before the
+        // replacement is prepared (#1670's review, finding 4).
+        if !matches!(apply, Applying::Nothing) {
+            let chosen: Vec<_> = (assignments.iter())
+                .filter(|(range, _)| edits.iter().any(|(r, _)| r == range))
+                .cloned()
+                .collect();
+            if let Err(error) = self.pii.review.choose_names(&chosen) {
+                self.pii.review.restore_identity_snapshot(old);
+                self.pii.error = Some(error);
+                cx.notify();
+                return;
+            }
+        }
         let Some(after) = self.commit_plans(revision, &plans, Some(old), cx) else {
             self.pii.error = Some(text::REVIEW_THE_MAPPING_AGAIN.into());
             cx.notify();

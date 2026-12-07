@@ -404,3 +404,97 @@ fn a_new_name_takes_its_alias_from_a_rename_made_here() {
     assert!(!b.earlier.iter().any(|alias| alias == "Client"));
     assert_eq!(names.alias_holder("Client").as_deref(), Some("d"));
 }
+
+/// #1673 review, P3: a mapping that repeats an id is read by its first
+/// record, as the Vault reads it: a refresh renames that record's name.
+#[test]
+fn a_refresh_reads_a_repeated_id_by_its_first_record() {
+    let mut m = mapping(vec![
+        identity("a", "PERSON_1", Category::Person, &["Ann Lee"]),
+        identity("a", "PERSON_7", Category::Person, &["A. Lee"]),
+    ]);
+    let names = StandInNames::from_mapping(&m);
+    assert_eq!(alias(&names, "a"), "PERSON_1");
+    m.identities[0].alias = "PERSON_3".into();
+    names.absorb(&m);
+    assert_eq!(alias(&names, "a"), "PERSON_3");
+    names.absorb(&m);
+    assert_eq!(alias(&names, "a"), "PERSON_3", "a second refresh keeps it");
+}
+
+/// #1673 review, P2: a refresh asks which names are forgotten once, not
+/// once per name (each answer gathers a whole group): with forgotten
+/// merges it did cubic work. The count is the same for 10 forgotten pairs
+/// as for 40.
+#[test]
+fn a_refresh_looks_up_forgotten_groups_once() {
+    let forgotten_pairs = |pairs: usize| {
+        let mut identities = vec![identity("live", "PERSON_1", Category::Person, &["Ann Lee"])];
+        for n in 0..pairs {
+            let root = identity(
+                &format!("r{n}"),
+                &format!("ORG_{}", 2 * n + 1),
+                Category::Organization,
+                &[],
+            );
+            let mut member = identity(
+                &format!("m{n}"),
+                &format!("ORG_{}", 2 * n + 2),
+                Category::Organization,
+                &[],
+            );
+            member.merged_into = Some(root.id.clone());
+            identities.extend([member, root]);
+        }
+        mapping(identities)
+    };
+    let lookups = |m: &Mapping| {
+        let names = StandInNames::from_mapping(m);
+        let before = super::stand_in::FORGOTTEN_LOOKUPS.with(|n| n.get());
+        names.absorb(m);
+        super::stand_in::FORGOTTEN_LOOKUPS.with(|n| n.get()) - before
+    };
+    let (few, many) = (lookups(&forgotten_pairs(10)), lookups(&forgotten_pairs(40)));
+    assert!(few >= 1, "a refresh asks");
+    assert_eq!(many, few, "once per refresh, not per name");
+}
+
+/// The one-pass answer to which names are forgotten is the mapping's own,
+/// for each identity: a forgotten pair, a Not a name, a root with no
+/// wording whose member has one, a root whose own wordings went as Not a
+/// name, a loop, a merge into a missing id and a repeated id.
+#[test]
+fn the_refresh_finds_the_forgotten_names_the_mapping_does() {
+    let linked = |mut i: Identity, into: &str| {
+        i.merged_into = Some(into.into());
+        i
+    };
+    let mut not_a_name = identity("n", "PERSON_4", Category::Person, &[]);
+    not_a_name.not_a_name_by = Some("doc".into());
+    let mut root_not_a_name = identity("t", "PERSON_5", Category::Person, &[]);
+    root_not_a_name.not_a_name_by = Some("doc".into());
+    let m = mapping(vec![
+        identity("live", "PERSON_1", Category::Person, &["Ann Lee"]),
+        linked(identity("fm", "PERSON_2", Category::Person, &[]), "fr"),
+        identity("fr", "PERSON_3", Category::Person, &[]),
+        not_a_name,
+        identity("er", "ORG_1", Category::Organization, &[]),
+        linked(
+            identity("em", "ORG_2", Category::Organization, &["Acme"]),
+            "er",
+        ),
+        root_not_a_name,
+        linked(identity("tm", "PERSON_6", Category::Person, &[]), "t"),
+        linked(identity("l1", "ORG_3", Category::Organization, &[]), "l2"),
+        linked(identity("l2", "ORG_4", Category::Organization, &[]), "l1"),
+        linked(
+            identity("x", "ORG_5", Category::Organization, &[]),
+            "missing",
+        ),
+        identity("live", "PERSON_7", Category::Person, &[]),
+    ]);
+    let forgotten = super::stand_in::Forgotten::of(&m);
+    for i in &m.identities {
+        assert_eq!(forgotten.is(i), m.is_forgotten(i), "{}", i.id);
+    }
+}

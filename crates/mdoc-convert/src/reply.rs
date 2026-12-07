@@ -28,7 +28,8 @@ fn bound(id: &str, ids: &Ids, table: &NamesTable) -> Option<NameId> {
 }
 
 /// `reply`'s tokens with their names: those it saved, through their
-/// bindings; for one saved without tokens, its text read once, alias by
+/// bindings, or, saved since #1595, through the id each names; for one
+/// saved without tokens, its text read once, alias by
 /// alias, against its bindings, as v0.4.0 restored it.
 pub(crate) fn reply_names(
     reply: &Reply,
@@ -42,7 +43,13 @@ pub(crate) fn reply_names(
     };
     let tokens = match &reply.tokens {
         Some(tokens) => (tokens.iter())
-            .map(|token| (token.start..token.end, named(token.binding)))
+            .map(|token| {
+                let name = match &token.name {
+                    Some(id) => bound(id, ids, table),
+                    None => named(token.binding),
+                };
+                (token.start..token.end, name)
+            })
             .collect(),
         None => {
             // One entry per binding whose group holds a wording, its alias

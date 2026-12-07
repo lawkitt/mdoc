@@ -536,6 +536,44 @@ fn a_dev_reply_reads_its_tokens() {
     );
 }
 
+/// A reply saved once its tokens name (#1595), in an owner not converted
+/// yet, reads beside one saved before: each name through the same
+/// redirect a binding's identity takes, a folded id as its survivor.
+#[test]
+fn a_reply_whose_tokens_name_reads_beside_an_old_one() {
+    let mut survivor = person("n", "PERSON_1", &["Anna Petrova"]);
+    survivor.folded = vec!["o".into()];
+    let names = mapping(vec![survivor, person("b", "PERSON_2", &["Boris Ivanov"])]);
+    let named = json!({
+        "id": "r1",
+        "owner": {"project": "p"},
+        "title": "Answer",
+        "markdown": "PERSON_1 and PERSON_2 and PERSON_9.",
+        "created": 5,
+        "tokens": [
+            {"start": 0, "end": 8, "name": "o"},
+            {"start": 13, "end": 21, "name": "b"},
+            {"start": 26, "end": 34},
+        ],
+    });
+    let old = json!({
+        "id": "r2",
+        "owner": {"project": "p"},
+        "title": "Answer",
+        "markdown": "PERSON_2.",
+        "created": 5,
+        "bindings": [{"alias": "PERSON_2", "identity": "b"}],
+    });
+    let answer = admitted(&owner(Some(project(&names, &[])), &[], &[named, old]));
+    assert_eq!(answer.unread_replies, Vec::<String>::new());
+    let some = |id: &str| Some(id.to_string());
+    assert_eq!(
+        answer.replies[0].tokens,
+        [(0..8, some("n")), (13..21, some("b")), (26..34, None)]
+    );
+    assert_eq!(answer.replies[1].tokens, [(0..8, some("b"))]);
+}
+
 /// A Project's dismissed hints become pairs of ids; a pair whose
 /// wordings name no two names is dropped.
 #[test]

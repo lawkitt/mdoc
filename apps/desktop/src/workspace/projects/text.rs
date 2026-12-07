@@ -254,11 +254,28 @@ pub(crate) fn variants(n: usize, counts: &str) -> String {
     )
 }
 pub(crate) const FORGET_IDENTITY_MENU: &str = "Forget identity…";
-/// Forgetting an identity: the question, its detail and its button.
-pub(crate) fn forget_identity_question(alias: &str) -> String {
-    format!("Forget identity “{alias}”?")
+/// Forgetting an identity, with the names merged into it: the question,
+/// naming each alias it erases, its detail and its button.
+pub(crate) fn forget_identity_question(aliases: &[String]) -> String {
+    let quoted: Vec<String> = aliases.iter().map(|alias| format!("“{alias}”")).collect();
+    match quoted.as_slice() {
+        [] => "Forget identity?".into(),
+        [one] => format!("Forget identity {one}?"),
+        [rest @ .., last] => format!("Forget identities {} and {last}?", rest.join(", ")),
+    }
 }
-pub(crate) const FORGET_IDENTITY_DETAIL: &str = "Its originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone.";
+/// The detail under Forget's question for `count` identities; `changed`:
+/// it asks again because the identities changed while it asked (#1665).
+pub(crate) fn forget_identity_detail(count: usize, changed: bool) -> String {
+    let changed = match changed {
+        true => "The identities to forget changed since you were asked. ",
+        false => "",
+    };
+    let whose = if count > 1 { "Their" } else { "Its" };
+    format!(
+        "{changed}{whose} originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone."
+    )
+}
 pub(crate) const FORGET_IDENTITY: &str = "Forget Identity";
 pub(crate) const NO_NAMES: &str =
     "No names yet. Names replaced in this Project's documents appear here.";

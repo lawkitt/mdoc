@@ -151,15 +151,33 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.ask_forget_project_identity(id, identity, alias, false, window, cx);
+    }
+
+    /// Forget's question, naming each alias it erases; `changed`: it asks
+    /// again because that group changed while it asked (#1665).
+    fn ask_forget_project_identity(
+        &mut self,
+        id: &str,
+        identity: &str,
+        alias: &str,
+        changed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (id, identity, alias) = (id.to_string(), identity.to_string(), alias.to_string());
         // The names the question is about: a name that joins them while
         // it asks is not erased with them, and Forget asks again.
         let mut asked = self.name_group(&id, &identity);
+        let mut aliases = self.group_aliases(&id, &asked);
+        if aliases.is_empty() {
+            aliases.push(alias.clone());
+        }
         asked.sort();
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
-            &text::forget_identity_question(&alias),
-            Some(text::FORGET_IDENTITY_DETAIL),
+            &text::forget_identity_question(&aliases),
+            Some(&text::forget_identity_detail(aliases.len(), changed)),
             &[text::FORGET_IDENTITY, crate::ui::text::CANCEL],
             cx,
         );
@@ -170,7 +188,7 @@ impl Workspace {
                     group.sort();
                     if group != asked {
                         this.project_names_changed(&id, cx);
-                        this.confirm_forget_project_identity(&id, &identity, &alias, window, cx);
+                        this.ask_forget_project_identity(&id, &identity, &alias, true, window, cx);
                         return;
                     }
                     // The mapping forgets each name's saved group with it:
@@ -180,9 +198,7 @@ impl Workspace {
                         return;
                     }
                     // A merge made in the names list goes with it too.
-                    for name in group {
-                        this.forget_project_identity(&id, &name, cx);
-                    }
+                    this.forget_project_identities(&id, &group, true, cx);
                     this.forget_project_name(&id, &identity, cx);
                     if let Some(page) = this.project_ui.page.as_ref().filter(|page| page.id == id) {
                         window.focus(&page.add.read(cx).focus_handle(cx), cx);
@@ -206,21 +222,48 @@ impl Workspace {
             .all(|linked| group.contains(&linked))
     }
 
-    /// Forget identity `identity` of Project `id`, by its id.
+    /// Forget identity `identity` of Project `id`, by its id (tests).
+    #[cfg(test)]
     pub(in crate::workspace) fn forget_project_identity(
         &mut self,
         id: &str,
         identity: &str,
         cx: &mut Context<Self>,
     ) {
-        // The identities merged into it go with it (#1527 Decision 16).
+        self.forget_project_identities(id, &[identity.to_string()], false, cx);
+    }
+
+    /// Forget `names` of Project `id`, each with the identities merged
+    /// into it (#1527 Decision 16). What the open members purge is taken
+    /// before anything is erased (#1665): erasing one name can leave
+    /// another with nothing left to erase, and it goes all the same.
+    /// `confirmed`: the members purge even when the mapping had nothing
+    /// left to erase.
+    fn forget_project_identities(
+        &mut self,
+        id: &str,
+        names: &[String],
+        confirmed: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some((forgotten, exported)) = self.projects.edit(id, |project| {
-            let group: Vec<_> = (project.mapping.linked_ids(identity).iter())
+            let mut ids: Vec<String> = Vec::new();
+            for linked in names
+                .iter()
+                .flat_map(|name| project.mapping.linked_ids(name))
+            {
+                if !ids.contains(&linked) {
+                    ids.push(linked);
+                }
+            }
+            let group: Vec<_> = (ids.iter())
                 .filter_map(|id| project.mapping.identity(id).cloned())
                 .collect();
-            project
-                .forget_identity(identity)
-                .then(|| (group, project.mapping.exported()))
+            let mut erased = false;
+            for name in names {
+                erased |= project.forget_identity(name);
+            }
+            (erased || confirmed).then(|| (group, project.mapping.exported()))
         }) else {
             return;
         };
