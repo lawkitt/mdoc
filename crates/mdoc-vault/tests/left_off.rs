@@ -205,6 +205,10 @@ fn another_handles_save_naming_it_is_read_under_the_lock() {
     let memo = document(&second, &project, "");
     save(&second, &memo, "PERSON_1 wrote.", &ann);
 
+    assert!(
+        (first.text_for_ai_in(&project, &letter).unwrap().checked).is_err(),
+        "a fresh outbound read"
+    );
     assert_eq!(
         first
             .record_ai_read(&project, "Claude", &letter, None, read.at)
@@ -228,4 +232,44 @@ fn a_move_clears_left_off() {
     save(&vault, &letter, "Ann Lee signed.", &ann);
     vault.move_document(&letter, None).unwrap();
     assert!(left_off(&vault, &letter).is_empty());
+}
+
+/// A document of the owner that does not open for now may name the
+/// group: nothing is left off while one is there.
+#[test]
+fn a_document_that_does_not_open_withholds_left_off() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let (project, ann) = matter(&vault);
+    let letter = document(&vault, &project, "");
+    save(&vault, &letter, "PERSON_1 signed.", &ann);
+    save(&vault, &letter, "Ann Lee signed.", &ann);
+    let memo = document(&vault, &project, "");
+    save(&vault, &memo, "PERSON_1 wrote.", &ann);
+    let file = folder.root.join("docs").join(&memo).join("doc.enc");
+    std::fs::write(&file, b"damaged").unwrap();
+    assert_eq!(
+        folder.open().readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
+}
+
+/// The check takes in other handles' records, and the handle's next
+/// `refresh` still reports them.
+#[test]
+fn reading_left_off_leaves_the_change_to_refresh() {
+    let folder = Folder::new();
+    let first = folder.open();
+    let (project, ann) = matter(&first);
+    let letter = document(&first, &project, "");
+    save(&first, &letter, "PERSON_1 signed.", &ann);
+    save(&first, &letter, "Ann Lee signed.", &ann);
+    first.refresh().unwrap();
+    document(&folder.open(), &project, "Memo.");
+    assert_eq!(first.readiness(&letter).unwrap(), Readiness::Ready);
+    assert!(first.refresh().unwrap());
 }

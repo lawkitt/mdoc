@@ -146,6 +146,8 @@ struct State {
     manifest_written: Option<Instant>,
     /// A commit another handle left was finished since the last refresh.
     finished: bool,
+    /// A scan took in other handles' records since the last refresh.
+    seen: bool,
 }
 
 /// What writes an object: shared by the handle and its tables of names,
@@ -380,10 +382,12 @@ impl Vault {
     /// it never lists half of one. `true` when anything changed.
     pub fn refresh(&self) -> Result<bool, VaultError> {
         let _lock = self.held_lock()?;
-        let changed = self.rescan()?;
+        self.rescan()?;
         // A commit another handle left, finished on taking a lock, is
-        // noted rather than found again; reported once a scan succeeds.
-        Ok(changed | std::mem::take(&mut self.state().finished))
+        // noted rather than found again; reported once a scan succeeds,
+        // as is what a scan for another read took in.
+        let mut state = self.state();
+        Ok(std::mem::take(&mut state.seen) | std::mem::take(&mut state.finished))
     }
 
     /// [`Self::refresh`] without taking `.lock`.
@@ -396,6 +400,7 @@ impl Vault {
         // A handle that never writes the manifest never marks it either, so
         // its drop takes no lock.
         state.dirty |= changed && self.writes_manifest;
+        state.seen |= changed;
         Ok(changed)
     }
 

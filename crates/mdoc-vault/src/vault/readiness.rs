@@ -424,6 +424,12 @@ impl Vault {
         }
         self.rescan()?;
         let state = self.state();
+        // One that does not open for now may name the group.
+        if !state.manifest.documents.damaged.is_empty()
+            || !state.manifest.replies.damaged.is_empty()
+        {
+            return Ok(Vec::new());
+        }
         let documents = (state.manifest.documents.ok.values())
             .map(|entry| &entry.summary)
             .filter(|summary| summary.id != document.id)
