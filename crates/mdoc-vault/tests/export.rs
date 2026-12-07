@@ -1,30 +1,25 @@
 //! Export Project… through the crate's public interface (#1091 Decision
 //! 22): an exported Project's files match its documents, on temp folders
 //! with an injected key.
-use mdoc_vault::{
-    DocumentOrigin, NewDocument, NewProject, ORIGINALS, OriginalInfo, SourceKind, Vault, VaultError,
-};
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{Path, PathBuf},
-};
+mod common;
 
-const KEY: [u8; 32] = [5; 32];
+use common::{files, new_document};
+use mdoc_vault::{NewProject, ORIGINALS, OriginalInfo, Vault, VaultError};
+use std::{collections::BTreeMap, fs, path::PathBuf};
 
 struct Folder {
-    temp: tempfile::TempDir,
+    folder: common::Folder,
     vault: Vault,
 }
 
 impl Folder {
     fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        let vault = Vault::open(temp.path().join("vault"), &KEY).unwrap();
-        Self { temp, vault }
+        let folder = common::Folder::new();
+        let vault = folder.open();
+        Self { folder, vault }
     }
     fn picked(&self) -> PathBuf {
-        self.temp.path().join("Exports")
+        self.folder.temp.path().join("Exports")
     }
     fn project(&self, name: &str) -> String {
         (self.vault)
@@ -35,47 +30,20 @@ impl Folder {
             .unwrap()
             .id
     }
-    fn new_document(project: Option<&str>, title: &str, markdown: &str) -> NewDocument {
-        NewDocument {
-            project: project.map(str::to_owned),
-            title: title.into(),
-            source_kind: SourceKind::Text,
-            origin: DocumentOrigin::Ordinary,
-            markdown: markdown.into(),
-        }
-    }
     fn import(&self, project: Option<&str>, title: &str, markdown: &str, file: &str, bytes: &[u8]) {
         let info = OriginalInfo {
             file_name: file.into(),
             ..OriginalInfo::default()
         };
         (self.vault)
-            .import_document(Self::new_document(project, title, markdown), bytes, info)
+            .import_document(new_document(project, title, markdown), bytes, info)
             .unwrap();
     }
     fn paste(&self, project: Option<&str>, title: &str, markdown: &str) {
         (self.vault)
-            .create_document(Self::new_document(project, title, markdown))
+            .create_document(new_document(project, title, markdown))
             .unwrap();
     }
-}
-
-/// Every file under `dir`, by its path relative to it, with `/`.
-fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
-    let mut found = BTreeMap::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(at) = stack.pop() {
-        for entry in fs::read_dir(&at).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                stack.push(path);
-            } else {
-                let name = path.strip_prefix(dir).unwrap().to_string_lossy();
-                found.insert(name.replace('\\', "/"), fs::read(&path).unwrap());
-            }
-        }
-    }
-    found
 }
 
 #[test]
