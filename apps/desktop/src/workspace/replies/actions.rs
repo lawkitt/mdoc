@@ -192,9 +192,7 @@ impl Workspace {
                         });
                         match result {
                             Ok(reply) => {
-                                view.update(cx, |view, _| {
-                                    view.reply.mark_saved(&reply.id, revision)
-                                });
+                                view.update(cx, |view, _| view.reply.mark_saved(&reply, revision));
                                 // Edited in place: its page shows it as saved,
                                 // which is what Promote takes.
                                 if let Some(page) = self.reply_page.as_mut()
@@ -245,6 +243,23 @@ impl Workspace {
             self.open_reply(&id, window, cx);
         }
         cx.notify();
+    }
+
+    /// Tab `id`'s box reads its saved reply again, as the Vault holds it
+    /// now: a move translated its tokens (#1527 Decision 59).
+    pub(in crate::workspace) fn reread_box_reply(&mut self, id: u64, cx: &mut Context<Self>) {
+        let (Some(vault), Some(view)) = (self.vault.vault().cloned(), self.tab_view(id)) else {
+            return;
+        };
+        let Some(saved) = view.read_with(cx, |view, _| view.reply.saved_id()) else {
+            return;
+        };
+        if let Ok(reply) = vault.reply(&saved) {
+            view.update(cx, |view, cx| {
+                view.reply.reread(reply);
+                cx.notify();
+            });
+        }
     }
 
     /// A reply could not be saved: say why. A box keeps its text, and a

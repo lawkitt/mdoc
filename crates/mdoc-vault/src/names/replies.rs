@@ -5,16 +5,8 @@
 //! document's text is checked against (docs/specs/names-saved.md).
 use super::NamesTable;
 use crate::records::{NameToken, Reply};
-use mdoc_pii::{
-    Category,
-    names::NameId,
-    restore::{RestoreMap, RestoredText, Spelling, read_spellings},
-};
-use std::{collections::HashMap, sync::Arc};
-
-/// A matcher's entry: a name's id, an alias, its category, and whether it
-/// is read as written.
-type Entry<'a> = (&'a str, &'a str, Category, bool);
+use mdoc_pii::restore::{RestoreMap, RestoredText};
+use std::collections::HashMap;
 
 impl NamesTable {
     /// Each alias token of `markdown`, read over every alias of the
@@ -23,7 +15,7 @@ impl NamesTable {
     /// alias as written names its holder: the matcher reads a looser
     /// spelling of a generated alias first.
     pub fn name_tokens(&self, markdown: &str) -> Vec<NameToken> {
-        self.tokens_over(markdown, &[])
+        self.read_tokens(markdown, &HashMap::new())
     }
 
     /// [`Self::name_tokens`] of `markdown`, edited from `stored`: a token
@@ -32,98 +24,21 @@ impl NamesTable {
     /// alias now (Decision 59), also a spelling the table no longer holds.
     /// Only an alias new to the reply is read from the table.
     pub fn name_tokens_keeping(&self, markdown: &str, stored: &Reply) -> Vec<NameToken> {
-        let kept: HashMap<&str, &NameId> = (stored.tokens.iter().flatten())
+        let kept: HashMap<&str, &str> = (stored.tokens.iter().flatten())
             .filter_map(|token| {
                 let written = stored.markdown.get(token.start..token.end)?;
-                Some((written, token.name.as_ref()?))
+                Some((written, token.name.as_deref()?))
             })
             .collect();
-        let spelled: Vec<_> = (kept.iter())
-            .map(|(alias, id)| (*alias, id.as_str()))
-            .collect();
-        // A spelling it binds is a token where it stands, before a longer
-        // alias over it (#1589 lane 1, finding 1).
-        let bound: Vec<NameToken> = (self.tokens_of(markdown, self.spelled(&spelled).collect()))
-            .into_iter()
-            .filter(|token| {
-                (markdown.get(token.start..token.end)).is_some_and(|t| kept.contains_key(t))
-            })
-            .collect();
-        let free = (self.tokens_over(markdown, &spelled).into_iter()).filter(|token| {
-            !bound
-                .iter()
-                .any(|b| b.start < token.end && token.start < b.end)
-        });
-        let mut tokens: Vec<NameToken> = bound.iter().cloned().chain(free).collect();
-        tokens.sort_by_key(|token| token.start);
-        (tokens.into_iter())
-            .map(|mut token| {
-                if let Some(id) = (markdown.get(token.start..token.end)).and_then(|t| kept.get(t)) {
-                    token.name = Some(NameId::clone(id));
-                }
-                token
-            })
+        self.read_tokens(markdown, &kept)
+    }
+
+    /// The tokens of `markdown` as [`RestoreMap::read_reply`] reads them
+    /// over this table's names and `kept`.
+    fn read_tokens(&self, markdown: &str, kept: &HashMap<&str, &str>) -> Vec<NameToken> {
+        (RestoreMap::read_reply(&self.views(), markdown, kept).into_iter())
+            .map(|(range, name)| NameToken::new(range.start, range.end, name))
             .collect()
-    }
-
-    /// The tokens of `markdown` over the table's aliases and `spelled`,
-    /// each spelling as written and the id it names, read before them.
-    fn tokens_over(&self, markdown: &str, spelled: &[(&str, &str)]) -> Vec<NameToken> {
-        let spelled = self.spelled(spelled);
-        let current = (self.names.iter()).map(|name| {
-            (
-                name.id.as_str(),
-                name.alias.as_str(),
-                name.category,
-                name.custom,
-            )
-        });
-        let earlier = (self.names.iter()).flat_map(|name| {
-            (name.earlier.iter())
-                .map(move |alias| (name.id.as_str(), alias.as_str(), name.category, false))
-        });
-        self.tokens_of(markdown, spelled.chain(current).chain(earlier).collect())
-    }
-
-    /// `spelled`, each spelling as written and the id it names, as entries
-    /// of a matcher: custom, so read as written.
-    fn spelled<'a>(
-        &'a self,
-        spelled: &'a [(&'a str, &'a str)],
-    ) -> impl Iterator<Item = Entry<'a>> + 'a {
-        (spelled.iter()).map(|(alias, id)| {
-            let category = self.name(id).map_or(Category::Person, |name| name.category);
-            (*id, *alias, category, true)
-        })
-    }
-
-    /// The tokens of `markdown` over `entries`, each `(id, alias,
-    /// category, custom)`: an alias as written names the first entry
-    /// spelling it.
-    fn tokens_of(&self, markdown: &str, entries: Vec<Entry<'_>>) -> Vec<NameToken> {
-        let spellings: Vec<Spelling<'_>> = (entries.iter())
-            .map(|&(id, alias, category, custom)| Spelling {
-                alias,
-                category,
-                custom,
-                wording: Arc::from(self.primary_wording(id).unwrap_or(alias)),
-            })
-            .collect();
-        (read_spellings(markdown, &spellings).into_iter())
-            .map(|(range, read)| {
-                let name = read.map(|at| entries[at].0.to_owned());
-                NameToken::new(range.start, range.end, name)
-            })
-            .collect()
-    }
-
-    /// The primary wording of the group `id` shows in; `None` for a
-    /// forgotten name or a group with none.
-    fn primary_wording(&self, id: &str) -> Option<&str> {
-        let primary = self.primary(id)?;
-        (self.name(&primary.name)?.wordings)
-            .get(primary.wording as usize)?
-            .as_deref()
     }
 
     /// `reply` restored from this table: each token as the primary
@@ -144,17 +59,10 @@ impl NamesTable {
     }
 
     fn restore_tokens(&self, markdown: &str, tokens: &[NameToken]) -> RestoredText {
-        let map = RestoreMap::from_names(self.views());
-        let at: HashMap<&str, usize> = (map.names().iter().enumerate())
-            .map(|(index, identity)| (identity.id.as_str(), index))
-            .collect();
         let read: Vec<_> = (tokens.iter())
-            .map(|token| {
-                let index = (token.name.as_deref()).and_then(|id| at.get(id).copied());
-                (token.start..token.end, index)
-            })
+            .map(|token| (token.start..token.end, token.name.clone()))
             .collect();
-        map.restore_read(markdown, &read)
+        RestoreMap::restore_tokens(&self.views(), markdown, &read)
     }
 }
 

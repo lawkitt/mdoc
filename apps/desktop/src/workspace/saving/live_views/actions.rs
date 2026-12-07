@@ -448,6 +448,7 @@ impl Workspace {
                     cx.notify();
                 });
                 this.attach_project(id, cx);
+                this.reread_box_reply(id, cx);
                 // Move to New Project's reload: its name is ready to edit.
                 if moved {
                     this.name_moved_project(Some(id), &loading, window, cx);

@@ -434,23 +434,119 @@ fn a_forgotten_names_token_stays_as_written(cx: &mut TestAppContext) {
     assert_eq!(unrecognised, 1);
 }
 
-/// A box filled, then its document moved into a Project where its alias
-/// is someone else's: the box keeps its text and reads it in the table its
-/// document is in now (#1527 Decision 57; Codex on #1724).
+/// Anna's document, Unfiled, and Boris's Project, where PERSON_1 is
+/// Boris and Anna has another id, so a move translates hers; then the box
+/// filled with "PERSON_1 replied." and saved.
+fn anna_reply_and_boris_project(
+    cx: &mut VisualTestContext,
+    tabs: &Entity<Workspace>,
+    dir: &std::path::Path,
+    fill_first: bool,
+) -> (u64, String, Entity<DocumentView>) {
+    let other = open_applied(
+        tabs,
+        cx,
+        dir,
+        "b.md",
+        "Boris Ivanov signed for Anna Petrova.",
+        &[("Boris Ivanov", Person), ("Anna Petrova", Person)],
+    );
+    let project = new_project(tabs, cx, other);
+    let tab = open_applied(
+        tabs,
+        cx,
+        dir,
+        "a.md",
+        "Anna Petrova wrote.",
+        &[("Anna Petrova", Person)],
+    );
+    settle(cx);
+    let view = active(tabs, cx);
+    if fill_first {
+        view.update_in(cx, |view, window, cx| {
+            view.fill_reply("PERSON_1 replied.", window, cx)
+        });
+        settle(cx);
+    }
+    (tab, project, view)
+}
+
+/// A reply saved, then its document moved into a Project where its alias
+/// is someone else's: it keeps the name its tokens bind, translated by the
+/// move, in the box, Copy reply and the Reply page alike; an edit keeps it
+/// too, as its save will (names-replies.md, Restoring; #1527 Decision 59;
+/// Codex on #1731, P1 3).
 #[gpui::test]
-fn a_box_filled_before_a_move_reads_the_table_it_moved_to(cx: &mut TestAppContext) {
+fn a_reply_saved_before_a_move_keeps_its_name(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
     cx.simulate_resize(size(px(1400.), px(850.)));
-    let other = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "b.md",
-        "Boris Ivanov signed.",
-        &[("Boris Ivanov", Person)],
+    let (tab, project, view) = anna_reply_and_boris_project(cx, &tabs, dir.path(), true);
+    let anna = (
+        "PERSON_1 replied.".to_string(),
+        "Anna Petrova replied.".to_string(),
     );
-    let project = new_project(&tabs, cx, other);
+    assert_eq!(boxed(&view, cx), anna);
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    move_tab(&tabs, cx, tab, Some(&project));
+    settle(cx);
+    let view = active(&tabs, cx);
+    assert_eq!(boxed(&view, cx), anna, "the box");
+    view.update(cx, |view, cx| view.copy_reply(cx));
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+    assert_eq!(copied, anna.1, "Copy reply");
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), anna.1, "the Reply page");
+    // An edit, before and after its save.
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 replied again.", window, cx)
+    });
+    let again = "Anna Petrova replied again.";
+    assert_eq!(boxed(&view, cx).1, again, "the edit, pending");
+    settle(cx);
+    assert_eq!(boxed(&view, cx).1, again, "the edit, saved");
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), again, "the edit's page");
+}
+
+/// A box filled after its document moved into a Project where its alias
+/// is someone else's reads it in the table it is in now (#1527 Decision 57;
+/// Codex on #1724).
+#[gpui::test]
+fn a_reply_filled_after_a_move_reads_the_table_it_moved_to(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let (tab, project, _) = anna_reply_and_boris_project(cx, &tabs, dir.path(), false);
+    move_tab(&tabs, cx, tab, Some(&project));
+    settle(cx);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 replied.", window, cx)
+    });
+    let boris = (
+        "PERSON_1 replied.".to_string(),
+        "Boris Ivanov replied.".to_string(),
+    );
+    assert_eq!(boxed(&view, cx), boris, "pending");
+    settle(cx);
+    assert_eq!(boxed(&view, cx), boris, "saved");
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), boris.1, "the Reply page");
+}
+
+/// A reply saved in Unfiled, then its document moved back into a Project
+/// that forgot its name meanwhile: the move gives the name a new id and
+/// translates the reply's token, which the box reads (#1527 Decision 59).
+#[gpui::test]
+fn a_saved_reply_reads_the_id_its_move_gave_its_name(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
     let tab = open_applied(
         &tabs,
         cx,
@@ -459,21 +555,37 @@ fn a_box_filled_before_a_move_reads_the_table_it_moved_to(cx: &mut TestAppContex
         "Anna Petrova wrote.",
         &[("Anna Petrova", Person)],
     );
+    let project = new_project(&tabs, cx, tab);
+    move_tab(&tabs, cx, tab, None);
     settle(cx);
     let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
         view.fill_reply("PERSON_1 replied.", window, cx)
     });
     settle(cx);
-    assert_eq!(
-        boxed(&view, cx),
-        ("PERSON_1 replied.".into(), "Anna Petrova replied.".into())
+    let anna = (
+        "PERSON_1 replied.".to_string(),
+        "Anna Petrova replied.".to_string(),
     );
+    assert_eq!(boxed(&view, cx), anna);
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    let ids = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        let reply = vault(tabs, cx).reply(&id).unwrap();
+        reply.bound_ids().join(" ")
+    };
+    let before = ids(&tabs, cx);
+    tabs.update(cx, |tabs, cx| {
+        let names = tabs.project_names(&project).unwrap();
+        let anna = crate::names::Names::alias_holder(&*names, "PERSON_1").unwrap();
+        crate::names::Names::forget(&*names, &anna).unwrap();
+        tabs.project_names_changed(&project, cx);
+    });
     move_tab(&tabs, cx, tab, Some(&project));
     settle(cx);
+    assert_ne!(ids(&tabs, cx), before, "the move translated its token");
     let view = active(&tabs, cx);
-    assert_eq!(
-        boxed(&view, cx),
-        ("PERSON_1 replied.".into(), "Boris Ivanov replied.".into())
-    );
+    assert_eq!(boxed(&view, cx), anna, "the box");
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), anna.1, "the Reply page");
 }
