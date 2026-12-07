@@ -1610,8 +1610,8 @@ fn breaks(ops: &[Op]) -> Result<(), Failure> {
 
 /// `ops` without a move the product cannot make: an Unfiled document
 /// moves nowhere Unfiled (desktop.md), where the model would give it a
-/// table of its own the door has not (#1638). As #1637 leaves such moves
-/// out of `compare_moving`.
+/// table of its own the door has not (#1638, closed as a harness
+/// artifact). As #1637 leaves such moves out of `compare_moving`.
 fn possible(ops: &[Op]) -> Vec<Op> {
     // Resolved as `compare_moving` resolves them: aliases aside, a step
     // points at the same occurrence or row.

@@ -1111,7 +1111,7 @@ impl Vault {
     }
 
     /// Gives a document's summary the names its review refers to, as a
-    /// saved review will (#1596).
+    /// saved review will (#1622).
     #[cfg(test)]
     pub(crate) fn set_names_in_use(&self, document: &str, names: &[&str]) {
         let mut state = self.state();
