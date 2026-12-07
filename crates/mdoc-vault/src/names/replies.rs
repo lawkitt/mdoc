@@ -15,6 +15,10 @@ use mdoc_pii::{
 };
 use std::{collections::HashMap, sync::Arc};
 
+/// A matcher's entry: a name's id, an alias, its category, and whether it
+/// is read as written.
+type Entry<'a> = (&'a str, &'a str, Category, bool);
+
 impl NamesTable {
     /// Each alias token of `markdown`, read over every alias of the
     /// table, current and earlier, forgotten names' included, with the id
@@ -40,7 +44,22 @@ impl NamesTable {
         let spelled: Vec<_> = (kept.iter())
             .map(|(alias, id)| (*alias, id.as_str()))
             .collect();
-        (self.tokens_over(markdown, &spelled).into_iter())
+        // A spelling it binds is a token where it stands, before a longer
+        // alias over it (#1589 lane 1, finding 1).
+        let bound: Vec<NameToken> = (self.tokens_of(markdown, self.spelled(&spelled).collect()))
+            .into_iter()
+            .filter(|token| {
+                (markdown.get(token.start..token.end)).is_some_and(|t| kept.contains_key(t))
+            })
+            .collect();
+        let free = (self.tokens_over(markdown, &spelled).into_iter()).filter(|token| {
+            !bound
+                .iter()
+                .any(|b| b.start < token.end && token.start < b.end)
+        });
+        let mut tokens: Vec<NameToken> = bound.iter().cloned().chain(free).collect();
+        tokens.sort_by_key(|token| token.start);
+        (tokens.into_iter())
             .map(|mut token| {
                 if let Some(id) = (markdown.get(token.start..token.end)).and_then(|t| kept.get(t)) {
                     token.name = Some(NameId::clone(id));
@@ -53,10 +72,7 @@ impl NamesTable {
     /// The tokens of `markdown` over the table's aliases and `spelled`,
     /// each spelling as written and the id it names, read before them.
     fn tokens_over(&self, markdown: &str, spelled: &[(&str, &str)]) -> Vec<NameToken> {
-        let spelled = (spelled.iter()).map(|(alias, id)| {
-            let category = self.name(id).map_or(Category::Person, |name| name.category);
-            (*id, *alias, category, true)
-        });
+        let spelled = self.spelled(spelled);
         let current = (self.names.iter()).map(|name| {
             (
                 name.id.as_str(),
@@ -69,7 +85,25 @@ impl NamesTable {
             (name.earlier.iter())
                 .map(move |alias| (name.id.as_str(), alias.as_str(), name.category, false))
         });
-        let entries: Vec<_> = spelled.chain(current).chain(earlier).collect();
+        self.tokens_of(markdown, spelled.chain(current).chain(earlier).collect())
+    }
+
+    /// `spelled`, each spelling as written and the id it names, as entries
+    /// of a matcher: custom, so read as written.
+    fn spelled<'a>(
+        &'a self,
+        spelled: &'a [(&'a str, &'a str)],
+    ) -> impl Iterator<Item = Entry<'a>> + 'a {
+        (spelled.iter()).map(|(alias, id)| {
+            let category = self.name(id).map_or(Category::Person, |name| name.category);
+            (*id, *alias, category, true)
+        })
+    }
+
+    /// The tokens of `markdown` over `entries`, each `(id, alias,
+    /// category, custom)`: an alias as written names the first entry
+    /// spelling it.
+    fn tokens_of(&self, markdown: &str, entries: Vec<Entry<'_>>) -> Vec<NameToken> {
         // What an entry restores to is read only for an identity
         // document's check digit: its group's primary wording, else its
         // alias.

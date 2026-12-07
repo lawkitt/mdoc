@@ -930,3 +930,68 @@ fn a_failed_move_in_a_project_delete_leaves_that_document() {
         .unwrap();
     assert_eq!(folder.open().document(&first.id).unwrap().project, None);
 }
+
+/// #1589 lane 1, finding 3 (Decision 77): the names in use are read from
+/// the folder, not this handle's copy: a name another handle's save
+/// brought into use counts here.
+#[test]
+fn names_in_use_reads_another_handles_save() {
+    use mdoc_pii::{
+        Category,
+        names::{NameRef, Names},
+        saved::v3::{SavedApplied, SavedReview},
+    };
+    use mdoc_vault::Owner;
+    let folder = Folder::new();
+    let first = folder.open();
+    let second = folder.open();
+    let p = project(&first, "Matter");
+    let door = first.names(&Owner::Project(p.id.clone())).unwrap();
+    door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
+    let ann = door.names().remove(0);
+    let d = document(&first, Some(&p.id), "Letter", "PERSON_1 signed.");
+    let owner = Owner::Project(p.id.clone());
+    assert!(second.names_in_use(&owner).unwrap().is_empty());
+    let applied = vec![SavedApplied {
+        id: 1,
+        range: 0..8,
+        name: NameRef {
+            name: ann.id.clone(),
+            wording: ann.wordings[0].0,
+        },
+    }];
+    first
+        .update_document(&d.id, |d| {
+            d.review = Some(SavedReview {
+                applied,
+                next_id: 100,
+                ..Default::default()
+            });
+        })
+        .unwrap();
+    assert!(first.names_in_use(&owner).unwrap().contains(&ann.id));
+    assert!(second.names_in_use(&owner).unwrap().contains(&ann.id));
+}
+
+/// #1589 lane 1, finding 4: a document folder that cannot be searched is
+/// no missing document. A Project's delete refuses with Io and leaves it.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_document_folder_refuses_its_projects_delete() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let vault = folder.open();
+    let p = project(&vault, "Alpha");
+    let d = document(&vault, Some(&p.id), "Brief", "one");
+    let dir = folder.root.join("docs").join(&d.id);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let searchable = std::fs::metadata(dir.join("doc.enc")).is_ok();
+    let deleted = vault.delete_project(&p.id, ProjectDocuments::Delete);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if searchable {
+        return; // Running as root: permissions do not apply.
+    }
+    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
+    assert!(dir.join("doc.enc").is_file());
+    assert_eq!(vault.document(&d.id).unwrap().markdown, "one");
+}

@@ -171,3 +171,20 @@ fn an_edit_keeps_a_custom_alias_the_table_no_longer_holds() {
         "Carl wrote again. Carl agrees."
     );
 }
+
+/// #1589 lane 1, finding 1: a token the stored reply binds keeps its id
+/// against a longer alias of another name over it. Moved where Boris
+/// holds `PERSON_1-staff`, a reply binding PERSON_1 to Anna keeps her
+/// through a title-only edit.
+#[test]
+fn a_kept_token_wins_over_a_longer_alias_over_it() {
+    let mut boris = name("b", "PERSON_1-staff", Person, &["Boris"]);
+    boris.custom = true;
+    let table = table(vec![boris]);
+    let text = "PERSON_1-staff agreed.";
+    let stored = reply(text, vec![NameToken::new(0, 8, Some("anna".into()))]);
+    assert_eq!(
+        table.name_tokens_keeping(text, &stored),
+        [NameToken::new(0, 8, Some("anna".into()))]
+    );
+}
