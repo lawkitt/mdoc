@@ -20,7 +20,8 @@ impl DocumentView {
 
     /// A Vault document's stored review (format 3), back over the text it
     /// was saved with, its names read through its door, its owner's table.
-    /// It is the review as last written, so it is no edit to save. A review
+    /// It is the review as last written, so it is no edit to save unless its
+    /// names show otherwise in the table now. A review
     /// that does not open (it no longer fits the text, names what the
     /// table lacks, or has no Vault door) opens nothing, and no save
     /// replaces it (names-saved.md, `restore`).
@@ -39,6 +40,10 @@ impl DocumentView {
         };
         self.pii.replace_review(review);
         self.pii.reviewing = true;
+        // Its names as its owner's table shows them now, a Project's member
+        // or Unfiled; a changed text saves as an edit does (#1731's review,
+        // finding 6).
+        self.render_names(cx);
         self.review_changed(cx);
         self.session.document.review = self.saved_review();
     }
