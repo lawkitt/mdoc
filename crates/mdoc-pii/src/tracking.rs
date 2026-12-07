@@ -226,8 +226,13 @@ impl Tracking {
         self.exclusions
             .retain(|excluded| excluded.identity != Some(id));
         for delta in self.journal.values_mut() {
-            delta.removed.retain(keep);
-            delta.added.retain(keep);
+            // Kept, its replaced occurrences stay in every state: Undo and
+            // Redo carry them as they carry the text, so a travel's
+            // render finds them (#1698; Codex on #1708).
+            if !keep_applied {
+                delta.removed.retain(keep);
+                delta.added.retain(keep);
+            }
             delta
                 .removed_keeps
                 .retain(|excluded| excluded.identity != Some(id));

@@ -537,3 +537,59 @@ fn a_forget_elsewhere_with_nothing_to_render_still_restores_nothing() {
     assert_eq!(held(&review), 0, "after an Undo");
     assert_eq!(restored(&review, &own), own);
 }
+
+/// Codex on #1708: a name forgotten from the names list (its replaced
+/// occurrences kept, `forget_project_identity`) shows in clear after no
+/// Undo or Redo: each one's render puts its alias back (#1698).
+#[test]
+fn a_name_forgotten_here_stays_replaced_through_undo_redo_undo() {
+    let (mut review, mut editor, _, _, bob) = ann_and_bob();
+    review.forget_project_identity(&bob);
+    let mut travel = |review: &mut Review, undo: bool| {
+        let forgotten = review.forgotten();
+        editor.travel(review, undo);
+        let rendering = review.rendering_forgotten(forgotten, &editor.text);
+        if !rendering.is_empty() {
+            editor.render(review, rendering);
+        }
+        (editor.text.clone(), occurrences(review, &editor.text))
+    };
+    let shown = |text: &str, replaced: &[&str]| {
+        (
+            text.to_string(),
+            replaced.iter().map(|r| r.to_string()).collect::<Vec<_>>(),
+        )
+    };
+    let undone = shown("Ann met PERSON_2.", &["PERSON_2"]);
+    assert_eq!(travel(&mut review, true), undone);
+    // Redo knows the forgotten name's occurrence again, so the next Undo
+    // can keep it replaced.
+    let done = shown("PERSON_1 met PERSON_2.", &["PERSON_1", "PERSON_2"]);
+    assert_eq!(travel(&mut review, false), done);
+    assert_eq!(travel(&mut review, true), undone);
+    assert_eq!(saved_names(&review, &editor.text), [bob]);
+}
+
+/// Codex on #1715, finding 2: an Undo back to a state where a name
+/// forgotten since still shows an alias it had before a rename puts its
+/// alias now back, pinned to it, though no identity here holds it.
+#[test]
+fn an_undo_shows_a_forgotten_name_s_alias_as_it_is_now() {
+    let (mut review, mut editor, door, ann, bob) = ann_and_bob();
+    editor.step(&mut review, &[(22..22, " Ok".into())]);
+    door.rename(&bob, "CLIENT").unwrap();
+    let rendering = review.rendering(&editor.text.clone()).unwrap();
+    editor.render(&mut review, rendering);
+    assert_eq!(editor.text, "PERSON_1 met CLIENT. Ok");
+    review.forget_project_identity(&bob);
+
+    let forgotten = review.forgotten();
+    editor.travel(&mut review, true);
+    assert_eq!(editor.text, "PERSON_1 met PERSON_2.");
+    let rendering = review.rendering_forgotten(forgotten, &editor.text);
+    assert_eq!(rendering.edits(), [(13..21, "CLIENT".to_string())]);
+    editor.render(&mut review, rendering);
+    assert_eq!(editor.text, "PERSON_1 met CLIENT.");
+    assert_eq!(occurrences(&review, &editor.text), ["PERSON_1", "CLIENT"]);
+    assert_eq!(saved_names(&review, &editor.text), [ann, bob]);
+}

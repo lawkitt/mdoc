@@ -143,6 +143,11 @@ impl CompareState {
 
 #[cfg(test)]
 impl CompareState {
+    /// The original text shown.
+    #[cfg(test)]
+    pub(crate) fn original_text(&self) -> &str {
+        &self.before
+    }
     /// The Reply view's text.
     pub(crate) fn reply_text(&self, cx: &gpui::App) -> String {
         self.reply.read(cx).text().to_owned()

@@ -770,7 +770,8 @@ impl Review {
     /// After a travel from state `from`, whose replaced occurrences
     /// `before` named names forgotten since: each no longer replaced whose
     /// wording `text` holds where it went, as the plan that replaces it with
-    /// its name's alias again, and that name (#1698).
+    /// its name's alias again, and that name (#1698); and each still
+    /// replaced that shows another alias than its forgotten name's now.
     pub fn forgotten_plans(
         &self,
         before: &[Applied],
@@ -804,6 +805,25 @@ impl Review {
                 .iter()
                 .any(|a| a.range.start < plan.range.end && plan.range.start < a.range.end)
         });
+        // One still replaced that shows an alias its name had before:
+        // its alias now, as its table has it, since no identity here holds
+        // it for the render of names to correct (Codex on #1715).
+        let door = self.names.names.as_ref();
+        plans.extend((applied.iter()).filter_map(|applied| {
+            let name = applied.step.name.clone()?;
+            let view = door.name(&name.name).filter(|view| view.forgotten)?;
+            (text.get(applied.range.clone())? == applied.step.after.as_ref()).then_some(())?;
+            (*applied.step.after != *view.alias).then_some(())?;
+            let plan = ReplacementPlan {
+                range: applied.range.clone(),
+                before: applied.step.after.clone(),
+                after: view.alias.into(),
+                category: applied.step.category,
+                identity: applied.step.identity,
+            };
+            Some((plan, name))
+        }));
+        plans.sort_by_key(|(plan, _)| plan.range.start);
         plans
     }
     /// [`Self::prepare_replacements`], each plan pinned to the name given:
