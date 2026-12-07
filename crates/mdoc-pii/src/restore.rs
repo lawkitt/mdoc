@@ -109,7 +109,45 @@ pub struct RestoreMap {
     generated: HashMap<(Category, u64), usize>,
     custom: Vec<(String, usize)>,
 }
+/// Of a table's names: every one with a wording, and each one of those is
+/// merged into on the way to the name it shows as, with the ids linked
+/// into it. A forgotten name has no wording, so it restores nothing
+/// (names-replies.md, Restoring).
+pub(crate) fn restorable(names: &[crate::names::NameView]) -> Vec<ExportedIdentity> {
+    let mut kept: HashSet<&str> = HashSet::new();
+    for name in names.iter().filter(|name| !name.wordings.is_empty()) {
+        kept.insert(&name.id);
+        let mut at = name.merged_into.as_deref();
+        while let Some(id) = at.filter(|id| kept.insert(id)) {
+            at = (names.iter().find(|other| other.id == id))
+                .and_then(|other| other.merged_into.as_deref());
+        }
+    }
+    (names.iter())
+        .filter(|name| kept.contains(name.id.as_str()))
+        .map(|name| ExportedIdentity {
+            id: name.id.clone(),
+            absorbed: (names.iter())
+                .filter(|other| other.merged_into.as_ref() == Some(&name.id))
+                .map(|other| other.id.clone())
+                .collect(),
+            alias: name.alias.clone(),
+            previous: name.earlier.clone(),
+            category: name.category,
+            custom: name.custom,
+            originals: (name.wordings.iter()).map(|(_, w)| w.clone()).collect(),
+        })
+        .collect()
+}
+
 impl RestoreMap {
+    /// The map of a table's names, as its door gives them: a token
+    /// restores to the primary wording of the group its name shows in,
+    /// the shown name's fullest or else its members'; a token of a
+    /// forgotten name stays as written (names-replies.md, Restoring).
+    pub fn from_names(names: Vec<crate::names::NameView>) -> Self {
+        Self::new(restorable(&names))
+    }
     pub fn new(identities: Vec<ExportedIdentity>) -> Self {
         let (shown, primaries) = group_primaries(&identities);
         let wordings = identities

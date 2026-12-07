@@ -127,6 +127,25 @@ fn a_token_restores_its_groups_primary_wording() {
     assert_eq!(table.restore_reply(&reply).values, 1);
 }
 
+/// A restore map made from the table's names (`RestoreMap::from_names`,
+/// #1624) restores as a reply's preview does: a merged name's token to
+/// its group's primary wording, a forgotten or unknown one's as written.
+#[test]
+fn a_map_from_the_table_s_names_restores_as_its_preview() {
+    let mut boris = name("b", "PERSON_2", Person, &["Boris"]);
+    boris.merged_into = Some("a".into());
+    let table = table(vec![
+        name("a", "PERSON_1", Person, &["Anna", "Anna Petrova"]),
+        boris,
+        name("f", "PERSON_3", Person, &[""]),
+    ]);
+    let text = "PERSON_1, PERSON_2, PERSON_3, PERSON_4.";
+    let map = RestoreMap::from_names(table.names.iter().map(Name::view).collect());
+    let preview = table.restore_preview(text).text;
+    assert_eq!(preview, "Anna Petrova, Anna Petrova, PERSON_3, PERSON_4.");
+    assert_eq!(map.restore_in_place(text).text, preview);
+}
+
 /// An identity document's alias glued to its check digit on a card's
 /// line (#495) is read by its holder's wording: 760531842's check digit
 /// is 2, which `IDENTITY_1`, the alias, would never validate.

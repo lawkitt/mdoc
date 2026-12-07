@@ -370,6 +370,48 @@ fn its_known_map_reads_its_door() {
     assert_eq!(wordings(&review), ["Ann"]);
 }
 
+/// "Ann met Robert Lee and Carol.", the three marked and replaced, then in
+/// its table Robert Lee merged into Ann and Carol forgotten. Its door.
+fn merged_and_forgotten() -> (Review, Arc<dyn Names>) {
+    let text = "Ann met Robert Lee and Carol.";
+    let mut review = Review::default();
+    review.refresh(text);
+    let mut mark = |range| {
+        let group = review.add_manual(text, range, Category::Person).unwrap();
+        let id = review.variant_identity(group).unwrap();
+        review.identity(id).unwrap().key.clone()
+    };
+    let (ann, robert, carol) = (mark(0..3), mark(8..18), mark(23..28));
+    let door = review.names();
+    door.merge(&robert, &ann).unwrap();
+    door.forget(&carol).unwrap();
+    (review, door)
+}
+
+/// A restore map made from its door's names is the one its known names
+/// make (#1624): the same names, merged and forgotten alike.
+#[test]
+fn a_map_from_its_door_s_names_is_its_known_map() {
+    let (review, door) = merged_and_forgotten();
+    let map = RestoreMap::from_names(door.names());
+    assert_eq!(map.identities(), review.known_map().identities());
+}
+
+/// A map from a table's names restores a token to the primary wording of
+/// the group its name shows in, the shown name's; a forgotten name's stays
+/// as written (names-replies.md, Restoring).
+#[test]
+fn a_map_from_its_door_s_names_restores_by_group_and_skips_the_forgotten() {
+    let (_, door) = merged_and_forgotten();
+    let map = RestoreMap::from_names(door.names());
+    let reply = "PERSON_1, PERSON_2 and PERSON_3.";
+    let mut text = reply.to_string();
+    for (range, value) in map.restore(reply).edits.iter().rev() {
+        text.replace_range(range.clone(), value);
+    }
+    assert_eq!(text, "Ann, Ann and PERSON_3.");
+}
+
 /// A review over `door` with `text`.
 fn over(door: Arc<dyn Names>, text: &str) -> Review {
     let mut review = Review::default();

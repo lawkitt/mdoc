@@ -5350,6 +5350,35 @@ fn a_keep_its_door_refuses_a_name_stays_kept() {
     assert!(all_in_the_door(&review));
 }
 
+/// `repropose_kept_names` takes its holders as its door gives them and
+/// proposes as `repropose_kept` does with them exported (#1624): a Keep of
+/// a wording one Project name holds is proposed again as that name's.
+#[test]
+fn a_keep_reproposed_from_names_is_as_from_their_export() {
+    let source = "Acme signed.";
+    let kept = || {
+        let mut review = Review::default();
+        review.refresh(source);
+        let acme = review
+            .add_manual(source, 0..4, Category::Organization)
+            .unwrap();
+        let identity = review.variant_identity(acme).unwrap();
+        review.keep(acme, None);
+        review.refresh(source);
+        (review, acme, identity)
+    };
+    let (mut by_names, acme, identity) = kept();
+    let views = by_names.names().names();
+    assert_eq!(by_names.repropose_kept_names(&views, 1), 1);
+    let (mut by_export, ..) = kept();
+    let exported = by_export.known_names();
+    assert_eq!(by_export.repropose_kept(&exported, 1), 1);
+    for review in [&by_names, &by_export] {
+        assert!(!review.variant(acme).unwrap().kept);
+        assert_eq!(review.variant_identity(acme), Some(identity));
+    }
+}
+
 /// #1645, item 7: a wording two names a mapping brings hold (`seed`) is
 /// not proposed when its door refuses it a name of its own.
 #[test]
