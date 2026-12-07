@@ -8,6 +8,7 @@ use crate::{
     is_id,
     manifest::{Entry, Record, reply_path},
     mapping::{Binding, Bound, Identity, Mapping, ReplyMap, ReplyToken},
+    names::{self, NamesTable, Owner},
     new_id,
     records::{
         Document, DocumentOrigin, DocumentSummary, NewDocument, NewReply, Project, ProjectSummary,
@@ -116,6 +117,16 @@ impl ReplyHandle {
     /// [`Vault::restore_reply`].
     pub fn restore_reply(&self, id: &str) -> Result<RestoredText, VaultError> {
         self.vault.restore_reply(id)
+    }
+
+    /// [`Vault::reply_names`].
+    pub fn reply_names(&self, id: &str) -> Result<(Reply, NamesTable), VaultError> {
+        self.vault.reply_names(id)
+    }
+
+    /// [`Vault::names_table`]: for a reply not saved yet.
+    pub fn names_table(&self, owner: &ReplyOwner) -> Result<NamesTable, VaultError> {
+        self.vault.names_table(owner)
     }
 
     /// [`Vault::project_replies`].
@@ -490,6 +501,48 @@ impl Vault {
         Ok(identities)
     }
 
+    /// The reply `id` and the table it restores from, read under one
+    /// `.lock` after any commit left is finished: never a reply of one
+    /// moment with a table of another, as a reader paused across a move
+    /// would put together (docs/specs/names-commit.md, One moment).
+    pub fn reply_names(&self, id: &str) -> Result<(Reply, NamesTable), VaultError> {
+        if !is_id(id) {
+            return Err(VaultError::InvalidId);
+        }
+        let _lock = self.access.lock_unless_held()?;
+        let reply: Reply = self.load_record(id)?;
+        #[cfg(test)]
+        one_moment::between_reads();
+        let table = self.owner_table(&reply.owner)?;
+        Ok((reply, table))
+    }
+
+    /// The table a reply of `owner` restores from now, read under one
+    /// `.lock` with the records that say whose it is: a Project's, its
+    /// Document's Project's, or that Unfiled Document's own.
+    pub fn names_table(&self, owner: &ReplyOwner) -> Result<NamesTable, VaultError> {
+        let _lock = self.access.lock_unless_held()?;
+        self.owner_table(owner)
+    }
+
+    /// [`Self::names_table`], `.lock` held.
+    fn owner_table(&self, owner: &ReplyOwner) -> Result<NamesTable, VaultError> {
+        let owner = match owner {
+            ReplyOwner::Project(id) => {
+                self.load_record::<Project>(id)?;
+                Owner::Project(id.clone())
+            }
+            ReplyOwner::Document(id) => match self.load_record::<Document>(id)?.project {
+                Some(project) => {
+                    self.load_record::<Project>(&project)?;
+                    Owner::Project(project)
+                }
+                None => Owner::Document(id.clone()),
+            },
+        };
+        names::read_table(&self.access, &owner)
+    }
+
     /// The mapping a reply of `owner` binds and restores with now.
     pub fn owner_mapping(&self, owner: &ReplyOwner) -> Result<Mapping, VaultError> {
         match owner {
@@ -542,6 +595,9 @@ fn bound_identities(mapping: &Mapping, reply: &Reply) -> Mapping {
     }
     own
 }
+
+#[cfg(test)]
+mod one_moment;
 
 fn sort_newest_first(replies: &mut [ReplySummary]) {
     replies.sort_by(|a, b| {
