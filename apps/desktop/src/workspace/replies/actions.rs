@@ -477,12 +477,8 @@ impl Workspace {
             ReplyOwner::Document(document) => vault.document(&document).ok()?.project,
         });
         if let Some(project) = project {
-            // Its open members' names waiting for their fold count too.
-            if let Err(error) = self.fold_members(&[Some(project.clone())], cx) {
-                self.notices.post(text::names_not_saved_for_promote(error));
-                cx.notify();
-                return;
-            }
+            // Its open members' names still being found count too.
+            self.find_members_names_now(&[Some(project.clone())], cx);
         }
         let promoted = vault
             .promote_reply(id)

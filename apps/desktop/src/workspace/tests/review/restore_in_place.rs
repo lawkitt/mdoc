@@ -823,7 +823,7 @@ fn a_reply_follows_a_renumbering_the_move_itself_made(cx: &mut TestAppContext) {
         tabs.move_tab(tab, Some(to.clone()), window, cx);
     });
     // A change of the tab's own names folds into the Project with the move.
-    view.update(cx, |view, cx| view.schedule_project_save(cx));
+    view.update(cx, |view, cx| view.mapping_changed(cx));
     cx.run_until_parked();
     assert_eq!(project_of_tab(&tabs, cx, tab).as_deref(), Some(to.as_str()));
     assert_eq!(restored_reply(&view, cx), restored);

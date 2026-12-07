@@ -35,13 +35,6 @@ pub(crate) fn could_not_save(why: impl Display) -> String {
 
 // Promote to Document.
 
-/// The notice when Promote stopped at the Project's names, with `error`.
-pub(crate) fn names_not_saved_for_promote(error: impl Display) -> String {
-    format!(
-        "Could not promote the AI reply: its Project's names could not be saved. \
-         {error}"
-    )
-}
 /// Why a promoted document can't be opened: its id.
 pub(crate) const INVALID_ID: &str = "Invalid id.";
 /// The notice when Promote failed with `error`.

@@ -582,7 +582,7 @@ impl Workspace {
         if let Some(view) = self.tab_view(id) {
             view.update(cx, |view, cx| view.find_names_now(cx));
         }
-        self.project_changed(id, cx);
+        self.member_changed(id, cx);
         let Some(tab) = self.tabs.get(id) else {
             return;
         };

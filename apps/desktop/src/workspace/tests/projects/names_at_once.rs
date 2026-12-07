@@ -200,7 +200,7 @@ fn undo_goes_back_step_by_step_with_saves_between(cx: &mut TestAppContext) {
     assert_eq!(off, 1, "its saved name is left off");
 }
 
-/// A rename that waits for its fold survives a name found meanwhile.
+/// A rename survives a name found just after it.
 #[gpui::test]
 fn a_pending_rename_survives(cx: &mut TestAppContext) {
     let mut m = members(
@@ -914,6 +914,22 @@ fn forget_takes_the_merged_name_and_undo_brings_none_back(cx: &mut TestAppContex
     let stored = project_rows(&m.tabs, m.cx, &m.project);
     let known: Vec<String> = (stored.iter()).flat_map(|i| i.originals.clone()).collect();
     assert!(known.is_empty(), "{known:?}");
+}
+
+/// A rename in one member shows in the other at once: no pause holds it
+/// back (#1624 B2).
+#[gpui::test]
+fn a_rename_in_one_member_shows_in_the_other_at_once(cx: &mut TestAppContext) {
+    let names = [("Anna Petrova", Person)];
+    let mut m = members(cx, ["Anna Petrova signed.", "Anna Petrova paid."], &names);
+    let (first, second) = (m.first.clone(), m.second.clone());
+    assert_eq!(m.text(&second), "PERSON_1 paid.");
+    first.update(m.cx, |view, cx| {
+        let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
+        view.rename_identity(anna, "BUYER", cx).unwrap();
+    });
+    m.cx.run_until_parked();
+    assert_eq!(m.text(&second), "BUYER paid.");
 }
 
 /// A name merged, before its fold, into one the Project lacks gives that one
