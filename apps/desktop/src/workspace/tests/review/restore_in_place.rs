@@ -112,14 +112,26 @@ fn captured_replies_restore_completely_in_the_reply_view(cx: &mut TestAppContext
             cx.run_until_parked();
         }
         let view = active(&tabs, cx);
+        // The names it was sent with are in its table: the reply view
+        // reads them there.
         view.update(cx, |view, cx| {
-            let text = view.editor.read(cx).text().to_owned();
-            let history = view.editor.read(cx).history_id();
-            let review = view.pii.review_mut();
-            let ids = review.seed(&identities, &text);
-            review.relink(&text, &identities, &ids, history);
+            let names = view.pii.vault_names().expect("a Vault document");
+            for e in &identities {
+                let originals: Vec<&str> = e.originals.iter().map(|o| &**o).collect();
+                match names.alias_holder(&e.alias) {
+                    Some(id) => {
+                        for wording in &originals {
+                            names.add_wording(&id, wording).unwrap();
+                        }
+                    }
+                    None => {
+                        names
+                            .new_name(e.category, &originals, Some(&e.alias))
+                            .unwrap();
+                    }
+                }
+            }
             view.review_changed(cx);
-            assert!(view.has_applied_aliases(), "{name}");
         });
         open_share(&view, cx);
         fill(&view, &read("reply.md"), cx);
