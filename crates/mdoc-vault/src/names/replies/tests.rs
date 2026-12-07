@@ -146,6 +146,54 @@ fn a_map_from_the_table_s_names_restores_as_its_preview() {
     assert_eq!(map.restore_in_place(text).text, preview);
 }
 
+/// Codex on #1716, findings 2 and 3 and its P3: a member with no wording
+/// of its own restores its group's primary wording, as the preview does;
+/// a merged member forgotten alone stays as written while its root
+/// restores; an identity document's root with no wording, its member
+/// holding the number, restores a card's line without a panic.
+#[test]
+fn a_map_from_the_table_s_names_restores_members_as_its_preview() {
+    let preview_and_map = |table: &NamesTable, text: &str| {
+        let map = RestoreMap::from_names(table.names.iter().map(Name::view).collect());
+        (
+            table.restore_preview(text).text,
+            map.restore_in_place(text).text,
+        )
+    };
+    // A member that holds no wording (no slot: not forgotten).
+    let mut boris = name("b", "PERSON_2", Person, &[]);
+    boris.merged_into = Some("a".into());
+    let moved = table(vec![
+        name("a", "PERSON_1", Person, &["Anna Petrova"]),
+        boris,
+    ]);
+    let (preview, map) = preview_and_map(&moved, "PERSON_2.");
+    assert_eq!(preview, "Anna Petrova.");
+    assert_eq!(map, preview);
+
+    // A merged member forgotten alone.
+    let mut forgotten = name("b", "PERSON_2", Person, &[""]);
+    forgotten.merged_into = Some("a".into());
+    let alone = table(vec![
+        name("a", "PERSON_1", Person, &["Anna Petrova"]),
+        forgotten,
+    ]);
+    let (preview, map) = preview_and_map(&alone, "PERSON_1, PERSON_2.");
+    assert_eq!(preview, "Anna Petrova, PERSON_2.");
+    assert_eq!(map, preview);
+
+    // An identity document's root with no wording.
+    let mut number = name("m", "IDENTITY_2", Category::Identity, &["760531842"]);
+    number.merged_into = Some("n".into());
+    let card = table(vec![
+        name("n", "IDENTITY_1", Category::Identity, &[]),
+        number,
+    ]);
+    let text = "I<RUSIDENTITY_12<<<<<<<<<<<<<<<\n8807145F3307019RUS<<<<<<<<<<<6";
+    let (_, map) = preview_and_map(&card, text);
+    assert!(map.starts_with("I<RUS7605318422<"), "{map}");
+}
+
 /// An identity document's alias glued to its check digit on a card's
 /// line (#495) is read by its holder's wording: 760531842's check digit
 /// is 2, which `IDENTITY_1`, the alias, would never validate.

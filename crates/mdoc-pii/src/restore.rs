@@ -109,12 +109,35 @@ pub struct RestoreMap {
     generated: HashMap<(Category, u64), usize>,
     custom: Vec<(String, usize)>,
 }
-/// Of a table's names: every one with a wording, and each one of those is
-/// merged into on the way to the name it shows as, with the ids linked
-/// into it. A forgotten name has no wording, so it restores nothing
+/// Of a table's names: every one with a wording, each one of those is
+/// merged into on the way to the name it shows as, and every name not
+/// forgotten whose group holds a wording, with the ids linked into it. A
+/// forgotten name has no wording and is no member, so it restores nothing
 /// (names-replies.md, Restoring).
 pub(crate) fn restorable(names: &[crate::names::NameView]) -> Vec<ExportedIdentity> {
-    let mut kept: HashSet<&str> = HashSet::new();
+    let by_id: HashMap<&str, &crate::names::NameView> = (names.iter())
+        .map(|name| (name.id.as_str(), name))
+        .collect();
+    let root = |name: &'_ crate::names::NameView| -> &str {
+        let mut at: &str = by_id
+            .get_key_value(name.id.as_str())
+            .map_or("", |(id, _)| id);
+        for _ in 0..names.len() {
+            match by_id.get(at).and_then(|name| name.merged_into.as_deref()) {
+                Some(next) if by_id.contains_key(next) => at = next,
+                _ => break,
+            }
+        }
+        at
+    };
+    let worded: HashSet<&str> = (names.iter())
+        .filter(|name| !name.wordings.is_empty())
+        .map(root)
+        .collect();
+    let mut kept: HashSet<&str> = (names.iter())
+        .filter(|name| !name.forgotten && worded.contains(root(name)))
+        .map(|name| name.id.as_str())
+        .collect();
     for name in names.iter().filter(|name| !name.wordings.is_empty()) {
         kept.insert(&name.id);
         let mut at = name.merged_into.as_deref();
@@ -210,7 +233,7 @@ impl RestoreMap {
         let mut tokens = generated_tokens(text, &|key| {
             self.generated
                 .get(key)
-                .map(|&index| self.identities[index].wording())
+                .map(|&index| self.wordings[index].as_ref())
         })
         .into_iter()
         .filter_map(|(range, key, strict)| {
