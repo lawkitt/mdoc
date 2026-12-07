@@ -65,12 +65,14 @@ impl DocumentView {
                         .preview
                         .shows_other_annotations(&imported.source.path, &imported.annotations);
                 // A Vault document stays itself: the conversion fills its text.
-                let kept =
-                    (self.session.document.vault.clone()).map(|id| (id, self.session.name.clone()));
+                let kept = (self.session.document.vault.clone()).map(|id| {
+                    let document = &self.session.document;
+                    (id, self.session.name.clone(), document.revision)
+                });
                 self.session
                     .import(imported.source.path.clone(), imported.warning);
-                if let Some((id, name)) = kept {
-                    self.session.document = Document::in_vault(id, String::new());
+                if let Some((id, name, revision)) = kept {
+                    self.session.document = Document::in_vault(id, String::new(), revision);
                     self.session.name = name;
                     self.session.write_due = true;
                 }

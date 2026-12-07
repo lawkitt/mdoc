@@ -80,6 +80,8 @@ pub(in crate::workspace) enum Ran {
 /// queue: its text, review and names when they changed.
 pub(in crate::workspace) struct Captured {
     pub(super) document: VaultId,
+    /// The tab it was read from.
+    pub(super) tab: u64,
     pub(super) save: Option<Box<Save>>,
 }
 
@@ -114,6 +116,9 @@ pub(in crate::workspace) struct Save {
     /// The Project its text was read in (`None`: Unfiled): written only
     /// while the document is still there (#1706).
     pub(super) place: Option<String>,
+    /// The revision its tab read or last wrote: written only while the
+    /// Vault still holds that one (#1706).
+    pub(super) revision: u64,
 }
 
 /// Why a tab's document was not written at the head of a job.
@@ -154,10 +159,12 @@ pub(super) enum Wrote {
     Created {
         id: VaultId,
         markdown: String,
+        revision: u64,
         follows: bool,
         title: String,
     },
-    Saved(Box<Captured>),
+    /// With the revision written, if it wrote.
+    Saved(Box<Captured>, Option<u64>),
     /// A change of a Project ran: its record as the Vault holds it now
     /// (`None`: it is gone), and why the change was not written.
     Project {
