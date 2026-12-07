@@ -143,9 +143,16 @@ impl Vault {
     }
 
     /// Erases the wordings of the name and of each name whose links pass
-    /// through it (Decision 16).
-    pub fn forget_name(&self, project_id: String, name: String) -> Result<(), TableRefusal> {
-        self.project_door(&project_id)?.forget(&name)?;
+    /// through it (Decision 16). `seen`: the ids of that group as the list
+    /// showed it when Forget was asked; `Changed` when it is not that now,
+    /// checked under the write lock (ADR 0130).
+    pub fn forget_name(
+        &self,
+        project_id: String,
+        name: String,
+        seen: Vec<String>,
+    ) -> Result<(), TableRefusal> {
+        self.project_door(&project_id)?.forget_seen(&name, &seen)?;
         Ok(())
     }
 

@@ -2208,7 +2208,14 @@ fn a_projects_names_list_reads_and_changes_its_table() {
         Err(TableRefusal::Changed)
     );
     vault.unmerge_name(p(), bob.clone()).unwrap();
-    vault.forget_name(p(), bob.clone()).unwrap();
+    // Forget of the group as it showed while merged: it is not that now.
+    assert_eq!(
+        vault.forget_name(p(), ann.clone(), vec![ann.clone(), bob.clone()]),
+        Err(TableRefusal::Changed)
+    );
+    vault
+        .forget_name(p(), bob.clone(), vec![bob.clone()])
+        .unwrap();
     let forgotten = &vault.project_names(p()).unwrap()[1];
     assert!(forgotten.forgotten && forgotten.wordings.is_empty());
     assert_eq!(vault.project_names("0".repeat(32)), Err(TableRefusal::Gone));

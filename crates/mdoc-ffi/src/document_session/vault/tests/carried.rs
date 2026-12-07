@@ -81,7 +81,9 @@ fn a_forget_reaches_a_closed_member() {
     drop(first);
     let ann = named(&names(&vault, &project.id), "Ann Lee").id.clone();
     (vault.rename_name(project.id.clone(), ann.clone(), "WITNESS".into())).unwrap();
-    vault.forget_name(project.id.clone(), ann).unwrap();
+    vault
+        .forget_name(project.id.clone(), ann.clone(), vec![ann])
+        .unwrap();
     assert!(!reopened_knows(&vault, &stored.id, "Ann Lee"));
 }
 
@@ -95,7 +97,7 @@ fn a_save_after_a_forget_writes_no_forgotten_name() {
     let text = "Ann Lee met Bob Hart.";
     let (open, stored) = saved(&vault, Some(&project.id), text, &["Ann Lee"], "One");
     let ann = named(&names(&vault, &project.id), "Ann Lee").id.clone();
-    vault.forget_name(project.id.clone(), ann.clone()).unwrap();
+    (vault.forget_name(project.id.clone(), ann.clone(), vec![ann.clone()])).unwrap();
     open.type_text(TextRange { start: 0, end: 0 }, "Note. ".into())
         .unwrap();
     open.end_typing();
@@ -145,7 +147,7 @@ fn a_forgotten_name_moved_back_in_stays_forgotten() {
     let (_, member) = saved(&vault, Some(&project.id), text, &["Ann Lee"], "Two");
     vault.move_document(member.id.clone(), None).unwrap();
     let ann = named(&names(&vault, &project.id), "Ann Lee").id.clone();
-    vault.forget_name(project.id.clone(), ann.clone()).unwrap();
+    (vault.forget_name(project.id.clone(), ann.clone(), vec![ann.clone()])).unwrap();
     (vault.move_document(member.id, Some(project.id.clone()))).unwrap();
     let after = names(&vault, &project.id);
     let forgotten = after.iter().find(|n| n.id == ann).unwrap();

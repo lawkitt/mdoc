@@ -1,39 +1,35 @@
 //! Where a review finds its names (#1642): its owner's table in the Vault,
-//! or, for a document with no record yet, a stand-in of its own.
-use mdoc_pii::{Review, local_names::LocalNames, names::Names, restore::ExportedIdentity};
+//! or, for a document with no record yet, a table of its own in memory.
+use mdoc_pii::{Review, names::Names, restore::ExportedIdentity};
+use mdoc_vault::MemoryNames;
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub(crate) enum ReviewDoor {
     /// Its own names until it has a table: an Unfiled document not saved
-    /// yet (`ReviewText::adopt` takes them into its table).
-    StandIn(Arc<LocalNames>),
+    /// yet, under the table's rules (`ReviewText::adopt` takes them into
+    /// its table).
+    StandIn(Arc<MemoryNames>),
     /// Its owner's table in the Vault (`Vault::names_of`).
     Table(Arc<dyn Names>),
 }
 
 impl Default for ReviewDoor {
     fn default() -> Self {
-        Self::StandIn(Arc::default())
+        Self::StandIn(MemoryNames::new())
     }
 }
 
 impl ReviewDoor {
     /// `review` asks this door from now on.
     pub(crate) fn attach(&self, review: &mut Review) {
-        match self {
-            Self::StandIn(numbers) => numbers.attach(review),
-            Self::Table(names) => review.set_names(names.clone()),
-        }
+        review.set_names(self.names());
     }
 
     /// Every name it holds with a wording, each with the ids linked into
     /// it, as a restore map takes them.
     pub(crate) fn identities(&self) -> Vec<ExportedIdentity> {
-        let names = match self {
-            Self::StandIn(numbers) => numbers.names(),
-            Self::Table(names) => names.names(),
-        };
+        let names = self.names().names();
         (names.iter())
             .filter(|name| !name.wordings.is_empty())
             .map(|name| ExportedIdentity {
@@ -54,18 +50,15 @@ impl ReviewDoor {
     /// The door itself.
     pub(crate) fn names(&self) -> Arc<dyn Names> {
         match self {
-            Self::StandIn(numbers) => numbers.clone(),
+            Self::StandIn(names) => names.clone(),
             Self::Table(names) => names.clone(),
         }
     }
 
     /// Every alias its names hold now or held.
     pub(crate) fn aliases(&self) -> Vec<String> {
-        match self {
-            Self::StandIn(numbers) => numbers.aliases(),
-            Self::Table(names) => (names.names().into_iter())
-                .flat_map(|name| std::iter::once(name.alias).chain(name.earlier))
-                .collect(),
-        }
+        (self.names().names().into_iter())
+            .flat_map(|name| std::iter::once(name.alias).chain(name.earlier))
+            .collect()
     }
 }
