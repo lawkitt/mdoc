@@ -1855,15 +1855,13 @@ impl Review {
                 continue;
             };
             // A name this review merged has no identity of its own: it
-            // shows its own alias, as its table has it, and is no
-            // identity's here, so its alias is no earlier one of the
-            // group it left (Decision 16, #1696).
-            let (after, owner) = match apart.filter(|_| id == step.identity) {
+            // shows its own alias, as its table has it.
+            let after = match apart.filter(|_| id == step.identity) {
                 Some(name) => match door.shown(&name.name) {
-                    Some(shown) => (Arc::from(shown.alias), 0),
+                    Some(shown) => Arc::from(shown.alias),
                     None => continue,
                 },
-                None => (self.shown_alias(identity), identity.id),
+                None => self.shown_alias(identity),
             };
             if applied.step.after != after {
                 plans.push(ReplacementPlan {
@@ -1871,7 +1869,7 @@ impl Review {
                     before: applied.step.after.clone(),
                     after,
                     category: identity.category,
-                    identity: owner,
+                    identity: identity.id,
                 });
             }
         }
