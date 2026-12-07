@@ -2664,6 +2664,95 @@ fn a_review_that_does_not_open_is_refused_and_kept() {
     );
 }
 
+/// Codex on #1731, P2 5: a replaced occurrence whose stored range covers
+/// more than an alias is refused as stored, never first rewritten to the
+/// alias its name shows as now, which would pass.
+#[test]
+fn a_replaced_occurrence_over_two_words_is_refused_before_it_is_rewritten() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (_, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    let broken = (vault.store())
+        .update_document(&saved.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            let alias = review.applied[0].range.clone();
+            assert_eq!(&record.markdown[alias.clone()], "PERSON_1");
+            // "PERSON_1 signed": two words where an alias stands.
+            review.applied[0].range = alias.start..alias.end + " signed".len();
+        })
+        .unwrap();
+    let session = DocumentSession::new();
+    assert!(
+        session
+            .open_from_vault(vault.clone(), saved.id.clone())
+            .is_err()
+    );
+    let kept = vault.store().document(&saved.id).unwrap();
+    assert_eq!(kept.markdown, broken.markdown);
+    assert_eq!(kept.review, broken.review);
+}
+
+/// Codex on #1739, P2: a wording whose mentions read two texts as
+/// stored is refused, though the alias its name shows as now, rewritten
+/// over both, would make them agree.
+#[test]
+fn a_wording_whose_mentions_disagree_as_stored_is_refused_before_they_are_rewritten() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (_, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    let broken = (vault.store())
+        .update_document(&saved.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            let alias = review.applied[0].range.clone();
+            let [wording] = &mut review.wordings[..] else {
+                panic!("one wording");
+            };
+            // "P" and "ERSON_1": one wording read as two texts.
+            let split = alias.start + 1;
+            wording.mentions = vec![alias.start..split, split..alias.end];
+        })
+        .unwrap();
+    let owner = mdoc_vault::Owner::Document(saved.id.clone());
+    let names = vault.store().names(&owner).unwrap();
+    let ann = mdoc_pii::names::Names::alias_holder(names.as_ref(), "PERSON_1").unwrap();
+    mdoc_pii::names::Names::rename(names.as_ref(), &ann, "CLIENT").unwrap();
+    let session = DocumentSession::new();
+    assert!(
+        session
+            .open_from_vault(vault.clone(), saved.id.clone())
+            .is_err()
+    );
+    let kept = vault.store().document(&saved.id).unwrap();
+    assert_eq!(kept.markdown, broken.markdown);
+    assert_eq!(kept.review, broken.review);
+}
+
+/// Codex on #1739, P3: a review of a newer format says so, whatever its
+/// ranges hold.
+#[test]
+fn a_newer_review_says_so_before_its_ranges_are_checked() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (_, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    (vault.store())
+        .update_document(&saved.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            let alias = review.applied[0].range.clone();
+            review.applied[0].range = alias.start..alias.end + " signed".len();
+            review.format = 4;
+        })
+        .unwrap();
+    let error = (DocumentSession::new())
+        .open_from_vault(vault.clone(), saved.id.clone())
+        .err()
+        .unwrap();
+    let newer = mdoc_pii::saved::RestoreError::Newer(4);
+    assert!(
+        format!("{error:?}").contains(&newer.to_string()),
+        "{error:?}"
+    );
+}
+
 /// Codex on #1693, finding 4: joining a Project proposes the names it
 /// knows also when the review's own names keep their ids and aliases.
 #[test]
