@@ -92,7 +92,7 @@ impl Vault {
         let given = (delivery.title.as_deref())
             .and_then(|title| title.lines().map(str::trim).find(|line| !line.is_empty()));
         let title = match given {
-            Some(title) => table.preview_map(title).restore(title).text,
+            Some(title) => table.restore_preview(title).text,
             None => reply_to(&titles),
         };
         let app = app_name(&delivery.app);
@@ -105,7 +105,7 @@ impl Vault {
             markdown: delivery.markdown,
             created: now(),
         };
-        let restored = table.reply_map(&reply).restore(&reply.markdown);
+        let restored = table.restore_reply(&reply);
         let mut unresolved: Vec<String> = Vec::new();
         for range in restored.unresolved {
             let token = &restored.text[range];

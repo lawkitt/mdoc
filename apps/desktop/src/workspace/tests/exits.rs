@@ -1259,7 +1259,7 @@ fn names_found_again_are_folded(cx: &mut TestAppContext) {
         &vault(&tabs, fixture.cx),
         mdoc_vault::Owner::Project(project),
     );
-    let boris = |i: &mdoc_vault::Identity| i.originals.iter().any(|o| o == "Boris Ivanov");
+    let boris = |i: &NameRow| i.originals.iter().any(|o| o == "Boris Ivanov");
     assert!(names.iter().any(boris), "{names:?}");
 }
 

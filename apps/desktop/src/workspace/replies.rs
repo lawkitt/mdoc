@@ -7,7 +7,7 @@
 //!
 //! Its actions, its view and its words each have their file.
 use gpui::{Entity, FocusHandle};
-use mdoc_pii::restore::{ExportedIdentity, RestoredText};
+use mdoc_pii::restore::{RestoreMap, RestoredText};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::Reply;
 
@@ -40,8 +40,8 @@ pub(super) struct ReplyPage {
     loaded: Result<Reply, String>,
     editor: Entity<mdoc_editor::EditorState>,
     restored: RestoredText,
-    /// The identities and the Markdown `restored` was made from.
-    made_from: Option<(Vec<ExportedIdentity>, String)>,
+    /// What the page last restored, to skip a refresh that changes nothing.
+    made_from: Option<RestoredText>,
     /// The unresolved token Next unrecognized moves to after the last.
     next: usize,
     /// "Copied" shows on Copy reply until this ends; leaving the page
@@ -86,4 +86,10 @@ impl ReplyPage {
             .collect();
         text::restored(self.restored.values, unresolved.len())
     }
+}
+
+/// `markdown` with nothing restored, its alias-shaped tokens unresolved:
+/// a reply whose owner is gone.
+pub(in crate::workspace) fn unrestored(markdown: &str) -> RestoredText {
+    RestoreMap::new(Vec::new()).restore_in_place(markdown)
 }

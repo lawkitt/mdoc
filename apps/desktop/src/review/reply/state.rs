@@ -261,8 +261,7 @@ impl ReplyBox {
             let written = &self.text[range.clone()];
             let read = match token.identity.map(|at| &identities[at]) {
                 Some(e) if !e.id.is_empty() => {
-                    let binding = mdoc_vault::bindings_of(std::slice::from_ref(e), written);
-                    let written = (binding.into_iter().next()).map_or(e.alias.clone(), |b| b.alias);
+                    let written = alias_written(e, written);
                     Read {
                         range,
                         key: Some(e.id.clone()),
@@ -459,6 +458,25 @@ impl ReplyBox {
         self.next = at + 1;
         Some(tokens[at].clone())
     }
+}
+
+/// Which of `e`'s aliases, current before earlier ones, `written` spells
+/// (`Person 1` for `PERSON_1`); its current one when none does.
+fn alias_written(e: &ExportedIdentity, written: &str) -> String {
+    let current = std::iter::once((&e.alias, e.custom));
+    let aliases = current.chain(e.previous.iter().map(|alias| (alias, false)));
+    let map = RestoreMap::new(
+        aliases
+            .map(|(alias, custom)| ExportedIdentity {
+                alias: alias.clone(),
+                previous: Vec::new(),
+                custom,
+                ..e.clone()
+            })
+            .collect(),
+    );
+    let read = (map.tokens(written).into_iter()).find_map(|token| token.identity);
+    read.map_or(e.alias.clone(), |at| map.identities()[at].alias.clone())
 }
 
 #[cfg(test)]

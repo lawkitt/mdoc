@@ -28,7 +28,6 @@
 
 mod clock;
 mod manifest;
-mod reply_map;
 pub mod names;
 mod original;
 mod records;
@@ -38,7 +37,6 @@ mod vault;
 
 #[cfg(all(debug_assertions, feature = "headless-renders"))]
 pub use clock::{pin_clock_for_renders, stamp_for_renders, time_for_renders};
-pub use reply_map::{Binding, Bound, ReplyMap, ReplyToken, bindings_of, bound_of};
 pub use names::{MemoryNames, NamesTable, Owner, VaultNames};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{

@@ -41,7 +41,7 @@ fn reply(markdown: &str, tokens: Vec<NameToken>) -> Reply {
 }
 
 fn restored(table: &NamesTable, reply: &Reply) -> String {
-    table.reply_map(reply).restore(&reply.markdown).text
+    table.restore_reply(reply).text
 }
 
 /// Each alias token takes its holder's id, an earlier alias and a
@@ -124,7 +124,7 @@ fn a_token_restores_its_groups_primary_wording() {
         restored(&table, &reply),
         "Anna Petrova, Anna Petrova, PERSON_3, PERSON_4, PERSON_5."
     );
-    assert_eq!(table.reply_map(&reply).identities().len(), 1);
+    assert_eq!(table.restore_reply(&reply).values, 1);
 }
 
 /// An identity document's alias glued to its check digit on a card's

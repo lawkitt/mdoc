@@ -372,7 +372,7 @@ struct World {
     kept: BTreeSet<(String, usize, usize)>,
     /// Each document's own names when it last left Unfiled by a quiet move:
     /// what an Undo of that move lands among.
-    left_unfiled: BTreeMap<String, Vec<mdoc_vault::Identity>>,
+    left_unfiled: BTreeMap<String, Vec<NameRow>>,
     /// Each document's place, the merges in force there and the notice, as
     /// the last check saw them: a move since brings those merges along.
     seen: Option<Seen>,
@@ -534,7 +534,7 @@ const BEFORE: &str = "before";
 /// Whether names new among `was` arrived linked to one another (a group
 /// arriving whole), and whether some arrived linked into a group `was`
 /// held (#1527 Decision 21).
-fn arrival(was: &[mdoc_vault::Identity], is: &[mdoc_vault::Identity]) -> (bool, bool) {
+fn arrival(was: &[NameRow], is: &[NameRow]) -> (bool, bool) {
     let old: BTreeSet<&str> = was.iter().map(|identity| identity.id.as_str()).collect();
     let new = || {
         is.iter()
@@ -550,10 +550,10 @@ fn arrival(was: &[mdoc_vault::Identity], is: &[mdoc_vault::Identity]) -> (bool, 
 
 /// What [`Run::check_held`] compares.
 struct Held {
-    names: BTreeMap<String, Vec<mdoc_vault::Identity>>,
+    names: BTreeMap<String, Vec<NameRow>>,
     places: BTreeMap<String, Option<String>>,
     /// Each Unfiled document's own names.
-    unfiled: BTreeMap<String, Vec<mdoc_vault::Identity>>,
+    unfiled: BTreeMap<String, Vec<NameRow>>,
     notice: Option<String>,
 }
 
@@ -1064,7 +1064,6 @@ impl Run<'_> {
                     });
                 }
                 let id = &identity.id;
-                folded.extend(identity.folded.iter().map(|f| (f.clone(), id.clone())));
                 folded.extend((identity.merged_into.iter()).map(|into| (id.clone(), into.clone())));
             }
         }
@@ -1276,8 +1275,7 @@ impl Run<'_> {
                         old.alias
                     ));
                 };
-                let wordings =
-                    |i: &mdoc_vault::Identity| i.originals.iter().cloned().collect::<BTreeSet<_>>();
+                let wordings = |i: &NameRow| i.originals.iter().cloned().collect::<BTreeSet<_>>();
                 if new.alias != old.alias
                     || wordings(new) != wordings(old)
                     || new.merged_into != old.merged_into
@@ -1345,16 +1343,12 @@ impl Run<'_> {
     }
 
     /// The identity `id` is one with in `identities`, through links.
-    fn root_in(&self, identities: &[mdoc_vault::Identity], id: &str) -> String {
+    fn root_in(&self, identities: &[NameRow], id: &str) -> String {
         let mut id = id.to_string();
         for _ in 0..identities.len() + 1 {
-            let next = (identities.iter()).find_map(|i| {
-                if i.id == id {
-                    i.merged_into.clone()
-                } else {
-                    i.folded.contains(&id).then(|| i.id.clone())
-                }
-            });
+            let next = (identities.iter())
+                .find(|i| i.id == id)
+                .and_then(|i| i.merged_into.clone());
             match next {
                 Some(next) if next != id => id = next,
                 _ => break,
@@ -1378,13 +1372,9 @@ impl Run<'_> {
         let root = |id: &str| {
             let mut id = id.to_string();
             for _ in 0..identities.len() + 1 {
-                let next = (identities.iter()).find_map(|i| {
-                    if i.id == id {
-                        i.merged_into.clone()
-                    } else {
-                        i.folded.contains(&id).then(|| i.id.clone())
-                    }
-                });
+                let next = (identities.iter())
+                    .find(|i| i.id == id)
+                    .and_then(|i| i.merged_into.clone());
                 match next {
                     Some(next) if next != id => id = next,
                     _ => break,
@@ -1817,8 +1807,8 @@ impl Run<'_> {
             let stored = vault.restore_reply(&summary.id).expect("the Vault reads");
             self.check_reply("a saved reply", &reply.markdown, &stored.text)?;
             let shown = self.cx.update(|_, cx| {
-                let map = self.tabs.read(cx).reply_restore_map(&reply);
-                map.map(|(reply, map)| map.restore(&reply.markdown).text)
+                let restored = self.tabs.read(cx).restored_reply(&reply);
+                restored.map(|(_, restored)| restored.text)
             });
             let shown = shown.expect("the Vault reads");
             self.check_reply("a reply's page", &reply.markdown, &shown)?;
