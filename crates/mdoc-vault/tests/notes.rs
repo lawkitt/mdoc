@@ -3,67 +3,23 @@
 //! notes are sealed with their Document and never leave for an AI, Export
 //! Project writes them beside it, and a saved AI Reply becomes a new
 //! Document in its place that is reviewed like any other.
-use mdoc_pii::{Category, restore::ExportedIdentity};
+mod common;
+
+use common::{Folder, KEY, new_document, new_project, person};
+use mdoc_pii::restore::ExportedIdentity;
 use mdoc_vault::{
-    Document, DocumentOrigin, Fault, FaultHook, Mapping, NewDocument, NewProject, NewReply,
-    ObjectKind, Readiness, ReplyOwner, SourceKind, Stage, Vault, VaultError,
+    Document, DocumentOrigin, Fault, FaultHook, Mapping, NewReply, ObjectKind, Readiness,
+    ReplyOwner, SourceKind, Stage, Vault, VaultError,
 };
-use std::{path::PathBuf, sync::Arc};
-
-const KEY: [u8; 32] = [9; 32];
-
-struct Folder {
-    temp: tempfile::TempDir,
-    root: PathBuf,
-}
-
-impl Folder {
-    fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        Self { temp, root }
-    }
-    fn open(&self) -> Vault {
-        Vault::open(&self.root, &KEY).unwrap()
-    }
-}
-
-fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: alias.into(),
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: originals.iter().map(|o| Arc::from(*o)).collect(),
-    }
-}
+use std::sync::Arc;
 
 fn project(vault: &Vault, name: &str, names: &[ExportedIdentity]) -> String {
-    let project = vault
-        .create_project(NewProject {
-            name: name.into(),
-            ..NewProject::default()
-        })
-        .unwrap();
-    vault
-        .update_project(&project.id, |p| p.mapping.merge(names))
-        .unwrap()
-        .id
+    new_project(vault, name, names).id
 }
 
 fn document(vault: &Vault, project: Option<&str>, title: &str, markdown: &str) -> String {
-    vault
-        .create_document(NewDocument {
-            project: project.map(String::from),
-            title: title.into(),
-            source_kind: SourceKind::Text,
-            origin: DocumentOrigin::Ordinary,
-            markdown: markdown.into(),
-        })
-        .unwrap()
-        .id
+    let new = new_document(project, title, markdown);
+    vault.create_document(new).unwrap().id
 }
 
 fn reply(vault: &Vault, owner: ReplyOwner, markdown: &str) -> String {

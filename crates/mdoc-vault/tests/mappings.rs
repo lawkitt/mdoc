@@ -3,85 +3,25 @@
 //! the desktop's earlier mapping tests and the mobile core's move tests
 //! (`mdoc_ffi::document_session`), with Document ids in place of paths and
 //! Unfiled beside Projects.
+mod common;
+
+use common::{Folder, KEY, identity, mapping, new_project, person};
 use mdoc_pii::{Category, restore::ExportedIdentity, restore::RestoreMap};
 use mdoc_vault::{
-    DocumentOrigin, Fault, FaultHook, Identity, Mapping, MoveUndo, NewDocument, NewProject,
-    ObjectKind, Project, ProjectDocuments, Saved, SourceKind, Stage, UserLists, Vault, VaultError,
+    Fault, FaultHook, Identity, Mapping, MoveUndo, NewProject, ObjectKind, Project,
+    ProjectDocuments, Saved, Stage, UserLists, Vault, VaultError,
 };
 use std::{
     collections::HashSet,
-    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
 };
 
-const KEY: [u8; 32] = [7; 32];
-
-struct Folder {
-    _temp: tempfile::TempDir,
-    root: PathBuf,
-}
-
-impl Folder {
-    fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("vault");
-        Self { _temp: temp, root }
-    }
-    fn open(&self) -> Vault {
-        Vault::open(&self.root, &KEY).unwrap()
-    }
-}
-
-fn identity(alias: &str, category: Category, originals: &[&str]) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: alias.into(),
-        previous: Vec::new(),
-        category,
-        custom: false,
-        originals: originals.iter().map(|o| Arc::from(*o)).collect(),
-    }
-}
-
-fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
-    identity(alias, Category::Person, originals)
-}
-
-fn mapping(exported: &[ExportedIdentity]) -> Mapping {
-    let mut mapping = Mapping::default();
-    mapping.merge(exported);
-    mapping
-}
-
-fn new_project(vault: &Vault, name: &str, names: &[ExportedIdentity]) -> Project {
-    let project = vault
-        .create_project(NewProject {
-            name: name.into(),
-            ..NewProject::default()
-        })
-        .unwrap();
-    vault
-        .update_project(&project.id, |p| {
-            p.mapping.merge(names);
-        })
-        .unwrap()
-}
-
 fn new_document(vault: &Vault, project: Option<&str>, title: &str, markdown: &str) -> String {
-    vault
-        .create_document(NewDocument {
-            project: project.map(String::from),
-            title: title.into(),
-            source_kind: SourceKind::Text,
-            origin: DocumentOrigin::Ordinary,
-            markdown: markdown.into(),
-        })
-        .unwrap()
-        .id
+    let new = common::new_document(project, title, markdown);
+    vault.create_document(new).unwrap().id
 }
 
 /// A reviewed document as a save leaves it: its text in aliases, in a
