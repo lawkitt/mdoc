@@ -320,6 +320,26 @@ fn a_wording_the_document_took_off_as_not_a_name_does_not_block_it() {
     );
 }
 
+/// A moved document is not Ready where it goes, though its text is the
+/// same byte for byte (#1527 Decision 7), until it is saved Ready there.
+#[test]
+fn a_moved_document_is_not_ready_until_saved_ready_again() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let from = project_with(&vault, &[person("PERSON_1", &["Anna Petrova"])]);
+    let to = project_with(&vault, &[person("PERSON_1", &["Boris Ivanov"])]);
+    let letter = document(&vault, Some(&from), "PERSON_1 signed.");
+    save_ready(&vault, &letter);
+
+    vault.move_document(&letter, Some(&to)).unwrap();
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::NotReviewed);
+    save_ready(&vault, &letter);
+    assert_eq!(
+        vault.text_for_ai(&letter).unwrap(),
+        handoff::for_ai("PERSON_1 signed.", ["PERSON_1"])
+    );
+}
+
 #[test]
 fn a_project_that_does_not_open_fails_the_check() {
     let folder = Folder::new();

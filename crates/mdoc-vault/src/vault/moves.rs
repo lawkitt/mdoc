@@ -9,6 +9,8 @@ use crate::{
     names::{self, Incoming, Owner, Uses, admit},
     records::{Document, NewProject, Project, Reply, ReplyOwner},
 };
+
+mod carried;
 use std::{collections::HashSet, sync::Arc};
 
 use mdoc_pii::{
@@ -61,6 +63,9 @@ pub struct MoveUndo {
     /// [`Self::mapping`] and cannot change.
     pub names_went: Names,
     pub names_left: Option<Names>,
+    /// The move's translation, inverted: moving back carries it, so each
+    /// name returns to the id and numbers it had there (#1527 Decision 67).
+    pub back: Translation,
 }
 
 /// A mapping's names, as a move compares them: its identities in id order
@@ -135,7 +140,7 @@ impl Vault {
             Some(id) => Target::Project(id, None),
             None => Target::Unfiled(Mapping::default()),
         };
-        self.move_locked(&lock, document, target, &[])
+        self.move_locked(&lock, document, target, None)
     }
 
     /// [`Self::move_document`] into Project `to`, whose open members share
@@ -148,7 +153,7 @@ impl Vault {
         live: &Numbers,
     ) -> Result<Moved, VaultError> {
         let lock = self.write_lock()?;
-        self.move_locked(&lock, document, Target::Project(to, Some(live)), &[])
+        self.move_locked(&lock, document, Target::Project(to, Some(live)), None)
     }
 
     /// [`Self::move_document`] into a new Project. A move that fails leaves
@@ -172,7 +177,8 @@ impl Vault {
         setup: impl FnOnce(&mut Project),
     ) -> Result<Moved, VaultError> {
         let lock = self.write_lock()?;
-        self.move_locked(&lock, document, Target::New(new, Box::new(setup)), &[])
+        let target = Target::New(new, Box::new(setup));
+        self.move_locked(&lock, document, target, None)
     }
 
     /// Undo a move: the Document moves back as [`Self::move_document`]
@@ -192,7 +198,7 @@ impl Vault {
             Some(id) => Target::Project(id, None),
             None => Target::Unfiled(undo.mapping.clone()),
         };
-        self.move_locked(&lock, &undo.document, target, &undo.added)
+        self.move_locked(&lock, &undo.document, target, Some(undo))
     }
 
     /// Admits `document`'s names from `from`'s table into `to`'s
@@ -404,7 +410,7 @@ impl Vault {
             match documents {
                 ProjectDocuments::MoveToUnfiled => {
                     let target = Target::Unfiled(Mapping::default());
-                    self.move_locked(&lock, &document.id, target, &[])?;
+                    self.move_locked(&lock, &document.id, target, None)?;
                 }
                 ProjectDocuments::Delete => self.delete_document_locked(&lock, &document.id)?,
             }
@@ -425,7 +431,7 @@ impl Vault {
         lock: &WriteLock<'_>,
         document: &str,
         target: Target<'_>,
-        take_back: &[String],
+        undo: Option<&MoveUndo>,
     ) -> Result<Moved, VaultError> {
         if !is_id(document) {
             return Err(VaultError::InvalidId);
@@ -456,7 +462,7 @@ impl Vault {
             Target::Unfiled(mapping) => (Landing::Unfiled(mapping), None),
         };
         let live = (live_aliases.as_slice(), live_given.as_slice());
-        let moved = self.move_into(lock, &stored, from, &to, take_back, live);
+        let moved = self.move_into(lock, &stored, from, &to, live, undo);
         if moved.is_err()
             && self.check_alive().is_ok()
             && let Some(made) = made
@@ -474,9 +480,18 @@ impl Vault {
         stored: &Document,
         from: Option<Project>,
         to: &Landing,
-        take_back: &[String],
         live: (&[String], &[(Category, u64)]),
+        undo: Option<&MoveUndo>,
     ) -> Result<Moved, VaultError> {
+        // What its review and its own replies use comes into the table it
+        // joins, read before anything is written: a move it refuses writes
+        // nothing.
+        let to_owner = match to {
+            Landing::Project(project) => Owner::Project(project.id.clone()),
+            Landing::Unfiled(_) => Owner::Document(stored.id.clone()),
+        };
+        let review = stored.review.clone().unwrap_or_default();
+        let carried = self.carry_names(stored, &review, &to_owner, undo.map(|undo| &undo.back))?;
         let from_mapping = from.as_ref().map_or(&stored.mapping, |p| &p.mapping);
         // Every name its replies are bound to: a wording one of them shares
         // with a name of its text is no one name's on the moving side
@@ -492,7 +507,6 @@ impl Vault {
         // with their links; the names of one joining a group there arrive
         // as records linked into it (`linked`).
         let Realiased {
-            text,
             exported,
             apart,
             linked,
@@ -545,7 +559,7 @@ impl Vault {
         };
         let (joined, local) = match to {
             Landing::Project(project) => {
-                let joined = self.update_locked::<Project>(lock, &project.id, |joined| {
+                let joined = self.updated::<Project>(&project.id, |joined| {
                     let before = joined.mapping.clone();
                     // The forgotten aliases its text shows first, so no
                     // name the move adds takes one (#1550).
@@ -567,49 +581,36 @@ impl Vault {
                 (None, local)
             }
         };
-        // The Project joined as it was, to put back when a later step fails.
-        let before = match to {
-            Landing::Project(project) => Some(project),
-            Landing::Unfiled(_) => None,
-        };
         let mut moved = stored.clone();
-        moved.markdown = text;
+        // Its text and review as they read in the table it joins.
+        moved.markdown = carried.text.clone();
         moved.mapping = local;
         moved.project = joined.as_ref().map(|p| p.id.clone());
         // Readiness was of the text in the mapping it left.
         moved.ready_fingerprint = None;
         // And the user's check below the floor was of that text.
         moved.names_checked_by_hand = false;
-        // Its review stays behind until a move carries one in format 3
-        // (#1622 part 2b-core): the next open reads its names again.
-        moved.review = None;
-        moved.scanned = false;
+        // Its review comes along, translated with its text: Keeps, Not a
+        // name and the wording of each occurrence stay. One still finding
+        // its names comes too (#1527 Decision 17: its Keeps survive), and
+        // the next open scans again.
+        moved.scanned &= !review.awaiting_discovery;
+        moved.review = (stored.review.as_ref()).map(|_| carried.review.clone());
         // Its counts were of the names where it was.
         moved.counts = None;
         // Its text is still to be made, though the move writes it.
         moved.unconverted = stored.pending_conversion();
-        let moved = match self.place_document(lock, moved) {
-            Ok(moved) => moved,
-            Err(error) => {
-                if let Some(before) = before {
-                    let _ = self.put_back(lock, before);
-                }
-                return Err(error);
+        // The identities the move added and nothing uses where it leaves
+        // go in the same commit.
+        let left = match &from {
+            Some(from) => {
+                Some(self.unused_dropped(from, &stored.id, undo.map_or(&[], |undo| &undo.added))?)
             }
-        };
-        let left = match from {
-            Some(from) => match self.drop_unused(lock, &from, &stored.id, take_back) {
-                Ok(left) => Some(left),
-                Err(error) => {
-                    let _ = self.place_document(lock, stored.clone());
-                    if let Some(before) = before {
-                        let _ = self.put_back(lock, before);
-                    }
-                    return Err(error);
-                }
-            },
             None => None,
         };
+        let projects: Vec<&Project> = joined.iter().chain(left.iter().flatten()).collect();
+        let moved = self.commit_carried(lock, moved, &projects, &to_owner, &carried)?;
+        let left = from.map(|from| left.flatten().unwrap_or(from));
         Ok(Moved {
             undo: MoveUndo {
                 document: stored.id.clone(),
@@ -619,6 +620,7 @@ impl Vault {
                 went: moved.project.clone(),
                 names_went: Names::of(joined.as_ref().map_or(&moved.mapping, |p| &p.mapping)),
                 names_left: left.as_ref().map(|p| Names::of(&p.mapping)),
+                back: carried.back,
             },
             document: moved,
             project: joined,
@@ -627,13 +629,9 @@ impl Vault {
         })
     }
 
-    /// Save `document` over its file as the next revision, with the Project
-    /// and mapping it carries: only a move changes those.
-    fn place_document(
-        &self,
-        lock: &WriteLock<'_>,
-        mut document: Document,
-    ) -> Result<Document, VaultError> {
+    /// `document` as the next revision over its stored one, keeping the
+    /// Project and mapping it carries: only a move changes those.
+    fn settled(&self, mut document: Document) -> Result<Document, VaultError> {
         let stored: Document = self.load_record(&document.id)?;
         let project = document.project.take();
         let mapping = std::mem::take(&mut document.mapping);
@@ -645,42 +643,33 @@ impl Vault {
         );
         document.project = project;
         document.mapping = mapping;
-        self.write_record(lock, &document)?;
         Ok(document)
     }
 
-    /// Save `before` over its Project as stored now: a later step failed.
-    fn put_back(&self, lock: &WriteLock<'_>, before: &Project) -> Result<Project, VaultError> {
-        self.update_locked::<Project>(lock, &before.id, |project| {
-            *project = before.clone();
-        })
-    }
-
-    /// Take out of `project` the identities named by `ids` (a move added
-    /// them) that nothing there uses: no other Document's text holds their
-    /// alias and no reply restoring there is bound to them. A Document or
-    /// reply that cannot be read counts as using them, and so does one that
-    /// does not open, as it may be the Project's. The Project as stored
-    /// after.
-    fn drop_unused(
+    /// `project` without the identities named by `ids` (a move added them)
+    /// that nothing there uses: no other Document's text holds their alias
+    /// and no reply restoring there is bound to them, settled for a commit
+    /// to write; `None` when it keeps them all. A Document or reply that
+    /// cannot be read counts as using them, and so does one that does not
+    /// open, as it may be the Project's.
+    fn unused_dropped(
         &self,
-        lock: &WriteLock<'_>,
         project: &Project,
         leaving: &str,
         ids: &[String],
-    ) -> Result<Project, VaultError> {
+    ) -> Result<Option<Project>, VaultError> {
         let candidates: Vec<(String, ExportedIdentity)> = (project.mapping.identities.iter())
             .filter(|i| ids.contains(&i.id))
             .filter_map(|i| Some((i.id.clone(), project.mapping.export_of(&i.id)?)))
             .collect();
         if candidates.is_empty() {
-            return Ok(project.clone());
+            return Ok(None);
         }
         let map = RestoreMap::new(candidates.iter().map(|(_, e)| e.clone()).collect());
         let mut used = vec![false; candidates.len()];
         self.rescan()?;
         if !self.state().manifest.documents.damaged.is_empty() {
-            return Ok(project.clone());
+            return Ok(None);
         }
         let members: Vec<String> = (self.documents_in(Some(&project.id)).into_iter())
             .map(|summary| summary.id)
@@ -688,7 +677,7 @@ impl Vault {
             .collect();
         for member in &members {
             let Ok(document) = self.load_record::<Document>(member) else {
-                return Ok(project.clone());
+                return Ok(None);
             };
             for token in map.tokens(&document.markdown) {
                 if let Some(index) = token.identity {
@@ -700,7 +689,7 @@ impl Vault {
         // that does not open, or cannot be read, may be such a reply.
         let (replies, unopened) = self.current_replies()?;
         if unopened {
-            return Ok(project.clone());
+            return Ok(None);
         }
         for summary in replies {
             let restores_here = match &summary.owner {
@@ -711,7 +700,7 @@ impl Vault {
                 continue;
             }
             let Ok(reply) = self.load_record::<Reply>(&summary.id) else {
-                return Ok(project.clone());
+                return Ok(None);
             };
             for id in reply.bound_ids() {
                 let Some(identity) = project.mapping.bound(id) else {
@@ -727,21 +716,21 @@ impl Vault {
             .map(|((id, _), _)| id.as_str())
             .collect();
         if unused.is_empty() {
-            return Ok(project.clone());
+            return Ok(None);
         }
-        self.update_locked::<Project>(lock, &project.id, |project| {
+        let dropped = self.updated::<Project>(&project.id, |project| {
             // The numbers they held stay given, in the same write: none is
             // given again, after a restart too.
             let given = project.mapping.high_water();
             (project.mapping.identities).retain(|i| !unused.contains(&i.id.as_str()));
             project.mapping.keep_given(&given);
-        })
+        })?;
+        Ok(Some(dropped))
     }
 }
 
 /// What [`realias`] makes of a moving Document.
 struct Realiased {
-    text: String,
     exported: Vec<ExportedIdentity>,
     /// Whether a merged group came apart (two or more groups there held
     /// its names).
@@ -1538,7 +1527,6 @@ fn realias(
         })
         .collect();
     Ok(Realiased {
-        text: out,
         exported,
         apart,
         linked,

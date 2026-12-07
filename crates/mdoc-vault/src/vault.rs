@@ -927,11 +927,18 @@ impl Vault {
         id: &str,
         change: impl FnOnce(&mut R),
     ) -> Result<R, VaultError> {
+        let record = self.updated(id, change)?;
+        self.write_record(lock, &record)?;
+        Ok(record)
+    }
+
+    /// Record `id` as stored, changed by `change` and settled as the next
+    /// revision, not written: for a commit to write.
+    fn updated<R: Record>(&self, id: &str, change: impl FnOnce(&mut R)) -> Result<R, VaultError> {
         let stored: R = self.load_record(id)?;
         let mut record = stored.clone();
         change(&mut record);
         record.settle(&stored, self.next_revision(&stored)?, now());
-        self.write_record(lock, &record)?;
         Ok(record)
     }
 
