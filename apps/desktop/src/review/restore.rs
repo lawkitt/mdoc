@@ -43,7 +43,9 @@ impl ClipboardNotice {
 impl DocumentView {
     /// Applied aliases are in the text, so Copy for AI and Paste AI Response apply.
     pub(crate) fn has_applied_aliases(&self) -> bool {
-        !self.pii.review.applied().is_empty()
+        // A forgotten name's occurrences stay replaced, but restore nothing.
+        let review = &self.pii.review;
+        (review.applied().iter()).any(|applied| review.identity(applied.step.identity).is_some())
     }
     /// Every name the tab knows: its mapping, its Project's names and every
     /// variant, pending and kept ones included, but not a mark taken back
