@@ -23,6 +23,7 @@ use mdoc_pii::{
     saved::v3,
 };
 use mdoc_vault::{NamesTable, names::admit};
+use serde::Deserialize;
 use std::fmt;
 
 /// One owner's records as stored, of whatever shape: what
@@ -54,7 +55,8 @@ pub struct OwnerNames {
     pub current: Vec<String>,
     pub failed: Vec<Failed>,
     pub replies: Vec<ReplyNames>,
-    /// The replies whose record does not open.
+    /// The replies not read: whose record does not open, or whose Unfiled
+    /// owner's mapping does not.
     pub unread_replies: Vec<String>,
     /// The Project's dismissed hints, as pairs of ids.
     pub hints: Vec<(NameId, NameId)>,
@@ -187,12 +189,15 @@ pub fn admit_owner(
         None => None,
     };
     let mapping = match &project {
-        Some(project) => project.mapping.clone(),
-        // An Unfiled Document's owner: its one document's own names.
-        None => (documents.iter())
-            .find_map(|(_, _, record)| record.as_ref().ok()?.as_ref().map(|d| d.mapping.clone()))
-            .unwrap_or_default(),
+        Some(project) => Some(project.mapping.clone()),
+        // An Unfiled Document's owner: its one document's own names, read
+        // apart from its review, so a review that does not open keeps them.
+        None => (owner.documents.iter()).find_map(|(_, bytes)| own_mapping(bytes.as_deref())),
     };
+    // Its replies wait for a mapping that opens: read against none, each
+    // would lose what its tokens meant.
+    let replies_wait = mapping.is_none();
+    let mapping = mapping.unwrap_or_default();
     let ids = table::Ids::of(&mapping);
     if owner.table.is_none() {
         match table::table_of(&mapping) {
@@ -235,8 +240,8 @@ pub fn admit_owner(
         }
     }
     for (id, bytes) in &owner.replies {
-        match (bytes.as_deref()).and_then(|bytes| serde_json::from_slice::<old::Reply>(bytes).ok())
-        {
+        let read = (bytes.as_deref()).filter(|_| !replies_wait);
+        match read.and_then(|bytes| serde_json::from_slice::<old::Reply>(bytes).ok()) {
             Some(reply) => {
                 (answer.replies).push(reply::reply_names(&reply, &mapping, &ids, &answer.table))
             }
@@ -331,6 +336,16 @@ fn old_review(
         .collect();
     review.leave_off(&notes, |key| owner.ids.read(key));
     Ok(review)
+}
+
+/// An Unfiled Document's own mapping, whatever its review: none stored is
+/// an empty one; `None` when its record or its mapping does not open.
+fn own_mapping(bytes: Option<&[u8]>) -> Option<old::Mapping> {
+    let value = serde_json::from_slice::<serde_json::Value>(bytes?).ok()?;
+    match value.get("mapping") {
+        Some(mapping) => old::Mapping::deserialize(mapping).ok(),
+        None => Some(old::Mapping::default()),
+    }
 }
 
 /// A document's record of an old shape: its review's format read first,

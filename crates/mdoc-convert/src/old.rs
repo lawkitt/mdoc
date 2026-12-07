@@ -125,7 +125,10 @@ impl Mapping {
     /// `wordings`: the one identity that held the alias; of several (an
     /// alias Decision 80 gives to one), the one that holds any of
     /// `wordings`, else, when it holds none, the one Decision 80 keeps it
-    /// for. `Err` when the wordings name none of them, or more than one.
+    /// for. `Err` when the wordings name none of them, or more than one, or
+    /// when a holder whose wordings are gone (forgotten, or emptied) may
+    /// have held one the found one does not: the review could be that
+    /// one's, and its wordings would come back on a live name.
     pub fn holder(&self, alias: &str, wordings: &[&str]) -> Result<Option<&Identity>, ()> {
         let holders: Vec<&Identity> = self.identities.iter().filter(|i| i.names(alias)).collect();
         if holders.len() < 2 {
@@ -135,13 +138,37 @@ impl Mapping {
             let current = holders.iter().find(|i| i.alias == alias);
             return Ok(current.or(holders.first()).copied());
         }
+        let erased = holders.iter().any(|i| i.originals.is_empty());
         let holding: Vec<&Identity> = (holders.into_iter())
             .filter(|i| i.originals.iter().any(|o| wordings.contains(&o.as_str())))
             .collect();
         match holding.as_slice() {
-            [one] => Ok(Some(one)),
+            [one]
+                if !erased
+                    || wordings
+                        .iter()
+                        .all(|w| one.originals.iter().any(|o| o == w)) =>
+            {
+                Ok(Some(one))
+            }
             _ => Err(()),
         }
+    }
+
+    /// The wordings `identity`'s group shows with, as `export_of` gave
+    /// them: its root's, then each merged one's not given yet, in the
+    /// mapping's order.
+    pub fn group_wordings<'a>(&'a self, identity: &'a Identity) -> Vec<&'a str> {
+        let root = self.root(identity);
+        let mut wordings: Vec<&str> = Vec::new();
+        let linked =
+            (self.identities.iter()).filter(|i| i.id != root.id && self.root(i).id == root.id);
+        for original in (root.originals.iter()).chain(linked.flat_map(|i| &i.originals)) {
+            if !wordings.contains(&original.as_str()) {
+                wordings.push(original);
+            }
+        }
+        wordings
     }
 
     /// Whether two identities or more held `alias`, now or before.
@@ -283,9 +310,10 @@ pub(crate) struct Document {
     #[serde(rename = "revision")]
     _revision: u64,
     pub markdown: String,
-    /// An Unfiled Document's own names.
-    #[serde(default)]
-    pub mapping: Mapping,
+    /// An Unfiled Document's own names, read apart (`own_mapping`); read
+    /// here too, so a document whose mapping does not open does not.
+    #[serde(default, rename = "mapping")]
+    _mapping: Mapping,
     #[serde(default)]
     pub review: Option<SavedReview>,
 }

@@ -1055,13 +1055,18 @@ fn a_tokenless_reply_reads_a_zone_of_a_forgotten_or_folded_identity() {
 
 /// A v0.4.0 review's alias that several identities held (Decision 80)
 /// names the one whose wordings it holds; when they tell nothing, its
-/// document fails.
+/// document fails. So does one with a wording a live holder lacks while a
+/// forgotten holder may have held it (review of #1663, P1): it could be
+/// the forgotten one's, and its wordings must not come back on the live
+/// one.
 #[test]
 fn a_v0_4_0_alias_held_twice_names_by_its_wordings() {
     let mut x = person("x", "PERSON_1", &["Xenia"]);
     x.previous = vec!["PERSON_5".into()];
     let y = person("y", "PERSON_5", &["Yuri"]);
-    let names = mapping(vec![x, y]);
+    let mut k = person("k", "PERSON_8", &[]);
+    k.previous = vec!["PERSON_5".into()];
+    let names = mapping(vec![x, y, k]);
     let text = "PERSON_5 met PERSON_1.";
     let yuri = as_v0_4_0(review(
         text,
@@ -1077,11 +1082,19 @@ fn a_v0_4_0_alias_held_twice_names_by_its_wordings() {
             seen("", "PERSON_1", Category::Person, &["Xenia"]),
         ],
     ));
+    let kim = as_v0_4_0(review(
+        text,
+        &[
+            seen("", "PERSON_5", Category::Person, &["Yuri Kim", "Yuri"]),
+            seen("", "PERSON_1", Category::Person, &["Xenia"]),
+        ],
+    ));
     let owner = owner(
         Some(project(&names, &[])),
         &[
             document("d1", Some("p"), 1, text, yuri.clone()),
             document("d2", Some("p"), 2, text, unknown),
+            document("d3", Some("p"), 3, text, kim),
         ],
         &[],
     );
@@ -1089,14 +1102,13 @@ fn a_v0_4_0_alias_held_twice_names_by_its_wordings() {
     let d1 = admission(&answer, 0);
     assert_eq!(d1.name(local(&yuri, "PERSON_5")), Some(&"y".to_string()));
     assert_eq!(wordings(&answer.table, "x"), some(&["Xenia"]));
-    assert_eq!(
-        answer.failed,
-        [Failed {
-            document: "d2".into(),
-            title: "Title d2".into(),
-            reason: Reason::AliasHeldTwice("PERSON_5".into()),
-        }]
-    );
+    assert_eq!(wordings(&answer.table, "y"), some(&["Yuri"]));
+    let failed = |d: &str| Failed {
+        document: d.into(),
+        title: format!("Title {d}"),
+        reason: Reason::AliasHeldTwice("PERSON_5".into()),
+    };
+    assert_eq!(answer.failed, [failed("d2"), failed("d3")]);
 }
 
 /// A record the Vault's reader refuses (a required field missing or of
@@ -1154,3 +1166,81 @@ fn a_retried_reply_reads_the_stored_tables_ids() {
 }
 
 mod write;
+
+/// A v0.4.0 reply saved without tokens, bound to a group whose root's last
+/// wording a Not a name took, reads as the old reader read it: by its
+/// group's wordings, a merged one's included, so a loose spelling of the
+/// alias is still its token, and as the bound id (review of #1663, P2).
+#[test]
+fn a_tokenless_reply_bound_to_a_group_with_an_empty_root_reads() {
+    let mut root = person("a", "PERSON_1", &[]);
+    root.not_a_name_by = Some("d0".into());
+    let names = mapping(vec![
+        root,
+        linked(person("b", "PERSON_2", &["Petra Ivanova"]), "a"),
+    ]);
+    let reply = json!({
+        "id": "r1",
+        "owner": {"project": "p"},
+        "title": "Answer",
+        "markdown": "Person 1 called.",
+        "created": 5,
+        "bindings": [{"alias": "PERSON_1", "identity": "a"}],
+    });
+    let answer = admitted(&owner(Some(project(&names, &[])), &[], &[reply]));
+    assert_eq!(answer.replies[0].tokens, [(0..8, Some("a".to_string()))]);
+}
+
+/// An Unfiled Document whose review does not open still gives its owner
+/// its mapping, so its replies read; one whose mapping does not open
+/// leaves its replies unread, to be tried again (review of #1663, P2).
+#[test]
+fn an_unfiled_documents_mapping_is_read_apart_from_its_review() {
+    let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    let text = "PERSON_1 called.";
+    let reply = json!({
+        "id": "r1",
+        "owner": {"document": "u1"},
+        "title": "Answer",
+        "markdown": "PERSON_1 thanked.",
+        "created": 5,
+        "bindings": [{"alias": "PERSON_1", "identity": "a"}],
+        "tokens": [{"start": 0, "end": 8, "binding": 0}],
+    });
+    let mut record = document("u1", None, 1, text, json!({"format": 2, "identities": "x"}));
+    record["mapping"] = serde_json::to_value(&names).unwrap();
+    let answer = admitted(&owner(
+        None,
+        std::slice::from_ref(&record),
+        std::slice::from_ref(&reply),
+    ));
+    let reasons: Vec<&Reason> = answer.failed.iter().map(|f| &f.reason).collect();
+    assert_eq!(reasons, [&Reason::DoesNotOpen]);
+    assert_eq!(answer.replies.len(), 1);
+    assert_eq!(answer.replies[0].tokens, [(0..8, Some("a".to_string()))]);
+    record["mapping"] = json!({"identities": "x"});
+    let answer = admitted(&owner(None, &[record], &[reply]));
+    assert_eq!(answer.replies, []);
+    assert_eq!(answer.unread_replies, ["r1"]);
+}
+
+/// A dismissed hint between two names, one merged into a third since,
+/// stays: a merged name's primary wording is still its own (review of
+/// #1663, P3).
+#[test]
+fn a_dismissed_hint_of_a_name_merged_since_stays() {
+    let names = mapping(vec![
+        linked(person("a", "PERSON_1", &["Anna Petrova"]), "c"),
+        person("b", "PERSON_2", &["Boris Ivanov"]),
+        person("c", "PERSON_3", &["Carla Rossi"]),
+    ]);
+    let hints = [
+        ("Anna Petrova", "Boris Ivanov"),
+        ("Carla Rossi", "Boris Ivanov"),
+    ];
+    let answer = admitted(&owner(Some(project(&names, &hints)), &[], &[]));
+    assert_eq!(
+        answer.hints,
+        [("a".into(), "b".into()), ("c".into(), "b".into())]
+    );
+}

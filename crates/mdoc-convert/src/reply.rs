@@ -1,7 +1,7 @@
 //! What an old reply's tokens and a Project's dismissed hints name, as
 //! ids of the owner's table (docs/specs/names-converter.md).
 use crate::{
-    old::{Mapping, Reply},
+    old::{self, Mapping, Reply},
     table::Ids,
 };
 use mdoc_pii::{
@@ -45,18 +45,20 @@ pub(crate) fn reply_names(
             .map(|token| (token.start..token.end, named(token.binding)))
             .collect(),
         None => {
-            // One entry per binding whose name holds a wording, its alias
-            // its only one. A binding to a forgotten or emptied name gives
-            // the matcher no wording to read a zone's check digit by: its
-            // alias is matched as written.
+            // One entry per binding whose group holds a wording, its alias
+            // its only one: as the old reader, with the wordings of the
+            // group the bound identity shows as (`export_of`), a merged
+            // one's included. A binding to a forgotten name gives the
+            // matcher no wording to read a zone's check digit by: its alias
+            // is matched as written.
             let mut entered: Vec<usize> = Vec::new();
             let entries = (reply.bindings.iter().enumerate())
                 .filter_map(|(at, binding)| {
                     let identity =
                         (ids.known(&binding.identity)).and_then(|id| mapping.identity(&id));
                     let originals: Vec<Arc<str>> = (identity.into_iter())
-                        .flat_map(|i| i.originals.iter())
-                        .map(|o| Arc::from(o.as_str()))
+                        .flat_map(|i| mapping.group_wordings(i))
+                        .map(Arc::from)
                         .collect();
                     if originals.is_empty() {
                         return None;
@@ -96,25 +98,29 @@ pub(crate) fn reply_names(
 }
 
 /// A Project's dismissed hints as pairs of ids: each wording read as the
-/// name whose primary wording it was; a pair that names no two names is
-/// dropped, so no wording stays. Pairs stored by id stay, once each.
+/// name whose primary wording it was, a merged one's included; a pair that
+/// names no two names is dropped, so no wording stays. Pairs stored by id
+/// stay, once each.
 pub(crate) fn hint_ids(
     hints: &[(String, String)],
     stored: &[(String, String)],
     mapping: &Mapping,
     table: &NamesTable,
 ) -> Vec<(NameId, NameId)> {
-    // The group's primary wording: its root's first, as `export_of` read it.
+    // The one name whose own primary wording it is, merged or not, as a
+    // name keeps its own wordings; else the group whose primary wording it
+    // is: its root's first, as `export_of` read it.
     let primary_of = |wording: &str| -> Option<NameId> {
-        let roots = (mapping.identities.iter()).filter(|i| mapping.root(i).id == i.id);
-        let found = roots
-            .filter(|root| !mapping.is_forgotten(root))
-            .find(|root| {
-                let linked = (mapping.identities.iter())
-                    .filter(|i| i.id != root.id && mapping.root(i).id == root.id);
-                let mut wordings = (root.originals.iter()).chain(linked.flat_map(|i| &i.originals));
-                wordings.next().is_some_and(|first| first == wording)
-            })?;
+        let own: Vec<&old::Identity> = (mapping.identities.iter())
+            .filter(|i| i.originals.first().is_some_and(|first| first == wording))
+            .collect();
+        let found = match own.as_slice() {
+            [one] => *one,
+            _ => (mapping.identities.iter())
+                .filter(|i| mapping.root(i).id == i.id)
+                .filter(|root| !mapping.is_forgotten(root))
+                .find(|root| mapping.group_wordings(root).first() == Some(&wording))?,
+        };
         table.name(&found.id).map(|name| name.id.clone())
     };
     let mut pairs: Vec<(NameId, NameId)> = Vec::new();
