@@ -103,11 +103,6 @@ impl Workspace {
     fn names_unsaved(&self, tab: u64, cx: &Context<Self>) -> Option<&'static str> {
         let view = self.tab_view(tab)?;
         let view = view.read(cx);
-        if let Some(link) = view.project.link()
-            && self.project_ui.is_unwritten(&link.id)
-        {
-            return Some(text::PROJECT_NAMES_UNSAVED);
-        }
         view.unsaved(cx).then_some(text::DOCUMENT_NAMES_UNSAVED)
     }
 
@@ -474,30 +469,20 @@ impl Workspace {
         let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
-        // The page restores with the window's Project: its names are
-        // written first, so the document restores the same way there.
+        // The page restores with the window's Project: its open members'
+        // names are folded in first, so the document restores the same way
+        // there. Each change to it made before ran first, as its own write.
         let project = vault.reply(id).ok().and_then(|reply| match reply.owner {
             ReplyOwner::Project(project) => Some(project),
             ReplyOwner::Document(document) => vault.document(&document).ok()?.project,
         });
         if let Some(project) = project {
             // Its open members' names waiting for their fold count too.
-            let folded = self.fold_members(&[Some(project.clone())], cx);
-            let due = self.project_ui.is_unwritten(&project)
-                || self.document_writer.has(&Target::Project(project.clone()));
-            let written = folded.and_then(|()| match due {
-                true => {
-                    (self.write_now(&vault, &[Some(project.clone())])).map_err(|e| e.to_string())
-                }
-                false => Ok(()),
-            });
-            if let Err(error) = written {
-                self.project_ui.mark_unwritten(&project);
+            if let Err(error) = self.fold_members(&[Some(project.clone())], cx) {
                 self.notices.post(text::names_not_saved_for_promote(error));
                 cx.notify();
                 return;
             }
-            self.project_ui.take_unwritten(&project);
         }
         let promoted = vault
             .promote_reply(id)

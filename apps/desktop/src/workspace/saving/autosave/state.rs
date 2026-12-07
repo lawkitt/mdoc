@@ -15,8 +15,9 @@ pub(in crate::workspace) enum Write {
     Create,
     /// A Vault document's text, review and names, as its tab shows them.
     Save,
-    /// The Project the target names, as the window holds it.
-    Project,
+    /// One change of the Project the target names, made to its record as
+    /// the Vault holds it when the job runs.
+    Project(crate::workspace::projects::ProjectChange),
     /// A move or a delete, of this document.
     Op(VaultId, Op),
     /// An AI reply to a tab's document.
@@ -76,18 +77,15 @@ pub(in crate::workspace) enum Ran {
 }
 
 /// What a job writes of one tab's document, read at the head of the
-/// queue: the window's copy of its Project when its names wait to be
-/// written, then its text, review and names when they changed.
+/// queue: its text, review and names when they changed.
 pub(in crate::workspace) struct Captured {
     pub(super) document: VaultId,
-    /// Written first: the names the text uses.
-    pub(super) project: Option<Box<mdoc_vault::Project>>,
     pub(super) save: Option<Box<Save>>,
 }
 
 impl Captured {
     pub(super) fn writes(&self) -> bool {
-        self.project.is_some() || self.save.is_some()
+        self.save.is_some()
     }
 }
 
@@ -140,7 +138,7 @@ impl std::fmt::Display for TabWriteError {
 pub(super) enum Job {
     Create(NewDocument),
     Save(Box<Captured>),
-    Project(Box<mdoc_vault::Project>),
+    Project(String, crate::workspace::projects::ProjectChange),
 }
 
 /// What a conversion learned of its source.
@@ -161,12 +159,6 @@ pub(super) enum Wrote {
     },
     Saved(Box<Captured>),
     Project,
-}
-
-/// A write that failed, with what it had captured.
-pub(super) struct Failed {
-    pub(super) error: String,
-    pub(super) captured: Option<Box<Captured>>,
 }
 
 pub(in crate::workspace) type Writer = DocumentWriter<Write>;

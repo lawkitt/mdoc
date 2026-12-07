@@ -18,8 +18,6 @@ pub(crate) const MOVING: &str = "The AI reply was not saved: its document is mov
 pub(crate) fn reply_to(title: impl Display) -> String {
     format!("Reply to {title}")
 }
-/// Why a reply waits: its Project's names.
-pub(crate) const PROJECT_NAMES_UNSAVED: &str = "its Project's names are not saved yet";
 /// Why a reply waits: its document's names.
 pub(crate) const DOCUMENT_NAMES_UNSAVED: &str = "its document's names are not saved yet";
 /// Why a reply was not saved: its document's write failed with `error`.

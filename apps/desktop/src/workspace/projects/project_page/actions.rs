@@ -8,7 +8,7 @@ use crate::document::markdown_search::{SearchInput, SearchInputEvent};
 use crate::names::{NameError, NameId, Names};
 use crate::workspace::ProjectLink;
 use crate::workspace::Workspace;
-use crate::workspace::projects::text;
+use crate::workspace::projects::{ProjectChange, text};
 use gpui::{Context, Focusable, PathPromptOptions, Window, prelude::*, px};
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{Colour, DocumentSummary, ReplySummary};
@@ -413,11 +413,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(link) = self.projects.edit(id, |project| {
-            project.colour = Some(colour);
-            Some(ProjectLink::of(project))
-        }) {
-            self.write_project(id, cx);
+        if self.change_project(id, ProjectChange::Colour(colour), cx)
+            && let Some(link) = self.projects.project(id).map(ProjectLink::of)
+        {
             for view in self.tabs.iter().filter_map(|tab| tab.view()) {
                 view.update(cx, |view, cx| {
                     if view.project.is(id) {

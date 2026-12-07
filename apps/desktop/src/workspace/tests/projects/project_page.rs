@@ -948,3 +948,47 @@ fn the_three_segments_show_documents_replies_and_names(cx: &mut TestAppContext) 
     draw(cx);
     assert!(cx.debug_bounds("project-identity-PERSON_1").is_none());
 }
+
+/// names-actions.md, Ordering: each change to a Project is its own write,
+/// made to the record the Vault holds when it runs. A colour picked here
+/// and a rename made through another handle at once both stay, as does a
+/// rename here after a colour picked there.
+#[gpui::test]
+fn changes_from_two_handles_at_once_both_stay(cx: &mut TestAppContext) {
+    use crate::workspace::projects::ProjectChange;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (project, _) = saved_project(&mdoc_vault::Vault::open(&root, &[3; 32]).unwrap());
+    let (tabs, cx) = boot_home_with(cx, Session::default(), {
+        let root = root.clone();
+        move |tabs, _, _| tabs.use_vault(mdoc_vault::Vault::open(root, &[3; 32]).unwrap())
+    });
+    tabs.update(cx, |tabs, cx| tabs.load_projects(cx));
+    cx.run_until_parked();
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let stored = |cx: &mut VisualTestContext| {
+        let project = vault(&tabs, cx).project(&project).unwrap();
+        (project.name, project.colour)
+    };
+
+    // The colour's write waits its turn while the other handle renames.
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.set_project_color(&project, Colour::Teal, window, cx)
+    });
+    (other.update_project(&project, |p| p.name = "Renamed there".into())).unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        stored(cx),
+        ("Renamed there".to_string(), Some(Colour::Teal))
+    );
+
+    // The window still shows the old name; its rename keeps the colour
+    // the other handle picked since.
+    (other.update_project(&project, |p| p.colour = Some(Colour::Pink))).unwrap();
+    tabs.update(cx, |tabs, cx| {
+        let change = ProjectChange::Name("Renamed here".into());
+        assert!(tabs.change_project(&project, change, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(stored(cx), ("Renamed here".to_string(), Some(Colour::Pink)));
+}

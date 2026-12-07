@@ -3,7 +3,7 @@
 //! them to the Vault one at a time.
 
 use super::state::{
-    Captured, Failed, Job, Notes, Op, Ran, Save, TabWriteError, Write, Wrote, first_line_title,
+    Captured, Job, Notes, Op, Ran, Save, TabWriteError, Write, Wrote, first_line_title,
 };
 use crate::workspace::saving::text;
 use crate::workspace::{Workspace, saving::document_writer::Target};
@@ -72,17 +72,8 @@ pub(super) fn vault_save(
     }
 }
 
-/// Write what `captured` holds: its Project first, the names its text
-/// uses, then the document. Any thread.
+/// Write what `captured` holds. Any thread.
 pub(super) fn write_captured(vault: &mdoc_vault::Vault, captured: &Captured) -> Result<(), String> {
-    if let Some(project) = &captured.project {
-        match vault.update_project(&project.id, |stored| {
-            crate::workspace::projects::keep_fields(stored, project)
-        }) {
-            Ok(_) | Err(mdoc_vault::VaultError::NotFound { .. }) => {}
-            Err(error) => return Err(error.to_string()),
-        }
-    }
     match &captured.save {
         Some(save) => save_vault(vault, &captured.document, save),
         None => Ok(()),
@@ -395,7 +386,7 @@ impl Workspace {
                 });
                 Ran::Holds
             }
-            write @ (Write::Create | Write::Save | Write::Project) => {
+            write @ (Write::Create | Write::Save | Write::Project(_)) => {
                 self.run_save(target, write, window, cx)
             }
         };
@@ -413,16 +404,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Ran {
         let job = match (&target, write) {
-            (Target::Project(id), Write::Project) => {
+            (Target::Project(id, _), Write::Project(change)) => {
                 // Its open members' names waiting for their fold go too.
                 if let Err(error) = self.fold_members(&[Some(id.clone())], cx) {
                     self.notices.post(text::project_names_not_kept(&error));
                 }
-                match self.projects.project(id) {
-                    Some(project) => Job::Project(Box::new(project.clone())),
-                    // Deleted since.
-                    None => return Ran::Ended,
-                }
+                Job::Project(id.clone(), change)
             }
             (Target::Tab(tab), Write::Create) => match self.new_document_of(*tab, cx) {
                 Some(new) => Job::Create(new),
@@ -433,16 +420,7 @@ impl Workspace {
                     return Ran::Ended;
                 };
                 match self.capture(tab, false, cx) {
-                    Ok(Some(captured)) => {
-                        // Its names are not the Vault's until this write
-                        // ends: the shelf waits for them.
-                        if let Some(project) = &captured.project {
-                            self.document_writer
-                                .projects_saving
-                                .insert(project.id.clone());
-                        }
-                        Job::Save(Box::new(captured))
-                    }
+                    Ok(Some(captured)) => Job::Save(Box::new(captured)),
                     Ok(None) => return Ran::Ended,
                     Err(error) => {
                         self.save_failed(&target, error, window, cx);
@@ -456,27 +434,15 @@ impl Workspace {
         let task = cx.background_executor().spawn(async move {
             let no_vault = || text::DOCUMENTS_UNAVAILABLE.to_string();
             let Some(vault) = vault else {
-                return Err(Failed {
-                    error: no_vault(),
-                    captured: match job {
-                        Job::Save(captured) => Some(captured),
-                        _ => None,
-                    },
-                });
+                return Err(no_vault());
             };
             match job {
                 Job::Create(new) => {
                     let follows = new.origin == DocumentOrigin::New;
                     let title = new.title.clone();
-                    let failed = |error: String| Failed {
-                        error,
-                        captured: None,
-                    };
-                    let created = vault
-                        .create_document(new)
-                        .map_err(|e| failed(e.to_string()))?;
-                    let id = VaultId::parse(&created.id)
-                        .ok_or_else(|| failed(text::INVALID_ID.to_string()))?;
+                    let created = vault.create_document(new).map_err(|e| e.to_string())?;
+                    let id =
+                        VaultId::parse(&created.id).ok_or_else(|| text::INVALID_ID.to_string())?;
                     Ok(Wrote::Created {
                         id,
                         markdown: created.markdown,
@@ -484,22 +450,18 @@ impl Workspace {
                         title,
                     })
                 }
-                Job::Save(captured) => match write_captured(&vault, &captured) {
-                    Ok(()) => Ok(Wrote::Saved(captured)),
-                    Err(error) => Err(Failed {
-                        error,
-                        captured: Some(captured),
-                    }),
-                },
-                Job::Project(project) => {
-                    match vault.update_project(&project.id, |stored| {
-                        crate::workspace::projects::keep_fields(stored, &project)
+                Job::Save(captured) => {
+                    write_captured(&vault, &captured)?;
+                    Ok(Wrote::Saved(captured))
+                }
+                // On the record read under the write lock: what another
+                // window changed meanwhile stays.
+                Job::Project(id, change) => {
+                    match vault.update_project(&id, |stored| {
+                        change.apply(stored);
                     }) {
                         Ok(_) | Err(mdoc_vault::VaultError::NotFound { .. }) => Ok(Wrote::Project),
-                        Err(error) => Err(Failed {
-                            error: error.to_string(),
-                            captured: None,
-                        }),
+                        Err(error) => Err(error.to_string()),
                     }
                 }
             }
@@ -521,7 +483,7 @@ impl Workspace {
     pub(super) fn write_finished(
         &mut self,
         target: Target,
-        result: Result<Wrote, Failed>,
+        result: Result<Wrote, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -541,21 +503,9 @@ impl Workspace {
                     self.autosave(tab, window, cx);
                 }
             }
-            (_, Ok(Wrote::Saved(captured))) => {
-                if let Some(project) = &captured.project {
-                    self.document_writer.projects_saving.remove(&project.id);
-                }
-                self.commit_captured(&captured, cx)
-            }
+            (_, Ok(Wrote::Saved(captured))) => self.commit_captured(&captured, cx),
             (_, Ok(_)) => {}
-            (target, Err(Failed { error, captured })) => {
-                if let Some(project) = captured.as_ref().and_then(|c| c.project.as_ref()) {
-                    self.document_writer.projects_saving.remove(&project.id);
-                    // Written again by the next write of it, or the quit.
-                    self.project_ui.mark_unwritten(&project.id);
-                }
-                self.save_failed(&target, error, window, cx);
-            }
+            (target, Err(error)) => self.save_failed(&target, error, window, cx),
         }
         self.advance_writer(window, cx);
     }
@@ -625,9 +575,7 @@ impl Workspace {
             Self::quit_cancelled(cx);
             crate::shelf::menu_bar::reveal_if_hidden(window, cx);
         }
-        if let Target::Project(id) = target {
-            // Written again by the next write of it, or the next quit.
-            self.project_ui.mark_unwritten(id);
+        if let Target::Project(id, _) = target {
             let name = (self.projects.project(id)).map_or_else(String::new, |p| p.name.clone());
             self.notices.post(text::project_not_saved(&name, &error));
             return;
@@ -709,17 +657,6 @@ impl Workspace {
         if fold || waiting {
             self.fold_into_project(id, cx)?;
         }
-        let link = (view.read(cx).project.link()).map(|link| link.id.clone());
-        let project = link
-            .filter(|project| {
-                self.project_ui.is_unwritten(project)
-                    || self.document_writer.has(&Target::Project(project.clone()))
-            })
-            .and_then(|project| self.projects.project(&project).cloned())
-            .map(Box::new);
-        if let Some(project) = &project {
-            self.project_ui.take_unwritten(&project.id);
-        }
         let save = {
             let view = view.read(cx);
             let review = view.saved_review();
@@ -733,11 +670,7 @@ impl Workspace {
                 Box::new(vault_save(view, text, review, cx))
             })
         };
-        let captured = Captured {
-            document,
-            project,
-            save,
-        };
+        let captured = Captured { document, save };
         Ok(captured.writes().then_some(captured))
     }
 
@@ -795,12 +728,7 @@ impl Workspace {
                 self.commit_captured(&captured, cx);
                 Ok(())
             }
-            Err(error) => {
-                if let Some(project) = &captured.project {
-                    self.project_ui.mark_unwritten(&project.id);
-                }
-                Err(TabWriteError::Write(error))
-            }
+            Err(error) => Err(TabWriteError::Write(error)),
         }
     }
 
