@@ -10,7 +10,8 @@ use crate::{
     names::{self, Incoming, Owner, admit},
     records::{Document, NewProject, Project, ReplyOwner},
 };
-use mdoc_pii::names::{NameError, Translation};
+use mdoc_pii::names::{NameError, NameId, Translation};
+use mdoc_pii::saved::v3::SavedReview;
 
 mod carried;
 
@@ -307,7 +308,7 @@ impl Vault {
             },
             None => None,
         };
-        let to = match target {
+        let mut to = match target {
             Target::Project(id) if stored.project.as_deref() == Some(id) => {
                 return Err(VaultError::AlreadyThere);
             }
@@ -325,6 +326,15 @@ impl Vault {
         };
         let review = stored.review.clone().unwrap_or_default();
         let carried = self.carry_names(&stored, &review, &to_owner, back)?;
+        // A new Project keeps the dismissed hints between the names its
+        // document marks, one merged away where it was too; its old
+        // Project's other names, which the review knows of but its text
+        // does not hold, stay behind (names-move-undo.md, The move). Their
+        // ids hold there: every name enters an empty table as itself.
+        if let Landing::New(project) = &mut to {
+            let marked = marked_names(&review);
+            (project.dismissed_hint_ids).retain(|(a, b)| marked.contains(a) && marked.contains(b));
+        }
         let mut moved = stored.clone();
         // Its text and review as they read in the table it joins.
         moved.markdown = carried.text.clone();
@@ -381,4 +391,21 @@ impl Vault {
         document.project = project;
         Ok(document)
     }
+}
+
+/// The names `review` marks in its document's text: applied, or picked for
+/// a wording it mentions.
+fn marked_names(review: &SavedReview) -> std::collections::HashSet<NameId> {
+    let pending: std::collections::HashSet<u64> = review
+        .pending
+        .iter()
+        .map(|mention| mention.wording)
+        .collect();
+    let mentioned = (review.wordings.iter())
+        .filter(|wording| !wording.mentions.is_empty() || pending.contains(&wording.id))
+        .filter_map(|wording| wording.name.as_ref());
+    (review.applied.iter().map(|applied| &applied.name))
+        .chain(mentioned)
+        .map(|name| name.name.clone())
+        .collect()
 }

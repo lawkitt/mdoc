@@ -1,9 +1,13 @@
 //! Projects in the Vault through its public interface (#1091, Testing
 //! Decisions, seam 1): their lists, moves between them and Unfiled, and
 //! Project deletion, with Document ids in place of paths.
-use mdoc_pii::Category;
+use mdoc_pii::{
+    Category,
+    names::{NameRef, Names},
+    saved::v3::{SavedApplied, SavedReview},
+};
 use mdoc_vault::{
-    DocumentOrigin, Fault, FaultHook, NewDocument, NewProject, ObjectKind, Project,
+    DocumentOrigin, Fault, FaultHook, NewDocument, NewProject, ObjectKind, Owner, Project,
     ProjectDocuments, Saved, SourceKind, Stage, UserLists, Vault, VaultError,
 };
 use std::{
@@ -206,7 +210,6 @@ fn a_new_projects_settings_come_with_the_move() {
     let folder = Folder::new();
     let vault = folder.open();
     let letter = new_document(&vault, None, "Letter", "Ann wrote.");
-    let hint = ("name-a".to_string(), "name-b".to_string());
     let moved = vault
         .move_document_to_new_project_with(
             &letter,
@@ -214,18 +217,81 @@ fn a_new_projects_settings_come_with_the_move() {
                 name: "Lee".into(),
                 ..NewProject::default()
             },
-            |project| {
-                project.skip = vec!["money".into()];
-                project.dismissed_hint_ids = vec![hint.clone()];
-            },
+            |project| project.skip = vec!["money".into()],
         )
         .unwrap();
     let joined = moved.project.unwrap();
     drop(vault);
     let stored = folder.open().project(&joined.id).unwrap();
     assert_eq!(stored.skip, ["money"]);
-    assert_eq!(stored.dismissed_hint_ids, [hint]);
     assert_eq!(stored, joined);
+}
+
+/// A new Project keeps the dismissed hints between the names the move
+/// brings it, one merged away where it was among them, and no others: its
+/// Project's other names stay behind (names-move-undo.md, The move). Maya
+/// is merged into Alex; Bob is only in the Project, and the document never
+/// names him.
+#[test]
+fn a_new_project_keeps_only_the_dismissals_of_the_names_it_brings() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let project = new_project(&vault, "Bennett");
+    let owner = Owner::Project(project.id.clone());
+    let door = vault.names(&owner).unwrap();
+    let mut ids = Vec::new();
+    for (wording, alias) in [
+        ("Maya Bennett", "PERSON_1"),
+        ("Ms Bennett", "PERSON_2"),
+        ("Alex Fox", "PERSON_3"),
+        ("Bob Hart", "PERSON_4"),
+    ] {
+        door.new_name(Category::Person, &[wording], None).unwrap();
+        ids.push(door.alias_holder(alias).unwrap().to_owned());
+    }
+    let [maya, ms, alex, bob] = <[String; 4]>::try_from(ids).unwrap();
+    let letter = new_document(
+        &vault,
+        Some(&project.id),
+        "Letter",
+        "PERSON_1 met PERSON_2 and PERSON_3.",
+    );
+    // Its review marks the three in its text; Maya is merged into Alex.
+    let applied = |id: u64, at: usize, name: &str| SavedApplied {
+        id,
+        range: at..at + "PERSON_1".len(),
+        name: NameRef {
+            name: name.to_owned(),
+            wording: 0,
+        },
+    };
+    let review = SavedReview {
+        applied: vec![
+            applied(1, 0, &maya),
+            applied(2, 13, &ms),
+            applied(3, 26, &alex),
+        ],
+        next_id: 4,
+        ..SavedReview::default()
+    };
+    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
+    door.merge(&maya, &alex).unwrap();
+    let kept = (maya.clone(), ms.clone());
+    let moved = vault
+        .move_document_to_new_project_with(
+            &letter,
+            NewProject {
+                name: "Fresh".into(),
+                ..NewProject::default()
+            },
+            |project| project.dismissed_hint_ids = vec![kept.clone(), (alex, bob)],
+        )
+        .unwrap();
+    let joined = moved.project.unwrap();
+    assert_eq!(joined.dismissed_hint_ids, std::slice::from_ref(&kept));
+    drop((door, vault));
+    let stored = folder.open().project(&joined.id).unwrap();
+    assert_eq!(stored.dismissed_hint_ids, [kept]);
 }
 
 /// A crash at any write of a move into a new Project leaves it whole or

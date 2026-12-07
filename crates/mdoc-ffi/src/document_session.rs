@@ -1810,6 +1810,39 @@ mod tests {
         assert_eq!(fresh.dismissed_hint_ids.len(), 1);
     }
 
+    /// A dismissal goes into a new Project with a name merged into another
+    /// since: the document still marks Maya Bennett under her own name, so
+    /// unmerged there, she keeps her dismissed hint (Codex on #1730).
+    #[test]
+    fn a_dismissal_of_a_merged_name_moves_with_it() {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let session = session("Maya Bennett met Ms Bennett. Alex Fox signed.", "Letter");
+        select(&session, "Maya Bennett");
+        select(&session, "Ms Bennett");
+        let mut snapshot = session.snapshot().unwrap();
+        if snapshot.identities.len() == 1 {
+            snapshot = session
+                .new_alias(range_of(&snapshot, "Ms Bennett", 0))
+                .unwrap();
+        }
+        let hint = snapshot.link_hints[0].clone();
+        session.dismiss_hint(hint.from, hint.into).unwrap();
+        select(&session, "Alex Fox");
+        let replaced = session.replace_all().unwrap();
+        assert_eq!(replaced.text, "PERSON_1 met PERSON_2. PERSON_3 signed.");
+        session.save_into_vault(vault.clone()).unwrap();
+        let alias = |alias: &str| session.identity_with_alias(alias.into()).unwrap().unwrap();
+        session.link(alias("PERSON_1"), alias("PERSON_3")).unwrap();
+        session.save_into_vault(vault.clone()).unwrap();
+
+        let moved = session
+            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
+            .unwrap();
+        let fresh = vault.store().project(&moved.project.unwrap().id).unwrap();
+        assert_eq!(fresh.dismissed_hint_ids.len(), 1);
+    }
+
     /// A move into a new Project takes only the dismissals of its own
     /// names: one another document of its Project made stays behind.
     #[test]
