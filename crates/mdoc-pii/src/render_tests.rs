@@ -569,3 +569,27 @@ fn a_name_forgotten_here_stays_replaced_through_undo_redo_undo() {
     assert_eq!(travel(&mut review, true), undone);
     assert_eq!(saved_names(&review, &editor.text), [bob]);
 }
+
+/// Codex on #1715, finding 2: an Undo back to a state where a name
+/// forgotten since still shows an alias it had before a rename puts its
+/// alias now back, pinned to it, though no identity here holds it.
+#[test]
+fn an_undo_shows_a_forgotten_name_s_alias_as_it_is_now() {
+    let (mut review, mut editor, door, ann, bob) = ann_and_bob();
+    editor.step(&mut review, &[(22..22, " Ok".into())]);
+    door.rename(&bob, "CLIENT").unwrap();
+    let rendering = review.rendering(&editor.text.clone()).unwrap();
+    editor.render(&mut review, rendering);
+    assert_eq!(editor.text, "PERSON_1 met CLIENT. Ok");
+    review.forget_project_identity(&bob);
+
+    let forgotten = review.forgotten();
+    editor.travel(&mut review, true);
+    assert_eq!(editor.text, "PERSON_1 met PERSON_2.");
+    let rendering = review.rendering_forgotten(forgotten, &editor.text);
+    assert_eq!(rendering.edits(), [(13..21, "CLIENT".to_string())]);
+    editor.render(&mut review, rendering);
+    assert_eq!(editor.text, "PERSON_1 met CLIENT.");
+    assert_eq!(occurrences(&review, &editor.text), ["PERSON_1", "CLIENT"]);
+    assert_eq!(saved_names(&review, &editor.text), [ann, bob]);
+}

@@ -90,4 +90,13 @@ fn a_name_forgotten_here_is_known_again_after_undo_and_redo(cx: &mut TestAppCont
     });
     cx.run_until_parked();
     assert_eq!(shown(&view, cx), both(), "Redo knows Bob's occurrence");
+
+    // Side by Side shows its alias in the original too (Codex on #1715).
+    view.update_in(cx, |view, window, cx| view.toggle_compare(window, cx));
+    cx.run_until_parked();
+    let original = cx.update(|_, cx| {
+        let view = view.read(cx);
+        view.compare.as_ref().unwrap().original_text().to_owned()
+    });
+    assert_eq!(original, "Ann met PERSON_2.");
 }
