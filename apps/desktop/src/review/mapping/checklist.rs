@@ -81,9 +81,7 @@ impl DocumentView {
                 .iter()
                 .filter_map(|(variant, _)| review.variant(*variant).map(|v| v.original.clone()))
                 .chain(applied.iter().filter_map(|a| {
-                    review
-                        .applied_occurrence(*a)
-                        .map(|a| a.step.original_shared().clone())
+                    (review.applied_occurrence(*a)).map(|a| review.applied_wording(a))
                 }))
                 .collect();
             for original in wordings {

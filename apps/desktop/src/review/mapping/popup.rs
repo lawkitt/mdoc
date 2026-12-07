@@ -62,7 +62,7 @@ impl DocumentView {
             }
         }
         for a in review.applied() {
-            add(a.step.identity, a.step.original_shared().clone());
+            add(a.step.identity, review.applied_wording(a));
         }
         let mut targets: Vec<_> = representatives
             .into_iter()
@@ -172,11 +172,12 @@ impl DocumentView {
             Selection::Candidate { variant: group, .. } => {
                 self.pii.review.variant(*group).map(|g| g.original.clone())
             }
-            Selection::Applied(id) => self
-                .pii
-                .review
-                .applied_occurrence(*id)
-                .map(|a| a.step.original_shared().clone()),
+            Selection::Applied(id) => {
+                let review = &self.pii.review;
+                review
+                    .applied_occurrence(*id)
+                    .map(|a| review.applied_wording(a))
+            }
             Selection::Kept { original, .. } => Some(original.clone()),
             Selection::Entity(_) => None,
         }
@@ -239,8 +240,15 @@ impl DocumentView {
         if scope == Scope::Mention {
             return self.active_replacement_range().into_iter().collect();
         }
-        let original = self.active_original();
+        // Same wording groups an applied mention by the spelling it was
+        // applied with, as the step that rewrites it does.
         let review = &self.pii.review;
+        let original = match self.pii.mapping.selected.as_ref() {
+            Some(Selection::Applied(id)) => {
+                (review.applied_occurrence(*id)).map(|a| a.step.original_shared().clone())
+            }
+            _ => self.active_original(),
+        };
         self.identity_occurrences(id)
             .into_iter()
             .filter(|(annotation, _)| {
@@ -1075,7 +1083,7 @@ impl DocumentView {
                 && a.step.after.as_ref() != identity.alias
             {
                 edits.push((a.range.clone(), identity.alias.clone()));
-                applied.push(a.step.original_shared().clone());
+                applied.push(review.applied_wording(a));
             }
         }
         edits.sort_by_key(|(r, _)| r.start);

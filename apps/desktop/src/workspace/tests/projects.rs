@@ -5,6 +5,7 @@ pub(super) mod export_project;
 pub(super) mod folder_sheet;
 mod forgotten_redo;
 mod forgotten_travel;
+mod forgotten_wordings;
 pub(super) mod move_into;
 mod names_at_once;
 mod names_elsewhere;
