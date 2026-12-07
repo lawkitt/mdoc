@@ -7,8 +7,8 @@ use crate::workspace::{
     saving::document_writer::Target,
     sidebar::navigation::{Arrival, Stop},
 };
-use crate::{review::SavedReplyRow, ui::style};
-use gpui::{Context, PromptLevel, Window, prelude::*};
+use crate::{document::DocumentView, review::SavedReplyRow, ui::style};
+use gpui::{Context, Entity, PromptLevel, Window, prelude::*};
 use mdoc_pii::restore::RestoredText;
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::{Reply, ReplyOwner, SharedFrom, VaultError};
@@ -245,20 +245,33 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Tab `id`'s box reads its saved reply again, as the Vault holds it
-    /// now: a move translated its tokens (#1527 Decision 59).
-    pub(in crate::workspace) fn reread_box_reply(&mut self, id: u64, cx: &mut Context<Self>) {
-        let (Some(vault), Some(view)) = (self.vault.vault().cloned(), self.tab_view(id)) else {
+    /// `view`'s box reads its saved reply again, with its owner's table, as
+    /// the Vault holds them now: a move translated its tokens (#1527
+    /// Decision 59), or another handle changed the table. A reply deleted
+    /// since, with the Project that owned it, leaves the box's text
+    /// unsaved, as a deletion here does.
+    pub(in crate::workspace) fn reread_box_reply(
+        &mut self,
+        view: &Entity<DocumentView>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
         let Some(saved) = view.read_with(cx, |view, _| view.reply.saved_id()) else {
             return;
         };
-        if let Ok(reply) = vault.reply(&saved) {
-            view.update(cx, |view, cx| {
-                view.reply.reread(reply);
+        match vault.reply_names(&saved) {
+            Ok((reply, table)) => view.update(cx, |view, cx| {
+                view.reread_reply(reply, &table);
                 cx.notify();
-            });
+            }),
+            Err(VaultError::NotFound { .. }) => view.update(cx, |view, cx| {
+                view.reply.forget_saved(&saved);
+                cx.notify();
+            }),
+            // Its next save says why.
+            Err(_) => {}
         }
     }
 

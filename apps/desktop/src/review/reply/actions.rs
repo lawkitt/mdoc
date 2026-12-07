@@ -103,6 +103,27 @@ impl DocumentView {
         self.reply.refresh(names)
     }
 
+    /// The box's saved reply as the Vault holds it now, read with its
+    /// owner's `table` as of one moment (`Vault::reply_names`): restored
+    /// from the door while that is the same table as read, else from
+    /// `table`; an edit keeps it while its owner is where the document is.
+    pub(crate) fn reread_reply(
+        &mut self,
+        reply: mdoc_vault::Reply,
+        table: &mdoc_vault::NamesTable,
+    ) {
+        let door = self.pii.review.names();
+        let names = table.views();
+        let own = (door.revision() != table.revision || door.names() != names).then_some(names);
+        let kept = match &reply.owner {
+            mdoc_vault::ReplyOwner::Project(id) => {
+                (self.project.link()).is_some_and(|link| &link.id == id)
+            }
+            mdoc_vault::ReplyOwner::Document(_) => true,
+        };
+        self.reply.reread(reply, own, kept);
+    }
+
     /// Copy reply: the restored text.
     pub(crate) fn copy_reply(&mut self, cx: &mut Context<Self>) {
         self.refresh_reply();

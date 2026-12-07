@@ -604,3 +604,174 @@ fn a_saved_reply_reads_the_id_its_move_gave_its_name(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(page_text(&tabs, cx), anna.1, "the Reply page");
 }
+
+/// A reply its Project owns stays the Project's once its document left
+/// it, and restores from the Project's table: the box, Copy reply and the
+/// Reply page alike, whatever the document's own table makes of its
+/// alias since. An edit makes a new reply where the document is, read
+/// there with no binding of the old one's (Codex on #1738, P1).
+#[gpui::test]
+fn a_projects_reply_restores_from_its_project_after_its_document_left(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "a.md",
+        "Anna Petrova met Carl Berg.",
+        &[("Anna Petrova", Person), ("Carl Berg", Person)],
+    );
+    let project = new_project(&tabs, cx, tab);
+    settle(cx);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 replied.", window, cx)
+    });
+    settle(cx);
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    let owner = vault(&tabs, cx).reply(&id).unwrap().owner;
+    assert_eq!(owner, mdoc_vault::ReplyOwner::Project(project.clone()));
+    move_tab(&tabs, cx, tab, None);
+    settle(cx);
+    let view = active(&tabs, cx);
+    view.update(cx, |view, cx| {
+        let review = view.pii.review();
+        let anna = crate::names::called(review, "PERSON_1").unwrap();
+        let carl = crate::names::called(review, "PERSON_2").unwrap();
+        view.merge_identities(anna, carl, cx);
+    });
+    settle(cx);
+    let anna = (
+        "PERSON_1 replied.".to_string(),
+        "Anna Petrova replied.".to_string(),
+    );
+    assert_eq!(boxed(&view, cx), anna, "the box");
+    view.update(cx, |view, cx| view.copy_reply(cx));
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+    assert_eq!(copied, anna.1, "Copy reply");
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), anna.1, "the Reply page");
+
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 replied again.", window, cx)
+    });
+    let carl = "Carl Berg replied again.";
+    assert_eq!(boxed(&view, cx).1, carl, "the edit, pending");
+    settle(cx);
+    assert_eq!(boxed(&view, cx).1, carl, "the edit, saved");
+    let new = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the edit saved");
+    assert_ne!(new, id, "a new reply");
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&new, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), carl, "the new reply's page");
+}
+
+/// A Project deleted with its documents moved to Unfiled deletes the
+/// replies it owns: the box keeps its text, holds no reply, and its next
+/// edit saves a new one (Codex on #1738, P2).
+#[gpui::test]
+fn a_box_whose_project_was_deleted_saves_a_new_reply(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "a.md",
+        "Anna Petrova wrote.",
+        &[("Anna Petrova", Person)],
+    );
+    let project = new_project(&tabs, cx, tab);
+    settle(cx);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 replied.", window, cx)
+    });
+    settle(cx);
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.delete_project(project.clone(), window, cx)
+    });
+    cx.simulate_prompt_answer("Move to Unfiled");
+    cx.run_until_parked();
+    settle(cx);
+    assert!(vault(&tabs, cx).reply(&id).is_err(), "deleted with it");
+    let view = active(&tabs, cx);
+    let held = view.read_with(cx, |view, _| {
+        (view.reply.text().to_owned(), view.reply.saved_id())
+    });
+    assert_eq!(held, ("PERSON_1 replied.".to_string(), None));
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 replied again.", window, cx)
+    });
+    settle(cx);
+    let new = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the edit saved");
+    assert_ne!(new, id);
+    let saved = vault(&tabs, cx).reply(&new).unwrap();
+    assert_eq!(saved.markdown, "PERSON_1 replied again.");
+}
+
+/// Another handle moved a document out of its Project, the Project forgot
+/// its name, and the document moved back: the move translated its
+/// reply's token. The box reads it again once the window is active, as
+/// the names do (names-commit.md; Codex on #1738).
+#[gpui::test]
+fn a_box_reads_its_reply_again_when_the_window_is_active_again(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "a.md",
+        "Anna Petrova wrote.",
+        &[("Anna Petrova", Person)],
+    );
+    let project = new_project(&tabs, cx, tab);
+    move_tab(&tabs, cx, tab, None);
+    settle(cx);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_1 replied.", window, cx)
+    });
+    settle(cx);
+    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
+    move_tab(&tabs, cx, tab, Some(&project));
+    settle(cx);
+    let anna = (
+        "PERSON_1 replied.".to_string(),
+        "Anna Petrova replied.".to_string(),
+    );
+    let view = active(&tabs, cx);
+    assert_eq!(boxed(&view, cx), anna);
+    let mdoc_vault::ReplyOwner::Document(document) = vault(&tabs, cx).reply(&id).unwrap().owner
+    else {
+        panic!("the document's reply");
+    };
+
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let before = other.reply(&id).unwrap().bound_ids().join(" ");
+    other.move_document(&document, None).unwrap();
+    let names = (other.names(&mdoc_vault::Owner::Project(project.clone()))).unwrap();
+    let held = crate::names::Names::alias_holder(&*names, "PERSON_1").unwrap();
+    crate::names::Names::forget(&*names, &held).unwrap();
+    other.move_document(&document, Some(&project)).unwrap();
+    assert_ne!(other.reply(&id).unwrap().bound_ids().join(" "), before);
+
+    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
+    cx.run_until_parked();
+    assert_eq!(boxed(&view, cx), anna, "the box");
+    view.update(cx, |view, cx| view.copy_reply(cx));
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+    assert_eq!(copied, anna.1, "Copy reply");
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
+    cx.run_until_parked();
+    assert_eq!(page_text(&tabs, cx), anna.1, "the Reply page");
+}
