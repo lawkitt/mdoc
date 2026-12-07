@@ -779,8 +779,11 @@ impl Review {
                 keyed(&store.policy, id) || (store.history.values()).any(|policy| keyed(policy, id))
             })
             .collect();
+        // Its replaced occurrences stay, showing its own alias, as a
+        // reopened review keeps them (`restore_names`): a move or its Undo
+        // reads them as the forgotten name's.
         for id in ids {
-            self.forget_identity(id);
+            self.forget(id, true);
         }
     }
     /// Stop proposing `category`: forget its identities that are
@@ -811,6 +814,11 @@ impl Review {
     /// Forget the mapping in live state and metadata history. Text is untouched;
     /// undo/redo cannot bring this mapping back.
     pub fn forget_identity(&mut self, id: u64) {
+        self.forget(id, false);
+    }
+    /// [`Self::forget_identity`]; with `keep_applied`, its replaced
+    /// occurrences stay.
+    fn forget(&mut self, id: u64, keep_applied: bool) {
         self.revision.advance();
         let groups: HashSet<_> = self
             .variants()
@@ -827,7 +835,7 @@ impl Review {
             .map(|variant| variant.id)
             .collect();
         self.candidates.forget(&groups);
-        self.tracking.forget_identity(id);
+        self.tracking.forget_identity(id, keep_applied);
         self.identities.definitions.remove(&id);
         self.identities.shown.remove(&id);
         for identity in self.identities.definitions.values_mut() {

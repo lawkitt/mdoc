@@ -2723,8 +2723,10 @@ const FOUND: &[(u64, &[Op])] = &[
         ],
     ),
     // A Forget in a member, then the Undo of an earlier move: the document
-    // went back Unfiled with two names given ORG_1. Fixed by refusing a
-    // move's Undo once names changed since (#1527 Decision 20).
+    // went back Unfiled with two names given ORG_1: the open review had
+    // dropped the forgotten name's occurrence, so its alias came back
+    // naming another. Fixed by keeping a forgotten name's replaced
+    // occurrences, as a reopened review does (#1589, a1).
     (
         18,
         &[

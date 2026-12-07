@@ -181,7 +181,7 @@ impl Tracking {
                         .any(|a| a.identity == id)
             })
     }
-    pub(crate) fn forget_identity(&mut self, id: u64) {
+    pub(crate) fn forget_identity(&mut self, id: u64, keep_applied: bool) {
         let keep = |applied: &Applied| {
             let mut step = Some(applied.step.as_ref());
             while let Some(current) = step {
@@ -192,7 +192,9 @@ impl Tracking {
             }
             true
         };
-        self.applied.retain(keep);
+        if !keep_applied {
+            self.applied.retain(keep);
+        }
         self.assignments
             .retain(|assignment| assignment.identity != id);
         self.exclusions
