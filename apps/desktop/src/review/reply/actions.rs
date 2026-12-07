@@ -104,21 +104,10 @@ impl DocumentView {
 
     fn follow_reply_aliases(&mut self, cx: &mut Context<Self>) {
         let review = &self.pii.review;
-        let door = self.pii.vault_names();
-        // A name merged into another in its owner's table shows as that
-        // one: its tokens read its alias, as the text does.
-        let identities = || {
-            let mut identities = review.export_identities();
-            for identity in identities.iter_mut() {
-                if let Some(shown) = door.as_ref().and_then(|door| door.shown(&identity.id))
-                    && shown.id != identity.id
-                {
-                    identity.alias = shown.alias;
-                }
-            }
-            identities
-        };
-        if !self.reply.follow(review.revision(), identities) {
+        if !self
+            .reply
+            .follow(review.revision(), || review.export_identities())
+        {
             return;
         }
         self.show_reply_text(cx);
