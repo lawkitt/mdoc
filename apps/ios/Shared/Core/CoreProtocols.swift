@@ -77,8 +77,9 @@ protocol Library: AnyObject, Sendable {
     /// A Project page's names and its Always and Never lists.
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails
     /// A Project's names for its page's list: read-only, from the
-    /// `projectDetails` the page read already, until #1642 puts them on
-    /// the Vault's table.
+    /// `projectDetails` the page read already, until #1622 part 2b puts
+    /// reviews on the Vault's table; the real core's tests act on the
+    /// table (`CoreNames`).
     func projectNames(_ projectID: ProjectID, details: ProjectDetails) -> any ProjectNames
     /// Deletes a Project with its own AI replies; its documents go to
     /// Unfiled or are deleted, as `documents` says. A document open in

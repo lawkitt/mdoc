@@ -1,0 +1,79 @@
+import Foundation
+import MdocFFI
+
+/// A Project's names on the Vault's table (#1642), through the core's
+/// names exports: each read and action goes to the door every window of
+/// the Vault handle shares, and a refusal comes back as `NameRefusal`.
+final class CoreNames: ProjectNames {
+    private let vault: MdocFFI.Vault
+    private let project: String
+
+    init(vault: MdocFFI.Vault, project: ProjectID) {
+        self.vault = vault
+        self.project = project.rawValue
+    }
+
+    var canChange: Bool { true }
+
+    func names() -> [NameView] {
+        ((try? vault.projectNames(projectId: project)) ?? []).map { name in
+            NameView(id: name.id, alias: name.alias, category: name.category, wordings: name.wordings,
+                     mergedInto: name.mergedInto, forgotten: name.forgotten)
+        }
+    }
+
+    /// Every name, so no row shows Unused: the names a saved document
+    /// refers to are recorded with #1622 part 2b, and until then the core
+    /// can't tell which are unused.
+    func namesInUse() -> Set<String> {
+        Set(names().map(\.id))
+    }
+
+    func rename(_ name: String, to alias: String) throws {
+        try refused { try vault.renameName(projectId: project, name: name, alias: alias) }
+    }
+
+    func setCategory(_ name: String, to category: Category) throws {
+        try refused { try vault.setNameCategory(projectId: project, name: name, category: category) }
+    }
+
+    func merge(_ name: String, into: String) throws {
+        try refused { try vault.mergeName(projectId: project, name: name, into: into) }
+    }
+
+    func unmerge(_ name: String) throws {
+        try refused { try vault.unmergeName(projectId: project, name: name) }
+    }
+
+    func forget(_ name: String) throws {
+        try refused { try vault.forgetName(projectId: project, name: name) }
+    }
+
+    /// Reads the table as stored (Decision 35): true when another handle,
+    /// such as the Restore extension, changed it since.
+    func reload() -> Bool {
+        (try? vault.reloadNames(projectId: project)) ?? false
+    }
+
+    private func refused(_ action: () throws -> Void) throws {
+        do {
+            try action()
+        } catch let refusal as TableRefusal {
+            throw NameRefusal(refusal)
+        }
+    }
+}
+
+extension NameRefusal {
+    /// The core's refusal as the list shows it. A Project gone under the
+    /// list reads as a change: the page closes with it.
+    init(_ refusal: TableRefusal) {
+        switch refusal {
+        case .AliasHeld(let alias, let by): self = .aliasHeld(alias: alias, by: by)
+        case .InvalidAlias: self = .invalidAlias
+        case .OtherCategory(let category): self = .otherCategory(category)
+        case .Changed, .Gone: self = .changed
+        case .Store(let message): self = .storage(message)
+        }
+    }
+}

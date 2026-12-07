@@ -240,6 +240,10 @@ final class RealLibrary: Library, @unchecked Sendable {
     /// an edit's scan then runs the rules in its place, as Try a sample's
     /// proposals stand in for Find names. A phone never does (`scanEdits`).
     var rulesStandInForNameFinder = false
+    /// The UI suite's `MDOC_TABLE_NAMES=1` and the tests: reviews and the
+    /// names list on the Vault's table (`Vault.setTableNames`), which a
+    /// release takes up with #1622 part 2b.
+    var namesFromTable = false
     #endif
     /// Runs once Delete Project has begun listing the Project's documents
     /// and imports, before it has both: a test saves an import there, as
@@ -518,6 +522,23 @@ final class RealLibrary: Library, @unchecked Sendable {
     func createProject(named name: String) throws -> ProjectSummary {
         ProjectSummary(try core { try vault.createProject(name: name) })
     }
+
+    /// A Project's names: the mapping's, read-only, until #1622 part 2b
+    /// puts reviews on the Vault's table; on it (#1642) where a test has.
+    func projectNames(_ projectID: ProjectID, details: ProjectDetails) -> any ProjectNames {
+        #if DEBUG
+        if namesFromTable { return CoreNames(vault: vault, project: projectID) }
+        #endif
+        return ReadOnlyNames(details.names)
+    }
+
+    #if DEBUG
+    /// Puts reviews and the names list on the Vault's table.
+    func useTableNames() {
+        _ = vault.setTableNames(on: true)
+        namesFromTable = true
+    }
+    #endif
 
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails {
         let page = try core { try vault.projectPage(id: projectID.rawValue) }
