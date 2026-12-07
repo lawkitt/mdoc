@@ -5,7 +5,7 @@
 use super::state::{Place, Segment};
 use super::{ProjectPage, header_control};
 use crate::document::markdown_search::{SearchInput, SearchInputEvent};
-use crate::names::{NameError, Names};
+use crate::names::{NameError, NameId, Names};
 use crate::workspace::ProjectLink;
 use crate::workspace::Workspace;
 use crate::workspace::projects::text;
@@ -185,16 +185,39 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             if answer.await.ok() == Some(0) {
                 let _ = this.update_in(cx, |this, window, cx| {
-                    let mut group = this.name_group(&id, &identity);
-                    group.sort();
-                    if group != asked {
-                        this.project_names_changed(&id, cx);
-                        this.ask_forget_project_identity(&id, &identity, &alias, true, window, cx);
-                        return;
+                    // The group is read again under the write lock: one
+                    // another window or handle changed meanwhile asks again.
+                    let names = [identity.clone()];
+                    match this.forget_project_identities(&id, &names, Some(&asked), cx) {
+                        Forgot::Done => {}
+                        // Its notice is posted; nothing was erased.
+                        Forgot::Failed => return,
+                        Forgot::Changed => {
+                            let table = this.project_names(&id);
+                            if let Some(table) = &table {
+                                let _ = table.reload();
+                            }
+                            this.project_names_changed(&id, cx);
+                            // Merged into another or forgotten there: no
+                            // longer its own row, so nothing to ask about.
+                            let listed = table.is_some_and(|table| {
+                                table.name(&identity).is_some_and(|name| !name.forgotten)
+                                    && table
+                                        .shown(&identity)
+                                        .is_some_and(|shown| shown.id == identity)
+                            });
+                            if listed {
+                                this.ask_forget_project_identity(
+                                    &id, &identity, &alias, true, window, cx,
+                                );
+                            } else {
+                                this.notices.post(text::forget_identity_gone(&alias));
+                                cx.notify();
+                            }
+                            return;
+                        }
                     }
-                    // A merge made in the names list goes with it too.
-                    this.forget_project_identities(&id, &group, true, cx);
-                    this.forget_project_name(&id, &identity, cx);
+                    this.forgot_project_name(&id, &identity, cx);
                     if let Some(page) = this.project_ui.page.as_ref().filter(|page| page.id == id) {
                         window.focus(&page.add.read(cx).focus_handle(cx), cx);
                     }
@@ -212,27 +235,29 @@ impl Workspace {
         identity: &str,
         cx: &mut Context<Self>,
     ) {
-        self.forget_project_identities(id, &[identity.to_string()], false, cx);
+        self.forget_project_identities(id, &[identity.to_string()], None, cx);
     }
 
     /// Forget `names` of Project `id` in its table, each with the names
     /// merged into it (#1527 Decision 16). What the open members purge is
     /// taken before anything is erased (#1665): erasing one name can leave
     /// another with nothing left to erase, and it goes all the same.
-    /// `confirmed`: the members purge even when the table had nothing left
-    /// to erase.
+    /// `confirmed`: the group its prompt showed, one name's: the table
+    /// forgets it only while it is that group (#1706), else nothing is
+    /// erased and this answers `Changed`; the members purge even when the
+    /// table had nothing left to erase.
     fn forget_project_identities(
         &mut self,
         id: &str,
         names: &[String],
-        confirmed: bool,
+        confirmed: Option<&[NameId]>,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Forgot {
         let Some(table) = self.project_names(id) else {
-            return;
+            return Forgot::Done;
         };
-        let mut ids: Vec<String> = Vec::new();
-        for name in names {
+        let mut ids: Vec<String> = confirmed.map(<[_]>::to_vec).unwrap_or_default();
+        for name in names.iter().filter(|_| confirmed.is_none()) {
             for linked in self.name_group(id, name) {
                 if !ids.contains(&linked) {
                     ids.push(linked);
@@ -244,17 +269,22 @@ impl Workspace {
         // the members as they were.
         let before = table.revision();
         for name in names {
-            match table.forget(name) {
+            let forgot = match confirmed {
+                Some(shown) => table.forget_seen(name, shown),
+                None => table.forget(name),
+            };
+            match forgot {
                 Ok(()) | Err(NameError::Unknown(_) | NameError::Forgotten(_)) => {}
+                Err(NameError::Changed) if confirmed.is_some() => return Forgot::Changed,
                 Err(error) => {
                     self.notices.post(text::names_not_written(&error));
                     cx.notify();
-                    return;
+                    return Forgot::Failed;
                 }
             }
         }
-        if table.revision() == before && !confirmed {
-            return;
+        if table.revision() == before && confirmed.is_none() {
+            return Forgot::Done;
         }
         let exported = crate::names::exported(&table.table());
         let ids: Vec<String> = group.iter().map(|name| name.id.clone()).collect();
@@ -277,6 +307,7 @@ impl Workspace {
         // A reply on show restores with the names as they are now.
         self.refresh_reply_page(cx);
         cx.notify();
+        Forgot::Done
     }
 
     pub(in crate::workspace) fn show_project_page(
@@ -529,4 +560,14 @@ impl Workspace {
             })
             .unwrap_or_default()
     }
+}
+
+/// How a Forget of a Project's names ended.
+enum Forgot {
+    /// Erased, or nothing left to erase.
+    Done,
+    /// The group its prompt showed changed: nothing was erased (#1706).
+    Changed,
+    /// The table refused or couldn't keep it; its notice is posted.
+    Failed,
 }

@@ -689,6 +689,14 @@ impl Pending {
     /// owner's table already.
     fn write(&mut self, vault: &Vault) -> Result<Written, CoreError> {
         let _writes = vault.lock_writes();
+        let store = vault.store();
+        let id = self.place.id.clone().ok_or_else(changed_elsewhere)?;
+        let stored = store.document(&id)?;
+        if stored.revision != self.place.revision || stored.project != self.place.project {
+            return Err(changed_elsewhere());
+        }
+        // Another handle may write between the check above and the one
+        // under the Vault's lock below.
         #[cfg(test)]
         if let Some(hook) = (vault.during_save.lock())
             .unwrap_or_else(|e| e.into_inner())
@@ -696,43 +704,43 @@ impl Pending {
         {
             hook();
         }
-        let store = vault.store();
-        let id = self.place.id.clone().ok_or_else(changed_elsewhere)?;
-        let stored = store.document(&id)?;
-        if stored.revision != self.place.revision || stored.project != self.place.project {
-            return Err(changed_elsewhere());
-        }
         let project = match self.place.project.clone() {
             Some(project) => Some(self.dismiss_hints(vault, &project)?),
             None => None,
         };
         let ready = self.ready();
-        // Checked again under the Vault's own lock: another handle's write
-        // since is never overwritten (it is rewritten unchanged instead).
+        // Checked again under the Vault's own lock: another handle's move
+        // since writes nothing (#1706); its other write since is never
+        // overwritten (it is rewritten unchanged instead).
         let (revision, place) = (self.place.revision, self.place.project.clone());
         let mut moved = false;
-        let saved = store.update_document(&id, |record| {
-            if record.revision != revision || record.project != place {
-                moved = true;
-                return;
-            }
-            record.title.clone_from(&self.title);
-            record.origin = self.origin.into();
-            record.markdown.clone_from(&self.text);
-            record.notes.clone_from(&self.notes);
-            // An import's first save holds its converted text, even when
-            // that is empty. A record opened before its import finished
-            // stays waiting for its conversion.
-            if self.imported {
-                record.unconverted = false;
-            }
-            // `scanned`: all of its text was scanned.
-            record.scanned = self.scanned && !self.edits_unscanned;
-            record.review = Some(self.review.clone());
-            record.counts = Some(self.counts.into());
-            record.names_checked_by_hand = self.checked;
-            record.set_ready(ready);
-        })?;
+        let saved = store
+            .update_document_at(&id, place.as_deref(), |record| {
+                if record.revision != revision {
+                    moved = true;
+                    return;
+                }
+                record.title.clone_from(&self.title);
+                record.origin = self.origin.into();
+                record.markdown.clone_from(&self.text);
+                record.notes.clone_from(&self.notes);
+                // An import's first save holds its converted text, even when
+                // that is empty. A record opened before its import finished
+                // stays waiting for its conversion.
+                if self.imported {
+                    record.unconverted = false;
+                }
+                // `scanned`: all of its text was scanned.
+                record.scanned = self.scanned && !self.edits_unscanned;
+                record.review = Some(self.review.clone());
+                record.counts = Some(self.counts.into());
+                record.names_checked_by_hand = self.checked;
+                record.set_ready(ready);
+            })
+            .map_err(|error| match error {
+                mdoc_vault::VaultError::Moved => changed_elsewhere(),
+                error => error.into(),
+            })?;
         if moved {
             return Err(changed_elsewhere());
         }

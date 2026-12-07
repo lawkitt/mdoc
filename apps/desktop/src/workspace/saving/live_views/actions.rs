@@ -92,6 +92,7 @@ pub(in crate::workspace) fn load_from_vault(
     };
     let door = crate::review::ReviewDoor::Vault(
         (vault.names_of(id.as_str(), &owner)).map_err(|error| text::could_not_open(&error))?,
+        stored.project.clone(),
     );
     let seed = match &owner {
         mdoc_vault::Owner::Document(_) if stored.review.is_none() => {

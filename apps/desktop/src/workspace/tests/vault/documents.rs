@@ -1181,3 +1181,51 @@ fn names_that_did_not_join_join_at_the_next_write(cx: &mut TestAppContext) {
     assert!(saved.review.is_some_and(|review| review.applied.len() == 1));
     view.read_with(cx, |view, _| assert!(view.pii.vault_names().is_some()));
 }
+
+fn settle(cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+}
+
+/// #1706: a tab's write names the place its review opened in, checked
+/// under the Vault's lock. Another handle moved the document into a
+/// Project meanwhile: the write is refused with a notice, the tab keeps
+/// its edit, and the moved document is as the other handle left it.
+#[gpui::test]
+fn a_write_after_another_handle_moved_its_document_is_refused(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    settle(cx);
+    let view = active(&tabs, cx);
+    let id = view.read_with(cx, |view, _| match view.session.document.id() {
+        Some(DocumentId::Vault(id)) => id.as_str().to_string(),
+        other => panic!("not in the Vault: {other:?}"),
+    });
+    let root = vault(&tabs, cx).root().to_path_buf();
+    let other = Vault::open(&root, &[3; 32]).unwrap();
+    let brief = (other
+        .create_project(mdoc_vault::NewProject::default())
+        .unwrap())
+    .id;
+    other.move_document(&id, Some(&brief)).unwrap();
+    let before = other.document(&id).unwrap();
+
+    cx.simulate_input("my edit ");
+    settle(cx);
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    cx.update(|_, cx| {
+        let tabs = tabs.read(cx);
+        let notice = tabs.notices.message().unwrap();
+        assert!(notice.starts_with("Could not save"), "{notice}");
+        assert!(notice.contains("moved the document"), "{notice}");
+        assert!(tabs.tabs.unsaved.contains(&tab), "its edit is in no file");
+    });
+    assert!(text_of(&tabs, cx).contains("my edit"));
+    let after = other.document(&id).unwrap();
+    assert_eq!(
+        (after.revision, &after.markdown),
+        (before.revision, &before.markdown)
+    );
+    assert_eq!(after.project.as_deref(), Some(brief.as_str()));
+}

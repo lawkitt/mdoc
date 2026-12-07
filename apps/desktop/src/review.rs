@@ -158,14 +158,16 @@ pub(crate) enum ReviewDoor {
     /// A table in memory: a review with no Vault, or one loading.
     Memory(std::sync::Arc<mdoc_pii::local_names::LocalNames>),
     /// Its owner's table in the Vault, each action one transaction that
-    /// checks the document is still the owner's (`Vault::names_of`).
-    Vault(std::sync::Arc<dyn mdoc_pii::names::Names>),
+    /// checks the document is still the owner's (`Vault::names_of`); and
+    /// the Project it opened in (`None`: Unfiled), which its writes check
+    /// under the Vault's lock (#1706).
+    Vault(std::sync::Arc<dyn mdoc_pii::names::Names>, Option<String>),
 }
 impl ReviewDoor {
     fn attach(&self, review: &mut Review) {
         match self {
             Self::Memory(names) => names.attach(review),
-            Self::Vault(names) => review.set_names(names.clone()),
+            Self::Vault(names, _) => review.set_names(names.clone()),
         }
     }
 }
@@ -221,14 +223,23 @@ impl ReviewUi {
     pub(crate) fn memory_names(&self) -> Option<std::sync::Arc<mdoc_pii::local_names::LocalNames>> {
         match &self.door {
             ReviewDoor::Memory(names) => Some(names.clone()),
-            ReviewDoor::Vault(_) => None,
+            ReviewDoor::Vault(..) => None,
         }
     }
     /// Its owner's table in the Vault, through which a stored review
     /// reopens; none while it names in memory.
     pub(crate) fn vault_names(&self) -> Option<std::sync::Arc<dyn mdoc_pii::names::Names>> {
         match &self.door {
-            ReviewDoor::Vault(names) => Some(names.clone()),
+            ReviewDoor::Vault(names, _) => Some(names.clone()),
+            ReviewDoor::Memory(_) => None,
+        }
+    }
+    /// The Project its document was read in (`None`: Unfiled), which a
+    /// write of a Vault document checks (#1706). Naming in memory, it is
+    /// a document this window made, Unfiled until it joins its table.
+    pub(crate) fn vault_place(&self) -> Option<String> {
+        match &self.door {
+            ReviewDoor::Vault(_, place) => place.clone(),
             ReviewDoor::Memory(_) => None,
         }
     }
@@ -237,7 +248,7 @@ impl ReviewUi {
     /// the table refused for a forgotten name may have brought one in
     /// (#1533).
     pub(crate) fn drop_forgotten_aliases(&mut self) {
-        let ReviewDoor::Vault(names) = &self.door else {
+        let ReviewDoor::Vault(names, _) = &self.door else {
             return;
         };
         let retired: Vec<String> = (names.names().into_iter())

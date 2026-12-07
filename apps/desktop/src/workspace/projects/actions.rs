@@ -219,6 +219,12 @@ impl Workspace {
         else {
             return;
         };
+        // Its text was read elsewhere: another handle moved it since. It
+        // keeps the place it was read in, so its next write is refused
+        // rather than written into this Project (#1706).
+        if view.read(cx).pii.vault_place().as_deref() != Some(project.id.as_str()) {
+            return;
+        }
         // Its review names through its Project's table, each action one
         // transaction that checks it is still the Project's.
         let Some(vault) = self.vault.vault().cloned() else {
@@ -250,7 +256,10 @@ impl Workspace {
         let dismissed = project.dismissed_hints.clone();
         view.update(cx, |view, cx| {
             // Its new names take their ids and aliases from the Project.
-            view.pii.set_door(crate::review::ReviewDoor::Vault(door));
+            view.pii.set_door(crate::review::ReviewDoor::Vault(
+                door,
+                Some(link_id.clone()),
+            ));
             view.project.set_skip(skip);
             view.project.set_lists(lists);
             view.dismiss_project_hints(&dismissed, cx);
