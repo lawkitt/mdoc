@@ -2379,9 +2379,9 @@ fn a_document_opened_from_the_vault_names_through_its_table() {
     assert_eq!(wordings, ["Ann Lee", "Acme"]);
 }
 
-/// #1642: with the table on (`set_table_names`), a review opened from the
-/// Vault writes the names its Replace gives into its Project's table,
-/// through its document's door (`names_of`), before any save.
+/// #1642: a review opened from the Vault writes the names its Replace
+/// gives into its Project's table, through its document's door
+/// (`names_of`), before any save.
 #[test]
 fn a_replace_on_the_table_writes_its_names_there() {
     let scratch = Scratch::new();
