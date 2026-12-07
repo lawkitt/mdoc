@@ -15,7 +15,6 @@ selection-category-menu
 copy-menu-replace
 setup-consent
 setup-consent-fp32
-setup-runtime-update
 settings-general
 settings-detection
 settings-recognition

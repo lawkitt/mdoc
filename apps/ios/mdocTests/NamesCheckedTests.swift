@@ -155,10 +155,7 @@ final class NamesCheckedTests: XCTestCase {
     }
 
     /// A record saved not checked asks once, opened again too, and never
-    /// again after. (A record an older build saved Ready by hand reads the
-    /// same: `Vault::readiness` says NotReviewed, which the core's
-    /// `a_document_saved_ready_by_hand_before_the_check_asks_once` pins;
-    /// the app can't write one.)
+    /// again after.
     func testASavedRecordNotCheckedAsksOnce() throws {
         let (model, seeded) = try pasted()
         try model.session.saveChanges()

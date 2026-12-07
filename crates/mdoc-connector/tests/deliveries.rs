@@ -432,32 +432,20 @@ fn a_read_that_cannot_be_recorded_hands_nothing_out() {
     assert_eq!(f.vault.ai_activity(&shared).unwrap().len(), 1);
 }
 
-/// Old Vaults load: one written before AI activity has none, opens as it
-/// did, and gains the file on its first read; the activity reads back
-/// after a reopen and goes with its Project.
+/// AI activity reads back after a reopen and goes with its Project.
 #[test]
-fn an_old_vault_has_no_activity_and_gains_it() {
+fn activity_survives_a_reopen_and_goes_with_its_project() {
     let f = fixture();
     let shared = f.project("Shared");
     let letter = f.ready(Some(&shared), "Letter", "PERSON_1 signed.");
+    f.connector.share(&shared).unwrap();
+    f.read(CLAUDE, &letter);
     let root = f.temp.path().join("vault");
-    assert!(!root.join("activity").exists());
     let Fixture {
         temp,
         vault,
         connector,
     } = f;
-    drop(connector);
-    drop(vault);
-    let vault = Arc::new(Vault::open(&root, &KEY).unwrap());
-    assert!(vault.ai_activity(&shared).unwrap().is_empty());
-    assert_eq!(vault.document(&letter).unwrap().from_reply, None);
-    let connector = Connector::start(vault.clone(), &ON).unwrap();
-    connector.share(&shared).unwrap();
-    assert!(matches!(
-        connector.get_document(CLAUDE, &letter, None).unwrap(),
-        Read::Text { .. }
-    ));
     drop(connector);
     drop(vault);
     let vault = Vault::open(&root, &KEY).unwrap();

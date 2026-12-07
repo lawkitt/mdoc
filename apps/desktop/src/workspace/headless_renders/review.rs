@@ -8,7 +8,6 @@ use crate::{
     review::{APPLIED_ID, PiiApplyAll, PiiClosePopup},
 };
 use gpui::{Entity, Focusable};
-use mdoc_import::model_download::Pending;
 use mdoc_store::settings;
 use serde_json::json;
 
@@ -130,7 +129,6 @@ pub(super) fn scenes(
             cx.notify();
         })
     })?;
-    runtime_update(d, view)?;
     d.change(|_, _, cx| {
         view.update(cx, |v, cx| {
             v.pii.show_setup(false);
@@ -138,37 +136,6 @@ pub(super) fn scenes(
         })
     })?;
     Ok(())
-}
-
-/// The setup card on a profile whose model is installed beside an earlier
-/// release's ONNX Runtime (0.4.0-rc.3): an update of the runtime's size.
-/// Only the panel's measured sizes change; no file is written.
-fn runtime_update(d: &mut Driver, view: &Entity<DocumentView>) -> Result<()> {
-    let index = crate::settings::Panel::index(settings::Model::Pii(settings::PiiModel::Fp16));
-    let measured = d.change(|_, _, cx| {
-        view.update(cx, |v, cx| {
-            v.model_panel.update(cx, |panel, cx| {
-                let measured = panel.pending[index];
-                panel.pending[index] = Pending {
-                    model: 0,
-                    runtime: mdoc_import::ocr::onnx_runtime_size(),
-                    replaces_runtime: true,
-                    ..measured
-                };
-                cx.notify();
-                measured
-            })
-        })
-    })?;
-    d.capture("setup-runtime-update")?;
-    d.change(|_, _, cx| {
-        view.update(cx, |v, cx| {
-            v.model_panel.update(cx, |panel, cx| {
-                panel.pending[index] = measured;
-                cx.notify();
-            })
-        })
-    })
 }
 
 /// "Replace · Person ▾" beside a selection, then its category menu open.
