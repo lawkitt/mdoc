@@ -618,10 +618,17 @@ impl Mapping {
                 .map(|(_, e, alias, custom)| single(e, alias, *custom))
                 .collect(),
         );
+        // An alias as written names its holder: the matcher reads a looser
+        // spelling of a generated alias first (names-replies.md).
+        let mut exact: HashMap<&str, usize> = HashMap::new();
+        for (at, (_, _, alias, _)) in entries.iter().enumerate() {
+            exact.entry(alias.as_str()).or_insert(at);
+        }
         let mut bindings: Vec<Binding> = Vec::new();
         let mut tokens: Vec<NameToken> = Vec::new();
         for token in map.tokens(reply) {
-            let read = token.identity.map(|at| entries[at]);
+            let written = reply.get(token.range.clone()).and_then(|t| exact.get(t));
+            let read = written.copied().or(token.identity).map(|at| entries[at]);
             let name = read.map(|(identity, _, alias, custom)| {
                 match bindings.iter().find(|b| b.alias == *alias) {
                     Some(binding) => binding.identity.clone(),
@@ -700,18 +707,24 @@ impl Mapping {
     /// the alias the token holds; one gone or forgotten names no one.
     fn named_reply_map(&self, reply: &crate::Reply) -> ReplyMap {
         let mut used: Vec<ExportedIdentity> = Vec::new();
+        // Each name read once, its root exported once: a reply may hold
+        // one alias thousands of times.
+        let mut read: HashMap<&str, Option<usize>> = HashMap::new();
+        let mut roots: HashMap<String, Option<usize>> = HashMap::new();
         let tokens = (reply.tokens.iter().flatten())
             .map(|token| {
                 let index = token.name.as_deref().and_then(|name| {
-                    let identity = self.export_of(&self.bound(name)?.id)?;
-                    let found = used.iter().position(|u| u.id == identity.id);
-                    Some(found.unwrap_or_else(|| {
-                        let alias = (reply.markdown.get(token.start..token.end))
-                            .unwrap_or(identity.alias.as_str())
-                            .to_owned();
-                        used.push(single(&identity, &alias, identity.custom));
-                        used.len() - 1
-                    }))
+                    *read.entry(name).or_insert_with(|| {
+                        let root = self.bound(name)?.id.clone();
+                        *roots.entry(root).or_insert_with_key(|root| {
+                            let identity = self.export_of(root)?;
+                            let alias = (reply.markdown.get(token.start..token.end))
+                                .unwrap_or(identity.alias.as_str())
+                                .to_owned();
+                            used.push(single(&identity, &alias, identity.custom));
+                            Some(used.len() - 1)
+                        })
+                    })
                 });
                 (token.start..token.end, index)
             })

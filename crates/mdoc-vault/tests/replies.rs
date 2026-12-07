@@ -1129,6 +1129,40 @@ fn a_reply_saved_before_reads_and_one_saved_now_names() {
     );
 }
 
+/// #1676 review: a token that is an alias as written names that alias's
+/// holder, though a looser reading of it is another's generated alias
+/// (docs/specs/names-replies.md, Reading its tokens).
+#[test]
+fn a_token_names_the_holder_of_its_alias_as_written() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let mut boris = person("PERSON-1", &["Boris Ivanov"]);
+    boris.custom = true;
+    let anna = person("PERSON_1", &["Anna Petrova"]);
+    let note = unfiled(&vault, "PERSON_1 and PERSON-1.", &[anna, boris]);
+    let mapping = vault.document(&note).unwrap().mapping;
+    let id = |alias: &str| mapping.identity_named(alias).unwrap().id.clone();
+    let from = SharedFrom::Document(note.clone());
+    let text = "PERSON-1 agrees with PERSON_1.";
+    let saved = vault
+        .save_shared_reply(&from, "Reply".into(), None, text.into())
+        .unwrap();
+    let names: Vec<_> = (saved.tokens.iter().flatten())
+        .map(|token| (&text[token.start..token.end], token.name.clone()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("PERSON-1", Some(id("PERSON-1"))),
+            ("PERSON_1", Some(id("PERSON_1")))
+        ]
+    );
+    assert_eq!(
+        mapping.saved_reply_map(&saved).restore(text).text,
+        "Boris Ivanov agrees with Anna Petrova."
+    );
+}
+
 /// Review of #1530, round 2, finding 4: a reply bound to an id that a new
 /// one replaced (another document's Not a name emptied it, and this one
 /// still calls the wording a name) restores with the new one; a forgotten
