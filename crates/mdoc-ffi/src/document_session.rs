@@ -1733,6 +1733,86 @@ mod tests {
         assert!(reopened.link_hints.is_empty());
     }
 
+    /// × on a merge hint in an Unfiled document stays in its open review,
+    /// and Move to New Project takes it into the new Project: reopened
+    /// there, the document no longer shows it.
+    #[test]
+    fn an_unfiled_dismissal_goes_into_its_new_project() {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let session = session("Maya Bennett met Ms Bennett.", "Letter");
+        select(&session, "Maya Bennett");
+        select(&session, "Ms Bennett");
+        let mut snapshot = session.snapshot().unwrap();
+        if snapshot.identities.len() == 1 {
+            snapshot = session
+                .new_alias(range_of(&snapshot, "Ms Bennett", 0))
+                .unwrap();
+        }
+        let hint = snapshot.link_hints[0].clone();
+        session.dismiss_hint(hint.from, hint.into).unwrap();
+        session.replace_all().unwrap();
+        let saved = session.save_into_vault(vault.clone()).unwrap();
+        assert!(saved.project.is_none());
+        let moved = session
+            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
+            .unwrap();
+        let project = moved.project.unwrap();
+        assert_eq!(
+            vault
+                .store()
+                .project(&project.id)
+                .unwrap()
+                .dismissed_hint_ids
+                .len(),
+            1
+        );
+        let reopened = session.open_from_vault(vault.clone(), saved.id).unwrap();
+        assert_eq!(reopened.identities.len(), 2);
+        assert!(reopened.link_hints.is_empty());
+    }
+
+    /// A move into a new Project takes only the dismissals of its own
+    /// names: one another document of its Project made stays behind.
+    #[test]
+    fn a_move_leaves_another_documents_dismissal_behind() {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap();
+        let named = |text: &str, title: &str, names: [&str; 2]| {
+            let session = session(text, title);
+            session
+                .join_project(vault.clone(), project.id.clone())
+                .unwrap();
+            for name in names {
+                select(&session, name);
+            }
+            let snapshot = session.snapshot().unwrap();
+            if snapshot.identities.len() == 1 {
+                session.new_alias(range_of(&snapshot, names[1], 0)).unwrap();
+            }
+            session
+        };
+        let first = named(
+            "Maya Bennett met Ms Bennett.",
+            "Letter",
+            ["Maya Bennett", "Ms Bennett"],
+        );
+        let hint = first.snapshot().unwrap().link_hints[0].clone();
+        first.dismiss_hint(hint.from, hint.into).unwrap();
+        first.replace_all().unwrap();
+        first.save_into_vault(vault.clone()).unwrap();
+        let second = named("Bob Hart met Mr Hart.", "Memo", ["Bob Hart", "Mr Hart"]);
+        second.replace_all().unwrap();
+        second.save_into_vault(vault.clone()).unwrap();
+
+        let moved = second
+            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
+            .unwrap();
+        let fresh = vault.store().project(&moved.project.unwrap().id).unwrap();
+        assert!(fresh.dismissed_hint_ids.is_empty());
+    }
+
     /// A merge hint only suggests: replacing, saving and reopening leave
     /// the two people apart until the user merges them.
     #[test]

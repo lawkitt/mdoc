@@ -568,6 +568,38 @@ final class RealCoreTests: XCTestCase {
         XCTAssertNeutralShareName(handOff.fileName, asFile: true)
     }
 
+    /// × on a merge hint in an Unfiled document goes with it into a new
+    /// Project: reopened there, it shows no hint (#1704).
+    func testAnUnfiledDismissalGoesIntoItsNewProject() throws {
+        let core = try core()
+        let session = try core.library.importDocument(
+            .text("Maya Bennett met Ms Bennett."), title: "Letter", into: nil)
+        _ = try session.recognize(observer: TestObserver())
+        var snapshot = session.snapshot()
+        for name in ["Maya Bennett", "Ms Bennett"] {
+            let text = snapshot.markdown
+            let range = try XCTUnwrap(text.range(of: name))
+            let start = text.utf8.distance(from: text.utf8.startIndex, to: range.lowerBound)
+            snapshot = try session.markSelection(SourceRange(start: start, end: start + name.utf8.count), as: .person)
+        }
+        if snapshot.identities.count == 1 {
+            // Propagation joined the short form: split it off.
+            let short = try XCTUnwrap(snapshot.candidates.first { $0.original == "Ms Bennett" })
+            snapshot = try session.newAlias(short.id)
+        }
+        let hint = try XCTUnwrap(snapshot.mergeHints.first)
+        XCTAssertTrue(try session.dismissHint(hint).mergeHints.isEmpty)
+        _ = try session.replaceAllPending()
+        try core.library.saveChanges()
+
+        let moved = try core.library.moveDocument(session.id, to: .newProject(name: "Fresh"))
+        XCTAssertEqual(moved.to?.name, "Fresh")
+        let reopened = session.snapshot()
+        XCTAssertEqual(reopened.projectID, moved.to?.id)
+        XCTAssertEqual(reopened.identities.count, 2)
+        XCTAssertTrue(reopened.mergeHints.isEmpty)
+    }
+
     /// A fresh import is never Ready before a scan on a phone that can find
     /// names, even before the name finder is installed. Below the floor it
     /// is, with its names decided by hand, but only once the user said "I

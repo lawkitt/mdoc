@@ -28,6 +28,7 @@ use crate::{
     CoreError,
     document_session::{Category, DocumentOrigin, DocumentPhase},
 };
+use mdoc_pii::names::NameId;
 use mdoc_vault::{
     Colour, DocumentSummary, MoveUndo, Moved, NewProject, Owner, Project, VaultError,
 };
@@ -377,22 +378,16 @@ impl Vault {
         self.moved(moved)
     }
 
-    /// `move_document` into a new Project named `name`.
+    /// `move_document` into a new Project named `name`. Android's path
+    /// until it moves to the session method
+    /// (`DocumentSession::move_to_new_project_in_vault`); carries no
+    /// dismissals.
     pub fn move_document_to_new_project(
         &self,
         id: String,
         name: String,
     ) -> Result<DocumentMove, CoreError> {
-        let name = project_name(&name)?;
-        let _writes = self.lock_writes();
-        let moved = self.store.move_document_to_new_project(
-            &id,
-            NewProject {
-                name,
-                ..NewProject::default()
-            },
-        )?;
-        self.moved(moved)
+        self.move_to_new_project(&id, &name, Vec::new())
     }
 
     /// Undo of a move (`DocumentMove::undo`): the document moves back and
@@ -500,6 +495,28 @@ impl Vault {
     /// cleared the document's counts, and they stay cleared until its next
     /// save: lists read it from its record meanwhile, so they see it is not
     /// Ready until then (#1292).
+    /// Document `id` into a new Project named `name`, which keeps the
+    /// merge hints `dismissed` there.
+    pub(crate) fn move_to_new_project(
+        &self,
+        id: &str,
+        name: &str,
+        dismissed: Vec<(NameId, NameId)>,
+    ) -> Result<DocumentMove, CoreError> {
+        let name = project_name(name)?;
+        let _writes = self.lock_writes();
+        let new = NewProject {
+            name,
+            ..NewProject::default()
+        };
+        let moved = self
+            .store
+            .move_document_to_new_project_with(id, new, |project| {
+                project.dismissed_hint_ids = dismissed;
+            })?;
+        self.moved(moved)
+    }
+
     fn moved(&self, moved: Moved) -> Result<DocumentMove, CoreError> {
         let document = moved.document;
         let mut undo = self.lock_undo();
