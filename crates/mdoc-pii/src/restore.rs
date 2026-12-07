@@ -48,6 +48,53 @@ pub fn parse_alias(value: &str) -> Option<(Category, u64)> {
     (number <= MAX_ALIAS_NUMBER).then_some((category, number))
 }
 
+/// Each identity's group's primary wording (names-replies.md, Restoring):
+/// the fullest wording of the name it shows as, the entry whose
+/// `absorbed` holds it, followed to the end; when that name has none, the
+/// fullest over the names merged into it. Fullest by
+/// [`crate::view::wording_rank`], then the lowest number.
+fn group_primaries(identities: &[ExportedIdentity]) -> Vec<Option<Arc<str>>> {
+    let at: HashMap<&str, usize> = (identities.iter().enumerate())
+        .map(|(index, identity)| (identity.id.as_str(), index))
+        .collect();
+    let mut into: Vec<Option<usize>> = vec![None; identities.len()];
+    for (index, identity) in identities.iter().enumerate() {
+        for id in &identity.absorbed {
+            if let Some(&member) = at.get(id.as_str()) {
+                if member != index {
+                    into[member] = Some(index);
+                }
+            }
+        }
+    }
+    let shown = |mut index: usize| {
+        for _ in 0..identities.len() {
+            match into[index] {
+                Some(next) => index = next,
+                None => break,
+            }
+        }
+        index
+    };
+    let roots: Vec<usize> = (0..identities.len()).map(shown).collect();
+    let fullest = |originals: &mut dyn Iterator<Item = &Arc<str>>| {
+        (originals.enumerate())
+            .max_by_key(|(i, o)| (crate::view::wording_rank(o), std::cmp::Reverse(*i)))
+            .map(|(_, o)| o.clone())
+    };
+    (0..identities.len())
+        .map(|index| {
+            let root = roots[index];
+            fullest(&mut identities[root].originals.iter()).or_else(|| {
+                let mut members = (0..identities.len())
+                    .filter(|&m| m != root && roots[m] == root)
+                    .flat_map(|m| identities[m].originals.iter());
+                fullest(&mut members)
+            })
+        })
+        .collect()
+}
+
 /// Alias lookup for one source document's identities.
 #[derive(Clone, Debug, Default)]
 pub struct RestoreMap {
@@ -59,14 +106,12 @@ pub struct RestoreMap {
 }
 impl RestoreMap {
     pub fn new(identities: Vec<ExportedIdentity>) -> Self {
+        let primaries = group_primaries(&identities);
         let wordings = identities
             .iter()
-            .map(|identity| {
-                let primary = identity
-                    .originals
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| "".into());
+            .zip(primaries)
+            .map(|(identity, primary)| {
+                let primary = primary.unwrap_or_else(|| "".into());
                 match crate::view::wording(&primary) {
                     std::borrow::Cow::Owned(read)
                         if !matches!(identity.category, Category::Url | Category::Email) =>
@@ -163,7 +208,7 @@ impl RestoreMap {
         });
         tokens
     }
-    /// Replace every known alias in `text` with its identity's primary wording.
+    /// Replace every known alias in `text` with its group's primary wording.
     pub fn restore(&self, text: &str) -> Restoration {
         let mut edits = Vec::new();
         let mut sources = Vec::new();
