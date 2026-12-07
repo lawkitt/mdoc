@@ -124,6 +124,8 @@ pub(super) struct Saved {
     /// Its mentions' ids.
     pub ids: Vec<(Range<usize>, u64)>,
     pub text_revision: u64,
+    /// The table revision its text was brought in line with (#1696).
+    pub rendered: u64,
 }
 
 impl ReviewText {
@@ -144,6 +146,7 @@ impl ReviewText {
             step: self.step.clone(),
             ids: self.ids.saved(),
             text_revision: self.text_revision,
+            rendered: self.rendered,
         });
         // Redo's states stay retained while the change runs, so one it
         // refuses finds them whole (round 2, P1-1 of the review on #1654).
@@ -162,6 +165,7 @@ impl ReviewText {
             self.text = base.text;
             self.ids.restore(base.ids);
             self.text_revision = base.text_revision;
+            self.rendered = base.rendered;
             self.travel(failed, base.history);
             return result;
         }
@@ -213,12 +217,14 @@ impl ReviewText {
             step: std::mem::replace(&mut self.step, previous.step),
             ids: self.ids.saved(),
             text_revision: std::mem::replace(&mut self.text_revision, previous.text_revision),
+            rendered: std::mem::replace(&mut self.rendered, previous.rendered),
         };
         self.ids.restore(previous.ids);
         let before = current.history;
         self.redo.push(current);
         self.travel(before, previous.history);
         self.reconcile(true);
+        self.render_followed();
         // A wording whose every mark it took back is left off until marked
         // again (#1527 Decision 55). Redo needs no call: its mark ends it.
         self.review.took_back(marked);
@@ -237,12 +243,14 @@ impl ReviewText {
             step: std::mem::replace(&mut self.step, next.step),
             ids: self.ids.saved(),
             text_revision: std::mem::replace(&mut self.text_revision, next.text_revision),
+            rendered: std::mem::replace(&mut self.rendered, next.rendered),
         };
         self.ids.restore(next.ids);
         let before = current.history;
         self.undo.push(current);
         self.travel(before, next.history);
         self.reconcile(false);
+        self.render_followed();
         true
     }
 
@@ -271,11 +279,19 @@ impl ReviewText {
         if refused && undone {
             self.redo.clear();
         }
+        if (self.review.alias_corrections(&self.text)).is_ok_and(|plans| !plans.is_empty()) {
+            self.redo.clear();
+            self.correct_aliases();
+        }
+    }
+
+    /// The text takes its names' aliases now, in place of this state: no
+    /// step, so Undo goes on to the state before and Redo stays.
+    pub(super) fn correct_aliases(&mut self) {
         let plans = (self.review.alias_corrections(&self.text)).unwrap_or_default();
         if plans.is_empty() {
             return;
         }
-        self.redo.clear();
         self.sync_ids();
         self.base = Some(Saved {
             history: self.history,
@@ -283,10 +299,13 @@ impl ReviewText {
             step: self.step.clone(),
             ids: self.ids.saved(),
             text_revision: self.text_revision,
+            rendered: self.rendered,
         });
         self.edits.clear();
         let _ = self.commit_plans(&plans, None);
         self.base = None;
+        // Its own transaction leaves discovery owed, as any edit does.
+        self.refresh();
     }
 
     /// The review follows the editor to state `after`, whose text is set.

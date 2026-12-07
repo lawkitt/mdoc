@@ -742,6 +742,13 @@ impl Vault {
     /// Where a review of `document` (`None`: not saved yet) in `owner`
     /// finds its names: `owner`'s table in the Vault, each action checking
     /// that `document` is still `owner`'s (#1642).
+    /// Reads `owner`'s table as stored, so its doors show what another
+    /// handle changed (Decision 35, #1696).
+    pub(crate) fn reload_table(&self, owner: &Owner) -> Result<(), CoreError> {
+        self.store.names(owner)?.reload()?;
+        Ok(())
+    }
+
     pub(crate) fn door_for(
         &self,
         document: Option<&str>,
