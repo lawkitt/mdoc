@@ -261,7 +261,20 @@ impl ReviewText {
         let door = self.numbers.clone();
         let names = door.names();
         let alias = |id: &str| names.shown(id).map(|name| name.alias);
-        let (saved, text) = saved.translated(&self.text, by, &alias);
+        // A reopen or an admission is no move: what it leaves off stays
+        // left off, under the names `by` gives (#1527 Decision 55).
+        let left_off: Vec<mdoc_pii::names::NameRef> = (saved.left_off.iter())
+            .filter_map(|at| {
+                (by.wordings.get(at).cloned()).or_else(|| {
+                    (by.names.get(&at.name)).map(|name| mdoc_pii::names::NameRef {
+                        name: name.clone(),
+                        wording: at.wording,
+                    })
+                })
+            })
+            .collect();
+        let (mut saved, text) = saved.translated(&self.text, by, &alias);
+        saved.left_off = left_off;
         if text != self.text {
             let dismissed = std::mem::take(&mut self.dismissed);
             *self = Self::new(text);

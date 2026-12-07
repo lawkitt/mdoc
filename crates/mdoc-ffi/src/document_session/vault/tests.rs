@@ -1684,7 +1684,6 @@ fn below_the_floor_keep_on_a_later_proposed_name_keeps_its_mentions() {
 /// in its Unfiled document; its alias stays for a reply, and Redo knows the
 /// name again.
 #[test]
-#[ignore = "#1694: marks() counts replaced occurrences only; a hand mark undone while proposed is not left off"]
 fn an_undone_mark_that_was_saved_is_no_known_name() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
@@ -1791,7 +1790,6 @@ fn a_reply_to_an_undone_mark_restores_after_a_move_is_undone() {
 /// Codex on #1465: a mark renamed before its first save is left off, once
 /// both are undone, under the alias the Vault knows, reopened too.
 #[test]
-#[ignore = "#1694: marks() counts replaced occurrences only; a hand mark undone while proposed is not left off"]
 fn an_undone_renamed_mark_is_no_known_name() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
