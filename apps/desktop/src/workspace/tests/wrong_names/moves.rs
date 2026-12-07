@@ -88,10 +88,7 @@ fn shown_as(
     wordings: &[&str],
 ) -> Vec<(String, String)> {
     let mapping = project_rows(tabs, cx, id);
-    fn root<'a>(
-        mapping: &'a [mdoc_vault::Identity],
-        mut name: &'a mdoc_vault::Identity,
-    ) -> &'a str {
+    fn root<'a>(mapping: &'a [NameRow], mut name: &'a NameRow) -> &'a str {
         while let Some(next) =
             (name.merged_into.as_ref()).and_then(|into| mapping.iter().find(|j| &j.id == into))
         {
