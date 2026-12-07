@@ -15,7 +15,7 @@ use crate::{
     shelf::{self, OpenTab, Outbound, ShelfDocument, ShelfKey, StoredDocument},
 };
 use gpui::{App, Context, Window};
-use mdoc_pii::restore::ExportedIdentity;
+use mdoc_pii::restore::Restorable;
 use mdoc_store::{
     document_id::{DocumentId, VaultId},
     settings,
@@ -180,7 +180,10 @@ impl Workspace {
             }
             None => (mdoc_vault::Owner::Document(summary.id.clone()), None),
         };
-        let names = vault.names(&owner).ok()?.table().exported();
+        let names = Restorable {
+            names: vault.names(&owner).ok()?.table().views(),
+            pending: Vec::new(),
+        };
         // Checked against names the Vault doesn't hold yet, it could leave
         // with one of them as written.
         let unwritten = self.projects.moving.contains(&id)
@@ -349,7 +352,7 @@ fn open_tab<'a>(
     id: u64,
     view: &'a DocumentView,
     title: &'a str,
-    names: &[ExportedIdentity],
+    names: &Restorable,
     cx: &'a App,
 ) -> Option<OpenTab<'a>> {
     let review = view.pii.review();
@@ -371,7 +374,7 @@ fn open_tab<'a>(
             .collect(),
         pending: view.pending(),
         checking: review.awaiting_discovery() || review.edits_unscanned(),
-        names: names.to_vec(),
+        names: names.clone(),
         project: view.project.link().cloned(),
         edited: view.lifecycle.edited_at().unwrap_or(SystemTime::UNIX_EPOCH),
         stored: None,

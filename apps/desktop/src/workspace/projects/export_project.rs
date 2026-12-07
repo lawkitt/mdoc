@@ -22,7 +22,7 @@ pub(in crate::workspace) struct Export {
 #[cfg(test)]
 pub(in crate::workspace) struct ExportSeen {
     pub(in crate::workspace) folder: PathBuf,
-    pub(in crate::workspace) names: Vec<mdoc_pii::restore::ExportedIdentity>,
+    pub(in crate::workspace) names: Vec<mdoc_pii::names::NameView>,
     /// Each member's id, title, Markdown and notes.
     pub(in crate::workspace) documents: Vec<(String, String, String, String)>,
 }
@@ -187,7 +187,7 @@ impl Workspace {
     #[cfg(test)]
     fn saw_export(&mut self, vault: &mdoc_vault::Vault, project: &str, folder: PathBuf) {
         let names = (vault.names(&mdoc_vault::Owner::Project(project.to_string())))
-            .map(|names| names.table().exported())
+            .map(|names| names.table().views())
             .unwrap_or_default();
         let documents = (vault.documents_in(Some(project)).into_iter())
             .filter_map(|summary| vault.document(&summary.id).ok())

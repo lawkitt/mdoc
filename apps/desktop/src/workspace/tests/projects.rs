@@ -1911,8 +1911,8 @@ fn a_proposal_applied_while_a_move_waits_restores_to_its_person(cx: &mut TestApp
     cx.run_until_parked();
     let document = stored(&tabs, cx, tab);
     assert_eq!(document.project.as_deref(), Some(to.as_str()));
-    let names = table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(to.clone()));
-    let restored = mdoc_pii::restore::RestoreMap::new(names)
+    let names = table_views(&vault(&tabs, cx), mdoc_vault::Owner::Project(to.clone()));
+    let restored = mdoc_pii::restore::RestoreMap::from_names(names)
         .restore_in_place(&document.markdown)
         .text;
     assert_eq!(restored, "Anna Petrova wrote.", "{}", document.markdown);
@@ -2097,12 +2097,12 @@ fn a_move_numbers_against_another_members_new_name(cx: &mut TestAppContext) {
         tabs.move_tab(moved, Some(project.clone()), window, cx);
     });
     settle(cx);
-    let names = table_names(
+    let names = table_views(
         &vault(&tabs, cx),
         mdoc_vault::Owner::Project(project.clone()),
     );
     let restore = |markdown: &str| {
-        mdoc_pii::restore::RestoreMap::new(names.clone())
+        mdoc_pii::restore::RestoreMap::from_names(names.clone())
             .restore_in_place(markdown)
             .text
     };

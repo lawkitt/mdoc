@@ -13,21 +13,32 @@ use mdoc_pii::{
 };
 
 impl DocumentView {
-    /// Forget the names `ids` (one and those merged into it) in this tab
-    /// after its table forgot them: their occurrences stay replaced.
-    pub(crate) fn forget_names(
-        &mut self,
-        ids: &[String],
-        originals: &[String],
-        cx: &mut Context<Self>,
-    ) {
+    /// Forget here the names its table forgot (one and those merged into
+    /// it), whose wordings were `originals`: their occurrences stay
+    /// replaced.
+    pub(crate) fn forget_names(&mut self, originals: &[String], cx: &mut Context<Self>) {
         self.pii.cancel();
-        for id in ids {
-            self.pii.review.forget_project_identity(id);
-        }
+        self.pii.review.follow_forgotten();
         self.pii.mapping.forget_project_originals(originals);
         self.review_changed(cx);
         self.follow_names(cx);
+    }
+    /// Its table forgets the name called `alias`, whose wordings were
+    /// `originals`, and this tab follows (tests).
+    #[cfg(test)]
+    pub(crate) fn forget_in_table(
+        &mut self,
+        alias: &str,
+        originals: &[String],
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.key_of(alias);
+        self.pii
+            .review
+            .names()
+            .forget(&key)
+            .expect("its table forgets it");
+        self.forget_names(originals, cx);
     }
     /// The key of this tab's identity called `alias` (tests).
     #[cfg(test)]

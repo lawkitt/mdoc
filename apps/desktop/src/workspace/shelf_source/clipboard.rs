@@ -4,7 +4,7 @@
 use super::{Workspace, open_tab};
 use crate::shelf::ShelfDocument;
 use gpui::App;
-use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
+use mdoc_pii::restore::{Restorable, RestoreMap};
 
 /// Whose names the shelf's clipboard rows use: a Project, or an open tab
 /// outside one through its live mapping. Never mixed.
@@ -33,7 +33,7 @@ impl ClipboardSource {
 
 /// The names a clipboard row may use.
 pub(crate) enum ClipboardNames {
-    Names(Vec<ExportedIdentity>),
+    Names(Restorable),
     /// The Vault's key is not open: "Unlock in mdoc…".
     Locked,
     /// The Project or tab is gone.
@@ -76,7 +76,11 @@ impl Workspace {
     /// a person.
     fn project_source(&self, id: &str, name: &str) -> ClipboardSource {
         let name = match self.projects.project(id) {
-            Some(_) => RestoreMap::new(self.project_known(id)).pseudonymize(name).0,
+            Some(_) => {
+                RestoreMap::from_names(self.project_known(id))
+                    .pseudonymize(name)
+                    .0
+            }
             None => name.to_string(),
         };
         ClipboardSource::Project {
@@ -104,12 +108,15 @@ impl Workspace {
     pub(crate) fn clipboard_names(&self, source: &ClipboardSource, cx: &App) -> ClipboardNames {
         match source {
             ClipboardSource::Project { id, .. } => match self.projects.project(id) {
-                Some(_) => ClipboardNames::Names(self.project_known(id)),
+                Some(_) => ClipboardNames::Names(Restorable {
+                    names: self.project_known(id),
+                    pending: Vec::new(),
+                }),
                 None if self.vault.needs_key() => ClipboardNames::Locked,
                 None => ClipboardNames::Gone,
             },
             ClipboardSource::Tab { id, .. } => match self.tabs.get(*id).and_then(|t| t.view()) {
-                Some(view) => ClipboardNames::Names(view.read(cx).pii.review().known_names()),
+                Some(view) => ClipboardNames::Names(view.read(cx).door_names()),
                 None => ClipboardNames::Gone,
             },
         }

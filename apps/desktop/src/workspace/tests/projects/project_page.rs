@@ -613,12 +613,12 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
         let identities = view.read(cx).pii.review().known_names();
         assert!(
             (identities.iter())
-                .any(|identity| identity.alias == "PERSON_3" && identity.wording() == "Carol")
+                .any(|identity| identity.alias == "PERSON_3" && &*identity.originals[0] == "Carol")
         );
     });
     assert!(
         (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
-            .any(|identity| identity.alias == "PERSON_3" && identity.wording() == "Carol")
+            .any(|identity| identity.alias == "PERSON_3" && &*identity.originals[0] == "Carol")
     );
 }
 

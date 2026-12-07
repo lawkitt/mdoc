@@ -14,7 +14,10 @@ use crate::{
     names::{self, NamesTable, Owner},
     records::Document,
 };
-use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
+use mdoc_pii::{
+    names::NameView,
+    restore::{ExportedIdentity, RestoreMap},
+};
 use sha2::Digest;
 use std::ops::Range;
 
@@ -117,7 +120,7 @@ impl Document {
                 sent.replace_range(range, &blank);
             }
         }
-        match RestoreMap::new(known.counted()).known_names(&sent) {
+        match RestoreMap::from_names(known.counted()).known_names(&sent) {
             0 if saved == fingerprint(&self.markdown) => Readiness::Ready,
             0 => Readiness::ChangedSinceReview,
             missed => Readiness::NamesNotReplaced(missed),
@@ -129,8 +132,10 @@ impl Document {
 struct Known {
     /// Every wording of its owner's table but those it marked Not a name.
     identities: Vec<ExportedIdentity>,
-    /// Every one, for the aliases a reopened document relinks.
-    exported: Vec<ExportedIdentity>,
+    /// Every name of the table as its door reads it, each with the name it
+    /// shows as: what a text it sends may not hold written out, and the
+    /// aliases a reopened document relinks.
+    names: Vec<(NameView, String)>,
     /// The revision of the table read.
     revision: u64,
     /// The edits that make each replaced occurrence the alias its name
@@ -160,9 +165,22 @@ impl Known {
             .collect()
     }
 
-    /// Every name a text it sends may not hold written out.
-    fn counted(&self) -> Vec<ExportedIdentity> {
-        self.without_left_off(&self.exported)
+    /// Every name a text it sends may not hold written out, without the
+    /// wordings it may leave off now, each in its own group only.
+    fn counted(&self) -> Vec<NameView> {
+        (self.names.iter())
+            .map(|(name, shown)| {
+                let mut name = name.clone();
+                let left = |o: &str| (self.left_off.iter()).any(|(g, w)| g == shown && w == o);
+                name.wordings.retain(|(_, wording)| !left(wording));
+                name
+            })
+            .collect()
+    }
+
+    /// Every name of the table as its door reads it.
+    fn views(&self) -> Vec<NameView> {
+        self.names.iter().map(|(name, _)| name.clone()).collect()
     }
 }
 
@@ -204,8 +222,13 @@ impl Known {
     /// a name (`not_names`), which the table keeps for another document's
     /// sake, as it reopens without them.
     fn of(table: &NamesTable, not_names: &[String]) -> Self {
-        let exported = table.exported();
-        let identities = (exported.iter().cloned())
+        let names = (table.views().into_iter())
+            .map(|name| {
+                let shown = table.shown_id(&name.id).unwrap_or(&name.id).to_string();
+                (name, shown)
+            })
+            .collect();
+        let identities = (table.exported().into_iter())
             .filter_map(|mut identity| {
                 (identity.originals).retain(|o| !not_names.iter().any(|w| w == o.as_ref()));
                 (!identity.originals.is_empty()).then_some(identity)
@@ -213,7 +236,7 @@ impl Known {
             .collect();
         Self {
             identities,
-            exported,
+            names,
             revision: table.revision,
             render: Some(Vec::new()),
             exempt: Vec::new(),
@@ -486,7 +509,7 @@ fn checked_for_ai(mut document: Document, known: &Known) -> Result<AiText, Readi
     document.markdown = rendered(&document.markdown, render, &[]).0;
     // The aliases a reopened document relinks as applied, as the editor's
     // Copy for AI names them.
-    let names = RestoreMap::new(known.exported.clone());
+    let names = RestoreMap::from_names(known.views());
     let note = mdoc_pii::handoff::note_for(names.exact_aliases(&document.markdown));
     Ok(AiText {
         note,

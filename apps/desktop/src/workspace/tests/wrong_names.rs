@@ -1878,7 +1878,7 @@ impl Run<'_> {
             });
             if let Some(names) = names.filter(|_| !text.is_empty()) {
                 let what = format!("document {document}'s Project");
-                let restored = RestoreMap::new(names).restore_in_place(&text).text;
+                let restored = RestoreMap::from_names(names).restore_in_place(&text).text;
                 let truth = self.world.documents[document].names;
                 let same = self.same(document);
                 let known = self.resolves(document);

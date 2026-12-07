@@ -438,8 +438,8 @@ fn check(
 ) {
     let vault = mdoc_vault::Vault::open(root, &[3; 32]).unwrap();
     let names_of = |document: &mdoc_vault::Document| match &document.project {
-        Some(project) => table_names(&vault, mdoc_vault::Owner::Project(project.clone())),
-        None => table_names(&vault, mdoc_vault::Owner::Document(document.id.clone())),
+        Some(project) => table_views(&vault, mdoc_vault::Owner::Project(project.clone())),
+        None => table_views(&vault, mdoc_vault::Owner::Document(document.id.clone())),
     };
     let replies: Vec<String> = (vault.replies().into_iter())
         .filter_map(|reply| vault.reply(&reply.id).ok())
@@ -451,7 +451,7 @@ fn check(
             Err(_) if run.confirmed.contains(&doc.id) => continue,
             Err(error) => panic!("{} went unasked: {error}", doc.id),
         };
-        let restored = RestoreMap::new(names_of(&stored)).restore_in_place(&stored.markdown);
+        let restored = RestoreMap::from_names(names_of(&stored)).restore_in_place(&stored.markdown);
         assert_eq!(
             restored.text,
             doc.plain,
@@ -475,7 +475,7 @@ fn check(
         let asked = (run.exports.iter())
             .find(|asking| export.folder.parent() == Some(asking.into.as_path()))
             .expect("an export the run asked for");
-        let map = RestoreMap::new(export.names.clone());
+        let map = RestoreMap::from_names(export.names.clone());
         for (id, title, markdown, notes) in &export.documents {
             let read = |extension: &str| {
                 std::fs::read_to_string(export.folder.join(format!("{title}{extension}")))

@@ -114,7 +114,7 @@ pub struct RestoreMap {
 /// forgotten whose group holds a wording, with the ids linked into it. A
 /// forgotten name has no wording and is no member, so it restores nothing
 /// (names-replies.md, Restoring).
-pub(crate) fn restorable(names: &[crate::names::NameView]) -> Vec<ExportedIdentity> {
+pub(crate) fn exported_of(names: &[crate::names::NameView]) -> Vec<ExportedIdentity> {
     let by_id: HashMap<&str, &crate::names::NameView> = (names.iter())
         .map(|name| (name.id.as_str(), name))
         .collect();
@@ -163,13 +163,50 @@ pub(crate) fn restorable(names: &[crate::names::NameView]) -> Vec<ExportedIdenti
         .collect()
 }
 
+/// What a document restores and pseudonymizes with: its door's names and
+/// the wordings its review proposes or keeps under no name of the door.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Restorable {
+    pub names: Vec<crate::names::NameView>,
+    pub pending: Vec<Pending>,
+}
+
+/// A wording its review proposes or keeps under no name of its door: a
+/// pending or kept variant, with the alias it would take.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pending {
+    pub alias: String,
+    pub category: Category,
+    pub wording: Arc<str>,
+}
+
 impl RestoreMap {
+    /// The map of `restorable`: its names as [`Self::from_names`] takes
+    /// them, then each pending wording under its own alias.
+    pub fn from_restorable(restorable: Restorable) -> Self {
+        let mut identities = exported_of(&restorable.names);
+        identities.extend(
+            restorable
+                .pending
+                .into_iter()
+                .map(|pending| ExportedIdentity {
+                    id: String::new(),
+                    absorbed: Vec::new(),
+                    alias: pending.alias,
+                    previous: Vec::new(),
+                    category: pending.category,
+                    custom: false,
+                    originals: vec![pending.wording],
+                }),
+        );
+        Self::new(identities)
+    }
     /// The map of a table's names, as its door gives them: a token
     /// restores to the primary wording of the group its name shows in,
     /// the shown name's fullest or else its members'; a token of a
     /// forgotten name stays as written (names-replies.md, Restoring).
     pub fn from_names(names: Vec<crate::names::NameView>) -> Self {
-        Self::new(restorable(&names))
+        Self::new(exported_of(&names))
     }
     pub fn new(identities: Vec<ExportedIdentity>) -> Self {
         let (shown, primaries) = group_primaries(&identities);

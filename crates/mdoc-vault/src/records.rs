@@ -29,13 +29,8 @@ pub struct Project {
     /// Category tokens scans in its Documents skip.
     #[serde(default)]
     pub skip: Vec<String>,
-    /// Dismissed merge hints, as the identities' primary wordings (shorter,
-    /// fuller).
-    #[serde(default)]
-    pub dismissed_hints: Vec<(String, String)>,
     /// Dismissed merge hints as pairs of name ids (#1527 Decision 82): a
-    /// Forget leaves no wording of the name here. Replaces
-    /// `dismissed_hints` (#1596, #1602).
+    /// Forget leaves no wording of the name here.
     #[serde(default)]
     pub dismissed_hint_ids: Vec<(NameId, NameId)>,
 }

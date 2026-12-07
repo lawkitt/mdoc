@@ -206,7 +206,7 @@ fn a_new_projects_settings_come_with_the_move() {
     let folder = Folder::new();
     let vault = folder.open();
     let letter = new_document(&vault, None, "Letter", "Ann wrote.");
-    let hint = ("Ann Le".to_string(), "Ann Lee".to_string());
+    let hint = ("name-a".to_string(), "name-b".to_string());
     let moved = vault
         .move_document_to_new_project_with(
             &letter,
@@ -216,7 +216,7 @@ fn a_new_projects_settings_come_with_the_move() {
             },
             |project| {
                 project.skip = vec!["money".into()];
-                project.dismissed_hints = vec![hint.clone()];
+                project.dismissed_hint_ids = vec![hint.clone()];
             },
         )
         .unwrap();
@@ -224,7 +224,7 @@ fn a_new_projects_settings_come_with_the_move() {
     drop(vault);
     let stored = folder.open().project(&joined.id).unwrap();
     assert_eq!(stored.skip, ["money"]);
-    assert_eq!(stored.dismissed_hints, [hint]);
+    assert_eq!(stored.dismissed_hint_ids, [hint]);
     assert_eq!(stored, joined);
 }
 

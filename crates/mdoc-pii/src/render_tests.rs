@@ -412,6 +412,41 @@ fn a_map_from_its_door_s_names_restores_by_group_and_skips_the_forgotten() {
     assert_eq!(text, "Ann, Ann and PERSON_3.");
 }
 
+/// A pending wording restores and pseudonymizes under its own alias
+/// beside its door's names (`RestoreMap::from_restorable`, #1624).
+#[test]
+fn a_restorable_map_holds_its_pending_wordings_beside_its_names() {
+    let (_, door) = merged_and_forgotten();
+    let map = RestoreMap::from_restorable(crate::restore::Restorable {
+        names: door.names(),
+        pending: vec![crate::restore::Pending {
+            alias: "PERSON_9".into(),
+            category: Category::Person,
+            wording: "Dora".into(),
+        }],
+    });
+    assert_eq!(
+        map.restore_in_place("PERSON_9 met PERSON_2.").text,
+        "Dora met Ann."
+    );
+    assert_eq!(
+        map.pseudonymize("Dora met Ann.").0,
+        "PERSON_9 met PERSON_1."
+    );
+}
+
+/// A name its door forgot elsewhere is forgotten here once the review
+/// follows its door (`follow_forgotten`, #1624): its identity goes, and
+/// the names it did not forget stay.
+#[test]
+fn a_review_follows_a_forget_its_door_made_elsewhere() {
+    let (mut review, _) = merged_and_forgotten();
+    assert!(review.identity_by_alias("PERSON_3").is_some());
+    review.follow_forgotten();
+    assert!(review.identity_by_alias("PERSON_3").is_none());
+    assert!(review.identity_by_alias("PERSON_1").is_some());
+}
+
 /// A review over `door` with `text`.
 fn over(door: Arc<dyn Names>, text: &str) -> Review {
     let mut review = Review::default();

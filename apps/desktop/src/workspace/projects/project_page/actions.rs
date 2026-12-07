@@ -286,7 +286,6 @@ impl Workspace {
         if table.revision() == before && confirmed.is_none() {
             return Forgot::Done;
         }
-        let ids: Vec<String> = group.iter().map(|name| name.id.clone()).collect();
         let originals: Vec<String> = (group.iter())
             .flat_map(|name| name.wordings.iter().map(|(_, wording)| wording.to_string()))
             .collect();
@@ -295,7 +294,7 @@ impl Workspace {
                 if !view.project.is(id) {
                     return;
                 }
-                view.forget_names(&ids, &originals, cx);
+                view.forget_names(&originals, cx);
             });
         }
         // A reply on show restores with the names as they are now.

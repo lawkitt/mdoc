@@ -764,6 +764,25 @@ impl Review {
     pub fn forget_project_identity(&mut self, key: &str) {
         // Its door keeps its id and aliases and no wording of it.
         let _ = self.names.names.forget(key);
+        self.forget_here(key);
+    }
+    /// Its door's table forgot names since, here or elsewhere: each
+    /// identity of one, now or at any point of undo history, is forgotten
+    /// here too, its replaced occurrences kept (Decision 16).
+    pub fn follow_forgotten(&mut self) {
+        let door = self.names.names.clone();
+        let keys: Vec<String> = (self.identities.ids())
+            .filter_map(|id| self.identity(id).map(|i| i.key.clone()))
+            .filter(|key| !key.is_empty())
+            .filter(|key| door.name(key).is_some_and(|name| name.forgotten))
+            .collect();
+        for key in keys {
+            self.forget_here(&key);
+        }
+    }
+    /// The identities keyed `key`, now or at any point of undo history,
+    /// forgotten here; their replaced occurrences stay.
+    fn forget_here(&mut self, key: &str) {
         let store = &self.identities;
         // The key an identity shows in a state: its edit there, else as
         // created. One rekeyed in every state (a move's new id, #1569) no

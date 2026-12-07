@@ -17,7 +17,7 @@ use super::text::neutral_name;
 use crate::workspace::ProjectLink;
 use mdoc_pii::{
     Category,
-    restore::{ExportedIdentity, RestoreMap},
+    restore::{Restorable, RestoreMap},
 };
 use mdoc_store::document_id::VaultId;
 use std::time::SystemTime;
@@ -126,7 +126,7 @@ pub(crate) struct OpenTab<'a> {
     /// Every name the tab knows, pending and kept ones included: they mask
     /// the title and preview, and any left in the text keeps it from
     /// leaving.
-    pub names: Vec<ExportedIdentity>,
+    pub names: Restorable,
     pub project: Option<ProjectLink>,
     pub edited: SystemTime,
     /// The outbound check of its Vault document, asked only once its review
@@ -139,7 +139,7 @@ impl OpenTab<'_> {
     /// assumed, nothing pending or still being found, and no known name
     /// left as written. The Vault is not asked.
     pub(crate) fn review_readiness(&self) -> Readiness {
-        self.review_readiness_with(&RestoreMap::new(self.names.clone()))
+        self.review_readiness_with(&RestoreMap::from_restorable(self.names.clone()))
     }
 
     /// As if what it shows was written and the outbound check passed with
@@ -180,7 +180,7 @@ pub(crate) struct StoredDocument<'a> {
     pub text: &'a str,
     /// The names it lives with: its Project's as stored, or its own while
     /// Unfiled.
-    pub names: Vec<ExportedIdentity>,
+    pub names: Restorable,
     pub project: Option<ProjectLink>,
     /// When it was last written.
     pub edited: SystemTime,
@@ -209,7 +209,7 @@ impl ShelfDocument {
     /// An open tab's row even with no alias, which the shelf does not list:
     /// the editor's Copy for AI of a document scanned with nothing found.
     pub(crate) fn of_any_tab(tab: OpenTab<'_>) -> Self {
-        let names = RestoreMap::new(tab.names.clone());
+        let names = RestoreMap::from_restorable(tab.names.clone());
         let (readiness, for_ai) = match (tab.review_readiness_with(&names), tab.stored) {
             (Readiness::Ready, Some(Ok(text))) => (Readiness::Ready, Some(text)),
             (Readiness::Ready, Some(Err(readiness))) => (refused(readiness), None),
@@ -235,7 +235,7 @@ impl ShelfDocument {
     /// alias its names know (not listed), as a tab without an applied
     /// alias is not: reopened, it would have none.
     pub(crate) fn of_stored(document: StoredDocument<'_>) -> Option<Self> {
-        let names = RestoreMap::new(document.names);
+        let names = RestoreMap::from_restorable(document.names);
         if names.exact_aliases(document.text).is_empty() {
             return None;
         }
@@ -429,8 +429,8 @@ pub(crate) struct ClipboardRestore {
 
 /// Restore Clipboard: replace one Project's aliases in `text` with their
 /// primary wordings, matching as Restore does. Projects are never mixed.
-pub(crate) fn restore_clipboard(text: &str, names: Vec<ExportedIdentity>) -> ClipboardRestore {
-    let restored = RestoreMap::new(names).restore_in_place(text);
+pub(crate) fn restore_clipboard(text: &str, names: Restorable) -> ClipboardRestore {
+    let restored = RestoreMap::from_restorable(names).restore_in_place(text);
     ClipboardRestore {
         restored: restored.values,
         unrecognised: restored.unresolved.len(),

@@ -9,8 +9,7 @@ use crate::workspace::{
 };
 use crate::{document::DocumentView, document::markdown_search};
 use gpui::{App, Context, Entity, Focusable, Window, prelude::*};
-use mdoc_pii::names::Names;
-use mdoc_pii::restore::ExportedIdentity;
+use mdoc_pii::names::{NameView, Names};
 use mdoc_store::{document_id::VaultId, lists::Lists};
 use mdoc_vault::{NamesTable, Owner};
 use std::sync::Arc;
@@ -300,16 +299,16 @@ impl Workspace {
     }
 
     /// Project `id`'s names, one per group, as its members show them.
-    pub(in crate::workspace) fn project_exported(&self, id: &str) -> Vec<ExportedIdentity> {
+    pub(in crate::workspace) fn project_exported(&self, id: &str) -> Vec<NameView> {
         self.project_table(id)
-            .map_or_else(Vec::new, |table| crate::names::exported(&table))
+            .map_or_else(Vec::new, |table| crate::names::groups(&table.views()))
     }
 
     /// The Project's names as its clipboard source restores and
-    /// pseudonymizes with them: each with its group ([`crate::names::known`]).
-    pub(in crate::workspace) fn project_known(&self, id: &str) -> Vec<ExportedIdentity> {
+    /// pseudonymizes with them, as its door reads them.
+    pub(in crate::workspace) fn project_known(&self, id: &str) -> Vec<NameView> {
         self.project_table(id)
-            .map_or_else(Vec::new, |table| crate::names::known(&table))
+            .map_or_else(Vec::new, |table| table.views())
     }
 
     /// A member tab's names changed, as the change is made: its Project's
@@ -431,7 +430,7 @@ impl Workspace {
         let term = term.trim();
         let known = self.projects.project(project_id).is_none()
             || (self.project_exported(project_id).iter())
-                .any(|name| name.originals.iter().any(|o| o.as_ref() == term));
+                .any(|name| name.wordings.iter().any(|(_, w)| w.as_ref() == term));
         if term.is_empty() || known {
             return;
         }

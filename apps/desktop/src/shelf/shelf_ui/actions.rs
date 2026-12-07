@@ -219,7 +219,7 @@ impl ShelfView {
                     restored.summary()
                 }
                 ClipboardRow::Pseudonymize => {
-                    let (replaced, count) = RestoreMap::new(names).pseudonymize(&text);
+                    let (replaced, count) = RestoreMap::from_restorable(names).pseudonymize(&text);
                     if count > 0 {
                         cx.write_to_clipboard(ClipboardItem::new_string(replaced));
                     }

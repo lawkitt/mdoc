@@ -42,7 +42,7 @@ fn forgetting_a_project_identity_rejects_an_older_scan_result(cx: &mut gpui::Tes
             .unwrap();
         let (generation, identity, revision) = install_scan(app, cx);
         let cancel = app.pii.job.as_ref().unwrap().cancel.clone();
-        app.forget_names(&[app.key_of("PERSON_1")], &["Anna".into()], cx);
+        app.forget_in_table("PERSON_1", &["Anna".into()], cx);
         assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
         app.complete_pii_scan(
             generation,

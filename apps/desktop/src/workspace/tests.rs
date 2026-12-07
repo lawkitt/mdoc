@@ -560,12 +560,60 @@ fn project_rows(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) 
     table_identities(&vault(tabs, cx), mdoc_vault::Owner::Project(id.to_string()))
 }
 
-/// The names `owner`'s table holds, exported.
-fn table_names(
+/// A group of a table as the tests read it: its shown name's id, alias,
+/// category and custom flag, its members' aliases and every earlier one
+/// as `previous`, and every wording of its names not forgotten.
+#[derive(Clone, Debug, PartialEq)]
+struct Group {
+    id: String,
+    alias: String,
+    previous: Vec<String>,
+    category: mdoc_pii::Category,
+    custom: bool,
+    originals: Vec<std::sync::Arc<str>>,
+}
+
+/// The groups `owner`'s table holds, one per shown name with a wording.
+fn table_names(vault: &mdoc_vault::Vault, owner: mdoc_vault::Owner) -> Vec<Group> {
+    let table = vault.names(&owner).unwrap().table();
+    let mut groups: Vec<Group> = Vec::new();
+    for name in table.names.iter().filter(|name| !name.forgotten()) {
+        let Some(root) = (table.shown_id(&name.id)).and_then(|shown| table.name(shown)) else {
+            continue;
+        };
+        let at = match groups.iter().position(|group| group.id == root.id) {
+            Some(at) => at,
+            None => {
+                groups.push(Group {
+                    id: root.id.clone(),
+                    alias: root.alias.clone(),
+                    previous: Vec::new(),
+                    category: root.category,
+                    custom: root.custom,
+                    originals: Vec::new(),
+                });
+                groups.len() - 1
+            }
+        };
+        let group = &mut groups[at];
+        if name.id != root.id {
+            group.previous.push(name.alias.clone());
+        }
+        group.previous.extend(name.earlier.iter().cloned());
+        group
+            .originals
+            .extend(name.wordings.iter().flatten().map(|w| w.as_str().into()));
+    }
+    groups.retain(|group| !group.originals.is_empty());
+    groups
+}
+
+/// The names `owner`'s table holds, as its door reads them.
+fn table_views(
     vault: &mdoc_vault::Vault,
     owner: mdoc_vault::Owner,
-) -> Vec<mdoc_pii::restore::ExportedIdentity> {
-    vault.names(&owner).unwrap().table().exported()
+) -> Vec<mdoc_pii::names::NameView> {
+    vault.names(&owner).unwrap().table().views()
 }
 
 /// Give Project `project`'s table a name: `wordings` under `alias`, or
