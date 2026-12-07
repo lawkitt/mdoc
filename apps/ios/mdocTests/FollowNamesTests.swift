@@ -59,21 +59,28 @@ final class FollowNamesTests: XCTestCase {
     }
 
     /// A rename through another handle shows once mdoc takes in changes
-    /// (back in the foreground, a share sheet closed), and Undo still
-    /// undoes the document's own last step.
+    /// (back in the foreground, a share sheet closed). Typing not saved
+    /// yet stays, and Undo still undoes it, across the follow.
     func testARenameElsewhereShowsInTheOpenDocument() throws {
         let open = try open()
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1")
-        let undoable = try XCTUnwrap(open.model.snapshot.undoStep)
+        let session = open.model.session
+        let end = session.snapshot().markdown.utf8.count
+        _ = try session.type(SourceRange(start: end, end: end), " Noted.")
+        session.endTyping()
+        open.model.refresh()
+        let typed = try XCTUnwrap(open.model.snapshot.undoStep)
         try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT")
         XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not followed yet")
         open.app.takeInChanges()
+        let followed = open.model.snapshot
         XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT")
-        XCTAssertTrue(open.model.snapshot.markdown.hasPrefix("CLIENT met"), open.model.snapshot.markdown)
-        XCTAssertEqual(open.model.snapshot.undoStep, undoable, "a follow is no step")
-        let undone = try open.model.session.undo()
-        open.model.applyReview(undone)
-        XCTAssertNotNil(undone.redoStep, "Undo undid the document's own step")
+        XCTAssertTrue(followed.markdown.hasPrefix("CLIENT met"), followed.markdown)
+        XCTAssertTrue(followed.markdown.hasSuffix(" Noted."), "the typing stays: \(followed.markdown)")
+        XCTAssertEqual(followed.undoStep?.kind, typed.kind, "a follow is no step")
+        XCTAssertEqual(followed.undoStep?.label, typed.label)
+        let undone = try session.undo()
+        XCTAssertFalse(undone.markdown.contains("Noted"), "Undo undid the typing: \(undone.markdown)")
         XCTAssertTrue(undone.markdown.hasPrefix("CLIENT met"), "across the follow too: \(undone.markdown)")
     }
 
@@ -85,16 +92,55 @@ final class FollowNamesTests: XCTestCase {
         XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT")
     }
 
-    /// A Forget elsewhere of a name merged in shows that name's own alias,
-    /// and writes no wording back.
-    func testAForgetElsewhereOfAMergedInNameShowsItsOwnAlias() throws {
+    /// A Forget elsewhere of a group (its root, as the names list asks it)
+    /// shows each of its names' own alias, Dee merged in included, and
+    /// writes no wording back; a Forget of a name in no group leaves the
+    /// text as it is.
+    func testAForgetElsewhereShowsEachNamesOwnAlias() throws {
         let open = try open()
         XCTAssertEqual(open.alias(of: "Dee"), "PERSON_2")
-        let dee = try open.id("PERSON_3")
-        try open.elsewhere().forget(dee, seen: [dee])
+        let (bob, dee) = (try open.id("PERSON_2"), try open.id("PERSON_3"))
+        try open.elsewhere().forget(bob, seen: [bob, dee])
         open.app.takeInChanges()
         XCTAssertEqual(open.alias(of: "Dee"), "PERSON_3")
-        XCTAssertFalse(open.model.snapshot.markdown.contains("Dee"), open.model.snapshot.markdown)
+        XCTAssertEqual(open.alias(of: "Bob Roe"), "PERSON_2")
+        let text = open.model.snapshot.markdown
+        for wording in ["Dee", "Bob Roe", "B. Roe"] {
+            XCTAssertFalse(text.contains(wording), text)
+        }
+        let acme = try open.id("ORG_1")
+        try open.elsewhere().forget(acme, seen: [acme])
+        open.app.takeInChanges()
+        XCTAssertEqual(open.model.snapshot.markdown, text, "a plain Forget leaves the text")
+    }
+
+    /// A rename from another open document's review reaches this one
+    /// (ADR 0134).
+    func testARenameInAnotherDocumentShowsHere() throws {
+        let open = try open()
+        let other = try open.app.library.importDocument(
+            PendingImport(source: .text("Bob Roe called."), suggestedTitle: "Call"), title: "Call", into: open.project)
+        _ = try other.recognize(observer: TestObserver())
+        _ = try other.propose([.init(wording: "Bob Roe", category: .person)])
+        let replaced = try other.replaceAllPending()
+        XCTAssertEqual(replaced.candidates.first?.alias, "PERSON_2", "the Project's name")
+        let call = try open.app.documents.open(other.id)
+        let bob = try XCTUnwrap(call.snapshot.candidates.first?.id)
+        XCTAssertTrue(call.perform { try call.session.rename(bob, scope: .all, to: "CLIENT") })
+        XCTAssertEqual(open.alias(of: "Bob Roe"), "CLIENT")
+    }
+
+    /// In edit mode a follow waits for Done: the keyboard and the link
+    /// sheet hold ranges of the text as it was.
+    func testAFollowWaitsForDone() throws {
+        let open = try open()
+        open.model.enterEditMode()
+        XCTAssertTrue(open.model.isEditing)
+        try open.elsewhere().rename(open.id("PERSON_1"), to: "CLIENT")
+        open.app.takeInChanges()
+        XCTAssertEqual(open.alias(of: "Ann Lee"), "PERSON_1", "not while editing")
+        open.model.doneEditing()
+        XCTAssertEqual(open.alias(of: "Ann Lee"), "CLIENT")
     }
 
     /// A document screen that shows again follows a change made while it

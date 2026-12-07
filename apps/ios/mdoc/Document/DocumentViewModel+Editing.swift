@@ -83,6 +83,8 @@ extension DocumentViewModel {
         // The text as typed, before review shows it: the snapshot is older.
         applyReview(session.snapshot())
         isEditing = false
+        // A names change that came in edit mode (#1696).
+        if followsAfterEditing { followNames() }
         restoreIdentitiesAfterEditing()
         session.endTyping()
         typing.discovery?.cancel()

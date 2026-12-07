@@ -58,16 +58,22 @@ final class AppModel {
         self.library = library
         self.setup = setup
         importer = Importer(storage: storage)
+        // A change in one document that may have changed its Project's
+        // names reaches the others (#1696); set once `self` is whole.
+        var follow: (@MainActor (DocumentViewModel) -> Void)?
         documents = DocumentStore { id in
-            DocumentViewModel(
+            let model = DocumentViewModel(
                 session: try core.library.session(for: id), jobs: jobs, storage: storage,
                 canFindNames: { [weak setup] in setup?.snapshot.tier == .detector }
             ) { [weak library] in
                 library?.refresh()
             }
+            model.namesMayHaveChanged = { follow?($0) }
+            return model
         }
         core.library.observeSaves { [weak self] event in self?.saved(event) }
         library.namesChangedHere = { [weak self] in self?.followNames() }
+        follow = { [weak self] changed in self?.followNames(except: changed) }
     }
 
     /// The app's model over the real core. `open` opens the storage and the
@@ -295,8 +301,8 @@ final class AppModel {
     /// Every open document follows its Project's names as stored now
     /// (#1696): after a names-list action here, and whenever mdoc takes in
     /// changes made elsewhere.
-    func followNames() {
-        for model in documents.all {
+    func followNames(except changed: DocumentViewModel? = nil) {
+        for model in documents.all where model !== changed {
             model.followNames()
         }
     }
