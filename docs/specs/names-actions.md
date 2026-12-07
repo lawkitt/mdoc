@@ -83,7 +83,8 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   the ids each saved review's wordings, applied occurrences and
   assignments refer to, kept in the manifest (format 3) as its other
   summaries are; the host adds its open reviews' ids. An exclusion, a
-  `left_off` reference and an `owners` pair use no name.
+  `left_off` reference, an `owners` pair and a wording with no mention
+  use no name.
 - A reply's tokens do not count: Decision 34 says "no document uses".
 - The Project page's Add a name is `name_wordings` with a guessed
   category: unused until a document names it, and proposed meanwhile.
