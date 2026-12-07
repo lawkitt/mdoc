@@ -460,6 +460,11 @@ impl DocumentView {
             Ok(id) => id,
             Err(refused) => {
                 self.pii.error = Some(refused);
+                // The Review panel says why, so it opens (#1671's review,
+                // finding 4).
+                if !self.pii.mapping.open {
+                    self.pii.mapping.open_panel(window.focused(cx));
+                }
                 self.review_changed(cx);
                 cx.notify();
                 return;

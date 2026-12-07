@@ -2739,3 +2739,34 @@ fn a_forgotten_names_folded_id_stays_forgotten_when_adopted() {
     use mdoc_pii::names::Names;
     assert!(door.name("moved").unwrap().wordings.is_empty());
 }
+
+/// #1671's review, finding 3: a Redo the names refuse that changes no
+/// text keeps the steps after it to redo: only a refused Undo puts its
+/// step where Redo would offer it again.
+#[test]
+fn a_refused_redo_that_changes_no_text_keeps_the_later_redo() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    (first.set_category(ann, Scope::All, Category::Organization)).unwrap();
+    let end = first.snapshot().unwrap().text.len() as u64;
+    let end = TextRange { start: end, end };
+    first.type_text(end, " Then they left.".into()).unwrap();
+    first.end_typing();
+    first.undo().unwrap();
+    first.undo().unwrap();
+    let ann = second.snapshot().unwrap().mentions[0].range;
+    (second.set_category(ann, Scope::All, Category::Other)).unwrap();
+    let redone = first.redo().unwrap();
+    assert!(redone.refused.is_some());
+    assert!(redone.can_redo);
+    let typed = first.redo().unwrap();
+    assert!(typed.text.ends_with(" Then they left."), "{}", typed.text);
+}

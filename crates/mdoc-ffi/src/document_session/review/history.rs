@@ -217,7 +217,7 @@ impl ReviewText {
         let before = current.history;
         self.redo.push(current);
         self.travel(before, previous.history);
-        self.reconcile();
+        self.reconcile(true);
         true
     }
 
@@ -238,7 +238,7 @@ impl ReviewText {
         let before = current.history;
         self.undo.push(current);
         self.travel(before, next.history);
-        self.reconcile();
+        self.reconcile(false);
         true
     }
 
@@ -253,15 +253,18 @@ impl ReviewText {
     /// they redo a retired step. Without one, a travel corrects only where
     /// no Redo would go (review of #1654, round 2, P2-3); elsewhere the
     /// text follows the names at the next sync, as it does between steps.
-    fn reconcile(&mut self) {
+    /// `undone`: the travel was an Undo, whose step is now Redo's next.
+    fn reconcile(&mut self, undone: bool) {
         let refused = !self.review.take_name_refusals().is_empty();
         self.refused = refused.then(|| REFUSED.to_owned());
         if !refused && !self.redo.is_empty() {
             return;
         }
-        // A refused step is retired: Redo does not offer it again, even
-        // when the text needs no correction (#1645, item 12).
-        if refused {
+        // A refused Undo's step is retired: Redo does not offer it again,
+        // even when the text needs no correction (#1645, item 12). A
+        // refused Redo's step left Redo already, and the steps after it
+        // stay (#1671's review, finding 3).
+        if refused && undone {
             self.redo.clear();
         }
         let plans = (self.review.alias_corrections(&self.text)).unwrap_or_default();
