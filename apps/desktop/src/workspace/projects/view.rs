@@ -32,8 +32,7 @@ impl Workspace {
                 let open_id = summary.id.clone();
                 let delete_id = summary.id.clone();
                 let documents = self.project_document_count(&summary.id);
-                let names = (self.projects.project(&summary.id))
-                    .map_or(0, |project| project.mapping.exported().len());
+                let names = self.project_exported(&summary.id).len();
                 div()
                     .id(gpui::SharedString::from(format!(
                         "project-row-{}",

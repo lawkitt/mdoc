@@ -199,8 +199,8 @@ impl Workspace {
     /// while the job still holds the queue.
     #[cfg(test)]
     fn saw_export(&mut self, vault: &mdoc_vault::Vault, project: &str, folder: PathBuf) {
-        let names = (vault.project(project))
-            .map(|project| project.mapping.exported())
+        let names = (vault.names(&mdoc_vault::Owner::Project(project.to_string())))
+            .map(|names| names.table().exported())
             .unwrap_or_default();
         let documents = (vault.documents_in(Some(project)).into_iter())
             .filter_map(|summary| vault.document(&summary.id).ok())

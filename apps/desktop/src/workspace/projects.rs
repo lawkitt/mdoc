@@ -78,9 +78,6 @@ pub(in crate::workspace) struct ProjectsState {
     /// New Project's name question, while it shows.
     pub(in crate::workspace) new_project: Option<new_project::NewProjectSheet>,
     pub(in crate::workspace) new_project_group: gpui::FocusHandle,
-    /// Each Project's names as the names list reads and changes them: a
-    /// stand-in until #1594's door is on the wave.
-    pub(in crate::workspace) names: crate::names::StandInTables,
 }
 
 impl ProjectsState {
@@ -104,7 +101,6 @@ impl ProjectsState {
             folder_sheet_focus: None,
             new_project: None,
             new_project_group: cx.focus_handle(),
-            names: Default::default(),
         }
     }
 

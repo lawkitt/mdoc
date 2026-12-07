@@ -394,9 +394,6 @@ pub(crate) fn projects_not_opened(failed: usize) -> String {
         )
     }
 }
-/// An Undo crossed a merge the Project already has (#1527 Decision 19).
-pub(crate) const NAMES_STAY_MERGED: &str =
-    "These names stay merged: Undo can't separate names once the Project has merged them.";
 /// A member's names could not be folded into its Project.
 pub(crate) fn names_not_kept(error: impl std::fmt::Display) -> String {
     format!("Could not keep the Project's names: {error}")

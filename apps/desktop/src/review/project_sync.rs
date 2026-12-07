@@ -7,15 +7,8 @@ use super::text;
 use crate::{document::DocumentView, document::markdown_search};
 use gpui::{AppContext, Context, Focusable, Window};
 use mdoc_pii::Category;
-use mdoc_pii::restore::{ExportedIdentity, Linking, plan_join};
+use mdoc_pii::restore::ExportedIdentity;
 use std::sync::Arc;
-
-/// What lining a tab up with its Project changed.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct JoinSummary {
-    pub renumbered: usize,
-    pub proposed: usize,
-}
 
 impl DocumentView {
     /// Forget the Project identities `ids` (one and those merged into it)
@@ -116,72 +109,6 @@ impl DocumentView {
             self.pii.review.commit_assignment(after, range, identity);
         }
         Ok(())
-    }
-    /// Line this tab up with `Project`: names the Project knows take its aliases,
-    /// colliding ones the next free number, and the Project's other names are
-    /// proposed wherever they occur.
-    pub(crate) fn join_project_identities(
-        &mut self,
-        identities: &[ExportedIdentity],
-        reserved: &[String],
-        cx: &mut Context<Self>,
-    ) -> Result<JoinSummary, String> {
-        // A forgotten name's alias stays its own: no identity here keeps it
-        // as an earlier one, or each join would number that one again.
-        self.pii.review.drop_retired_aliases(reserved);
-        let document = self.pii.review.export_identities_with_ids();
-        // A member: its identities are the Project's by id, or its own.
-        // A merge the Project has is made here too, even one this tab's
-        // Undo took back: the Project keeps it (#1527 Decision 19).
-        let plan = plan_join(identities, &document, reserved, Linking::ById);
-        self.pii.review.reserve_aliases(reserved);
-        self.project.set_names(identities.to_vec());
-        let history = self.editor.read(cx).history_id();
-        let old = self.pii.review.identity_snapshot();
-        // A merge another member made is made here too, and a name the
-        // Project knows takes its id with its alias.
-        for (from, into) in &plan.merges {
-            self.pii.review.follow_merge(*from, *into)?;
-        }
-        for (id, key) in &plan.keys {
-            self.pii.review.rekey(*id, key)?;
-        }
-        // Its door may show the Project's aliases already: the text follows.
-        let text = self.editor.read(cx).text().to_owned();
-        let behind = (self.pii.review.alias_corrections(&text)).is_ok_and(|p| !p.is_empty());
-        if !plan.changes.is_empty() || !plan.merges.is_empty() || behind {
-            self.follow_identities_since(old.clone(), &plan.changes, &plan.merges, &[], cx)?;
-        }
-        let before = self.pii.review.remaining();
-        if !plan.unmatched.is_empty() {
-            let text = self.editor.read(cx).text().to_owned();
-            // A join that only proposes still makes its own undo point, so
-            // What you did lists it.
-            if plan.changes.is_empty() {
-                self.checkpoint_review(cx, |_| ());
-            }
-            let after = self.editor.read(cx).history_id();
-            if after == history {
-                self.pii.review.seed(&plan.unmatched, &text);
-            } else {
-                // The proposals belong to the join's step: undoing it
-                // withdraws them, and redo brings them back.
-                self.pii.review.seed_on_step(&plan.unmatched, &text);
-                self.pii
-                    .review
-                    .commit_identity_snapshot(history, after, old);
-            }
-        }
-        let summary = JoinSummary {
-            renumbered: plan.changes.len(),
-            proposed: self.pii.review.remaining().saturating_sub(before),
-        };
-        if summary.proposed > 0 {
-            self.pii.reviewing = true;
-        }
-        self.review_changed(cx);
-        cx.notify();
-        Ok(summary)
     }
     /// Follow what the Project changed, by id: `renames` are its
     /// identities whose alias or category changed, or that took in others

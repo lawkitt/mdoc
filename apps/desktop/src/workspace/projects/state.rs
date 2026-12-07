@@ -3,8 +3,7 @@
 //! names. GPUI-free.
 
 use crate::app::clock;
-use mdoc_pii::restore::ExportedIdentity;
-use mdoc_vault::{Colour, Mapping, Project, ProjectSummary};
+use mdoc_vault::{Colour, Project, ProjectSummary};
 use std::collections::HashSet;
 
 /// What a tab, a reply and the shelf know of a Project.
@@ -139,26 +138,6 @@ impl Projects {
     }
 }
 
-/// Fold a document's names into `mapping`, its Project's: its identities,
-/// what an undo of its Not a name gave back, and its Not a name wordings,
-/// which stay where `in_use` finds their alias restored in another
-/// document; `merges` are the merges its user made. Returns the identities
-/// the document must follow ([`Mapping::fold_document`]).
-pub(super) fn fold(
-    mapping: &mut Mapping,
-    identities: &[ExportedIdentity],
-    merges: &[(ExportedIdentity, String)],
-    kept: &[(String, String)],
-    not_names: &[(String, String)],
-    document: &str,
-    in_use: impl Fn(&str) -> bool,
-) -> Vec<ExportedIdentity> {
-    let follow = mapping.fold_document(identities, merges, Some(document));
-    mapping.refill(kept, document);
-    mapping.drop_wordings(not_names, document, |identity| in_use(&identity.alias));
-    follow
-}
-
 /// Copy what this window keeps of a Project over `stored`: everything a
 /// move doesn't own.
 pub(in crate::workspace) fn keep_fields(stored: &mut Project, project: &Project) {
@@ -169,7 +148,6 @@ pub(in crate::workspace) fn keep_fields(stored: &mut Project, project: &Project)
     stored.skip.clone_from(&project.skip);
     stored.dismissed_hints.clone_from(&project.dismissed_hints);
 }
-
 
 #[cfg(test)]
 mod tests {

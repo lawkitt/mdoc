@@ -553,11 +553,6 @@ fn table_names(
     vault.names(&owner).unwrap().table().exported()
 }
 
-/// Project `id`'s names as stored.
-fn project_names(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> Vec<mdoc_vault::Identity> {
-    table_identities(&vault(tabs, cx), mdoc_vault::Owner::Project(id.to_string()))
-}
-
 /// The window's Vault.
 fn vault(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Arc<mdoc_vault::Vault> {
     cx.update(|_, cx| tabs.read(cx).opened_vault().unwrap())
