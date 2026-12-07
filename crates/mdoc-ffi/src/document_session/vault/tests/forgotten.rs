@@ -212,3 +212,79 @@ fn keep_of_a_forgotten_name_s_occurrence_shows_its_alias() {
         );
     }
 }
+
+/// The mention `session`'s review shows at `range`.
+fn mention_at(session: &DocumentSession, range: TextRange) -> Mention {
+    (session.snapshot().unwrap().mentions.into_iter())
+        .find(|m| m.range == range)
+        .unwrap()
+}
+
+/// Codex on #1731, P2 4 (#1732): with the document open, a replaced
+/// occurrence of a name forgotten since shows its alias in the mention
+/// menu, and Adjust Words drafts from that alias: no wording comes back.
+#[test]
+fn the_menu_of_a_forgotten_name_s_occurrence_shows_its_alias() {
+    for elsewhere in [false, true] {
+        let when = format!("elsewhere {elsewhere}");
+        let scratch = Scratch::new();
+        let (vault, project, _, session) = replaced_bob(&scratch);
+        let by = if elsewhere {
+            self::vault(&scratch)
+        } else {
+            vault.clone()
+        };
+        let bob = id_of(&by, &project, "Bob Hart");
+        forget_group(&by, &project, &bob).unwrap();
+        if elsewhere {
+            session.follow_names().unwrap();
+        }
+        let alias = at(&text(&session), "PERSON_2", 0);
+        let mention = mention_at(&session, alias);
+        assert_eq!(
+            (mention.original.as_str(), mention.state),
+            ("PERSON_2", MentionState::Replaced),
+            "{when}"
+        );
+        let draft = session.fix_words_draft(mention.id).unwrap();
+        assert_eq!(draft.snapshot.text, text(&session), "{when}");
+        let shown = &draft.snapshot.text[draft.wording.start as usize..draft.wording.end as usize];
+        assert_eq!(shown, "PERSON_2", "{when}");
+    }
+}
+
+/// Codex on #1731, P2 4 (#1732): a narrowing in another document erased
+/// the wording an open document's replaced occurrence holds (#1717): its
+/// menu shows the group's primary wording, the narrowed one.
+#[test]
+fn the_menu_of_an_occurrence_whose_wording_was_narrowed_away_shows_the_primary() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let wide = ["Mr Ann Lee"];
+    let (_, one) = saved(
+        &vault,
+        Some(&project.id),
+        "Mr Ann Lee signed.",
+        &wide,
+        "One",
+    );
+    let (_, two) = saved(&vault, Some(&project.id), "Mr Ann Lee paid.", &wide, "Two");
+    let (first, _) = reopened(&vault, &one.id);
+    let (second, shown) = reopened(&vault, &two.id);
+    let mention = mention_at(&second, at(&shown.text, "PERSON_1", 0)).id;
+    let draft = second.fix_words_draft(mention).unwrap();
+    assert_eq!(draft.snapshot.text, "Mr Ann Lee paid.");
+    let words = at(&draft.snapshot.text, "Ann Lee", 0);
+    let fixed = (second.review(ReviewAction::FixWords { mention, words })).unwrap();
+    assert_eq!(fixed.text, "Mr PERSON_1 paid.");
+    let ann = id_of(&vault, &project.id, "Ann Lee");
+    let names = vault.project_names(project.id.clone()).unwrap();
+    let wordings = (names.iter().find(|n| n.id == ann)).map(|n| n.wordings.clone());
+    assert_eq!(wordings, Some(vec!["Ann Lee".to_owned()]));
+    let alias = at(&text(&first), "PERSON_1", 0);
+    assert_eq!(mention_at(&first, alias).original, "Ann Lee");
+    let rows = first.snapshot().unwrap().identities;
+    let originals: Vec<_> = rows.iter().map(|r| r.originals.clone()).collect();
+    assert_eq!(originals, [["Ann Lee"]]);
+}

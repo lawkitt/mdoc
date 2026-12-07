@@ -708,7 +708,7 @@ impl ReviewText {
             Some(At::Replaced { id, .. }) => self
                 .review
                 .applied_occurrence(id)
-                .map(|a| a.step.original().to_owned())
+                .map(|a| self.review.applied_wording(a).to_string())
                 .unwrap_or_default(),
             Some(_) => self.text.get(range.clone()).unwrap_or_default().to_owned(),
             None => String::new(),

@@ -262,7 +262,7 @@ pub(super) fn of(
         mentions.push(Mention {
             range: TextRange::of(&applied.range),
             state: MentionState::Replaced,
-            original: applied.step.original().to_owned(),
+            original: review.applied_wording(applied).to_string(),
             alias: Some(applied.step.after.to_string()),
             category: applied.step.category.into(),
             identity: Some(applied.step.identity).filter(|id| *id != 0),

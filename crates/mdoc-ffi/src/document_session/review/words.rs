@@ -59,7 +59,7 @@ impl ReviewText {
                 let original = self
                     .review
                     .applied_occurrence(id)
-                    .map(|a| a.step.original().to_owned())
+                    .map(|a| self.review.applied_wording(a).to_string())
                     .ok_or_else(|| CoreError::review("Document changed. Review it again."))?;
                 let mut text = self.text.clone();
                 text.replace_range(range.clone(), &original);
@@ -439,7 +439,8 @@ mod tests {
 
     /// #1645, item 6: Fix the words on a replaced name its door refuses
     /// the new wording (another document forgot the name) leaves the text,
-    /// the replacements and Undo as they were: the original never shows.
+    /// the replacements and Undo as they were: the original never shows,
+    /// in the draft either, which holds the forgotten name's alias (#1732).
     #[test]
     fn fixed_words_its_door_refuses_leave_the_replaced_text() {
         let (_, mut document) = two_mentions();
@@ -458,7 +459,9 @@ mod tests {
             .unwrap();
         let alias = at(&text, "PERSON_1", 1);
         let draft = document.draft(&alias).unwrap();
-        let words = at(&draft.text, NAME, 0);
+        assert_eq!(draft.text, text);
+        assert_eq!(draft.wording, alias);
+        let words = alias.start..alias.start + "PERSON".len();
         assert!(document.fix_words(alias, words).is_err());
         assert_eq!(document.text, text);
         assert_eq!(applied(&document), before);

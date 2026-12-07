@@ -735,6 +735,26 @@ impl Review {
             .cloned()
             .collect()
     }
+    /// The wording `applied` stands for as its name's table has it now:
+    /// a forgotten name's alias (no wording comes back, Decision 52); the
+    /// group's primary wording when a narrowing erased its slot (#1717);
+    /// else the original it replaced (#1732).
+    pub fn applied_wording(&self, applied: &Applied) -> Arc<str> {
+        let original = applied.step.original_shared();
+        let door = &self.names.names;
+        let Some((name, view)) =
+            (applied.step.name.as_ref()).and_then(|name| Some((name, door.name(&name.name)?)))
+        else {
+            return original.clone();
+        };
+        if view.forgotten {
+            return view.alias.as_str().into();
+        }
+        let erased = (view.wordings.iter()).all(|(n, _)| *n != name.wording);
+        (erased.then(|| restore::group_primary(&door.names(), &name.name)))
+            .flatten()
+            .unwrap_or_else(|| original.clone())
+    }
     /// After a travel from state `from`, whose replaced occurrences
     /// `before` named names forgotten since: each no longer replaced whose
     /// wording `text` holds where it went, as the plan that replaces it with
