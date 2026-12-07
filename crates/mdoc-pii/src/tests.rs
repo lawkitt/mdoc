@@ -1,5 +1,124 @@
 use super::*;
 use crate::names::{NameError, Names};
+
+/// A name as a door gives it, under an id of its own: `alias` custom
+/// unless generated, `wordings` numbered from 0 (tests).
+pub(crate) fn view(alias: &str, category: Category, wordings: &[&str]) -> crate::names::NameView {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::names::NameView {
+        id: format!("view-{n}"),
+        alias: alias.into(),
+        custom: crate::restore::parse_alias(alias).is_none(),
+        earlier: Vec::new(),
+        category,
+        wordings: (wordings.iter().enumerate())
+            .map(|(n, w)| (n as u32, Arc::from(*w)))
+            .collect(),
+        forgotten: false,
+        merged_into: None,
+    }
+}
+
+/// `review`'s identities as [`Review::names_here`] gives them (tests).
+pub(crate) fn here(review: &Review) -> Vec<crate::restore::Here> {
+    review
+        .names_here()
+        .into_iter()
+        .map(|(_, here)| here)
+        .collect()
+}
+
+/// [`here`] as names a door gives, for a map (tests).
+pub(crate) fn views_of(here: &[crate::restore::Here]) -> Vec<crate::names::NameView> {
+    (here.iter())
+        .map(|here| crate::names::NameView {
+            id: here.id.clone(),
+            alias: here.alias.clone(),
+            custom: here.custom,
+            earlier: here.previous.clone(),
+            category: here.category,
+            wordings: (here.originals.iter().enumerate())
+                .map(|(n, w)| (n as u32, w.clone()))
+                .collect(),
+            forgotten: false,
+            merged_into: None,
+        })
+        .collect()
+}
+
+/// `names` taught to `review`'s door, when it is one in memory, each with the names
+/// merged into it, then their wordings proposed where `source` holds
+/// them: a review that lacks its table's names (tests).
+pub(crate) fn seeded(
+    review: &mut Review,
+    names: &[crate::names::NameView],
+    source: &str,
+) -> Vec<u64> {
+    let taught: Vec<crate::local_names::Taught> = (names.iter())
+        .map(|name| crate::local_names::Taught {
+            id: name.id.clone(),
+            absorbed: (names.iter())
+                .filter(|other| other.merged_into.as_ref() == Some(&name.id))
+                .map(|other| other.id.clone())
+                .collect(),
+            alias: name.alias.clone(),
+            previous: name.earlier.clone(),
+            category: name.category,
+            custom: name.custom,
+            originals: name.wordings.iter().map(|(_, w)| w.clone()).collect(),
+        })
+        .collect();
+    if let Some(local) = &review.names.local {
+        local.adopt(&taught);
+    }
+    review.seed_proposing(names, source).0
+}
+
+/// The identity of `review` with alias `alias`, alive or not (tests).
+pub(crate) fn called(review: &Review, alias: &str) -> Option<u64> {
+    (review.identities.ids())
+        .filter(|id| review.identity(*id).is_some_and(|i| i.alias == alias))
+        .max()
+}
+
+/// Its door forgets `key` and `review` follows (tests): what a Forget on
+/// the names list does.
+pub(crate) fn forget_in_door(review: &mut Review, key: &str) {
+    let _ = review.names().forget(key);
+    review.follow_forgotten();
+}
+
+/// After a merge here of each (from, into) in `merged`: the occurrences
+/// pinned to `from`, pinned to `into` instead (tests).
+pub(crate) fn merged_pins(review: &Review, merged: &[(u64, u64)]) -> Vec<(Range<usize>, u64)> {
+    (review.assignments().iter())
+        .filter_map(|pin| {
+            let into = merged.iter().find(|(from, _)| *from == pin.identity)?.1;
+            Some((pin.range.clone(), into))
+        })
+        .collect()
+}
+
+/// After a merge here of each (from, into) in `merged`: the plans that
+/// give the applied mentions of `from` the alias of `into`, as a merge made
+/// here moves them (tests).
+pub(crate) fn merged_plans(review: &Review, merged: &[(u64, u64)]) -> Vec<ReplacementPlan> {
+    let into = |identity: u64| (merged.iter().find(|(from, _)| *from == identity)).map(|m| m.1);
+    (review.applied().iter())
+        .filter_map(|applied| {
+            let target = into(applied.step.identity)?;
+            let identity = review.identity(target)?;
+            Some(ReplacementPlan {
+                range: applied.range.clone(),
+                before: applied.step.after.clone(),
+                after: identity.alias.as_str().into(),
+                category: identity.category,
+                identity: target,
+            })
+        })
+        .collect()
+}
 /// Text edits Apply would make for pending mentions of an unchanged source.
 pub(crate) fn plan_all(
     review: &Review,
@@ -36,8 +155,8 @@ fn forgetting_an_identity_preserves_another_homonyms_assigned_mention() {
     review.forget_identity(first);
     assert!(review.identity(first).is_none());
     assert_eq!(review.identity_count(second), 1);
-    assert_eq!(review.export_identities().len(), 1);
-    assert_eq!(review.export_identities()[0].originals[0].as_ref(), "Ann");
+    assert_eq!(crate::tests::here(&review).len(), 1);
+    assert_eq!(crate::tests::here(&review)[0].originals[0].as_ref(), "Ann");
     review.restore_identity_snapshot(before);
     review.refresh(source);
     assert!(review.identity(first).is_none());
@@ -58,58 +177,9 @@ fn forgetting_a_project_identity_also_scrubs_a_pending_document_rename() {
     // Project.
     review.rename_identity(id, "BUYER").unwrap();
     review.commit_identity_snapshot(1, 2, previous);
-    review.forget_project_identity(&key);
+    forget_in_door(&mut review, &key);
     assert!(review.identity(id).is_none());
-    assert!(review.export_identities().is_empty());
-}
-/// A move rekeys a name whose id the Project it joins forgot (#1569): the
-/// key it was created with is no longer its own in any state, so a Forget
-/// of that key leaves it, after a save and reopen too. One that still
-/// shows the old key in an undo state goes.
-#[test]
-fn forgetting_a_project_identity_follows_its_key_in_every_state() {
-    let mut review = Review::default();
-    let group = review.add_manual("Ann", 0..3, Category::Person).unwrap();
-    let id = review.variant_identity(group).unwrap();
-    let old = review.identity(id).unwrap().key.clone();
-    review.rekey(id, "fresh").unwrap();
-    let mut reopened = Review::restore(review.save(), "Ann", 0).unwrap();
-    review.forget_project_identity(&old);
-    assert!(review.identity(id).is_some(), "rekeyed in every state");
-    reopened.forget_project_identity(&old);
-    assert_eq!(reopened.export_identities().len(), 1, "after a reopen");
-
-    let mut undoable = Review::default();
-    let group = undoable.add_manual("Ann", 0..3, Category::Person).unwrap();
-    let id = undoable.variant_identity(group).unwrap();
-    let old = undoable.identity(id).unwrap().key.clone();
-    let initial = undoable.identity_snapshot();
-    undoable.rekey(id, "fresh").unwrap();
-    undoable.commit_identity_snapshot(0, 1, initial);
-    undoable.forget_project_identity(&old);
-    assert!(
-        undoable.identity(id).is_none(),
-        "an undo state shows the old key"
-    );
-}
-/// Codex on #1720, finding 3: a review follows its door's Forget of a key
-/// only an undo state still shows (`follow_forgotten`), as
-/// `forget_project_identity` does.
-#[test]
-fn following_a_forget_reaches_a_key_only_undo_shows() {
-    let mut undoable = Review::default();
-    let group = undoable.add_manual("Ann", 0..3, Category::Person).unwrap();
-    let id = undoable.variant_identity(group).unwrap();
-    let old = undoable.identity(id).unwrap().key.clone();
-    let initial = undoable.identity_snapshot();
-    undoable.rekey(id, "fresh").unwrap();
-    undoable.commit_identity_snapshot(0, 1, initial);
-    undoable.names().forget(&old).unwrap();
-    undoable.follow_forgotten();
-    assert!(
-        undoable.identity(id).is_none(),
-        "an undo state shows the old key"
-    );
+    assert!(crate::tests::here(&review).is_empty());
 }
 /// Property test seed 431: an alias a name merged away still holds, as its
 /// own or as an earlier one, is never another name's by a rename: one alias
@@ -132,7 +202,7 @@ fn a_rename_never_takes_an_alias_a_merged_name_holds() {
     assert!(review.rename_identity(cy, "CLIENT").is_err());
     review.rename_identity(ann, "WITNESS").unwrap();
     assert!(review.rename_identity(cy, "WITNESS").is_err());
-    let mut aliases: Vec<String> = (review.export_identities().into_iter())
+    let mut aliases: Vec<String> = (crate::tests::here(&review).into_iter())
         .flat_map(|e| std::iter::once(e.alias).chain(e.previous))
         .collect();
     let all = aliases.len();
@@ -862,7 +932,7 @@ fn a_name_form_split_by_a_line_end_hyphen_is_one_span() {
     let start = source.find(name).unwrap();
     let detected = detection(start..start + name.len(), Category::Person);
     review.ingest(&source, vec![detected]).unwrap();
-    let exported = review.export_identities();
+    let exported = crate::tests::here(&review);
     assert_eq!(exported.len(), 1);
     assert_eq!(exported[0].originals[0].as_ref(), name);
     assert_eq!(
@@ -1183,16 +1253,18 @@ fn marked_and_plain_mentions_share_an_identity_and_restore_the_exact_source() {
                 restored.replace_range(range.clone(), replacement);
             }
             assert_eq!(restored, source);
-            let exported = review.export_identities();
+            let exported = crate::tests::here(&review);
             assert!(exported[0].originals.iter().any(|o| o.as_ref() == plain));
             assert!(exported[0].originals.iter().any(|o| o.as_ref() == marked));
             let reply = "**ORG_1** must deliver.";
             let mut restored = reply.to_owned();
-            for (range, wording) in restore::RestoreMap::new(review.export_identities())
-                .restore(reply)
-                .edits
-                .iter()
-                .rev()
+            for (range, wording) in restore::RestoreMap::from_names(crate::tests::views_of(
+                &crate::tests::here(&review),
+            ))
+            .restore(reply)
+            .edits
+            .iter()
+            .rev()
             {
                 restored.replace_range(range.clone(), wording);
             }
@@ -1249,7 +1321,9 @@ fn discovery_keeps_urls_and_emails_with_underscores_distinct_and_raw() {
                     format!("See {token}_1 and {second}")
                 }
             );
-            let map = restore::RestoreMap::new(review.export_identities());
+            let map = restore::RestoreMap::from_names(crate::tests::views_of(&crate::tests::here(
+                &review,
+            )));
             let mut reply = changed.clone();
             for (range, value) in map.restore(&changed).edits.iter().rev() {
                 reply.replace_range(range.clone(), value);
@@ -1959,7 +2033,7 @@ fn manual_alias_says_what_an_addition_would_get() {
     // that identity's category, even a custom one.
     assert_eq!(review.manual_alias("ANN", Category::Person), "PERSON_1");
     assert_eq!(review.manual_alias("ANN", Category::Email), "EMAIL_1");
-    let ann = review.identity_by_alias("PERSON_1").unwrap();
+    let ann = called(&review, "PERSON_1").unwrap();
     review.rename_identity(ann, "Client").unwrap();
     assert_eq!(review.manual_alias("ANN", Category::Person), "Client");
     assert_eq!(review.manual_alias("ANN", Category::Organization), "ORG_1");
@@ -2484,7 +2558,11 @@ fn a_rescan_keeps_a_marked_or_seeded_variants_recognizer() {
         Some(Recognizer::Model)
     );
     let mut seeded = Review::default();
-    seeded.seed(&review.export_identities(), source);
+    crate::tests::seeded(
+        &mut seeded,
+        &crate::tests::views_of(&crate::tests::here(&review)),
+        source,
+    );
     seeded
         .ingest(source, vec![detection(0..3, Category::Person)])
         .unwrap();
@@ -3100,16 +3178,12 @@ fn an_ordinary_word_name_counts_only_mid_sentence_whoever_proposed_it() {
 fn the_ordinary_word_rule_leaves_saved_wordings_and_marks_alone() {
     let source = "Grant Pellover signed.\nGrant agreed.";
     let mut seeded = Review::default();
-    let saved = [crate::restore::ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: "PERSON_1".into(),
-        previous: vec![],
-        category: Category::Person,
-        custom: false,
-        originals: vec!["Grant Pellover".into(), "Grant".into()],
-    }];
-    seeded.seed(&saved, source);
+    let saved = [view(
+        "PERSON_1",
+        Category::Person,
+        &["Grant Pellover", "Grant"],
+    )];
+    crate::tests::seeded(&mut seeded, &saved, source);
     seeded.ingest(source, Vec::new()).unwrap();
     assert_eq!(
         proposed(&seeded, "Grant").mentions.len(),
@@ -3597,7 +3671,7 @@ fn a_composed_wording_stays_primary_over_its_decomposed_writing() {
     let decomposed = proposed(&review, "Jose\u{301} Garci\u{301}a");
     assert_eq!(review.variant_identity(decomposed.id), full);
     crate::restore::tests::apply_pending(&mut review, source, 1);
-    let exported = review.export_identities();
+    let exported = crate::tests::here(&review);
     assert_eq!(exported.len(), 1, "{exported:?}");
     assert_eq!(exported[0].originals[0].as_ref(), "José García");
 }
@@ -3667,7 +3741,9 @@ fn a_document_number_in_a_machine_readable_zone_is_a_word_of_its_own() {
             && applied.contains("\nI<RUSIDENTITY_12<<<"),
         "{applied}"
     );
-    let map = crate::restore::RestoreMap::new(review.export_identities());
+    let map = crate::restore::RestoreMap::from_names(crate::tests::views_of(&crate::tests::here(
+        &review,
+    )));
     assert_eq!(map.restore_in_place(&applied).text, source);
 }
 
@@ -3785,9 +3861,12 @@ fn a_mark_taken_back_keeps_what_was_known_already() {
     take_back(&mut review, source, before);
     assert_eq!(known(&review), ["Boris Ivanov"]);
     // A Project's.
-    let names = ingest_names(source, &["Anna Petrova"]).export_identities();
+    let names = crate::tests::views_of(&crate::tests::here(&ingest_names(
+        source,
+        &["Anna Petrova"],
+    )));
     let mut project = Review::default();
-    project.seed(&names, source);
+    crate::tests::seeded(&mut project, &names, source);
     let before = mark(&mut project, source, "Anna Petrova", Category::Person);
     take_back(&mut project, source, before);
     assert_eq!(known(&project), ["Anna Petrova"]);
@@ -3797,7 +3876,7 @@ fn a_mark_taken_back_keeps_what_was_known_already() {
     let text = crate::restore::tests::apply_pending(&mut replaced, source, 1);
     take_back(&mut replaced, &text, before);
     assert_eq!(known(&replaced), ["Boris Ivanov"]);
-    assert_eq!(replaced.export_identities().len(), 1);
+    assert_eq!(crate::tests::here(&replaced).len(), 1);
 }
 
 /// Guard of #1451: what a scan or a Project finds is proposed and known,
@@ -3821,7 +3900,7 @@ fn a_scan_or_a_project_proposes_a_wording_whose_mark_was_taken_back() {
     }
     after.ingest(source, found.clone()).unwrap();
     assert_eq!(pending(&after), expected);
-    assert_eq!(after.export_identities().len(), 1, "a form of one person");
+    assert_eq!(crate::tests::here(&after).len(), 1, "a form of one person");
 
     // Scanned while marked: the mark's forms stay too.
     let mut during = Review::default();
@@ -3838,7 +3917,11 @@ fn a_scan_or_a_project_proposes_a_wording_whose_mark_was_taken_back() {
     take_back(&mut synced, source, before);
     assert!(known(&synced).is_empty());
     // The Project learns it from another document.
-    synced.seed(&scanned.export_identities(), source);
+    crate::tests::seeded(
+        &mut synced,
+        &crate::tests::views_of(&crate::tests::here(&scanned)),
+        source,
+    );
     assert_eq!(pending(&synced), expected);
 }
 
@@ -4029,7 +4112,7 @@ fn a_form_under_a_mark_outlives_its_own_cancelled_mark() {
             pending(&review),
             [(full, Category::Person), ("Павловой", Category::Person)]
         );
-        assert_eq!(review.export_identities().len(), 1, "one person");
+        assert_eq!(crate::tests::here(&review).len(), 1, "one person");
     }
 }
 
@@ -4074,13 +4157,13 @@ fn redo_after_a_scan_is_the_users_mark_again() {
     scanned.ingest(source, found()).unwrap();
     let expected = [(full, Category::Person), ("Павловой", Category::Person)];
     assert_eq!(pending(&scanned), expected);
-    let names = scanned.export_identities();
+    let names = crate::tests::views_of(&crate::tests::here(&scanned));
 
     for word in [full, "Павловой"] {
         for sync in [false, true] {
             let mut review = marked(word, Category::Organization);
             if sync {
-                review.seed(&names, source);
+                crate::tests::seeded(&mut review, &names, source);
             } else {
                 review.ingest(source, found()).unwrap();
             }
@@ -4089,7 +4172,7 @@ fn redo_after_a_scan_is_the_users_mark_again() {
                 let id = review.candidates()[0].variant;
                 review.variant(id).unwrap().replacement.clone()
             };
-            assert_eq!(review.export_identities().len(), 1, "{word} {sync}");
+            assert_eq!(crate::tests::here(&review).len(), 1, "{word} {sync}");
             let person = alias(&review);
             travel(&mut review, 3, 0, 1);
             let redone: Vec<_> = expected
@@ -4109,7 +4192,7 @@ fn redo_after_a_scan_is_the_users_mark_again() {
             travel(&mut review, 4, 1, 0);
             assert_eq!(pending(&review), expected, "{word} {sync}");
             assert_eq!(alias(&review), person);
-            assert_eq!(review.export_identities().len(), 1, "{word} {sync}");
+            assert_eq!(crate::tests::here(&review).len(), 1, "{word} {sync}");
         }
     }
 
@@ -4272,37 +4355,11 @@ fn a_new_name_never_takes_an_alias_a_merged_name_holds() {
     );
 }
 
-/// Property test seed 4164: a move gave a name its Project's key and took
-/// it back, so it absorbed its own key. It then counted as merged into
-/// itself: a merge's link named it, by hash order, as the name it went
-/// into, and its Undo was never split in an Unfiled document's mapping.
-/// A name never absorbs its own key.
+/// Review of seed 4164's fix: a review saved by an earlier build may hold
+/// a name's own key among its absorbed keys. Restoring drops that key
+/// alone; a key it truly absorbed stays.
 #[test]
-fn a_name_rekeyed_back_never_absorbs_its_own_key() {
-    let source = "Ann met Bob";
-    let mut review = Review::default();
-    let id = |review: &mut Review, range: Range<usize>| {
-        let group = review.add_manual(source, range, Category::Person).unwrap();
-        review.variant_identity(group).unwrap()
-    };
-    let ann = id(&mut review, 0..3);
-    id(&mut review, 8..11);
-    let key = review.identity(ann).unwrap().key.clone();
-    review.rekey(ann, "the Project's").unwrap();
-    review.rekey(ann, &key).unwrap();
-    let own = |review: &Review| {
-        (review.export_identities().into_iter())
-            .find(|e| e.id == key)
-            .map(|e| e.absorbed)
-    };
-    assert_eq!(own(&review), Some(vec!["the Project's".to_string()]));
-}
-
-/// Review of seed 4164's fix: a review saved, or a name list exported, by an
-/// earlier build may hold a name's own key among its absorbed keys. Restoring
-/// or seeding drops that key alone; a key it truly absorbed stays.
-#[test]
-fn restoring_or_seeding_drops_only_a_names_own_absorbed_key() {
+fn restoring_drops_only_a_names_own_absorbed_key() {
     let source = "Ann met Bob";
     let mut review = Review::default();
     let group = review.add_manual(source, 0..3, Category::Person).unwrap();
@@ -4310,9 +4367,7 @@ fn restoring_or_seeding_drops_only_a_names_own_absorbed_key() {
     let key = review.identity(ann).unwrap().key.clone();
     let both = vec![key.clone(), "the Project's".to_string()];
     let absorbed = |review: &Review| {
-        (review.export_identities().into_iter())
-            .find(|e| e.id == key)
-            .map(|e| e.absorbed)
+        (review.identity_by_key(&key)).map(|id| review.identities.absorbed(id).to_vec())
     };
     let kept = Some(vec!["the Project's".to_string()]);
 
@@ -4322,13 +4377,6 @@ fn restoring_or_seeding_drops_only_a_names_own_absorbed_key() {
     let saved = serde_json::from_value(saved).unwrap();
     let reopened = Review::restore(saved, source, 0).unwrap();
     assert_eq!(absorbed(&reopened), kept, "restored");
-
-    let mut exported = review.export_identities();
-    let own = exported.iter_mut().find(|e| e.id == key).unwrap();
-    own.absorbed = both;
-    let mut seeded = Review::default();
-    seeded.seed(&exported, source);
-    assert_eq!(absorbed(&seeded), kept, "seeded");
 }
 
 /// #1596: a mark's identity is a name of the review's door, under its key,
@@ -4351,19 +4399,14 @@ fn a_marks_identity_is_a_name_of_the_door() {
 fn the_index_reads_its_names_wordings_from_the_door() {
     let source = "ANN signed.";
     let key = "a".repeat(32);
-    let ann = crate::restore::ExportedIdentity {
+    let ann = crate::names::NameView {
         id: key.clone(),
-        absorbed: Vec::new(),
-        alias: "PERSON_4".into(),
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: vec!["Ann Lee".into()],
+        ..view("PERSON_4", Category::Person, &["Ann Lee"])
     };
     let names = crate::local_names::LocalNames::new();
     let mut review = Review::default();
     names.attach(&mut review);
-    review.seed(&[ann], source);
+    crate::tests::seeded(&mut review, &[ann], source);
     names.add_wording(&key, "Ann").unwrap();
     names.attach(&mut review);
     let group = (review.add_manual(source, 0..3, Category::Person)).unwrap();
@@ -4439,7 +4482,7 @@ fn a_rename_is_refused_an_alias_another_members_name_holds() {
     let bob = (second.add_manual("Bob paid.", 0..3, Category::Person)).unwrap();
     let bob = second.variant_identity(bob).unwrap();
     assert!(second.rename_identity(bob, "CLIENT").is_err());
-    second.reserve_aliases(&["CLIENT".to_string()]);
+    (second.names.local.as_ref().unwrap()).reserve(["CLIENT".to_string()]);
     first.rename_identity(ann, "BUYER").unwrap();
     first.rename_identity(ann, "CLIENT").unwrap();
     assert!(second.rename_identity(bob, "BUYER").is_err());
@@ -4455,7 +4498,7 @@ fn a_project_forget_erases_the_names_wordings_in_the_door() {
         .identity(review.variant_identity(ann).unwrap())
         .unwrap()
         .clone();
-    review.forget_project_identity(&identity.key);
+    forget_in_door(&mut review, &identity.key);
     let name = review.names().name(&identity.key).unwrap();
     assert!(name.forgotten && name.wordings.is_empty());
     assert_eq!(
@@ -4759,19 +4802,6 @@ impl Names for Refusing {
     }
 }
 
-/// #1632's review, round 2, finding 6: an idle holder's renumber its door
-/// refuses for a reason other than a held alias comes back at once.
-#[test]
-fn a_refused_renumber_comes_back() {
-    let (mut review, ann, _) = ann_and_bob();
-    let idle = review.new_identity(Category::Person);
-    let held = review.identity(idle).unwrap().alias.clone();
-    review.set_names(Arc::new(Refusing(review.names(), &["rename"])));
-    let moved = review.reassign_aliases(&[(ann, held, Category::Person, false)]);
-    let refused = moved.unwrap_err();
-    assert!(refused.contains("not saved"), "{refused}");
-}
-
 /// #1632's review, round 2, finding 3: a category change's Undo and Redo
 /// are refused once its group grew or changed category (Decision 83).
 #[test]
@@ -4799,8 +4829,8 @@ fn a_category_step_refuses_a_group_that_changed() {
 /// links with its names, so a stale merge is refused after a reopen.
 #[test]
 fn a_fresh_door_keeps_the_mappings_links() {
-    use crate::{local_names::LocalNames, restore::ExportedIdentity};
-    let name = |id: &str, alias: &str, absorbed: &[&str], originals: &[&str]| ExportedIdentity {
+    use crate::local_names::{LocalNames, Taught};
+    let name = |id: &str, alias: &str, absorbed: &[&str], originals: &[&str]| Taught {
         id: id.into(),
         absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
         alias: alias.into(),
@@ -4845,8 +4875,8 @@ fn a_reverse_merge_its_door_refuses_changes_nothing() {
 /// name it holds as its own links have it: an unmerge since stands.
 #[test]
 fn adopting_again_keeps_an_unmerge() {
-    use crate::{local_names::LocalNames, restore::ExportedIdentity};
-    let name = |id: &str, alias: &str, absorbed: &[&str], wording: &str| ExportedIdentity {
+    use crate::local_names::{LocalNames, Taught};
+    let name = |id: &str, alias: &str, absorbed: &[&str], wording: &str| Taught {
         id: id.into(),
         absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
         alias: alias.into(),
@@ -4866,20 +4896,6 @@ fn adopting_again_keeps_an_unmerge() {
     names.unmerge("ann").unwrap();
     names.adopt(&mapping);
     assert_eq!(names.name("ann").unwrap().merged_into, None);
-}
-
-/// #1632's review, round 3, finding 4: an alias its door took is read
-/// from the door, so another member's rename since shows.
-#[test]
-fn a_reassigned_alias_follows_the_door() {
-    let (mut review, ann, _) = ann_and_bob();
-    review
-        .reassign_aliases(&[(ann, "CLIENT".into(), Category::Person, true)])
-        .unwrap();
-    let key = review.identity(ann).unwrap().key.clone();
-    review.names().rename(&key, "COUNSEL").unwrap();
-    review.refresh("Ann met Bob.");
-    assert_eq!(review.identity(ann).unwrap().alias, "COUNSEL");
 }
 
 /// #1632's review, round 3, finding 6: a split's alias skips a word of
@@ -4957,7 +4973,7 @@ fn a_forgotten_name_adopted_again_stays_forgotten() {
     let key = made[0].name.clone();
     door.forget(&key).unwrap();
     let alias = door.name(&key).unwrap().alias;
-    door.adopt(&[crate::restore::ExportedIdentity {
+    door.adopt(&[crate::local_names::Taught {
         id: key.clone(),
         absorbed: Vec::new(),
         alias,
@@ -4971,29 +4987,6 @@ fn a_forgotten_name_adopted_again_stays_forgotten() {
         .name_wordings(&[(Category::Person, "Ann Lee")])
         .unwrap();
     assert!(matches!(&named[0], crate::names::Named::One(r) if r.name != key));
-}
-
-/// #1650's review, finding 1: a door seeded from a mapping holds the
-/// names it forgot, so a review reopened with one gives it no wording
-/// back, and a scan of the wording makes a new name.
-#[test]
-fn a_door_holds_its_mappings_forgotten_names() {
-    let door = crate::local_names::LocalNames::new();
-    door.hold_forgotten(&[("ann".into(), "PERSON_1".into(), Category::Person)]);
-    door.adopt(&[crate::restore::ExportedIdentity {
-        id: "ann".into(),
-        absorbed: Vec::new(),
-        alias: "PERSON_1".into(),
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: vec!["Ann Lee".into()],
-    }]);
-    assert!(door.name("ann").unwrap().forgotten);
-    let named = door
-        .name_wordings(&[(Category::Person, "Ann Lee")])
-        .unwrap();
-    assert!(matches!(&named[0], crate::names::Named::One(n) if n.name != "ann"));
 }
 
 /// #1650's review, finding 2: a wording two names that show apart hold
@@ -5030,7 +5023,7 @@ fn an_open_review_finds_a_wording_its_door_adopted() {
     let ann = one.variant_identity(one.variants()[0].id).unwrap();
     let name = door.name(&one.identity(ann).unwrap().key).unwrap();
     one.refresh(source);
-    door.adopt(&[crate::restore::ExportedIdentity {
+    door.adopt(&[crate::local_names::Taught {
         id: name.id.clone(),
         absorbed: Vec::new(),
         alias: name.alias.clone(),
@@ -5381,18 +5374,19 @@ fn a_form_its_door_refuses_a_name_stays_as_it_is() {
 }
 
 /// Two Project names that hold `wording`: a wording neither names.
-fn two_holders(wording: &str, category: Category) -> Vec<crate::restore::ExportedIdentity> {
+fn two_holders(wording: &str, category: Category) -> Vec<crate::names::NameView> {
     ["a", "b"]
         .into_iter()
         .enumerate()
-        .map(|(n, id)| crate::restore::ExportedIdentity {
+        .map(|(n, id)| crate::names::NameView {
             id: id.into(),
-            absorbed: Vec::new(),
             alias: format!("{}_{}", category.token(), n + 7),
-            previous: Vec::new(),
-            category,
             custom: false,
-            originals: vec![wording.into()],
+            earlier: Vec::new(),
+            category,
+            wordings: vec![(0, wording.into())],
+            forgotten: false,
+            merged_into: None,
         })
         .collect()
 }
@@ -5400,7 +5394,9 @@ fn two_holders(wording: &str, category: Category) -> Vec<crate::restore::Exporte
 /// Every identity `review` holds is a name its door knows: none minted here.
 fn all_in_the_door(review: &Review) -> bool {
     let door = review.names();
-    (review.export_identities().iter()).all(|i| door.name(&i.id).is_some())
+    (review.active_identities().into_iter())
+        .filter_map(|id| review.identity(id))
+        .all(|i| door.name(&i.key).is_some())
 }
 
 /// #1645, item 7: a Keep proposed again for a wording two Project names
@@ -5422,33 +5418,24 @@ fn a_keep_its_door_refuses_a_name_stays_kept() {
     assert!(all_in_the_door(&review));
 }
 
-/// `repropose_kept_names` takes its holders as its door gives them and
-/// proposes as `repropose_kept` does with them exported (#1624): a Keep of
-/// a wording one Project name holds is proposed again as that name's.
+/// `repropose_kept` takes its holders as its door gives them (#1624): a
+/// Keep of a wording one Project name holds is proposed again as that
+/// name's.
 #[test]
-fn a_keep_reproposed_from_names_is_as_from_their_export() {
+fn a_keep_reproposed_from_names_is_that_names() {
     let source = "Acme signed.";
-    let kept = || {
-        let mut review = Review::default();
-        review.refresh(source);
-        let acme = review
-            .add_manual(source, 0..4, Category::Organization)
-            .unwrap();
-        let identity = review.variant_identity(acme).unwrap();
-        review.keep(acme, None);
-        review.refresh(source);
-        (review, acme, identity)
-    };
-    let (mut by_names, acme, identity) = kept();
-    let views = by_names.names().names();
-    assert_eq!(by_names.repropose_kept_names(&views, 1), 1);
-    let (mut by_export, ..) = kept();
-    let exported = by_export.known_names();
-    assert_eq!(by_export.repropose_kept(&exported, 1), 1);
-    for review in [&by_names, &by_export] {
-        assert!(!review.variant(acme).unwrap().kept);
-        assert_eq!(review.variant_identity(acme), Some(identity));
-    }
+    let mut review = Review::default();
+    review.refresh(source);
+    let acme = review
+        .add_manual(source, 0..4, Category::Organization)
+        .unwrap();
+    let identity = review.variant_identity(acme).unwrap();
+    review.keep(acme, None);
+    review.refresh(source);
+    let views = review.names().names();
+    assert_eq!(review.repropose_kept(&views, 1), 1);
+    assert!(!review.variant(acme).unwrap().kept);
+    assert_eq!(review.variant_identity(acme), Some(identity));
 }
 
 /// #1645, item 7: a wording two names a mapping brings hold (`seed`) is
@@ -5459,7 +5446,11 @@ fn a_shared_wording_its_door_refuses_a_name_is_not_proposed() {
     let mut review = Review::default();
     review.refresh(source);
     review.set_names(Arc::new(Refusing(review.names(), &["new_name"])));
-    review.seed(&two_holders("Acme", Category::Organization), source);
+    crate::tests::seeded(
+        &mut review,
+        &two_holders("Acme", Category::Organization),
+        source,
+    );
     assert!(
         review
             .variants()
@@ -5478,7 +5469,11 @@ fn a_shared_wording_its_door_refused_once_is_not_asked_again() {
     let mut review = Review::default();
     review.refresh(source);
     review.set_names(Arc::new(Refusing(review.names(), &["new_name:once"])));
-    review.seed(&two_holders("Acme", Category::Organization), source);
+    crate::tests::seeded(
+        &mut review,
+        &two_holders("Acme", Category::Organization),
+        source,
+    );
     assert!(
         review
             .variants()

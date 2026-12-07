@@ -310,7 +310,8 @@ fn restore(store: &impl Replies, id: &str) -> Result<RestoredReply, CoreError> {
 /// the owner's table, as the library's do: a reply that names none of
 /// them can still be copied.
 fn restored(restored: RestoredText, table: &NamesTable) -> RestoredReply {
-    RestoredReply::from_restored(restored, !table.exported().is_empty())
+    let worded = (table.views().iter()).any(|name| !name.forgotten && !name.wordings.is_empty());
+    RestoredReply::from_restored(restored, worded)
 }
 
 fn saved(reply: Reply) -> SavedReply {

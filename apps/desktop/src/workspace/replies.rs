@@ -91,5 +91,5 @@ impl ReplyPage {
 /// `markdown` with nothing restored, its alias-shaped tokens unresolved:
 /// a reply whose owner is gone.
 pub(in crate::workspace) fn unrestored(markdown: &str) -> RestoredText {
-    RestoreMap::new(Vec::new()).restore_in_place(markdown)
+    RestoreMap::default().restore_in_place(markdown)
 }

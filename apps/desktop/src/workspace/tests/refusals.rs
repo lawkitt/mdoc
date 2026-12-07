@@ -1088,7 +1088,7 @@ fn a_members_name_is_proposed_where_its_mark_was_cancelled(cx: &mut TestAppConte
     });
     let here = view.read_with(cx, |v, _| {
         let review = v.pii.review();
-        (review.identity_by_alias(&alias)).map(|id| review.identity(id).unwrap().key.clone())
+        crate::names::called(review, &alias).map(|id| review.identity(id).unwrap().key.clone())
     });
     assert_eq!(here, Some(name), "{alias}: the name the mark made");
     key(cx, "escape");

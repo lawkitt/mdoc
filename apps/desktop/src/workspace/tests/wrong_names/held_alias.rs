@@ -29,7 +29,7 @@ fn rename(
     custom: &str,
 ) -> Result<(), String> {
     view.update(cx, |view, cx| {
-        let id = view.pii.review().identity_by_alias(alias).unwrap();
+        let id = crate::names::called(view.pii.review(), alias).unwrap();
         view.rename_identity(id, custom, cx)
     })
 }
@@ -149,7 +149,7 @@ fn the_panel_header_refuses_a_held_alias_and_keeps_editing(cx: &mut TestAppConte
     let view = view_of(&tabs, cx, tab);
     rename(&view, cx, "PERSON_1", "CLIENT").unwrap();
     let bob = view.read_with(cx, |view, _| {
-        view.pii.review().identity_by_alias("PERSON_2").unwrap()
+        crate::names::called(view.pii.review(), "PERSON_2").unwrap()
     });
     let refused = view
         .update_in(cx, |view, window, cx| {

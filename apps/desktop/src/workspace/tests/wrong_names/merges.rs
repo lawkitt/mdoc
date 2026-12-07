@@ -20,8 +20,8 @@ fn text(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
 fn merge(view: &Entity<DocumentView>, cx: &mut VisualTestContext, from: &str, into: &str) {
     view.update(cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias(from).unwrap();
-        let into = review.identity_by_alias(into).unwrap();
+        let from = crate::names::called(review, from).unwrap();
+        let into = crate::names::called(review, into).unwrap();
         view.merge_identities(from, into, cx);
     });
     settle(cx);

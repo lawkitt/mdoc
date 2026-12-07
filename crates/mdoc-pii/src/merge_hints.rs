@@ -364,7 +364,7 @@ impl Review {
     /// identity order.
     pub fn merge_hints(&self) -> Vec<MergeHint> {
         let identities: Vec<_> = self
-            .export_identities_with_ids()
+            .names_here()
             .into_iter()
             .map(|(id, e)| HintIdentity {
                 id,

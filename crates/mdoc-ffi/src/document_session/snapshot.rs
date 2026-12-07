@@ -317,7 +317,7 @@ pub(super) fn of(
     // wording, read under the name itself, never another name the alias
     // also reads as.
     let restored = |key: &str, alias: &str| {
-        let index = (restore.identities().iter()).position(|identity| identity.id == key)?;
+        let index = (restore.names().iter()).position(|identity| identity.id == key)?;
         let restored = restore.restore_read(alias, &[(0..alias.len(), Some(index))]);
         (restored.restored.len() == 1).then_some(restored.text)
     };

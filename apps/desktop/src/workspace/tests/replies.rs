@@ -135,9 +135,7 @@ fn a_forgotten_name_leaves_an_open_reply_at_once(cx: &mut TestAppContext) {
         .find(|i| i.alias == "PERSON_1")
         .unwrap()
         .id;
-    tabs.update(cx, |tabs, cx| {
-        tabs.forget_project_identity(&project, &key, cx)
-    });
+    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&project, &key, cx));
     cx.run_until_parked();
     assert_eq!(
         page_text(&tabs, cx),

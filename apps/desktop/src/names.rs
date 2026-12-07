@@ -37,6 +37,62 @@ pub(crate) fn groups(names: &[mdoc_pii::names::NameView]) -> Vec<mdoc_pii::names
     groups
 }
 
+/// A name of a review's door as the tests read it: its id, alias,
+/// category and earlier aliases, the ids merged into it and its wordings.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Held {
+    pub id: String,
+    pub alias: String,
+    pub category: mdoc_pii::Category,
+    pub previous: Vec<String>,
+    pub absorbed: Vec<String>,
+    pub originals: Vec<std::sync::Arc<str>>,
+}
+
+/// The names `review`'s door holds that restore: each not forgotten whose
+/// group holds a wording (tests).
+#[cfg(test)]
+pub(crate) fn held(review: &mdoc_pii::Review) -> Vec<Held> {
+    let door = review.names();
+    let names = door.names();
+    let worded = |name: &mdoc_pii::names::NameView| {
+        let root = door
+            .shown(&name.id)
+            .map_or_else(|| name.id.clone(), |shown| shown.id);
+        (names.iter()).any(|other| {
+            !other.wordings.is_empty()
+                && door
+                    .shown(&other.id)
+                    .map_or_else(|| other.id.clone(), |s| s.id)
+                    == root
+        })
+    };
+    (names.iter())
+        .filter(|name| !name.forgotten && worded(name))
+        .map(|name| Held {
+            id: name.id.clone(),
+            alias: name.alias.clone(),
+            category: name.category,
+            previous: name.earlier.clone(),
+            absorbed: (names.iter())
+                .filter(|other| other.merged_into.as_ref() == Some(&name.id))
+                .map(|other| other.id.clone())
+                .collect(),
+            originals: (name.wordings.iter()).map(|(_, w)| w.clone()).collect(),
+        })
+        .collect()
+}
+
+/// The identity of `review` called `alias`, one with mentions first, then
+/// one whose mentions are kept as written (tests).
+#[cfg(test)]
+pub(crate) fn called(review: &mdoc_pii::Review, alias: &str) -> Option<u64> {
+    let kept = (review.kept_mentions().into_iter()).filter_map(|(_, _, identity)| identity);
+    (review.active_identities().into_iter().chain(kept))
+        .find(|&identity| review.identity(identity).is_some_and(|i| i.alias == alias))
+}
+
 /// The identity of `review` that shows name `id`: its door keys each
 /// identity by the name it shows. It searches the active identities first,
 /// then the identities of the mentions kept as written, so a name whose

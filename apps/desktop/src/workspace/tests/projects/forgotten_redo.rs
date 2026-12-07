@@ -62,12 +62,10 @@ fn a_name_forgotten_here_is_known_again_after_undo_and_redo(cx: &mut TestAppCont
     assert_eq!(shown(&view, cx), both());
     let bob = view.read_with(cx, |view, _| {
         let review = view.pii.review();
-        let id = review.identity_by_alias("PERSON_2").unwrap();
+        let id = crate::names::called(review, "PERSON_2").unwrap();
         review.identity(id).unwrap().key.clone()
     });
-    tabs.update(cx, |tabs, cx| {
-        tabs.forget_project_identity(&project, &bob, cx)
-    });
+    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&project, &bob, cx));
     settle(cx);
 
     // Undo back past the replacement (the move into the Project is a

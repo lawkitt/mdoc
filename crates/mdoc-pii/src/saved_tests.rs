@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Detection, restore::ExportedIdentity};
+use crate::{Detection, tracking::ReplacementPlan};
 use std::collections::HashSet;
 
 pub(super) const SOURCE: &str = "PERSON_1 met Ann and Bob. Ann left. Carl stayed. Dana came.";
@@ -23,17 +23,23 @@ fn person(wording: &str, nth: usize) -> Detection {
 /// identity.
 pub(super) fn decided() -> Review {
     let mut review = Review::default();
-    let known = [ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: "PERSON_1".into(),
-        previous: Vec::new(),
+    let known = [crate::tests::view(
+        "PERSON_1",
+        Category::Person,
+        &["Alice Moss"],
+    )];
+    let ids = crate::tests::seeded(&mut review, &known, SOURCE);
+    // The text's PERSON_1 as an applied replacement of Alice Moss.
+    let plans = [ReplacementPlan {
+        range: 0..8,
+        before: Arc::from("Alice Moss"),
+        after: Arc::from("PERSON_1"),
         category: Category::Person,
-        custom: false,
-        originals: vec!["Alice Moss".into()],
+        identity: ids[0],
     }];
-    let ids = review.seed(&known, SOURCE);
-    assert_eq!(review.relink(SOURCE, &known, &ids, 0), 1);
+    let names = review.step_names(&plans);
+    let added = review.tracking.prepare(&plans, &names);
+    review.tracking.commit(0, added);
     let detections = vec![
         person("Ann", 0),
         person("Bob", 0),
@@ -80,7 +86,7 @@ fn shown(review: &Review) -> impl PartialEq + std::fmt::Debug {
             .iter()
             .map(|a| (a.range.clone(), a.identity))
             .collect::<Vec<_>>(),
-        review.export_identities_with_ids(),
+        review.names_here(),
         review
             .pending_plans(SOURCE, &HashMap::new())
             .unwrap()

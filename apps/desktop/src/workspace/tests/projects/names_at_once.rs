@@ -213,7 +213,7 @@ fn a_pending_rename_survives(cx: &mut TestAppContext) {
     );
     let (first, second) = (m.first.clone(), m.second.clone());
     second.update(m.cx, |view, cx| {
-        let org = view.pii.review().identity_by_alias("ORG_1").unwrap();
+        let org = crate::names::called(view.pii.review(), "ORG_1").unwrap();
         view.rename_identity(org, "CLIENT", cx).unwrap();
         view.review_changed(cx);
     });
@@ -242,9 +242,9 @@ fn a_merge_before_the_fold_takes_nothing_of_another_member(cx: &mut TestAppConte
     second.update(m.cx, |view, cx| {
         let review = view.pii.review();
         let id = |wording: &str| {
-            let known = review.known_names();
+            let known = crate::names::held(review);
             let name = (known.iter()).find(|e| e.originals.iter().any(|o| &**o == wording));
-            review.identity_by_alias(&name.unwrap().alias).unwrap()
+            crate::names::called(review, &name.unwrap().alias).unwrap()
         };
         let (from, into) = (id("B. Ivanov"), id("Boris Ivanov"));
         view.pii.review_mut().merge_identity(from, into).unwrap();
@@ -320,8 +320,8 @@ fn a_saved_merges_undo_unmerges_it_in_both_members(cx: &mut TestAppContext) {
     assert_eq!(m.text(&second), "ORG_2 and ORG_1 met.");
     first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_2").unwrap();
-        let into = review.identity_by_alias("ORG_1").unwrap();
+        let from = crate::names::called(review, "ORG_2").unwrap();
+        let into = crate::names::called(review, "ORG_1").unwrap();
         view.merge_identities(from, into, cx);
     });
     m.settle();
@@ -366,8 +366,8 @@ fn two_merges_of_one_name_into_different_names_settle_on_the_first(cx: &mut Test
     for (view, into) in [(&first, "ORG_2"), (&second, "ORG_3")] {
         view.update(m.cx, |view, cx| {
             let review = view.pii.review();
-            let from = review.identity_by_alias("ORG_1").unwrap();
-            let into = review.identity_by_alias(into).unwrap();
+            let from = crate::names::called(review, "ORG_1").unwrap();
+            let into = crate::names::called(review, into).unwrap();
             view.merge_identities(from, into, cx);
         });
     }
@@ -418,8 +418,8 @@ fn a_merge_made_unfiled_comes_apart_back_in_the_project(cx: &mut TestAppContext)
     assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
     first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_1").unwrap();
-        let into = review.identity_by_alias("ORG_2").unwrap();
+        let from = crate::names::called(review, "ORG_1").unwrap();
+        let into = crate::names::called(review, "ORG_2").unwrap();
         view.merge_identities(from, into, cx);
     });
     move_tab(&m.tabs, m.cx, tab, Some(&project_id));
@@ -473,8 +473,8 @@ fn a_merge_made_unfiled_follows_the_project_that_merged_the_name_elsewhere(
     m.settle();
     second.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_1").unwrap();
-        let into = review.identity_by_alias("ORG_3").unwrap();
+        let from = crate::names::called(review, "ORG_1").unwrap();
+        let into = crate::names::called(review, "ORG_3").unwrap();
         view.merge_identities(from, into, cx);
     });
     m.settle();
@@ -482,8 +482,8 @@ fn a_merge_made_unfiled_follows_the_project_that_merged_the_name_elsewhere(
     assert_eq!(m.text(&first), "ORG_1, ORG_2 and ORG_3 paid.");
     first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_1").unwrap();
-        let into = review.identity_by_alias("ORG_2").unwrap();
+        let from = crate::names::called(review, "ORG_1").unwrap();
+        let into = crate::names::called(review, "ORG_2").unwrap();
         view.merge_identities(from, into, cx);
     });
     move_tab(&m.tabs, m.cx, tab, Some(&project_id));
@@ -534,15 +534,15 @@ fn a_closed_document_merged_unfiled_follows_the_project_that_merged_the_name_els
     m.settle();
     second.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_1").unwrap();
-        let into = review.identity_by_alias("ORG_3").unwrap();
+        let from = crate::names::called(review, "ORG_1").unwrap();
+        let into = crate::names::called(review, "ORG_3").unwrap();
         view.merge_identities(from, into, cx);
     });
     let first = view_of(&m.tabs, m.cx, tab);
     first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_1").unwrap();
-        let into = review.identity_by_alias("ORG_2").unwrap();
+        let from = crate::names::called(review, "ORG_1").unwrap();
+        let into = crate::names::called(review, "ORG_2").unwrap();
         view.merge_identities(from, into, cx);
     });
     m.settle();
@@ -603,7 +603,7 @@ fn an_undo_after_a_move_gives_no_alias_two_ids(cx: &mut TestAppContext) {
     settle(cx);
     let view = view_of(&tabs, cx, second);
     let unique = |cx: &mut VisualTestContext, view: &Entity<DocumentView>| {
-        let exported = view.read_with(cx, |view, _| view.pii.review().known_names());
+        let exported = view.read_with(cx, |view, _| crate::names::held(view.pii.review()));
         let mut seen: Vec<(String, String)> = Vec::new();
         for e in exported.iter().filter(|e| !e.id.is_empty()) {
             for alias in std::iter::once(&e.alias).chain(&e.previous) {
@@ -659,8 +659,8 @@ fn a_moved_merge_keeps_no_earlier_alias_the_project_gives_another(cx: &mut TestA
     assert_eq!(text(cx), "PERSON_1 met PERSON_2.");
     view.update(cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("PERSON_1").unwrap();
-        let into = review.identity_by_alias("PERSON_2").unwrap();
+        let from = crate::names::called(review, "PERSON_1").unwrap();
+        let into = crate::names::called(review, "PERSON_2").unwrap();
         view.merge_identities(from, into, cx);
     });
     cx.run_until_parked();
@@ -671,7 +671,7 @@ fn a_moved_merge_keeps_no_earlier_alias_the_project_gives_another(cx: &mut TestA
         cx.run_until_parked();
     }
     let view = view_of(&tabs, cx, second);
-    let exported = view.read_with(cx, |view, _| view.pii.review().known_names());
+    let exported = view.read_with(cx, |view, _| crate::names::held(view.pii.review()));
     let anna = (project_rows(&tabs, cx, &project).into_iter())
         .find(|i| i.alias == "PERSON_1")
         .unwrap()
@@ -704,8 +704,8 @@ fn a_merge_undone_before_its_fold_never_reaches_the_project(cx: &mut TestAppCont
     let (first, second) = (m.first.clone(), m.second.clone());
     first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_2").unwrap();
-        let into = review.identity_by_alias("ORG_1").unwrap();
+        let from = crate::names::called(review, "ORG_2").unwrap();
+        let into = crate::names::called(review, "ORG_1").unwrap();
         view.merge_identities(from, into, cx);
     });
     m.undo(&first);
@@ -742,7 +742,7 @@ fn a_renamed_name_merged_and_saved_comes_apart_on_undo(cx: &mut TestAppContext) 
     let (first, second) = (m.first.clone(), m.second.clone());
     assert_eq!(m.text(&first), "PERSON_1 met PERSON_2.");
     first.update(m.cx, |view, cx| {
-        let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
+        let anna = crate::names::called(view.pii.review(), "PERSON_1").unwrap();
         view.rename_identity(anna, "WITNESS", cx).unwrap();
         view.review_changed(cx);
     });
@@ -750,8 +750,8 @@ fn a_renamed_name_merged_and_saved_comes_apart_on_undo(cx: &mut TestAppContext) 
     assert_eq!(m.text(&second), "PERSON_2 saw WITNESS.");
     first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("WITNESS").unwrap();
-        let into = review.identity_by_alias("PERSON_2").unwrap();
+        let from = crate::names::called(review, "WITNESS").unwrap();
+        let into = crate::names::called(review, "PERSON_2").unwrap();
         view.merge_identities(from, into, cx);
     });
     m.settle();
@@ -822,8 +822,8 @@ fn undo_in_a_member_that_followed_a_merge_splits_nothing(cx: &mut TestAppContext
     let (first, second) = (m.first.clone(), m.second.clone());
     first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_2").unwrap();
-        let into = review.identity_by_alias("ORG_1").unwrap();
+        let from = crate::names::called(review, "ORG_2").unwrap();
+        let into = crate::names::called(review, "ORG_1").unwrap();
         view.merge_identities(from, into, cx);
     });
     m.settle();
@@ -862,8 +862,8 @@ fn a_merge_into_a_name_another_member_lacks_comes_apart_on_undo(cx: &mut TestApp
         .to_string();
     first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("PERSON_1").unwrap();
-        let into = review.identity_by_alias(&boris).unwrap();
+        let from = crate::names::called(review, "PERSON_1").unwrap();
+        let into = crate::names::called(review, &boris).unwrap();
         view.merge_identities(from, into, cx);
     });
     m.settle();
@@ -898,16 +898,15 @@ fn forget_takes_the_merged_name_and_undo_brings_none_back(cx: &mut TestAppContex
     let first = m.first.clone();
     let into = first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_2").unwrap();
-        let into = review.identity_by_alias("ORG_1").unwrap();
+        let from = crate::names::called(review, "ORG_2").unwrap();
+        let into = crate::names::called(review, "ORG_1").unwrap();
         view.merge_identities(from, into, cx);
         view.key_of("ORG_1")
     });
     m.settle();
     let id = m.project.clone();
-    m.tabs.update(m.cx, |tabs, cx| {
-        tabs.forget_project_identity(&id, &into, cx)
-    });
+    m.tabs
+        .update(m.cx, |tabs, cx| tabs.forget_project_group(&id, &into, cx));
     m.settle();
     m.undo(&first);
     m.settle();
@@ -925,7 +924,7 @@ fn a_rename_in_one_member_shows_in_the_other_at_once(cx: &mut TestAppContext) {
     let (first, second) = (m.first.clone(), m.second.clone());
     assert_eq!(m.text(&second), "PERSON_1 paid.");
     first.update(m.cx, |view, cx| {
-        let anna = view.pii.review().identity_by_alias("PERSON_1").unwrap();
+        let anna = crate::names::called(view.pii.review(), "PERSON_1").unwrap();
         view.rename_identity(anna, "BUYER", cx).unwrap();
     });
     m.cx.run_until_parked();
@@ -968,15 +967,15 @@ fn a_merge_never_gives_a_new_name_a_forgotten_alias(cx: &mut TestAppContext) {
         .to_string();
     let elm = first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_2").unwrap();
-        let into = review.identity_by_alias(&acme).unwrap();
+        let from = crate::names::called(review, "ORG_2").unwrap();
+        let into = crate::names::called(review, &acme).unwrap();
         let elm = review.identity(from).unwrap().key.clone();
         view.merge_identities(from, into, cx);
         elm
     });
     let id = m.project.clone();
     m.tabs
-        .update(m.cx, |tabs, cx| tabs.forget_project_identity(&id, &elm, cx));
+        .update(m.cx, |tabs, cx| tabs.forget_project_group(&id, &elm, cx));
     let aliases = |m: &mut Members| live_aliases(m, &id);
     m.settle();
     let settled = aliases(&mut m);
@@ -1033,7 +1032,7 @@ fn a_merge_of_two_forgotten_names_settles(cx: &mut TestAppContext) {
     let id = m.project.clone();
     for key in &keys {
         m.tabs
-            .update(m.cx, |tabs, cx| tabs.forget_project_identity(&id, key, cx));
+            .update(m.cx, |tabs, cx| tabs.forget_project_group(&id, key, cx));
     }
     m.settle();
     m.tabs.update_in(m.cx, |tabs, window, cx| {
@@ -1044,8 +1043,8 @@ fn a_merge_of_two_forgotten_names_settles(cx: &mut TestAppContext) {
     let first = view_of(&m.tabs, m.cx, tab);
     first.update(m.cx, |view, cx| {
         let review = view.pii.review();
-        let from = review.identity_by_alias("ORG_2").unwrap();
-        let into = review.identity_by_alias("ORG_1").unwrap();
+        let from = crate::names::called(review, "ORG_2").unwrap();
+        let into = crate::names::called(review, "ORG_1").unwrap();
         view.merge_identities(from, into, cx);
     });
     let aliases = |m: &mut Members| live_aliases(m, &id);
@@ -1090,7 +1089,7 @@ fn a_mark_made_again_after_undo_is_the_same_identity(cx: &mut TestAppContext) {
     m.settle();
     m.mark(&first, "Anna Petrova");
     assert_eq!(identity(&mut m, &first).unwrap(), marked);
-    let boris = second.read_with(m.cx, |view, _| view.pii.review().known_names());
+    let boris = second.read_with(m.cx, |view, _| crate::names::held(view.pii.review()));
     let boris = (boris.iter()).find(|b| b.originals.iter().any(|o| &**o == "Boris Ivanov"));
     assert_ne!(boris.unwrap().alias, marked.1, "{boris:?}");
     // Not a name, then marked again: someone new.

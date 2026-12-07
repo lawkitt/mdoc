@@ -2269,7 +2269,7 @@ fn merge_hint_live_panel_merge_undo_and_dismiss(cx: &mut gpui::TestAppContext) {
         let identities = live_names(app);
         assert_eq!(identities.len(), 1);
         assert_eq!(identities[0].alias, "PERSON_1");
-        assert_eq!(identities[0].wording(), "Maya Bennett");
+        assert_eq!(&*identities[0].originals[0], "Maya Bennett");
         assert_eq!(
             app.editor.read(cx).text(),
             source,
@@ -2359,7 +2359,8 @@ fn merge_hint_applied_alias_keeps_restoring_and_merge_is_one_undo(cx: &mut gpui:
         assert_eq!(identities.len(), 1);
         // PERSON_2 is the merged name's: it restores through the merge.
         assert_eq!(identities[0].absorbed.len(), 1);
-        let restored = app.pii.review.known_map().restore("PERSON_1 met PERSON_2");
+        let restored = mdoc_pii::restore::RestoreMap::from_names(app.pii.review.names().names())
+            .restore("PERSON_1 met PERSON_2");
         assert_eq!(restored.unresolved, 0);
         assert_eq!(
             restored
@@ -2425,7 +2426,7 @@ fn merge_hint_retains_target_primary_for_equal_length_wordings(cx: &mut gpui::Te
     app.update(cx, |app, _| {
         let exported = live_names(app);
         assert_eq!(exported.len(), 1);
-        assert_eq!(exported[0].wording(), "Павлова Марина");
+        assert_eq!(&*exported[0].originals[0], "Павлова Марина");
         assert_eq!(exported[0].alias, "PERSON_1");
         let unrelated = app.pii.review.new_identity(Category::Person);
         assert_eq!(
@@ -2561,7 +2562,7 @@ fn the_split_pill_adds_in_a_category_picked_with_the_mouse(cx: &mut gpui::TestAp
         assert!(app.pii.focus.is_focused(window));
         // A pick is no guess: no category cue.
         assert!(matches!(app.pii.mapping.cue, Some((_, false))));
-        let id = app.pii.review.identity_by_alias("ORG_1");
+        let id = crate::names::called(&app.pii.review, "ORG_1");
         assert!(id.is_some(), "the alias the menu showed");
         let _ = cx;
     });
@@ -2807,8 +2808,8 @@ fn a_refused_mark_opens_the_review_panel_to_say_why(cx: &mut gpui::TestAppContex
 }
 
 /// The names its table holds with a wording, none merged into another.
-fn live_names(app: &DocumentView) -> Vec<mdoc_pii::restore::ExportedIdentity> {
-    let known = app.pii.review.known_names();
+fn live_names(app: &DocumentView) -> Vec<crate::names::Held> {
+    let known = crate::names::held(&app.pii.review);
     let merged: Vec<_> = (known.iter()).flat_map(|e| e.absorbed.clone()).collect();
     (known.into_iter())
         .filter(|e| !merged.contains(&e.id))

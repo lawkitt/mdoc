@@ -1,29 +1,10 @@
 use super::*;
 
-#[test]
-fn retired_project_aliases_survive_discovery() {
-    let mut review = Review::default();
-    review.reserve_aliases(&["PERSON_2".into(), "PERSON_7".into(), "RETIRED".into()]);
-    review.refresh("Carol");
-    let group = review.add_manual("Carol", 0..5, Category::Person).unwrap();
-    let id = review.variant_identity(group).unwrap();
-    assert_eq!(review.identity(id).unwrap().alias, "PERSON_8");
-    assert!(review.rename_identity(id, "RETIRED").is_err());
-}
-
 use crate::{Detection, Recognizer};
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 
-fn identity(alias: &str, category: Category, originals: &[&str]) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: alias.into(),
-        previous: Vec::new(),
-        category,
-        custom: parse_alias(alias).is_none(),
-        originals: originals.iter().map(|o| Arc::from(*o)).collect(),
-    }
+fn identity(alias: &str, category: Category, originals: &[&str]) -> crate::names::NameView {
+    crate::tests::view(alias, category, originals)
 }
 fn apply(map: &RestoreMap, text: &str) -> String {
     let mut out = text.to_string();
@@ -34,7 +15,7 @@ fn apply(map: &RestoreMap, text: &str) -> String {
 }
 /// The identities every fixture reply was written against.
 fn fixture_map() -> RestoreMap {
-    RestoreMap::new(vec![
+    RestoreMap::from_names(vec![
         identity(
             "PERSON_1",
             Category::Person,
@@ -148,8 +129,8 @@ fn summary_counts_mentions_values_and_unresolved_tokens() {
 #[test]
 fn previous_aliases_still_restore_after_a_rename() {
     let mut renamed = identity("BUYER", Category::Person, &["Anna Petrova"]);
-    renamed.previous = vec!["PERSON_1".into()];
-    let map = RestoreMap::new(vec![renamed]);
+    renamed.earlier = vec!["PERSON_1".into()];
+    let map = RestoreMap::from_names(vec![renamed]);
     assert_eq!(apply(&map, "BUYER, PERSON_1"), "Anna Petrova, Anna Petrova");
 }
 
@@ -247,12 +228,12 @@ fn export_takes_applied_aliases_and_the_fullest_wording() {
     review.assign_variant(short, anna).unwrap();
     let applied = apply_pending(&mut review, source, 1);
     assert_eq!(applied, "PERSON_1 and PERSON_1 met ORG_1.");
-    let exported = review.export_identities();
+    let exported = crate::tests::here(&review);
     assert_eq!(exported.len(), 2);
     let person = exported.iter().find(|e| e.alias == "PERSON_1").unwrap();
-    assert_eq!(person.wording(), "Anna Petrova");
+    assert_eq!(person.originals[0].as_ref(), "Anna Petrova");
     assert_eq!(person.originals.len(), 2);
-    let map = RestoreMap::new(exported.clone());
+    let map = RestoreMap::from_names(crate::tests::views_of(&exported));
     assert_eq!(
         apply(&map, &applied),
         "Anna Petrova and Anna Petrova met Northwind Traders Ltd."
@@ -261,7 +242,7 @@ fn export_takes_applied_aliases_and_the_fullest_wording() {
     // A new document seeded with these identities proposes the same aliases.
     let restored = "Anna Petrova wrote to Northwind Traders Ltd and A. Petrova.";
     let mut seeded = Review::default();
-    seeded.seed(&exported, restored);
+    crate::tests::seeded(&mut seeded, &crate::tests::views_of(&exported), restored);
     let plans = seeded.pending_plans(restored, &HashMap::new()).unwrap();
     let aliases: Vec<_> = plans.iter().map(|p| p.after.as_ref()).collect();
     assert_eq!(aliases, ["PERSON_1", "ORG_1", "PERSON_1"]);
@@ -271,7 +252,7 @@ fn export_takes_applied_aliases_and_the_fullest_wording() {
 
 #[test]
 fn a_wording_with_a_full_stop_does_not_double_the_reply_s() {
-    let map = RestoreMap::new(vec![identity(
+    let map = RestoreMap::from_names(vec![identity(
         "ORG_1",
         Category::Organization,
         &["Northwind Ltd."],
@@ -287,18 +268,18 @@ fn choices_offer_the_token_category_first() {
     assert!(
         people
             .iter()
-            .all(|&i| map.identities()[i].category == Category::Person)
+            .all(|&i| map.names()[i].category == Category::Person)
     );
     assert_eq!(map.choices("ORG-4")[0], 2);
-    assert_eq!(map.choices("PERSON_9").len(), map.identities().len());
+    assert_eq!(map.choices("PERSON_9").len(), map.names().len());
 }
 
 #[test]
 fn a_generated_looking_custom_alias_matches_exactly() {
     let mut chosen = identity("PERSON_9", Category::Person, &["Anna Petrova"]);
     chosen.custom = true;
-    chosen.previous = vec!["PERSON_1".into()];
-    let map = RestoreMap::new(vec![chosen]);
+    chosen.earlier = vec!["PERSON_1".into()];
+    let map = RestoreMap::from_names(vec![chosen]);
     assert_eq!(
         apply(&map, "PERSON_9 and PERSON_1"),
         "Anna Petrova and Anna Petrova"
@@ -315,7 +296,7 @@ fn a_generated_looking_custom_alias_matches_exactly() {
 
 #[test]
 fn restored_ranges_follow_the_applied_edits() {
-    let map = RestoreMap::new(vec![
+    let map = RestoreMap::from_names(vec![
         identity("PERSON_1", Category::Person, &["John Smith"]),
         identity("PERSON_2", Category::Person, &["John Smith"]),
     ]);
@@ -329,109 +310,8 @@ fn restored_ranges_follow_the_applied_edits() {
 }
 
 #[test]
-fn relinked_alias_tokens_become_restorable_applied_replacements() {
-    let mut renamed = identity("BUYER", Category::Person, &["Anna Petrova"]);
-    renamed.previous = vec!["PERSON_1".into()];
-    let identities = vec![
-        renamed,
-        identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
-    ];
-    let source = "BUYER and PERSON_1 met ORG_1; person 1 and ORG_9 did not.";
-    let mut review = Review::default();
-    let ids = review.seed(&identities, source);
-    assert_eq!(review.relink(source, &identities, &ids, 7), 3);
-    let applied: Vec<_> = review
-        .applied()
-        .iter()
-        .map(|a| {
-            (
-                &source[a.range.clone()],
-                a.step.before.as_ref(),
-                a.step.identity,
-            )
-        })
-        .collect();
-    assert_eq!(
-        applied,
-        [
-            ("BUYER", "Anna Petrova", ids[0]),
-            ("PERSON_1", "Anna Petrova", ids[0]),
-            ("ORG_1", "Northwind Ltd", ids[1]),
-        ]
-    );
-    // Undo replacement returns the wording; Apply renames the retired alias.
-    let all: HashSet<_> = review.applied().iter().map(|a| a.id).collect();
-    let edits = review.reversion_edits(source, &all).unwrap();
-    assert_eq!(edits[1], (10..18, "Anna Petrova".to_string()));
-    let corrections = review.alias_corrections(source).unwrap();
-    assert_eq!(corrections.len(), 1);
-    assert_eq!(corrections[0].after.as_ref(), "BUYER");
-    // Linking twice adds nothing.
-    assert_eq!(review.relink(source, &identities, &ids, 7), 0);
-}
-
-#[test]
-fn reassigning_aliases_swaps_without_collisions_and_corrects_applied_text() {
-    let source = "Anna Petrova met Boris Ivanov.";
-    let mut review = Review::default();
-    review
-        .ingest(
-            source,
-            vec![
-                Detection {
-                    range: 0..12,
-                    category: Category::Person,
-                    score: 0.9,
-                    recognizer: Recognizer::Model,
-                },
-                Detection {
-                    range: 17..29,
-                    category: Category::Person,
-                    score: 0.9,
-                    recognizer: Recognizer::Model,
-                },
-            ],
-        )
-        .unwrap();
-    let text = apply_pending(&mut review, source, 1);
-    assert_eq!(text, "PERSON_1 met PERSON_2.");
-    let anna = review.identity_by_alias("PERSON_1").unwrap();
-    let boris = review.identity_by_alias("PERSON_2").unwrap();
-    review
-        .reassign_aliases(&[
-            (anna, "PERSON_2".into(), Category::Person, false),
-            (boris, "PERSON_1".into(), Category::Person, false),
-        ])
-        .unwrap();
-    let plans = review.alias_corrections(&text).unwrap();
-    let afters: Vec<_> = plans.iter().map(|p| p.after.as_ref()).collect();
-    assert_eq!(afters, ["PERSON_2", "PERSON_1"]);
-    assert!(
-        review
-            .reassign_aliases(&[(anna, "PERSON_1".into(), Category::Person, false)])
-            .is_err(),
-        "two active identities may not share an alias"
-    );
-}
-
-#[test]
-fn bulk_recategorizing_an_owner_releases_its_contacts() {
-    let source = "Anna Petrova, anna@x.example";
-    let mut review = Review::default();
-    let anna = review.add_manual(source, 0..12, Category::Person).unwrap();
-    let mail = review.add_manual(source, 14..28, Category::Email).unwrap();
-    let anna = review.variant_identity(anna).unwrap();
-    let mail = review.variant_identity(mail).unwrap();
-    review.set_owner(mail, Some(anna)).unwrap();
-    review
-        .reassign_aliases(&[(anna, "OTHER_1".into(), Category::Other, false)])
-        .unwrap();
-    assert_eq!(review.identity(mail).unwrap().owner, None);
-}
-
-#[test]
 fn pseudonymizing_replaces_known_whole_names_longest_first() {
-    let map = RestoreMap::new(vec![
+    let map = RestoreMap::from_names(vec![
         identity("PERSON_1", Category::Person, &["Anna Petrova", "Anna"]),
         identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
     ]);
@@ -445,8 +325,8 @@ fn pseudonymizing_replaces_known_whole_names_longest_first() {
 #[test]
 fn exact_aliases_are_the_tokens_a_reopened_document_relinks() {
     let mut anna = identity("PERSON_1", Category::Person, &["Anna Petrova"]);
-    anna.previous = vec!["PERSON_7".into()];
-    let map = RestoreMap::new(vec![anna]);
+    anna.earlier = vec!["PERSON_7".into()];
+    let map = RestoreMap::from_names(vec![anna]);
     assert_eq!(
         map.exact_aliases("person 1 met PERSON_1, then PERSON_7 and PERSON_9."),
         ["PERSON_1", "PERSON_7"]
@@ -455,7 +335,7 @@ fn exact_aliases_are_the_tokens_a_reopened_document_relinks() {
 
 #[test]
 fn known_names_counts_identities_still_written_as_originals() {
-    let map = RestoreMap::new(vec![
+    let map = RestoreMap::from_names(vec![
         identity("PERSON_1", Category::Person, &["Anna Petrova", "Anna"]),
         identity("ORG_1", Category::Organization, &["Northwind Ltd"]),
     ]);
@@ -466,7 +346,7 @@ fn known_names_counts_identities_still_written_as_originals() {
 
 #[test]
 fn a_lone_word_of_a_multi_word_person_original_is_a_name_not_replaced() {
-    let map = RestoreMap::new(vec![
+    let map = RestoreMap::from_names(vec![
         identity(
             "PERSON_1",
             Category::Person,
@@ -503,9 +383,9 @@ fn the_russian_demos_lone_first_name_is_not_ready() {
         repo.join("tests/fixtures/restore/claude-ru/identities.json"),
     ));
     for identity in &mut identities {
-        identity.originals.retain(|o| o.as_ref() != "Марина");
+        identity.wordings.retain(|(_, o)| o.as_ref() != "Марина");
     }
-    let map = RestoreMap::new(identities);
+    let map = RestoreMap::from_names(identities);
     let (sent, _) = map.pseudonymize(&demo);
     assert!(sent.contains("Марина обратилась в суд"));
     assert_eq!(map.known_names(&sent), 1);
@@ -515,7 +395,7 @@ fn the_russian_demos_lone_first_name_is_not_ready() {
 /// does an invisible character or a decomposed letter (#420, #418).
 #[test]
 fn readiness_reads_character_references_as_their_characters() {
-    let map = RestoreMap::new(vec![
+    let map = RestoreMap::from_names(vec![
         identity("PERSON_1", Category::Person, &["Anna Petrova"]),
         identity("PERSON_2", Category::Person, &["Ism&#97;y O&#39;Verren"]),
     ]);
@@ -525,7 +405,7 @@ fn readiness_reads_character_references_as_their_characters() {
     assert_eq!(map.known_names("Ism&#x61;y signed."), 1);
     // A soft hyphen or a decomposed letter hides no name either (#420, #418).
     assert_eq!(map.known_names("Pe\u{ad}trova signed."), 1);
-    let map = RestoreMap::new(vec![identity(
+    let map = RestoreMap::from_names(vec![identity(
         "PERSON_1",
         Category::Person,
         &["Артём Зайцев"],
@@ -536,7 +416,7 @@ fn readiness_reads_character_references_as_their_characters() {
 
 #[test]
 fn lone_words_skip_titles_short_and_lowercase_words_and_aliases() {
-    let map = RestoreMap::new(vec![
+    let map = RestoreMap::from_names(vec![
         identity("PERSON_1", Category::Person, &["Ms Anna van der Berg"]),
         identity("PERSON_2", Category::Person, &["Li Bo", "Dr Bennett"]),
         identity("Мария Иванова", Category::Person, &["Мария Петрова"]),
@@ -557,7 +437,7 @@ fn lone_words_skip_titles_short_and_lowercase_words_and_aliases() {
 
 #[test]
 fn a_partial_longer_match_does_not_hide_a_whole_shorter_name() {
-    let map = RestoreMap::new(vec![
+    let map = RestoreMap::from_names(vec![
         identity("PERSON_1", Category::Person, &["Anna Petrova"]),
         identity("PERSON_2", Category::Person, &["Petrova"]),
     ]);
@@ -568,7 +448,7 @@ fn a_partial_longer_match_does_not_hide_a_whole_shorter_name() {
 }
 
 /// An `identities.json` of a captured reply (tests/fixtures/restore/README.md).
-fn captured_identities(json: &str) -> Vec<ExportedIdentity> {
+fn captured_identities(json: &str) -> Vec<crate::names::NameView> {
     let strings = |value: Option<&serde_json::Value>| -> Vec<String> {
         value
             .and_then(|v| v.as_array())
@@ -592,15 +472,10 @@ fn captured_identities(json: &str) -> Vec<ExportedIdentity> {
                 .unwrap_or_else(|| panic!("unknown category {token}"));
             let originals = strings(entry.get("originals"));
             assert!(!originals.is_empty(), "{alias} has no originals");
-            ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                custom: parse_alias(&alias).is_none(),
-                previous: strings(entry.get("previous")),
-                originals: originals.iter().map(|o| Arc::from(o.as_str())).collect(),
-                category,
-                alias,
-            }
+            let originals: Vec<&str> = originals.iter().map(String::as_str).collect();
+            let mut name = crate::tests::view(&alias, category, &originals);
+            name.earlier = strings(entry.get("previous"));
+            name
         })
         .collect()
 }
@@ -627,7 +502,7 @@ fn captured_replies_restore_completely() {
             _ => panic!("{name}: expected <assistant>-<en|ru>[-date]"),
         };
         let demo = read(&repo.join("docs/product-media").join(demo));
-        let map = RestoreMap::new(captured_identities(&read(&dir.join("identities.json"))));
+        let map = RestoreMap::from_names(captured_identities(&read(&dir.join("identities.json"))));
         let sent = read(&dir.join("sent.md"));
         let (_, sent) = sent
             .split_once("\n\n---\n\n")
@@ -695,38 +570,13 @@ fn restoring_in_place_matches_the_restore_tab_and_marks_what_is_left() {
 }
 
 #[test]
-fn realiasing_follows_swapped_and_renamed_identities() {
-    let anna = identity("PERSON_1", Category::Person, &["Anna Petrova"]);
-    let boris = identity("PERSON_2", Category::Person, &["Boris Ivanov"]);
-    let map = RestoreMap::new(vec![anna.clone(), boris.clone()]);
-    let reply = "**PERSON_1** owes PERSON_2; person 1 and Person-2 agree. PERSON_9 left.";
-    // A join swaps the two aliases: every token is read before any changes.
-    assert_eq!(
-        map.realias(reply, &[Some("PERSON_2".into()), Some("PERSON_1".into())])
-            .as_deref(),
-        Some("**PERSON_2** owes PERSON_1; person 2 and Person-1 agree. PERSON_9 left.")
-    );
-    // A custom alias replaces the token; untouched identities stay.
-    assert_eq!(
-        map.realias(reply, &[Some("BUYER".into()), None]).as_deref(),
-        Some("**BUYER** owes PERSON_2; BUYER and Person-2 agree. PERSON_9 left.")
-    );
-    assert_eq!(map.realias(reply, &[None, None]), None);
-    assert_eq!(
-        map.realias(reply, &[Some("PERSON_1".into()), None]),
-        None,
-        "an unchanged alias is no change"
-    );
-}
-
-#[test]
 fn a_current_alias_wins_over_another_identitys_retired_one() {
     // After a join Anna's old PERSON_1 is retired while Boris holds it now.
     let mut anna = identity("PERSON_2", Category::Person, &["Anna Petrova"]);
-    anna.previous = vec!["PERSON_1".into(), "CLIENT".into()];
+    anna.earlier = vec!["PERSON_1".into(), "CLIENT".into()];
     let boris = identity("CLIENT", Category::Person, &["Boris Ivanov"]);
     let carol = identity("PERSON_1", Category::Person, &["Carol Smith"]);
-    let map = RestoreMap::new(vec![anna, boris, carol]);
+    let map = RestoreMap::from_names(vec![anna, boris, carol]);
     assert_eq!(
         apply(&map, "PERSON_1, CLIENT and PERSON_2"),
         "Carol Smith, Boris Ivanov and Anna Petrova"
@@ -741,16 +591,16 @@ fn reseeding_and_applying_preserves_the_saved_primary_and_retired_alias() {
         Category::Person,
         &["Павлова Марина", "Марина Павлова"],
     );
-    saved.previous.push("PERSON_2".into());
+    saved.earlier.push("PERSON_2".into());
     let mut review = Review::default();
-    review.seed(&[saved], source);
+    crate::tests::seeded(&mut review, &[saved], source);
     let plans = review.pending_plans(source, &HashMap::new()).unwrap();
     let applied = review.prepare_replacements(&plans);
     review.commit_replacements(1, applied);
-    let exported = review.export_identities();
+    let exported = crate::tests::here(&review);
     assert_eq!(exported.len(), 1);
-    assert_eq!(exported[0].wording(), "Павлова Марина");
-    let map = RestoreMap::new(exported);
+    assert_eq!(exported[0].originals[0].as_ref(), "Павлова Марина");
+    let map = RestoreMap::from_names(crate::tests::views_of(&exported));
     assert_eq!(
         apply(&map, "PERSON_1 met PERSON_2"),
         "Павлова Марина met Павлова Марина"
@@ -801,8 +651,7 @@ fn withdrawing_a_category_forgets_only_unapplied_scan_proposals() {
     // The applied replacement and its mapping stay.
     assert_eq!(review.applied().len(), 1);
     assert!(
-        review
-            .export_identities()
+        crate::tests::here(&review)
             .iter()
             .any(|i| i.alias == "PERSON_1" && i.originals[0].as_ref() == "Ann Lee")
     );
@@ -813,7 +662,11 @@ fn withdrawing_a_category_forgets_only_unapplied_scan_proposals() {
 fn withdrawing_a_category_keeps_restored_wordings() {
     let source = "Dan met Eve.";
     let mut review = Review::default();
-    review.seed(&[identity("PERSON_1", Category::Person, &["Dan"])], source);
+    crate::tests::seeded(
+        &mut review,
+        &[identity("PERSON_1", Category::Person, &["Dan"])],
+        source,
+    );
     review
         .ingest(source, vec![found(source, "Eve", Category::Person)])
         .unwrap();
@@ -832,7 +685,8 @@ fn same_as_into_a_shorter_seeded_identity_restores_the_longest_full_form() {
     // name to it with Same as…. The pin breaks ties only.
     let source = "Maya Bennett signed. Ms Bennett agreed.";
     let mut review = Review::default();
-    let seeded = review.seed(
+    let seeded = crate::tests::seeded(
+        &mut review,
         &[identity("PERSON_1", Category::Person, &["Ms Bennett"])],
         source,
     )[0];
@@ -856,16 +710,19 @@ fn same_as_into_a_shorter_seeded_identity_restores_the_longest_full_form() {
     let full = review.variant_identity(full).unwrap();
     assert_ne!(full, seeded);
     review.merge_identity(full, seeded).unwrap();
-    let exported = review.export_identities();
+    let exported = crate::tests::here(&review);
     assert_eq!(exported.len(), 1);
     assert_eq!(exported[0].alias, "PERSON_1");
-    assert_eq!(exported[0].wording(), "Maya Bennett");
-    let map = RestoreMap::new(exported.clone());
+    assert_eq!(exported[0].originals[0].as_ref(), "Maya Bennett");
+    let map = RestoreMap::from_names(crate::tests::views_of(&exported));
     assert_eq!(apply(&map, "PERSON_1 agreed."), "Maya Bennett agreed.");
     // Reopening the Project keeps it.
     let mut reopened = Review::default();
-    reopened.seed(&exported, source);
-    assert_eq!(reopened.export_identities()[0].wording(), "Maya Bennett");
+    crate::tests::seeded(&mut reopened, &crate::tests::views_of(&exported), source);
+    assert_eq!(
+        crate::tests::here(&reopened)[0].originals[0].as_ref(),
+        "Maya Bennett"
+    );
 }
 
 #[test]
@@ -903,10 +760,10 @@ fn a_failed_merge_leaves_the_identities_unchanged() {
         id(&review, Category::Email),
     );
     review.set_owner(phone, Some(maya)).unwrap();
-    let before = review.export_identities();
+    let before = crate::tests::here(&review);
     // The phone's owner cannot move to an email address.
     assert!(review.merge_identity(maya, email).is_err());
-    assert_eq!(review.export_identities(), before);
+    assert_eq!(crate::tests::here(&review), before);
     assert_eq!(review.identity(phone).unwrap().owner, Some(maya));
     let person = review
         .variants()
@@ -930,7 +787,7 @@ fn a_case_number_alias_restores_like_any_alias() {
     let id = review.variant_identity(group).unwrap();
     assert_eq!(review.identity(id).unwrap().alias, "CASE_1");
     assert!(crate::generated_alias("CASE_1"));
-    let map = RestoreMap::new(vec![identity(
+    let map = RestoreMap::from_names(vec![identity(
         "CASE_1",
         Category::CaseNumber,
         &["6001842/2026"],
@@ -951,93 +808,15 @@ fn reply_restoration_reads_a_raw_marked_wording_without_stray_markers() {
         ("Integrated** **Sports Media", "Integrated Sports Media"),
         ("Flat 2<sup>nd</sup>", "Flat 2nd"),
     ] {
-        let map = RestoreMap::new(vec![ExportedIdentity {
-            id: String::new(),
-            absorbed: Vec::new(),
-            alias: "ORG_1".into(),
-            previous: Vec::new(),
-            category: Category::Organization,
-            custom: false,
-            originals: vec![original.into()],
-        }]);
+        let map = RestoreMap::from_names(vec![crate::tests::view(
+            "ORG_1",
+            Category::Organization,
+            &[original],
+        )]);
         assert_eq!(
             apply(&map, "**ORG_1** must deliver."),
             format!("**{expected}** must deliver.")
         );
-    }
-}
-
-#[test]
-fn saved_raw_originals_survive_reopen_relink_and_revert() {
-    for (original, category) in [
-        ("27 Wisp Lane<br>Norwich NR2 8ZZ", Category::Address),
-        ("Ann&#97; Petrova", Category::Person),
-        ("Pellam* *Industries Inc", Category::Organization),
-        ("Flat 2<sup>nd</sup>", Category::Address),
-        ("https://x.invalid/files/page_", Category::Url),
-        ("https://x.invalid/_drafts_/memo", Category::Url),
-    ] {
-        let wrapper = if original.contains('*') { "*" } else { "" };
-        let source = format!("| {wrapper}{original}{wrapper} |");
-        let start = 2 + wrapper.len();
-        let mut review = Review::default();
-        review
-            .ingest(
-                &source,
-                vec![Detection {
-                    range: start..start + original.len(),
-                    category,
-                    score: 0.9,
-                    recognizer: Recognizer::Model,
-                }],
-            )
-            .unwrap();
-        assert_eq!(review.remaining(), 1, "{original}");
-        let changed = apply_pending(&mut review, &source, 1);
-        let saved = review.export_identities();
-        assert_eq!(saved[0].originals, [Arc::<str>::from(original)]);
-        assert_eq!(RestoreMap::new(saved.clone()).identities(), saved);
-
-        let mut reopened = Review::default();
-        let ids = reopened.seed(&saved, &changed);
-        assert_eq!(reopened.relink(&changed, &saved, &ids, 7), 1);
-        let all = reopened.applied().iter().map(|a| a.id).collect();
-        let mut restored = changed.clone();
-        for (range, value) in reopened
-            .reversion_edits(&changed, &all)
-            .unwrap()
-            .iter()
-            .rev()
-        {
-            restored.replace_range(range.clone(), value);
-        }
-        assert_eq!(restored, source, "{original}");
-        let exported = reopened.export_identities_with_ids();
-        assert_eq!(exported[0].1.originals, saved[0].originals);
-    }
-}
-
-#[test]
-fn an_old_raw_mapping_keeps_its_alias_on_save() {
-    for (alias, category, original) in [
-        (
-            "ADDRESS_1",
-            Category::Address,
-            "27 Wisp Lane<br>Norwich NR2 8ZZ",
-        ),
-        ("PERSON_1", Category::Person, "Ann&#97; Petrova"),
-        ("PERSON_1", Category::Person, "Верес-\nтова Дарья Ильинична"),
-        ("PERSON_1", Category::Person, "Ма\u{ad}рина Лебедева"),
-        ("ORG_1", Category::Organization, "Pellam* *Industries Inc"),
-    ] {
-        let old = vec![identity(alias, category, &[original])];
-        let mut review = Review::default();
-        let source = format!("| {alias} |");
-        let ids = review.seed(&old, &source);
-        assert_eq!(review.relink(&source, &old, &ids, 1), 1, "{original}");
-        let exported = review.export_identities_with_ids();
-        assert_eq!(exported[0].1.originals, old[0].originals, "{original}");
-        assert_eq!(exported[0].1.alias, alias, "{original}");
     }
 }
 
@@ -1062,9 +841,10 @@ fn reply_decoding_is_narrow_and_never_changes_urls_or_emails() {
         } else {
             original
         };
-        let map = RestoreMap::new(vec![identity("ORG_1", Category::Organization, &[original])]);
+        let map =
+            RestoreMap::from_names(vec![identity("ORG_1", Category::Organization, &[original])]);
         assert_eq!(apply(&map, "ORG_1"), expected);
-        assert_eq!(map.identities()[0].wording(), original);
+        assert_eq!(map.names()[0].originals[0].as_ref(), original);
     }
     for category in [Category::Url, Category::Email] {
         for original in [
@@ -1076,7 +856,7 @@ fn reply_decoding_is_narrow_and_never_changes_urls_or_emails() {
             "26<sup>th</sup>",
         ] {
             let alias = format!("{}_1", category.token());
-            let map = RestoreMap::new(vec![identity(&alias, category, &[original])]);
+            let map = RestoreMap::from_names(vec![identity(&alias, category, &[original])]);
             assert_eq!(apply(&map, &alias), original);
         }
     }
@@ -1109,10 +889,10 @@ fn merging_keeps_the_targets_raw_primary_pin() {
             .as_ref(),
         target
     );
-    assert_eq!(review.export_identities()[0].wording(), target);
+    assert_eq!(crate::tests::here(&review)[0].originals[0].as_ref(), target);
     apply_pending(&mut review, &source, 1);
-    let exported = review.export_identities();
-    assert_eq!(exported[0].wording(), target);
+    let exported = crate::tests::here(&review);
+    assert_eq!(exported[0].originals[0].as_ref(), target);
     let unique: HashSet<_> = exported[0].originals.iter().collect();
     assert_eq!(unique.len(), exported[0].originals.len());
 }
@@ -1122,7 +902,11 @@ fn changing_raw_only_categories_invalidates_discovery_and_its_cached_patterns() 
     let marked = "Pellam* *Industries Inc";
     let plain = "Pellam Industries Inc";
     let mut review = Review::default();
-    let ids = review.seed(&[identity("EMAIL_1", Category::Email, &[marked])], plain);
+    let ids = crate::tests::seeded(
+        &mut review,
+        &[identity("EMAIL_1", Category::Email, &[marked])],
+        plain,
+    );
     assert_eq!(review.remaining(), 0);
     let before = review.identity_snapshot();
     let old_input = review.discovery_input();
@@ -1144,71 +928,15 @@ fn changing_raw_only_categories_invalidates_discovery_and_its_cached_patterns() 
     assert_eq!(review.remaining(), 0);
 }
 
-/// Round 3 of #564: an identity with a marked and a plain spelling restores
-/// the plain one into a reopened document, so no stray markers appear.
-#[test]
-fn a_reopened_mixed_identity_reverts_without_stray_markers() {
-    let source = "*Pellam* *Industries Inc* and Pellam Industries Inc agree.";
-    let marked = "Pellam* *Industries Inc";
-    let plain_at = source.rfind("Pellam Industries Inc").unwrap();
-    let mut review = Review::default();
-    review
-        .ingest(
-            source,
-            vec![
-                Detection {
-                    range: 1..1 + marked.len(),
-                    category: Category::Organization,
-                    score: 0.9,
-                    recognizer: Recognizer::Model,
-                },
-                Detection {
-                    range: plain_at..plain_at + "Pellam Industries Inc".len(),
-                    category: Category::Organization,
-                    score: 0.9,
-                    recognizer: Recognizer::Model,
-                },
-            ],
-        )
-        .unwrap();
-    assert_eq!(review.remaining(), 2);
-    let changed = apply_pending(&mut review, source, 1);
-    let saved = review.export_identities();
-    assert_eq!(saved.len(), 1, "{saved:?}");
-    assert_eq!(saved[0].originals[0].as_ref(), "Pellam Industries Inc");
-
-    let mut reopened = Review::default();
-    let ids = reopened.seed(&saved, &changed);
-    reopened.relink(&changed, &saved, &ids, 7);
-    let all = reopened.applied().iter().map(|a| a.id).collect();
-    let mut restored = changed.clone();
-    for (range, value) in reopened
-        .reversion_edits(&changed, &all)
-        .unwrap()
-        .iter()
-        .rev()
-    {
-        restored.replace_range(range.clone(), value);
-    }
-    assert_eq!(
-        restored,
-        "*Pellam Industries Inc* and Pellam Industries Inc agree."
-    );
-}
-
 /// Round 3 of #564: the wording a reply restores for a marked original is
 /// masked again when that text is pseudonymized (Copy for AI, the shelf).
 #[test]
 fn a_restored_marked_wording_is_pseudonymized_again() {
-    let map = RestoreMap::new(vec![ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: "ORG_1".into(),
-        previous: Vec::new(),
-        category: Category::Organization,
-        custom: false,
-        originals: vec!["Pellam* *Industries Inc".into()],
-    }]);
+    let map = RestoreMap::from_names(vec![crate::tests::view(
+        "ORG_1",
+        Category::Organization,
+        &["Pellam* *Industries Inc"],
+    )]);
     let restored = apply(&map, "ORG_1 must deliver.");
     assert_eq!(restored, "Pellam Industries Inc must deliver.");
     assert_eq!(
@@ -1217,15 +945,11 @@ fn a_restored_marked_wording_is_pseudonymized_again() {
     );
     // The raw spelling still matches, and a URL is matched raw only.
     assert_eq!(map.pseudonymize("Pellam* *Industries Inc").1, 1);
-    let urls = RestoreMap::new(vec![ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: "URL_1".into(),
-        previous: Vec::new(),
-        category: Category::Url,
-        custom: false,
-        originals: vec!["https://x.invalid/files/page_".into()],
-    }]);
+    let urls = RestoreMap::from_names(vec![crate::tests::view(
+        "URL_1",
+        Category::Url,
+        &["https://x.invalid/files/page_"],
+    )]);
     assert_eq!(
         urls.pseudonymize("see https://x.invalid/files/page now").1,
         0
@@ -1268,7 +992,7 @@ fn an_alias_after_a_machine_readable_zones_head_restores() {
 /// digits stay the alias's own.
 #[test]
 fn a_document_numbers_alias_in_a_machine_readable_zone_restores() {
-    let map = RestoreMap::new(vec![
+    let map = RestoreMap::from_names(vec![
         identity("IDENTITY_1", Category::Identity, &["760531842"]),
         identity("PERSON_1", Category::Person, &["Anna Petrova"]),
     ]);
@@ -1328,7 +1052,7 @@ fn a_document_numbers_alias_in_a_machine_readable_zone_restores() {
         assert_eq!(apply(&map, &text), text);
     }
     // An alias that names no identity there is not cut short.
-    let other = RestoreMap::new(vec![identity(
+    let other = RestoreMap::from_names(vec![identity(
         "IDENTITY_18",
         Category::Identity,
         &["X0042917"],
@@ -1342,7 +1066,7 @@ fn a_document_numbers_alias_in_a_machine_readable_zone_restores() {
 /// `identities` as a restore map: each alias, an identity document's, and
 /// the value it restores.
 fn documents(identities: &[(&str, &str)]) -> RestoreMap {
-    RestoreMap::new(
+    RestoreMap::from_names(
         identities
             .iter()
             .map(|(alias, value)| identity(alias, Category::Identity, &[value]))
@@ -1462,7 +1186,7 @@ fn an_alias_before_a_letter_check_digit_restores() {
     }
     // Another category's alias, or one before a letter that is no check
     // digit's, stays as it is.
-    let map = RestoreMap::new(vec![identity(
+    let map = RestoreMap::from_names(vec![identity(
         "PERSON_1",
         Category::Person,
         &["Anna Petrova"],
@@ -1561,7 +1285,7 @@ fn a_wording_two_seeded_identities_hold_is_its_own_proposal() {
         identity("PERSON_1", Category::Person, &["J. L. Penrow", "Penrow"]),
         identity("PERSON_2", Category::Person, &["M. K. Penrow", "Penrow"]),
     ];
-    let ids = review.seed(&project, text);
+    let ids = crate::tests::seeded(&mut review, &project, text);
     let penrow = (review.variants().iter())
         .find(|v| &*v.original == "Penrow")
         .unwrap()
@@ -1571,42 +1295,6 @@ fn a_wording_two_seeded_identities_hold_is_its_own_proposal() {
     let alias = &review.identity(identity).unwrap().alias;
     assert!(alias != "PERSON_1" && alias != "PERSON_2", "{alias}");
     assert_eq!(review.candidates().len(), 1, "proposed");
-}
-
-/// Review of #1531, round 2, finding 1: a token that overlaps a tracked
-/// alias is never relinked, though it spells another identity's alias: two
-/// overlapping rewrites would corrupt the text on a move.
-#[test]
-fn a_token_overlapping_a_tracked_alias_is_not_relinked() {
-    let identities = vec![
-        identity("B", Category::Person, &["Bob Hart"]),
-        identity("A-B", Category::Person, &["Ann Lee"]),
-    ];
-    let mut review = Review::default();
-    let ids = review.seed(&identities, "B paid.");
-    assert_eq!(review.relink("B paid.", &identities[..1], &ids[..1], 7), 1);
-    // "A-" typed just before the tracked alias.
-    let text = "A-B paid.";
-    review.on_transaction(
-        &EditorTransaction {
-            revision: 8,
-            changes: vec![HistoryChange {
-                before: 7,
-                after: 8,
-                edits: vec![SourceEdit {
-                    range: 0..0,
-                    new_len: 2,
-                }],
-            }],
-            retained: vec![7, 8],
-        },
-        text,
-    );
-    assert_eq!(review.relink(text, &identities, &ids, 8), 0);
-    let tracked: Vec<_> = (review.applied().iter())
-        .map(|a| (a.range.start, a.range.end))
-        .collect();
-    assert_eq!(tracked, [(2, 3)]);
 }
 
 /// Review of #1576 (Gemini, finding 1): a plain edit before a correction
@@ -1629,4 +1317,24 @@ fn a_plain_edit_before_a_correction_moves_its_applied_range() {
     assert_eq!(review.applied()[0].range, 14..20);
     let reopened = Review::restore(review.save(), &renamed, 2).expect("the review fits");
     assert_eq!(reopened.applied().len(), 1);
+}
+
+/// #1716's review, finding 1: Carl's custom `PERSON-2` restores Carl, not
+/// Boris's `PERSON_2` read loosely; forgotten, it names no one and stays
+/// as written.
+#[test]
+fn a_forgotten_custom_alias_stays_as_written() {
+    let boris = identity("PERSON_2", Category::Person, &["Boris Ivanov"]);
+    let carl = identity("PERSON-2", Category::Person, &["Carl Berg"]);
+    let reply = "PERSON-2 met PERSON_2.";
+    let map = RestoreMap::from_names(vec![boris.clone(), carl.clone()]);
+    assert_eq!(apply(&map, reply), "Carl Berg met Boris Ivanov.");
+    let forgotten = crate::names::NameView {
+        wordings: Vec::new(),
+        forgotten: true,
+        ..carl
+    };
+    let map = RestoreMap::from_names(vec![boris, forgotten]);
+    assert_eq!(apply(&map, reply), "PERSON-2 met Boris Ivanov.");
+    assert_eq!(map.unresolved(reply), vec![0..8]);
 }

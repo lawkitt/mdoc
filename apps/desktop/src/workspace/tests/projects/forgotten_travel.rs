@@ -57,12 +57,10 @@ fn a_name_forgotten_here_stays_replaced_through_undo_redo_undo(cx: &mut TestAppC
     assert_eq!(text_of(&view, cx), "Ann met PERSON_1.");
     let bob = view.read_with(cx, |view, _| {
         let review = view.pii.review();
-        let id = review.identity_by_alias("PERSON_1").unwrap();
+        let id = crate::names::called(review, "PERSON_1").unwrap();
         review.identity(id).unwrap().key.clone()
     });
-    tabs.update(cx, |tabs, cx| {
-        tabs.forget_project_identity(&project, &bob, cx)
-    });
+    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&project, &bob, cx));
     settle(cx);
 
     travel(&view, cx, true);

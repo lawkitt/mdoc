@@ -245,7 +245,7 @@ impl Review {
     }
 
     /// The review `saved` holds, over `source`, the text it was saved with,
-    /// at editor history state `history` (as `relink` takes it), so its
+    /// at editor history state `history`, so its
     /// replacements can be reverted at once. Nothing is scanned again, and
     /// discovery runs only for a review saved while it waited for discovery;
     /// undo starts afresh, as for a document just opened.

@@ -56,7 +56,7 @@ pub(in crate::workspace::headless_renders) fn scenes(d: &mut Driver, id: &str) -
     d.change(|w, window, cx| w.cancel_name_rename(window, cx))?;
 
     // Decision 39: Forget asks first; Cancel.
-    d.change(|w, window, cx| w.confirm_forget_project_identity(id, &org, "ORG_1", window, cx))?;
+    d.change(|w, window, cx| w.confirm_forget_project_name(id, &org, "ORG_1", window, cx))?;
     d.capture_with("confirm-forget-project-name", page())?;
     d.key("escape")?;
 

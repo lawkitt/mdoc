@@ -1819,7 +1819,7 @@ fn an_undone_mark_that_was_saved_is_no_known_name() {
         let names = vault.store().known_identities(&saved.id).unwrap();
         names
             .iter()
-            .any(|n| n.originals.iter().any(|o| &**o == "signed"))
+            .any(|n| n.wordings.iter().any(|(_, o)| &**o == "signed"))
     };
     assert!(known());
     session.undo().unwrap();
@@ -1838,7 +1838,7 @@ fn knows(vault: &Arc<Vault>, id: &str, wording: &str) -> bool {
     let names = vault.store().known_identities(id).unwrap();
     names
         .iter()
-        .any(|n| n.originals.iter().any(|o| &**o == wording))
+        .any(|n| n.wordings.iter().any(|(_, o)| &**o == wording))
 }
 
 /// Codex on #1465: a reply bound to a name whose mark and replacement were

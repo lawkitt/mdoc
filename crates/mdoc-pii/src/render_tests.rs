@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Category, names::Names};
+use crate::{Category, names::Names, restore::RestoreMap};
 use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use std::collections::{HashMap, HashSet};
 
@@ -353,13 +353,13 @@ fn a_wording_left_off_or_forgotten_is_not_proposed() {
     assert_eq!(proposed(&third), [("Ann".into(), "PERSON_1".into())]);
 }
 
-/// Its known map reads every wording of its door's table.
+/// A map of its door's names reads every wording of its table.
 #[test]
-fn its_known_map_reads_its_door() {
+fn its_door_s_map_reads_every_wording() {
     let (review, _, door, _, bob) = ann_and_bob();
     let wordings = |review: &Review| -> Vec<String> {
-        let map = review.known_map();
-        let mut all: Vec<String> = (map.identities().iter())
+        let map = RestoreMap::from_names(review.names().names());
+        let mut all: Vec<String> = (map.names().iter())
             .flat_map(|name| name.originals.iter().map(|w| w.to_string()))
             .collect();
         all.sort();
@@ -386,15 +386,6 @@ fn merged_and_forgotten() -> (Review, Arc<dyn Names>) {
     door.merge(&robert, &ann).unwrap();
     door.forget(&carol).unwrap();
     (review, door)
-}
-
-/// A restore map made from its door's names is the one its known names
-/// make (#1624): the same names, merged and forgotten alike.
-#[test]
-fn a_map_from_its_door_s_names_is_its_known_map() {
-    let (review, door) = merged_and_forgotten();
-    let map = RestoreMap::from_names(door.names());
-    assert_eq!(map.identities(), review.known_map().identities());
 }
 
 /// A map from a table's names restores a token to the primary wording of
@@ -441,10 +432,10 @@ fn a_restorable_map_holds_its_pending_wordings_beside_its_names() {
 #[test]
 fn a_review_follows_a_forget_its_door_made_elsewhere() {
     let (mut review, _) = merged_and_forgotten();
-    assert!(review.identity_by_alias("PERSON_3").is_some());
+    assert!(crate::tests::called(&review, "PERSON_3").is_some());
     review.follow_forgotten();
-    assert!(review.identity_by_alias("PERSON_3").is_none());
-    assert!(review.identity_by_alias("PERSON_1").is_some());
+    assert!(crate::tests::called(&review, "PERSON_3").is_none());
+    assert!(crate::tests::called(&review, "PERSON_1").is_some());
 }
 
 /// Codex on #1720, finding 1: a token written as one name's exact alias
@@ -544,7 +535,7 @@ fn bob_merged_into_ann() -> (Review, Editor, Arc<dyn Names>, String, String, Str
     );
     let own = door.name(&bob).unwrap().alias;
     review.merge_identity(from, into).unwrap();
-    let (plans, _) = review.merged_occurrences(&[(from, into)]);
+    let plans = crate::tests::merged_plans(&review, &[(from, into)]);
     let added = review.prepare_replacements(&plans);
     let edits: Vec<_> = (plans.iter())
         .map(|plan| (plan.range.clone(), plan.after.to_string()))
@@ -557,14 +548,14 @@ fn bob_merged_into_ann() -> (Review, Editor, Arc<dyn Names>, String, String, Str
 
 /// Each exported identity's alias and earlier aliases.
 fn earlier(review: &Review) -> Vec<(String, Vec<String>)> {
-    (review.export_identities().into_iter())
+    (crate::tests::here(review).into_iter())
         .map(|e| (e.alias, e.previous))
         .collect()
 }
 
 /// A reply in the aliases restored with what the review exports.
 fn restored(review: &Review, reply: &str) -> String {
-    let map = RestoreMap::new(review.export_identities());
+    let map = RestoreMap::from_names(crate::tests::views_of(&crate::tests::here(review)));
     let mut text = reply.to_string();
     for (range, value) in map.restore(reply).edits.iter().rev() {
         text.replace_range(range.clone(), value);
@@ -580,7 +571,7 @@ fn restored(review: &Review, reply: &str) -> String {
 fn a_merged_name_forgotten_alone_gives_its_group_no_earlier_alias() {
     let (mut review, mut editor, door, ann, bob, own) = bob_merged_into_ann();
     door.forget(&bob).unwrap();
-    review.forget_project_identity(&bob);
+    crate::tests::forget_in_door(&mut review, &bob);
     review.drop_retired_aliases(std::slice::from_ref(&own));
     let rendering = review.rendering(&editor.text.clone()).unwrap();
     editor.render(&mut review, rendering);
@@ -640,12 +631,12 @@ fn a_forget_elsewhere_with_nothing_to_render_still_restores_nothing() {
 }
 
 /// Codex on #1708: a name forgotten from the names list (its replaced
-/// occurrences kept, `forget_project_identity`) shows in clear after no
+/// occurrences kept, its door's Forget) shows in clear after no
 /// Undo or Redo: each one's render puts its alias back (#1698).
 #[test]
 fn a_name_forgotten_here_stays_replaced_through_undo_redo_undo() {
     let (mut review, mut editor, _, _, bob) = ann_and_bob();
-    review.forget_project_identity(&bob);
+    crate::tests::forget_in_door(&mut review, &bob);
     let mut travel = |review: &mut Review, undo: bool| {
         let forgotten = review.forgotten();
         editor.travel(review, undo);
@@ -682,7 +673,7 @@ fn an_undo_shows_a_forgotten_name_s_alias_as_it_is_now() {
     let rendering = review.rendering(&editor.text.clone()).unwrap();
     editor.render(&mut review, rendering);
     assert_eq!(editor.text, "PERSON_1 met CLIENT. Ok");
-    review.forget_project_identity(&bob);
+    crate::tests::forget_in_door(&mut review, &bob);
 
     let forgotten = review.forgotten();
     editor.travel(&mut review, true);
@@ -711,12 +702,12 @@ fn a_merged_name_s_token_restores_its_group_s_primary_wording() {
         .clone();
     door.merge(&typo.name, &maya.name).unwrap();
     let review = over(door.clone(), "");
-    let map = review.known_map();
+    let map = RestoreMap::from_names(review.names().names());
     assert_eq!(
         restored_by(&map, "PERSON_1 met PERSON_2."),
         "Maya Bennett met Maya Bennett."
     );
-    let originals: Vec<&str> = (map.identities().iter())
+    let originals: Vec<&str> = (map.names().iter())
         .flat_map(|name| name.originals.iter().map(|w| w.as_ref()))
         .collect();
     assert!(originals.contains(&"Maya Benett"), "{originals:?}");
@@ -729,7 +720,7 @@ fn a_merged_name_s_token_restores_its_group_s_primary_wording() {
     // Forgotten alone, the merged name shows as itself: its token
     // restores nothing, and the group's still does.
     door.forget(&typo.name).unwrap();
-    let map = review.known_map();
+    let map = RestoreMap::from_names(review.names().names());
     assert_eq!(
         restored_by(&map, "PERSON_1 met PERSON_2."),
         "Maya Bennett met PERSON_2."
@@ -740,21 +731,16 @@ fn a_merged_name_s_token_restores_its_group_s_primary_wording() {
 /// names merged into it.
 #[test]
 fn a_group_with_no_wording_restores_its_members_fullest() {
-    let entry = |id: &str, alias: &str, absorbed: &[&str], originals: &[&str]| {
-        crate::restore::ExportedIdentity {
+    let entry =
+        |id: &str, alias: &str, into: Option<&str>, wordings: &[&str]| crate::names::NameView {
             id: id.into(),
-            absorbed: absorbed.iter().map(|a| a.to_string()).collect(),
-            alias: alias.into(),
-            previous: Vec::new(),
-            category: Category::Person,
-            custom: false,
-            originals: originals.iter().map(|o| Arc::from(*o)).collect(),
-        }
-    };
-    let map = RestoreMap::new(vec![
-        entry("a", "PERSON_1", &["b", "c"], &[]),
-        entry("b", "PERSON_2", &[], &["Bo"]),
-        entry("c", "PERSON_3", &[], &["Bo Lind"]),
+            merged_into: into.map(Into::into),
+            ..crate::tests::view(alias, Category::Person, wordings)
+        };
+    let map = RestoreMap::from_names(vec![
+        entry("a", "PERSON_1", None, &[]),
+        entry("b", "PERSON_2", Some("a"), &["Bo"]),
+        entry("c", "PERSON_3", Some("a"), &["Bo Lind"]),
     ]);
     assert_eq!(
         restored_by(&map, "PERSON_1, PERSON_2, PERSON_3"),

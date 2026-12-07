@@ -318,7 +318,7 @@ impl Workspace {
                         cx,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.confirm_forget_project_identity(
+                        this.confirm_forget_project_name(
                             &project_id,
                             &forget_id,
                             &forget_alias,

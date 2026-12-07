@@ -31,7 +31,7 @@ use crate::review::{CopyForAi, TEST_SCAN, refusal::Step};
 use mdoc_pii::{
     Category::{self, Organization, Person},
     Detection, Recognizer,
-    restore::{ExportedIdentity, RestoreMap},
+    restore::RestoreMap,
 };
 use mdoc_store::document_id::VaultId;
 use std::{
@@ -836,9 +836,9 @@ impl Run<'_> {
     }
 
     /// The identities of `document`'s review with an id, by alias.
-    fn identities(&mut self, view: &Entity<DocumentView>) -> Vec<ExportedIdentity> {
+    fn identities(&mut self, view: &Entity<DocumentView>) -> Vec<crate::names::Held> {
         let mut identities: Vec<_> = (view
-            .read_with(self.cx, |view, _| view.pii.review().known_names()))
+            .read_with(self.cx, |view, _| crate::names::held(view.pii.review())))
         .into_iter()
         .filter(|e| !e.id.is_empty())
         .collect();
@@ -878,8 +878,8 @@ impl Run<'_> {
         view.update(self.cx, |view, cx| {
             let review = view.pii.review();
             let ids = (
-                review.identity_by_alias(&from),
-                review.identity_by_alias(&into),
+                crate::names::called(review, &from),
+                crate::names::called(review, &into),
             );
             if let (Some(from), Some(into)) = ids {
                 view.merge_identities(from, into, cx);
@@ -936,7 +936,7 @@ impl Run<'_> {
         let earlier = self.reply_to(document, &view);
         let alias = target.alias.clone();
         let renamed = view.update(self.cx, |view, cx| {
-            let id = view.pii.review().identity_by_alias(&alias)?;
+            let id = crate::names::called(view.pii.review(), &alias)?;
             view.rename_identity(id, custom, cx).ok()
         });
         if renamed.is_none() {
@@ -1002,7 +1002,7 @@ impl Run<'_> {
             let Some(view) = self.view(member) else {
                 continue;
             };
-            let exported = view.read_with(self.cx, |view, _| view.pii.review().known_names());
+            let exported = view.read_with(self.cx, |view, _| crate::names::held(view.pii.review()));
             for e in &exported {
                 if e.id == target.id || e.absorbed.contains(&target.id) {
                     forgotten.extend(names_of(e));
@@ -1010,7 +1010,7 @@ impl Run<'_> {
             }
         }
         self.tabs.update(self.cx, |tabs, cx| {
-            tabs.forget_project_identity(&project, &target.id, cx)
+            tabs.forget_project_group(&project, &target.id, cx)
         });
         self.world.reached.forgets += 1;
         // Its members know those names no more, in their history too, until
@@ -1043,13 +1043,13 @@ impl Run<'_> {
                 let review = view.pii.review();
                 // A name merged into another shows as that one: its
                 // occurrences take the alias of the name it is in.
-                let groups: HashMap<String, String> = (review.known_names().into_iter())
+                let groups: HashMap<String, String> = (crate::names::held(review).into_iter())
                     .flat_map(|e| (e.absorbed.into_iter()).map(move |a| (a, e.id.clone())))
                     .collect();
                 (
                     view.project.link().map(|link| link.id.clone()),
                     view.lifecycle.ready(),
-                    review.known_names(),
+                    crate::names::held(review),
                     groups,
                 )
             });
@@ -1435,7 +1435,7 @@ impl Run<'_> {
             let (member, identities) = view.read_with(self.cx, |view, _| {
                 (
                     view.project.link().map(|link| link.id.clone()),
-                    view.pii.review().known_names(),
+                    crate::names::held(view.pii.review()),
                 )
             });
             if member.as_deref() != Some(project) {
@@ -1708,8 +1708,9 @@ impl Run<'_> {
             return Ok(());
         }
         self.world.reached.copies += 1;
-        let map =
-            RestoreMap::new(view.read_with(self.cx, |view, _| view.pii.review().known_names()));
+        let map = RestoreMap::from_names(
+            view.read_with(self.cx, |view, _| view.pii.review().names().names()),
+        );
         self.check_copy(document, "Copy for AI", &copied, &map)
     }
 
@@ -1835,7 +1836,7 @@ impl Run<'_> {
             let (text, identities, ready) = view.read_with(self.cx, |view, cx| {
                 (
                     view.editor.read(cx).text().to_owned(),
-                    view.pii.review().known_names(),
+                    view.pii.review().names().names(),
                     view.lifecycle.ready(),
                 )
             });
@@ -1843,7 +1844,7 @@ impl Run<'_> {
             if !ready || text.is_empty() {
                 continue;
             }
-            let map = RestoreMap::new(identities);
+            let map = RestoreMap::from_names(identities);
             let what = format!("document {document}");
             let same = self.same(document);
             let known = self.resolves(document);
@@ -1908,7 +1909,12 @@ impl Run<'_> {
                 let names = vault
                     .known_identities(id.as_str())
                     .expect("the Vault reads");
-                self.check_copy(document, "the Vault's text", &text, &RestoreMap::new(names))?;
+                self.check_copy(
+                    document,
+                    "the Vault's text",
+                    &text,
+                    &RestoreMap::from_names(names),
+                )?;
             }
         }
         Ok(())
@@ -2007,7 +2013,7 @@ struct Claim {
 }
 
 /// Which of [`NAMES`] `identity` holds.
-fn names_of(identity: &ExportedIdentity) -> Vec<usize> {
+fn names_of(identity: &crate::names::Held) -> Vec<usize> {
     (identity.originals.iter())
         .filter_map(|o| NAMES.iter().position(|(name, _)| **name == **o))
         .collect()

@@ -4,7 +4,7 @@
 //! fingerprint of the text saved while Ready; every outbound read checks
 //! the Document against its Project's names as stored then, and stores no
 //! AI text.
-use mdoc_pii::{Category, handoff, names::Names, restore::ExportedIdentity};
+use mdoc_pii::{Category, handoff, names::Names};
 use mdoc_vault::{
     Document, DocumentOrigin, NewDocument, NewProject, Owner, Readiness, SourceKind, Vault,
     VaultError,
@@ -45,19 +45,22 @@ impl Folder {
     }
 }
 
-fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
+/// A name to make in a table: its alias, category and wordings.
+struct Person {
+    alias: String,
+    category: Category,
+    originals: Vec<Arc<str>>,
+}
+
+fn person(alias: &str, originals: &[&str]) -> Person {
+    Person {
         alias: alias.into(),
-        previous: Vec::new(),
         category: Category::Person,
-        custom: false,
         originals: originals.iter().map(|o| Arc::from(*o)).collect(),
     }
 }
 
-fn project_with(vault: &Vault, names: &[ExportedIdentity]) -> String {
+fn project_with(vault: &Vault, names: &[Person]) -> String {
     let project = vault
         .create_project(NewProject {
             name: "Matter".into(),
@@ -68,12 +71,14 @@ fn project_with(vault: &Vault, names: &[ExportedIdentity]) -> String {
     project.id
 }
 
-/// `names` made in `owner`'s table, each under the next alias.
-fn seed(vault: &Vault, owner: &Owner, names: &[ExportedIdentity]) {
+/// `names` made in `owner`'s table, each under the next alias: the one
+/// it names.
+fn seed(vault: &Vault, owner: &Owner, names: &[Person]) {
     let door = vault.names(owner).unwrap();
     for name in names {
         let wordings: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
-        door.new_name(name.category, &wordings, None).unwrap();
+        let made = door.new_name(name.category, &wordings, None).unwrap();
+        assert_eq!(door.name(&made[0].name).unwrap().alias, name.alias);
     }
 }
 

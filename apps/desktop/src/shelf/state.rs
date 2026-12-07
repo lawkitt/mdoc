@@ -221,7 +221,7 @@ impl ShelfDocument {
             ShelfKey::Tab(tab.id),
             tab.title,
             tab.text,
-            &names,
+            (&tab.names, &names),
             tab.project,
             // An open tab with an applied alias has a review to open.
             (readiness, true, false),
@@ -235,7 +235,8 @@ impl ShelfDocument {
     /// alias its names know (not listed), as a tab without an applied
     /// alias is not: reopened, it would have none.
     pub(crate) fn of_stored(document: StoredDocument<'_>) -> Option<Self> {
-        let names = RestoreMap::from_restorable(document.names);
+        let restorable = document.names;
+        let names = RestoreMap::from_restorable(restorable.clone());
         if names.exact_aliases(document.text).is_empty() {
             return None;
         }
@@ -252,7 +253,7 @@ impl ShelfDocument {
             ShelfKey::Document(document.id),
             document.title,
             document.text,
-            &names,
+            (&restorable, &names),
             document.project,
             (readiness, document.scanned, moved),
             document.edited,
@@ -265,7 +266,7 @@ impl ShelfDocument {
         key: ShelfKey,
         title: &str,
         text: &str,
-        names: &RestoreMap,
+        (restorable, names): (&Restorable, &RestoreMap),
         project: Option<ProjectLink>,
         (readiness, scanned, moved): (Readiness, bool, bool),
         edited: SystemTime,
@@ -273,7 +274,7 @@ impl ShelfDocument {
     ) -> Self {
         let preview = readiness
             .is_ready()
-            .then(|| preview_lines(text, names))
+            .then(|| preview_lines(text, restorable))
             .flatten();
         let (mentions, replaced) = replaced(text, names);
         Self {
@@ -378,7 +379,7 @@ impl ShelfDocument {
 /// The mentions `text` holds by an alias, and the distinct names they are,
 /// per category.
 fn replaced(text: &str, names: &RestoreMap) -> (usize, Vec<(Category, usize)>) {
-    let identities = names.identities();
+    let identities = names.names();
     let mut mentions = 0;
     let mut seen: Vec<&str> = Vec::new();
     let mut counts = [0usize; Category::ALL.len()];
