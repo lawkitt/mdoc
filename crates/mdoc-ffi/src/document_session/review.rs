@@ -165,6 +165,11 @@ impl ReviewText {
         self.numbers = numbers;
     }
 
+    /// Every name its door holds, as a restore map takes them.
+    pub(crate) fn door_identities(&self) -> Vec<mdoc_pii::restore::ExportedIdentity> {
+        self.numbers.identities()
+    }
+
     /// It finds its names in its owner's table (`ReviewDoor::Table`).
     pub(crate) fn on_table(&self) -> bool {
         matches!(self.numbers, ReviewDoor::Table(_))

@@ -95,13 +95,17 @@ impl DocumentSession {
             };
             let mut identities: Vec<ExportedIdentity> = match &read.1 {
                 Some((Some(id), _)) => vault.store().known_identities(id)?,
-                Some((None, Some(project))) => vault.store().project(project)?.mapping.exported(),
                 _ => Vec::new(),
             };
             let guard = self.lock_document();
             let document = guard.as_ref().ok_or_else(no_document)?;
             if at(document) != read {
                 continue;
+            }
+            // A member not saved yet has its Project's names through its
+            // door, not the mapping (#1622 part 2b).
+            if matches!(&read.1, Some((None, Some(_)))) {
+                identities.extend(document.review.door_identities());
             }
             identities.extend(document.review.review.export_identities());
             let known = RestoreMap::new(identities);

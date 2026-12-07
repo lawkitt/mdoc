@@ -1,6 +1,8 @@
 //! Where a review finds its names (#1642): its owner's table in the Vault,
 //! or, while saves still write the mapping, a stand-in seeded from it.
-use mdoc_pii::{Category, Review, local_names::LocalNames, names::Names};
+use mdoc_pii::{
+    Category, Review, local_names::LocalNames, names::Names, restore::ExportedIdentity,
+};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -35,6 +37,30 @@ impl ReviewDoor {
             Self::Mapping(numbers) => numbers.given(),
             Self::Table(_) => Vec::new(),
         }
+    }
+
+    /// Every name it holds with a wording, each with the ids linked into
+    /// it, as a restore map takes them.
+    pub(crate) fn identities(&self) -> Vec<ExportedIdentity> {
+        let names = match self {
+            Self::Mapping(numbers) => numbers.names(),
+            Self::Table(names) => names.names(),
+        };
+        (names.iter())
+            .filter(|name| !name.wordings.is_empty())
+            .map(|name| ExportedIdentity {
+                id: name.id.clone(),
+                absorbed: (names.iter())
+                    .filter(|other| other.merged_into.as_ref() == Some(&name.id))
+                    .map(|other| other.id.clone())
+                    .collect(),
+                alias: name.alias.clone(),
+                previous: name.earlier.clone(),
+                category: name.category,
+                custom: name.custom,
+                originals: (name.wordings.iter()).map(|(_, w)| w.clone()).collect(),
+            })
+            .collect()
     }
 
     /// Every alias its names hold now or held.
