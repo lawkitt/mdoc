@@ -304,6 +304,20 @@ impl ReviewText {
         self.edits.clear();
         let _ = self.commit_plans(&plans, None);
         self.base = None;
+        // Undo's focus, in this state's text, and Redo's, in the text it
+        // starts from, move with the correction (Codex on #1697, finding 5).
+        let edits = std::mem::take(&mut self.edits);
+        let follow = |focus: &mut Option<Range<usize>>| {
+            if let Some(range) = focus.take() {
+                *focus = Some(edits.iter().fold(range, |r, e| moved(r, e)));
+            }
+        };
+        if let Some(step) = self.step.as_mut() {
+            follow(&mut step.after.range);
+        }
+        if let Some(step) = self.redo.last_mut().and_then(|next| next.step.as_mut()) {
+            follow(&mut step.before.range);
+        }
         // Its own transaction leaves discovery owed, as any edit does.
         self.refresh();
     }

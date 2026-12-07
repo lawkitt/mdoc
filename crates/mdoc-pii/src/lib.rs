@@ -1763,31 +1763,57 @@ impl Review {
             }
             // An occurrence shows as the identity of the name it was taken
             // from, once that left its step's group (an Unmerge, #1670's
-            // review): of the group the door shows that name in, when this
-            // review has it.
+            // review). Its door's table says so: an Unmerge or a Forget
+            // made elsewhere shows too, whatever this review merged (#1697),
+            // as the group the door shows that name in, when this review
+            // has it.
             let step = &applied.step;
             let door = self.names.names.as_ref();
-            let id = (step.name.as_ref())
-                .filter(|name| !self.in_group(step.identity, &name.name))
+            let apart =
+                (step.name.as_ref()).filter(|name| self.shows_apart(step.identity, &name.name));
+            let id = apart
                 .and_then(|name| {
                     (door.shown(&name.name))
                         .and_then(|group| self.identity_by_key(&group.id))
                         .or_else(|| self.identity_by_key(&name.name))
                 })
                 .unwrap_or(step.identity);
-            if let Some(identity) = self.identity(id)
-                && applied.step.after != self.shown_alias(identity)
-            {
+            let Some(identity) = self.identity(id) else {
+                continue;
+            };
+            // A name this review merged has no identity of its own: it
+            // shows its own alias, as its table has it.
+            let after = match apart.filter(|_| id == step.identity) {
+                Some(name) => match door.shown(&name.name) {
+                    Some(shown) => Arc::from(shown.alias),
+                    None => continue,
+                },
+                None => self.shown_alias(identity),
+            };
+            if applied.step.after != after {
                 plans.push(ReplacementPlan {
                     range: applied.range.clone(),
                     before: applied.step.after.clone(),
-                    after: self.shown_alias(identity),
+                    after,
                     category: identity.category,
                     identity: identity.id,
                 });
             }
         }
         Ok(plans)
+    }
+    /// Whether name `name` shows apart from identity `identity`'s name in
+    /// its door's table; for an identity with no name there yet, apart
+    /// from its group here.
+    fn shows_apart(&self, identity: u64, name: &str) -> bool {
+        let door = &self.names.names;
+        let key = (self.identity(identity))
+            .map(|i| i.key.as_str())
+            .filter(|key| !key.is_empty());
+        match (key.and_then(|key| door.shown(key)), door.shown(name)) {
+            (Some(group), Some(shown)) => group.id != shown.id,
+            _ => !self.in_group(identity, name),
+        }
     }
     /// Propose exactly these kept occurrences again without lifting other Keep
     /// decisions for the same wording or changing their assigned identities.

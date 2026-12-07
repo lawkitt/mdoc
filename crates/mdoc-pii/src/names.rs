@@ -190,6 +190,12 @@ pub struct Translation {
 /// is one transaction on the stored table.
 pub trait Names: Send + Sync {
     fn revision(&self) -> u64;
+    /// Reads its table as stored, so it shows what another handle changed
+    /// (#1696): true when that moved its revision. A door with no store
+    /// has nothing to read.
+    fn reload(&self) -> Result<bool, NameError> {
+        Ok(false)
+    }
     /// Answers for a forgotten name too, with no wording.
     fn name(&self, id: &str) -> Option<NameView>;
     /// The name `id` shows as: the end of its links, or itself when

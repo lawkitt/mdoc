@@ -323,10 +323,13 @@ impl ReviewText {
     /// its edits, Undo and `left_off` stay, and a state Undo or Redo
     /// reaches later is brought in line too. False when its door has not
     /// changed since it last followed.
-    pub(crate) fn follow(&mut self) -> bool {
-        let revision = self.numbers.names().revision();
+    pub(crate) fn follow(&mut self) -> Result<bool, CoreError> {
+        let door = self.numbers.names();
+        door.reload()
+            .map_err(|error| CoreError::review(error.to_string()))?;
+        let revision = door.revision();
         if revision == self.followed {
-            return false;
+            return Ok(false);
         }
         self.followed = revision;
         let text = self.text.clone();
@@ -334,7 +337,7 @@ impl ReviewText {
         self.review.regroup();
         self.render_followed();
         self.sync_ids();
-        true
+        Ok(true)
     }
 
     /// This state's text in line with the table it last followed, if it

@@ -190,18 +190,12 @@ impl DocumentSession {
     /// shows in its text, its edits, Undo and `left_off` kept; a Forget
     /// writes no wording back. The host calls it when the document comes to
     /// the front and after a names-list action, and shows the snapshot.
-    /// `None`: the table has not changed since, or it has none yet.
-    pub fn follow_names(&self, vault: Arc<Vault>) -> Result<Option<ReviewSnapshot>, CoreError> {
+    /// It reads the table through the door the session acts through,
+    /// whichever handle that is. `None`: the table has not changed since.
+    pub fn follow_names(&self) -> Result<Option<ReviewSnapshot>, CoreError> {
         let mut guard = self.lock_document();
         let document = guard.as_mut().ok_or_else(no_document)?;
-        let place = document.vault.clone().unwrap_or_default();
-        let owner = match (place.project, place.id) {
-            (Some(project), _) => Owner::Project(project),
-            (None, Some(id)) => Owner::Document(id),
-            (None, None) => return Ok(None),
-        };
-        vault.reload_table(&owner)?;
-        Ok(document.review.follow().then(|| document.snapshot()))
+        Ok(document.review.follow()?.then(|| document.snapshot()))
     }
 
     pub fn save_pending_into_vault(
