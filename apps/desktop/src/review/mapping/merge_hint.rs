@@ -65,10 +65,23 @@ impl DocumentView {
         Some((key(hint.from)?, key(hint.into)?))
     }
 
-    /// The hints dismissed in this tab, by ids, which a Project made from
-    /// it keeps (names-move-undo.md).
+    /// The dismissed hints between this tab's own names, by ids, which a
+    /// Project made from it keeps (names-move-undo.md): its names move
+    /// with it, its Project's other names stay behind. Kept while another
+    /// name hides the hint for now.
     pub(crate) fn dismissed_merge_hints(&self) -> Vec<(NameId, NameId)> {
-        self.pii.mapping.dismissed_hint_pairs()
+        let review = &self.pii.review;
+        let own: std::collections::HashSet<NameId> = (review.active_identities().into_iter())
+            .filter_map(|id| review.identity(id))
+            .map(|identity| identity.key.clone())
+            .filter(|key| !key.is_empty())
+            .collect();
+        let mut pairs: Vec<_> = (self.pii.mapping.dismissed_hints.iter())
+            .filter(|(a, b)| own.contains(a) && own.contains(b))
+            .cloned()
+            .collect();
+        pairs.sort_unstable();
+        pairs
     }
 
     /// Hints the Project's members dismissed stay hidden here.

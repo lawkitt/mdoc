@@ -342,12 +342,6 @@ impl MappingUi {
         self.projection.get_mut().take();
         self.entries_cache.get_mut().take();
     }
-    /// Every dismissed pair of ids, sorted, for saving into a new Project.
-    pub(super) fn dismissed_hint_pairs(&self) -> Vec<(NameId, NameId)> {
-        let mut pairs: Vec<_> = self.dismissed_hints.iter().cloned().collect();
-        pairs.sort_unstable();
-        pairs
-    }
     pub(super) fn record_applied(&mut self, count: usize, history: u64) {
         self.applied = Some((count, history));
     }
