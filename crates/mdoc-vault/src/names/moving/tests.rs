@@ -382,6 +382,7 @@ fn a_managed_surnames_own_name_comes_without_a_wording() {
         cues: None,
         managed: true,
         own: Some("s".into()),
+        seed: None,
         automatic: false,
         every_mention: false,
         surname: true,
@@ -400,4 +401,104 @@ fn a_managed_surnames_own_name_comes_without_a_wording() {
         carry.back.names.get("fresh1").map(String::as_str),
         Some("s")
     );
+}
+
+/// A spelling moved from `a` to `b` keeps `a` as its seed (Decision 98).
+/// When `a` holds no slot with that spelling, the seed names only `a`:
+/// `a` comes with the document with no wording, and none of its unrelated
+/// wordings leaves the table (invariant 34). The seed follows `a` to its
+/// id where the document goes.
+#[test]
+fn a_seed_with_no_slot_of_its_spelling_comes_without_a_wording() {
+    let from = table(vec![
+        name("a", "PERSON_1", Person, &["Alice Adams"]),
+        name("b", "PERSON_2", Person, &["Bob Brown", "A. Adams"]),
+    ]);
+    let mut review = review(&[(0..8, at("b", 1))]);
+    review.wordings.push(SavedWording {
+        id: 1,
+        name: Some(at("b", 1)),
+        category: None,
+        mentions: Vec::new(),
+        source: None,
+        keep: None,
+        keep_default: false,
+        priority: 0,
+        detected: false,
+        recognizer: None,
+        mid_sentence: false,
+        cues: None,
+        managed: false,
+        own: None,
+        // The converter and the live saver fall back to slot 0.
+        seed: Some(at("a", 0)),
+        automatic: false,
+        every_mention: false,
+        surname: false,
+    });
+    let to = table(vec![name("a", "PERSON_7", Person, &[""])]);
+    let carry = moved(&review, &[], &from, to, None).unwrap();
+    let seed = carry.review.wordings[0]
+        .seed
+        .clone()
+        .expect("its seed stays");
+    assert_eq!(seed.name, "fresh1", "the seed follows its name");
+    let comes = carry.table.name("fresh1").expect("the seed's name came");
+    assert_eq!(
+        comes.wordings,
+        Vec::<Option<String>>::new(),
+        "no wording came"
+    );
+    let wordings: Vec<&str> = (carry.table.names.iter())
+        .flat_map(|name| name.wordings.iter().flatten())
+        .map(String::as_str)
+        .collect();
+    assert!(!wordings.contains(&"Alice Adams"), "{wordings:?}");
+    assert!(wordings.contains(&"A. Adams"), "{wordings:?}");
+    // It reopens where it went, the seed its only reference to `fresh1`,
+    // and saves the same.
+    let door = MemoryNames::of(carry.table.clone());
+    let reopened = Review::restore_names(carry.review.clone(), &carry.text, door, 0)
+        .expect("it reopens where it went");
+    let again = reopened.save_names(&carry.text).unwrap();
+    assert_eq!(again.wordings, carry.review.wordings);
+}
+
+/// A seed whose slot holds its spelling comes with that wording.
+#[test]
+fn a_seed_holding_its_spelling_comes_with_it() {
+    let from = table(vec![
+        name("a", "PERSON_1", Person, &["Alice Adams", "A. Adams"]),
+        name("b", "PERSON_2", Person, &["Bob Brown", "A. Adams"]),
+    ]);
+    let mut review = review(&[(0..8, at("b", 1))]);
+    review.wordings.push(SavedWording {
+        id: 1,
+        name: Some(at("b", 1)),
+        category: None,
+        mentions: std::iter::once(0..8).collect(),
+        source: None,
+        keep: None,
+        keep_default: false,
+        priority: 0,
+        detected: false,
+        recognizer: None,
+        mid_sentence: false,
+        cues: None,
+        managed: false,
+        own: None,
+        seed: Some(at("a", 1)),
+        automatic: false,
+        every_mention: false,
+        surname: false,
+    });
+    let carry = moved(&review, &[], &from, NamesTable::default(), None).unwrap();
+    let seed = carry.review.wordings[0]
+        .seed
+        .clone()
+        .expect("its seed stays");
+    let comes = carry.table.name(&seed.name).expect("the seed's name came");
+    let spelling = comes.wordings.get(seed.wording as usize).cloned().flatten();
+    assert_eq!(spelling.as_deref(), Some("A. Adams"));
+    assert!(!comes.wordings.iter().flatten().any(|w| w == "Alice Adams"));
 }

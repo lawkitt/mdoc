@@ -79,10 +79,19 @@ pub(crate) fn incoming(review: &SavedReview, ids: &Ids, table: &NamesTable) -> A
             hold(number, wording);
         }
     }
+    // A user link's seed (Decision 98) comes though it holds no wording,
+    // its one spelling moved away, so the link keeps the name it came from.
+    let seeds: Vec<&NameId> = (review.variants.iter())
+        .filter(|variant| {
+            (review.policy.variants.iter()).any(|(id, _)| *id == variant.id)
+                && !review.policy.automatic.contains(&variant.id)
+        })
+        .filter_map(|variant| id_of(variant.identity))
+        .collect();
     let names = (order.iter())
-        // One that holds no wording owns no mention: the review did not
-        // export it, and nothing of it comes.
-        .filter(|id| wordings.contains_key(*id))
+        // Any other that holds no wording owns no mention: the review did
+        // not export it, and nothing of it comes.
+        .filter(|id| wordings.contains_key(*id) || seeds.contains(id))
         .filter_map(|id| {
             let first = read.iter().find(|(_, of)| of == id).map(|(n, _)| *n);
             let identity = first.and_then(|n| review.identity(n))?;

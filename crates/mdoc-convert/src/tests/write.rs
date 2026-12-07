@@ -114,7 +114,7 @@ fn oracle(
         .collect();
     review.leave_off(&notes);
     review.set_names(Arc::new(TableNames(answer.table.clone())));
-    review.save_names().unwrap()
+    review.save_names(text).unwrap()
 }
 
 /// One Project over `names` with these documents, oldest first: (text,
@@ -407,7 +407,7 @@ fn a_fresh_review_is_an_empty_ones() {
     let (_, d1) = &answer.documents[0];
     let mut empty = Review::default();
     empty.set_names(Arc::new(TableNames(answer.table.clone())));
-    let mut expected = empty.save_names().unwrap();
+    let mut expected = empty.save_names("No names.").unwrap();
     expected.awaiting_discovery = true;
     assert_eq!(d1.review, expected);
 }
@@ -577,12 +577,14 @@ fn a_project_keeps_invariant_25() {
     invariant_25(&owner, &answer);
 }
 
-/// A variant's cues are read as format 3's; one of no cue's shape fails
-/// its document as unreadable.
+/// A variant's cues are read as format 3's: each label at the position
+/// its text reads it at, as `by_name` places it (Decision 97). One that
+/// reads nowhere leaves none, so every mention counts; one of no cue's
+/// shape fails its document as unreadable.
 #[test]
 fn cues_are_read_as_format_3s() {
     let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
-    let text = "PERSON_1 called.";
+    let text = "Ms PERSON_1 called.";
     let base = review(
         text,
         &[seen("a", "PERSON_1", Category::Person, &["Anna Petrova"])],
@@ -592,16 +594,119 @@ fn cues_are_read_as_format_3s() {
         saved["variants"][0]["cues"] = cues;
         saved
     };
-    let answer = admitted(&project_of(
-        &names,
-        &[(text, with(json!([{"Before": "Ms"}])))],
-    ));
-    assert_eq!(answer.failed, []);
-    let cues = answer.documents[0].1.review.wordings[0].cues.clone();
-    assert_eq!(cues, Some(vec![v3::Cue::Before("Ms".into())]));
+    let cues_of = |cues: Value| {
+        let answer = admitted(&project_of(&names, &[(text, with(cues))]));
+        assert_eq!(answer.failed, []);
+        answer.documents[0].1.review.wordings[0].cues.clone()
+    };
+    assert_eq!(
+        cues_of(json!([{"Before": "ms"}])),
+        Some(vec![v3::Cue::Before(3)])
+    );
+    assert_eq!(cues_of(json!([{"Before": "dr"}])), None);
     let answer = admitted(&project_of(&names, &[(text, with(json!([{"Beside": 1}])))]));
     let reasons: Vec<&Reason> = answer.failed.iter().map(|f| &f.reason).collect();
     assert_eq!(reasons, [&Reason::DoesNotOpen]);
+}
+
+/// Review of #1683, finding 5: a cue is read at a Keep or Not a name
+/// range too, as `by_name` reads it, so one anchored there comes.
+#[test]
+fn a_cue_at_an_exclusion_comes() {
+    let mut names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
+    names.not_names.push(mdoc_vault::NotName {
+        document: "d1".into(),
+        identity: "a".into(),
+        wording: "Annie".into(),
+    });
+    let text = "PERSON_1 met Dr Annie.";
+    let mut saved = review(
+        text,
+        &[seen(
+            "a",
+            "PERSON_1",
+            Category::Person,
+            &["Anna Petrova", "Annie"],
+        )],
+    );
+    saved["variants"][0]["cues"] = json!([{"Before": "met dr"}]);
+    let answer = admitted(&project_of(&names, &[(text, saved)]));
+    assert_eq!(answer.failed, []);
+    let review = &answer.documents[0].1.review;
+    let exclusions: Vec<_> = review.exclusions.iter().map(|e| e.range.clone()).collect();
+    assert_eq!(exclusions, std::iter::once(16..21).collect::<Vec<_>>());
+    let cues: Vec<_> = review.wordings.iter().map(|w| w.cues.clone()).collect();
+    assert!(cues.contains(&Some(vec![v3::Cue::Before(16)])), "{cues:?}");
+}
+
+/// A spelling the user moved to another name keeps the name it came
+/// from as its seed, as `save_names` writes it (Decision 98).
+#[test]
+fn a_user_link_keeps_its_seed() {
+    let names = mapping(vec![
+        person("a", "PERSON_1", &["Anna Petrova"]),
+        person("b", "PERSON_2", &["Boris Ivanov"]),
+    ]);
+    let text = "PERSON_1 met PERSON_2.";
+    let saved = edited(
+        text,
+        &[
+            seen("a", "PERSON_1", Category::Person, &["Anna Petrova"]),
+            seen("b", "PERSON_2", Category::Person, &["Boris Ivanov"]),
+        ],
+        |review, seeded| {
+            let boris = (review.variants().iter())
+                .find(|v| &*v.original == "Boris Ivanov")
+                .map(|v| v.id)
+                .unwrap();
+            review.assign_variant(boris, seeded[0]).unwrap();
+        },
+    );
+    let owner = project_of(&names, &[(text, saved.clone())]);
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    let review = &answer.documents[0].1.review;
+    let boris = (review.wordings.iter())
+        .find(|w| w.seed.is_some())
+        .unwrap_or_else(|| panic!("{:?}", review.wordings));
+    assert_eq!(boris.seed, Some(at("b", 0)));
+    assert_eq!(*review, oracle(&answer, 0, (text, &saved), &[]));
+    invariant_25(&owner, &answer);
+}
+
+/// Review of #1683, finding 3: a seed only the review holds, whose one
+/// spelling the user moved away, so its mapping never had it, still
+/// comes, as a name with no wording, and the link keeps it.
+#[test]
+fn a_seed_only_the_review_holds_comes() {
+    let names = mapping(vec![person("b", "PERSON_2", &["Boris Ivanov"])]);
+    let text = "PERSON_2 called.";
+    let saved = edited(
+        text,
+        &[
+            seen("a", "PERSON_1", Category::Person, &["Anna Petrova"]),
+            seen("b", "PERSON_2", Category::Person, &["Boris Ivanov"]),
+        ],
+        |review, seeded| {
+            let anna = (review.variants().iter())
+                .find(|v| &*v.original == "Anna Petrova")
+                .map(|v| v.id)
+                .unwrap();
+            review.assign_variant(anna, seeded[1]).unwrap();
+        },
+    );
+    let owner = project_of(&names, &[(text, saved.clone())]);
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    let review = &answer.documents[0].1.review;
+    let anna = (review.wordings.iter())
+        .find(|w| w.seed.is_some())
+        .unwrap_or_else(|| panic!("{:?}", review.wordings));
+    let seed = anna.seed.as_ref().unwrap();
+    assert_ne!(seed.name, "b");
+    assert!(name(&answer.table, &seed.name).wordings.is_empty());
+    assert_eq!(*review, oracle(&answer, 0, (text, &saved), &[]));
+    invariant_25(&owner, &answer);
 }
 
 /// Review of #1672, finding 1: an occurrence of a name merged into another
