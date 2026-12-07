@@ -4,10 +4,7 @@
 //! and "Replace N and copy" replaces its proposals as one undo step.
 use super::{DocumentSession, ReviewSnapshot, no_document, span};
 use crate::{CoreError, text::TextRange, vault::Vault};
-use mdoc_pii::{
-    restore::{ExportedIdentity, RestoreMap},
-    selection,
-};
+use mdoc_pii::{restore::RestoreMap, selection};
 use std::sync::{Arc, atomic::Ordering};
 
 /// What a selection holds: its copy menu, and whether its copy is marked.
@@ -93,7 +90,7 @@ impl DocumentSession {
                 }
                 at(document)
             };
-            let mut identities: Vec<ExportedIdentity> = match &read.1 {
+            let mut identities = match &read.1 {
                 Some((Some(id), _)) => vault.store().known_identities(id)?,
                 _ => Vec::new(),
             };
@@ -102,12 +99,28 @@ impl DocumentSession {
             if at(document) != read {
                 continue;
             }
-            // A member not saved yet has its Project's names through its
-            // door, not the mapping (#1622 part 2b).
-            if matches!(&read.1, Some((None, Some(_)))) {
-                identities.extend(document.review.review.known_names());
+            // This review's own names come through its door, without the
+            // wordings it took off: as Not a name, or by an Undo (#1527
+            // Decision 55) no mark has undone since.
+            let review = &document.review.review;
+            let door = review.names();
+            let marks = review.marks();
+            let mut off = review.not_a_name_pairs();
+            off.extend(
+                (review.left_off().iter())
+                    .filter(|left| !marks.contains(left))
+                    .filter_map(|left| {
+                        let wordings = door.name(&left.name)?.wordings;
+                        let (_, wording) =
+                            wordings.into_iter().find(|(n, _)| *n == left.wording)?;
+                        Some((left.name.clone(), wording.to_string()))
+                    }),
+            );
+            for mut name in review.known_names() {
+                let id = name.id.clone();
+                (name.originals).retain(|w| !off.iter().any(|(k, o)| *k == id && **o == **w));
+                identities.push(name);
             }
-            identities.extend(document.review.review.export_identities());
             let known = RestoreMap::new(identities);
             return (document.review)
                 .check_selection(range, true, &known)

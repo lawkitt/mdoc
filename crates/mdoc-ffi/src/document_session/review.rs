@@ -24,8 +24,7 @@ use mdoc_history::{EditorTransaction, HistoryChange, SourceEdit};
 use mdoc_pii::{
     Category, Detection, IdentitySnapshot, Review,
     merge_hints::MergeHint,
-    names::{NameId, Translation},
-    restore::ExportedIdentity,
+    names::{NameId, NameView, Translation},
     saved::v3::SavedReview,
     tracking::ReplacementPlan,
 };
@@ -367,7 +366,7 @@ impl ReviewText {
             .filter_map(|(_, _, identity)| identity)
             .filter_map(|id| self.review.identity(id).map(|i| i.key.clone()))
             .collect();
-        let mut holders: Vec<ExportedIdentity> = (self.review.known_names().into_iter())
+        let mut holders: Vec<NameView> = (self.review.names().names().into_iter())
             .filter(|name| !own.contains(&name.id))
             .collect();
         // A wording several of them hold is not asked again: it stays kept
@@ -376,17 +375,17 @@ impl ReviewText {
         // (hub on #1693, Codex finding 5).
         let mut held: HashMap<Arc<str>, usize> = HashMap::new();
         for name in &holders {
-            let unique: HashSet<&Arc<str>> = name.originals.iter().collect();
+            let unique: HashSet<&Arc<str>> = name.wordings.iter().map(|(_, w)| w).collect();
             for wording in unique {
                 *held.entry(wording.clone()).or_default() += 1;
             }
         }
         for name in &mut holders {
-            name.originals
-                .retain(|wording| held.get(wording) == Some(&1));
+            name.wordings
+                .retain(|(_, wording)| held.get(wording) == Some(&1));
         }
-        holders.retain(|name| !name.originals.is_empty());
-        if self.review.repropose_kept(&holders, self.history) > 0 {
+        holders.retain(|name| !name.wordings.is_empty());
+        if self.review.repropose_kept_names(&holders, self.history) > 0 {
             self.sync_ids();
         }
     }
@@ -1387,6 +1386,39 @@ mod tests {
         let held = names.alias_holder("PERSON_2").unwrap();
         let root = names.alias_holder("PERSON_1").unwrap();
         assert_eq!(names.name(&held).unwrap().merged_into, Some(root));
+    }
+
+    /// A row's first wording is what restore puts back for its alias, here
+    /// one another document gave its group; the others are this document's
+    /// own, longest first. A name its table forgot has no row.
+    #[test]
+    fn a_row_leads_with_what_restore_puts_back() {
+        let text = "Maya Bennett met Maya Benett.";
+        let mut document = document(
+            text,
+            &[
+                ("Maya Bennett", Category::Person),
+                ("Maya Benett", Category::Person),
+            ],
+        );
+        let identities = document.review.active_identities();
+        document.replace_all().unwrap();
+        document.link(identities[1], identities[0]).unwrap();
+        let names = document.door.names();
+        let root = names.alias_holder("PERSON_1").unwrap();
+        names.add_wording(&root, "Maya Louise Bennett").unwrap();
+        let rows = |document: &mut ReviewText| {
+            document.sync_ids();
+            super::super::snapshot::of("", &Default::default(), document, None, true).identities
+        };
+        let shown = rows(&mut document);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(
+            shown[0].originals,
+            ["Maya Louise Bennett", "Maya Bennett", "Maya Benett"]
+        );
+        names.forget(&root).unwrap();
+        assert!(rows(&mut document).is_empty());
     }
 
     // ---- Undo, redo and the identity tools -------------------------

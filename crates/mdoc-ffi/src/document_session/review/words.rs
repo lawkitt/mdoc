@@ -347,13 +347,14 @@ mod tests {
                 ("Ann Lee", "PERSON_2")
             ])
         );
-        // The identity lists the new wording, not the old one.
+        // The identity lists the new wording, after the old one the name
+        // still holds and restore puts back first: → #1717.
         document.sync_ids();
         let rows =
             crate::document_session::snapshot::of("", &Default::default(), &document, None, true)
                 .identities;
         let person = rows.iter().find(|r| r.alias == "PERSON_1").unwrap();
-        assert_eq!(person.originals, [NAME]);
+        assert_eq!(person.originals, [LONG, NAME]);
         // One step, named for the new words, focused on them.
         let (step, focus) = document.undo_step().unwrap();
         assert_eq!(step.kind, StepKind::FixWords);

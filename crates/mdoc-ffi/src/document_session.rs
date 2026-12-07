@@ -590,14 +590,12 @@ impl DocumentSession {
         self.copy_for_ai()
     }
 
-    /// Restore an AI reply with this document's mapping, as desktop's reply
-    /// box does.
+    /// Restore an AI reply with the names its door holds, as desktop's
+    /// reply box does.
     pub fn restore_reply(&self, reply: String) -> Result<RestoredReply, CoreError> {
         self.read_document(|document| {
-            RestoredReply::of(
-                &RestoreMap::new(document.review.review.export_identities()),
-                &reply,
-            )
+            let names = document.review.review.names().names();
+            RestoredReply::of(&RestoreMap::from_names(names), &reply)
         })
     }
 }

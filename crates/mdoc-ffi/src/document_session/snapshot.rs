@@ -307,7 +307,17 @@ pub(super) fn of(
         _ => MentionState::Replaced,
     };
 
-    let exported: HashMap<_, _> = review.export_identities_with_ids().into_iter().collect();
+    // A row's first wording is what restore puts back for its alias; its
+    // other wordings are this document's own, not kept, longest first.
+    let door = review.names();
+    let names = door.names();
+    let forgotten = |key: &str| (names.iter()).any(|name| name.id == key && name.forgotten);
+    let restore = mdoc_pii::restore::RestoreMap::from_names(names.clone());
+    let restored = |alias: &str| {
+        let mut restoration = restore.restore(alias);
+        let whole = restoration.edits.len() == 1 && restoration.edits[0].0 == (0..alias.len());
+        whole.then(|| restoration.edits.swap_remove(0).1)
+    };
     let first: HashMap<u64, u64> = mentions.iter().rev().fold(HashMap::new(), |mut first, m| {
         if let Some(id) = m.identity {
             first.insert(id, m.range.start);
@@ -319,16 +329,24 @@ pub(super) fn of(
         .into_iter()
         .filter_map(|id| {
             let identity = review.identity(id)?;
-            let originals = exported.get(&id).map_or_else(
-                || {
-                    review
-                        .identity_wording(id)
-                        .into_iter()
-                        .map(|w| w.to_string())
-                        .collect()
-                },
-                |e| e.originals.iter().map(|o| o.to_string()).collect(),
-            );
+            // A name its table forgot has no row (Decision 16).
+            if !identity.key.is_empty() && forgotten(&identity.key) {
+                return None;
+            }
+            let mut originals: Vec<String> = restored(&identity.alias).into_iter().collect();
+            let mut own: Vec<&str> = (mentions.iter())
+                .filter(|m| m.identity == Some(id) && m.state != MentionState::Kept)
+                .map(|m| m.original.as_str())
+                .collect();
+            own.sort_by_key(|wording| std::cmp::Reverse(wording.chars().count()));
+            for wording in own {
+                if !originals.iter().any(|o| o == wording) {
+                    originals.push(wording.to_owned());
+                }
+            }
+            if originals.is_empty() {
+                originals.extend(review.identity_wording(id).map(|w| w.to_string()));
+            }
             let tally = tallies.get(&id);
             // `Review::identity_count`, from the mentions already found: it
             // walks every mention for each identity.

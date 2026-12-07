@@ -690,7 +690,7 @@ fn the_demo_docx_with_injected_candidates_matches_desktop_and_goldens() {
     // "Maya" alone joined her full name, so it comes back as that.
     let (_, body) = copied.split_once("\n\n---\n\n").unwrap();
     let reply = format!("Summary of the agreement:\n\n{body}");
-    let desktop = RestoreMap::new(review.export_identities()).restore_in_place(&reply);
+    let desktop = RestoreMap::from_names(review.names().names()).restore_in_place(&reply);
     let restored = session.restore_reply(reply).unwrap();
     assert_eq!(restored.text, desktop.text);
     assert_eq!(restored.values, desktop.values as u64);
@@ -1022,7 +1022,7 @@ fn the_captured_claude_round_trip_matches_desktop_through_the_vault() {
     assert_eq!(desktop_copy_for_ai(&review, &text), sent);
     let reply = read(&capture.join("reply.md"));
     let expected = read(&capture.join("expected.md"));
-    let desktop = RestoreMap::new(review.export_identities()).restore_in_place(&reply);
+    let desktop = RestoreMap::from_names(review.names().names()).restore_in_place(&reply);
     assert_eq!(desktop.text, expected);
     let restored = reopened.restore_reply(reply.clone()).unwrap();
     assert_eq!(restored.text, expected);
