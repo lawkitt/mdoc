@@ -419,7 +419,7 @@ fn a_seed_with_no_slot_of_its_spelling_comes_without_a_wording() {
         id: 1,
         name: Some(at("b", 1)),
         category: None,
-        mentions: vec![0..8],
+        mentions: Vec::new(),
         source: None,
         keep: None,
         keep_default: false,
@@ -448,6 +448,13 @@ fn a_seed_with_no_slot_of_its_spelling_comes_without_a_wording() {
         .collect();
     assert!(!wordings.contains(&"Alice Adams"), "{wordings:?}");
     assert!(wordings.contains(&"A. Adams"), "{wordings:?}");
+    // It reopens where it went, the seed its only reference to `fresh1`,
+    // and saves the same.
+    let door = MemoryNames::of(carry.table.clone());
+    let reopened = Review::restore_names(carry.review.clone(), &carry.text, door, 0)
+        .expect("it reopens where it went");
+    let again = reopened.save_names(&carry.text).unwrap();
+    assert_eq!(again.wordings, carry.review.wordings);
 }
 
 /// A seed whose slot holds its spelling comes with that wording.
