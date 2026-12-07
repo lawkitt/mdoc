@@ -5,7 +5,10 @@ use crate::{NameToken, ReplyOwner, mapping::Binding, names::Name};
 use mdoc_pii::{
     Category::{self, Person},
     names::WordingNo,
-    saved::{RestoreError, v3::SavedApplied},
+    saved::{
+        RestoreError,
+        v3::{SavedApplied, SavedWording},
+    },
 };
 
 /// A name of `category` holding `wordings`; `""` is an erased slot.
@@ -352,4 +355,49 @@ fn a_move_into_a_merge_and_its_undo() {
     assert_eq!(back.replies, []);
     assert_eq!(back.table, source);
     assert_eq!(back.table.primary("a"), Some(at("a", 0)));
+}
+
+/// A managed surname's own is a name (Decision 100): it comes with the
+/// document as an assignment's name does, with no wording, and the review
+/// follows it under the id it takes where it goes.
+#[test]
+fn a_managed_surnames_own_name_comes_without_a_wording() {
+    let from = table(vec![
+        name("a", "PERSON_1", Person, &["Anna Petrova"]),
+        name("s", "PERSON_2", Person, &["Petrov"]),
+    ]);
+    let mut review = review(&[(0..8, at("a", 0))]);
+    review.wordings.push(SavedWording {
+        id: 1,
+        name: Some(at("a", 0)),
+        category: None,
+        mentions: Vec::new(),
+        source: None,
+        keep: None,
+        keep_default: false,
+        priority: 0,
+        detected: false,
+        recognizer: None,
+        mid_sentence: false,
+        cues: None,
+        managed: true,
+        own: Some("s".into()),
+        automatic: false,
+        every_mention: false,
+        surname: true,
+    });
+    // `s` is forgotten where it goes: it arrives under a fresh id.
+    let to = table(vec![name("s", "PERSON_7", Person, &[""])]);
+    let carry = moved(&review, &[], &from, to, None).unwrap();
+    assert_eq!(carry.review.wordings[0].own.as_deref(), Some("fresh1"));
+    let own = carry.table.name("fresh1").expect("the own name came");
+    assert_eq!(
+        own.wordings,
+        Vec::<Option<String>>::new(),
+        "no wording came"
+    );
+    assert_eq!(
+        carry.back.names.get("fresh1").map(String::as_str),
+        Some("s")
+    );
 }

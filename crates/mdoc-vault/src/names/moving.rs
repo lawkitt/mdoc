@@ -82,12 +82,16 @@ pub fn carry(
     let door = MemoryNames::of(from.clone());
     Review::restore_names(review.clone(), carried.text, door, 0).map_err(Refused::Review)?;
     let refs: Vec<NameRef> = (review.wordings.iter())
-        .flat_map(|wording| wording.name.iter().chain(&wording.own))
+        .flat_map(|wording| wording.name.iter())
         .chain(review.applied.iter().map(|applied| &applied.name))
         .cloned()
         .collect();
+    // A managed surname's own is a name, never a wording of it
+    // (Decision 100): it comes as an assignment's name does, with no
+    // wording.
     let assigned: Vec<NameId> = (review.assignments.iter())
         .map(|assignment| assignment.name.clone())
+        .chain((review.wordings.iter()).filter_map(|wording| wording.own.clone()))
         .collect();
     let uses = Uses {
         refs: &refs,
