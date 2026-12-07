@@ -151,7 +151,7 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   and `ReplySummary.names` ([names-actions.md](names-actions.md)), never
   a handle's copy; it is never stored. A document or reply of the owner
   that does not open for now excuses nothing.
-- Saves write the manifest debounced, as before; the read rescans under
+- Saves write the manifest debounced; the read rescans under
   the lock (Decision 77). The test: two handles, the second saving a
   document using a wording the first left off, then the first's outbound
   read and `record_ai_read`.
@@ -167,14 +167,15 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
 
 ## Wording numbers
 
-- A reference `(name, wording)` reads the same text for as long as that
-  wording is not forgotten.
+- A reference `(name, wording)` reads the same text while that wording
+  is not forgotten.
 - Naming a wording, `add_wording` and `admit` append: no number moves.
 - A merge and an Unmerge move no wording: each name keeps its own, so
-  `(A, 2)` reads the same before, during and after.
+  `(A, 2)` reads the same throughout.
 - A Forget erases text in place; the numbers stay taken.
 - A wording the user gives to another name is `add_wording` there and the
   document's references pointed at the new pair; the old slot stays with
   its name.
-- Adjust Words names the new text (`name_wordings`, or `add_wording` on
-  the same name) and points the occurrence at it.
+- Adjust Words names the new text (`name_wordings` or `add_wording`) and
+  points the occurrence at it; a narrowing erases the old wording in
+  place, which its Undo refills.

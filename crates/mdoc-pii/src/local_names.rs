@@ -550,6 +550,36 @@ impl Table {
             changed: 0,
         }))
     }
+    /// `erase_wording`, as `VaultNames` rules it: `Changed` when `id`
+    /// holds no such wording, `NoWording` when it is the name's last.
+    fn erase_wording(&mut self, id: &str, wording: &str) -> Result<NameStepKind, NameError> {
+        let at = self.live(id)?;
+        let name = &mut self.names[at];
+        let number = name.number_of(wording).ok_or(NameError::Changed)?;
+        if name.wordings.iter().flatten().count() == 1 {
+            return Err(NameError::NoWording);
+        }
+        name.wordings[number as usize] = None;
+        Ok(NameStepKind::Erase {
+            name: id.to_string(),
+            wording: number,
+            text: wording.to_string(),
+        })
+    }
+    /// An `Erase` step's Undo, as `VaultNames` rules it: the text back in
+    /// its erased slot, unless the name holds it again since.
+    fn unerase(&mut self, id: &str, wording: u32, text: &str) -> Result<(), NameError> {
+        let at = self.live(id)?;
+        let name = &mut self.names[at];
+        let slot = (name.wordings.get(wording as usize)).ok_or(NameError::Changed)?;
+        if slot.is_some() {
+            return Err(NameError::Changed);
+        }
+        if name.number_of(text).is_none() {
+            name.wordings[wording as usize] = Some(Arc::from(text));
+        }
+        Ok(())
+    }
     fn rename(&mut self, id: &str, alias: &str) -> Result<NameStepKind, NameError> {
         let at = self.live(id)?;
         if !valid_alias(alias) {
@@ -796,6 +826,9 @@ impl Names for LocalNames {
             Ok(())
         })
     }
+    fn erase_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError> {
+        self.step(|table| table.erase_wording(name, wording))
+    }
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError> {
         let (prior, at) = self.replay(step, false)?;
         step.checks = checks(&step.kind, &prior, at);
@@ -848,6 +881,18 @@ impl LocalNames {
             NameStepKind::Category { name, from, to } => {
                 return self.recategorize(step, name, from, *to, false);
             }
+            NameStepKind::Erase {
+                name,
+                wording,
+                text,
+            } => {
+                return self.act(|table| {
+                    table.unchanged_since(step)?;
+                    let prior = table.changed();
+                    table.unerase(name, *wording, text)?;
+                    Ok((prior, table.revision + 1))
+                });
+            }
         };
         self.apply(step, &opposite)
     }
@@ -893,6 +938,9 @@ impl LocalNames {
                         return Err(NameError::Changed);
                     }
                     table.names[at].merged_into = None;
+                }
+                NameStepKind::Erase { name, text, .. } => {
+                    table.erase_wording(name, text)?;
                 }
                 NameStepKind::Category { .. } => unreachable!("recategorize"),
             }
@@ -1089,5 +1137,37 @@ mod tests {
         names.merge(&bob, &ann).unwrap();
         assert_eq!(names.redo(&mut first), Err(NameError::Changed));
         assert_eq!(names.name(&ann).unwrap().merged_into, None);
+    }
+
+    /// #1717: an erasure as `VaultNames` rules it; its Undo puts the text
+    /// back in the same slot.
+    #[test]
+    fn an_erased_wording_comes_back_by_undo_alone() {
+        let names = LocalNames::new();
+        let ann = names.new_name(Category::Person, &["Mr Ann Lee", "Ann Lee"], None);
+        let ann = ann.unwrap()[0].name.clone();
+        let wordings = || -> Vec<(u32, String)> {
+            let view = names.name(&ann).unwrap();
+            view.wordings
+                .iter()
+                .map(|(no, w)| (*no, w.to_string()))
+                .collect()
+        };
+        let mut erased = names.erase_wording(&ann, "Mr Ann Lee").unwrap();
+        assert_eq!(wordings(), [(1, "Ann Lee".to_string())]);
+        assert_eq!(
+            names.erase_wording(&ann, "Ann Lee"),
+            Err(NameError::NoWording)
+        );
+        assert_eq!(names.erase_wording(&ann, "Ms Lee"), Err(NameError::Changed));
+        names.undo(&mut erased).unwrap();
+        assert_eq!(
+            wordings(),
+            [(0, "Mr Ann Lee".to_string()), (1, "Ann Lee".to_string())]
+        );
+        names.redo(&mut erased).unwrap();
+        assert_eq!(wordings(), [(1, "Ann Lee".to_string())]);
+        names.rename(&ann, "Ann").unwrap();
+        assert_eq!(names.undo(&mut erased), Err(NameError::Changed));
     }
 }

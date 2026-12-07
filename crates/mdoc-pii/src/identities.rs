@@ -977,7 +977,7 @@ impl Review {
         self.identities.take_refused()
     }
     /// Note `step`, which the door just made, in the current state's log.
-    fn record(&mut self, step: super::names::NameStep) {
+    pub(super) fn record(&mut self, step: super::names::NameStep) {
         let store = &mut self.identities;
         store.last_step += 1;
         store.steps.insert(store.last_step, step);

@@ -19,7 +19,9 @@ handles.
 3. An alias never leaves its name: a table's alias-to-name pairs only
    grow.
 4. No name is removed, no id changes, and no wording changes its number
-   or its text except by erasure.
+   or its text except by erasure, and by the Undo of an Adjust Words
+   erasure, which puts the same text back in the same slot unless the
+   name holds it in another.
 5. After `forget`, neither the table nor its Project's record holds a
    wording of that name or of a name merged into it; no action in that
    owner adds one to it, renames it or links it; and nothing of it is

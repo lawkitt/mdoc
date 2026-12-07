@@ -317,6 +317,9 @@ macro_rules! door {
             fn forget(&self, name: &str) -> Result<(), NameError> {
                 self.act(|table, _| table.forget(name)).map(drop)
             }
+            fn erase_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError> {
+                self.step(|table| table.erase_wording(name, wording))
+            }
             fn undo(&self, step: &mut NameStep) -> Result<(), NameError> {
                 self.replay(step, NamesTable::undo)
             }

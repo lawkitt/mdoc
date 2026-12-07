@@ -2956,3 +2956,49 @@ fn a_hint_dismissed_before_a_join_stays_dismissed() {
     let (_, reopened) = reopened(&vault, &saved.id);
     assert!(reopened.link_hints.is_empty(), "{:?}", reopened.link_hints);
 }
+
+/// #1717: a narrowing erases the wider wording from the Project's name, so
+/// another document's occurrence of the wider span restores to the name's
+/// primary and is not proposed again.
+#[test]
+fn a_narrowing_is_not_proposed_again_in_another_document() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let letter = session("Mr Ann Lee signed.", "Letter");
+    letter
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap();
+    propose(&letter, &["Mr Ann Lee"]);
+    let replaced = letter.replace_all().unwrap();
+    let mention = replaced.mentions[0].id;
+    let words = TextRange { start: 3, end: 10 };
+    let fixed = letter
+        .review(ReviewAction::FixWords { mention, words })
+        .unwrap();
+    assert_eq!(fixed.text, "Mr PERSON_1 signed.");
+    letter.save_into_vault(vault.clone()).unwrap();
+    let owner = mdoc_vault::Owner::Project(project.id.clone());
+    assert_eq!(
+        table(&vault, owner),
+        [("PERSON_1".into(), "Ann Lee".into())]
+    );
+
+    let claim = session("Mr Ann Lee paid.", "Claim");
+    let joined = (claim.join_project(vault.clone(), project.id.clone())).unwrap();
+    let proposed: Vec<_> = (joined.mentions.iter())
+        .map(|m| (m.range, m.original.as_str(), m.alias.as_deref()))
+        .collect();
+    assert_eq!(
+        proposed,
+        [(TextRange { start: 3, end: 10 }, "Ann Lee", Some("PERSON_1"))]
+    );
+    let rows: Vec<_> = (joined.identities.iter())
+        .map(|row| (row.alias.as_str(), row.originals.clone()))
+        .collect();
+    assert_eq!(rows, [("PERSON_1", vec!["Ann Lee".to_owned()])]);
+    let replaced = claim.replace_all().unwrap();
+    assert_eq!(replaced.text, "Mr PERSON_1 paid.");
+    let restored = claim.restore_reply("PERSON_1 paid.".into()).unwrap().text;
+    assert_eq!(restored, "Ann Lee paid.");
+}

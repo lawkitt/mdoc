@@ -347,14 +347,24 @@ mod tests {
                 ("Ann Lee", "PERSON_2")
             ])
         );
-        // The identity lists the new wording, after the old one the name
-        // still holds and restore puts back first: → #1717.
-        document.sync_ids();
-        let rows =
-            crate::document_session::snapshot::of("", &Default::default(), &document, None, true)
-                .identities;
-        let person = rows.iter().find(|r| r.alias == "PERSON_1").unwrap();
-        assert_eq!(person.originals, [LONG, NAME]);
+        // The narrowing erased the old wording from the name (#1717): the
+        // identity lists the new wording alone.
+        let originals = |document: &mut ReviewText| {
+            document.sync_ids();
+            let rows = crate::document_session::snapshot::of(
+                "",
+                &Default::default(),
+                document,
+                None,
+                true,
+            )
+            .identities;
+            (rows.into_iter())
+                .find(|r| r.alias == "PERSON_1")
+                .unwrap()
+                .originals
+        };
+        assert_eq!(originals(&mut document), [NAME]);
         // One step, named for the new words, focused on them.
         let (step, focus) = document.undo_step().unwrap();
         assert_eq!(step.kind, StepKind::FixWords);
@@ -369,6 +379,7 @@ mod tests {
                 ("Ann Lee", "PERSON_2")
             ])
         );
+        assert_eq!(originals(&mut document), [LONG], "Undo puts it back");
         assert!(!document.can_undo());
         assert!(document.redo());
         assert_eq!(
@@ -379,6 +390,7 @@ mod tests {
                 ("Ann Lee", "PERSON_2")
             ])
         );
+        assert_eq!(originals(&mut document), [NAME]);
     }
 
     #[test]

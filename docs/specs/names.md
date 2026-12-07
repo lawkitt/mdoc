@@ -57,8 +57,8 @@ pub struct Name {
 - A name is never removed, and its id never changes.
 - An alias, current or earlier, belongs to one name of its table for good
   (Decision 27).
-- A wording's number is its index. Wordings are appended only; an erased
-  slot is never refilled.
+- A wording's number is its index. Wordings are appended only; only Adjust
+  Words' Undo refills an erased slot.
 - A name is *forgotten* when it has slots and every one is erased:
   computed, never stored. A name with no slot is not: it holds an alias
   and a link only.

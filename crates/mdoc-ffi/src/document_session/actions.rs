@@ -698,11 +698,19 @@ mod tests {
         assert_eq!(step.label, "Fix the words · Ann Lee");
         assert_eq!(step.range, Some(TextRange { start: 3, end: 11 }));
         assert_eq!(fixed.identities.len(), 1);
-        // The name still holds the old wording, and restore puts it back
-        // first: → #1717.
-        assert_eq!(fixed.identities[0].originals, ["Mr Ann Lee", "Ann Lee"]);
+        // The narrowing erased the old wording from the name (#1717):
+        // restore puts back the new words, and the row lists them alone.
+        assert_eq!(fixed.identities[0].originals, ["Ann Lee"]);
+        let restore = |reply: &str| session.restore_reply(reply.into()).unwrap().text;
+        assert_eq!(restore("Mr PERSON_1 paid."), "Mr Ann Lee paid.");
+        // Undo brings the old wording back.
         let undone = session.review(ReviewAction::Undo).unwrap();
         assert_eq!(undone.text, replaced.text);
+        assert_eq!(undone.identities[0].originals, ["Mr Ann Lee"]);
+        assert_eq!(restore("PERSON_1 paid."), "Mr Ann Lee paid.");
+        let redone = session.review(ReviewAction::Redo).unwrap();
+        assert_eq!(redone.identities[0].originals, ["Ann Lee"]);
+        assert_eq!(restore("Mr PERSON_1 paid."), "Mr Ann Lee paid.");
     }
 
     /// Copy for AI refuses while proposals are pending, and until the
