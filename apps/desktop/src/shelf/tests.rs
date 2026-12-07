@@ -861,3 +861,19 @@ fn indented_code_is_not_prose() {
         "PERSON_1 signed the agreement. ORG_1 paid the agreed fee today."
     );
 }
+
+/// Codex on #1720, finding 2: two names merged into one are one name in
+/// the breakdown, each of their mentions counted.
+#[test]
+fn a_merged_names_tokens_count_as_one_name() {
+    let mut open = tab(1, "a.md", "PERSON_1 met PERSON_2.", 0);
+    let mut boris = identity("PERSON_2", Category::Person, &["Ann P."]);
+    boris.merged_into = Some("person_1".into());
+    open.names.names = vec![
+        identity("PERSON_1", Category::Person, &["Anna Petrova"]),
+        boris,
+    ];
+    open.aliases = vec!["PERSON_1", "PERSON_2"];
+    let row = ShelfDocument::of_tab(open).unwrap();
+    assert_eq!(row.replaced, [(Category::Person, 1)]);
+}

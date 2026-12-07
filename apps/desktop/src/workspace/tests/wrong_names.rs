@@ -1873,12 +1873,14 @@ impl Run<'_> {
             let (text, names) = view.read_with(self.cx, |view, cx| {
                 (
                     view.editor.read(cx).text().to_owned(),
-                    (view.project.link().is_some()).then(|| view.name_groups()),
+                    (view.project.link().is_some()).then(|| view.door_names()),
                 )
             });
             if let Some(names) = names.filter(|_| !text.is_empty()) {
                 let what = format!("document {document}'s Project");
-                let restored = RestoreMap::from_names(names).restore_in_place(&text).text;
+                let restored = RestoreMap::from_restorable(names)
+                    .restore_in_place(&text)
+                    .text;
                 let truth = self.world.documents[document].names;
                 let same = self.same(document);
                 let known = self.resolves(document);

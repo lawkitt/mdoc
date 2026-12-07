@@ -130,8 +130,9 @@ impl Document {
 
 /// The names a document is checked against, read with it under one lock.
 struct Known {
-    /// Every wording of its owner's table but those it marked Not a name.
-    identities: Vec<ExportedIdentity>,
+    /// The wordings it marked Not a name, which the table keeps for
+    /// another document's sake.
+    not_names: Vec<String>,
     /// Every name of the table as its door reads it, each with the name it
     /// shows as: what a text it sends may not hold written out, and the
     /// aliases a reopened document relinks.
@@ -176,6 +177,46 @@ impl Known {
                 name
             })
             .collect()
+    }
+
+    /// Its names one per group, as [`Vault::known_identities`] hands them
+    /// on until B4 (#1624): under the shown name's alias, its members'
+    /// aliases and earlier ones as `previous`, every wording but those it
+    /// marked Not a name. A group with none gives none.
+    fn exported(&self) -> Vec<ExportedIdentity> {
+        let mut groups: Vec<ExportedIdentity> = Vec::new();
+        for (name, shown) in self.names.iter().filter(|(name, _)| !name.forgotten) {
+            let Some((root, _)) = self.names.iter().find(|(root, _)| root.id == *shown) else {
+                continue;
+            };
+            let at = match groups.iter().position(|group| group.id == root.id) {
+                Some(at) => at,
+                None => {
+                    groups.push(ExportedIdentity {
+                        id: root.id.clone(),
+                        absorbed: Vec::new(),
+                        alias: root.alias.clone(),
+                        previous: Vec::new(),
+                        category: root.category,
+                        custom: root.custom,
+                        originals: Vec::new(),
+                    });
+                    groups.len() - 1
+                }
+            };
+            let group = &mut groups[at];
+            if name.id != root.id {
+                group.previous.push(name.alias.clone());
+            }
+            group.previous.extend(name.earlier.iter().cloned());
+            group.originals.extend(
+                (name.wordings.iter())
+                    .map(|(_, wording)| wording.clone())
+                    .filter(|wording| !self.not_names.iter().any(|w| w == wording.as_ref())),
+            );
+        }
+        groups.retain(|group| !group.originals.is_empty());
+        groups
     }
 
     /// Every name of the table as its door reads it.
@@ -228,14 +269,8 @@ impl Known {
                 (name, shown)
             })
             .collect();
-        let identities = (table.exported().into_iter())
-            .filter_map(|mut identity| {
-                (identity.originals).retain(|o| !not_names.iter().any(|w| w == o.as_ref()));
-                (!identity.originals.is_empty()).then_some(identity)
-            })
-            .collect();
         Self {
-            identities,
+            not_names: not_names.to_vec(),
             names,
             revision: table.revision,
             render: Some(Vec::new()),
@@ -256,7 +291,7 @@ impl Vault {
         let _lock = self.held_lock()?;
         let document = self.document(id)?;
         let known = self.known_of(&document)?;
-        Ok(known.without_left_off(&known.identities))
+        Ok(known.without_left_off(&known.exported()))
     }
 
     /// Whether the Document `id`, as stored, may leave for an AI now:

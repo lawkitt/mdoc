@@ -383,15 +383,17 @@ fn replaced(text: &str, names: &RestoreMap) -> (usize, Vec<(Category, usize)>) {
     let mut seen: Vec<&str> = Vec::new();
     let mut counts = [0usize; Category::ALL.len()];
     for token in names.tokens(text) {
-        let Some(identity) = token.identity.and_then(|i| identities.get(i)) else {
+        let Some((index, identity)) = (token.identity).and_then(|i| Some((i, identities.get(i)?)))
+        else {
             continue;
         };
         mentions += 1;
-        // The tab's names list one person in its mapping and its Project.
-        if seen.contains(&identity.alias.as_str()) {
+        // One person by its group: names merged into one are one.
+        let shown = names.shown_alias(index);
+        if seen.contains(&shown) {
             continue;
         }
-        seen.push(&identity.alias);
+        seen.push(shown);
         if let Some(at) = Category::ALL.iter().position(|c| *c == identity.category) {
             counts[at] += 1;
         }

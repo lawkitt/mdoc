@@ -294,12 +294,22 @@ impl RestoreMap {
                 }
             }
         }
-        // Where two readings cover the same span, the one naming an identity wins.
+        // Where two readings cover the same span, the one naming an identity
+        // wins, and of those the one written as its alias: a custom
+        // `PERSON-1` is its holder's, not the loose spelling of `PERSON_1`.
+        let exact = |t: &Token| {
+            t.identity.is_some_and(|index| {
+                let identity = &self.identities[index];
+                let written = &text[t.range.clone()];
+                written == identity.alias || identity.previous.iter().any(|p| p == written)
+            })
+        };
         tokens.sort_by_key(|t| {
             (
                 t.range.start,
                 std::cmp::Reverse(t.range.end),
                 t.identity.is_none(),
+                !exact(t),
             )
         });
         let mut end = 0;
@@ -525,6 +535,11 @@ impl RestoreMap {
                     .then_some(written)
             })
             .collect()
+    }
+    /// The alias the group of identity `index` shows as: its shown
+    /// name's.
+    pub fn shown_alias(&self, index: usize) -> &str {
+        &self.identities[self.shown[index]].alias
     }
     /// Alias-shaped tokens that name no identity of this map.
     pub fn unresolved(&self, text: &str) -> Vec<Range<usize>> {

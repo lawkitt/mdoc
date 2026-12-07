@@ -92,6 +92,25 @@ fn forgetting_a_project_identity_follows_its_key_in_every_state() {
         "an undo state shows the old key"
     );
 }
+/// Codex on #1720, finding 3: a review follows its door's Forget of a key
+/// only an undo state still shows (`follow_forgotten`), as
+/// `forget_project_identity` does.
+#[test]
+fn following_a_forget_reaches_a_key_only_undo_shows() {
+    let mut undoable = Review::default();
+    let group = undoable.add_manual("Ann", 0..3, Category::Person).unwrap();
+    let id = undoable.variant_identity(group).unwrap();
+    let old = undoable.identity(id).unwrap().key.clone();
+    let initial = undoable.identity_snapshot();
+    undoable.rekey(id, "fresh").unwrap();
+    undoable.commit_identity_snapshot(0, 1, initial);
+    undoable.names().forget(&old).unwrap();
+    undoable.follow_forgotten();
+    assert!(
+        undoable.identity(id).is_none(),
+        "an undo state shows the old key"
+    );
+}
 /// Property test seed 431: an alias a name merged away still holds, as its
 /// own or as an earlier one, is never another name's by a rename: one alias
 /// would name two ids.

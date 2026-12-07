@@ -770,11 +770,11 @@ impl Review {
     /// identity of one, now or at any point of undo history, is forgotten
     /// here too, its replaced occurrences kept (Decision 16).
     pub fn follow_forgotten(&mut self) {
-        let door = self.names.names.clone();
-        let keys: Vec<String> = (self.identities.ids())
-            .filter_map(|id| self.identity(id).map(|i| i.key.clone()))
-            .filter(|key| !key.is_empty())
-            .filter(|key| door.name(key).is_some_and(|name| name.forgotten))
+        // From one read of the table: a key only an undo state shows is
+        // one of them too.
+        let keys: Vec<String> = (self.names.names.names().into_iter())
+            .filter(|name| name.forgotten)
+            .map(|name| name.id)
             .collect();
         for key in keys {
             self.forget_here(&key);

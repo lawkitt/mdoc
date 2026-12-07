@@ -447,6 +447,30 @@ fn a_review_follows_a_forget_its_door_made_elsewhere() {
     assert!(review.identity_by_alias("PERSON_1").is_some());
 }
 
+/// Codex on #1720, finding 1: a token written as one name's exact alias
+/// is that name's, never the loose spelling of another's generated one: a
+/// custom `PERSON-1` merged into `PERSON_1` stays an exact alias.
+#[test]
+fn an_exact_custom_alias_wins_over_a_loose_generated_spelling() {
+    let name =
+        |id: &str, alias: &str, custom, wording: &str, into: Option<&str>| crate::names::NameView {
+            id: id.into(),
+            alias: alias.into(),
+            custom,
+            earlier: Vec::new(),
+            category: Category::Person,
+            wordings: vec![(0, wording.into())],
+            forgotten: false,
+            merged_into: into.map(Into::into),
+        };
+    let map = RestoreMap::from_names(vec![
+        name("a", "PERSON_1", false, "Anna", None),
+        name("b", "PERSON-1", true, "Anna Petrova", Some("a")),
+    ]);
+    assert_eq!(map.exact_aliases("PERSON-1 signed."), ["PERSON-1"]);
+    assert_eq!(map.exact_aliases("PERSON_1 signed."), ["PERSON_1"]);
+}
+
 /// A review over `door` with `text`.
 fn over(door: Arc<dyn Names>, text: &str) -> Review {
     let mut review = Review::default();
