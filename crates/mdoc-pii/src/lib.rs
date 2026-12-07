@@ -630,17 +630,18 @@ impl Review {
     pub fn applied_occurrence(&self, id: u64) -> Option<&Applied> {
         self.tracking.get(id)
     }
-    /// The wording a mention at `range` stands for: its proposal's, or the
-    /// original its replacement restores.
-    pub fn mention_wording(&self, range: &Range<usize>) -> Option<Arc<str>> {
+    /// The wording a mention at `range` splits off under: its proposal's,
+    /// or, replaced, the one its name's table holds now
+    /// ([`Self::split_wording`]), refused for a forgotten name (#1732).
+    pub fn mention_wording(&self, range: &Range<usize>) -> Option<Result<Arc<str>, String>> {
         (self.candidates().iter())
             .find(|c| c.range == *range)
             .and_then(|c| self.variant(c.variant))
-            .map(|variant| variant.original.clone())
+            .map(|variant| Ok(variant.original.clone()))
             .or_else(|| {
                 (self.applied().iter())
                     .find(|a| a.range == *range)
-                    .map(|a| a.step.original_shared().clone())
+                    .map(|a| self.split_wording(a))
             })
     }
     pub fn assignments(&self) -> &[Assignment] {

@@ -424,7 +424,7 @@ impl ReviewText {
                     // Split off: a new name holding the mentions' wording.
                     let wording = (ranges.iter())
                         .find_map(|(start, end)| review.mention_wording(&(*start..*end)))
-                        .ok_or("Entity is no longer available.")?;
+                        .ok_or("Entity is no longer available.")??;
                     review.split_identity(
                         category.unwrap_or(current.category),
                         &wording,

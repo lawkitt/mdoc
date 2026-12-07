@@ -352,12 +352,20 @@ fn by_name(
         let mut keys = keys_of(identity);
         keys.extend(key(first.identity));
         let unrecorded = || Unrecorded(occurrence.range.clone());
-        let name = match taken.get(&occurrence.id) {
+        let taken = match taken.get(&occurrence.id) {
             Some(None) => return Err(unrecorded()),
-            Some(Some(name)) if ours(&name) => Some(name.clone()),
-            _ => None,
+            Some(Some(name)) => Some(name),
+            None => None,
         };
-        let name = (name.or_else(|| refer(&keys, &first.before))).ok_or_else(unrecorded)?;
+        // A split off a slot a narrowing erased took the wording its
+        // table holds now, which is not the original (#1732): its name,
+        // one of the occurrence's group, stays its reference when no name
+        // of the group holds the original.
+        let split = |name: &&NameRef| keys.contains(&name.name.as_str());
+        let name = (taken.filter(ours).cloned())
+            .or_else(|| refer(&keys, &first.before))
+            .or_else(|| taken.filter(split).cloned())
+            .ok_or_else(unrecorded)?;
         applied.push(SavedApplied {
             id: occurrence.id,
             range: occurrence.range.clone(),
@@ -570,7 +578,8 @@ impl Review {
         };
         (plans.iter())
             .map(|plan| {
-                let predecessor = self.tracking.at(&plan.range).map(|o| &o.step);
+                let occurrence = self.tracking.at(&plan.range);
+                let predecessor = occurrence.map(|o| &o.step);
                 let wording = predecessor.map_or(plan.before.as_ref(), |step| step.original());
                 // A pin's name is the one its wording was written into;
                 // none, when the door refused it, saves nothing (#1670's
@@ -594,8 +603,14 @@ impl Review {
                         (step.name.clone(), step.pinned)
                     }
                     _ => {
+                        // A split off a slot a narrowing erased holds the
+                        // wording the table has now (#1732).
                         let name = source(plan.identity, wording)
-                            .or_else(|| refer(plan.identity, wording));
+                            .or_else(|| refer(plan.identity, wording))
+                            .or_else(|| {
+                                let now = self.applied_wording(occurrence?);
+                                refer(plan.identity, &now)
+                            });
                         (name, false)
                     }
                 }
