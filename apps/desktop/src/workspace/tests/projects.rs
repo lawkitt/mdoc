@@ -1160,6 +1160,60 @@ fn merge_hint_dismissed_before_move_to_new_project_stays_dismissed(cx: &mut Test
     );
 }
 
+/// A filed tab moved to a new Project takes the dismissals of its own
+/// hints, not those its Project holds for another document's names.
+#[gpui::test]
+fn move_to_new_project_leaves_another_documents_dismissal_behind(cx: &mut TestAppContext) {
+    use mdoc_pii::Category::Person;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let store = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let project = store
+        .create_project(mdoc_vault::NewProject {
+            name: "Bennett".into(),
+            colour: None,
+            pinned: false,
+        })
+        .unwrap();
+    let seed =
+        |wording: &str, alias: &str| seed_name(&store, &project.id, Person, &[wording], alias);
+    let maya = seed("Maya Bennett", "PERSON_1");
+    let ms = seed("Ms Bennett", "PERSON_2");
+    let bob = seed("Bob Hart", "PERSON_3");
+    let mr = seed("Mr Hart", "PERSON_4");
+    // Another document's ×, kept in the Project.
+    store
+        .update_project(&project.id, |stored| {
+            stored.dismiss_hint(&bob, &mr);
+        })
+        .unwrap();
+    let document = store
+        .create_document(mdoc_vault::NewDocument {
+            project: Some(project.id.clone()),
+            title: "contract".into(),
+            source_kind: mdoc_vault::SourceKind::Markdown,
+            origin: mdoc_vault::DocumentOrigin::Ordinary,
+            markdown: "Maya Bennett signed. Ms Bennett agreed.".into(),
+        })
+        .unwrap();
+    drop(store);
+    let (tabs, cx) = boot_on_vault(cx, session_of(&document.id), &root);
+    let view = active(&tabs, cx);
+    show_panel(&view, cx);
+    let selector = hint_button(&view, cx, "dismiss");
+    let button = cx.debug_bounds(selector).expect("its own hint").center();
+    cx.simulate_click(button, Default::default());
+    cx.run_until_parked();
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let id = new_project(&tabs, cx, tab);
+    let kept: Vec<_> = (vault(&tabs, cx).project(&id).unwrap().dismissed_hint_ids)
+        .into_iter()
+        .map(|(a, b)| if a <= b { (a, b) } else { (b, a) })
+        .collect();
+    let own = if maya <= ms { (maya, ms) } else { (ms, maya) };
+    assert_eq!(kept, [own]);
+}
+
 #[gpui::test]
 fn a_merge_reaches_another_member_and_a_rename_after_it(cx: &mut TestAppContext) {
     use mdoc_pii::Category::{Organization, Person};
