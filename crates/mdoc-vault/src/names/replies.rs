@@ -201,38 +201,17 @@ impl NamesTable {
     }
 
     fn restore_tokens(&self, markdown: &str, tokens: &[NameToken]) -> RestoredText {
-        let mut used: Vec<ExportedIdentity> = Vec::new();
-        // Each name read once, each group exported once: a reply may hold
-        // one alias thousands of times.
-        let mut read: HashMap<&str, Option<usize>> = HashMap::new();
-        let mut groups: HashMap<&str, Option<usize>> = HashMap::new();
+        let map = RestoreMap::from_names(self.views());
+        let at: HashMap<&str, usize> = (map.identities().iter().enumerate())
+            .map(|(index, identity)| (identity.id.as_str(), index))
+            .collect();
         let read: Vec<_> = (tokens.iter())
             .map(|token| {
-                let index = token.name.as_deref().and_then(|id| {
-                    *read.entry(id).or_insert_with(|| {
-                        let shown = self.shown_id(id)?;
-                        *groups.entry(shown).or_insert_with(|| {
-                            let wording = self.primary_wording(id)?;
-                            let name = self.name(shown)?;
-                            let alias = (markdown.get(token.start..token.end))
-                                .unwrap_or(name.alias.as_str());
-                            used.push(ExportedIdentity {
-                                id: name.id.clone(),
-                                absorbed: Vec::new(),
-                                alias: alias.to_owned(),
-                                previous: Vec::new(),
-                                category: name.category,
-                                custom: name.custom,
-                                originals: vec![Arc::from(wording)],
-                            });
-                            Some(used.len() - 1)
-                        })
-                    })
-                });
+                let index = (token.name.as_deref()).and_then(|id| at.get(id).copied());
                 (token.start..token.end, index)
             })
             .collect();
-        RestoreMap::new(used).restore_read(markdown, &read)
+        map.restore_read(markdown, &read)
     }
 }
 

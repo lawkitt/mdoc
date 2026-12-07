@@ -331,7 +331,8 @@ impl RestoreMap {
         for token in self.tokens(text) {
             match token.identity {
                 Some(index) => {
-                    values.insert(index);
+                    // A group's members restore one value: its wording.
+                    values.insert(self.shown[index]);
                     let mut wording = self.wordings[index].as_ref();
                     // A wording detected with its full stop ("Ltd.") does not
                     // double the one the reply already has after the alias.
@@ -609,7 +610,7 @@ impl RestoreMap {
             out.push_str(&text[at..range.start]);
             match identity.filter(|index| *index < self.wordings.len()) {
                 Some(index) => {
-                    values.insert(index);
+                    values.insert(self.shown[index]);
                     let mut wording = self.wordings[index].as_ref();
                     if wording.ends_with('.') && text[range.end..].starts_with('.') {
                         wording = &wording[..wording.len() - 1];
@@ -681,7 +682,7 @@ pub struct RestoredText {
     pub text: String,
     /// Each restored wording's span in `text`, with its identity index.
     pub restored: Vec<(Range<usize>, usize)>,
-    /// Distinct identities restored ([`Restoration::values`]).
+    /// Distinct groups restored ([`Restoration::values`]).
     pub values: usize,
     /// Unresolved alias-shaped tokens' spans in `text`, in order.
     pub unresolved: Vec<Range<usize>>,
@@ -702,7 +703,7 @@ pub struct Restoration {
     pub sources: Vec<usize>,
     /// Restored mentions.
     pub restored: usize,
-    /// Distinct identities among them.
+    /// Distinct groups among them: a group's members restore one value.
     pub values: usize,
     pub unresolved: usize,
 }
