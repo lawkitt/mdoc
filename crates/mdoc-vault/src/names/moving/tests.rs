@@ -482,3 +482,27 @@ fn a_seed_holding_its_spelling_comes_with_it() {
     assert_eq!(spelling.as_deref(), Some("A. Adams"));
     assert!(!comes.wordings.iter().flatten().any(|w| w == "Alice Adams"));
 }
+
+/// #1589 lane 1, finding 2: Decision 60 compares the alias the text
+/// shows, never the source's current one. The text shows PERSON_1, the
+/// source renamed the name WITNESS before forgetting it, and where it goes
+/// holds that id forgotten as WITNESS: it arrives under a fresh id with
+/// the text's alias, and the forgotten WITNESS stays.
+#[test]
+fn a_forgotten_name_renamed_since_the_text_is_not_reused() {
+    let mut witness = name("a", "WITNESS", Person, &[""]);
+    witness.custom = true;
+    let from = table(vec![witness.clone()]);
+    let to = table(vec![witness.clone()]);
+    let review = review(&[(0..8, at("a", 0))]);
+    let carry = moved(&review, &[], &from, to, None).unwrap();
+    let id = &carry.review.applied[0].name.name;
+    assert_ne!(id, "a");
+    let arrived = carry.table.name(id).unwrap();
+    assert_eq!(
+        (arrived.alias.as_str(), arrived.custom),
+        ("PERSON_1", false)
+    );
+    assert_eq!(carry.table.name("a"), Some(&witness));
+    assert_eq!(carry.text, TEXT);
+}

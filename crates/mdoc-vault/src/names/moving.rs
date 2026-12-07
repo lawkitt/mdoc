@@ -121,15 +121,22 @@ pub fn carry(
     };
     let mut incoming = Incoming::of(from, &uses, back);
     // Decision 60 reads the alias a forgotten name has in the text, which a
-    // rename at the source before the Forget left as it was.
+    // rename at the source before the Forget left as it was: the held
+    // one's if the text shows it, else the first it shows (#1589 lane 1,
+    // finding 2). With no occurrence, its alias at the source.
     for name in incoming.names.iter_mut().filter(|name| name.forgotten) {
         let held = to.name(&name.id).filter(|held| held.forgotten());
-        let shows = (review.applied.iter())
+        let shown: Vec<&str> = (review.applied.iter())
             .filter(|applied| applied.name.name == name.id)
             .filter_map(|applied| carried.text.get(applied.range.clone()))
-            .any(|text| held.is_some_and(|held| held.alias == text));
-        if let Some(held) = held.filter(|_| shows) {
-            name.alias = held.alias.clone();
+            .collect();
+        let alias = (shown.iter())
+            .find(|text| held.is_some_and(|held| held.alias == **text))
+            .or(shown.first());
+        if let Some(alias) = alias.filter(|alias| **alias != name.alias) {
+            let generated = mdoc_pii::restore::parse_alias(alias);
+            name.custom = generated.is_none_or(|(category, _)| category != name.category);
+            name.alias = alias.to_string();
         }
     }
     let by = admit(&incoming, &mut to, back, new_id).map_err(Refused::Names)?;
