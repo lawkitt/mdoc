@@ -188,10 +188,13 @@ fn undo_goes_back_step_by_step_with_saves_between(cx: &mut TestAppContext) {
     assert_eq!(m.text(&second), "Boris Ivanov paid.");
     m.undo(&second);
     m.settle();
-    let left = second.read_with(m.cx, |view, _| {
-        view.pii.review().candidates().len() + view.pii.review().applied().len()
+    // Its name stays proposed from the table, left off (#1527 Decision 55).
+    let (applied, marks, off) = second.read_with(m.cx, |view, _| {
+        let review = view.pii.review();
+        (review.applied().len(), review.marks(), review.left_off().len())
     });
-    assert_eq!(left, 0, "the second Undo took the mark back");
+    assert_eq!((applied, marks.len()), (0, 0), "the second Undo took the mark back");
+    assert_eq!(off, 1, "its saved name is left off");
 }
 
 /// A rename that waits for its fold survives a name found meanwhile.
