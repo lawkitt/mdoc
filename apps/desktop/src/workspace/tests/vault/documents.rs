@@ -1363,3 +1363,59 @@ fn an_unfiled_document_reopens_with_a_name_renamed_elsewhere(cx: &mut TestAppCon
         "CLIENT met ORG_1."
     );
 }
+
+/// A reopen that renders a rename saves as an edit does, from the revision
+/// it loaded: another handle's save between the reopen and its autosave
+/// refuses that autosave, the tab stays unsaved and the newer text stays
+/// (#1732).
+#[gpui::test]
+fn a_reopen_never_writes_its_render_over_a_newer_save(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    settle(cx);
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let id = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
+    tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
+    cx.run_until_parked();
+
+    let root = vault(&tabs, cx).root().to_path_buf();
+    let other = Vault::open(&root, &[3; 32]).unwrap();
+    let owner = mdoc_vault::Owner::Document(id.as_str().to_string());
+    let door = other.names_of(id.as_str(), &owner).unwrap();
+    let person = (door.names().into_iter())
+        .find(|name| name.alias == "PERSON_1")
+        .unwrap();
+    door.rename(&person.id, "CLIENT").unwrap();
+
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.open_vault_document(id.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(text_of(&tabs, cx), "CLIENT met ORG_1.");
+    let opened = other.document(id.as_str()).unwrap();
+    let newer = other
+        .update_document_at(
+            id.as_str(),
+            opened.project.as_deref(),
+            opened.revision,
+            |d| d.markdown = "Their newer text.".into(),
+        )
+        .unwrap();
+    settle(cx);
+
+    let reopened = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    cx.update(|_, cx| {
+        let tabs = tabs.read(cx);
+        let notice = tabs.notices.message().unwrap();
+        assert!(notice.contains("changed the document"), "{notice}");
+        assert!(
+            tabs.tabs.unsaved.contains(&reopened),
+            "its render is in no file"
+        );
+    });
+    let after = other.document(id.as_str()).unwrap();
+    assert_eq!(
+        (after.revision, after.markdown.as_str()),
+        (newer.revision, "Their newer text.")
+    );
+}
