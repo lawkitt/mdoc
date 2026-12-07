@@ -1,8 +1,9 @@
 //! A mark here that Undo took back (docs/specs/names-saved.md, What a
-//! document may send written out; #1527 Decision 55): a save keeps its
-//! wording as `left_off` until the document names it again, and that
-//! wording is not counted while no other document of the owner refers to
-//! its group and no reply of this document names one.
+//! document may send written out; #1527 Decision 55): the review saves its
+//! wording as `left_off` until the document names it again, the Vault
+//! stores it as sent, and that wording is not counted while no other
+//! document of the owner refers to its group and no reply of this document
+//! names one.
 use mdoc_pii::{
     Category, handoff,
     names::{NameRef, Names},
@@ -69,6 +70,16 @@ fn document(vault: &Vault, project: &str, markdown: &str) -> String {
 /// Saved Ready as the review saves it: `text`, and a review that marks
 /// each "PERSON_1" in it as `ann`.
 fn save(vault: &Vault, id: &str, text: &str, ann: &NameRef) {
+    save_left_off(vault, id, text, ann, Vec::new());
+}
+
+/// Saved Ready after an Undo took back the mark of `ann`: `text`, with
+/// `ann` left off.
+fn undone(vault: &Vault, id: &str, text: &str, ann: &NameRef) {
+    save_left_off(vault, id, text, ann, vec![ann.clone()]);
+}
+
+fn save_left_off(vault: &Vault, id: &str, text: &str, ann: &NameRef, left_off: Vec<NameRef>) {
     let applied = (text.match_indices("PERSON_1").enumerate())
         .map(|(at, (start, alias))| SavedApplied {
             id: at as u64 + 1,
@@ -78,6 +89,7 @@ fn save(vault: &Vault, id: &str, text: &str, ann: &NameRef) {
         .collect();
     let review = SavedReview {
         applied,
+        left_off,
         next_id: 100,
         ..Default::default()
     };
@@ -112,7 +124,7 @@ fn an_undone_mark_is_left_off_until_another_document_names_it() {
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
 
     // Undo took the mark back, and the document was saved.
-    save(&vault, &letter, "Ann Lee signed.", &ann);
+    undone(&vault, &letter, "Ann Lee signed.", &ann);
     assert_eq!(left_off(&vault, &letter), std::slice::from_ref(&ann));
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
     assert_eq!(
@@ -152,7 +164,7 @@ fn a_reply_of_the_document_naming_it_counts_the_wording() {
     let (project, ann) = matter(&vault);
     let letter = document(&vault, &project, "");
     save(&vault, &letter, "PERSON_1 signed.", &ann);
-    save(&vault, &letter, "Ann Lee signed.", &ann);
+    undone(&vault, &letter, "Ann Lee signed.", &ann);
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
     vault
         .save_reply(NewReply {
@@ -168,24 +180,28 @@ fn a_reply_of_the_document_naming_it_counts_the_wording() {
     );
 }
 
-/// The document names it again: it is no longer left off, and a later
-/// save that keeps the mark leaves nothing off; a save for another change
-/// keeps what was left off.
+/// The Vault stores `left_off` as the review sent it: a save of its own,
+/// such as notes, keeps it, one that sends none ends it, and a typed-over
+/// alias the review never left off is counted.
 #[test]
-fn naming_it_again_ends_left_off() {
+fn left_off_is_stored_as_sent() {
     let folder = Folder::new();
     let vault = folder.open();
     let (project, ann) = matter(&vault);
     let letter = document(&vault, &project, "");
     save(&vault, &letter, "PERSON_1 signed.", &ann);
-    assert!(left_off(&vault, &letter).is_empty());
-    save(&vault, &letter, "Ann Lee signed.", &ann);
-    // Reopened with no undo history and saved for another change.
+    undone(&vault, &letter, "Ann Lee signed.", &ann);
     vault.set_notes(&letter, "Noted.".into()).unwrap();
-    save(&vault, &letter, "Ann Lee signed.", &ann);
     assert_eq!(left_off(&vault, &letter), std::slice::from_ref(&ann));
     save(&vault, &letter, "PERSON_1 signed.", &ann);
     assert!(left_off(&vault, &letter).is_empty());
+    // Typed over: no Undo, nothing left off, and the wording counts.
+    save(&vault, &letter, "Ann Lee signed.", &ann);
+    assert!(left_off(&vault, &letter).is_empty());
+    assert_eq!(
+        vault.readiness(&letter).unwrap(),
+        Readiness::NamesNotReplaced(1)
+    );
 }
 
 /// Read against another handle's save under the lock, never this handle's
@@ -197,7 +213,7 @@ fn another_handles_save_naming_it_is_read_under_the_lock() {
     let (project, ann) = matter(&first);
     let letter = document(&first, &project, "");
     save(&first, &letter, "PERSON_1 signed.", &ann);
-    save(&first, &letter, "Ann Lee signed.", &ann);
+    undone(&first, &letter, "Ann Lee signed.", &ann);
     let read = first.text_for_ai_in(&project, &letter).unwrap();
     assert!(read.checked.is_ok());
 
@@ -222,14 +238,16 @@ fn another_handles_save_naming_it_is_read_under_the_lock() {
 }
 
 /// A move clears `left_off`: its references are the table's it left.
+/// Also for a mark made and undone before the first save.
 #[test]
 fn a_move_clears_left_off() {
     let folder = Folder::new();
     let vault = folder.open();
     let (project, ann) = matter(&vault);
     let letter = document(&vault, &project, "");
-    save(&vault, &letter, "PERSON_1 signed.", &ann);
-    save(&vault, &letter, "Ann Lee signed.", &ann);
+    // Marked and undone before any save.
+    undone(&vault, &letter, "Ann Lee signed.", &ann);
+    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
     vault.move_document(&letter, None).unwrap();
     assert!(left_off(&vault, &letter).is_empty());
 }
@@ -243,7 +261,7 @@ fn a_document_that_does_not_open_withholds_left_off() {
     let (project, ann) = matter(&vault);
     let letter = document(&vault, &project, "");
     save(&vault, &letter, "PERSON_1 signed.", &ann);
-    save(&vault, &letter, "Ann Lee signed.", &ann);
+    undone(&vault, &letter, "Ann Lee signed.", &ann);
     let memo = document(&vault, &project, "");
     save(&vault, &memo, "PERSON_1 wrote.", &ann);
     let file = folder.root.join("docs").join(&memo).join("doc.enc");
@@ -267,7 +285,7 @@ fn reading_left_off_leaves_the_change_to_refresh() {
     let (project, ann) = matter(&first);
     let letter = document(&first, &project, "");
     save(&first, &letter, "PERSON_1 signed.", &ann);
-    save(&first, &letter, "Ann Lee signed.", &ann);
+    undone(&first, &letter, "Ann Lee signed.", &ann);
     first.refresh().unwrap();
     document(&folder.open(), &project, "Memo.");
     assert_eq!(first.readiness(&letter).unwrap(), Readiness::Ready);

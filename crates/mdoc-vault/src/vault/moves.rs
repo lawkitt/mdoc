@@ -368,13 +368,10 @@ impl Vault {
     }
 
     /// `document` as the next revision over its stored one, keeping the
-    /// Project it names, as only a move changes that, and the review the
-    /// move carried, whose references are the table's it joins and whose
-    /// `left_off` it cleared.
+    /// Project it names: only a move changes that.
     fn settled(&self, mut document: Document) -> Result<Document, VaultError> {
         let stored: Document = self.load_record(&document.id)?;
         let project = document.project.take();
-        let review = document.review.take();
         crate::manifest::Record::settle(
             &mut document,
             &stored,
@@ -382,7 +379,6 @@ impl Vault {
             now(),
         );
         document.project = project;
-        document.review = review;
         Ok(document)
     }
 }

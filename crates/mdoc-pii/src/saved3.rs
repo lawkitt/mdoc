@@ -445,7 +445,41 @@ impl Review {
     /// ids are names of its door, which it reads and never writes.
     /// `text` is the text it is saved with, as `restore_names` takes it.
     pub fn save_names(&self, text: &str) -> Result<SavedReview, Unrecorded> {
-        by_name(&self.save(), text, self.names.names.as_ref(), &self.taken())
+        let mut saved = by_name(&self.save(), text, self.names.names.as_ref(), &self.taken())?;
+        let marks = self.marks();
+        saved.left_off = (self.left_off.iter())
+            .filter(|name| !marks.contains(name))
+            .cloned()
+            .collect();
+        Ok(saved)
+    }
+
+    /// The wordings its replaced occurrences are marks of now. A host
+    /// reads them before an Undo and gives them to [`Self::took_back`]
+    /// after it.
+    pub fn marks(&self) -> Vec<NameRef> {
+        let mut marks: Vec<NameRef> = Vec::new();
+        for name in (self.tracking.applied.iter()).filter_map(|applied| applied.step.name.as_ref())
+        {
+            if !marks.contains(name) {
+                marks.push(name.clone());
+            }
+        }
+        marks
+    }
+
+    /// After an Undo, with `before`, its [`Self::marks`] read before it:
+    /// each wording whose every mark the Undo took back is left off
+    /// (#1527 Decision 55) until a mark of it again. Called after Undo
+    /// only, never after Redo or an edit: a Redo that marks it again, or a
+    /// new mark, ends it with no call.
+    pub fn took_back(&mut self, before: Vec<NameRef>) {
+        let marks = self.marks();
+        for name in before {
+            if !marks.contains(&name) && !self.left_off.contains(&name) {
+                self.left_off.push(name);
+            }
+        }
     }
 
     /// The name each replaced occurrence's step took it from, and none
@@ -554,6 +588,7 @@ impl Review {
         let taken: HashMap<u64, NameRef> = (saved.applied.iter())
             .map(|applied| (applied.id, applied.name.clone()))
             .collect();
+        let left_off = saved.left_off.clone();
         let saved = saved.format_2(text, names.as_ref())?;
         // The proposals, which have no name yet, with their wordings and
         // the variants that spell them.
@@ -569,6 +604,7 @@ impl Review {
             .filter(|(_, _, wordings)| !wordings.is_empty())
             .collect();
         let mut review = Self::restore_over(saved, text, Some(names), history)?;
+        review.left_off = left_off;
         // Each step is its occurrence's own.
         for applied in &mut review.tracking.applied {
             let mut step = applied.step.as_ref().clone();

@@ -347,6 +347,7 @@ impl Review {
             merged_away: Default::default(),
             merges_sent: Default::default(),
             grouped: Default::default(),
+            left_off: Default::default(),
         };
         match names {
             Some(names) => {

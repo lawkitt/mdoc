@@ -1478,3 +1478,99 @@ fn a_translated_cue_moves_with_its_label() {
     let labels = |cues: &[Cue], text: &str| cues.iter().map(|c| c.label(text)).collect::<Vec<_>>();
     assert_eq!(labels(&shifted, &text), labels(&cues, SOURCE));
 }
+
+/// A table holding Ann Lee, and her wording.
+fn ann_lee() -> (Arc<crate::local_names::LocalNames>, NameRef) {
+    let door = crate::local_names::LocalNames::new();
+    let ann = door.new_name(Category::Person, &["Ann Lee"], None).unwrap();
+    (door, ann[0].clone())
+}
+
+/// A review of `text` over `door` whose each ALIAS, Ann Lee's alias
+/// there, is a mark of her, saved with `left_off`; and the text.
+fn ann_marked(
+    door: &Arc<crate::local_names::LocalNames>,
+    ann: &NameRef,
+    text: &str,
+    left_off: Vec<NameRef>,
+) -> (Review, String) {
+    let alias = door.name(&ann.name).unwrap().alias;
+    let text = text.replace("ALIAS", &alias);
+    let applied = (text.match_indices(&alias).enumerate())
+        .map(|(n, (start, _))| SavedApplied {
+            id: n as u64 + 1,
+            range: start..start + alias.len(),
+            name: ann.clone(),
+        })
+        .collect();
+    let saved = SavedReview {
+        applied,
+        left_off,
+        next_id: 100,
+        ..Default::default()
+    };
+    let review = Review::restore_names(saved, &text, door.clone(), 0).unwrap();
+    (review, text)
+}
+
+/// An Undo that took back a mark leaves its wording off (Decision 55),
+/// also one made and undone before any save, until a mark of it again.
+#[test]
+fn an_undo_leaves_the_marks_wording_off_until_it_is_marked_again() {
+    let (door, ann) = ann_lee();
+    let (marked, _) = ann_marked(&door, &ann, "ALIAS signed.", Vec::new());
+    let before = marked.marks();
+    assert_eq!(before, std::slice::from_ref(&ann));
+    // As the Undo left it: the wording back, no mark.
+    let (mut undone, text) = ann_marked(&door, &ann, "Ann Lee signed.", Vec::new());
+    undone.took_back(before);
+    let saved = undone.save_names(&text).unwrap();
+    assert_eq!(saved.left_off, std::slice::from_ref(&ann));
+    // Saved and reopened, it stays off.
+    let (reopened, text) = ann_marked(&door, &ann, "Ann Lee signed.", saved.left_off);
+    assert_eq!(
+        reopened.save_names(&text).unwrap().left_off,
+        std::slice::from_ref(&ann)
+    );
+    // Marked again, it is not.
+    let (again, text) = ann_marked(&door, &ann, "ALIAS signed.", vec![ann.clone()]);
+    assert!(again.save_names(&text).unwrap().left_off.is_empty());
+}
+
+/// An alias typed over is no Undo: nothing is left off, also for a
+/// wording an earlier Undo left off and a mark took back since.
+#[test]
+fn an_alias_typed_over_leaves_nothing_off() {
+    let (door, ann) = ann_lee();
+    for left_off in [Vec::new(), vec![ann.clone()]] {
+        let (mut review, text) = ann_marked(&door, &ann, "ALIAS signed.", left_off);
+        let alias = text.find(" signed.").unwrap();
+        let typed = "Ann Lee signed.";
+        review.on_transaction(
+            &mdoc_history::EditorTransaction {
+                revision: 1,
+                changes: vec![mdoc_history::HistoryChange {
+                    before: 0,
+                    after: 1,
+                    edits: vec![mdoc_history::SourceEdit {
+                        range: 0..alias,
+                        new_len: "Ann Lee".len(),
+                    }],
+                }],
+                retained: vec![0, 1],
+            },
+            typed,
+        );
+        assert!(review.marks().is_empty(), "the edit took the mark");
+        assert!(review.save_names(typed).unwrap().left_off.is_empty());
+    }
+}
+
+/// `took_back` leaves off only the marks the Undo took.
+#[test]
+fn took_back_leaves_off_only_marks_gone() {
+    let (door, ann) = ann_lee();
+    let (mut review, text) = ann_marked(&door, &ann, "ALIAS signed.", Vec::new());
+    review.took_back(vec![ann]);
+    assert!(review.save_names(&text).unwrap().left_off.is_empty());
+}

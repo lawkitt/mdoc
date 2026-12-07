@@ -220,9 +220,6 @@ impl Record for Document {
             original.info.password_protected |= noted.password_protected;
         }
         self.from_reply.clone_from(&stored.from_reply);
-        if let (Some(review), Some(was)) = (self.review.as_mut(), stored.review.as_ref()) {
-            review.left_off = left_off(was, review);
-        }
         self.unconverted &= stored.pending_conversion() && self.markdown.is_empty();
         self.created = stored.created;
         self.revision = revision;
@@ -256,25 +253,6 @@ impl Record for Reply {
         self.id.clone_from(&stored.id);
         self.created = stored.created;
     }
-}
-
-/// The wordings whose mark `review` took back since `was`, kept until it
-/// names one again (Decision 55): what `was` left off and the wordings
-/// `was` applied, but those `review` applies.
-fn left_off(
-    was: &mdoc_pii::saved::v3::SavedReview,
-    review: &mdoc_pii::saved::v3::SavedReview,
-) -> Vec<mdoc_pii::names::NameRef> {
-    let mut left = Vec::new();
-    let taken = (was.left_off.iter().chain(&review.left_off))
-        .chain(was.applied.iter().map(|applied| &applied.name));
-    for name in taken {
-        let applied = (review.applied.iter()).any(|applied| applied.name == *name);
-        if !applied && !left.contains(name) {
-            left.push(name.clone());
-        }
-    }
-    left
 }
 
 /// Why a record did not load.

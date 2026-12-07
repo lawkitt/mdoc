@@ -129,19 +129,25 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   replaces it, as today (`not_names_of`). It is the only wording of its
   table a document sends written out by the user's word.
 - `left_off` lists the wordings whose mark here Undo took back, until the
-  document names one again, as references (Decision 55).
+  document names one again, as references (Decision 55). The review keeps
+  it, outside its undo history: the host reads `Review::marks()` before
+  an Undo and hands them to `Review::took_back` after it, and a mark of
+  the wording again, a Redo's included, drops it. The Vault stores it as
+  sent and never works it out: an alias typed over is no Undo, so nothing
+  is left off and the wording counts.
 - A `left_off` wording is not counted only while no other document of the
   owner refers to a name of its group and no reply of this document names
   one. That is read at `readiness` and at every outbound read, under the
-  lock that reads the Document and the table, from the stored manifest's
-  `DocumentSummary.names` and `ReplySummary.names`
-  ([names-actions.md](names-actions.md)), never a handle's copy; it is
-  never stored.
-- So a save that changes a document's or a reply's `names` writes the
-  manifest before it releases the lock, not later with the debounced
-  writes (Decision 77). The test: two handles, the second saving a document that uses
-  a wording the first's document left off, then the first's outbound
-  read and `record_ai_read`.
+  lock that reads the Document and the table, from the manifest checked
+  against the stored records then (a rescan), `DocumentSummary.names`
+  and `ReplySummary.names` ([names-actions.md](names-actions.md)), never
+  a handle's copy; it is never stored. A document or reply of the owner
+  that does not open for now excuses nothing.
+- So saves write the manifest with the debounced writes, as before: the
+  read rescans under the lock instead (Decision 77, as built). The test:
+  two handles, the second saving a document that uses a wording the
+  first's document left off, then the first's outbound read and
+  `record_ai_read`.
 - So once another document replaces that wording, or a reply restores
   it, this one is `NamesNotReplaced` until it replaces the wording or
   marks it Not a name: Copy for AI, Share and the connector send no

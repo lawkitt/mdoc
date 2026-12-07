@@ -230,6 +230,10 @@ pub struct Review {
     /// merge another document makes after shows once this review follows
     /// it.
     grouped: HashSet<String>,
+    /// The wordings whose mark here an Undo took back, until a mark of
+    /// one again (#1527 Decision 55): saved as `left_off`. Outside the
+    /// undo history, as an Undo writes it.
+    left_off: Vec<names::NameRef>,
 }
 
 /// A review's door: a table of its own until its document's owner gives
@@ -459,6 +463,10 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 impl Review {
     pub fn on_transaction(&mut self, transaction: &mdoc_history::EditorTransaction, source: &str) {
         self.revision.advance();
+        // A wording marked here again is no longer left off, whatever
+        // this transaction does to the mark: only an Undo leaves it off.
+        let marks = self.marks();
+        self.left_off.retain(|name| !marks.contains(name));
         self.settle_scanned();
         let unchanged_source = self.source.as_ref() == source;
         if self.tracking.on_transaction(transaction) {
