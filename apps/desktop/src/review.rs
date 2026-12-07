@@ -264,7 +264,7 @@ impl ReviewUi {
         &self.review
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, all(debug_assertions, feature = "headless-renders")))]
     pub(crate) fn review_mut(&mut self) -> &mut Review {
         &mut self.review
     }

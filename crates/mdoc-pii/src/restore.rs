@@ -60,10 +60,10 @@ fn group_primaries(identities: &[ExportedIdentity]) -> Vec<Option<Arc<str>>> {
     let mut into: Vec<Option<usize>> = vec![None; identities.len()];
     for (index, identity) in identities.iter().enumerate() {
         for id in &identity.absorbed {
-            if let Some(&member) = at.get(id.as_str()) {
-                if member != index {
-                    into[member] = Some(index);
-                }
+            if let Some(&member) = at.get(id.as_str())
+                && member != index
+            {
+                into[member] = Some(index);
             }
         }
     }
