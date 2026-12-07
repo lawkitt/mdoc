@@ -711,6 +711,13 @@ impl Review {
             .filter_map(|id| self.identity(id).map(|i| i.key.clone()))
             .filter(|key| door.shown(key).is_some_and(|group| group.id != *key))
             .collect();
+        // A name forgotten since, here or elsewhere, keeps its aliases in
+        // the table: none is an earlier alias here (Decision 16, #1696).
+        let retired: Vec<String> = (door.names().into_iter())
+            .filter(|name| name.forgotten)
+            .flat_map(|name| std::iter::once(name.alias).chain(name.earlier))
+            .collect();
+        self.drop_retired_aliases(&retired);
     }
 
     /// For each replaced occurrence whose text is not the alias of the

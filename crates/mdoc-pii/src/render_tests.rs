@@ -432,3 +432,108 @@ fn a_merged_name_s_wording_is_proposed_under_its_group() {
     let wordings: Vec<String> = proposed(&left).into_iter().map(|(w, _)| w).collect();
     assert_eq!(wordings, ["Ms Lee"]);
 }
+
+/// "PERSON_1 met PERSON_1.": Bob merged into Ann here, its occurrence
+/// replaced as Ann's in a step. Bob's alias, as its table has it.
+fn bob_merged_into_ann() -> (Review, Editor, Arc<dyn Names>, String, String, String) {
+    let (mut review, mut editor, door, ann, bob) = ann_and_bob();
+    let (from, into) = (
+        review.identity_by_key(&bob).unwrap(),
+        review.identity_by_key(&ann).unwrap(),
+    );
+    let own = door.name(&bob).unwrap().alias;
+    review.merge_identity(from, into).unwrap();
+    let (plans, _) = review.merged_occurrences(&[(from, into)]);
+    let added = review.prepare_replacements(&plans);
+    let edits: Vec<_> = (plans.iter())
+        .map(|plan| (plan.range.clone(), plan.after.to_string()))
+        .collect();
+    editor.step(&mut review, &edits);
+    review.commit_replacements(editor.history, added);
+    assert_eq!(editor.text, "PERSON_1 met PERSON_1.");
+    (review, editor, door, ann, bob, own)
+}
+
+/// Each exported identity's alias and earlier aliases.
+fn earlier(review: &Review) -> Vec<(String, Vec<String>)> {
+    (review.export_identities().into_iter())
+        .map(|e| (e.alias, e.previous))
+        .collect()
+}
+
+/// A reply in the aliases restored with what the review exports.
+fn restored(review: &Review, reply: &str) -> String {
+    let map = RestoreMap::new(review.export_identities());
+    let mut text = reply.to_string();
+    for (range, value) in map.restore(reply).edits.iter().rev() {
+        text.replace_range(range.clone(), value);
+    }
+    text
+}
+
+/// A name this review merged, then forgotten alone here, as the desktop's
+/// names list does: its occurrence shows its own alias again (names.md,
+/// `forget`), its group takes no forgotten alias as an earlier one and
+/// nothing restores its wording (Decision 16, #1696).
+#[test]
+fn a_merged_name_forgotten_alone_gives_its_group_no_earlier_alias() {
+    let (mut review, mut editor, door, ann, bob, own) = bob_merged_into_ann();
+    door.forget(&bob).unwrap();
+    review.forget_project_identity(&bob);
+    review.drop_retired_aliases(std::slice::from_ref(&own));
+    let rendering = review.rendering(&editor.text.clone()).unwrap();
+    editor.render(&mut review, rendering);
+    assert_eq!(editor.text, "PERSON_1 met PERSON_2.");
+    assert_eq!(occurrences(&review, &editor.text), ["PERSON_1", "PERSON_2"]);
+    assert_eq!(earlier(&review), [("PERSON_1".to_string(), Vec::new())]);
+    assert_eq!(
+        restored(&review, "PERSON_1 met PERSON_2."),
+        "Ann met PERSON_2."
+    );
+    assert_eq!(saved_names(&review, &editor.text), [ann, bob]);
+}
+
+/// The same Forget made only in the table, elsewhere: a follow shows it
+/// as the names list's does, and nothing restores Bob, by its alias now
+/// or by the one it showed merged.
+#[test]
+fn a_merged_name_forgotten_alone_elsewhere_restores_nothing() {
+    let (mut review, mut editor, door, ann, bob, _) = bob_merged_into_ann();
+    door.forget(&bob).unwrap();
+    let rendering = review.rendering(&editor.text.clone()).unwrap();
+    editor.render(&mut review, rendering);
+    assert_eq!(editor.text, "PERSON_1 met PERSON_2.");
+    assert_eq!(earlier(&review), [("PERSON_1".to_string(), Vec::new())]);
+    assert_eq!(
+        restored(&review, "PERSON_1 met PERSON_2."),
+        "Ann met PERSON_2."
+    );
+    assert_eq!(saved_names(&review, &editor.text), [ann, bob]);
+}
+
+/// Codex on #1714, finding 2: with Bob's occurrence deleted there is no
+/// text to follow, yet a Forget elsewhere gives Ann no earlier alias, as
+/// the review reads its table, before a follow and after an Undo.
+#[test]
+fn a_forget_elsewhere_with_nothing_to_render_still_restores_nothing() {
+    let (mut review, mut editor, door, _, bob, own) = bob_merged_into_ann();
+    let at = editor.text.rfind("PERSON_1").unwrap();
+    editor.step(
+        &mut review,
+        &[(at - 5..at + "PERSON_1".len(), String::new())],
+    );
+    assert_eq!(editor.text, "PERSON_1.");
+    door.forget(&bob).unwrap();
+    let held = |review: &Review| {
+        (earlier(review).into_iter())
+            .filter(|(_, previous)| previous.contains(&own))
+            .count()
+    };
+    assert_eq!(held(&review), 0, "before a follow");
+    assert!(review.rendering(&editor.text.clone()).unwrap().is_empty());
+    assert_eq!(held(&review), 0);
+    editor.travel(&mut review, true);
+    assert_eq!(editor.text, "PERSON_1 met PERSON_1.");
+    assert_eq!(held(&review), 0, "after an Undo");
+    assert_eq!(restored(&review, &own), own);
+}

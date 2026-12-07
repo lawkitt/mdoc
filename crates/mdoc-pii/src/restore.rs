@@ -802,9 +802,24 @@ impl Review {
             }
         }
         let active: HashSet<u64> = self.active_identities().into_iter().collect();
+        // What its table forgot restores nothing (Decision 16), here or
+        // elsewhere, before or after a follow or an Undo: no occurrence
+        // or wording of a forgotten name, no forgotten name and none of
+        // their aliases as an earlier one (#1696).
+        let door = self.names.names.as_ref();
+        let forgotten = |key: &str| door.name(key).is_some_and(|name| name.forgotten);
+        let of_forgotten = |wording: &str| {
+            (self.wording_source(wording)).is_some_and(|source| forgotten(&source.name))
+        };
+        let retired: HashSet<String> = (door.names().into_iter())
+            .filter(|name| name.forgotten)
+            .flat_map(|name| std::iter::once(name.alias).chain(name.earlier))
+            .collect();
         let mut entries: BTreeMap<u64, Entry> = BTreeMap::new();
         for applied in self.applied() {
-            if applied.step.identity == 0 {
+            if applied.step.identity == 0
+                || (applied.step.name.as_ref()).is_some_and(|name| forgotten(&name.name))
+            {
                 continue;
             }
             let entry = entries.entry(applied.step.identity).or_default();
@@ -812,7 +827,7 @@ impl Review {
             push(&mut entry.originals, applied.step.original_shared().clone());
         }
         for variant in self.variants() {
-            if variant.kept || self.silenced(variant) {
+            if variant.kept || self.silenced(variant) || of_forgotten(&variant.original) {
                 continue;
             }
             if let Some(id) = self
@@ -831,6 +846,7 @@ impl Review {
             if let Some(id) = self.occurrence_identity(candidate.variant, &candidate.range)
                 && active.contains(&id)
                 && let Some(variant) = self.variant(candidate.variant)
+                && !of_forgotten(&variant.original)
             {
                 push(
                     &mut entries.entry(id).or_default().originals,
@@ -842,7 +858,9 @@ impl Review {
             .into_iter()
             .filter_map(|(id, mut entry)| {
                 let identity = self.identity(id)?;
-                if entry.originals.is_empty() {
+                if entry.originals.is_empty()
+                    || (!identity.key.is_empty() && forgotten(&identity.key))
+                {
                     return None;
                 }
                 // The primary wording is the fullest form: most characters
@@ -888,7 +906,9 @@ impl Review {
                 for alias in self.earlier_aliases(id) {
                     push(&mut entry.aliases, alias);
                 }
-                entry.aliases.retain(|a| *a != identity.alias);
+                entry
+                    .aliases
+                    .retain(|a| *a != identity.alias && !retired.contains(a));
                 Some((
                     id,
                     ExportedIdentity {
