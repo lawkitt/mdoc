@@ -18,7 +18,7 @@ use mdoc_pii::{
     restore::{ExportedIdentity, Linking, RestoreMap},
     saved::SavedReview,
 };
-use mdoc_vault::{Identity, Mapping, NewDocument, Project};
+use mdoc_vault::{Identity, Mapping, NewDocument, Owner, Project};
 use std::{
     collections::HashSet,
     sync::{Arc, atomic::Ordering},
@@ -52,8 +52,8 @@ pub(super) struct Place {
 pub(super) struct FromVault {
     pub document: mdoc_vault::Document,
     pub project: Option<Project>,
-    /// Its mapping's numbering, shared by the handle's sessions.
-    pub numbers: Arc<mdoc_pii::local_names::LocalNames>,
+    /// Where its review finds its names (`Vault::door_for`).
+    pub numbers: super::review::ReviewDoor,
 }
 
 /// Where `save_into_vault` put the document.
@@ -119,9 +119,13 @@ impl DocumentSession {
             unlocked_docx: None,
         };
         let numbers = match &project {
-            Some(project) => vault.numbers(&project.id, &project.mapping),
-            None => vault.numbers(&document.id, &document.mapping),
-        };
+            Some(project) => vault.door_for(
+                Some(&id),
+                &Owner::Project(project.id.clone()),
+                &project.mapping,
+            ),
+            None => vault.door_for(Some(&id), &Owner::Document(id.clone()), &document.mapping),
+        }?;
         let opened = super::Opened {
             origin: document.origin.into(),
             vault: Some(FromVault {
@@ -158,7 +162,8 @@ impl DocumentSession {
                 // What its open members hold unsaved is taken too: the
                 // shared numbering's aliases and numbers, not the stored
                 // mapping's alone.
-                let numbers = vault.numbers(&project_id, &project.mapping);
+                let owner = Owner::Project(project_id.clone());
+                let numbers = vault.door_for(None, &owner, &project.mapping)?;
                 let mut reserved = project.mapping.reserved_aliases();
                 reserved.extend(numbers.aliases());
                 let given = numbers.given();
@@ -742,16 +747,18 @@ fn open_review(
     review: &mut super::review::ReviewText,
     stored: &mdoc_vault::Document,
     project: Option<&Project>,
-    numbers: Option<Arc<mdoc_pii::local_names::LocalNames>>,
+    numbers: Option<super::review::ReviewDoor>,
 ) {
     let mapping: &Mapping = project.map_or(&stored.mapping, |p| &p.mapping);
     review.set_numbers(numbers.unwrap_or_else(|| {
+        // A review read for no session (`stored_review`): goes with #1622
+        // part 2b, as `Vault::door_for`'s fallback does.
         let names = mdoc_pii::local_names::LocalNames::seeded(
             &mapping.numbers(0),
             &crate::vault::door_names(mapping),
         );
         names.hold_forgotten(&crate::vault::forgotten_names(mapping));
-        names
+        super::review::ReviewDoor::Mapping(names)
     }));
     let restored = (stored.review.clone()).is_some_and(|saved| review.reopen(saved).is_ok());
     // Every retired alias stays retired, this document's own Not a name's

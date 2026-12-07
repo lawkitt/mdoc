@@ -2770,3 +2770,123 @@ fn a_refused_redo_that_changes_no_text_keeps_the_later_redo() {
     let typed = first.redo().unwrap();
     assert!(typed.text.ends_with(" Then they left."), "{}", typed.text);
 }
+
+/// Reviews on the Vault's table, as `Vault::door_for` gives them once
+/// #1622 part 2b switches saves.
+fn table_vault(scratch: &Scratch) -> Arc<Vault> {
+    let vault = vault(scratch);
+    (vault.table_door).store(true, std::sync::atomic::Ordering::Relaxed);
+    vault
+}
+
+/// #1642: a Project's names list reads its table, and its actions change
+/// it, a refused one changing nothing and saying why.
+#[test]
+fn a_projects_names_list_reads_and_changes_its_table() {
+    use crate::vault::TableRefusal;
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let p = || project.id.clone();
+    let names = ["Ann Lee", "Bob Hart"];
+    saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob Hart.",
+        &names,
+        "One",
+    );
+    let listed = vault.project_names(p()).unwrap();
+    let shown: Vec<_> = (listed.iter())
+        .map(|n| (n.alias.as_str(), n.wordings.clone(), n.category))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("PERSON_1", vec!["Ann Lee".to_string()], Category::Person),
+            ("PERSON_2", vec!["Bob Hart".to_string()], Category::Person),
+        ]
+    );
+    let (ann, bob) = (listed[0].id.clone(), listed[1].id.clone());
+    vault
+        .rename_name(p(), ann.clone(), "CLIENT".into())
+        .unwrap();
+    assert_eq!(vault.project_names(p()).unwrap()[0].alias, "CLIENT");
+    assert_eq!(
+        vault.rename_name(p(), bob.clone(), "CLIENT".into()),
+        Err(TableRefusal::AliasHeld {
+            alias: "CLIENT".into(),
+            by: ann.clone()
+        })
+    );
+    assert_eq!(
+        vault.rename_name(p(), bob.clone(), "2 bad".into()),
+        Err(TableRefusal::InvalidAlias)
+    );
+    (vault.set_name_category(p(), bob.clone(), Category::Organization)).unwrap();
+    assert_eq!(
+        vault.merge_name(p(), ann.clone(), bob.clone()),
+        Err(TableRefusal::OtherCategory {
+            category: Category::Organization
+        })
+    );
+    (vault.set_name_category(p(), bob.clone(), Category::Person)).unwrap();
+    vault.merge_name(p(), bob.clone(), ann.clone()).unwrap();
+    let merged = vault.project_names(p()).unwrap();
+    assert_eq!(merged[1].merged_into.as_deref(), Some(ann.as_str()));
+    assert_eq!(
+        vault.merge_name(p(), bob.clone(), ann.clone()),
+        Err(TableRefusal::Changed)
+    );
+    vault.unmerge_name(p(), bob.clone()).unwrap();
+    vault.forget_name(p(), bob.clone()).unwrap();
+    let forgotten = &vault.project_names(p()).unwrap()[1];
+    assert!(forgotten.forgotten && forgotten.wordings.is_empty());
+    assert_eq!(vault.project_names("0".repeat(32)), Err(TableRefusal::Gone));
+}
+
+/// #1642, Decision 35: a change another handle made to the table (the
+/// Restore extension's) shows once the list reloads, and once only.
+#[test]
+fn a_names_list_reloads_what_another_handle_changed() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob.",
+        &["Ann Lee"],
+        "One",
+    );
+    let ann = vault.project_names(project.id.clone()).unwrap()[0]
+        .id
+        .clone();
+    assert!(!vault.reload_names(project.id.clone()).unwrap());
+    let other = self::vault(&scratch);
+    (other.rename_name(project.id.clone(), ann, "CLIENT".into())).unwrap();
+    assert!(vault.reload_names(project.id.clone()).unwrap());
+    assert_eq!(
+        vault.project_names(project.id.clone()).unwrap()[0].alias,
+        "CLIENT"
+    );
+    assert!(!vault.reload_names(project.id.clone()).unwrap());
+}
+
+/// #1642: a document opened from the Vault acts through its Project's
+/// table: a name it marks is the Project's at once, before any save.
+#[test]
+fn a_document_opened_from_the_vault_names_through_its_table() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let text = "Ann Lee signed the lease with Acme.";
+    let (_, stored) = saved(&vault, Some(&project.id), text, &["Ann Lee"], "One");
+    let session = DocumentSession::new();
+    let opened = session.open_from_vault(vault.clone(), stored.id).unwrap();
+    let acme = at(&opened.text, "Acme", 0);
+    (session.add_selection(acme, Some(Category::Organization))).unwrap();
+    let listed = vault.project_names(project.id.clone()).unwrap();
+    let wordings: Vec<_> = listed.iter().flat_map(|n| n.wordings.clone()).collect();
+    assert_eq!(wordings, ["Ann Lee", "Acme"]);
+}
