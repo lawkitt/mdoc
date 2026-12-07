@@ -340,9 +340,11 @@ impl Workspace {
             })
             .unwrap_or(true)
         });
-        cx.observe_window_activation(window, |_, window, cx| {
+        cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 crate::shelf::menu_bar::window_activated(cx);
+                // What another handle changed in its tables shows now.
+                this.window_activated(cx);
             }
         })
         .detach();

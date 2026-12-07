@@ -119,6 +119,50 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The window became active again: each open document's table is read
+    /// as stored, and where another handle changed it since (the
+    /// connector, another mdoc), that owner's open documents follow it
+    /// (#1696; names-actions.md, `reload`). This window's own actions
+    /// follow at once ([`Self::project_names_changed`]), and the desktop
+    /// has one window of documents, so nothing else is fanned out.
+    pub(crate) fn window_activated(&mut self, cx: &mut Context<Self>) {
+        let views: Vec<Entity<DocumentView>> = (self.tabs.iter())
+            .filter_map(|tab| tab.view())
+            .cloned()
+            .collect();
+        let mut projects: Vec<String> = Vec::new();
+        for view in views {
+            let project = view.read(cx).project.link().map(|link| link.id.clone());
+            match project {
+                Some(id) if !projects.contains(&id) => projects.push(id),
+                Some(_) => {}
+                // An Unfiled document's table is its own.
+                None => view.update(cx, |view, cx| {
+                    let names = view.pii.review().names();
+                    if names.reload().unwrap_or(false) {
+                        view.follow_names(cx);
+                    }
+                }),
+            }
+        }
+        for id in projects {
+            self.follow_stored_names(&id, cx);
+        }
+    }
+
+    /// Project `id`'s table read again as stored; its open documents
+    /// follow when another handle changed it. A table that can't be read
+    /// stays as this window last had it: its next action reads it again
+    /// and says why it can't.
+    pub(in crate::workspace) fn follow_stored_names(&mut self, id: &str, cx: &mut Context<Self>) {
+        let reloaded = self
+            .project_names(id)
+            .is_some_and(|names| names.reload().unwrap_or(false));
+        if reloaded {
+            self.project_names_changed(id, cx);
+        }
+    }
+
     /// The names list's rows that match `filter`, by category, and how many
     /// rows it shows.
     pub(super) fn name_rows(
