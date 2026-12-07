@@ -1337,4 +1337,24 @@ fn a_forgotten_custom_alias_stays_as_written() {
     let map = RestoreMap::from_names(vec![boris, forgotten]);
     assert_eq!(apply(&map, reply), "PERSON-2 met Boris Ivanov.");
     assert_eq!(map.unresolved(reply), vec![0..8]);
+    // Glued to a passport line's header too (#1727's review, finding 2).
+    let card = "P<RUSPERSON-2<<";
+    assert_eq!(apply(&map, card), card);
+}
+
+/// #1727's review, finding 1: a forgotten name's alias that is a plain
+/// word reads nothing in a text: a live name's lone word there still
+/// counts as a name not replaced.
+#[test]
+fn a_forgotten_word_alias_hides_no_live_name() {
+    let anna = identity("PERSON_1", Category::Person, &["Anna Petrova"]);
+    let carl = crate::names::NameView {
+        wordings: Vec::new(),
+        forgotten: true,
+        ..identity("Anna", Category::Person, &[])
+    };
+    let map = RestoreMap::from_names(vec![anna.clone()]);
+    assert_eq!(map.known_names("Anna signed."), 1);
+    let map = RestoreMap::from_names(vec![anna, carl]);
+    assert_eq!(map.known_names("Anna signed."), 1);
 }

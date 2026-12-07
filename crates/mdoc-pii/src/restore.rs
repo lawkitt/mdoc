@@ -352,7 +352,7 @@ impl RestoreMap {
                 || earlier.iter().flatten().any(|earlier| earlier == alias)
         };
         let mut retired: Vec<String> = retired.into_iter().filter(|a| !held(a)).collect();
-        retired.sort_by_key(|alias| std::cmp::Reverse(alias.len()));
+        retired.sort();
         retired.dedup();
         Self {
             identities,
@@ -406,32 +406,34 @@ impl RestoreMap {
                 }
             }
         }
-        for alias in &self.retired {
-            for (start, _) in text.match_indices(alias.as_str()) {
-                let range = start..start + alias.len();
-                if word_start(text, start) && word_end(text, range.end) {
-                    tokens.push(Token {
-                        range,
-                        identity: None,
-                    });
+        // A reading written as a forgotten name's alias, not as its own
+        // name's, names no one: a custom `PERSON-2` forgotten is never the
+        // loose spelling of a live `PERSON_2` (#1716's review, finding 1).
+        // Only readings are vetoed, at the reader's own bounds: a retired
+        // alias that is a plain word finds nothing in a text by itself
+        // (#1727's review, findings 1 and 2).
+        for token in &mut tokens {
+            if let Some(index) = token.identity {
+                let written = &text[token.range.clone()];
+                if !self.written_as(index, written) && self.retired.iter().any(|a| a == written) {
+                    token.identity = None;
                 }
             }
         }
-        // Where two readings cover the same span, the one written as a
-        // name's alias wins, then one written as a forgotten name's (which
-        // names no one), then one naming a name: a custom `PERSON-1` is its
-        // holder's, forgotten or not, never the loose spelling of
-        // `PERSON_1` (#1716's review, finding 1).
-        let rank = |t: &Token| {
-            let written = &text[t.range.clone()];
-            match t.identity {
-                Some(index) if self.written_as(index, written) => 0,
-                None if self.retired.iter().any(|a| a == written) => 1,
-                Some(_) => 2,
-                None => 3,
-            }
+        // Where two readings cover the same span, the one naming an identity
+        // wins, and of those the one written as its alias: a custom
+        // `PERSON-1` is its holder's, not the loose spelling of `PERSON_1`.
+        let exact = |t: &Token| {
+            (t.identity).is_some_and(|index| self.written_as(index, &text[t.range.clone()]))
         };
-        tokens.sort_by_key(|t| (t.range.start, std::cmp::Reverse(t.range.end), rank(t)));
+        tokens.sort_by_key(|t| {
+            (
+                t.range.start,
+                std::cmp::Reverse(t.range.end),
+                t.identity.is_none(),
+                !exact(t),
+            )
+        });
         let mut end = 0;
         tokens.retain(|t| {
             let keep = t.range.start >= end;
