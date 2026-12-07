@@ -2,7 +2,7 @@
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
 use crate::mapping::{Binding, Mapping};
-use mdoc_pii::{Category, names::NameId, saved::SavedReview};
+use mdoc_pii::{Category, names::NameId, saved::v3::SavedReview};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
 
@@ -139,10 +139,11 @@ pub struct Document {
     #[serde(default, skip_serializing_if = "Mapping::is_empty")]
     pub mapping: Mapping,
     /// The review as it stood at the last save (#1091 Decision 16), so a
-    /// reopened Document needs no rescan; `None` until it has one. Its
-    /// ranges are in `markdown` as saved with it: restore it only over that
-    /// text (`mdoc_pii::Review::restore` refuses ranges that do not fit).
-    /// A move clears it, as its text and mapping change.
+    /// reopened Document needs no rescan; `None` until it has one. Format
+    /// 3: positions and references to its owner's table, no alias or
+    /// wording text (#1527 Decision 33). Its ranges are in `markdown` as
+    /// saved with it: restore it only over that text and that table
+    /// (`mdoc_pii::Review::restore_names`). A move clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<SavedReview>,
     /// The Source Original kept in `original.enc`; `None` for a pasted or

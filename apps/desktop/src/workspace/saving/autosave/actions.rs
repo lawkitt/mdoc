@@ -104,7 +104,8 @@ pub(super) fn save_vault(
             document.markdown.clone_from(&save.markdown);
             // Its text is written: it opens as text from now on.
             document.unconverted = false;
-            document.review.clone_from(&save.review);
+            // #1597 a1: save_names / restore_names on the table.
+            document.review = None;
             // Counted from the review it saves; none without one.
             document.counts = save.counts;
             if let (Some(notes), Some(original)) = (&save.notes, document.original.as_mut()) {

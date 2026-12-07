@@ -260,15 +260,9 @@ impl Workspace {
         if let Some(view) = tab.filter(|view| view.read(cx).lifecycle.ready()) {
             return replaceable(view.read(cx).pii.review());
         }
-        let stored = (self.vault.vault()).and_then(|vault| vault.document(document).ok());
-        let Some(saved) = stored.as_ref().and_then(|stored| stored.review.clone()) else {
-            return Some(Vec::new());
-        };
-        // A review that no longer fits the text proposes nothing.
-        match Review::restore(saved, &stored?.markdown, 0) {
-            Ok(review) => replaceable(&review),
-            Err(_) => Some(Vec::new()),
-        }
+        // #1597 a1: save_names / restore_names on the table. Until then a
+        // closed document proposes nothing, as one never reviewed.
+        Some(Vec::new())
     }
 
     /// The tab that has Vault document `document`, if one does.

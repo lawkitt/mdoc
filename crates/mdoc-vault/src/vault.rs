@@ -975,20 +975,7 @@ impl Vault {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
-        let mut record = self.access.settled(|| self.load_file::<R>(id))?;
-        // One that reads its Project is read again with it under one
-        // `.lock`, so no commit falls between the two.
-        let _lock = match record.reads_project() {
-            true => self.access.lock_unless_held()?,
-            false => None,
-        };
-        if _lock.is_some() {
-            record = self.load_file::<R>(id)?;
-        }
-        record.keyed(&|project| {
-            (self.load_record::<crate::records::Project>(project)).map(|project| project.mapping)
-        })?;
-        Ok(record)
+        self.access.settled(|| self.load_file::<R>(id))
     }
 
     fn load_file<R: Record>(&self, id: &str) -> Result<R, VaultError> {

@@ -290,19 +290,21 @@ fn a_wording_the_document_took_off_as_not_a_name_does_not_block_it() {
     let project = project_with(&vault, &anna);
     // "Grace" is a period of time in the letter, a name in the memo, which
     // still uses it: the Project keeps the wording for the memo's sake.
-    // 2b-core: v3 silent exclusions. The letter's Not a name is read from
-    // the Project's mapping until its saved review holds it.
+    // The letter's review saved its Not a name.
     let text = "PERSON_1 asked for a Grace period.";
     let letter = document(&vault, Some(&project), text);
     let memo = document(&vault, Some(&project), "Grace signed.");
-    vault
-        .update_project(&project, |p| {
-            p.mapping.merge(&anna);
-            let id = p.mapping.identities[0].id.clone();
-            let pair = [(id, "Grace".to_string())];
-            p.mapping.drop_wordings(&pair, &letter, |_| true);
-        })
-        .unwrap();
+    let at = text.find("Grace").unwrap();
+    let review = mdoc_pii::saved::v3::SavedReview {
+        exclusions: vec![mdoc_pii::saved::v3::SavedExclusion {
+            id: 1,
+            range: at..at + "Grace".len(),
+            name: None,
+            silent: true,
+        }],
+        ..Default::default()
+    };
+    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
     save_ready(&vault, &letter);
     save_ready(&vault, &memo);
 

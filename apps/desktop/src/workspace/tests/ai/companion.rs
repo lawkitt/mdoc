@@ -530,12 +530,12 @@ fn needs_review(
             review.keep(id, None);
         }
     }
-    let saved = review.save();
+    // #1597 a1: the review is saved on the table.
+    let _ = review;
     vault(tabs, cx)
         .update_document(&fixture.lease_doc, |d| {
             d.markdown = text.into();
             d.scanned = true;
-            d.review = Some(saved.clone());
             d.set_ready(false);
         })
         .unwrap();

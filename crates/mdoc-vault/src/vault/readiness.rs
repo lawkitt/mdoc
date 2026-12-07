@@ -270,20 +270,18 @@ impl Vault {
     /// The names `document` is checked against: its Project's table as
     /// stored now, or its own while Unfiled; `.lock` held.
     fn known_of(&self, document: &Document) -> Result<Known, VaultError> {
-        let (owner, mapping) = match &document.project {
-            Some(project) => (
-                Owner::Project(project.clone()),
-                self.project(project)?.mapping,
-            ),
-            None => (
-                Owner::Document(document.id.clone()),
-                document.mapping.clone(),
-            ),
+        let owner = match &document.project {
+            // A Project that does not open fails the check.
+            Some(project) => Owner::Project(self.project(project)?.id),
+            None => Owner::Document(document.id.clone()),
         };
         let table = names::read_table(&self.access, &owner)?;
-        // 2b-core: v3 silent exclusions
-        let not_names: Vec<String> = (mapping.not_names_of(&document.id).into_iter())
-            .map(|(_, wording)| wording) // 2b-core: v3 silent exclusions
+        // Its Not a name wordings, as its review saved them.
+        let not_names: Vec<String> = (document.review.iter())
+            .flat_map(|review| &review.exclusions)
+            .filter(|exclusion| exclusion.silent)
+            .filter_map(|exclusion| document.markdown.get(exclusion.range.clone()))
+            .map(str::to_string)
             .collect();
         Ok(Known::of(&table, &not_names))
     }

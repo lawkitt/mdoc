@@ -105,7 +105,8 @@ pub(in crate::workspace) fn load_from_vault(
         names
     });
     let mut document = Document::in_vault(id, stored.markdown);
-    document.review = stored.review;
+    // #1597 a1: save_names / restore_names on the table.
+    document.review = None;
     document.ready = stored.ready_fingerprint.is_some();
     document.scanned = stored.scanned;
     Ok(Loaded {

@@ -16,8 +16,6 @@ use mdoc_pii::{
     names::{NameError, Translation},
     numbering::Numbers,
     restore::{ExportedIdentity, Linking, RestoreMap, plan_join_past, sole_holder},
-    saved::RestoreError,
-    saved::SavedReview,
 };
 
 /// What a move did.
@@ -444,7 +442,6 @@ impl Vault {
         live: (&[String], &[(Category, u64)]),
     ) -> Result<Moved, VaultError> {
         let from_mapping = from.as_ref().map_or(&stored.mapping, |p| &p.mapping);
-        let still_finding = still_finding(stored).map_err(VaultError::Names)?;
         // Every name its replies are bound to: a wording one of them shares
         // with a name of its text is no one name's on the moving side
         // (round 3, finding 5).
@@ -461,7 +458,6 @@ impl Vault {
         let Realiased {
             text,
             exported,
-            review,
             apart,
             linked,
             strays,
@@ -548,13 +544,10 @@ impl Vault {
         moved.ready_fingerprint = None;
         // And the user's check below the floor was of that text.
         moved.names_checked_by_hand = false;
-        // Without that review its names are not looked for yet.
-        moved.scanned &= !still_finding;
-        // Its review comes along, renumbered with its text: Keeps, Not a
-        // name and the wording of each occurrence stay. One still finding
-        // its names comes too (#1527 Decision 17: its Keeps survive), and
-        // the next open scans again; one that no longer fits is cleared.
-        moved.review = review;
+        // Its review stays behind until a move carries one in format 3
+        // (#1622 part 2b-core): the next open reads its names again.
+        moved.review = None;
+        moved.scanned = false;
         // Its counts were of the names where it was.
         moved.counts = None;
         // Its text is still to be made, though the move writes it.
@@ -710,24 +703,10 @@ impl Vault {
     }
 }
 
-/// Whether `document`'s saved review was still finding its names again in a
-/// changed text when it was saved: it may know names no mapping has, and the
-/// move clears it (#1513). An error while it can't be read.
-fn still_finding(document: &Document) -> Result<bool, String> {
-    let Some(saved) = (document.review.as_ref()).filter(|review| review.awaits_discovery()) else {
-        return Ok(false);
-    };
-    match Review::restore(saved.clone(), &document.markdown, 0) {
-        Err(error @ RestoreError::Newer(_)) => Err(error.to_string()),
-        _ => Ok(true),
-    }
-}
-
 /// What [`realias`] makes of a moving Document.
 struct Realiased {
     text: String,
     exported: Vec<ExportedIdentity>,
-    review: Option<SavedReview>,
     /// Whether a merged group came apart (two or more groups there held
     /// its names).
     apart: bool,
@@ -1046,7 +1025,8 @@ fn realias(
             None => given.push((category, number)),
         }
     }
-    let saved = (document.review.clone()).and_then(|saved| Review::restore(saved, text, 0).ok());
+    // A format 3 review moves with #1622 part 2b-core; none is restored here.
+    let saved: Option<Review> = None;
     let kept = saved.is_some();
     let mut review = saved.unwrap_or_default();
     review.reserve_aliases(&from.reserved_aliases());
@@ -1525,7 +1505,6 @@ fn realias(
     Ok(Realiased {
         text: out,
         exported,
-        review: kept.then(|| review.save()),
         apart,
         linked,
         strays,
