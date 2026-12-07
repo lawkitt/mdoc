@@ -505,10 +505,10 @@ fn an_empty_saved_review_is_format_3() {
     assert_eq!(SavedReview::default(), empty);
 }
 
-/// #1653 item 9: a spelling's own name is written with the number it holds
-/// the spelling under, else one it holds, else none.
+/// #1653 item 9, Decision 100: a spelling's own name is written as its id,
+/// whatever wordings it holds; a forgotten one is not written.
 #[test]
-fn a_spelling_s_own_name_is_written_with_a_number_it_holds() {
+fn a_spelling_s_own_name_is_written_as_its_id() {
     let review = decided();
     let door = door(&review);
     let mut own = review.save();
@@ -528,15 +528,13 @@ fn a_spelling_s_own_name_is_written_with_a_number_it_holds() {
         named.unwrap()[0].name.clone()
     };
     let holds = new("HOLDS", &["Zed", &spelling]);
-    let expected = NameRef {
-        name: holds.clone(),
-        wording: 1,
-    };
-    assert_eq!(own_name_of(holds), Some(expected), "it holds the spelling");
+    assert_eq!(
+        own_name_of(holds.clone()),
+        Some(holds),
+        "it holds the spelling"
+    );
     let other = new("OTHER", &["Zed", "Zee"]);
-    let written = own_name_of(other.clone()).expect("a number it holds");
-    let view = door.name(&other).unwrap();
-    assert!(view.wordings.iter().any(|(n, _)| *n == written.wording));
+    assert_eq!(own_name_of(other.clone()), Some(other), "it holds others");
     let forgotten = new("FORGOTTEN", &["Zed"]);
     door.forget(&forgotten).unwrap();
     assert_eq!(own_name_of(forgotten), None, "a forgotten name holds none");
@@ -559,5 +557,9 @@ fn a_spelling_s_own_name_is_written_with_a_number_it_holds() {
         door.name("alias-only")
             .is_some_and(|v| v.wordings.is_empty())
     );
-    assert_eq!(own_name_of("alias-only".into()), None, "it holds none");
+    assert_eq!(
+        own_name_of("alias-only".into()),
+        Some("alias-only".into()),
+        "it holds none"
+    );
 }

@@ -357,12 +357,12 @@ fn a_document_with_no_review_reads_a_forgotten_names_alias() {
     invariant_25(&owner, &answer);
 }
 
-/// With no review, a merged name's alias is an occurrence of that name
-/// under its own first wording, as the spec says ("that alias's name"),
-/// and shows its group's alias. The old mapping restored it as its group's
-/// first wording, "Anna Petrova": open, for the maintainer.
+/// Decision 102: with no review, a merged name's alias is an occurrence of
+/// that name under its own first wording, as the spec says ("that alias's
+/// name"), and shows its group's alias. It restores "A. Petrova", not the
+/// group's first wording "Anna Petrova" as the old mapping did.
 #[test]
-fn a_merged_names_token_with_no_review_restores_its_own_wording() {
+fn decision_102_a_merged_names_token_restores_its_own_wording() {
     let names = mapping(vec![
         person("a", "PERSON_1", &["Anna Petrova"]),
         linked(person("b", "PERSON_12", &["A. Petrova"]), "a"),
@@ -412,10 +412,11 @@ fn a_fresh_review_is_an_empty_ones() {
     assert_eq!(d1.review, expected);
 }
 
-/// Note 2 on #1589 (the maintainer's): a replaced occurrence whose steps
-/// name no identity fails its document.
+/// Decision 99: a replaced occurrence whose steps name no identity fails
+/// its document (`Reason::Unnamed`); it is neither dropped nor kept as
+/// text.
 #[test]
-fn note_2_an_occurrence_naming_no_identity_fails_its_document() {
+fn decision_99_an_occurrence_naming_no_identity_fails_its_document() {
     let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
     let text = "PERSON_1 called.";
     let mut saved = review(
@@ -430,14 +431,15 @@ fn note_2_an_occurrence_naming_no_identity_fails_its_document() {
     assert_eq!(reasons, [&Reason::Unnamed]);
 }
 
-/// Note 3 on #1589 (the maintainer's): a managed surname's fallback,
-/// `own`, is the wording admit gave it, else the number its name holds,
-/// else none.
+/// Decision 100: a managed surname's fallback, `own`, is its name's id,
+/// whatever wordings that name holds, else none for a forgotten name, as
+/// `save_names` writes it.
 #[test]
-fn note_3_own_is_its_names_wording_else_none() {
+fn decision_100_own_is_its_names_id() {
     let names = mapping(vec![
         person("a", "PERSON_1", &["Anna Petrova"]),
         person("b", "PERSON_2", &["Boris"]),
+        person("f", "PERSON_3", &[]),
     ]);
     let text = "PERSON_1 met PERSON_2. Petrova left.";
     let mut saved = review(
@@ -450,15 +452,17 @@ fn note_3_own_is_its_names_wording_else_none() {
                 &["Anna Petrova", "Petrova"],
             ),
             seen("b", "PERSON_2", Category::Person, &["Boris"]),
+            seen("f", "PERSON_3", Category::Person, &[]),
         ],
     );
     let a = local(&saved, "PERSON_1");
     let b = local(&saved, "PERSON_2");
+    let f = local(&saved, "PERSON_3");
     for variant in saved["variants"].as_array_mut().unwrap() {
         match variant["original"].as_str() {
             Some("Petrova") => variant["own"] = a.into(),
             Some("Boris") => variant["own"] = b.into(),
-            Some("Anna Petrova") => variant["own"] = b.into(),
+            Some("Anna Petrova") => variant["own"] = f.into(),
             _ => {}
         }
     }
@@ -466,9 +470,10 @@ fn note_3_own_is_its_names_wording_else_none() {
     assert_eq!(answer.failed, []);
     let (_, d1) = &answer.documents[0];
     let own = |wording: &str| saved_variant(d1, &saved, wording).own.clone();
-    assert_eq!(own("Petrova"), Some(at("a", 1)));
-    assert_eq!(own("Boris"), Some(at("b", 0)));
-    assert_eq!(own("Anna Petrova"), None);
+    assert_eq!(own("Petrova"), Some("a".to_string()));
+    assert_eq!(own("Boris"), Some("b".to_string()));
+    assert_eq!(own("Anna Petrova"), None, "a forgotten name is not written");
+    assert_eq!(d1.review, oracle(&answer, 0, (text, &saved), &[]));
 }
 
 /// The written wording of old review `saved`'s variant of `wording`: the
@@ -486,11 +491,10 @@ fn saved_variant<'a>(
         .unwrap_or_else(|| panic!("no {wording}: {:?}", converted.review.wordings))
 }
 
-/// Note 4 on #1589 (the spec author's or the maintainer's): a wording no
-/// name holds, here a Keep, is written as `save_names` writes it, with no
-/// name and its category.
+/// Decision 101: a wording no name holds, here a Keep, is kept, written as
+/// `save_names` writes it, with no name and its category.
 #[test]
-fn note_4_a_wording_no_name_holds_keeps_its_category() {
+fn decision_101_a_wording_no_name_holds_is_kept() {
     let names = mapping(vec![person("a", "PERSON_1", &["Anna Petrova"])]);
     let text = "PERSON_1 met Annie.";
     let saved = edited(

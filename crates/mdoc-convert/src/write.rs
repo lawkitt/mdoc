@@ -72,9 +72,7 @@ pub(crate) fn written(
             mid_sentence: variant.mid_sentence,
             cues,
             managed: variant.managed,
-            own: variant
-                .own
-                .and_then(|own| own_wording(&names, own, &variant.original)),
+            own: variant.own.and_then(|own| own_name(&names, own)),
             automatic: review.policy.automatic.contains(&variant.id),
             every_mention: review.policy.every_mention.contains(&variant.id),
             surname: variant.surname,
@@ -159,30 +157,24 @@ pub(crate) fn written(
     })
 }
 
-/// Open question (note 2 on #1589, the maintainer's): a replaced occurrence
-/// whose steps name no identity, or no name the table holds, names nothing.
-/// Format 3 has no occurrence without a name, so the token would restore as
-/// itself, not as it did: the document fails (invariant 25, Decision 70).
-/// `Ok(None)` here would drop it and keep the token as text.
+/// Decision 99: a replaced occurrence whose steps name no identity, or no
+/// name the table holds, names nothing. Format 3 has no occurrence without
+/// a name, so the token would restore as itself, not as it did: the
+/// document fails and stays unconverted (invariant 25).
 fn unnamed_occurrence() -> Result<Option<SavedApplied>, Reason> {
     Err(Reason::Unnamed)
 }
 
-/// Open question (note 3 on #1589, the maintainer's): a managed surname's
-/// fallback identity, `own`, as a wording of its name: the wording admit
-/// gave it, else the number its name already holds `original` under, else
-/// none, which loses the fallback (`SavedWording::own` is a `NameRef`, and
-/// a name that holds no wording has no number to give).
-fn own_wording(names: &Names<'_>, own: u64, original: &str) -> Option<NameRef> {
-    (names.admitted.wording(own, original).cloned())
-        .or_else(|| names.key(own).and_then(|id| names.held(&id, original)))
+/// Decision 100: a managed surname's fallback identity, `own`, as its
+/// name's id, as `save_names` writes it; none when the table has no name
+/// for it or that name is forgotten.
+fn own_name(names: &Names<'_>, own: u64) -> Option<NameId> {
+    (names.key(own)).filter(|id| names.table.name(id).is_some_and(|name| !name.forgotten()))
 }
 
-/// Open question (note 4 on #1589, the spec author's or the maintainer's):
-/// a wording no name holds, such as a Keep or a Not a name the export left
-/// out, is written as `Review::save_names` writes it, with no name and its
-/// category; `restore_names` drops it today. `None` here would drop it,
-/// and its pending mentions with it.
+/// Decision 101: a wording no name holds, such as a Keep or a Not a name
+/// the export left out, is kept, written as `Review::save_names` writes it,
+/// with no name and its category, so `keep`, mentions and cues survive.
 fn nameless(wording: SavedWording) -> Option<SavedWording> {
     Some(wording)
 }
