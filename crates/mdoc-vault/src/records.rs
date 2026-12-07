@@ -90,6 +90,12 @@ pub struct Document {
     /// Bumped on every change; a handle never writes one older than the
     /// last it wrote.
     pub revision: u64,
+    /// The revision that last changed its Markdown or review: a writer
+    /// that read revision `r` writes them only while this is at most `r`
+    /// ([`crate::Vault::update_document_at`], #1732). Its notes, counts,
+    /// title and checks never move it.
+    #[serde(default)]
+    pub content_revision: u64,
     pub markdown: String,
     /// Imported with no text yet: the app converts its Source Original when
     /// it opens. Set only by [`crate::Vault::import_document`] with empty

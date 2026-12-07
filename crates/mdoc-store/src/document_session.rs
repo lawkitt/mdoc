@@ -174,7 +174,7 @@ mod tests {
     fn a_vault_document_is_named_by_its_title() {
         let mut session = DocumentSession::default();
         let id = crate::document_id::VaultId::parse(&"0b".repeat(16)).unwrap();
-        session.replace(Document::in_vault(id, "# Lease".into()));
+        session.replace(Document::in_vault(id, "# Lease".into(), 1));
         session.name = Some("Lease".into());
         assert_eq!(session.display_name(), "Lease");
         assert_eq!(session.suggested_name(), "Lease");
