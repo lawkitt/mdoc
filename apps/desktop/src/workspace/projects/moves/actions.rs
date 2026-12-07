@@ -267,7 +267,7 @@ impl Workspace {
                 // so nothing can fail once it is in.
                 let result = vault.move_document_to_new_project_with(id, new, |project| {
                     project.skip = skip;
-                    project.dismissed_hints = dismissed;
+                    project.dismissed_hint_ids = dismissed;
                 });
                 let made = (result.as_ref().ok())
                     .and_then(|moved| moved.project.as_ref().map(|p| p.id.clone()));

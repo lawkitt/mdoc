@@ -253,7 +253,7 @@ impl Workspace {
         let reserved = crate::names::retired_aliases(&table);
         let skip = project.skipped();
         let lists = project.lists.clone();
-        let dismissed = project.dismissed_hints.clone();
+        let dismissed = project.dismissed_hint_ids.clone();
         view.update(cx, |view, cx| {
             // Its new names take their ids and aliases from the Project.
             view.pii.set_door(crate::review::ReviewDoor::Vault(

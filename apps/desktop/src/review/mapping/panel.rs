@@ -306,7 +306,7 @@ impl DocumentView {
             }
             entries.push(((*row).clone(), PanelItem::Header));
             for hint in projection.hints.get(&row.id).into_iter().flatten() {
-                if !mapping.hint_dismissed(&hint.pair) {
+                if !(self.hint_names(hint)).is_some_and(|(a, b)| mapping.hint_dismissed(&a, &b)) {
                     entries.push(((*row).clone(), PanelItem::Hint(hint.clone())));
                 }
             }

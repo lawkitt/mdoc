@@ -1089,7 +1089,7 @@ fn merge_hint_dismissal_survives_project_reopen(cx: &mut TestAppContext) {
         vault(&tabs, cx)
             .project(&project.id)
             .unwrap()
-            .dismissed_hints
+            .dismissed_hint_ids
             .len(),
         1
     );
@@ -1134,6 +1134,15 @@ fn merge_hint_dismissed_before_move_to_new_project_stays_dismissed(cx: &mut Test
         cx.notify();
     });
     show_panel(&view, cx);
+    let names = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let view = view.read(cx);
+            let hint = view.pii.review().merge_hints()[0].clone();
+            let (a, b) = view.hint_names(&hint).unwrap();
+            if a <= b { (a, b) } else { (b, a) }
+        })
+    };
+    let before = names(cx);
     let selector = hint_button(&view, cx, "dismiss");
     let button = cx
         .debug_bounds(selector)
@@ -1143,9 +1152,11 @@ fn merge_hint_dismissed_before_move_to_new_project_stays_dismissed(cx: &mut Test
     cx.run_until_parked();
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     let id = new_project(&tabs, cx, tab);
+    // Every name enters the new table under its own id, so the pair holds.
+    assert_eq!(names(cx), before);
     assert_eq!(
-        vault(&tabs, cx).project(&id).unwrap().dismissed_hints,
-        [("Maya Benett".to_string(), "Maya Bennett".to_string())]
+        vault(&tabs, cx).project(&id).unwrap().dismissed_hint_ids,
+        [before]
     );
 }
 

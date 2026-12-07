@@ -159,7 +159,7 @@ pub(in crate::workspace) enum ProjectChange {
         token: String,
         skipped: bool,
     },
-    /// A merge hint a member dismissed, by its two names' wordings.
+    /// A merge hint a member dismissed, by its two names' ids.
     DismissHint(String, String),
 }
 
@@ -192,14 +192,7 @@ impl ProjectChange {
                 }
                 true
             }
-            Self::DismissHint(from, into) => {
-                let pair = (from.clone(), into.clone());
-                if project.dismissed_hints.contains(&pair) {
-                    return false;
-                }
-                project.dismissed_hints.push(pair);
-                true
-            }
+            Self::DismissHint(from, into) => project.dismiss_hint(from, into),
         }
     }
 }

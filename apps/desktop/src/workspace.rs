@@ -187,8 +187,8 @@ pub(super) enum ProjectEvent {
     Changed,
     /// Add a name to the tab's Project before it appears.
     AddTerm(String),
-    /// Keep a dismissed merge hint, as its (shorter, fuller) primary
-    /// wordings, in the tab's Project.
+    /// Keep a dismissed merge hint, as its (shorter, fuller) names' ids, in
+    /// the tab's Project.
     DismissHint(String, String),
     /// Move to New Project, from Share.
     MoveToNew,

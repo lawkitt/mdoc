@@ -2303,7 +2303,8 @@ fn merge_hint_live_panel_merge_undo_and_dismiss(cx: &mut gpui::TestAppContext) {
     });
     // Dismissals are unordered pairs and live outside undo history.
     app.update(cx, |app, _| {
-        assert!(app.pii.mapping.hint_dismissed(&(hint.pair.1, hint.pair.0)))
+        let (from, into) = app.hint_names(&hint).unwrap();
+        assert!(app.pii.mapping.hint_dismissed(&into, &from))
     });
     app.update_in(cx, |app, window, cx| {
         window.focus(&app.pii.mapping.focus, cx)
