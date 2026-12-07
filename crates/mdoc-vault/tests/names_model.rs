@@ -1232,20 +1232,16 @@ fn untied_replies(
         };
         // A reply one side made and the other refused, or made shorter,
         // is tied when each token one side reads and the other lacks is:
-        // a tied token that both keep explains no other (#1649 item 9).
+        // a tied token explains only itself, and the untied ones both
+        // read are the same, in order (#1649 item 9, #1674 review).
         let apart = match tokens.len() == theirs.len() {
             true => (tokens.iter().zip(&theirs))
                 .any(|(a, b)| a != b && !token_tied(a) && !token_tied(b)),
             false => {
-                let mut lacked = theirs.clone();
-                let mut unmatched = Vec::new();
-                for token in &tokens {
-                    match lacked.iter().position(|other| other == token) {
-                        Some(at) => drop(lacked.remove(at)),
-                        None => unmatched.push(token),
-                    }
-                }
-                unmatched.into_iter().chain(&lacked).any(|t| !token_tied(t))
+                let untied_of = |side: &[Option<check::Group>]| -> Vec<_> {
+                    side.iter().filter(|t| !token_tied(t)).cloned().collect()
+                };
+                untied_of(&tokens) != untied_of(&theirs)
             }
         };
         if apart {
@@ -1868,6 +1864,19 @@ fn a_reply_missing_a_token_is_tied_only_by_that_token() {
     // It drops the tied token: waived, by that token.
     let kept_untied = reply(vec![token(DocId(4))]);
     assert!(untied_replies(&model_reads, &kept_untied, &tied).is_empty());
+    // It drops the tied token and swaps two untied ones: found, as the
+    // tokens both keep are compared in order (#1674 review).
+    let other = |wording: &str| {
+        Some((
+            BTreeSet::from([(DocId(4), 1)]),
+            BTreeSet::from([wording.to_owned()]),
+        ))
+    };
+    let three = reply(vec![token(DocId(3)), token(DocId(4)), other("Ashdown")]);
+    let swapped = reply(vec![other("Ashdown"), token(DocId(4))]);
+    assert_eq!(untied_replies(&three, &swapped, &tied).len(), 1);
+    let kept = reply(vec![token(DocId(4)), other("Ashdown")]);
+    assert!(untied_replies(&three, &kept, &tied).is_empty());
 }
 
 /// Seed 1000064 shrunk: a reply moves with its document, and a token
