@@ -225,9 +225,11 @@ impl DocumentView {
             return;
         }
         let text = text.to_owned();
-        let pairs: Vec<_> = applied
-            .iter()
-            .map(|a| (a.range.clone(), a.step.original()))
+        let wordings: Vec<_> = (applied.iter())
+            .map(|a| self.pii.review.applied_wording(a))
+            .collect();
+        let pairs: Vec<_> = (applied.iter().zip(&wordings))
+            .map(|(a, wording)| (a.range.clone(), wording.as_ref()))
             .collect();
         let (before, marks) = compare_texts(&text, &pairs);
         let theme = self.theme.get();
@@ -254,7 +256,7 @@ impl DocumentView {
             match state.shown.get(&id) {
                 None => {
                     added.insert(id);
-                    rolls.push((after_range.clone(), a.step.original().to_owned().into()));
+                    rolls.push((after_range.clone(), wordings[*i].to_string().into()));
                 }
                 Some((alias, _)) if alias.as_str() != a.step.after.as_ref() => {
                     rolls.push((after_range.clone(), alias.clone().into()));

@@ -148,11 +148,7 @@ impl DocumentView {
             }
         }
         for a in review.applied() {
-            add(
-                a.step.identity,
-                a.step.original_shared().clone(),
-                Some(true),
-            );
+            add(a.step.identity, review.applied_wording(a), Some(true));
             members
                 .entry(a.step.identity)
                 .or_default()
@@ -378,6 +374,27 @@ impl DocumentView {
             .peekable();
         headers.peek().is_some()
             && headers.all(|(row, _)| self.pii.mapping.expanded.contains(&row.id))
+    }
+}
+
+#[cfg(test)]
+impl DocumentView {
+    /// Each applied mention's wording as its panel row and, selected, the
+    /// popup header show it.
+    pub(crate) fn applied_wordings_shown(&mut self, cx: &App) -> Vec<Arc<str>> {
+        let projection = self.replacement_projection(cx);
+        let applied: Vec<_> = (self.pii.review.applied().iter())
+            .map(|a| (a.id, a.step.identity))
+            .collect();
+        let mut shown = Vec::new();
+        for (id, identity) in applied {
+            let rows = projection.rows.iter().filter(|r| r.id == identity);
+            shown.extend(rows.map(|r| r.original.clone()));
+            self.pii.mapping.select(super::Selection::Applied(id));
+            shown.extend(self.active_original());
+        }
+        self.pii.mapping.deselect();
+        shown
     }
 }
 
