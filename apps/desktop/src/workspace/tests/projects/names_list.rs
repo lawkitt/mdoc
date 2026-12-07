@@ -512,3 +512,51 @@ fn forget_purges_every_name_it_asked_about_from_open_members(cx: &mut TestAppCon
         "{wordings:?}"
     );
 }
+
+/// #1589 (a2 follow-up): a name whose every mention the open member keeps
+/// as written is still the member's: `identity_of` finds its identity,
+/// and its mentions count as the headless renders count them, proposed,
+/// replaced or kept. An identity with only kept mentions isn't active.
+#[gpui::test]
+fn a_name_kept_as_written_is_found_and_counted(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = in_project(cx, dir.path());
+    let text = "Harbor Lane is by Harbor Lane.";
+    let path = dir.path().join("notes.md");
+    std::fs::write(&path, text).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| tabs.open_path(path, window, cx));
+    cx.run_until_parked();
+    let notes = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    move_tab(&tabs, cx, notes, Some(&id));
+    let view = active(&tabs, cx);
+    view.update(cx, |view, _| {
+        view.pii.set_reviewing(true);
+        let review = view.pii.review_mut();
+        let variant = review.add_manual(text, 0..11, Category::Address).unwrap();
+        review.keep_mentions([(variant, 0..11), (variant, 18..29)]);
+    });
+    super::settle(cx);
+    let key = (project_rows(&tabs, cx, &id).into_iter())
+        .find(|i| i.originals == ["Harbor Lane"])
+        .map(|i| i.id.clone())
+        .expect("the Project's table holds the kept name");
+    let (active, found, kept) = view.read_with(cx, |view, _| {
+        let review = view.pii.review();
+        let found = crate::names::identity_of(review, &key);
+        let kept = (review.kept_mentions().iter())
+            .filter(|(_, _, identity)| found.is_some() && *identity == found)
+            .count();
+        let active = (review.active_identities().into_iter())
+            .any(|identity| review.identity(identity).is_some_and(|i| i.key == key));
+        (active, found, kept)
+    });
+    assert!(
+        !active,
+        "every mention is kept: no active identity shows it"
+    );
+    assert!(
+        found.is_some(),
+        "identity_of finds the name kept as written"
+    );
+    assert_eq!(kept, 2, "both mentions count, kept as written");
+}
