@@ -46,7 +46,6 @@ pub struct SavedReview {
     /// Normalized wording → identity.
     normalized: Vec<(Category, String, u64)>,
     occupied_tokens: Vec<String>,
-    reserved_tokens: Vec<String>,
     next_id: u64,
     manual_priority: u64,
     /// Saved after an edit, before discovery found its mentions again.
@@ -235,9 +234,6 @@ impl Review {
             normalized,
             // Its door holds every alias it took; those retired stay with it.
             occupied_tokens: sorted(&self.text_tokens),
-            reserved_tokens: (self.names.local.as_ref())
-                .map(|local| local.reserved())
-                .unwrap_or_default(),
             next_id: self.next_id,
             manual_priority: self.manual_priority,
             awaiting_discovery: self.awaiting_discovery,
@@ -358,7 +354,6 @@ impl Review {
                 let names = super::local_names::LocalNames::new();
                 names.attach_as(&mut review, true);
                 names.learn(saved.occupied_tokens);
-                names.reserve(saved.reserved_tokens);
             }
         }
         // Saved from this text: it counts as scanned, unless the caller

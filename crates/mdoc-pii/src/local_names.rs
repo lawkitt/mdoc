@@ -63,9 +63,6 @@ struct Table {
     at: HashMap<NameId, usize>,
     aliases: HashMap<String, usize>,
     given: HashMap<Category, u64>,
-    /// Aliases its mapping retired (a forgotten name's, one Not a name
-    /// took): no rename takes one.
-    retired: std::collections::HashSet<String>,
 }
 
 /// A name as [`LocalNames::adopt`] takes it from a review's identities:
@@ -181,19 +178,6 @@ impl LocalNames {
         }
     }
 
-    /// The numbers given, the highest per category: never given again.
-    /// Aliases its mapping retired: held for good, and no rename takes one.
-    pub fn reserve(&self, aliases: impl IntoIterator<Item = String>) {
-        let aliases: Vec<String> = aliases.into_iter().collect();
-        self.learn(aliases.iter().cloned());
-        self.lock().retired.extend(aliases);
-    }
-
-    /// Whether its mapping retired `alias`.
-    pub fn retired(&self, alias: &str) -> bool {
-        self.lock().retired.contains(alias)
-    }
-
     /// A new name holding `alias` and no wording, unless a name holds it.
     pub fn claim(&self, category: Category, alias: &str) -> Result<NameId, NameError> {
         self.act(|table| {
@@ -212,13 +196,6 @@ impl LocalNames {
             });
             Ok(id)
         })
-    }
-
-    /// The aliases its mapping retired.
-    pub fn reserved(&self) -> Vec<String> {
-        let mut aliases: Vec<String> = self.lock().retired.iter().cloned().collect();
-        aliases.sort();
-        aliases
     }
 
     pub fn learn_given(&self, given: impl IntoIterator<Item = (Category, u64)>) {
@@ -277,7 +254,6 @@ impl LocalNames {
                 .flat_map(|n| std::iter::once(&n.alias).chain(&n.earlier))
                 .filter_map(|alias| parse_alias(alias));
             self.learn_given(given.collect::<Vec<_>>());
-            self.reserve(local.reserved());
         }
         review.set_door(super::Door {
             names: self.clone(),

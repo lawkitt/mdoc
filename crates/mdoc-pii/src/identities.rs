@@ -266,6 +266,18 @@ impl IdentityStore {
     pub(super) fn retired_aliases(&self, id: u64) -> &[String] {
         self.policy.retired.get(&id).map_or(&[], Vec::as_slice)
     }
+    /// Take `aliases` off every identity's earlier aliases; whether any held
+    /// one.
+    pub(super) fn drop_retired(&mut self, aliases: &[String]) -> bool {
+        let held = (self.policy.retired.values())
+            .any(|retired| retired.iter().any(|alias| aliases.contains(alias)));
+        if held {
+            for retired in Arc::make_mut(&mut self.policy).retired.values_mut() {
+                retired.retain(|alias| !aliases.contains(alias));
+            }
+        }
+        held
+    }
     /// Not a name decisions kept through a mark made again
     /// ([`super::Review::add_manual`]).
     pub(super) fn dropped(&self) -> &[(u64, Arc<str>)] {
@@ -1541,22 +1553,6 @@ impl Review {
             .chain(self.identities.ids())
             .find(|id| self.identity(*id).is_some_and(|i| i.key == key))
     }
-    /// Take `aliases` off every identity's earlier aliases: a Project's
-    /// reserved ones, which a forgotten name keeps, restore no one here. A
-    /// merge may have brought one in from an identity this review still
-    /// had; kept, every join would number its holder again (#1533).
-    pub fn drop_retired_aliases(&mut self, aliases: &[String]) {
-        let held = (self.identities.policy.retired.values())
-            .any(|retired| retired.iter().any(|alias| aliases.contains(alias)));
-        if !held {
-            return;
-        }
-        self.revision.advance();
-        let policy = Arc::make_mut(&mut self.identities.policy);
-        for retired in policy.retired.values_mut() {
-            retired.retain(|alias| !aliases.contains(alias));
-        }
-    }
     /// Whether `alias` stands in the text as a whole word.
     fn in_text(&self, alias: &str) -> bool {
         self.source.match_indices(alias).any(|(start, _)| {
@@ -1567,10 +1563,6 @@ impl Review {
                     .next()
                     .is_some_and(token)
         })
-    }
-    /// The keys identity `id` took in by a merge.
-    pub fn absorbed_keys(&self, id: u64) -> &[String] {
-        self.identities.absorbed(id)
     }
     /// The alias choosing `category` for `identity` gives (#179). `whole`:
     /// the choice covers all of its mentions and recategorizes it, which keeps
@@ -1605,9 +1597,8 @@ impl Review {
                 .any(|retired| retired.iter().any(|a| a == alias))
             || (self.candidates.variants.iter()).any(|variant| variant.replacement == alias)
     }
-    /// Why identity `id` may not take `alias` that its door holds: the
-    /// Project retired it (its door in memory reserves it), or a name that is no
-    /// identity here holds it (#1527 Decision 27). The identity's own
+    /// Why identity `id` may not take `alias` that its door holds: a name
+    /// that is no identity here holds it (#1527 Decision 27). The identity's own
     /// aliases, now or earlier, and a token of its text are no refusal.
     fn alias_refusal(&self, id: u64, alias: &str) -> Option<&'static str> {
         let holder = self.names.names.alias_holder(alias)?;
@@ -1619,9 +1610,6 @@ impl Review {
         {
             return None;
         }
-        if (self.names.local.as_ref()).is_some_and(|local| local.retired(alias)) {
-            return Some("That alias was retired by the Project. Choose another alias.");
-        }
         let here = (self.identities.ids()).any(|other| {
             self.identities.get(other).is_some_and(|i| {
                 i.key == holder
@@ -1632,7 +1620,7 @@ impl Review {
         (!here).then_some("That alias belongs to another identity. Use Assign or Merge instead.")
     }
     /// Identity `id`'s earlier aliases: its name's `earlier` in the door,
-    /// then the merge record's (goes with #1624), but for one retired.
+    /// then the merge record's (→ #1700).
     pub fn earlier_aliases(&self, id: u64) -> Vec<String> {
         let mut aliases: Vec<String> = (self.identity(id))
             .filter(|i| !i.key.is_empty())
@@ -1643,11 +1631,6 @@ impl Review {
             if !aliases.contains(alias) {
                 aliases.push(alias.clone());
             }
-        }
-        // One its Project retired restores no one here (#1533), as
-        // [`Self::drop_retired_aliases`] keeps the record.
-        if let Some(local) = &self.names.local {
-            aliases.retain(|alias| !local.retired(alias));
         }
         aliases
     }

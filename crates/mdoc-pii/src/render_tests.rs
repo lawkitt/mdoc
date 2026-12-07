@@ -569,10 +569,9 @@ fn restored(review: &Review, reply: &str) -> String {
 /// nothing restores its wording (Decision 16, #1696).
 #[test]
 fn a_merged_name_forgotten_alone_gives_its_group_no_earlier_alias() {
-    let (mut review, mut editor, door, ann, bob, own) = bob_merged_into_ann();
+    let (mut review, mut editor, door, ann, bob, _) = bob_merged_into_ann();
     door.forget(&bob).unwrap();
     crate::tests::forget_in_door(&mut review, &bob);
-    review.drop_retired_aliases(std::slice::from_ref(&own));
     let rendering = review.rendering(&editor.text.clone()).unwrap();
     editor.render(&mut review, rendering);
     assert_eq!(editor.text, "PERSON_1 met PERSON_2.");

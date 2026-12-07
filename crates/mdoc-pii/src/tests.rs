@@ -4468,8 +4468,8 @@ fn a_review_takes_only_its_own_names_to_its_next_door() {
 }
 
 /// Review of #1626, findings 4 and 5: a rename to an alias another
-/// member's name holds is refused, and one retired for the Project too,
-/// but a name takes back its own earlier alias.
+/// member's name holds is refused, but a name takes back its own earlier
+/// alias.
 #[test]
 fn a_rename_is_refused_an_alias_another_members_name_holds() {
     let shared = crate::local_names::LocalNames::new();
@@ -4482,7 +4482,6 @@ fn a_rename_is_refused_an_alias_another_members_name_holds() {
     let bob = (second.add_manual("Bob paid.", 0..3, Category::Person)).unwrap();
     let bob = second.variant_identity(bob).unwrap();
     assert!(second.rename_identity(bob, "CLIENT").is_err());
-    (second.names.local.as_ref().unwrap()).reserve(["CLIENT".to_string()]);
     first.rename_identity(ann, "BUYER").unwrap();
     first.rename_identity(ann, "CLIENT").unwrap();
     assert!(second.rename_identity(bob, "BUYER").is_err());

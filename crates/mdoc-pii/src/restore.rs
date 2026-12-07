@@ -240,9 +240,9 @@ pub struct Pending {
 /// restores to: what an occurrence of a wording a narrowing erased
 /// restores to (#1717).
 pub(crate) fn group_primary(names: &[crate::names::NameView], id: &str) -> Option<Arc<str>> {
-    let identities = exported_of(names);
-    let (_, primaries) = group_primaries(&identities);
-    let at = identities.iter().position(|identity| identity.id == id)?;
+    let entries = entries_of(names);
+    let (_, primaries) = group_primaries(&entries);
+    let at = entries.iter().position(|entry| entry.name.id == id)?;
     primaries[at].clone()
 }
 
