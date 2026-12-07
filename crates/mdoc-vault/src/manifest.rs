@@ -479,7 +479,9 @@ fn sealed_files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
         .collect())
 }
 
-/// `docs/<id>/doc.enc`, by id, for every document folder holding one.
+/// `docs/<id>/doc.enc`, by id, for every document folder holding one. A
+/// folder that cannot be searched may hold one: its read fails and marks
+/// it damaged, never missing (#1589 lane 1, finding 4).
 fn document_files(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     Ok(entries(&root.join("docs"))?
         .into_iter()
@@ -487,7 +489,11 @@ fn document_files(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
             let name = entry.file_name();
             let id = name.to_str().filter(|id| is_id(id))?;
             let path = entry.path().join("doc.enc");
-            path.is_file().then(|| (id.to_string(), path))
+            let held = match std::fs::metadata(&path) {
+                Ok(meta) => meta.is_file(),
+                Err(error) => error.kind() != io::ErrorKind::NotFound,
+            };
+            held.then(|| (id.to_string(), path))
         })
         .collect())
 }

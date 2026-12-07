@@ -972,3 +972,26 @@ fn names_in_use_reads_another_handles_save() {
     assert!(first.names_in_use(&owner).unwrap().contains(&ann.id));
     assert!(second.names_in_use(&owner).unwrap().contains(&ann.id));
 }
+
+/// #1589 lane 1, finding 4: a document folder that cannot be searched is
+/// no missing document. A Project's delete refuses with Io and leaves it.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_document_folder_refuses_its_projects_delete() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    let vault = folder.open();
+    let p = project(&vault, "Alpha");
+    let d = document(&vault, Some(&p.id), "Brief", "one");
+    let dir = folder.root.join("docs").join(&d.id);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let searchable = std::fs::metadata(dir.join("doc.enc")).is_ok();
+    let deleted = vault.delete_project(&p.id, ProjectDocuments::Delete);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if searchable {
+        return; // Running as root: permissions do not apply.
+    }
+    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
+    assert!(dir.join("doc.enc").is_file());
+    assert_eq!(vault.document(&d.id).unwrap().markdown, "one");
+}
