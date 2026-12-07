@@ -366,6 +366,23 @@ impl ReplyBox {
         true
     }
 
+    /// What each token of the reply means, by id, as it was read: what a
+    /// save hands the Vault (#1572), so a token keeps its person in the
+    /// saved reply as it does here.
+    pub(crate) fn bound(&self) -> mdoc_vault::Bound {
+        let mut bound = mdoc_vault::Bound::default();
+        for read in &self.reads {
+            let binding =
+                (read.key.as_ref()).map(|key| bound.bind(&read.written, key, read.custom));
+            bound.tokens.push(mdoc_vault::ReplyToken {
+                start: read.range.start,
+                end: read.range.end,
+                binding,
+            });
+        }
+        bound
+    }
+
     /// Restore against the review's identities at `review` (its revision)
     /// that the reply is bound to, unless the reply and review are what the
     /// last restoration used. Returns whether the restoration changed.
