@@ -165,11 +165,6 @@ final class LibraryModel {
 
     // MARK: A Project's names (#1599)
 
-    #if DEBUG
-    /// The UI suite's stand-in tables, by Project (`MDOC_STAND_IN_NAMES=1`),
-    /// in place of the real core's read-only names.
-    var standInNames: [ProjectID: StandInNames] = [:]
-    #endif
     /// Moved by each name action, so the list reads its names again.
     private var namesChanged = 0
 
@@ -178,12 +173,14 @@ final class LibraryModel {
     func names(of project: ProjectID, details: ProjectDetails? = nil) -> any ProjectNames {
         _ = snapshot
         _ = namesChanged
-        #if DEBUG
-        if let standIn = standInNames[project] {
-            return standIn
-        }
-        #endif
         return library.projectNames(project, details: details ?? self.details(of: project))
+    }
+
+    /// A Project's names read again as stored, for the list as it shows:
+    /// the Restore extension or another window may have changed them
+    /// (Decision 35).
+    func reloadNames(of project: ProjectID) {
+        if names(of: project).reload() { namesChanged += 1 }
     }
 
     /// The names list's rows: one per group, with its unused marker,
@@ -194,10 +191,16 @@ final class LibraryModel {
     }
 
     /// One name action on a Project's names: its refusal, else nil.
+    /// The names read again as stored first: a refusal for a change made
+    /// elsewhere then shows the names it refused against (Decision 35).
     func changeNames(of project: ProjectID, _ action: (any ProjectNames) throws -> Void) -> NameRefusal? {
-        defer { namesChanged += 1 }
+        let names = names(of: project)
+        defer {
+            _ = names.reload()
+            namesChanged += 1
+        }
         do {
-            try action(names(of: project))
+            try action(names)
             return nil
         } catch let refusal as NameRefusal {
             return refusal

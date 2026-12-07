@@ -2,10 +2,10 @@ import Foundation
 
 // A Project's names as its page's list reads and changes them, in the shape
 // of the names spec's door (docs/specs/names.md, The door): every name by
-// id, with its alias, category, wordings and link. Until #1642 puts the app
-// on the Vault's table, the real core's names are read-only
-// (`ReadOnlyNames`), and `StandInNames` holds a table in memory for the
-// tests and the UI suite (#1599 part b).
+// id, with its alias, category, wordings and link. Until #1622 part 2b puts
+// reviews on the Vault's table, a release reads the mapping's names
+// (`ReadOnlyNames`); the tests and the UI suite act on the table
+// (`CoreNames`, #1642).
 
 /// One name of a Project's table (the door's `NameView`).
 struct NameView: Identifiable, Hashable, Sendable {
@@ -34,8 +34,10 @@ enum NameRefusal: Error, Equatable, Sendable {
     /// Every generated alias of the category is held or was, up to the
     /// core's last number.
     case noAlias(Category)
-    /// The app's names can't change here until #1642.
+    /// The mapping's names can't change here (`ReadOnlyNames`).
     case readOnly
+    /// Reading or writing the table failed.
+    case storage(String)
 
     var message: String {
         switch self {
@@ -51,6 +53,8 @@ enum NameRefusal: Error, Equatable, Sendable {
             String(localized: "No \(category.label) alias is left. Give the name an alias of your own first.")
         case .readOnly:
             String(localized: "A Project's names change in its documents for now.")
+        case .storage(let message):
+            String(localized: "The names couldn't be saved: \(message)")
         }
     }
 }
@@ -58,8 +62,7 @@ enum NameRefusal: Error, Equatable, Sendable {
 /// A Project's names, through the door. Every action takes the name
 /// given, and a refused one throws `NameRefusal` and changes nothing.
 protocol ProjectNames: AnyObject {
-    /// Whether the actions are offered: false for the real core until
-    /// #1642.
+    /// Whether the actions are offered: false for the mapping's names.
     var canChange: Bool { get }
     /// Every name, forgotten ones too, in the order they were made.
     func names() -> [NameView]
@@ -73,6 +76,13 @@ protocol ProjectNames: AnyObject {
     /// Erases the wordings of the name and of each name whose links pass
     /// through it (Decision 16).
     func forget(_ name: String) throws
+    /// Reads the names as stored: true when another handle changed them
+    /// since, so the list reads them again (Decision 35).
+    func reload() -> Bool
+}
+
+extension ProjectNames {
+    func reload() -> Bool { false }
 }
 
 /// One row of the names list: a group that shows as one name.
@@ -165,7 +175,7 @@ struct NameRow: Identifiable, Hashable, Sendable {
     }
 }
 
-/// The real core's names until #1642: the Project page's names as the
+/// A release's names until #1622 part 2b: the Project page's names as the
 /// mapping exports them, one per alias, each counted as used, with no
 /// action. Linear in the names and their wordings.
 final class ReadOnlyNames: ProjectNames {

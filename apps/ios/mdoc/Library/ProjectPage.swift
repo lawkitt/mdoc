@@ -67,6 +67,9 @@ struct ProjectPage: View {
         }
         .modifier(NamesSearch(shown: segment == .names, query: $query))
         .modifier(NamesListDialogs(names: namesList))
+        .task(id: segment) {
+            if segment == .names { namesList.reload() }
+        }
         .navigationTitle(project?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -103,6 +106,7 @@ struct ProjectPage: View {
             // A reply Restore with mdoc saved meanwhile.
             app.takeInChanges()
             library.refresh()
+            namesList.reload()
         }
         .accessibilityIdentifier("project-page")
     }

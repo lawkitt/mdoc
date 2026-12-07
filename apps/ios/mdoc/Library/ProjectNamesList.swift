@@ -6,7 +6,7 @@ import SwiftUI
 /// of its wordings with Merge (Decisions 25 and 75), Rename, refused for an
 /// alias another name holds or held (Decision 27), and Forget, which asks
 /// first (Decision 39). The actions show only where the names can change:
-/// on the real core not before #1642.
+/// on the Vault's table (#1642), which a release takes up with #1622.
 struct ProjectNamesList: View {
     let names: NamesListModel
     /// The rows matching the search, read once by the page.
@@ -61,6 +61,11 @@ final class NamesListModel {
     func read(_ details: ProjectDetails) -> (names: any ProjectNames, rows: [NameRow]) {
         let names = library.names(of: projectID, details: details)
         return (names, NameRow.rows(names.names(), inUse: names.namesInUse()))
+    }
+
+    /// The names read again as stored, when the list shows.
+    func reload() {
+        library.reloadNames(of: projectID)
     }
 
     func act(on row: NameRow, _ action: ProjectNameRowView.Action) {
