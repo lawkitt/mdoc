@@ -116,9 +116,9 @@ wrong-names:
 names-model:
     cargo test --locked --release -p mdoc-names-model --test random_sequences -- --exact --ignored --nocapture the_model_keeps_the_rules_long
 
-# The Vault core's long run against the names model (#1635): MDOC_NAMES_CORE_SECONDS (300) of sequences from MDOC_NAMES_CORE_SEED; MDOC_NAMES_CORE_FOUND, a file for a failure instead of failing
+# The Vault core's long run against the names model (#1635), optimized: MDOC_NAMES_CORE_SECONDS (300) of sequences from MDOC_NAMES_CORE_SEED; MDOC_NAMES_CORE_FOUND, a file for a failure instead of failing
 names-core:
-    cargo test --locked -p mdoc-vault --test names_model -- --exact --ignored --nocapture the_door_keeps_the_model_rules_long
+    cargo test --locked --release -p mdoc-vault --test names_model -- --exact --ignored --nocapture the_door_keeps_the_model_rules_long
 
 # Release gate: download the pinned OCR runtime and recognize EN/RU fixtures
 smoke-ocr:
