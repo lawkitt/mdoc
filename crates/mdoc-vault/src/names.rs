@@ -167,6 +167,10 @@ impl NamesTable {
 /// transaction each.
 trait Door {
     fn current(&self) -> Arc<NamesTable>;
+    /// [`Names::reload`].
+    fn reload_stored(&self) -> Result<bool, NameError> {
+        Ok(false)
+    }
     /// Applies `rule` to the table as stored; writes it, one revision
     /// later, only when it changed. Answers with the revision after.
     fn act<T>(
@@ -226,6 +230,9 @@ macro_rules! door {
         impl Names for $door {
             fn revision(&self) -> u64 {
                 self.current().revision
+            }
+            fn reload(&self) -> Result<bool, NameError> {
+                self.reload_stored()
             }
             fn name(&self, id: &str) -> Option<NameView> {
                 self.current().view_of(id)
@@ -330,6 +337,15 @@ fn apply<T>(
     }
     table.revision = stored.revision + 1;
     Ok((answer, Some(table)))
+}
+
+/// A reload's error as its door says it: an owner gone or filed is
+/// `Gone`.
+fn reload_error(error: VaultError) -> NameError {
+    match error {
+        VaultError::NotFound { .. } => NameError::Gone,
+        other => store_error(other),
+    }
 }
 
 fn store_error(error: impl std::fmt::Display) -> NameError {
@@ -441,6 +457,9 @@ impl VaultNames {
 }
 
 impl Door for VaultNames {
+    fn reload_stored(&self) -> Result<bool, NameError> {
+        self.reload().map_err(reload_error)
+    }
     fn current(&self) -> Arc<NamesTable> {
         self.table()
     }
@@ -463,6 +482,9 @@ pub(crate) struct DocumentNames {
 impl Door for DocumentNames {
     fn current(&self) -> Arc<NamesTable> {
         self.names.table()
+    }
+    fn reload_stored(&self) -> Result<bool, NameError> {
+        self.names.reload().map_err(reload_error)
     }
     fn act<T>(
         &self,

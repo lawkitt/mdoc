@@ -698,12 +698,19 @@ impl Review {
         if !proposals.is_empty() {
             review.sync_identity_variants();
         }
-        let door = review.names.names.clone();
-        review.grouped = (review.identities.ids())
-            .filter_map(|id| review.identity(id).map(|i| i.key.clone()))
+        review.regroup();
+        Ok(review)
+    }
+
+    /// Its names follow the groups its door's table has now: one merged
+    /// into another, there or elsewhere since, shows as its group; one
+    /// unmerged or forgotten shows as itself (#1696).
+    pub fn regroup(&mut self) {
+        let door = self.names.names.clone();
+        self.grouped = (self.identities.ids())
+            .filter_map(|id| self.identity(id).map(|i| i.key.clone()))
             .filter(|key| door.shown(key).is_some_and(|group| group.id != *key))
             .collect();
-        Ok(review)
     }
 
     /// For each replaced occurrence whose text is not the alias of the

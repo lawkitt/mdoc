@@ -97,6 +97,11 @@ pub(crate) struct ReviewText {
     /// The last Undo or Redo its names refused: another document changed
     /// a name since (#1645). Until the next step.
     pub(super) refused: Option<String>,
+    /// Its door's revision when it last followed its table (#1696).
+    followed: u64,
+    /// The `followed` its text was brought in line with: a state Undo or
+    /// Redo reaches from before a follow is brought in line on arrival.
+    rendered: u64,
 }
 
 /// A review's counts (`ReviewText::counts`).
@@ -307,7 +312,41 @@ impl ReviewText {
 
     pub(crate) fn set_numbers(&mut self, numbers: ReviewDoor) {
         numbers.attach(&mut self.review);
+        self.followed = numbers.names().revision();
+        self.rendered = self.followed;
         self.numbers = numbers;
+    }
+
+    /// Its door's table as it is now, followed (#1696): a rename, merge,
+    /// unmerge or Forget made elsewhere shows in its text, as replaced
+    /// occurrences show their names' aliases now (Decision 54). No step:
+    /// its edits, Undo and `left_off` stay, and a state Undo or Redo
+    /// reaches later is brought in line too. False when its door has not
+    /// changed since it last followed.
+    pub(crate) fn follow(&mut self) -> Result<bool, CoreError> {
+        let door = self.numbers.names();
+        door.reload()
+            .map_err(|error| CoreError::review(error.to_string()))?;
+        let revision = door.revision();
+        if revision == self.followed {
+            return Ok(false);
+        }
+        self.followed = revision;
+        let text = self.text.clone();
+        self.review.refresh(&text);
+        self.review.regroup();
+        self.render_followed();
+        self.sync_ids();
+        Ok(true)
+    }
+
+    /// This state's text in line with the table it last followed, if it
+    /// was written before.
+    pub(super) fn render_followed(&mut self) {
+        if self.rendered != self.followed {
+            self.correct_aliases();
+            self.rendered = self.followed;
+        }
     }
 
     /// Its Keeps of wordings another name of its door holds, proposed

@@ -185,6 +185,19 @@ impl DocumentSession {
     /// not in it and stays unsaved. A save that fails keeps the change
     /// unsaved, for the next call. A document replaced by an import or open
     /// during the save is not recorded as saved: save before replacing it.
+    /// Its names as its owner's table holds them now (#1696): a rename,
+    /// merge or Forget made through another handle, window or document
+    /// shows in its text, its edits, Undo and `left_off` kept; a Forget
+    /// writes no wording back. The host calls it when the document comes to
+    /// the front and after a names-list action, and shows the snapshot.
+    /// It reads the table through the door the session acts through,
+    /// whichever handle that is. `None`: the table has not changed since.
+    pub fn follow_names(&self) -> Result<Option<ReviewSnapshot>, CoreError> {
+        let mut guard = self.lock_document();
+        let document = guard.as_mut().ok_or_else(no_document)?;
+        Ok(document.review.follow()?.then(|| document.snapshot()))
+    }
+
     pub fn save_pending_into_vault(
         &self,
         vault: Arc<Vault>,

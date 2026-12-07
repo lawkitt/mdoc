@@ -886,7 +886,8 @@ fn a_staged_merge_keeps_each_moved_occurrence_s_own_name() {
 
 /// #1657's review, round 2, finding 2: an alias edit of an occurrence of a
 /// name merged then forgotten keeps that name, and writes its wording into
-/// no other.
+/// no other. Forgotten alone, it shows its own alias, not its group's
+/// (names.md; the hub on #1697, Codex finding 3).
 #[test]
 fn an_alias_edit_keeps_a_forgotten_name_s_occurrence() {
     let (mut review, text, door, [(ann, ann_key), (bob, bob_key)]) = ann_and_bob();
@@ -898,7 +899,7 @@ fn an_alias_edit_keeps_a_forgotten_name_s_occurrence() {
     let plans = review.alias_corrections(&text).unwrap();
     assert_eq!(plans.len(), 2);
     let text = review.rewrite(&text, &plans, 2);
-    assert_eq!(text, "CLIENT met CLIENT.");
+    assert_eq!(text, "CLIENT met PERSON_2.");
     assert_eq!(held(door.as_ref(), &ann_key), ["Ann"]);
     let saved = review.save_names(&text).unwrap();
     let names: Vec<&NameId> = saved.applied.iter().map(|a| &a.name.name).collect();

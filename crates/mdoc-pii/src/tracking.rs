@@ -459,6 +459,17 @@ impl Tracking {
     }
     fn travel(&mut self, target: u64) {
         let current = self.current.unwrap_or(target);
+        // A state on another branch (a correction made in place of a state
+        // Undo reached, #1697) is reached through the state both came
+        // from: back to it, then forward.
+        if let Some(common) = self.common_ancestor(current, target)
+            && common != current
+            && common != target
+        {
+            self.travel(common);
+            self.travel(target);
+            return;
+        }
         let mut path = Vec::new();
         let mut at = current;
         while at != target {
@@ -540,6 +551,24 @@ impl Tracking {
             }
         }
         self.current = Some(target);
+    }
+    /// The latest state `a` and `b` both came from, as the journal has
+    /// them; none when either's line leaves it.
+    fn common_ancestor(&self, a: u64, b: u64) -> Option<u64> {
+        let line = |from: u64| {
+            let mut line = vec![from];
+            let mut at = from;
+            while let Some(delta) = self.journal.get(&at) {
+                if line.len() > self.journal.len() {
+                    break;
+                }
+                at = delta.before;
+                line.push(at);
+            }
+            line
+        };
+        let theirs: HashSet<u64> = line(a).into_iter().collect();
+        line(b).into_iter().find(|at| theirs.contains(at))
     }
     fn prune(&mut self, retained: &[u64]) {
         let oldest = retained.iter().copied().min().unwrap_or(0);
