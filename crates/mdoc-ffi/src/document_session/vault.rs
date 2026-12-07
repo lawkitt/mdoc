@@ -728,16 +728,10 @@ impl Pending {
         };
         let ready = self.ready();
         // Checked again under the Vault's own lock: another handle's move
-        // since writes nothing (#1706); its other write since is never
-        // overwritten (it is rewritten unchanged instead).
+        // or write since writes nothing (#1706).
         let (revision, place) = (self.place.revision, self.place.project.clone());
-        let mut moved = false;
         let saved = store
-            .update_document_at(&id, place.as_deref(), |record| {
-                if record.revision != revision {
-                    moved = true;
-                    return;
-                }
+            .update_document_at(&id, place.as_deref(), revision, |record| {
                 record.title.clone_from(&self.title);
                 record.origin = self.origin.into();
                 record.markdown.clone_from(&self.text);
@@ -756,12 +750,11 @@ impl Pending {
                 record.set_ready(ready);
             })
             .map_err(|error| match error {
-                mdoc_vault::VaultError::Moved => changed_elsewhere(),
+                mdoc_vault::VaultError::Moved | mdoc_vault::VaultError::Changed => {
+                    changed_elsewhere()
+                }
                 error => error.into(),
             })?;
-        if moved {
-            return Err(changed_elsewhere());
-        }
         self.place.revision = saved.revision;
         Ok(Written {
             id,

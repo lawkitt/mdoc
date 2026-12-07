@@ -547,7 +547,10 @@ fn a_write_after_another_handle_moved_the_document_is_refused() {
     theirs.move_document(&id, Some(&brief.id)).unwrap();
     let before = mine.document(&id).unwrap();
     let write = |place: Option<&str>| {
-        mine.update_document_at(&id, place, |d| d.markdown = "PERSON_1 wrote again.".into())
+        let revision = mine.document(&id).unwrap().revision;
+        mine.update_document_at(&id, place, revision, |d| {
+            d.markdown = "PERSON_1 wrote again.".into()
+        })
     };
     assert!(matches!(write(Some(&lease.id)), Err(VaultError::Moved)));
     assert!(matches!(write(None), Err(VaultError::Moved)));
@@ -563,4 +566,45 @@ fn a_write_after_another_handle_moved_the_document_is_refused() {
     theirs.move_document(&id, None).unwrap();
     assert!(matches!(write(Some(&brief.id)), Err(VaultError::Moved)));
     write(None).unwrap();
+}
+
+/// #1706, #1732: a tab's write also names the revision it opened or last
+/// wrote. Another handle's write since, with the document where it was,
+/// refuses the stale write as `Changed`: the newer text and review stay
+/// as that handle wrote them. At the newer revision it is written.
+#[test]
+fn a_stale_write_in_the_same_place_is_refused() {
+    let folder = Folder::new();
+    let (mine, theirs) = (folder.open(), folder.open());
+    let lease = new_project(&mine, "Lease");
+    let id = new_document(&mine, Some(&lease.id), "Letter", "PERSON_1 wrote.");
+    let opened = mine.document(&id).unwrap().revision;
+    let newer = theirs
+        .update_document_at(&id, Some(&lease.id), opened, |d| {
+            d.markdown = "PERSON_1 wrote, and signed.".into();
+            d.counts = Some(mdoc_vault::ReviewCounts {
+                proposed: 0,
+                replaced: 1,
+                kept: 0,
+            });
+        })
+        .unwrap();
+    let stale = mine.update_document_at(&id, Some(&lease.id), opened, |d| {
+        d.markdown = "PERSON_1 wrote again.".into();
+        d.counts = None;
+    });
+    assert!(matches!(stale, Err(VaultError::Changed)));
+    let after = mine.document(&id).unwrap();
+    assert_eq!(
+        (after.revision, &after.markdown, after.counts),
+        (newer.revision, &newer.markdown, newer.counts)
+    );
+
+    let written = mine
+        .update_document_at(&id, Some(&lease.id), newer.revision, |d| {
+            d.markdown = "PERSON_1 wrote again.".into()
+        })
+        .unwrap();
+    assert_eq!(written.markdown, "PERSON_1 wrote again.");
+    assert!(written.revision > newer.revision);
 }

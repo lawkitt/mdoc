@@ -911,8 +911,11 @@ fn a_desktop_save_drops_the_counts_of_the_review_it_replaces(cx: &mut TestAppCon
         replaced: 1,
         kept: 0,
     };
-    (vault.update_document(&id, |d| d.counts = Some(counts))).unwrap();
+    let phone = vault.update_document(&id, |d| d.counts = Some(counts));
     active(&tabs, cx).update(cx, |view, cx| {
+        // The tab opened after the phone's save: one open across it is
+        // refused (#1732).
+        view.session.document.revision = phone.unwrap().revision;
         view.editor.update(cx, |editor, cx| {
             editor.set_text(String::from("# Note, edited"), cx)
         });
@@ -1228,4 +1231,49 @@ fn a_write_after_another_handle_moved_its_document_is_refused(cx: &mut TestAppCo
         (before.revision, &before.markdown)
     );
     assert_eq!(after.project.as_deref(), Some(brief.as_str()));
+}
+
+/// Another handle's write of the document in the same place leaves an
+/// older tab's autosave refused (#1732): the tab stays unsaved, and the
+/// newer Markdown and review stay as written.
+#[gpui::test]
+fn an_older_tab_never_writes_over_a_newer_save(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
+    settle(cx);
+    let view = active(&tabs, cx);
+    let id = view.read_with(cx, |view, _| match view.session.document.id() {
+        Some(DocumentId::Vault(id)) => id.as_str().to_string(),
+        other => panic!("not in the Vault: {other:?}"),
+    });
+    let root = vault(&tabs, cx).root().to_path_buf();
+    let other = Vault::open(&root, &[3; 32]).unwrap();
+    let opened = other.document(&id).unwrap();
+    let newer = other
+        .update_document_at(&id, opened.project.as_deref(), opened.revision, |d| {
+            d.markdown = "Their newer text.".into();
+            d.review = None;
+        })
+        .unwrap();
+
+    cx.simulate_input("my edit ");
+    settle(cx);
+    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    cx.update(|_, cx| {
+        let tabs = tabs.read(cx);
+        let notice = tabs.notices.message().unwrap();
+        assert!(notice.starts_with("Could not save"), "{notice}");
+        assert!(notice.contains("changed the document"), "{notice}");
+        assert!(tabs.tabs.unsaved.contains(&tab), "its edit is in no file");
+    });
+    assert!(text_of(&tabs, cx).contains("my edit"));
+    let after = other.document(&id).unwrap();
+    assert_eq!(
+        (
+            after.revision,
+            after.markdown.as_str(),
+            after.review.is_none()
+        ),
+        (newer.revision, "Their newer text.", true)
+    );
 }

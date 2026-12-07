@@ -670,12 +670,15 @@ impl Vault {
     }
 
     /// [`Self::update_document`] of the document while it is in
-    /// `project` (`None`: Unfiled), checked under the write lock: `Moved`,
-    /// and nothing written, once another handle moved it (#1706).
+    /// `project` (`None`: Unfiled) at `revision`, the one its writer read
+    /// or last wrote, checked under the write lock (#1706): `Moved` once
+    /// another handle moved it, `Changed` once anything else wrote it
+    /// since, and nothing written.
     pub fn update_document_at(
         &self,
         id: &str,
         project: Option<&str>,
+        revision: u64,
         change: impl FnOnce(&mut Document),
     ) -> Result<Document, VaultError> {
         if !is_id(id) {
@@ -685,6 +688,9 @@ impl Vault {
         let stored: Document = self.load_record(id)?;
         if stored.project.as_deref() != project {
             return Err(VaultError::Moved);
+        }
+        if stored.revision != revision {
+            return Err(VaultError::Changed);
         }
         self.update_locked(&lock, id, change)
     }
