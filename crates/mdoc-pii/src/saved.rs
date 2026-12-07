@@ -336,6 +336,8 @@ impl Review {
                 after: step.after.into(),
                 category: step.category,
                 predecessor,
+                name: None,
+                pinned: false,
             }));
         }
         let applied = saved
@@ -354,6 +356,7 @@ impl Review {
                 id: assignment.id,
                 range: assignment.range,
                 identity: assignment.identity,
+                name: None,
             })
             .collect();
         let exclusions = saved
@@ -405,6 +408,7 @@ impl Review {
             scanned: Default::default(),
             merged_away: Default::default(),
             merges_sent: Default::default(),
+            grouped: Default::default(),
         };
         match names {
             Some(names) => {
