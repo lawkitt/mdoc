@@ -2794,3 +2794,32 @@ fn the_panel_counts_names_and_says_the_places_apart(cx: &mut gpui::TestAppContex
         assert_eq!(app.apply_label(cx), None);
     });
 }
+
+/// #1671's review, finding 4: a mark its names refuse, made with the
+/// Review panel closed, opens it to show why.
+#[gpui::test]
+fn a_refused_mark_opens_the_review_panel_to_say_why(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        app.editor
+            .update(cx, |editor, cx| editor.set_text("Ann met Bob.", cx));
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let ann = (app
+            .pii
+            .review
+            .add_manual("Ann met Bob.", 0..3, Category::Person))
+        .unwrap();
+        let ann = app.pii.review.variant_identity(ann).unwrap();
+        let last = format!("PERSON_{}", mdoc_pii::restore::MAX_ALIAS_NUMBER);
+        app.pii.review.rename_identity(ann, &last).unwrap();
+        app.pii.mapping.open = false;
+        app.editor
+            .update(cx, |editor, cx| editor.set_selection(8..11, cx));
+        app.add_manual_candidate(Some(Category::Person), window, cx);
+        let refused = mdoc_pii::names::NameError::NoAlias(Category::Person).to_string();
+        assert_eq!(app.pii.error(), Some(refused.as_str()));
+        assert!(app.pii.mapping.open);
+    });
+}

@@ -1541,6 +1541,9 @@ impl Review {
         self.revision.advance();
         let original = Self::validate_manual(source, range.clone())?;
         self.refresh(source);
+        // A name its door refuses leaves the review as it was: a mark
+        // undone since stays for Redo (#1645, item 11).
+        let start = self.scan_start();
         self.forget_cancelled(original);
         let existed = self.candidates.by_original(original).is_some();
         // A wording taken off as Not a name names no one: marked again, it
@@ -1548,7 +1551,22 @@ impl Review {
         let silenced = (self.candidates.by_original(original))
             .and_then(|id| self.variant(id))
             .is_some_and(|variant| self.silenced(variant));
-        if silenced {
+        let named = self.add_seed(original, category).and_then(|id| {
+            let fresh = match silenced {
+                true => Some(self.named_identity_for(category, original)?),
+                false => None,
+            };
+            Ok((id, fresh))
+        });
+        let (id, fresh) = match named {
+            Ok(named) => named,
+            Err(refused) => {
+                self.take_back_scan(start);
+                self.refresh(source);
+                return Err(refused.to_string());
+            }
+        };
+        if let Some(fresh) = fresh {
             // The identities it was taken out of stay without it, and pins
             // of its mentions go: the new mark names someone new.
             let dropped: Vec<u64> = (self.tracking.exclusions.iter())
@@ -1560,11 +1578,6 @@ impl Review {
             }
             self.tracking
                 .unpin(|pin| source.get(pin.range.clone()) == Some(original));
-        }
-        let refused = |e: names::NameError| e.to_string();
-        let id = self.add_seed(original, category).map_err(refused)?;
-        if silenced {
-            let fresh = (self.named_identity_for(category, original)).map_err(refused)?;
             self.remember_normalized(original, category, fresh);
             self.assign_variant(id, fresh)?;
         }

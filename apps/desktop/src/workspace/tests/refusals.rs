@@ -1080,3 +1080,30 @@ fn a_members_name_is_proposed_where_its_mark_was_cancelled(cx: &mut TestAppConte
     assert_eq!(copied, "before");
     assert_eq!(refused.as_deref(), Some("1 proposal is left to review."));
 }
+
+/// #1645, item 9: a mark by hand its names refuse (no alias left past a
+/// custom one at the last number, `NoAlias`) says so and leaves the
+/// review and its Undo as they were.
+#[gpui::test]
+fn a_mark_its_names_refuse_says_so(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let view = open_proposed(&tabs, cx, dir.path(), "letter.md", TEXT, &["Anna Petrova"]);
+    mark_by_hand(&view, cx, "lease");
+    view.update_in(cx, |view, _, _| {
+        let review = view.pii.review_mut();
+        let anna = review.candidates()[0].variant;
+        let anna = review.variant_identity(anna).unwrap();
+        let last = format!("PERSON_{}", mdoc_pii::restore::MAX_ALIAS_NUMBER);
+        review.rename_identity(anna, &last).unwrap();
+    });
+    let remaining = view.read_with(cx, |v, _| v.pii.review().remaining());
+    mark_by_hand(&view, cx, "Boris Ivanov");
+    view.read_with(cx, |v, cx| {
+        let refused = mdoc_pii::names::NameError::NoAlias(Person).to_string();
+        assert_eq!(v.pii.error(), Some(refused.as_str()));
+        assert_eq!(v.pii.review().remaining(), remaining);
+        assert!(v.editor.read(cx).can_undo());
+    });
+}

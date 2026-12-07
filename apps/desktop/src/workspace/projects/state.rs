@@ -90,12 +90,19 @@ impl Projects {
         self.projects.is_empty()
     }
 
-    /// Project `id`'s door, made from its mapping the first time.
+    /// Project `id`'s door, made from its mapping the first time. A held
+    /// one holds what the mapping forgot since, each id folded into a
+    /// forgotten name too, before it takes another review (#1671's
+    /// review, finding 1).
     pub(in crate::workspace) fn numbers(&mut self, id: &str) -> Option<std::sync::Arc<LocalNames>> {
+        let mapping = (self.projects.iter().find(|p| p.id == id)).map(|p| &p.mapping);
         if let Some(numbers) = self.numbers.get(id) {
+            if let Some(mapping) = mapping {
+                numbers.hold_forgotten(&forgotten_names(mapping));
+            }
             return Some(numbers.clone());
         }
-        let mapping = &self.project(id)?.mapping;
+        let mapping = mapping?;
         let numbers = LocalNames::seeded(&mapping.numbers(0), &door_names(mapping));
         numbers.hold_forgotten(&forgotten_names(mapping));
         self.numbers.insert(id.to_string(), numbers.clone());
@@ -247,7 +254,8 @@ pub(super) fn count_renumbered(
         .count()
 }
 
-/// The names `mapping` forgot, for its door to hold forgotten.
+/// The names `mapping` forgot, each id folded into one too, for its door
+/// to hold forgotten.
 pub(in crate::workspace) fn forgotten_names(
     mapping: &mdoc_vault::Mapping,
 ) -> Vec<(String, String, mdoc_pii::Category)> {
@@ -256,8 +264,16 @@ pub(in crate::workspace) fn forgotten_names(
         .filter_map(|identity| {
             let category =
                 (mdoc_pii::Category::ALL.iter()).find(|c| c.token() == identity.category)?;
-            Some((identity.id.clone(), identity.alias.clone(), *category))
+            // The ids folded into a forgotten name are forgotten with it
+            // (#1645, item 8).
+            let folded = (mapping.is_forgotten(identity))
+                .then_some(&identity.folded)
+                .into_iter()
+                .flatten();
+            let ids = std::iter::once(&identity.id).chain(folded);
+            Some(ids.map(|id| (id.clone(), identity.alias.clone(), *category)))
         })
+        .flatten()
         .collect()
 }
 
@@ -295,6 +311,84 @@ mod tests {
         project.id = id.to_string().repeat(32);
         project.updated = updated;
         project
+    }
+
+    /// #1645, item 8: a reopened member's saved review that holds an id its
+    /// mapping folded into a forgotten name gives that id no wording: every
+    /// id of a forgotten name is held forgotten, not only its own.
+    #[test]
+    fn a_forgotten_names_folded_id_stays_forgotten_when_adopted() {
+        let mapping = mdoc_vault::Mapping {
+            identities: vec![mdoc_vault::Identity {
+                id: "ann".into(),
+                alias: "PERSON_1".into(),
+                previous: Vec::new(),
+                category: "PERSON".into(),
+                custom: false,
+                originals: Vec::new(),
+                not_a_name_by: None,
+                folded: vec!["moved".into()],
+                merged_into: None,
+            }],
+            ..Default::default()
+        };
+        let door =
+            mdoc_pii::local_names::LocalNames::seeded(&mapping.numbers(0), &door_names(&mapping));
+        door.hold_forgotten(&forgotten_names(&mapping));
+        door.adopt(&[mdoc_pii::restore::ExportedIdentity {
+            id: "moved".into(),
+            absorbed: Vec::new(),
+            alias: "PERSON_1".into(),
+            previous: Vec::new(),
+            category: mdoc_pii::Category::Person,
+            custom: false,
+            originals: vec!["Ann Lee".into()],
+        }]);
+        use mdoc_pii::names::Names;
+        assert!(door.name("moved").unwrap().wordings.is_empty());
+    }
+
+    /// #1671's review, finding 1: a Project's door made while a member
+    /// with a folded id still named its group holds that id forgotten
+    /// once the group is forgotten, before it takes another review.
+    #[test]
+    fn a_held_door_holds_a_group_forgotten_since_under_its_folded_ids() {
+        let person = |id: &str, alias: &str, originals: &[&str]| mdoc_vault::Identity {
+            id: id.into(),
+            alias: alias.into(),
+            previous: Vec::new(),
+            category: "PERSON".into(),
+            custom: false,
+            originals: originals.iter().map(|o| o.to_string()).collect(),
+            not_a_name_by: None,
+            folded: Vec::new(),
+            merged_into: None,
+        };
+        let mut member = person("bob", "PERSON_2", &[]);
+        member.folded = vec!["moved".into()];
+        member.merged_into = Some("ann".into());
+        let mut lease = project('a', "Lease", false, 1);
+        lease.mapping.identities = vec![person("ann", "PERSON_1", &["Ann Lee"]), member];
+        let mut projects = Projects::default();
+        projects.finish_load(vec![lease]);
+        let id = "a".repeat(32);
+        projects.numbers(&id).unwrap();
+        projects.edit(&id, |p| {
+            p.mapping.identities[0].originals.clear();
+            Some(())
+        });
+        let door = projects.numbers(&id).unwrap();
+        door.adopt(&[mdoc_pii::restore::ExportedIdentity {
+            id: "moved".into(),
+            absorbed: Vec::new(),
+            alias: "PERSON_2".into(),
+            previous: Vec::new(),
+            category: mdoc_pii::Category::Person,
+            custom: false,
+            originals: vec!["Bob Hart".into()],
+        }]);
+        use mdoc_pii::names::Names;
+        assert!(door.name("moved").unwrap().wordings.is_empty());
     }
 
     #[test]

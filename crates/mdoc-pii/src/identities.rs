@@ -2535,10 +2535,14 @@ impl Review {
                 policy.absorbed.insert(root, stay);
             }
             // Every name of a chain it was merged through lets it go too,
-            // and what goes back with it (#1662's review, finding 1).
+            // and what goes back with it (#1662's review, finding 1): only
+            // those, its former ancestors, as the names that go keep their
+            // links among themselves (#1645, item 10).
             let gone: HashSet<&String> = std::iter::once(&key).chain(&back).collect();
             for absorbed in policy.absorbed.values_mut() {
-                absorbed.retain(|k| !gone.contains(k));
+                if absorbed.contains(&key) {
+                    absorbed.retain(|k| !gone.contains(k));
+                }
             }
             policy.absorbed.retain(|_, absorbed| !absorbed.is_empty());
             let own = door.name(&key).map(|n| n.alias);
