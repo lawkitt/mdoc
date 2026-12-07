@@ -680,11 +680,6 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
             return Err("OS key guard is not active".into());
         }
     }
-    // An earlier build's cases folder, its key and its recents: no path
-    // below may touch them (#1091 Decision 2).
-    let mdoc = data_directory.join("mdoc");
-    vault::old_cases::fill(&mdoc)?;
-    let old = vault::old_cases::Snapshot::take(&mdoc)?;
     let network_probe = mdoc_import::model_download::fetch(
         "https://invalid.invalid/headless-network-probe",
         1,
@@ -782,12 +777,6 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
             window.focus(w.focus_regions.home(), cx);
         })?;
         scenarios(&mut d, &path, &detections)?;
-        vault::cut_over::run(
-            &mut d,
-            &profile.path().join(tag).join("vault"),
-            profile.path(),
-        )?;
-        old.check(&mdoc)?;
         for mut record in d.records.drain(..) {
             record["theme"] = json!(tag);
             screens.push(record);
@@ -802,7 +791,6 @@ pub(crate) fn run(args: &[OsString]) -> Result<()> {
     // DOCX fixture previews remove their backing directories off-thread.
     // Both TestWindow contexts have dropped before this cleanup barrier.
     mdoc_import::docx_preview::shutdown_workers();
-    old.check(&mdoc)?;
     let Some(out) = out else {
         println!("Headless renders: every screen's asserts passed; nothing was drawn");
         return Ok(());

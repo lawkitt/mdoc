@@ -64,7 +64,7 @@ impl Vault {
 - Before the move releases `.lock`, the handle's `VaultNames` of the
   destination takes the table the commit wrote: the reload of the moved document
   that follows restores against a table that has its names.
-- `admit_new`, the converter's commit and a commit finished at recovery
+- `admit_new` and a commit finished at recovery
   do the same for the tables they wrote.
 - The host then renders the destination's other open documents, as after
   any action on that table.

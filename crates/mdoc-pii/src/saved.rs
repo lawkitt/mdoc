@@ -202,8 +202,7 @@ pub enum RestoreError {
     Newer(u32),
     /// Its ranges or references do not fit the text it was given.
     Mismatch,
-    /// Of format 1 or 2, where format 3 was asked for: only the converter
-    /// reads it.
+    /// Of format 1 or 2, where format 3 was asked for: no version reads it.
     Unconverted,
     /// It refers to this name, which the table it was opened with lacks.
     UnknownName(crate::names::NameId),

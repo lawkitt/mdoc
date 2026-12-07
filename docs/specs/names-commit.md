@@ -41,7 +41,7 @@ staged, then published by one small record. In order:
 
 - No total limits a commit's records: an owner whose records together
   exceed the file limit commits, each record within it. The test
-  converts an owner larger than one file.
+  commits an owner larger than one file.
 - A commit lists at most what one sealed record holds, about a million
   entries: a longer listing is `VaultError::TooLarge` for
   `ObjectKind::Commit`, and nothing is written (Decision 103).

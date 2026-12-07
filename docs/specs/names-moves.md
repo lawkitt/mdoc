@@ -5,8 +5,7 @@ function ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
 Decision 37). The table and the door are in [names.md](names.md), the
 saved formats in [names-saved.md](names-saved.md) and
 [names-replies.md](names-replies.md), the move that calls it and its
-Undo in [names-move-undo.md](names-move-undo.md); the converter, which
-calls it too, in [names-converter.md](names-converter.md).
+Undo in [names-move-undo.md](names-move-undo.md).
 
 ```rust
 // crates/mdoc-pii/src/names.rs

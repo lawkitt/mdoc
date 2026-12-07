@@ -15,7 +15,6 @@ This file has the table and the door. The rest of the spec:
   a review begun before the Vault;
 - [names-commit.md](names-commit.md): its commit, and reads of one
   moment;
-- [names-converter.md](names-converter.md): the one-time converter;
 - [names-deleted.md](names-deleted.md): what is deleted;
 - [names-build.md](names-build.md): the invariants and the items.
 

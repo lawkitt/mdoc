@@ -336,7 +336,7 @@ fn a_translated_review_reopens_and_reverts_in_its_new_table() {
     );
 }
 
-/// What the converter does: a format 3 review built from its public fields
+/// A format 3 review built from its public fields
 /// over a table it filled opens, and saves again as it was.
 #[test]
 fn a_review_built_by_name_opens_and_saves_as_it_was() {

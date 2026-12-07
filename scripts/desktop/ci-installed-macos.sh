@@ -30,7 +30,6 @@ dmg=dist/mdoc_${version}_arm64.dmg
 [ ${#dmgs[@]} = 1 ] && [ -f "$dmg" ] || die "expected $dmg alone in dist, not ${dmgs[*]}"
 earlier=$RUNNER_TEMP/mdoc-earlier-profile
 mount=$RUNNER_TEMP/mdoc-mount
-old_case=tests/fixtures/old-cases/0123456789abcdef0123456789abcdef.case
 second='Opened from Finder'
 shared='Shared document'
 shared_heading='# Garden lease'
@@ -217,7 +216,6 @@ quit_mdoc
 step "an old profile: its saved cases and key stay as they were"
 mv "$profile" "$earlier"
 mkdir -p "$profile/cases/archive/2025"
-cp "$old_case" "$profile/cases/"
 echo "An earlier build's sealed lists (stand-in)." >"$profile/cases/user.lists"
 echo "Kept by an earlier build." >"$profile/cases/archive/2025/notes.txt"
 echo '{"files":[{"path":"/old/Lease.md","opened":1735776000,"pseudonymized":true}]}' >"$profile/recents.json"
