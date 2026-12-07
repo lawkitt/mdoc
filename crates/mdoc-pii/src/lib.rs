@@ -950,20 +950,26 @@ impl Review {
     /// keeps its name (#1653).
     pub fn commit_assignment(&mut self, history: u64, range: Range<usize>, identity: u64) {
         self.revision.advance();
-        let carried = (self.tracking.assignment(&range))
+        let name = self.pin_name(&range, identity);
+        self.tracking
+            .commit_assignment(history, range, identity, name);
+    }
+    /// The name a pin of `range` to `identity` is saved under: the one it
+    /// has, while in the identity's group, else the identity's own name,
+    /// its wording written there; none when the door refuses it.
+    fn pin_name(&self, range: &Range<usize>, identity: u64) -> Option<names::NameRef> {
+        let carried = (self.tracking.assignment(range))
             .and_then(|pin| pin.name.clone())
             .filter(|name| self.in_group(identity, &name.name));
-        let name = carried.or_else(|| {
-            let wording: Arc<str> = match self.tracking.at(&range) {
+        carried.or_else(|| {
+            let wording: Arc<str> = match self.tracking.at(range) {
                 Some(applied) => Arc::from(applied.step.original()),
                 None => Arc::from(self.source.get(range.clone())?),
             };
             let key = &self.identity(identity)?.key;
             (!key.is_empty()).then_some(())?;
             self.names.names.add_wording(key, &wording).ok()
-        });
-        self.tracking
-            .commit_assignment(history, range, identity, name);
+        })
     }
     pub fn refresh(&mut self, source: &str) {
         self.revision.advance();
@@ -1784,6 +1790,14 @@ impl Review {
         self.refresh(source);
         let ranges: HashSet<_> = ranges.iter().map(|r| (r.start, r.end)).collect();
         let mentions = self.tracking.propose_kept(&ranges);
+        // Each is pinned to the identity it was kept under, by the name
+        // that holds its wording: a pin with none saves nothing.
+        for mention in &mentions {
+            if let Some(identity) = mention.identity {
+                let name = self.pin_name(&mention.range, identity);
+                self.tracking.name_pin(&mention.range, name);
+            }
+        }
         for mention in &mentions {
             let category = mention
                 .identity

@@ -2448,3 +2448,41 @@ fn joining_proposes_the_projects_names_when_nothing_is_translated() {
         .collect();
     assert_eq!(proposed, ["Bob Hart"]);
 }
+
+/// names-housekeeping on #1693: a reopened member keeps a name its
+/// Project's table holds, saves, then replaces it and saves again.
+#[test]
+fn a_kept_project_name_replaced_after_a_reopen_saves() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let text = "Ann Lee met Bob Hart.";
+    saved(
+        &vault,
+        Some(&project.id),
+        text,
+        &["Ann Lee", "Bob Hart"],
+        "One",
+    );
+    let two = session(text, "Two");
+    two.join_project(vault.clone(), project.id.clone()).unwrap();
+    propose(&two, &["Ann Lee", "Bob Hart"]);
+    let stored = two.save_into_vault(vault.clone()).unwrap();
+    drop(two);
+    let (two, _) = reopened(&vault, &stored.id);
+    let ann = |two: &DocumentSession| {
+        (two.snapshot().unwrap().mentions.into_iter())
+            .find(|m| m.original == "Ann Lee")
+            .unwrap()
+            .range
+    };
+    two.keep(ann(&two), Scope::All).unwrap();
+    two.replace_all().unwrap();
+    two.save_pending_into_vault(vault.clone()).unwrap();
+    two.replace(ann(&two), Scope::All).unwrap();
+    two.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.store().document(&stored.id).unwrap().markdown,
+        "PERSON_1 met PERSON_2."
+    );
+}

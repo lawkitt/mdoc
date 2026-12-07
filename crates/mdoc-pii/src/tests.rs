@@ -5484,3 +5484,29 @@ fn a_refused_mark_again_leaves_the_undone_mark_to_redo() {
         .collect();
     assert_eq!(redone, marked);
 }
+
+/// names-housekeeping on #1693: a Keep taken back for Replace pins its
+/// occurrence under the name that holds its wording, so a save by name
+/// records it.
+#[test]
+fn a_kept_mention_replaced_saves_by_name() {
+    let source = "Ann met Bob.";
+    let mut review = Review::default();
+    review.refresh(source);
+    let detected = |range| Detection {
+        range,
+        category: Category::Person,
+        score: 0.9,
+        recognizer: crate::Recognizer::Model,
+    };
+    review.ingest(source, vec![detected(0..3)]).unwrap();
+    let group = review.candidates()[0].variant;
+    review.keep_mentions([(group, 0..3)]);
+    assert_eq!(review.kept_mentions().len(), 1);
+    review.propose_kept_mentions(source, std::slice::from_ref(&(0..3)));
+    let plans = review.pending_plans(source, &HashMap::new()).unwrap();
+    let text = review.rewrite(source, &plans, 0);
+    assert_eq!(text, "PERSON_1 met Bob.");
+    let saved = review.save_names(&text).expect("recorded by name");
+    assert_eq!(saved.applied.len(), 1);
+}
