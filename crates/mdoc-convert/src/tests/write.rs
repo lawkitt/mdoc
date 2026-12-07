@@ -677,6 +677,41 @@ fn a_user_link_keeps_its_seed() {
     invariant_25(&owner, &answer);
 }
 
+/// Review of #1683, finding 3: a seed only the review holds, whose one
+/// spelling the user moved away, so its mapping never had it, still
+/// comes, as a name with no wording, and the link keeps it.
+#[test]
+fn a_seed_only_the_review_holds_comes() {
+    let names = mapping(vec![person("b", "PERSON_2", &["Boris Ivanov"])]);
+    let text = "PERSON_2 called.";
+    let saved = edited(
+        text,
+        &[
+            seen("a", "PERSON_1", Category::Person, &["Anna Petrova"]),
+            seen("b", "PERSON_2", Category::Person, &["Boris Ivanov"]),
+        ],
+        |review, seeded| {
+            let anna = (review.variants().iter())
+                .find(|v| &*v.original == "Anna Petrova")
+                .map(|v| v.id)
+                .unwrap();
+            review.assign_variant(anna, seeded[1]).unwrap();
+        },
+    );
+    let owner = project_of(&names, &[(text, saved.clone())]);
+    let answer = admitted(&owner);
+    assert_eq!(answer.failed, []);
+    let review = &answer.documents[0].1.review;
+    let anna = (review.wordings.iter())
+        .find(|w| w.seed.is_some())
+        .unwrap_or_else(|| panic!("{:?}", review.wordings));
+    let seed = anna.seed.as_ref().unwrap();
+    assert_ne!(seed.name, "b");
+    assert!(name(&answer.table, &seed.name).wordings.is_empty());
+    assert_eq!(*review, oracle(&answer, 0, (text, &saved), &[]));
+    invariant_25(&owner, &answer);
+}
+
 /// Review of #1672, finding 1: an occurrence of a name merged into another
 /// in its review stays that name's, under its own wording, and shows its
 /// group's alias. The merge is a link: the group's name never takes the
