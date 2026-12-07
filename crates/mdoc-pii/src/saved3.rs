@@ -576,11 +576,14 @@ impl Review {
                 // group keeps its source: identity operations never move
                 // it, even under a policy staged before them (finding 1).
                 // A step moved to another name reads its wording from its
-                // new group (finding 3).
+                // new group (finding 3). A correction that is no identity's
+                // (a merged name forgotten alone, `alias_corrections`) keeps
+                // its step's name.
                 match predecessor {
                     Some(step)
-                        if (step.name.as_ref())
-                            .is_some_and(|name| self.in_group(plan.identity, &name.name))
+                        if plan.identity == 0
+                            || (step.name.as_ref())
+                                .is_some_and(|name| self.in_group(plan.identity, &name.name))
                             || self.same_group(plan.identity, step.identity) =>
                     {
                         (step.name.clone(), step.pinned)

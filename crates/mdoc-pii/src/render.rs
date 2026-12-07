@@ -60,6 +60,13 @@ impl Review {
     pub fn rendering(&mut self, text: &str) -> Result<Rendering, String> {
         self.refresh(text);
         self.regroup();
+        // A name forgotten in its table since, here or elsewhere, keeps
+        // its aliases there: they restore no one here (Decision 16).
+        let retired: Vec<String> = (self.names.names.names().into_iter())
+            .filter(|name| name.forgotten)
+            .flat_map(|name| std::iter::once(name.alias).chain(name.earlier))
+            .collect();
+        self.drop_retired_aliases(&retired);
         Ok(Rendering {
             plans: self.alias_corrections(text)?,
             names: None,
