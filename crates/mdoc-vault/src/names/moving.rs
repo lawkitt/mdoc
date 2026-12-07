@@ -13,7 +13,10 @@ use crate::records::Reply;
 use mdoc_pii::{
     Review,
     names::{NameError, NameId, NameRef, Translation},
-    saved::{RestoreError, v3::SavedReview},
+    saved::{
+        RestoreError,
+        v3::{SavedReview, SavedWording},
+    },
 };
 use std::collections::BTreeSet;
 
@@ -81,8 +84,24 @@ pub fn carry(
     // every range on the text, every id a name there.
     let door = MemoryNames::of(from.clone());
     Review::restore_names(review.clone(), carried.text, door, 0).map_err(Refused::Review)?;
+    // A user link's seed (Decision 98) comes with its wording only when
+    // its slot holds the spelling the link moved; else, as a slot a saver
+    // fell back to, as its name alone, so no wording the document does
+    // not use leaves the table (invariant 34).
+    let spelling = |r: &NameRef| {
+        (from.name(&r.name))
+            .and_then(|name| name.wordings.get(r.wording as usize))
+            .and_then(Option::as_deref)
+    };
+    let holds = |wording: &SavedWording, seed: &NameRef| {
+        let moved = wording.name.as_ref().and_then(spelling);
+        moved.is_some() && spelling(seed) == moved
+    };
     let refs: Vec<NameRef> = (review.wordings.iter())
-        .flat_map(|wording| wording.name.iter().chain(&wording.seed))
+        .flat_map(|wording| {
+            let seed = (wording.seed.iter()).filter(|seed| holds(wording, seed));
+            wording.name.iter().chain(seed)
+        })
         .chain(review.applied.iter().map(|applied| &applied.name))
         .cloned()
         .collect();
@@ -92,6 +111,10 @@ pub fn carry(
     let assigned: Vec<NameId> = (review.assignments.iter())
         .map(|assignment| assignment.name.clone())
         .chain((review.wordings.iter()).filter_map(|wording| wording.own.clone()))
+        .chain((review.wordings.iter()).filter_map(|wording| {
+            let seed = wording.seed.as_ref()?;
+            (!holds(wording, seed)).then(|| seed.name.clone())
+        }))
         .collect();
     let uses = Uses {
         refs: &refs,
