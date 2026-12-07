@@ -957,16 +957,7 @@ fn a_merge_never_gives_a_new_name_a_forgotten_alias(cx: &mut TestAppContext) {
     let id = m.project.clone();
     m.tabs
         .update(m.cx, |tabs, cx| tabs.forget_project_identity(&id, &elm, cx));
-    let aliases = |m: &mut Members| {
-        first.read_with(m.cx, |view, _| {
-            let mut aliases: Vec<_> = (view.pii.review().export_identities())
-                .into_iter()
-                .map(|e| (e.alias, e.previous))
-                .collect();
-            aliases.sort();
-            aliases
-        })
-    };
+    let aliases = |m: &mut Members| live_aliases(m, &id);
     m.settle();
     let settled = aliases(&mut m);
     for _ in 0..3 {
@@ -1037,16 +1028,7 @@ fn a_merge_of_two_forgotten_names_settles(cx: &mut TestAppContext) {
         let into = review.identity_by_alias("ORG_1").unwrap();
         view.merge_identities(from, into, cx);
     });
-    let aliases = |m: &mut Members| {
-        first.read_with(m.cx, |view, _| {
-            let mut aliases: Vec<_> = (view.pii.review().export_identities())
-                .into_iter()
-                .map(|e| (e.alias, e.previous))
-                .collect();
-            aliases.sort();
-            aliases
-        })
-    };
+    let aliases = |m: &mut Members| live_aliases(m, &id);
     m.settle();
     let settled = aliases(&mut m);
     for _ in 0..4 {
@@ -1123,6 +1105,18 @@ fn an_alias_given_to_an_undone_mark_is_written(cx: &mut TestAppContext) {
 }
 
 /// The aliases Project `id`'s forgotten names keep for good.
+/// The Project's live names' aliases, each with its earlier ones, sorted.
+fn live_aliases(m: &mut Members<'_>, id: &str) -> Vec<(String, Vec<String>)> {
+    let owner = mdoc_vault::Owner::Project(id.to_string());
+    let table = vault(&m.tabs, m.cx).names(&owner).unwrap().table();
+    let mut aliases: Vec<_> = (table.names.iter())
+        .filter(|name| !name.forgotten())
+        .map(|name| (name.alias.clone(), name.earlier.clone()))
+        .collect();
+    aliases.sort();
+    aliases
+}
+
 fn reserved(m: &mut Members<'_>, id: &str) -> Vec<String> {
     let owner = mdoc_vault::Owner::Project(id.to_string());
     let table = vault(&m.tabs, m.cx).names(&owner).unwrap().table();
