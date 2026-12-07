@@ -756,10 +756,39 @@ impl Review {
 }
 
 impl SavedReview {
+    /// The record as stored over `text`, before a translation rewrites its
+    /// replaced occurrences: its format first, then [`Self::check`], then
+    /// each wording's mentions, and its pending ones, reading one text, as
+    /// a restore asks of them. A translation would make a range over more
+    /// than an alias, or mentions over parts of one, agree (Codex on #1731,
+    /// P2 5; on #1739).
+    pub fn check_stored(&self, text: &str) -> Result<(), RestoreError> {
+        if self.format > FORMAT {
+            return Err(RestoreError::Newer(self.format));
+        }
+        if self.format < FORMAT {
+            return Err(RestoreError::Unconverted);
+        }
+        self.check(text)?;
+        for wording in &self.wordings {
+            let pending = (self.pending.iter())
+                .filter(|mention| mention.wording == wording.id)
+                .map(|mention| &mention.range);
+            let mut read =
+                (wording.mentions.iter().chain(pending)).map(|range| text.get(range.clone()));
+            if let Some(first) = read.next()
+                && !(first.is_some() && read.all(|other| other == first))
+            {
+                return Err(RestoreError::Mismatch);
+            }
+        }
+        Ok(())
+    }
+
     /// Every range lies on `text`'s character boundaries, each list is in
     /// source order, replaced occurrences do not overlap and each holds an
     /// alias, and wordings are one each and their spellings end.
-    pub fn check(&self, text: &str) -> Result<(), RestoreError> {
+    fn check(&self, text: &str) -> Result<(), RestoreError> {
         let ordered = |ranges: Vec<&Range<usize>>| {
             ranges.iter().all(|range| fits(text, range))
                 && ranges.windows(2).all(|pair| pair[0].start <= pair[1].start)

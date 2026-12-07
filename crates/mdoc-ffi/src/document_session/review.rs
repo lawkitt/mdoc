@@ -251,9 +251,9 @@ impl ReviewText {
     ) -> Result<(), CoreError> {
         // It opens over the text as stored, or not at all: the
         // translation edits each replaced occurrence to an alias, which
-        // would pass a range over more than one (Codex on #1693, finding
-        // 2; on #1731, P2 5).
-        (saved.check(&self.text)).map_err(|error| CoreError::review(error.to_string()))?;
+        // would make a range over more than one pass (Codex on #1693,
+        // finding 2; on #1731, P2 5; on #1739).
+        (saved.check_stored(&self.text)).map_err(|error| CoreError::review(error.to_string()))?;
         let door = self.door.clone();
         let names = door.names();
         let alias = |id: &str| names.shown(id).map(|name| name.alias);
