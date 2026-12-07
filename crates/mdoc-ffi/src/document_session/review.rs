@@ -249,18 +249,11 @@ impl ReviewText {
         saved: SavedReview,
         by: &Translation,
     ) -> Result<(), CoreError> {
-        // Its replaced occurrences lie on the text, or it does not open:
-        // the translation edits there (Codex on #1693, finding 2).
-        let fits = |range: &std::ops::Range<usize>| {
-            range.start <= range.end && self.text.get(range.clone()).is_some()
-        };
-        let ordered =
-            (saved.applied.windows(2)).all(|pair| pair[0].range.end <= pair[1].range.start);
-        if !(ordered && saved.applied.iter().all(|applied| fits(&applied.range))) {
-            return Err(CoreError::review(
-                mdoc_pii::saved::RestoreError::Mismatch.to_string(),
-            ));
-        }
+        // It opens over the text as stored, or not at all: the
+        // translation edits each replaced occurrence to an alias, which
+        // would pass a range over more than one (Codex on #1693, finding
+        // 2; on #1731, P2 5).
+        (saved.check(&self.text)).map_err(|error| CoreError::review(error.to_string()))?;
         let door = self.door.clone();
         let names = door.names();
         let alias = |id: &str| names.shown(id).map(|name| name.alias);

@@ -2640,6 +2640,34 @@ fn a_review_that_does_not_open_is_refused_and_kept() {
     );
 }
 
+/// Codex on #1731, P2 5: a replaced occurrence whose stored range covers
+/// more than an alias is refused as stored, never first rewritten to the
+/// alias its name shows as now, which would pass.
+#[test]
+fn a_replaced_occurrence_over_two_words_is_refused_before_it_is_rewritten() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (_, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    let broken = (vault.store())
+        .update_document(&saved.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            let alias = review.applied[0].range.clone();
+            assert_eq!(&record.markdown[alias.clone()], "PERSON_1");
+            // "PERSON_1 signed": two words where an alias stands.
+            review.applied[0].range = alias.start..alias.end + " signed".len();
+        })
+        .unwrap();
+    let session = DocumentSession::new();
+    assert!(
+        session
+            .open_from_vault(vault.clone(), saved.id.clone())
+            .is_err()
+    );
+    let kept = vault.store().document(&saved.id).unwrap();
+    assert_eq!(kept.markdown, broken.markdown);
+    assert_eq!(kept.review, broken.review);
+}
+
 /// Codex on #1693, finding 4: joining a Project proposes the names it
 /// knows also when the review's own names keep their ids and aliases.
 #[test]

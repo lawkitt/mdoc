@@ -759,7 +759,7 @@ impl SavedReview {
     /// Every range lies on `text`'s character boundaries, each list is in
     /// source order, replaced occurrences do not overlap and each holds an
     /// alias, and wordings are one each and their spellings end.
-    fn check(&self, text: &str) -> Result<(), RestoreError> {
+    pub fn check(&self, text: &str) -> Result<(), RestoreError> {
         let ordered = |ranges: Vec<&Range<usize>>| {
             ranges.iter().all(|range| fits(text, range))
                 && ranges.windows(2).all(|pair| pair[0].start <= pair[1].start)
