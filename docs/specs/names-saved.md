@@ -128,38 +128,33 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   Not a name exclusions is not counted, also when another document
   replaces it, as today (`not_names_of`). It is the only wording of its
   table a document sends written out whatever other documents do.
-- A Keep wording (an exclusion that is not silent, with its name) is
-  excused as a `left_off` one is, below: a Keep or a hand mark gives the
-  wording a table name at once, so the Project knows it only through this
-  document. Two documents that both keep it are both Ready; once another
-  replaces it, the keeper is not.
+- A Keep wording (a non-silent exclusion with its name) is excused as a
+  `left_off` one is, below: a Keep gives the wording a table name at
+  once, which the Project knows only through this document. Two keepers
+  are both Ready; once another replaces it, the keeper is not.
 - `left_off` lists the wordings whose mark here Undo took back, until the
   document names one again, as references (Decision 55). The review keeps
-  it, outside its undo history: the host reads `Review::marks()` before
-  an Undo and hands them to `Review::took_back` after it, and a mark of
-  the wording again, a Redo's included, drops it. A mark is a replaced
-  occurrence's wording or a wording marked by hand and still proposed
-  (#1451, marked by mistake); a proposal a scan or the table seeded is
-  none, so it neither leaves a wording off nor ends it. It excuses only
-  at readiness and on the way out: the session still proposes a left-off
-  wording, as an Undo of a Replace gives it back. `Review::left_off()`
-  gives the host what not to seed again from the table at a reopen. The
-  Vault stores it as
-  sent and never works it out: an alias typed over is no Undo, so nothing
-  is left off and the wording counts.
+  it outside its undo history: the host hands `Review::marks()`, read
+  before an Undo, to `Review::took_back` after it; a mark again, a Redo's
+  included, drops it. A mark is a replaced occurrence's wording or a hand
+  mark still in place (#1451); a proposal a scan or the table seeded is
+  none. It excuses only at readiness and on the way out: the session
+  still proposes a left-off wording, as an Undo of a Replace gives it
+  back, and `Review::left_off()` is what the host does not seed again at
+  a reopen. The Vault stores it as sent: an alias typed over is no Undo,
+  so the wording counts.
 - A Keep or `left_off` wording is not counted only while no other
   document of the owner hides a name of its group (replaces it, or
-  assigns it) and no reply of this document names one. That is read at `readiness` and at every outbound read, under the
-  lock that reads the Document and the table, from the manifest checked
-  against the stored records then (a rescan), `DocumentSummary.hidden`
+  assigns it) and no reply of this document names one. That is read at
+  `readiness` and every outbound read, under the lock, from the manifest
+  rescanned against the stored records, `DocumentSummary.hidden`
   and `ReplySummary.names` ([names-actions.md](names-actions.md)), never
   a handle's copy; it is never stored. A document or reply of the owner
   that does not open for now excuses nothing.
-- So saves write the manifest with the debounced writes, as before: the
-  read rescans under the lock instead (Decision 77, as built). The test:
-  two handles, the second saving a document that uses a wording the
-  first's document left off, then the first's outbound read and
-  `record_ai_read`.
+- Saves write the manifest debounced, as before; the read rescans under
+  the lock (Decision 77). The test: two handles, the second saving a
+  document using a wording the first left off, then the first's outbound
+  read and `record_ai_read`.
 - So once another document replaces that wording, or a reply restores
   it, this one is `NamesNotReplaced` until it replaces the wording or
   marks it Not a name: Copy for AI, Share and the connector send no
