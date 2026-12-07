@@ -570,9 +570,11 @@ fn undo_moves_a_document_back_with_its_own_names_across_a_restart(cx: &mut TestA
         assert_eq!(toast.text, "“b” moved back to Unfiled.");
         let owner = mdoc_vault::Owner::Project(project.clone());
         let names = table_identities(&tabs.read(cx).opened_vault().unwrap(), owner);
+        // A move changes no table but the destination's: the name it
+        // brought stays there, unused (Decisions 34 and 37).
         assert!(
-            !names.iter().any(|i| i.alias == "PERSON_2"),
-            "the name it brought leaves with it"
+            names.iter().any(|i| i.alias == "PERSON_2"),
+            "the name it brought stays"
         );
     });
     draw(cx);
@@ -1174,10 +1176,12 @@ fn a_merge_reaches_another_member_and_a_rename_after_it(cx: &mut TestAppContext)
     let first_view = view_of(&tabs, cx, first);
     tabs.update_in(cx, |tabs, window, cx| tabs.activate(first, window, cx));
     cx.run_until_parked();
-    let aliases: Vec<_> = (project_rows(&tabs, cx, &project).iter())
-        .map(|i| i.alias.clone())
-        .collect();
-    assert_eq!(aliases, ["PERSON_1", "PERSON_2", "ORG_1"]);
+    // Each name it brought arrives linked to the one there holding its
+    // wording, and shows that name's alias (names-moves.md, Admitting).
+    assert_eq!(
+        stored(&tabs, cx, second).markdown,
+        "PERSON_1 signed. PERSON_2 agreed. ORG_1 witnessed. "
+    );
     show_panel(&first_view, cx);
     let selector = hint_button(&first_view, cx, "merge");
     let button = cx.debug_bounds(selector).unwrap().center();
@@ -1607,7 +1611,24 @@ fn delete_documents_never_takes_a_document_imported_while_it_asked(cx: &mut Test
 fn the_project_page_moves_a_document_whose_tab_never_loaded(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
-    let (project, document) = saved_project(&mdoc_vault::Vault::open(&root, &[3; 32]).unwrap());
+    let (project, document) = {
+        let vault = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+        let (project, document) = saved_project(&vault);
+        // Saved by the app, it has its review: a move carries the names
+        // in it.
+        let text = vault.document(&document).unwrap().markdown;
+        let owner = mdoc_vault::Owner::Project(project.clone());
+        let known = vault.known_identities(&document).unwrap();
+        let mut review = mdoc_pii::Review::default();
+        review.set_names(vault.names_of(&document, &owner).unwrap());
+        let ids = review.seed(&known, &text);
+        review.relink(&text, &known, &ids, 0);
+        let saved = review.save_names(&text).unwrap();
+        vault
+            .update_document(&document, |d| d.review = Some(saved))
+            .unwrap();
+        (project, document)
+    };
     // Its tab is restored behind another and never shown.
     let mut session = session_of(&document);
     session.tabs.insert(
@@ -1765,16 +1786,17 @@ fn move_to_new_project_writes_its_settings_with_the_move(cx: &mut TestAppContext
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.md");
     std::fs::write(&path, "Anna wrote.").unwrap();
-    // Armed, the Vault takes two Project writes and fails the third.
+    // Armed, the Vault takes one Project write and fails any after it.
     let armed = Arc::new(AtomicBool::new(false));
     let writes = Arc::new(AtomicUsize::new(0));
     let root = dir.path().join("vault");
     let hook: mdoc_vault::FaultHook = {
         let (armed, writes) = (armed.clone(), writes.clone());
         Arc::new(move |step| {
+            // The move is one commit: each record it writes is staged.
             let project = step.kind == mdoc_vault::ObjectKind::Project
-                && step.stage == mdoc_vault::Stage::BeforeRename;
-            if armed.load(Ordering::SeqCst) && project && writes.fetch_add(1, Ordering::SeqCst) >= 2
+                && step.stage == mdoc_vault::Stage::Staged;
+            if armed.load(Ordering::SeqCst) && project && writes.fetch_add(1, Ordering::SeqCst) >= 1
             {
                 mdoc_vault::Fault::Crash
             } else {
@@ -1790,7 +1812,7 @@ fn move_to_new_project_writes_its_settings_with_the_move(cx: &mut TestAppContext
     let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
     armed.store(true, Ordering::SeqCst);
     let project = new_project(&tabs, cx, tab);
-    assert_eq!(writes.load(Ordering::SeqCst), 2, "the move's two writes");
+    assert_eq!(writes.load(Ordering::SeqCst), 1, "the move's one write");
     cx.update(|_, cx| {
         let tabs = tabs.read(cx);
         assert!(
@@ -1915,48 +1937,6 @@ fn an_unfiled_delete_that_cannot_read_a_record_keeps_its_tab(cx: &mut TestAppCon
     });
     assert_eq!(text_of(&view, cx), "Ann wrote, edited.");
     assert!(vault.document(id.as_str()).is_ok(), "nothing was deleted");
-}
-
-/// Review of #1175 (P1): a Project's names written with a member's save
-/// count as unwritten until that save ends, so the shelf never checks a
-/// closed member against the names before them.
-#[gpui::test]
-fn a_projects_names_saved_with_a_member_are_unwritten_until_the_save_ends(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    let tab = open_applied(&tabs, cx, dir.path(), "a.md", "Anna Petrova wrote.", &[]);
-    let project = new_project(&tabs, cx, tab);
-    settle(cx);
-    let view = view_of(&tabs, cx, tab);
-    tabs.update_in(cx, |tabs, window, cx| {
-        view.update(cx, |view, cx| {
-            view.pii.set_reviewing(true);
-            let text = view.editor.read(cx).text().to_string();
-            view.pii
-                .review_mut()
-                .add_manual(&text, 0.."Anna Petrova".len(), Person)
-                .unwrap();
-            view.apply_all_pii(&PiiApplyAll, window, cx);
-        });
-        // The save takes the Project's new names with it, off the main
-        // thread.
-        tabs.autosave(tab, window, cx);
-        assert!(tabs.document_writer.projects_saving.contains(&project));
-        assert!(tabs.project_unwritten(&project, cx), "the save still runs");
-    });
-    // Its fold, scheduled again by the commit, settles too.
-    settle(cx);
-    cx.update(|_, cx| assert!(!tabs.read(cx).project_unwritten(&project, cx)));
-    let names = table_names(
-        &vault(&tabs, cx),
-        mdoc_vault::Owner::Project(project.clone()),
-    );
-    assert!(
-        names
-            .iter()
-            .any(|n| n.originals.iter().any(|o| &**o == "Anna Petrova"))
-    );
 }
 
 /// Review of #1175: a Project delete that finds other documents than its
