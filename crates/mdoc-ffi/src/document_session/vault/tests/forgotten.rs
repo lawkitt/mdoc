@@ -210,6 +210,13 @@ fn keep_of_a_forgotten_name_s_occurrence_shows_its_alias() {
             "{when}: {}",
             text(&session)
         );
+        // Nor does the kept mention, its menu or the names list (#1732).
+        let shown = session.snapshot().unwrap();
+        let lists = format!(
+            "{:?} {:?} {:?}",
+            shown.mentions, shown.identities, shown.kept_identities
+        );
+        assert!(!lists.contains("Bob Hart"), "{when}: {lists}");
     }
 }
 
@@ -222,7 +229,8 @@ fn mention_at(session: &DocumentSession, range: TextRange) -> Mention {
 
 /// Codex on #1731, P2 4 (#1732): with the document open, a replaced
 /// occurrence of a name forgotten since shows its alias in the mention
-/// menu, and Adjust Words drafts from that alias: no wording comes back.
+/// menu, and Adjust Words has no words of it to draft: no wording comes
+/// back, and none of its alias becomes one.
 #[test]
 fn the_menu_of_a_forgotten_name_s_occurrence_shows_its_alias() {
     for elsewhere in [false, true] {
@@ -246,10 +254,18 @@ fn the_menu_of_a_forgotten_name_s_occurrence_shows_its_alias() {
             ("PERSON_2", MentionState::Replaced),
             "{when}"
         );
-        let draft = session.fix_words_draft(mention.id).unwrap();
-        assert_eq!(draft.snapshot.text, text(&session), "{when}");
-        let shown = &draft.snapshot.text[draft.wording.start as usize..draft.wording.end as usize];
-        assert_eq!(shown, "PERSON_2", "{when}");
+        let before = text(&session);
+        assert!(session.fix_words_draft(mention.id).is_err(), "{when}");
+        let words = TextRange {
+            start: alias.start,
+            end: alias.start + "PERSON".len() as u64,
+        };
+        let action = ReviewAction::FixWords {
+            mention: mention.id,
+            words,
+        };
+        assert!(session.review(action).is_err(), "{when}");
+        assert_eq!(text(&session), before, "{when}");
     }
 }
 
@@ -287,4 +303,16 @@ fn the_menu_of_an_occurrence_whose_wording_was_narrowed_away_shows_the_primary()
     let rows = first.snapshot().unwrap().identities;
     let originals: Vec<_> = rows.iter().map(|r| r.originals.clone()).collect();
     assert_eq!(originals, [["Ann Lee"]]);
+    // Keep puts back what the menu and its label name, as a reopen would.
+    let _ = first.keep(alias, Scope::All).unwrap();
+    assert_eq!(text(&first), "Ann Lee signed.");
+    first.undo().unwrap();
+    assert_eq!(text(&first), "PERSON_1 signed.");
+    // Adjust Words narrows that wording here too.
+    let mention = mention_at(&first, alias).id;
+    let draft = first.fix_words_draft(mention).unwrap();
+    assert_eq!(draft.snapshot.text, "Ann Lee signed.");
+    let words = at(&draft.snapshot.text, "Lee", 0);
+    let fixed = (first.review(ReviewAction::FixWords { mention, words })).unwrap();
+    assert_eq!(fixed.text, "Ann PERSON_1 signed.");
 }

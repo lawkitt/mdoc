@@ -94,16 +94,21 @@ final class FollowNamesTests: XCTestCase {
 
     /// A Forget elsewhere of a group (its root, as the names list asks it)
     /// shows each of its names' own alias, Dee merged in included, and
-    /// writes no wording back; a Forget of a name in no group leaves the
-    /// text as it is.
+    /// writes no wording back, its menus included, which name each by its
+    /// alias (#1732); a Forget of a name in no group leaves the text as it
+    /// is.
     func testAForgetElsewhereShowsEachNamesOwnAlias() throws {
         let open = try open()
         XCTAssertEqual(open.alias(of: "Dee"), "PERSON_2")
         let (bob, dee) = (try open.id("PERSON_2"), try open.id("PERSON_3"))
         try open.elsewhere().forget(bob, seen: [bob, dee])
         open.app.takeInChanges()
-        XCTAssertEqual(open.alias(of: "Dee"), "PERSON_3")
-        XCTAssertEqual(open.alias(of: "Bob Roe"), "PERSON_2")
+        XCTAssertEqual(open.alias(of: "PERSON_3"), "PERSON_3")
+        XCTAssertEqual(open.alias(of: "PERSON_2"), "PERSON_2")
+        let originals = open.model.snapshot.candidates.map(\.original)
+        for wording in ["Dee", "Bob Roe", "B. Roe"] {
+            XCTAssertFalse(originals.contains(wording), "\(originals)")
+        }
         let text = open.model.snapshot.markdown
         for wording in ["Dee", "Bob Roe", "B. Roe"] {
             XCTAssertFalse(text.contains(wording), text)
@@ -112,6 +117,27 @@ final class FollowNamesTests: XCTestCase {
         try open.elsewhere().forget(acme, seen: [acme])
         open.app.takeInChanges()
         XCTAssertEqual(open.model.snapshot.markdown, text, "a plain Forget leaves the text")
+    }
+
+    /// A Forget elsewhere that leaves the text as it is still ends Adjust
+    /// Words on that name, whose draft held its wording; its menu offers
+    /// it no more: a forgotten name has no words to adjust (#1732).
+    func testAForgetElsewhereEndsAdjustWordsOnThatName() throws {
+        let open = try open()
+        let acme = try XCTUnwrap(open.model.snapshot.candidates.first { $0.original == "Acme" })
+        XCTAssertEqual(acme.state, .replaced)
+        open.model.beginFixWords(acme.id)
+        XCTAssertNotNil(open.model.wordsFix)
+        let text = open.model.snapshot.markdown
+        let org = try open.id("ORG_1")
+        try open.elsewhere().forget(org, seen: [org])
+        open.app.takeInChanges()
+        XCTAssertEqual(open.model.snapshot.markdown, text, "a plain Forget leaves the text")
+        XCTAssertNil(open.model.wordsFix)
+        XCTAssertFalse(open.model.shownSnapshot.markdown.contains("Acme"))
+        let forgotten = try XCTUnwrap(open.model.snapshot.candidate(acme.id))
+        XCTAssertEqual(forgotten.original, "ORG_1")
+        XCTAssertFalse(open.model.actions(for: forgotten).contains(.fixWords))
     }
 
     /// A rename from another open document's review reaches this one

@@ -835,6 +835,11 @@ final class DocumentViewModel {
         // The draft was of the text before this change; a snapshot of the
         // same text and history (discovery, a job's tick) keeps it.
         if new.textRevision != snapshot.textRevision || new.undoStep != snapshot.undoStep { wordsFix = nil }
+        // Nor one whose name's wording changed since: a Forget elsewhere
+        // leaves the text as it is, and no wording of it in a draft (#1732).
+        if let fix = wordsFix, new.candidate(fix.candidate)?.original != snapshot.candidate(fix.candidate)?.original {
+            wordsFix = nil
+        }
         // The record is of the text before this change until it saves.
         if new.textRevision != snapshot.textRevision || new.undoStep != snapshot.undoStep
             || new.phase != snapshot.phase {

@@ -323,6 +323,10 @@ struct Candidate: Identifiable, Hashable, Sendable {
     var alias: String
     var category: Category
     var state: MentionState
+
+    /// A replaced occurrence of a name forgotten since: the core shows its
+    /// alias as its wording, none of the name's coming back (#1732).
+    var isForgotten: Bool { state == .replaced && original == alias }
 }
 
 struct Identity: Identifiable, Hashable, Sendable {
