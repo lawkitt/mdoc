@@ -36,8 +36,9 @@ impl DocumentView {
         let id = (review.identity_by_alias(alias)).expect("an identity has the alias");
         review.identity(id).unwrap().key.clone()
     }
-    /// A saved review, back over the tab's text (tests): what a scan found.
-    #[cfg(test)]
+    /// A saved review, back over the tab's text (the companion's tests,
+    /// macOS): what a scan found.
+    #[cfg(all(test, target_os = "macos"))]
     pub(crate) fn restore_review(
         &mut self,
         saved: mdoc_pii::saved::SavedReview,
