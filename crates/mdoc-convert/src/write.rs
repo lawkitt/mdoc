@@ -11,7 +11,7 @@ use crate::{
     table::Ids,
 };
 use mdoc_pii::{
-    Review,
+    Category, Review,
     names::{NameId, NameRef, Translation, WordingNo},
     restore::{ExportedIdentity, RestoreMap, parse_alias},
     saved::v3::{
@@ -258,8 +258,30 @@ struct Token<'a> {
 /// The tokens of `text` that are aliases of `table`'s names, current or
 /// earlier, as `mdoc_pii::Review::relink` finds them: the restore map's
 /// tokens whose text is one of those exactly.
-fn tokens<'a>(text: &str, table: &'a NamesTable) -> Vec<Token<'a>> {
-    let identities = (table.names.iter())
+///
+/// An identity document's name with no wording (forgotten, or never given
+/// one) cannot tell where its alias ends in a machine-readable zone, where
+/// the restore map reads it by its value's check digit (#495): it is left
+/// out of the map, which reads its alias standing alone as any generated
+/// one, and its alias glued to what follows fails the document (review of
+/// #1672, finding 2).
+fn tokens<'a>(text: &str, table: &'a NamesTable) -> Result<Vec<Token<'a>>, Reason> {
+    let wordless = |name: &Name| {
+        name.category == Category::Identity && name.wordings.iter().all(Option::is_none)
+    };
+    let aliases = |name: &'a Name| std::iter::once(&name.alias).chain(&name.earlier);
+    for name in table.names.iter().filter(|name| wordless(name)) {
+        for alias in aliases(name).filter(|alias| parse_alias(alias).is_some()) {
+            let glued = (text.match_indices(alias.as_str()))
+                .filter_map(|(at, _)| text[at + alias.len()..].chars().next())
+                .any(|next| next.is_ascii_alphanumeric() || next == '<');
+            if glued {
+                return Err(Reason::NoSlot(alias.clone()));
+            }
+        }
+    }
+    let mapped: Vec<&Name> = table.names.iter().filter(|name| !wordless(name)).collect();
+    let identities = (mapped.iter())
         .map(|name| ExportedIdentity {
             id: name.id.clone(),
             absorbed: Vec::new(),
@@ -275,10 +297,15 @@ fn tokens<'a>(text: &str, table: &'a NamesTable) -> Vec<Token<'a>> {
                 .collect(),
         })
         .collect();
-    (RestoreMap::new(identities).tokens(text).into_iter())
+    let tokens = (RestoreMap::new(identities).tokens(text).into_iter())
         .filter_map(|token| {
-            let name = &table.names[token.identity?];
             let alias = text.get(token.range.clone())?;
+            let name = match token.identity {
+                Some(at) => mapped[at],
+                None => (table.names.iter())
+                    .filter(|name| wordless(name))
+                    .find(|name| aliases(name).any(|a| a == alias))?,
+            };
             let current = alias == name.alias;
             (current || name.earlier.iter().any(|e| e == alias)).then(|| Token {
                 generated: parse_alias(alias).is_some() && !(current && name.custom),
@@ -286,7 +313,8 @@ fn tokens<'a>(text: &str, table: &'a NamesTable) -> Vec<Token<'a>> {
                 name,
             })
         })
-        .collect()
+        .collect();
+    Ok(tokens)
 }
 
 /// Under a review that fits its text, the tokens no replaced occurrence
@@ -301,7 +329,7 @@ pub(crate) fn strays(
     mapping: &Mapping,
 ) -> Result<(), Reason> {
     let mut found = Vec::new();
-    for token in tokens(text, table) {
+    for token in tokens(text, table)? {
         let covered = (review.applied.iter())
             .any(|a| a.range.start < token.range.end && token.range.start < a.range.end);
         if covered {
@@ -343,7 +371,7 @@ pub(crate) fn unreviewed(
     mapping: &Mapping,
 ) -> Result<SavedReview, Reason> {
     let mut review = fresh();
-    for token in tokens(text, table) {
+    for token in tokens(text, table)? {
         let alias = &text[token.range.clone()];
         if mapping.held_twice(alias) {
             return Err(Reason::AliasHeldTwice(alias.to_string()));

@@ -126,9 +126,9 @@ impl Mapping {
     /// alias Decision 80 gives to one), the one that holds any of
     /// `wordings`, else, when it holds none, the one Decision 80 keeps it
     /// for. `Err` when the wordings name none of them, or more than one, or
-    /// when a holder whose wordings are gone (forgotten, or emptied) may
-    /// have held one the found one does not: the review could be that
-    /// one's, and its wordings would come back on a live name.
+    /// when a holder's wordings are gone (forgotten, or emptied): it may
+    /// have held these too, the review could be its, and its wordings
+    /// would come back on a live name.
     pub fn holder(&self, alias: &str, wordings: &[&str]) -> Result<Option<&Identity>, ()> {
         let holders: Vec<&Identity> = self.identities.iter().filter(|i| i.names(alias)).collect();
         if holders.len() < 2 {
@@ -138,19 +138,16 @@ impl Mapping {
             let current = holders.iter().find(|i| i.alias == alias);
             return Ok(current.or(holders.first()).copied());
         }
-        let erased = holders.iter().any(|i| i.originals.is_empty());
+        // A holder whose wordings are gone may have used any of these: no
+        // wording tells the review is not its (review of #1672, finding 3).
+        if holders.iter().any(|i| i.originals.is_empty()) {
+            return Err(());
+        }
         let holding: Vec<&Identity> = (holders.into_iter())
             .filter(|i| i.originals.iter().any(|o| wordings.contains(&o.as_str())))
             .collect();
         match holding.as_slice() {
-            [one]
-                if !erased
-                    || wordings
-                        .iter()
-                        .all(|w| one.originals.iter().any(|o| o == w)) =>
-            {
-                Ok(Some(one))
-            }
+            [one] => Ok(Some(one)),
             _ => Err(()),
         }
     }
@@ -514,7 +511,9 @@ impl SavedReview {
     /// Every range lies on `source`'s character boundaries and holds what
     /// the review says is there, the lists searched by position are in
     /// source order, and every reference points at something saved, with
-    /// no loop (`mdoc_pii::saved::SavedReview::check`).
+    /// no loop (`mdoc_pii::saved::SavedReview::check`). No replaced
+    /// occurrence overlaps another: each is one edit of the text when its
+    /// alias is moved (review of #1672, finding 4).
     pub fn fits(&self, source: &str) -> bool {
         let holds = |range: &Range<usize>, text: &str| {
             fits(source, range) && source.get(range.clone()) == Some(text)
@@ -555,6 +554,7 @@ impl SavedReview {
                 .all(|exclusion| holds(&exclusion.range, &exclusion.original))
             && ordered(self.pending.iter().map(|c| &c.range).collect())
             && ordered(self.applied.iter().map(|a| &a.range).collect())
+            && (self.applied.windows(2)).all(|pair| pair[0].range.end <= pair[1].range.start)
             && ordered(self.assignments.iter().map(|a| &a.range).collect())
             && ordered(self.exclusions.iter().map(|e| &e.range).collect())
     }
@@ -584,7 +584,16 @@ impl SavedReview {
             let Some(key) = self.identity(identity).map(|i| read(&i.key)) else {
                 continue;
             };
-            if (notes.iter()).any(|(id, wording)| *wording == variant.original && *id == key) {
+            // Its own id, or one merged into it in the review: a note
+            // under a merged name reads through the merge (review of
+            // #1672, finding 5).
+            let absorbed = (self.policy.absorbed.iter())
+                .filter(|(id, _)| *id == identity)
+                .flat_map(|(_, keys)| keys)
+                .map(|key| read(key));
+            let keys: Vec<String> = std::iter::once(key).chain(absorbed).collect();
+            if (notes.iter()).any(|(id, wording)| *wording == variant.original && keys.contains(id))
+            {
                 let original = variant.original.clone();
                 taken.push((variant.id, candidate.range.clone(), original, identity));
             }
@@ -692,6 +701,35 @@ impl SavedReview {
                 .any(|step| self.original_of(step) == Some(wording))
     }
 
+    /// The identity that holds `original`, a wording of `identity`: that
+    /// one, unless a merge in the review folded into it an identity that
+    /// held `original` itself (`first`, the one its occurrence's first step
+    /// named, or one whose variant or primary wording it was), as `by_name`
+    /// refers it through the names merged in (review of #1672, finding 1).
+    /// The merge is a link: the group's name does not take the member's
+    /// wording.
+    fn member(&self, identity: u64, original: &str, first: Option<u64>) -> u64 {
+        let keys: Vec<&String> = (self.policy.absorbed.iter())
+            .filter(|(id, _)| *id == identity)
+            .flat_map(|(_, keys)| keys)
+            .collect();
+        let folded = |member: u64| {
+            member != identity
+                && (self.identities.iter()).any(|i| i.id == member && keys.contains(&&i.key))
+        };
+        let held = (self.variants.iter())
+            .filter(|v| v.original == original)
+            .map(|v| v.identity)
+            .chain(
+                (self.policy.primary.iter())
+                    .filter(|(_, wording)| wording == original)
+                    .map(|(id, _)| *id),
+            );
+        (first.into_iter().chain(held))
+            .find(|member| folded(*member))
+            .unwrap_or(identity)
+    }
+
     /// Each identity's wordings, as the review exported them to its
     /// mapping (`mdoc_pii::Review::export_identities_with_ids`): what its
     /// applied occurrences replaced, the wordings of its variants neither
@@ -717,7 +755,8 @@ impl SavedReview {
                 continue;
             };
             if let (true, Some(original)) = (step.identity != 0, self.original_of(applied.step)) {
-                hold(step.identity, original);
+                let first = self.first_step(applied.step).map(|s| s.identity);
+                hold(self.member(step.identity, original, first), original);
             }
         }
         for variant in &self.variants {
@@ -725,7 +764,7 @@ impl SavedReview {
                 continue;
             }
             if let Some(id) = (self.variant_identity(variant.id)).filter(|id| active.contains(id)) {
-                hold(id, &variant.original);
+                hold(self.member(id, &variant.original, None), &variant.original);
             }
         }
         for candidate in &self.pending {

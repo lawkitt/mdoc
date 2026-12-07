@@ -1055,18 +1055,13 @@ fn a_tokenless_reply_reads_a_zone_of_a_forgotten_or_folded_identity() {
 
 /// A v0.4.0 review's alias that several identities held (Decision 80)
 /// names the one whose wordings it holds; when they tell nothing, its
-/// document fails. So does one with a wording a live holder lacks while a
-/// forgotten holder may have held it (review of #1663, P1): it could be
-/// the forgotten one's, and its wordings must not come back on the live
-/// one.
+/// document fails.
 #[test]
 fn a_v0_4_0_alias_held_twice_names_by_its_wordings() {
     let mut x = person("x", "PERSON_1", &["Xenia"]);
     x.previous = vec!["PERSON_5".into()];
     let y = person("y", "PERSON_5", &["Yuri"]);
-    let mut k = person("k", "PERSON_8", &[]);
-    k.previous = vec!["PERSON_5".into()];
-    let names = mapping(vec![x, y, k]);
+    let names = mapping(vec![x, y]);
     let text = "PERSON_5 met PERSON_1.";
     let yuri = as_v0_4_0(review(
         text,
@@ -1102,13 +1097,56 @@ fn a_v0_4_0_alias_held_twice_names_by_its_wordings() {
     let d1 = admission(&answer, 0);
     assert_eq!(d1.name(local(&yuri, "PERSON_5")), Some(&"y".to_string()));
     assert_eq!(wordings(&answer.table, "x"), some(&["Xenia"]));
-    assert_eq!(wordings(&answer.table, "y"), some(&["Yuri"]));
-    let failed = |d: &str| Failed {
-        document: d.into(),
-        title: format!("Title {d}"),
-        reason: Reason::AliasHeldTwice("PERSON_5".into()),
+    assert_eq!(wordings(&answer.table, "y"), some(&["Yuri", "Yuri Kim"]));
+    assert_eq!(answer.failed, [held_twice("d2", "PERSON_5")]);
+}
+
+fn held_twice(document: &str, alias: &str) -> Failed {
+    Failed {
+        document: document.into(),
+        title: format!("Title {document}"),
+        reason: Reason::AliasHeldTwice(alias.into()),
+    }
+}
+
+/// A v0.4.0 review's alias a forgotten identity held too fails its
+/// document, whatever its wordings (reviews of #1663, P1, and #1672,
+/// finding 3): the forgotten one's wordings are gone, it may have used the
+/// same ones, so the review could be its, and its wordings must not come
+/// back on the live one. With no wording, nothing comes back: it names
+/// the alias's holder now.
+#[test]
+fn a_v0_4_0_alias_a_forgotten_identity_held_fails() {
+    let mut x = person("x", "PERSON_1", &["Xenia"]);
+    x.previous = vec!["PERSON_5".into()];
+    let y = person("y", "PERSON_5", &["Yuri"]);
+    let mut k = person("k", "PERSON_8", &[]);
+    k.previous = vec!["PERSON_5".into()];
+    let names = mapping(vec![x, y, k]);
+    let text = "PERSON_5 met PERSON_1.";
+    let with = |wordings: &[&str]| {
+        as_v0_4_0(review(
+            text,
+            &[
+                seen("", "PERSON_5", Category::Person, wordings),
+                seen("", "PERSON_1", Category::Person, &["Xenia"]),
+            ],
+        ))
     };
-    assert_eq!(answer.failed, [failed("d2"), failed("d3")]);
+    let owner = owner(
+        Some(project(&names, &[])),
+        &[
+            document("d1", Some("p"), 1, text, with(&["Yuri"])),
+            document("d2", Some("p"), 2, text, with(&["Yuri Kim", "Yuri"])),
+        ],
+        &[],
+    );
+    let answer = admitted(&owner);
+    assert_eq!(
+        answer.failed,
+        [held_twice("d1", "PERSON_5"), held_twice("d2", "PERSON_5")]
+    );
+    assert_eq!(wordings(&answer.table, "y"), some(&["Yuri"]));
 }
 
 /// A record the Vault's reader refuses (a required field missing or of

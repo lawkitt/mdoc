@@ -603,3 +603,173 @@ fn cues_are_read_as_format_3s() {
     let reasons: Vec<&Reason> = answer.failed.iter().map(|f| &f.reason).collect();
     assert_eq!(reasons, [&Reason::DoesNotOpen]);
 }
+
+/// Review of #1672, finding 1: an occurrence of a name merged into another
+/// in its review stays that name's, under its own wording, and shows its
+/// group's alias. The merge is a link: the group's name never takes the
+/// member's wording, so an Unmerge and a Forget of the member still reach
+/// it.
+#[test]
+fn a_merge_in_the_review_keeps_the_members_occurrence() {
+    let names = mapping(vec![
+        person("a", "PERSON_1", &["Ann"]),
+        linked(person("b", "PERSON_2", &["Bob"]), "a"),
+    ]);
+    let before = "PERSON_1 met PERSON_2.";
+    let mut text = String::new();
+    let saved = edited(
+        before,
+        &[
+            seen("a", "PERSON_1", Category::Person, &["Ann"]),
+            seen("b", "PERSON_2", Category::Person, &["Bob"]),
+        ],
+        |review, seeded| {
+            review.merge_identity(seeded[1], seeded[0]).unwrap();
+            let (plans, _) = review.merged_occurrences(&[(seeded[1], seeded[0])]);
+            text = review.rewrite(before, &plans, 0);
+        },
+    );
+    let answer = admitted(&project_of(&names, &[(&text, saved.clone())]));
+    assert_eq!(answer.failed, []);
+    let (_, d1) = &answer.documents[0];
+    let applied: Vec<_> = (d1.review.applied.iter())
+        .map(|a| (a.range.clone(), a.name.clone()))
+        .collect();
+    assert_eq!(applied, [(0..8, at("a", 0)), (13..21, at("b", 0))]);
+    assert_eq!(wordings(&answer.table, "a"), some(&["Ann"]));
+    assert_eq!(d1.review, oracle(&answer, 0, (&text, &saved), &[]));
+    // Unmerge Bob, then Forget him: his occurrence goes with him, and Ann
+    // keeps only her own.
+    let mut table = answer.table.clone();
+    let bob = table.names.iter_mut().find(|n| n.id == "b").unwrap();
+    bob.merged_into = None;
+    bob.wordings.iter_mut().for_each(|slot| *slot = None);
+    let review = opened(d1, &table);
+    let ann: Vec<_> = (review.applied().iter())
+        .filter(|a| a.step.original() == "Ann")
+        .map(|a| a.range.clone())
+        .collect();
+    assert_eq!(ann, vec![0..8]);
+    assert!(!restored(&review, &d1.markdown).contains("Bob"));
+}
+
+/// Review of #1672, finding 2: a forgotten document number's alias glued
+/// to its check digit in a machine-readable zone ("IDENTITY_12RUS…") has
+/// no wording to tell where it ends: its document fails, the converter
+/// does not panic, and a sibling converts. Standing alone, it is the
+/// forgotten name's erased occurrence, as any generated alias.
+#[test]
+fn a_forgotten_document_numbers_alias_in_a_zone_fails_its_document() {
+    let names = mapping(vec![
+        person("a", "PERSON_1", &["Anna Petrova"]),
+        identity("f", "IDENTITY_1", Category::Identity, &[]),
+    ]);
+    let zone = "PERSON_1\nIDENTITY_12RUS9104123F3102154<<<<<<<<<<<<<<06";
+    let fine = "PERSON_1 signed.";
+    let saved = review(
+        fine,
+        &[seen("a", "PERSON_1", Category::Person, &["Anna Petrova"])],
+    );
+    let zoned = review(
+        zone,
+        &[seen("a", "PERSON_1", Category::Person, &["Anna Petrova"])],
+    );
+    let owner = project_of(
+        &names,
+        &[
+            (zone, Value::Null),
+            (zone, zoned),
+            (fine, saved),
+            ("IDENTITY_1 was hers.", Value::Null),
+        ],
+    );
+    let answer = admitted(&owner);
+    let failed: Vec<_> = (answer.failed.iter())
+        .map(|f| f.document.as_str())
+        .collect();
+    assert_eq!(failed, ["d1", "d2"], "{:?}", answer.failed);
+    let converted: Vec<_> = (answer.documents.iter())
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert_eq!(converted, ["d3", "d4"]);
+    let applied: Vec<_> = (answer.documents[1].1.review.applied.iter())
+        .map(|a| (a.range.clone(), a.name.clone()))
+        .collect();
+    assert_eq!(applied, [(0..10, at("f", 0))]);
+}
+
+/// Review of #1672, finding 4: a saved review whose replaced occurrences
+/// overlap does not fit its text: its document fails, the converter does
+/// not panic moving them, and a sibling converts.
+#[test]
+fn a_review_whose_occurrences_overlap_fails_its_document() {
+    let names = mapping(vec![
+        person("a", "PERSON_1", &["Anna Petrova"]),
+        linked(person("b", "PERSON_12", &["A. Petrova"]), "a"),
+    ]);
+    let text = "PERSON_12 met PERSON_1.";
+    let saved = review(
+        text,
+        &[
+            seen("a", "PERSON_1", Category::Person, &["Anna Petrova"]),
+            seen("b", "PERSON_12", Category::Person, &["A. Petrova"]),
+        ],
+    );
+    let mut overlapping = saved.clone();
+    let mut twice = overlapping["applied"][0].clone();
+    twice["id"] = 99.into();
+    overlapping["applied"]
+        .as_array_mut()
+        .unwrap()
+        .insert(1, twice);
+    let answer = admitted(&project_of(&names, &[(text, overlapping), (text, saved)]));
+    let failed: Vec<_> = (answer.failed.iter())
+        .map(|f| (f.document.as_str(), f.reason.clone()))
+        .collect();
+    assert_eq!(failed, [("d1", Reason::DoesNotFit)]);
+    let converted: Vec<_> = (answer.documents.iter())
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert_eq!(converted, ["d2"]);
+}
+
+/// Review of #1672, finding 5: a Not a name note under a name merged into
+/// another in the review takes off its wording's pending mentions, which
+/// go to the group's identity now: the note reads through the merge.
+#[test]
+fn a_merged_names_note_takes_its_mentions_off() {
+    let mut names = mapping(vec![
+        person("a", "PERSON_1", &["Ann"]),
+        linked(person("b", "PERSON_2", &["Bob"]), "a"),
+    ]);
+    names.not_names.push(mdoc_vault::NotName {
+        document: "d1".into(),
+        identity: "b".into(),
+        wording: "Bobby".into(),
+    });
+    let text = "PERSON_1 met PERSON_2 and Bobby.";
+    let mut merged = String::new();
+    let saved = edited(
+        text,
+        &[
+            seen("a", "PERSON_1", Category::Person, &["Ann"]),
+            seen("b", "PERSON_2", Category::Person, &["Bob", "Bobby"]),
+        ],
+        |review, seeded| {
+            review.merge_identity(seeded[1], seeded[0]).unwrap();
+            let (plans, _) = review.merged_occurrences(&[(seeded[1], seeded[0])]);
+            merged = review.rewrite(text, &plans, 0);
+        },
+    );
+    let pending = saved["pending"].as_array().map_or(0, Vec::len);
+    assert_eq!(pending, 1, "{saved:#}");
+    let answer = admitted(&project_of(&names, &[(&merged, saved)]));
+    assert_eq!(answer.failed, []);
+    let (_, d1) = &answer.documents[0];
+    assert!(d1.review.pending.is_empty(), "{:?}", d1.review.pending);
+    let exclusions: Vec<_> = (d1.review.exclusions.iter())
+        .map(|e| (&merged[e.range.clone()], e.silent))
+        .collect();
+    assert_eq!(exclusions, [("Bobby", true)]);
+    assert_eq!(wordings(&answer.table, "b"), some(&["Bob"]));
+}
