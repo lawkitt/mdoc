@@ -577,3 +577,50 @@ fn a_stale_write_in_the_same_place_is_refused() {
     assert_eq!(written.markdown, "PERSON_1 wrote again.");
     assert!(written.revision > newer.revision);
 }
+
+/// #1732: only what a save writes over conflicts. A phone's check, counts
+/// or notes since the tab opened leave its save free; a newer review alone
+/// refuses it, as newer text does.
+#[test]
+fn only_newer_text_or_review_refuses_a_stale_write() {
+    let folder = Folder::new();
+    let (mine, theirs) = (folder.open(), folder.open());
+    let id = new_document(&mine, None, "Letter", "PERSON_1 wrote.");
+    let opened = mine.document(&id).unwrap().revision;
+    theirs
+        .update_document(&id, |d| {
+            d.names_checked_by_hand = true;
+            d.counts = Some(mdoc_vault::ReviewCounts {
+                proposed: 1,
+                replaced: 0,
+                kept: 0,
+            });
+        })
+        .unwrap();
+    theirs.set_notes(&id, "Call the landlord.".into()).unwrap();
+    let written = mine
+        .update_document_at(&id, None, opened, |d| {
+            d.markdown = "PERSON_1 wrote again.".into()
+        })
+        .unwrap();
+    assert_eq!(written.markdown, "PERSON_1 wrote again.");
+    assert_eq!(written.notes, "Call the landlord.");
+
+    let review = mdoc_pii::saved::v3::SavedReview {
+        awaiting_discovery: true,
+        ..Default::default()
+    };
+    let newer = theirs
+        .update_document(&id, |d| d.review = Some(review.clone()))
+        .unwrap();
+    let stale = mine.update_document_at(&id, None, written.revision, |d| {
+        d.markdown = "PERSON_1 wrote a third time.".into();
+        d.review = None;
+    });
+    assert!(matches!(stale, Err(VaultError::Changed)));
+    let after = mine.document(&id).unwrap();
+    assert_eq!(
+        (after.revision, after.review),
+        (newer.revision, Some(review))
+    );
+}

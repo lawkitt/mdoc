@@ -317,8 +317,15 @@ impl DocumentSession {
         {
             return Ok(false);
         }
-        if let Some(id) = document.vault.as_ref().and_then(|p| p.id.as_ref()) {
-            vault.delete_document(id.clone())?;
+        // Another handle's newer text or review stays (#1732): the
+        // session keeps its document, and its save is refused.
+        if let Some(place) = &document.vault
+            && let Some(id) = &place.id
+        {
+            let _writes = vault.lock_writes();
+            if !vault.store().delete_document_at(id, place.revision)? {
+                return Ok(false);
+            }
         }
         *guard = None;
         Ok(true)
@@ -710,7 +717,7 @@ impl Pending {
         let store = vault.store();
         let id = self.place.id.clone().ok_or_else(changed_elsewhere)?;
         let stored = store.document(&id)?;
-        if stored.revision != self.place.revision || stored.project != self.place.project {
+        if stored.content_revision > self.place.revision || stored.project != self.place.project {
             return Err(changed_elsewhere());
         }
         // Another handle may write between the check above and the one

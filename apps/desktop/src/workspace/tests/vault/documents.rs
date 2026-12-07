@@ -911,11 +911,8 @@ fn a_desktop_save_drops_the_counts_of_the_review_it_replaces(cx: &mut TestAppCon
         replaced: 1,
         kept: 0,
     };
-    let phone = vault.update_document(&id, |d| d.counts = Some(counts));
+    (vault.update_document(&id, |d| d.counts = Some(counts))).unwrap();
     active(&tabs, cx).update(cx, |view, cx| {
-        // The tab opened after the phone's save: one open across it is
-        // refused (#1732).
-        view.session.document.revision = phone.unwrap().revision;
         view.editor.update(cx, |editor, cx| {
             editor.set_text(String::from("# Note, edited"), cx)
         });
@@ -1275,5 +1272,58 @@ fn an_older_tab_never_writes_over_a_newer_save(cx: &mut TestAppContext) {
             after.review.is_none()
         ),
         (newer.revision, "Their newer text.", true)
+    );
+}
+
+/// Two tabs of one document, one showing other text, as a create that
+/// binds its tab after the sidebar opened its row leaves them: a save
+/// from one never hands the other its revision, so the other's next
+/// autosave is refused, not written over the first's (#1732).
+#[gpui::test]
+fn a_save_never_gives_its_revision_to_a_tab_with_other_text(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, _) = vault_with_lease(dir.path());
+    let root = dir.path().to_path_buf();
+    let (tabs, cx) = boot_home_with(cx, session, move |tabs, _, _| {
+        tabs.use_vault(open_vault(&root))
+    });
+    settle(cx);
+    let lease = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    let (id, opened) =
+        active(&tabs, cx).read_with(cx, |view, _| match view.session.document.id() {
+            Some(DocumentId::Vault(id)) => (id, view.session.document.revision),
+            other => panic!("not in the Vault: {other:?}"),
+        });
+    // The late tab: its own older text, bound to the Lease as it opened.
+    tabs.update_in(cx, |tabs, window, cx| tabs.new_tab(window, cx));
+    cx.simulate_input("Older text.");
+    settle(cx);
+    let late = cx.update(|_, cx| tabs.read(cx).tabs.active());
+    active(&tabs, cx).update(cx, |view, cx| {
+        let text = view.editor.read(cx).text().to_string();
+        view.session.document = mdoc_store::document::Document::in_vault(id.clone(), text, opened);
+    });
+
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(lease, window, cx));
+    settle(cx);
+    cx.simulate_input("newer ");
+    settle(cx);
+    let written = vault(&tabs, cx).document(id.as_str()).unwrap();
+    assert!(written.markdown.contains("newer "), "{}", written.markdown);
+
+    tabs.update_in(cx, |tabs, window, cx| tabs.activate(late, window, cx));
+    settle(cx);
+    cx.simulate_input(" stale");
+    settle(cx);
+    cx.update(|_, cx| {
+        let tabs = tabs.read(cx);
+        let notice = tabs.notices.message().unwrap();
+        assert!(notice.contains("changed the document"), "{notice}");
+        assert!(tabs.tabs.unsaved.contains(&late), "its edit is in no file");
+    });
+    let after = vault(&tabs, cx).document(id.as_str()).unwrap();
+    assert_eq!(
+        (after.revision, after.markdown.as_str()),
+        (written.revision, written.markdown.as_str())
     );
 }

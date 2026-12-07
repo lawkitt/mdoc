@@ -187,32 +187,15 @@ impl Workspace {
         };
         let notes = view.read(cx).notes.text().to_string();
         view.update(cx, |view, _| view.notes.queued(notes.clone()));
-        // Over the revision it read: a tab that read that one reads the
-        // one written, which changed only its notes (#1706).
-        let mut over = None;
-        let written = vault.update_document(document.as_str(), |stored| {
-            over = Some(stored.revision);
-            stored.notes.clone_from(&notes);
-        });
-        match &written {
+        match vault.set_notes(document.as_str(), notes.clone()) {
             // Deleted meanwhile: nothing to keep them with, and nothing to
             // write them again (a quit would ask forever).
             Ok(_) | Err(mdoc_vault::VaultError::NotFound { .. }) => {
-                let moved_on = (written.as_ref().ok())
-                    .zip(over)
-                    .map(|(w, over)| (over, w.revision));
                 for view in self.tabs.iter().filter_map(|tab| tab.view()) {
                     view.update(cx, |view, _| {
-                        let document = &mut view.session.document;
-                        if !document.is(&target) {
-                            return;
+                        if view.session.document.is(&target) {
+                            view.notes.mark_saved(notes.clone());
                         }
-                        if let Some((over, revision)) = moved_on
-                            && document.revision == over
-                        {
-                            document.revision = revision;
-                        }
-                        view.notes.mark_saved(notes.clone());
                     });
                 }
             }
@@ -232,8 +215,8 @@ impl Workspace {
                 let name = (tab.and_then(|tab| self.tabs.get(tab)?.view().cloned()))
                     .map(|view| view.read(cx).display_name());
                 self.notices.post(match name {
-                    Some(name) => text::notes_not_saved(&name, error),
-                    None => text::closed_notes_not_saved(error),
+                    Some(name) => text::notes_not_saved(&name, &error),
+                    None => text::closed_notes_not_saved(&error),
                 });
             }
         }
@@ -704,12 +687,18 @@ impl Workspace {
                 Box::new(vault_save(view, text, review, cx))
             })
         };
-        let captured = Captured { document, save };
+        let captured = Captured {
+            document,
+            tab: id,
+            save,
+        };
         Ok(captured.writes().then_some(captured))
     }
 
     /// What `captured` wrote is the Vault's now: every tab showing its
-    /// document learns it.
+    /// document learns it. Only the tab it was read from, and one showing
+    /// the same text, take its revision: another with other text would
+    /// write over it unseen (#1732).
     pub(super) fn commit_captured(
         &mut self,
         captured: &Captured,
@@ -731,11 +720,13 @@ impl Workspace {
             }
             self.tabs.unsaved.remove(&tab);
             let member = view.update(cx, |view, cx| {
+                if tab == captured.tab || *view.editor.read(cx).text() == save.markdown {
+                    view.session.document.revision = revision;
+                }
                 view.session.document.saved = save.markdown.clone();
                 view.session.document.review = save.review.clone();
                 view.session.document.ready = save.ready;
                 view.session.document.scanned |= save.ready;
-                view.session.document.revision = revision;
                 view.session.write_due = false;
                 if let Some(title) = &save.title {
                     view.session.name = Some(title.clone());

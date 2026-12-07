@@ -670,10 +670,12 @@ impl Vault {
     }
 
     /// [`Self::update_document`] of the document while it is in
-    /// `project` (`None`: Unfiled) at `revision`, the one its writer read
-    /// or last wrote, checked under the write lock (#1706): `Moved` once
-    /// another handle moved it, `Changed` once anything else wrote it
-    /// since, and nothing written.
+    /// `project` (`None`: Unfiled) and its Markdown and review are as at
+    /// `revision`, the one its writer read or last wrote, checked under
+    /// the write lock (#1706, #1732): `Moved` once another handle moved
+    /// it, `Changed` once another wrote its Markdown or review since, and
+    /// nothing written. A write of only its notes, counts or checks
+    /// since is no conflict.
     pub fn update_document_at(
         &self,
         id: &str,
@@ -689,7 +691,7 @@ impl Vault {
         if stored.project.as_deref() != project {
             return Err(VaultError::Moved);
         }
-        if stored.revision != revision {
+        if stored.content_revision > revision {
             return Err(VaultError::Changed);
         }
         self.update_locked(&lock, id, change)
@@ -715,6 +717,25 @@ impl Vault {
         }
         let lock = self.write_lock()?;
         self.delete_document_locked(&lock, id)
+    }
+
+    /// [`Self::delete_document`] for a writer that read revision
+    /// `revision`: checked under the write lock, so Markdown or a review
+    /// written since by another handle is never deleted (#1732).
+    /// `Ok(false)` when it was, and nothing is deleted.
+    pub fn delete_document_at(&self, id: &str, revision: u64) -> Result<bool, VaultError> {
+        if !is_id(id) {
+            return Err(VaultError::InvalidId);
+        }
+        let lock = self.write_lock()?;
+        self.rescan()?;
+        match self.load_record::<Document>(id) {
+            Ok(stored) if stored.content_revision > revision => return Ok(false),
+            Err(VaultError::Io(error)) => return Err(VaultError::Io(error)),
+            _ => {}
+        }
+        self.delete_document_locked(&lock, id)?;
+        Ok(true)
     }
 
     /// [`Self::delete_document`] of each of `ids`, only while every one
@@ -1337,6 +1358,7 @@ fn new_document(id: String, new: NewDocument, original: Option<Original>) -> Doc
         created: now,
         updated: now,
         revision: 1,
+        content_revision: 1,
         markdown: new.markdown,
         unconverted,
         scanned: false,

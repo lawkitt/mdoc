@@ -732,13 +732,7 @@ fn a_write_of_new_text_takes_back_a_phones_names_check(cx: &mut TestAppContext) 
     tabs.update_in(cx, |tabs, window, cx| tabs.autosave(id, window, cx));
     cx.run_until_parked();
     let vault = vault(&tabs, cx);
-    let phone = vault.update_document(document.as_str(), |d| d.names_checked_by_hand = true);
-    // The tab opened after the phone's check: one open across it is
-    // refused (#1732).
-    let view = active(&tabs, cx);
-    view.update(cx, |view, _| {
-        view.session.document.revision = phone.unwrap().revision
-    });
+    (vault.update_document(document.as_str(), |d| d.names_checked_by_hand = true)).unwrap();
     let checked = || {
         vault
             .document(document.as_str())
@@ -747,6 +741,7 @@ fn a_write_of_new_text_takes_back_a_phones_names_check(cx: &mut TestAppContext) 
     };
 
     // A review change alone: the text is as it was.
+    let view = active(&tabs, cx);
     view.update(cx, |view, cx| {
         let text = view.editor.read(cx).text().to_owned();
         let start = text.find("met").unwrap();

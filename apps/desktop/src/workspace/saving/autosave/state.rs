@@ -80,6 +80,8 @@ pub(in crate::workspace) enum Ran {
 /// queue: its text, review and names when they changed.
 pub(in crate::workspace) struct Captured {
     pub(super) document: VaultId,
+    /// The tab it was read from.
+    pub(super) tab: u64,
     pub(super) save: Option<Box<Save>>,
 }
 

@@ -928,6 +928,31 @@ fn a_new_document_follows_its_first_line_and_goes_when_empty() {
     assert!(empty.snapshot().is_err());
 }
 
+/// An empty new document another handle wrote text into since this
+/// session read it stays: leaving it deletes nothing, and the session
+/// keeps it (#1732).
+#[test]
+fn an_empty_document_with_newer_text_elsewhere_is_never_discarded() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = DocumentSession::new();
+    session
+        .import_text_as(String::new(), "New document".into(), DocumentOrigin::New)
+        .unwrap();
+    let saved = session.save_into_vault(vault.clone()).unwrap();
+    let other = mdoc_vault::Vault::open(scratch.path().join("vault"), &KEY).unwrap();
+    other
+        .update_document(&saved.id, |d| d.markdown = "Typed on the desktop.".into())
+        .unwrap();
+
+    assert!(!session.discard_if_empty_in_vault(vault.clone()).unwrap());
+    assert_eq!(
+        vault.store().document(&saved.id).unwrap().markdown,
+        "Typed on the desktop."
+    );
+    assert!(session.snapshot().is_ok());
+}
+
 /// A save never overwrites a change another write made to the record since
 /// this session read it (a rename elsewhere): it is refused until the
 /// document is opened again.
