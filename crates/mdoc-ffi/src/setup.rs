@@ -250,7 +250,7 @@ impl Setup {
         install_file(&pinned, Path::new(&downloaded), &target)?;
         if model.ocr().is_none() {
             // The encoder is re-saved with its weights beside it (#905); a
-            // failure keeps the verified file, and the next scan retries.
+            // failure keeps the verified file, which still loads.
             if let Err(error) =
                 mdoc_detect::convert_at(&self.folder(model), PiiModel::Fp16, &|| Ok(()))
             {
