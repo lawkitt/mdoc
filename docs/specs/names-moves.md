@@ -69,11 +69,13 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
 - Any other, a name on a merge link or one only an assignment refers to,
   comes with no wording: an alias and a link, which arrives, when new,
   as a name with no slot. No wording crosses that the document and its
-  replies do not use, and a move and its move back add no name and no
-  wording to the table the document left.
+  replies do not use, and a move and its move back add no wording to the
+  table the document left.
 - A forgotten name comes with `forgotten` set, its `slots` and no link.
   So a move and its move back can grow the erased count of a name
-  forgotten where the document left; no wording crosses (Decision 104).
+  forgotten where the document left, and a name forgotten in either
+  table since the move comes back forgotten under a fresh id
+  ([Undo](names-move-undo.md#undo)); no wording crosses (Decision 104).
 - `translated` maps every reference and gives each applied occurrence the
   alias its name shows where it goes, a forgotten name's included, moving
   the positions after it. It sets an exclusion's `name` to `None` when
