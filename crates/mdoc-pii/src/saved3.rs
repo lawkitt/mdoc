@@ -1018,8 +1018,7 @@ impl SavedReview {
         // rewrites never becomes one (Decision 97).
         let labels: Vec<Option<Vec<Label>>> = (self.wordings.iter())
             .map(|wording| {
-                (wording.cues.as_ref())
-                    .map(|cues| cues.iter().map(|cue| cue.label(text)).collect())
+                (wording.cues.as_ref()).map(|cues| cues.iter().map(|cue| cue.label(text)).collect())
             })
             .collect();
         for wording in &mut self.wordings {

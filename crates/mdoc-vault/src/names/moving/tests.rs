@@ -438,10 +438,17 @@ fn a_seed_with_no_slot_of_its_spelling_comes_without_a_wording() {
     });
     let to = table(vec![name("a", "PERSON_7", Person, &[""])]);
     let carry = moved(&review, &[], &from, to, None).unwrap();
-    let seed = carry.review.wordings[0].seed.clone().expect("its seed stays");
+    let seed = carry.review.wordings[0]
+        .seed
+        .clone()
+        .expect("its seed stays");
     assert_eq!(seed.name, "fresh1", "the seed follows its name");
     let comes = carry.table.name("fresh1").expect("the seed's name came");
-    assert_eq!(comes.wordings, Vec::<Option<String>>::new(), "no wording came");
+    assert_eq!(
+        comes.wordings,
+        Vec::<Option<String>>::new(),
+        "no wording came"
+    );
     let wordings: Vec<&str> = (carry.table.names.iter())
         .flat_map(|name| name.wordings.iter().flatten())
         .map(String::as_str)
@@ -486,7 +493,10 @@ fn a_seed_holding_its_spelling_comes_with_it() {
         surname: false,
     });
     let carry = moved(&review, &[], &from, NamesTable::default(), None).unwrap();
-    let seed = carry.review.wordings[0].seed.clone().expect("its seed stays");
+    let seed = carry.review.wordings[0]
+        .seed
+        .clone()
+        .expect("its seed stays");
     let comes = carry.table.name(&seed.name).expect("the seed's name came");
     let spelling = comes.wordings.get(seed.wording as usize).cloned().flatten();
     assert_eq!(spelling.as_deref(), Some("A. Adams"));

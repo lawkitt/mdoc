@@ -636,10 +636,7 @@ fn a_cue_at_an_exclusion_comes() {
     let exclusions: Vec<_> = review.exclusions.iter().map(|e| e.range.clone()).collect();
     assert_eq!(exclusions, [16..21]);
     let cues: Vec<_> = review.wordings.iter().map(|w| w.cues.clone()).collect();
-    assert!(
-        cues.contains(&Some(vec![v3::Cue::Before(16)])),
-        "{cues:?}"
-    );
+    assert!(cues.contains(&Some(vec![v3::Cue::Before(16)])), "{cues:?}");
 }
 
 /// A spelling the user moved to another name keeps the name it came
