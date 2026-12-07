@@ -2249,6 +2249,44 @@ fn a_names_list_reloads_what_another_handle_changed() {
     assert!(!vault.reload_names(project.id.clone()).unwrap());
 }
 
+/// #1642, Decision 34: the names a Project's documents refer to, as
+/// saved; a name only a deleted document used is in use no more.
+#[test]
+fn names_in_use_are_the_ones_the_projects_documents_refer_to() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob.",
+        &["Ann Lee"],
+        "One",
+    );
+    let (_, second) = saved(
+        &vault,
+        Some(&project.id),
+        "Cy Moss left.",
+        &["Cy Moss"],
+        "Two",
+    );
+    let id = |alias: &str| {
+        let names = vault.project_names(project.id.clone()).unwrap();
+        names.into_iter().find(|n| n.alias == alias).unwrap().id
+    };
+    let (ann, cy) = (id("PERSON_1"), id("PERSON_2"));
+    let mut both = vec![ann.clone(), cy];
+    both.sort();
+    assert_eq!(vault.names_in_use(project.id.clone()).unwrap(), both);
+    vault.delete_document(second.id).unwrap();
+    assert_eq!(vault.names_in_use(project.id.clone()).unwrap(), [ann]);
+    assert_eq!(vault.project_names(project.id.clone()).unwrap().len(), 2);
+    assert!(matches!(
+        vault.names_in_use("../x".into()),
+        Err(crate::vault::TableRefusal::Store { .. })
+    ));
+}
+
 /// #1642, Decision 27: a rename to an alias another handle gave a name
 /// since is refused as held, by that name, though the review hadn't read
 /// it yet.

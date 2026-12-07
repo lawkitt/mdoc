@@ -88,6 +88,7 @@ final class ProjectNamesTests: XCTestCase {
         let project: ProjectID
         let names: CoreNames
         let storage: MdocStorage
+        let library: RealLibrary
 
         func id(_ alias: String) throws -> String {
             try XCTUnwrap(names.names().first { $0.alias == alias }?.id, alias)
@@ -117,13 +118,13 @@ final class ProjectNamesTests: XCTestCase {
             core: core, storage: storage,
             background: NoBackgroundContinuation(), downloader: FakeModelDownloader(seconds: 0),
             network: FakeNetwork(.wifi), preferences: Fixture.preferences())
-        return Table(app: app, project: project, names: CoreNames(vault: library.vault, project: project), storage: storage)
+        return Table(app: app, project: project, names: CoreNames(vault: library.vault, project: project), storage: storage,
+                     library: library)
     }
 
     /// The list reads the table the review made: every name with its
-    /// wordings and link, and the duplicate across categories. The core
-    /// can't tell yet which names a document refers to, so no row shows
-    /// Unused.
+    /// wordings and link, and the duplicate across categories. The letter
+    /// refers to each, so no row shows Unused.
     func testTheListReadsTheVaultsTable() throws {
         let table = try table()
         let names = try table.names.names()
@@ -135,6 +136,21 @@ final class ProjectNamesTests: XCTestCase {
         XCTAssertEqual(try row(rows, table.id("PERSON_2")).members.map(\.alias), ["PERSON_3"])
         XCTAssertEqual(try row(rows, table.id("PERSON_1")).duplicates.map(\.other.alias), ["ORG_2"])
         XCTAssertFalse(rows.contains(where: \.unused))
+    }
+
+    /// Once no document of the Project refers to a name, its row shows
+    /// Unused (Decision 34): here the letter that used them all is deleted.
+    func testANameNoDocumentUsesShowsAsUnused() throws {
+        let table = try table()
+        let library = table.app.library
+        XCTAssertFalse(try library.nameRows(of: table.project).get().contains(where: \.unused))
+        library.refresh()
+        let letter = try XCTUnwrap(library.documents(in: table.project).first?.id)
+        try table.library.deleteDocument(letter)
+        library.refresh()
+        let rows = try library.nameRows(of: table.project).get()
+        XCTAssertFalse(rows.isEmpty, "the names stay the Project's")
+        XCTAssertTrue(rows.allSatisfy(\.unused))
     }
 
     /// Each action changes the table, and a refused one comes back as the

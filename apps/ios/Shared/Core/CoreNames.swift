@@ -24,10 +24,12 @@ final class CoreNames: ProjectNames {
         }
     }
 
-    /// Every name, so no row shows Unused: the core can't tell yet which
-    /// names a saved document refers to.
+    /// The names the Project's documents refer to, as their last saves
+    /// recorded them (Decision 34).
     func namesInUse() throws -> Set<String> {
-        Set(try names().map(\.id))
+        var used: [String] = []
+        try refused { used = try vault.namesInUse(projectId: project) }
+        return Set(used)
     }
 
     func rename(_ name: String, to alias: String) throws {
