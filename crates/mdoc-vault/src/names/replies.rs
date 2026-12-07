@@ -4,14 +4,11 @@
 //! primary wording of the group its name shows in; and every wording a
 //! document's text is checked against (docs/specs/names-saved.md).
 use super::NamesTable;
-use crate::{
-    mapping::ReplyMap,
-    records::{NameToken, Reply},
-};
+use crate::records::{NameToken, Reply};
 use mdoc_pii::{
     Category,
     names::NameId,
-    restore::{ExportedIdentity, RestoreMap},
+    restore::{ExportedIdentity, RestoreMap, RestoredText},
 };
 use std::{collections::HashMap, sync::Arc};
 
@@ -186,30 +183,30 @@ impl NamesTable {
         groups
     }
 
-    /// What `reply` restores with from this table: each token as the
-    /// primary wording of the group its name shows in, under the alias
-    /// the token holds. A token of a forgotten or unknown name, or of a
-    /// group with no wording, names no one.
-    pub fn reply_map(&self, reply: &Reply) -> ReplyMap {
+    /// `reply` restored from this table: each token as the primary
+    /// wording of the group its name shows in, under the alias the token
+    /// holds. A token of a forgotten or unknown name, or of a group with
+    /// no wording, names no one.
+    pub fn restore_reply(&self, reply: &Reply) -> RestoredText {
         match &reply.tokens {
-            Some(tokens) => self.tokens_map(&reply.markdown, tokens),
-            None => ReplyMap::empty(),
+            Some(tokens) => self.restore_tokens(&reply.markdown, tokens),
+            None => RestoreMap::new(Vec::new()).restore_in_place(&reply.markdown),
         }
     }
 
-    /// What `markdown` would restore with saved now: [`Self::reply_map`]
+    /// `markdown` restored as it would be saved now: [`Self::restore_reply`]
     /// of its [`Self::name_tokens`], for a reply not saved yet.
-    pub fn preview_map(&self, markdown: &str) -> ReplyMap {
-        self.tokens_map(markdown, &self.name_tokens(markdown))
+    pub fn restore_preview(&self, markdown: &str) -> RestoredText {
+        self.restore_tokens(markdown, &self.name_tokens(markdown))
     }
 
-    fn tokens_map(&self, markdown: &str, tokens: &[NameToken]) -> ReplyMap {
+    fn restore_tokens(&self, markdown: &str, tokens: &[NameToken]) -> RestoredText {
         let mut used: Vec<ExportedIdentity> = Vec::new();
         // Each name read once, each group exported once: a reply may hold
         // one alias thousands of times.
         let mut read: HashMap<&str, Option<usize>> = HashMap::new();
         let mut groups: HashMap<&str, Option<usize>> = HashMap::new();
-        let read = (tokens.iter())
+        let read: Vec<_> = (tokens.iter())
             .map(|token| {
                 let index = token.name.as_deref().and_then(|id| {
                     *read.entry(id).or_insert_with(|| {
@@ -235,7 +232,7 @@ impl NamesTable {
                 (token.start..token.end, index)
             })
             .collect();
-        ReplyMap::read(RestoreMap::new(used), read)
+        RestoreMap::new(used).restore_read(markdown, &read)
     }
 }
 

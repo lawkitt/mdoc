@@ -298,14 +298,12 @@ fn restore_text(
         SharedFrom::Document { id } => mdoc_vault::ReplyOwner::Document(id.clone()),
     };
     let table = store.names_table(&owner)?;
-    let map = table.preview_map(markdown);
-    Ok(restored(map.restore(markdown), &table))
+    Ok(restored(table.restore_preview(markdown), &table))
 }
 
 fn restore(store: &impl Replies, id: &str) -> Result<RestoredReply, CoreError> {
     let (reply, table) = store.reply_names(id)?;
-    let map = table.reply_map(&reply);
-    Ok(restored(map.restore(&reply.markdown), &table))
+    Ok(restored(table.restore_reply(&reply), &table))
 }
 
 /// A reply restored with the names its tokens name. Copy and Share follow

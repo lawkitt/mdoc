@@ -1,6 +1,6 @@
 //! Saved replies' actions: saving a reply from its box or Paste AI Reply,
 //! showing, refreshing, copying, promoting and deleting it on the Reply page.
-use crate::workspace::replies::{ReplyPage, ReplySave, reply_detail, text};
+use crate::workspace::replies::{ReplyPage, ReplySave, reply_detail, text, unrestored};
 use crate::workspace::{
     Workspace,
     saving::autosave::Write,
@@ -11,7 +11,7 @@ use crate::{review::SavedReplyRow, ui::style};
 use gpui::{Context, PromptLevel, Window, prelude::*};
 use mdoc_pii::restore::RestoredText;
 use mdoc_store::document_id::VaultId;
-use mdoc_vault::{Reply, ReplyMap, ReplyOwner, SharedFrom, VaultError};
+use mdoc_vault::{Reply, ReplyOwner, SharedFrom, VaultError};
 
 impl Workspace {
     /// The reply in tab `tab`'s box settled, or Open reply asked for it:
@@ -334,18 +334,19 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Reply `reply` as stored now, with what it restores with: its
-    /// Markdown, its tokens and its owner's table as one moment's.
-    pub(in crate::workspace) fn reply_restore_map(
+    /// Reply `reply` as stored now, restored: its tokens read against its
+    /// owner's table, its Markdown, its tokens and that table as one
+    /// moment's.
+    pub(in crate::workspace) fn restored_reply(
         &self,
         reply: &Reply,
-    ) -> Result<(Reply, ReplyMap), VaultError> {
+    ) -> Result<(Reply, RestoredText), VaultError> {
         let Some(vault) = self.vault.vault() else {
-            return Ok((reply.clone(), ReplyMap::empty()));
+            return Ok((reply.clone(), unrestored(&reply.markdown)));
         };
         let (reply, table) = vault.reply_names(&reply.id)?;
-        let map = table.reply_map(&reply);
-        Ok((reply, map))
+        let restored = table.restore_reply(&reply);
+        Ok((reply, restored))
     }
 
     /// Restore the shown reply again when it or the names it binds changed.
@@ -356,16 +357,14 @@ impl Workspace {
         let Ok(reply) = &page.loaded else {
             return;
         };
-        let (reply, map) = match self.reply_restore_map(reply) {
+        let (reply, restored) = match self.restored_reply(reply) {
             Ok(read) => read,
             // Its owner is gone: nothing restores.
-            Err(_) => (reply.clone(), ReplyMap::empty()),
+            Err(_) => (reply.clone(), unrestored(&reply.markdown)),
         };
-        let made_from = (map.identities().to_vec(), reply.markdown.clone());
-        if page.made_from.as_ref() == Some(&made_from) {
+        if page.made_from.as_ref() == Some(&restored) {
             return;
         }
-        let restored = map.restore(&reply.markdown);
         let theme = self.window.theme.get();
         let marks = crate::review::reply_marks(&restored, theme);
         let page = self.reply_page.as_mut().unwrap();
@@ -378,8 +377,8 @@ impl Workspace {
             editor.set_annotations(revision, marks, cx);
         });
         page.next = page.next.min(restored.unresolved.len());
+        page.made_from = Some(restored.clone());
         page.restored = restored;
-        page.made_from = Some(made_from);
         page.loaded = Ok(reply);
         cx.notify();
     }

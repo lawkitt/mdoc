@@ -7,7 +7,6 @@ use crate::{
     clock::now,
     is_id,
     manifest::{Entry, Record, reply_path},
-    mapping::{Bound, ReplyMap},
     names::{self, Incoming, NamesTable, Owner, Uses, admit},
     new_id,
     records::{
@@ -16,7 +15,7 @@ use crate::{
     },
 };
 use mdoc_pii::{names::NameError, restore::RestoredText};
-use std::{collections::HashSet, io, path::PathBuf};
+use std::{io, path::PathBuf};
 
 /// The Restore extension's handle (#1091 Decision 20): it reads the
 /// manifest, Projects and Documents, and writes nothing but new AI Reply
@@ -143,14 +142,6 @@ impl Vault {
         self.save_bound_locked(&lock, new, tokens)
     }
 
-    /// [`Self::save_reply`] of a reply whose tab says what each of its
-    /// tokens meant (`bound`): kept as it is, never read again against the
-    /// stored table.
-    pub fn save_reply_bound(&self, new: NewReply, bound: &Bound) -> Result<Reply, VaultError> {
-        let lock = self.write_lock()?;
-        self.save_bound_locked(&lock, new, bound.name_tokens())
-    }
-
     /// Save an AI Reply to text shared from `from`, owned as #1091
     /// Decision 4 has it: one shared from a Document in a Project is the
     /// Project's, one from an Unfiled Document is that Document's, which
@@ -164,26 +155,9 @@ impl Vault {
         source_app: Option<String>,
         markdown: String,
     ) -> Result<Reply, VaultError> {
-        self.save_shared_reply_bound(from, title, source_app, markdown, None)
-    }
-
-    /// [`Self::save_shared_reply`] of a reply whose tab says what each of
-    /// its tokens meant (`bound`): that is kept as it is, never read again
-    /// against the stored table, which may not be what the tab showed.
-    pub fn save_shared_reply_bound(
-        &self,
-        from: &SharedFrom,
-        title: String,
-        source_app: Option<String>,
-        markdown: String,
-        bound: Option<Bound>,
-    ) -> Result<Reply, VaultError> {
         let lock = self.write_lock()?;
         let owner = self.shared_owner(from)?;
-        let tokens = match bound {
-            Some(bound) => bound.name_tokens(),
-            None => self.owner_table(&owner)?.name_tokens(&markdown),
-        };
+        let tokens = self.owner_table(&owner)?.name_tokens(&markdown);
         let new = NewReply {
             owner,
             title,
@@ -197,8 +171,13 @@ impl Vault {
     /// so a Document promoted from it still points at it, with `markdown`
     /// read again as a new save would read it, but for the aliases the
     /// stored reply names already, which keep their ids (Decision 59). Its
-    /// app and creation time stay. `NotFound` once it is deleted: save a
-    /// new one instead.
+    /// owner, app and creation time stay: a Document's reply edited while
+    /// the Document is in a Project still follows the Document. A reply a
+    /// Project owns stays there: once the document has left that Project,
+    /// the edit saves a new reply, owned as a save from `from` is now, with
+    /// its app, and the old one stays (names-replies.md). Refused as
+    /// a save is once what `from` names is gone; `NotFound` once the reply
+    /// is deleted: save a new one instead.
     pub fn update_shared_reply(
         &self,
         id: &str,
@@ -206,33 +185,29 @@ impl Vault {
         title: String,
         markdown: String,
     ) -> Result<Reply, VaultError> {
-        self.update_shared_reply_bound(id, from, title, markdown, None)
-    }
-
-    /// [`Self::update_shared_reply`] with the tab's reading (`bound`)
-    /// ([`Self::save_shared_reply_bound`]).
-    pub fn update_shared_reply_bound(
-        &self,
-        id: &str,
-        from: &SharedFrom,
-        title: String,
-        markdown: String,
-        bound: Option<Bound>,
-    ) -> Result<Reply, VaultError> {
         if !is_id(id) {
             return Err(VaultError::InvalidId);
         }
         let lock = self.write_lock()?;
         let stored: Reply = self.load_record(id)?;
         let owner = self.shared_owner(from)?;
-        let tokens = match bound {
-            Some(bound) => bound.name_tokens(),
-            None => (self.owner_table(&owner)?).name_tokens_keeping(&markdown, &stored),
-        };
+        // A reply a Project owns stays there: once its document has left
+        // that Project, the edit is a new reply's.
+        if matches!(stored.owner, ReplyOwner::Project(_)) && owner != stored.owner {
+            let tokens = self.owner_table(&owner)?.name_tokens(&markdown);
+            let new = NewReply {
+                owner,
+                title,
+                source_app: stored.source_app,
+                markdown,
+            };
+            return self.save_bound_locked(&lock, new, tokens);
+        }
+        let tokens = (self.owner_table(&stored.owner)?).name_tokens_keeping(&markdown, &stored);
         let reply = Reply {
             id: stored.id,
             tokens: Some(tokens),
-            owner,
+            owner: stored.owner,
             title,
             source_app: stored.source_app,
             markdown,
@@ -281,19 +256,12 @@ impl Vault {
         self.load_record(id)
     }
 
-    /// What `reply` restores with: each token's name read in its owner's
-    /// table now ([`NamesTable::reply_map`]). A name forgotten or gone
-    /// restores nothing, and no token is read again.
-    pub fn reply_map(&self, reply: &Reply) -> Result<ReplyMap, VaultError> {
-        Ok(self.names_table(&reply.owner)?.reply_map(reply))
-    }
-
-    /// The AI Reply `id` restored for reading: [`Self::reply_map`] applied
-    /// to its text, the reply and the table read as one moment's
-    /// ([`Self::reply_names`]).
+    /// The AI Reply `id` restored for reading
+    /// ([`NamesTable::restore_reply`]), the reply and the table read as one
+    /// moment's ([`Self::reply_names`]).
     pub fn restore_reply(&self, id: &str) -> Result<RestoredText, VaultError> {
         let (reply, table) = self.reply_names(id)?;
-        Ok(table.reply_map(&reply).restore(&reply.markdown))
+        Ok(table.restore_reply(&reply))
     }
 
     /// Promote to Document (#1091 Decision 3): a new Document in the AI
@@ -321,7 +289,7 @@ impl Vault {
     ) -> Result<Document, VaultError> {
         let owner = self.table_owner(&reply.owner)?;
         let from = names::read_table(&self.access, &owner)?;
-        let markdown = from.reply_map(reply).restore(&reply.markdown).text;
+        let markdown = from.restore_reply(reply).text;
         let project = match &owner {
             Owner::Project(project) => Some(project.clone()),
             Owner::Document(_) => None,
@@ -457,25 +425,6 @@ impl Vault {
             }
         }
         Ok((self.replies(), !unopened.is_empty()))
-    }
-
-    /// The ids of the identities that Document `document`'s replies are
-    /// bound to; `None` when one of them may be a reply that does not open.
-    pub fn reply_bound(&self, document: &str) -> Option<HashSet<String>> {
-        // Held through the reads, so no commit is half seen.
-        let _lock = self.access.lock_unless_held().ok()?;
-        let (replies, unopened) = self.current_replies().ok()?;
-        if unopened {
-            return None;
-        }
-        let mut bound = HashSet::new();
-        for summary in replies {
-            if matches!(&summary.owner, ReplyOwner::Document(id) if id == document) {
-                let reply = self.load_record::<Reply>(&summary.id).ok()?;
-                bound.extend(reply.bound_ids().into_iter().map(str::to_owned));
-            }
-        }
-        Some(bound)
     }
 
     /// The reply `id` and the table it restores from, read under one

@@ -328,8 +328,7 @@ fn the_extensions_handle_writes_only_replies() {
     };
     let owner = ReplyOwner::Project(ivanov.id.clone());
     let preview = (extension.names_table(&owner).unwrap())
-        .preview_map("PERSON_1 agrees.")
-        .restore("PERSON_1 agrees.")
+        .restore_preview("PERSON_1 agrees.")
         .text;
     assert_eq!(preview, "Anna Ivanova agrees.");
     let for_project = extension
@@ -689,142 +688,6 @@ fn a_shared_reply_updated_in_place_keeps_its_id() {
     assert!(vault.replies().is_empty());
 }
 
-/// A reply saved from a tab keeps the bindings the tab gives: each alias
-/// means whom the tab showed, even where the stored names give it someone
-/// else, and an identity gone from them is unrestored, not read as another.
-#[test]
-fn a_reply_from_a_tab_keeps_the_tabs_bindings() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let note = unfiled(
-        &vault,
-        "PERSON_1.",
-        &[person("PERSON_1", &["Anna Petrova"])],
-    );
-    let from = mdoc_vault::SharedFrom::Document(note.clone());
-    let mut boris = person("PERSON_1", &["Boris Ivanov"]);
-    boris.id = "b".repeat(32);
-    let mut gone = person("PERSON_2", &["Clara Moss"]);
-    gone.id = "c".repeat(32);
-    let markdown = "PERSON_1 and PERSON_2.";
-    let bound = mdoc_vault::bound_of(&[boris.clone(), gone], markdown);
-    let reply = vault
-        .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bound))
-        .unwrap();
-    assert_eq!(reply.bound_ids(), [boris.id.as_str(), &"c".repeat(32)]);
-    // Boris is in no stored table: neither token restores, and neither
-    // reads as Anna.
-    assert_eq!(restored(&vault, &reply.id), "PERSON_1 and PERSON_2.");
-    // Without the tab's word, the stored names bind it.
-    let plain = vault
-        .save_shared_reply(&from, "Reply".into(), None, markdown.into())
-        .unwrap();
-    assert_eq!(restored(&vault, &plain.id), "Anna Petrova and PERSON_2.");
-}
-
-/// #1572: a tab read one alias as two people (saved during a merge it
-/// undid since): the reply keeps each token's id, so it restores, is
-/// promoted and is delivered by token, each person where they stood.
-#[test]
-fn a_reply_restores_each_token_as_its_tab_read_it() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let note = unfiled(
-        &vault,
-        "PERSON_1 lent to PERSON_2.",
-        &[
-            person("PERSON_1", &["Anna Petrova"]),
-            person("PERSON_2", &["Boris Ivanov"]),
-        ],
-    );
-    let owner = Owner::Document(note.clone());
-    let (anna, boris) = (
-        id_of(&vault, &owner, "PERSON_1"),
-        id_of(&vault, &owner, "PERSON_2"),
-    );
-    let markdown = "PERSON_2 owes PERSON_2. Today.";
-    let mut bound = mdoc_vault::Bound::default();
-    let first = bound.bind("PERSON_2", &anna, false);
-    let second = bound.bind("PERSON_2", &boris, false);
-    bound.tokens = vec![
-        mdoc_vault::ReplyToken {
-            start: 0,
-            end: 8,
-            binding: Some(first),
-        },
-        mdoc_vault::ReplyToken {
-            start: 14,
-            end: 22,
-            binding: Some(second),
-        },
-    ];
-    let from = SharedFrom::Document(note.clone());
-    let reply = vault
-        .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bound))
-        .unwrap();
-    assert_eq!(reply.bound_ids(), [&anna, &boris], "one alias, two people");
-    let both = "Anna Petrova owes Boris Ivanov. Today.";
-    assert_eq!(restored(&vault, &reply.id), both);
-    assert_eq!(
-        Vault::open(&folder.root, &KEY)
-            .unwrap()
-            .restore_reply(&reply.id)
-            .unwrap()
-            .text,
-        both,
-        "as stored"
-    );
-    let promoted = vault.promote_reply(&reply.id).unwrap();
-    assert_eq!(promoted.markdown, both, "promoted");
-}
-
-/// Review of #1577: a token's span gone bad (reversed, empty, past the
-/// text) restores nothing and panics nowhere, and two bindings that
-/// restore as one person count as one value.
-#[test]
-fn a_bad_span_is_left_and_one_person_counts_once() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let note = unfiled(
-        &vault,
-        "PERSON_1 and PERSON_2.",
-        &[person("PERSON_1", &["Anna Petrova"])],
-    );
-    let anna = id_of(&vault, &Owner::Document(note.clone()), "PERSON_1");
-    let from = SharedFrom::Document(note.clone());
-    let token = |start, end, binding| mdoc_vault::ReplyToken {
-        start,
-        end,
-        binding,
-    };
-    let mut bound = mdoc_vault::Bound::default();
-    let first = bound.bind("PERSON_1", &anna, false);
-    let second = bound.bind("PERSON_2", &anna, false);
-    bound.tokens = vec![token(0, 8, Some(first)), token(13, 21, Some(second))];
-    let markdown = "PERSON_1 and PERSON_2.";
-    let reply = vault
-        .save_shared_reply_bound(
-            &from,
-            "Reply".into(),
-            None,
-            markdown.into(),
-            Some(bound.clone()),
-        )
-        .unwrap();
-    let both = vault.restore_reply(&reply.id).unwrap();
-    assert_eq!(both.text, "Anna Petrova and Anna Petrova.");
-    assert_eq!(both.values, 1, "one person");
-    bound.tokens = vec![
-        token(8, 0, None),
-        token(13, 13, Some(first)),
-        token(13, 99, None),
-    ];
-    let bad = vault
-        .save_shared_reply_bound(&from, "Reply".into(), None, markdown.into(), Some(bound))
-        .unwrap();
-    assert_eq!(restored(&vault, &bad.id), markdown);
-}
-
 /// A reply saved now writes tokens that name and no bindings (#1595).
 #[test]
 fn a_reply_saved_now_names() {
@@ -908,6 +771,120 @@ fn a_reply_restores_the_same_people_after_its_document_moves() {
     assert_eq!(restored(&vault, &reply.id), same);
     drop(vault);
     assert_eq!(restored(&folder.open(), &reply.id), same);
+}
+
+/// A Document's reply edited while the document is in a Project stays the
+/// Document's: the edit keeps its owner, so the reply follows the document
+/// on, and its token keeps the name it held where another holds its alias
+/// (Decision 59), also through an edit adding a second such token and one
+/// deleting the first (Decision 76).
+#[test]
+fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let note = unfiled(
+        &vault,
+        "PERSON_1 wrote.",
+        &[person("PERSON_1", &["Ann Lee"])],
+    );
+    let reply = save(
+        &vault,
+        ReplyOwner::Document(note.clone()),
+        "PERSON_1 wrote.",
+    );
+    // In the Memo, PERSON_1 is Bob.
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
+    vault.move_document(&note, Some(&memo.id)).unwrap();
+    let from = SharedFrom::Document(note.clone());
+    let edited = vault
+        .update_shared_reply(
+            &reply.id,
+            &from,
+            "Reply".into(),
+            "PERSON_1 wrote again.".into(),
+        )
+        .unwrap();
+    assert_eq!(edited.owner, ReplyOwner::Document(note.clone()));
+    assert_eq!(restored(&vault, &reply.id), "Ann Lee wrote again.");
+    // An edit that adds a second PERSON_1, then one that deletes the
+    // first: each keeps Ann (Decision 76).
+    let edit = |markdown: &str| {
+        let edited =
+            (vault.update_shared_reply(&reply.id, &from, "Reply".into(), markdown.into())).unwrap();
+        assert_eq!(edited.id, reply.id);
+        restored(&vault, &reply.id)
+    };
+    assert_eq!(
+        edit("PERSON_1 wrote again. PERSON_1 agrees."),
+        "Ann Lee wrote again. Ann Lee agrees."
+    );
+    let again = "Ann Lee agrees.";
+    assert_eq!(edit("PERSON_1 agrees."), again);
+    let brief = new_project(&vault, "Brief", &[]);
+    vault.move_document(&note, Some(&brief.id)).unwrap();
+    assert!(vault.project_replies(&memo.id).is_empty());
+    assert_eq!(
+        ids(&vault.project_replies(&brief.id)),
+        std::slice::from_ref(&reply.id)
+    );
+    assert_eq!(restored(&vault, &reply.id), again);
+}
+
+/// A reply a Project owns stays there: once its document has left that
+/// Project, the box's next edit saves a new reply, owned as a save from
+/// the document is now, and the old one stays as it was.
+#[test]
+fn an_edit_after_the_document_left_its_project_saves_a_new_reply() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
+    let letter = new_document(&vault, Some(&memo.id), "PERSON_1 wrote.");
+    let from = SharedFrom::Document(letter.clone());
+    let reply = (vault.save_shared_reply(
+        &from,
+        "Reply".into(),
+        Some("Chat".into()),
+        "PERSON_1 wrote.".into(),
+    ))
+    .unwrap();
+    assert_eq!(reply.owner, ReplyOwner::Project(memo.id.clone()));
+    // In the Brief, PERSON_1 is Carl.
+    let brief = new_project(&vault, "Brief", &[person("PERSON_1", &["Carl Diaz"])]);
+    vault.move_document(&letter, Some(&brief.id)).unwrap();
+    let edited = (vault.update_shared_reply(
+        &reply.id,
+        &from,
+        "Reply".into(),
+        "PERSON_1 wrote again.".into(),
+    ))
+    .unwrap();
+    assert_ne!(edited.id, reply.id);
+    assert_eq!(edited.owner, ReplyOwner::Project(brief.id.clone()));
+    assert_eq!(restored(&vault, &edited.id), "Carl Diaz wrote again.");
+    assert_eq!(vault.reply(&reply.id).unwrap(), reply);
+    assert_eq!(restored(&vault, &reply.id), "Bob Hart wrote.");
+    assert_eq!(
+        ids(&vault.project_replies(&memo.id)),
+        std::slice::from_ref(&reply.id)
+    );
+    assert_eq!(
+        ids(&vault.project_replies(&brief.id)),
+        std::slice::from_ref(&edited.id)
+    );
+    // Edits after that keep the new reply; out to Unfiled, the next is
+    // the document's own.
+    let again =
+        (vault.update_shared_reply(&edited.id, &from, "Reply".into(), "PERSON_1.".into())).unwrap();
+    assert_eq!(again.id, edited.id);
+    vault.move_document(&letter, None).unwrap();
+    let own =
+        (vault.update_shared_reply(&edited.id, &from, "Reply".into(), "PERSON_1!".into())).unwrap();
+    assert_ne!(own.id, edited.id);
+    assert_eq!(own.owner, ReplyOwner::Document(letter.clone()));
+    // Its text named no one, so its own table holds no PERSON_1.
+    assert_eq!(restored(&vault, &own.id), "PERSON_1!");
+    assert_eq!(restored(&vault, &edited.id), "Carl Diaz.");
+    assert_eq!(vault.replies().len(), 3);
 }
 
 /// A reply saved for a document while it is in a Project follows it out to

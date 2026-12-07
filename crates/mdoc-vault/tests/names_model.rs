@@ -27,8 +27,8 @@ use mdoc_pii::{
     saved::v3::{SavedApplied, SavedReview},
 };
 use mdoc_vault::{
-    Bound, DocumentOrigin, MoveUndo, NewDocument, NewProject, NewReply, Owner, ReplyOwner,
-    ReplyToken, SourceKind, Vault,
+    DocumentOrigin, MoveUndo, NewDocument, NewProject, NewReply, Owner, ReplyOwner, SharedFrom,
+    SourceKind, Vault,
 };
 use std::{
     cell::RefCell,
@@ -376,31 +376,30 @@ impl VaultCore {
             .map(|(reply, _)| *reply)
             .collect();
         for reply in ours {
-            if let Some(stored) = self.stored.remove(&reply) {
-                self.vault.delete_reply(&stored).expect("deleted");
-            }
-            let mut markdown = String::new();
-            let mut bound = Bound::default();
-            for (written, name) in &self.replies[&reply].1 {
-                if !markdown.is_empty() {
-                    markdown.push(' ');
-                }
-                let start = markdown.len();
-                markdown.push_str(written);
-                let binding = bound.bind(written, name, false);
-                bound.tokens.push(ReplyToken {
-                    start,
-                    end: markdown.len(),
-                    binding: Some(binding),
-                });
-            }
-            let new = NewReply {
-                owner: ReplyOwner::Document(id.clone()),
-                title: "Answer".into(),
-                source_app: None,
-                markdown,
+            let markdown = (self.replies[&reply].1.iter())
+                .map(|(written, _)| written.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            // Saved once, then edited in place as the reply box edits it:
+            // an alias the stored reply holds keeps its name (Decision 59).
+            let saved = match self.stored.get(&reply) {
+                Some(stored) => (self.vault)
+                    .update_shared_reply(
+                        stored,
+                        &SharedFrom::Document(id.clone()),
+                        "Answer".into(),
+                        markdown,
+                    )
+                    .expect("an edited reply"),
+                None => (self.vault)
+                    .save_reply(NewReply {
+                        owner: ReplyOwner::Document(id.clone()),
+                        title: "Answer".into(),
+                        source_app: None,
+                        markdown,
+                    })
+                    .expect("a reply"),
             };
-            let saved = self.vault.save_reply_bound(new, &bound).expect("a reply");
             self.stored.insert(reply, saved.id);
         }
     }

@@ -321,10 +321,11 @@ impl Workspace {
     /// Vault now: what the companion's Copy puts on the clipboard.
     pub(crate) fn companion_reply_text(&self, id: &str) -> Option<String> {
         let reply = self.vault.vault()?.reply(id).ok()?;
-        let (reply, map) = (self.reply_restore_map(&reply))
+        let restored = (self.restored_reply(&reply))
+            .map(|(_, restored)| restored)
             // Its owner is gone: nothing restores.
-            .unwrap_or_else(|_| (reply, mdoc_vault::ReplyMap::empty()));
-        Some(map.restore(&reply.markdown).text)
+            .unwrap_or_else(|_| crate::workspace::replies::unrestored(&reply.markdown));
+        Some(restored.text)
     }
 
     /// The companion's Stop sharing.

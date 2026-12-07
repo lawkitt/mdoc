@@ -28,7 +28,6 @@
 
 mod clock;
 mod manifest;
-mod mapping;
 pub mod names;
 mod original;
 mod records;
@@ -38,9 +37,6 @@ mod vault;
 
 #[cfg(all(debug_assertions, feature = "headless-renders"))]
 pub use clock::{pin_clock_for_renders, stamp_for_renders, time_for_renders};
-pub use mapping::{
-    Binding, Bound, Identity, Mapping, NotName, ReplyMap, ReplyToken, bindings_of, bound_of,
-};
 pub use names::{MemoryNames, NamesTable, Owner, VaultNames};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{
@@ -128,7 +124,7 @@ pub enum VaultError {
     #[error("The document is there already.")]
     AlreadyThere,
     /// A move could not line the document's names up with its new
-    /// mapping; nothing was written.
+    /// table; nothing was written.
     #[error("The document's names could not be lined up: {0}")]
     Names(String),
     /// Copy for AI, Share, the shelf or MCP asked for a Document marked

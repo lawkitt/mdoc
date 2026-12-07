@@ -1,12 +1,11 @@
 //! Project, Document and AI Reply records (#1091 Decision 16), stored as
 //! JSON.
 //! Later items add their fields with `#[serde(default)]`.
-use crate::mapping::Mapping;
 use mdoc_pii::{Category, names::NameId, saved::v3::SavedReview};
 use mdoc_store::lists::Lists;
 use serde::{Deserialize, Serialize};
 
-/// A Project: a named workspace whose Documents share one mapping.
+/// A Project: a named workspace whose Documents share one names table.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     pub id: String,
@@ -23,9 +22,6 @@ pub struct Project {
     /// Bumped on every change; a handle never writes one older than the
     /// last it wrote.
     pub revision: u64,
-    /// The identities its Documents share.
-    #[serde(default)]
-    pub mapping: Mapping,
     /// Its Always and Never lists, from its Documents' manual marks and
     /// Keeps; they win over the user-wide ones (`Lists::effective`).
     #[serde(default)]
@@ -66,18 +62,6 @@ impl Project {
             .into_iter()
             .filter(|c| self.skip.iter().any(|s| s == c.token()))
             .collect()
-    }
-
-    /// Irreversibly discard the originals of identity `id`, and the merge
-    /// hints dismissed for them; its aliases stay reserved. `false` when
-    /// there was nothing to forget.
-    pub fn forget_identity(&mut self, id: &str) -> bool {
-        let Some(originals) = self.mapping.forget(id) else {
-            return false;
-        };
-        self.dismissed_hints
-            .retain(|(from, into)| !originals.contains(from) && !originals.contains(into));
-        true
     }
 }
 
@@ -416,9 +400,9 @@ fn names_hidden(review: &SavedReview) -> Vec<NameId> {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReplyOwner {
-    /// It restores with the Project's mapping.
+    /// It restores with the Project's names table.
     Project(String),
-    /// It follows the Document: it restores with the Document's own mapping
+    /// It follows the Document: it restores with the Document's own table
     /// while Unfiled and with its Project's once moved into one (#1091
     /// Decision 4).
     Document(String),
