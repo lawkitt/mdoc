@@ -80,7 +80,8 @@ pub struct ReplyToken {
   keeps the id, so a Document promoted from the reply still points at
   it, with its app and creation time and its owner, and writes `title`,
   `markdown` and `tokens` together under one lock. `NotFound` once the reply is
-  deleted, as today.
+  deleted, as today. A reply a Project owns stays there: once its
+  document has left that Project, the box's next edit saves a new reply.
 - A token whose alias the stored reply already binds takes that id:
   after a move that is the translated one, whatever the destination
   gives its alias (Decision 59). So within one reply an alias names one

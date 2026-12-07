@@ -830,6 +830,63 @@ fn an_edited_reply_keeps_its_owner_and_follows_its_document() {
     assert_eq!(restored(&vault, &reply.id), again);
 }
 
+/// A reply a Project owns stays there: once its document has left that
+/// Project, the box's next edit saves a new reply, owned as a save from
+/// the document is now, and the old one stays as it was.
+#[test]
+fn an_edit_after_the_document_left_its_project_saves_a_new_reply() {
+    let folder = Folder::new();
+    let vault = folder.open();
+    let memo = new_project(&vault, "Memo", &[person("PERSON_1", &["Bob Hart"])]);
+    let letter = new_document(&vault, Some(&memo.id), "PERSON_1 wrote.");
+    let from = SharedFrom::Document(letter.clone());
+    let reply = (vault.save_shared_reply(
+        &from,
+        "Reply".into(),
+        Some("Chat".into()),
+        "PERSON_1 wrote.".into(),
+    ))
+    .unwrap();
+    assert_eq!(reply.owner, ReplyOwner::Project(memo.id.clone()));
+    // In the Brief, PERSON_1 is Carl.
+    let brief = new_project(&vault, "Brief", &[person("PERSON_1", &["Carl Diaz"])]);
+    vault.move_document(&letter, Some(&brief.id)).unwrap();
+    let edited = (vault.update_shared_reply(
+        &reply.id,
+        &from,
+        "Reply".into(),
+        "PERSON_1 wrote again.".into(),
+    ))
+    .unwrap();
+    assert_ne!(edited.id, reply.id);
+    assert_eq!(edited.owner, ReplyOwner::Project(brief.id.clone()));
+    assert_eq!(restored(&vault, &edited.id), "Carl Diaz wrote again.");
+    assert_eq!(vault.reply(&reply.id).unwrap(), reply);
+    assert_eq!(restored(&vault, &reply.id), "Bob Hart wrote.");
+    assert_eq!(
+        ids(&vault.project_replies(&memo.id)),
+        std::slice::from_ref(&reply.id)
+    );
+    assert_eq!(
+        ids(&vault.project_replies(&brief.id)),
+        std::slice::from_ref(&edited.id)
+    );
+    // Edits after that keep the new reply; out to Unfiled, the next is
+    // the document's own.
+    let again =
+        (vault.update_shared_reply(&edited.id, &from, "Reply".into(), "PERSON_1.".into())).unwrap();
+    assert_eq!(again.id, edited.id);
+    vault.move_document(&letter, None).unwrap();
+    let own =
+        (vault.update_shared_reply(&edited.id, &from, "Reply".into(), "PERSON_1!".into())).unwrap();
+    assert_ne!(own.id, edited.id);
+    assert_eq!(own.owner, ReplyOwner::Document(letter.clone()));
+    // Its text named no one, so its own table holds no PERSON_1.
+    assert_eq!(restored(&vault, &own.id), "PERSON_1!");
+    assert_eq!(restored(&vault, &edited.id), "Carl Diaz.");
+    assert_eq!(vault.replies().len(), 3);
+}
+
 /// A reply saved for a document while it is in a Project follows it out to
 /// Unfiled, and one saved for the Project stays with it.
 #[test]

@@ -172,7 +172,10 @@ impl Vault {
     /// read again as a new save would read it, but for the aliases the
     /// stored reply names already, which keep their ids (Decision 59). Its
     /// owner, app and creation time stay: a Document's reply edited while
-    /// the Document is in a Project still follows the Document. Refused as
+    /// the Document is in a Project still follows the Document. A reply a
+    /// Project owns stays there: once the document has left that Project,
+    /// the edit saves a new reply, owned as a save from `from` is now, with
+    /// its app, and the old one stays (names-replies.md). Refused as
     /// a save is once what `from` names is gone; `NotFound` once the reply
     /// is deleted: save a new one instead.
     pub fn update_shared_reply(
@@ -187,7 +190,19 @@ impl Vault {
         }
         let lock = self.write_lock()?;
         let stored: Reply = self.load_record(id)?;
-        self.shared_owner(from)?;
+        let owner = self.shared_owner(from)?;
+        // A reply a Project owns stays there: once its document has left
+        // that Project, the edit is a new reply's.
+        if matches!(stored.owner, ReplyOwner::Project(_)) && owner != stored.owner {
+            let tokens = self.owner_table(&owner)?.name_tokens(&markdown);
+            let new = NewReply {
+                owner,
+                title,
+                source_app: stored.source_app,
+                markdown,
+            };
+            return self.save_bound_locked(&lock, new, tokens);
+        }
         let tokens = (self.owner_table(&stored.owner)?).name_tokens_keeping(&markdown, &stored);
         let reply = Reply {
             id: stored.id,
