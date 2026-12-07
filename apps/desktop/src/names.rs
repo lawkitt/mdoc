@@ -62,8 +62,9 @@ pub(crate) fn known(table: &mdoc_vault::NamesTable) -> Vec<mdoc_pii::restore::Ex
 }
 
 /// The identity of `review` that shows name `id`, one with mentions
-/// first: its door keys each identity by the name it shows.
+/// first, then any other: its door keys each identity by the name it
+/// shows. One whose mentions are all kept as written is no active
+/// identity and is still the name's.
 pub(crate) fn identity_of(review: &mdoc_pii::Review, id: &str) -> Option<u64> {
-    (review.active_identities().into_iter())
-        .find(|&identity| review.identity(identity).is_some_and(|i| i.key == id))
+    review.identity_by_key(id)
 }
