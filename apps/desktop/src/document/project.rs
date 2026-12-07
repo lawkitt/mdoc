@@ -82,6 +82,8 @@ impl DocumentView {
         let history = self.editor.read(cx).history_id();
         let review = self.pii.review_mut();
         review.reserve_aliases(reserved);
+        // A forgotten name's alias restores no one here (#1533).
+        review.drop_retired_aliases(reserved);
         let ids = review.seed(identities, &text);
         let linked = review.relink(&text, identities, &ids, history);
         // Saved and restored at once, the review is anchored to this history

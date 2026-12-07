@@ -11,8 +11,7 @@ pub(crate) use mdoc_pii::names::{NameError, NameId, Names};
 
 /// `table`'s names, one per group as [`mdoc_vault::NamesTable::exported`]
 /// gives them, each with the ids of the names merged into it: an open
-/// member follows a merge by them, one its Undo took back included, since
-/// the Project keeps it (#1527 Decision 19).
+/// member follows a merge by them.
 pub(crate) fn exported(table: &mdoc_vault::NamesTable) -> Vec<mdoc_pii::restore::ExportedIdentity> {
     let mut groups = table.exported();
     for group in &mut groups {

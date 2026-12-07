@@ -178,39 +178,6 @@ final class AppShellTests: XCTestCase {
         XCTAssertNil(app.documents.model(for: seeded.letter), "seen: let go")
     }
 
-    /// Undo of a merge its Project has leaves the names merged (#1527
-    /// Decision 19): the save after it says so, as the desktop does
-    /// (#1546), in a toast over every screen: here the document has closed
-    /// before its save. An Undo before the merge was saved says nothing.
-    func testUndoOfASavedMergeSaysTheNamesStayMerged() async throws {
-        let app = try app()
-        app.open(seeded.letter)
-        let letter = try XCTUnwrap(app.openModel)
-        letter.replaceAllPending()
-        let people = letter.snapshot.identities.filter { $0.category == .person }
-        XCTAssertGreaterThanOrEqual(people.count, 2)
-        let stayMerged = "These names stay merged: Undo can't separate names once the Project has merged them."
-
-        letter.link(people[1].id, into: people[0].id)
-        letter.undo()
-        app.saveChanges()
-        // What the save reported reaches the app on the main queue first.
-        let reported = expectation(description: "reported")
-        DispatchQueue.main.async { reported.fulfill() }
-        await fulfillment(of: [reported], timeout: 5)
-        XCTAssertNotEqual(app.toast?.text, stayMerged, "the Project never had it")
-
-        letter.link(people[1].id, into: people[0].id)
-        app.saveChanges()
-        letter.undo()
-        // Leaving the document saves it.
-        app.open(.documents)
-        let told = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { app.toast?.text == stayMerged } }, object: nil)
-        await fulfillment(of: [told], timeout: 10)
-        XCTAssertNil(app.documents.model(for: seeded.letter), "said with its document closed")
-    }
-
     /// A move that takes apart names merged where the document came from
     /// says so, as the desktop does, in the toast after the move's own
     /// (#1546); its Undo drops it.
@@ -259,12 +226,12 @@ final class AppShellTests: XCTestCase {
         let app = try app()
         let undoable = ToastMessage(text: "Deleted", actionTitle: "Undo", action: {})
         app.show(undoable)
-        app.saved(.namesStayMerged(seeded.letter))
+        app.say("Saved")
         XCTAssertEqual(app.toast?.id, undoable.id, "the Undo keeps its time")
         let ended = Date.now
         app.toastEnded(undoable.id)
         let said = try XCTUnwrap(app.toast)
-        XCTAssertEqual(said.text, "These names stay merged: Undo can't separate names once the Project has merged them.")
+        XCTAssertEqual(said.text, "Saved")
         XCTAssertGreaterThanOrEqual(said.created, ended)
         app.toastEnded(said.id)
         XCTAssertNil(app.toast)

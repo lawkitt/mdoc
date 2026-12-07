@@ -5,7 +5,6 @@ use crate::workspace::headless_renders::{Driver, Result};
 use crate::{document::DocumentView, review::PiiApplyAll};
 use gpui::Entity;
 use serde_json::{Value, json};
-use std::sync::Arc;
 
 /// A reply with one invented alias, in the Reply view beside Share, then
 /// Share alone.

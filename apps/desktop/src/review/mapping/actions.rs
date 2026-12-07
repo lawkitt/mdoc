@@ -286,6 +286,9 @@ impl DocumentView {
                 return;
             }
         };
+        if matches!(action, MappingAction::Merge(..)) {
+            self.pii.drop_forgotten_aliases();
+        }
         let selected_after = match &action {
             MappingAction::Rename(id, _)
             | MappingAction::Category(id, _)

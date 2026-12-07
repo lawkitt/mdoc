@@ -94,10 +94,6 @@ pub(crate) struct ReviewText {
     /// Project's mapping, or its own while Unfiled. A review that replaces
     /// this one asks it too.
     numbers: ReviewDoor,
-    /// Following or joining the Project merged again names this review's
-    /// Undo took apart, and no save has told the app yet
-    /// (`SavedVaultChange::names_stay_merged`).
-    stays_merged: bool,
     /// The last Undo or Redo its names refused: another document changed
     /// a name since (#1645). Until the next step.
     pub(super) refused: Option<String>,
@@ -1025,12 +1021,6 @@ impl ReviewText {
         self.review.reserve_aliases(reserved);
         let ids = self.review.seed(mapping, &text);
         self.review.relink(&text, mapping, &ids, self.history);
-    }
-
-    /// Whether the Project merged again names this review's Undo took
-    /// apart, since the last time this was asked.
-    pub(crate) fn take_stays_merged(&mut self) -> bool {
-        std::mem::take(&mut self.stays_merged)
     }
 }
 

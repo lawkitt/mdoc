@@ -51,9 +51,6 @@ pub struct SavedVaultDocument {
     pub project: Option<ProjectInfo>,
     /// The review after saving.
     pub review: ReviewSnapshot,
-    /// Names an Undo here took apart are merged again: the Project has
-    /// their merge and keeps it (#1527 Decision 19). Told once.
-    pub names_stay_merged: bool,
 }
 
 /// What `save_pending_into_vault` saved.
@@ -65,8 +62,6 @@ pub struct SavedVaultChange {
     /// Always false: names live in the table, so a save joins nothing.
     /// Goes with the app's use of it.
     pub rejoined: bool,
-    /// As `SavedVaultDocument::names_stay_merged`.
-    pub names_stay_merged: bool,
 }
 
 fn changed_elsewhere() -> CoreError {
@@ -182,7 +177,6 @@ impl DocumentSession {
             id,
             project,
             review: document.snapshot(),
-            names_stay_merged: document.review.take_stays_merged(),
         })
     }
 
@@ -230,7 +224,6 @@ impl DocumentSession {
             id: written.id.clone(),
             project_id: written.project.as_ref().map(|p| p.id.clone()),
             rejoined: false,
-            names_stay_merged: document.review.take_stays_merged(),
         };
         document.vault_saved_as(&pending, written);
         Ok(Some(change))

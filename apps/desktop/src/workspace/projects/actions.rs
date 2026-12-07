@@ -258,7 +258,10 @@ impl Workspace {
                 // Its review came back as saved: each of its identities
                 // follows the Project's of its id, and it proposes the names
                 // it lacks.
+                // A forgotten name's alias stays reserved and restores no
+                // one here, not even as another's earlier alias (#1533).
                 view.pii.review_mut().reserve_aliases(&reserved);
+                view.pii.review_mut().drop_retired_aliases(&reserved);
                 view.project.attach(Some(link));
                 view.sync_project_identities(&identities, &identities, cx);
             } else {
@@ -368,14 +371,9 @@ impl Workspace {
         // the table has it, as an edit in their own history, and propose
         // the names they lack.
         let exported = self.project_exported(&link.id);
-        // A merge the Project has that this tab's Undo took back is made
-        // again here: the Project keeps it (#1527 Decision 19).
-        let merged = view.update(cx, |view, cx| {
-            view.sync_project_identities(&exported, &exported, cx)
+        view.update(cx, |view, cx| {
+            view.sync_project_identities(&exported, &exported, cx);
         });
-        if merged > 0 {
-            self.notices.post(text::NAMES_STAY_MERGED);
-        }
         self.project_names_changed(&link.id, cx);
         if let Some(lists) = lists {
             self.write_project(&link.id, cx);

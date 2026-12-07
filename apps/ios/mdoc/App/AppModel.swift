@@ -272,10 +272,6 @@ final class AppModel {
             if let model = documents.model(for: id), rejoined || model.snapshot.reply != nil { model.refresh() }
             // Whether it may leave now, as saved (#1209).
             documents.model(for: id)?.checkSaved()
-        case .namesStayMerged:
-            // Over every screen: the review bar covers a document's notice,
-            // and the save may come once the document has closed.
-            say(String(localized: "These names stay merged: Undo can't separate names once the Project has merged them."))
         case .failed(let id, let error):
             if let model = documents.model(for: id), navigator.openDocument == id {
                 model.errorMessage = error.localizedDescription

@@ -27,12 +27,11 @@ impl DocumentView {
             self.pii.review.forget_project_identity(id);
         }
         self.pii.mapping.forget_project_originals(originals);
-        self.pii.review.reserve_aliases(
-            &aliases
-                .iter()
-                .map(|alias| alias.to_string())
-                .collect::<Vec<_>>(),
-        );
+        let aliases: Vec<String> = aliases.iter().map(|alias| alias.to_string()).collect();
+        self.pii.review.reserve_aliases(&aliases);
+        // A survivor a forgotten name was merged into keeps its alias no
+        // more as an earlier one: it restores no one (#1533).
+        self.pii.review.drop_retired_aliases(&aliases);
         self.project.set_names(identities.to_vec());
         self.review_changed(cx);
         cx.notify();
@@ -113,15 +112,14 @@ impl DocumentView {
     /// Follow what the Project changed, by id: `renames` are its
     /// identities whose alias or category changed, or that took in others
     /// by a merge, and this tab's identity of each id takes its alias; one
-    /// it merged in is merged here too, even after this tab's Undo took it
-    /// back, since the Project keeps it (#1527 Decision 19). Project names
-    /// this tab lacks are added. Returns how many merges it made here.
+    /// it merged in is merged here too. Project names this tab lacks are
+    /// added.
     pub(crate) fn sync_project_identities(
         &mut self,
         renames: &[ExportedIdentity],
         identities: &[ExportedIdentity],
         cx: &mut Context<Self>,
-    ) -> usize {
+    ) {
         self.project.set_names(identities.to_vec());
         let source = self.editor.read(cx).text().to_owned();
         let old = self.pii.review.identity_snapshot();
@@ -209,7 +207,6 @@ impl DocumentView {
             self.review_changed(cx);
         }
         cx.notify();
-        merged.len()
     }
 
     /// Enter in the Project-name field: add its name to the Project and empty it.

@@ -103,9 +103,6 @@ enum SaveEvent: Sendable {
     /// Saved. `rejoined`: another document changed the Project meanwhile, and
     /// joining it again may have renumbered this one's aliases.
     case saved(DocumentID, rejoined: Bool)
-    /// The save merged again names an Undo here took apart: the Project
-    /// has their merge and keeps it (#1527 Decision 19).
-    case namesStayMerged(DocumentID)
     /// Not saved, and still to save.
     case failed(DocumentID, CoreError)
 }

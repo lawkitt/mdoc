@@ -1209,9 +1209,9 @@ impl Run<'_> {
     fn held(&mut self) -> Held {
         let vault = vault(&self.tabs, self.cx);
         let names = (vault.projects().into_iter())
-            .filter_map(|summary| {
+            .map(|summary| {
                 let owner = mdoc_vault::Owner::Project(summary.id.clone());
-                Some((summary.id, table_identities(&vault, owner)))
+                (summary.id, table_identities(&vault, owner))
             })
             .collect();
         let places: BTreeMap<_, _> = (vault.documents().into_iter())
