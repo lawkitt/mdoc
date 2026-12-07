@@ -3718,5 +3718,45 @@ fn new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(cx: &mut gpui
         let mut expected = [held, vec!["Ann Lee".to_owned()]].concat();
         expected.sort();
         assert_eq!(after, expected);
+        // Its replacement refers to the new name: the document saves.
+        let text = app.editor.read(cx).text().to_owned();
+        app.pii.review.save_names(&text).unwrap();
     });
+}
+
+/// #1732: the popup's New alias in This one and in All scope (a `Scoped`
+/// split) of an occurrence narrowed elsewhere: the new name holds the
+/// group's primary, no name holds the erased wording again, and the
+/// document saves.
+#[gpui::test]
+fn popup_new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(
+    cx: &mut gpui::TestAppContext,
+) {
+    for scope in [Scope::Mention, Scope::Entity] {
+        let (app, cx) = crate::document::tests::boot(cx);
+        app.update(cx, |app, cx| {
+            let source = "Mr Ann Lee met Mr Ann Lee.";
+            applied_person(app, source, &["Mr Ann Lee"], cx);
+            let text = app.editor.read(cx).text().to_owned();
+            assert_eq!(text, "PERSON_1 met PERSON_1.");
+            let wide = app.pii.review.applied()[0].clone();
+            let name = wide.step.name.clone().unwrap().name;
+            let names = app.pii.review.names();
+            names.add_wording(&name, "Ann Lee").unwrap();
+            names.erase_wording(&name, "Mr Ann Lee").unwrap();
+            app.pii.review.refresh(&text);
+            app.select_occurrence(Selection::Applied(wide.id), cx);
+            app.pii.mapping.set_scope(scope);
+            app.separate_with_new_alias(cx);
+            assert_eq!(app.pii.error, None, "{scope:?}");
+            assert_ne!(app.editor.read(cx).text(), text, "{scope:?}");
+            let held = held_wordings(&app.pii.review);
+            assert!(
+                !held.iter().any(|w| w == "Mr Ann Lee"),
+                "{scope:?}: {held:?}"
+            );
+            let text = app.editor.read(cx).text().to_owned();
+            (app.pii.review.save_names(&text)).unwrap_or_else(|e| panic!("{scope:?}: {e}"));
+        });
+    }
 }
