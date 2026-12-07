@@ -627,9 +627,10 @@ fn open_review(
         // does not open is refused, never rebuilt from its aliases: a save
         // would overwrite what it holds (Codex on #1693, finding 2).
         Some(saved) => {
+            let left_off = saved.left_off.clone();
             review.reopen_now(saved)?;
             review.reask_kept();
-            review.propose_door_names();
+            review.propose_door_names_but(&left_off);
         }
         // No review saved: its text's aliases relink to the door's names.
         None => {

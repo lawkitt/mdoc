@@ -321,7 +321,32 @@ impl ReviewText {
     /// The names its door holds that it lacks, proposed: another
     /// document's, or those a review begun elsewhere joins. No step.
     pub(crate) fn propose_door_names(&mut self) {
+        self.propose_door_names_but(&[]);
+    }
+
+    /// Its door's names it lacks proposed, but for the wordings
+    /// `left_off` names: a mark here Undo took back stays off until
+    /// another document names it (#1527 Decision 55).
+    pub(crate) fn propose_door_names_but(&mut self, left_off: &[mdoc_pii::names::NameRef]) {
+        let door = self.numbers.names();
+        let off: Vec<(String, Arc<str>)> = (left_off.iter())
+            .filter_map(|at| {
+                let view = door.name(&at.name)?;
+                let (_, wording) = view.wordings.iter().find(|(n, _)| *n == at.wording)?;
+                Some((at.name.clone(), wording.clone()))
+            })
+            .collect();
         let lacking: Vec<ExportedIdentity> = (self.door_identities().into_iter())
+            .filter_map(|mut name| {
+                // A wording left off is excused in its own group only.
+                let group = |id: &String| *id == name.id || name.absorbed.contains(id);
+                let excused: Vec<Arc<str>> = (off.iter())
+                    .filter(|(id, _)| group(id))
+                    .map(|(_, w)| w.clone())
+                    .collect();
+                name.originals.retain(|w| !excused.contains(w));
+                (!name.originals.is_empty()).then_some(name)
+            })
             .filter(|name| self.review.lacks(name))
             .collect();
         if !lacking.is_empty() {

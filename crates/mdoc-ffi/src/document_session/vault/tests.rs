@@ -2486,3 +2486,94 @@ fn a_kept_project_name_replaced_after_a_reopen_saves() {
         "PERSON_1 met PERSON_2."
     );
 }
+
+/// #1527 Decision 55: a wording its saved review leaves off is not
+/// proposed again from its Project's names when it opens.
+#[test]
+fn an_open_does_not_propose_what_its_review_leaves_off() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee signed.",
+        &["Ann Lee"],
+        "One",
+    );
+    let two = session("Ann Lee paid.", "Two");
+    two.join_project(vault.clone(), project.id.clone()).unwrap();
+    let stored = two.save_into_vault(vault.clone()).unwrap();
+    drop(two);
+    let ann = (mdoc_pii::names::Names::names(
+        vault
+            .store()
+            .names(&mdoc_vault::Owner::Project(project.id.clone()))
+            .unwrap()
+            .as_ref(),
+    ))
+    .into_iter()
+    .find(|name| name.wordings.iter().any(|(_, w)| &**w == "Ann Lee"))
+    .unwrap();
+    let left_off = mdoc_pii::names::NameRef {
+        name: ann.id.clone(),
+        wording: ann.wordings[0].0,
+    };
+    let proposed = |vault: &Arc<Vault>| -> Vec<String> {
+        let (_, snapshot) = reopened(vault, &stored.id);
+        (snapshot.mentions.into_iter())
+            .filter(|m| m.state == MentionState::Proposed)
+            .map(|m| m.original)
+            .collect()
+    };
+    (vault.store())
+        .update_document(&stored.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            review.pending.clear();
+            review.wordings.clear();
+        })
+        .unwrap();
+    assert_eq!(
+        proposed(&vault),
+        ["Ann Lee"],
+        "the Project's name is proposed"
+    );
+    (vault.store())
+        .update_document(&stored.id, |record| {
+            record.review.as_mut().unwrap().left_off = vec![left_off.clone()];
+        })
+        .unwrap();
+    assert!(proposed(&vault).is_empty(), "left off, it is not");
+}
+
+/// #1622's acceptance (Codex on #1693, missed requirement): a name renamed
+/// on the Project's names list shows renamed when an older member opens,
+/// and saving it keeps the rename in the table.
+#[test]
+fn a_member_opens_with_a_rename_from_the_names_list() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, stored) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee signed.",
+        &["Ann Lee"],
+        "One",
+    );
+    let ann = vault.project_names(project.id.clone()).unwrap()[0]
+        .id
+        .clone();
+    (vault.rename_name(project.id.clone(), ann, "CLIENT".into())).unwrap();
+    let (session, snapshot) = reopened(&vault, &stored.id);
+    assert_eq!(snapshot.text, "CLIENT signed.");
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.store().document(&stored.id).unwrap().markdown,
+        "CLIENT signed."
+    );
+    assert_eq!(
+        vault.project_names(project.id.clone()).unwrap()[0].alias,
+        "CLIENT"
+    );
+}
