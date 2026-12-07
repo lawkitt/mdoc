@@ -698,7 +698,26 @@ impl Review {
         source: &str,
         ids: &HashSet<u64>,
     ) -> Result<Vec<(Range<usize>, String)>, String> {
-        self.tracking.reversion_plan(source, ids)
+        (self.tracking.reversion_plan(source, ids)).map(|edits| self.erased_as_aliases(edits))
+    }
+    /// An occurrence of a name its door holds forgotten restores as that
+    /// name's alias, never its wording (names-saved.md; Codex on #1699).
+    fn erased_as_aliases(
+        &self,
+        mut edits: Vec<(Range<usize>, String)>,
+    ) -> Vec<(Range<usize>, String)> {
+        let door = &self.names.names;
+        for (range, text) in &mut edits {
+            let applied = self.tracking.applied.iter().find(|a| a.range == *range);
+            let name = applied.and_then(|a| a.step.name.as_ref());
+            if let Some(view) = name
+                .and_then(|n| door.name(&n.name))
+                .filter(|v| v.forgotten)
+            {
+                *text = view.alias.to_string();
+            }
+        }
+        edits
     }
     /// Text edits returning these applied occurrences to their first
     /// originals, past every rename (Not a name).
@@ -707,7 +726,8 @@ impl Review {
         source: &str,
         ids: &HashSet<u64>,
     ) -> Result<Vec<(Range<usize>, String)>, String> {
-        self.tracking.reversion_plan_to(source, ids, true)
+        (self.tracking.reversion_plan_to(source, ids, true))
+            .map(|edits| self.erased_as_aliases(edits))
     }
     /// Record restorations committed as history state `history`; each becomes Keep.
     pub fn commit_restore(&mut self, history: u64, restored: Vec<(Applied, Range<usize>)>) {

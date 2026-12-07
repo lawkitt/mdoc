@@ -124,7 +124,9 @@ pub(super) fn rebase<T>(
     removed
 }
 /// `range` across sorted `edits`: shifted by those before it, carried to
-/// what replaced it by one of exactly it; none when one cuts into it.
+/// what replaced it by one of exactly it; inside a wider one, at the same
+/// offset from its start, where its text may have stayed (the caller
+/// checks it did, Codex on #1699); none when one cuts across it.
 fn carry(range: Range<usize>, edits: &[SourceEdit]) -> Option<Range<usize>> {
     let mut delta = 0isize;
     for edit in edits {
@@ -134,6 +136,11 @@ fn carry(range: Range<usize>, edits: &[SourceEdit]) -> Option<Range<usize>> {
         }
         if edit.range.end <= range.start {
             delta += edit.new_len as isize - edit.range.len() as isize;
+        } else if edit.range.start <= range.start && range.end <= edit.range.end {
+            let offset = range.start - edit.range.start;
+            (offset + range.len() <= edit.new_len).then_some(())?;
+            let start = edit.range.start.saturating_add_signed(delta) + offset;
+            return Some(start..start + range.len());
         } else if edit.range.start < range.end {
             return None;
         } else {
@@ -615,11 +622,22 @@ impl Tracking {
         line(b).into_iter().find(|at| theirs.contains(at))
     }
     fn prune(&mut self, retained: &[u64]) {
+        // Each retained state's line is kept down to the state they all
+        // came from: on one line the oldest retained, across the branches
+        // corrections make (#1697, #1698) one older still.
         let oldest = retained.iter().copied().min().unwrap_or(0);
+        let shared = (retained.iter().copied())
+            .try_fold(None::<u64>, |shared, id| match shared {
+                None => Some(Some(id)),
+                Some(at) => self.common_ancestor(at, id).map(Some),
+            })
+            .flatten()
+            .filter(|shared| *shared <= oldest)
+            .unwrap_or(oldest);
         let mut live = HashSet::new();
         for &id in retained {
             let mut at = id;
-            while at > oldest && live.insert(at) {
+            while at != shared && live.insert(at) {
                 let Some(delta) = self.journal.get(&at) else {
                     break;
                 };
