@@ -1601,3 +1601,42 @@ fn an_undone_hand_mark_only_proposed_is_left_off() {
     undone.add_manual(text, 0..7, Category::Person).unwrap();
     assert!(undone.save_names(text).unwrap().left_off.is_empty());
 }
+
+/// Ann Lee as a host seeds her from `door`'s table.
+fn ann_known(
+    door: &Arc<crate::local_names::LocalNames>,
+    ann: &NameRef,
+) -> crate::restore::ExportedIdentity {
+    crate::restore::ExportedIdentity {
+        id: ann.name.clone(),
+        absorbed: Vec::new(),
+        alias: door.name(&ann.name).unwrap().alias,
+        previous: Vec::new(),
+        category: Category::Person,
+        custom: false,
+        originals: vec![Arc::from("Ann Lee")],
+    }
+}
+
+/// A wording left off is not proposed again, also when the host seeds its
+/// name: `remaining` leaves it out, keyed by group and wording as the
+/// Vault reads it (Decision 55), and `left_off` reads it. Marked by hand
+/// again, it is proposed and no longer left off.
+#[test]
+fn a_left_off_wording_is_not_proposed_again() {
+    let (door, ann) = ann_lee();
+    let text = "Ann Lee signed.";
+    let known = [ann_known(&door, &ann)];
+    let (mut proposed, _) = ann_marked(&door, &ann, text, Vec::new());
+    proposed.seed(&known, text);
+    assert_eq!(proposed.remaining(), 1, "the table's wording is proposed");
+    let (mut review, _) = ann_marked(&door, &ann, text, vec![ann.clone()]);
+    assert_eq!(review.left_off(), std::slice::from_ref(&ann));
+    review.seed(&known, text);
+    assert_eq!(review.remaining(), 0);
+    review.refresh(text);
+    assert_eq!(review.remaining(), 0, "nor after rediscovery");
+    review.add_manual(text, 0..7, Category::Person).unwrap();
+    assert_eq!(review.remaining(), 1);
+    assert!(review.left_off().is_empty());
+}

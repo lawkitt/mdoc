@@ -478,6 +478,36 @@ impl Review {
         marks
     }
 
+    /// The wordings an Undo took the mark of here (Decision 55), until a
+    /// mark of one again: what a host leaves out of the names it checks
+    /// the open document against.
+    pub fn left_off(&self) -> &[NameRef] {
+        &self.left_off
+    }
+
+    /// Whether `variant` proposes a wording left off here, by group and
+    /// wording as the Vault reads it: not proposed again, unless marked by
+    /// hand.
+    pub(crate) fn left_off_proposal(&self, variant: &crate::Variant) -> bool {
+        if self.left_off.is_empty() || variant.priority > 0 {
+            return false;
+        }
+        let door = self.names.names.as_ref();
+        let group = |key: &str| door.shown(key).map(|root| root.id);
+        let Some(key) = self.identity(variant.identity).map(|i| i.key.as_str()) else {
+            return false;
+        };
+        let Some(shown) = group(key) else {
+            return false;
+        };
+        (self.left_off.iter()).any(|r| {
+            group(&r.name).is_some_and(|g| g == shown)
+                && (door.name(&r.name)).is_some_and(|name| {
+                    (name.wordings.iter()).any(|(n, w)| *n == r.wording && *w == variant.original)
+                })
+        })
+    }
+
     /// After an Undo, with `before`, its [`Self::marks`] read before it:
     /// each wording whose every mark the Undo took back is left off
     /// (#1527 Decision 55) until a mark of it again. Called after Undo
