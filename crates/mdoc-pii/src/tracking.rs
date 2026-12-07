@@ -277,6 +277,10 @@ impl Tracking {
         self.lookup
             .extend(self.applied.iter().enumerate().map(|(i, o)| (o.id, i)));
     }
+    /// The editor history state it follows now.
+    pub(crate) fn current(&self) -> Option<u64> {
+        self.current
+    }
     pub fn matches_history(&self, history: u64) -> bool {
         self.current == Some(history)
     }
@@ -441,7 +445,14 @@ impl Tracking {
                     removed_keeps,
                     ..Default::default()
                 };
+                // A state another still leaves from (one Redo reaches,
+                // after an edit outside Undo) stays: composing it away
+                // would cut that state off (Codex on #1709, finding 1).
+                let left = |journal: &HashMap<u64, Delta>| {
+                    journal.values().any(|delta| delta.before == change.before)
+                };
                 if !transaction.retained.contains(&change.before)
+                    && !left(&self.journal)
                     && let Some(previous) = self.journal.get(&change.before)
                     && previous.edits.len() == 1
                     && delta.edits.len() == 1
