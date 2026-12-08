@@ -4,8 +4,8 @@ A move changes several records all or nothing, and no reader puts
 together records of two moments
 ([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decision 38;
 [#1590](https://github.com/lawkitt/mdoc/issues/1590)). The move is in
-[names-move-undo.md](names-move-undo.md), the table in
-[names.md](names.md).
+[names-moves.md](names-moves.md), the table in [names.md](names.md). A
+review begun before the Vault joins a table in one such transaction.
 
 ## The commit
 
@@ -44,8 +44,7 @@ staged, then published by one small record. In order:
 5. `commit.enc` is removed.
 
 - No total limits a commit's records: an owner whose records together
-  exceed the file limit commits, each record within it. The test
-  commits an owner larger than one file.
+  exceed the file limit commits, each record within it.
 - A commit lists at most what one sealed record holds, about a million
   entries: a longer listing is `VaultError::TooLarge` for
   `ObjectKind::Commit`, and nothing is written (Decision 103).
@@ -68,7 +67,7 @@ staged, then published by one small record. In order:
 - The commit, and a finish by the handle that finds one, note each entry
   in that handle's summaries and written revisions as an ordinary write
   and removal do, `DocumentSummary.names` included, and its tables as
-  [names-move-undo.md](names-move-undo.md) has it: `documents_in`,
+  [below](#the-handle-after-a-commit): `documents_in`,
   `names_in_use` and the next save's revision check read the commit.
 - A `commit.enc` the handle's key does not open is never finished,
   removed or passed over. An open goes on to its key check without it:
@@ -80,8 +79,18 @@ staged, then published by one small record. In order:
   destination's table and a new Project's record. The source's table,
   which a move does not change, is not written (Decision 69).
 - `WriteStep` reports each staged write, `ObjectKind::Commit`, and each
-  rename and removal: the crash test of #1590 stops at each and finds,
-  after reopening, the whole move or none of it.
+  rename and removal: a crash at any of them leaves, after reopening, the
+  whole move or none of it.
+
+## The handle after a commit
+
+- Before a move releases `.lock`, the handle's `VaultNames` of the
+  destination takes the table the commit wrote: the reload of the moved
+  document that follows restores against a table that has its names.
+- `admit_new` and a commit finished at recovery do the same for the
+  tables they wrote.
+- The host then renders the destination's other open documents, as after
+  any action on that table.
 
 ## One moment
 
@@ -140,8 +149,33 @@ pub struct ReadAt { pub document: u64, pub project: u64, pub names: u64 }
 - The names list acts for no document and takes `names(owner)`. So does
   the review of a document not stored yet, which nothing can have moved.
 - Both read from the owner's one `VaultNames`.
-- The tests: a reader paused between its reads while a move commits; a
-  connector read with a name made before its release, and one whose
-  `left_off` wording another document names before it; a mark, a rename,
-  a Forget and an Undo from a tab whose document has just moved to
-  another Project, and from one just filed: `Gone`, no table changed.
+
+## Before the Vault
+
+```rust
+// crates/mdoc-vault/src/names.rs
+impl Names for MemoryNames {}
+impl MemoryNames {
+    pub fn new() -> Arc<Self>;
+    pub fn table(&self) -> NamesTable;
+}
+impl Vault {
+    /// A review begun on a `MemoryNames` joins `owner`'s table.
+    pub fn admit_new(&self, owner: &Owner, incoming: &Incoming)
+        -> Result<Translation, VaultError>;
+}
+```
+
+- A phone's `DocumentSession` names what it finds before
+  `save_into_vault` or `join_project` gives it a Vault. Until then its
+  review holds a `MemoryNames`: the table's rules over a `NamesTable` in
+  memory, with no file.
+- A session that has named nothing takes the `VaultNames` of the Project
+  it joins at once (Decision 24).
+- Otherwise its first save, or `join_project`, calls `admit_new`: one
+  transaction that admits `Incoming::of` its table and review
+  ([names-moves.md](names-moves.md)) into the new Unfiled Document's
+  table or the Project's. The review is then `translated` and restored
+  on that owner's `VaultNames`, before its text is written
+  (Decision 51).
+- Decision 24's one pair "before any saves" holds from the join on.

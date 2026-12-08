@@ -67,7 +67,7 @@ impl DocumentView {
 
     /// Every dismissed hint, by ids, sorted: a Project made from this tab
     /// keeps those between the names the move brings it (the Vault's
-    /// rule, names-move-undo.md).
+    /// rule, names-moves.md).
     pub(crate) fn dismissed_merge_hints(&self) -> Vec<(NameId, NameId)> {
         let mut pairs: Vec<_> = self.pii.mapping.dismissed_hints.iter().cloned().collect();
         pairs.sort_unstable();

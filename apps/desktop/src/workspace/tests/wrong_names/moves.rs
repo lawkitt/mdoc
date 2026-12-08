@@ -5,7 +5,7 @@ use mdoc_pii::Category::Person;
 
 /// A name forgotten in the Project a document moved into doesn't hold its
 /// Undo back: the document goes back where it was
-/// (docs/specs/names-move-undo.md, Undo).
+/// (docs/specs/names-moves.md, Undo).
 #[gpui::test]
 fn a_move_is_undone_once_its_projects_names_changed(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

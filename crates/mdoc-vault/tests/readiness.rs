@@ -531,7 +531,7 @@ fn a_closed_document_leaves_with_its_names_aliases_as_they_are_now() {
     assert_eq!(vault.document(&letter).unwrap().markdown, text);
 }
 
-/// Before the Vault (docs/specs/names-move-undo.md): names made in memory
+/// Before the Vault (docs/specs/names-commit.md): names made in memory
 /// join a new Unfiled document's table, or a Project's, in one
 /// transaction; an alias held there is given up for one that is free, and
 /// the answer maps each incoming id and wording.

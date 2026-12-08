@@ -633,7 +633,7 @@ impl Fixture<'_> {
             (Move::New, _) => Place::NotIn(self.project.clone()),
             (Move::Into, Some(other)) => Place::Project(other.clone()),
             // Its names found since the move don't hold the Undo back: it
-            // moves back (docs/specs/names-move-undo.md, Undo).
+            // moves back (docs/specs/names-moves.md, Undo).
             (Move::Undone, _) => Place::Project(self.project.clone()),
             _ => Place::Unfiled,
         };

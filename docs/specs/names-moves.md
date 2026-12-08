@@ -1,48 +1,42 @@
-# Names: admitting a document's names
+# Names: a move and its Undo
 
-A move admits a document's names into the table it joins with one
-function ([#1527](https://github.com/lawkitt/mdoc/issues/1527),
-Decision 37). The table and the door are in [names.md](names.md), the
-saved formats in [names-saved.md](names-saved.md) and
-[names-replies.md](names-replies.md), the move that calls it and its
-Undo in [names-move-undo.md](names-move-undo.md).
+A move is one commit that admits a document's names into the table it
+joins, and its Undo is a move back that carries the move's translation
+([#1527](https://github.com/lawkitt/mdoc/issues/1527), Decisions 7, 37
+and 38). The table and the door are in [names.md](names.md), the commit
+in [names-commit.md](names-commit.md).
 
-```rust
-// crates/mdoc-pii/src/names.rs
-pub struct Translation {
-    pub names: HashMap<NameId, NameId>,
-    pub wordings: HashMap<NameRef, NameRef>,
-}
-impl SavedReview {
-    /// `alias`: the alias a name shows where the document goes.
-    pub fn translated(self, text: &str, by: &Translation,
-        alias: &dyn Fn(&str) -> Option<String>) -> (SavedReview, String);
-}
+The types: `MoveTo`, `Moved` and `Vault::move_document` in
+`crates/mdoc-vault/src/vault/moves.rs`; `Standing`, `Incoming` and
+`admit` in `crates/mdoc-vault/src/names/admit.rs`; `Translation` and
+`SavedReview::translated` in `crates/mdoc-pii/src/names.rs`.
 
-// crates/mdoc-vault/src/names/admit.rs
-pub enum Standing { Live, Forgotten, Unknown }
-impl NamesTable { pub fn standing(&self, id: &str) -> Standing; }
+## The move
 
-pub struct Incoming { pub names: Vec<IncomingName> } // in the source's order
-pub struct IncomingName {
-    pub id: NameId,
-    pub alias: String,
-    pub custom: bool,
-    pub category: Category,
-    pub forgotten: bool,
-    pub wordings: Vec<(WordingNo, String)>, // those that come
-    pub slots: u32,                         // its wording numbers there
-    pub merged_into: Option<NameId>,        // None when forgotten
-}
-impl Incoming {
-    pub fn of(from: &NamesTable, review: Option<&SavedReview>,
-        replies: &[NameId]) -> Self;
-}
-/// `back`: for Undo of a move, that move's translation, inverted.
-pub fn admit(incoming: &Incoming, to: &mut NamesTable,
-    back: Option<&Translation>,
-    new_id: &mut dyn FnMut() -> NameId) -> Translation;
-```
+- `move_document`, under `.lock`: reads the document, its own replies and
+  both tables as stored; `Incoming::of`; `admit` into the destination, an
+  empty table for a new Project and for an Unfiled document's first
+  entry; `translated` over the review and text; each reply's token names
+  through `Translation::names`; one commit.
+- The moved document is not Ready (Decision 7), also when its text is the
+  same byte for byte: `ready_fingerprint`, `names_checked_by_hand` and
+  `counts` are cleared, and `scanned` when its review awaits discovery.
+- It moves stored records only: the host saves an open tab of the
+  document before and reloads it after.
+- A reply that cannot be read for now refuses the move, and nothing is
+  written.
+- The move changes no table but the destination's: names it brought and
+  names it left stay, unused (Decisions 34 and 37).
+- An Unfiled document's table belongs to it for good (Decision 66).
+  Leaving Unfiled keeps it, as any source keeps its table; entering
+  Unfiled admits into it, empty the first time. Wordings left there are
+  not reached by a Project's later Forget, as at any source.
+- `MoveTo::NewProject`'s closure sets the new Project's skipped
+  categories and the hints its document dismissed, whose ids hold there.
+- Deleting a Project with Move to Unfiled moves each document with this
+  function, then removes the Project and its table.
+- A Keep whose wording a name where the document went holds is asked
+  again at its next open (Decision 17), read through the door.
 
 ## What comes
 
@@ -58,23 +52,17 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
   did where the destination links that name no differently (Decision 4).
 - With `back`, a token's name that `back` maps brings no such wording:
   it returns to its own id, and restores as the source links it there.
-  So an Undo of a move adds the source no wording that only the
-  destination's links gave the reply (invariant 10).
 - With `back`, `admit` also passes over a name that only a merge link
   brings and `back` does not map: one the destination's links alone
   reached, which the source never held. Its link's other end arrives as
-  the source links it. The test: a document using X, moved from A into
-  a table that links X to Y, then moved back: A's table as it was.
+  the source links it.
 - Any other, a name on a merge link or one only an assignment refers to,
   comes with no wording: an alias and a link, which arrives, when new,
   as a name with no slot. No wording crosses that the document and its
   replies do not use, and a move and its move back add no wording to the
   table the document left.
-- A forgotten name comes with `forgotten` set, its `slots` and no link.
-  So a move and its move back can grow the erased count of a name
-  forgotten where the document left, and a name forgotten in either
-  table since the move comes back forgotten under a fresh id
-  ([Undo](names-move-undo.md#undo)); no wording crosses (Decision 104).
+- A forgotten name comes with `forgotten` set, its `slots` and no link,
+  and no wording (Decision 104).
 - `translated` maps every reference and gives each applied occurrence the
   alias its name shows where it goes, a forgotten name's included, moving
   the positions after it. It sets an exclusion's `name` to `None` when
@@ -106,8 +94,7 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
   as it does there. Its occurrences take that group's alias and still
   restore their own wordings; a reply's token of it restores that
   group's primary wording, which may be another name's than before the
-  move. The test: a reply of a document moved into a table that has its
-  name merged elsewhere.
+  move.
 - Every other is a new name with the wordings it brings, numbered in
   their order, or with no slot: under its id when `Unknown`, a fresh id
   when `Forgotten` (Decision 28). Two incoming names never become one,
@@ -124,17 +111,11 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
   - one: each of its new names is linked to that name, and shows its
     alias;
   - several: each new name is linked to its own match, else unlinked.
-- So a match arrives linked, a name of its own that Unmerge parts, and
-  a merged group counts as one holder (Decision 63).
-- No new name is linked into a group of another category (Decision 73),
-  such as a `Live` root the destination recategorized. It arrives
-  unlinked and keeps its category. A wording it shares with that group is
-  then held by one name of each category, never `Several`:
-  `name_wordings` answers each ask with the holder of the category
-  asked, and the names list shows the two as a duplicate (Decision 25),
-  which the user resolves by changing a category and merging
-  (Decision 75). The test: such an arrival, then that
-  wording asked under each category.
+- A merged group counts as one holder (Decision 63).
+- No new name is linked into a group of another category (Decision 73):
+  it arrives unlinked and keeps its category, and `name_wordings`
+  answers a wording it shares with that group with the holder of the
+  category asked, never `Several`.
 - A new name, under a fresh id too (Decision 60), keeps its alias when
   no name of `to` holds or held it; otherwise it takes a new generated
   one and `custom` is false. It brings no earlier alias
@@ -147,3 +128,23 @@ pub fn admit(incoming: &Incoming, to: &mut NamesTable,
 - `given` rises over every alias it adds.
 - The `Translation` maps every incoming id and every incoming
   `(id, number)`, each to one of its own, so it inverts.
+
+## Undo
+
+- Undo of a move is `MoveTo::Back` with that move's `from` and `back`
+  (its translation, inverted), which the host keeps with its Undo. It is
+  never refused for what changed since; a Project deleted since is
+  `NotFound`.
+- It carries the move's translation, because an ordinary move back
+  cannot return a name whose id the move changed (Decision 67).
+- Back in a Project, or in an Unfiled document's table, which still
+  holds the names (Decisions 36, 37, 66), `back` returns every name to
+  the id and numbers it had there, and its occurrences to the same
+  aliases.
+- A name forgotten in either table since the move does not stand as
+  `back` expects, so it is admitted as it comes: forgotten where the
+  document is, it arrives forgotten; forgotten where it returns, under a
+  fresh id. No wording comes back.
+- A link the destination gave a name stays there; back at the source the
+  name shows as the source links it.
+- Any other move back is an ordinary move.

@@ -147,7 +147,7 @@ fn a_review_saved_by_name_comes_back_as_it_was() {
     assert!(restored.render(SOURCE).is_empty());
 }
 
-/// Invariant 13: a saved review, serialized, holds no alias and no wording
+/// names-saved.md: a saved review, serialized, holds no alias and no wording
 /// of its table.
 #[test]
 fn a_saved_review_holds_no_alias_and_no_wording() {
@@ -181,7 +181,7 @@ fn a_saved_review_holds_no_alias_and_no_wording() {
     }
 }
 
-/// Invariant 5 (#1580's first scenario): a name forgotten after its review
+/// names.md, forget (#1580's first scenario): a name forgotten after its review
 /// was saved comes back with no wording, and its replaced occurrence
 /// restores to its alias, not under another name's.
 #[test]
@@ -262,7 +262,7 @@ fn a_pending_wording_narrowed_elsewhere_does_not_come_back() {
     assert_eq!(left, [(3, 10)], "only the narrowed wording");
 }
 
-/// Invariant 5 (#1580's merged pair): forgetting the name another was
+/// names.md, forget (#1580's merged pair): forgetting the name another was
 /// merged into forgets both.
 #[test]
 fn forgetting_a_merged_pair_s_root_forgets_both() {

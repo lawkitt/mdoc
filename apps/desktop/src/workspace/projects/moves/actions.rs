@@ -468,7 +468,7 @@ impl Workspace {
     /// The other open members of the Projects a move wrote show their names
     /// as the Project's table holds them now, through the door: a name the
     /// move brought is known. A move links no two names a table held
-    /// (names-build.md, invariant 8), so there is no merge to follow.
+    /// (names-moves.md, Admitting), so there is no merge to follow.
     pub(in crate::workspace::projects) fn sync_members(
         &mut self,
         moved: &Moved,

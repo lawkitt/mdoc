@@ -30,9 +30,6 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   when its app or window becomes active and before it opens a document,
   then renders; the share extension reads `names_table` afresh for each
   reply.
-- A move and `admit_new` put the table they
-  wrote in the handle's `VaultNames` before they release the lock
-  ([names-move-undo.md](names-move-undo.md)).
 - On `NameError::Gone` the host reloads the document where it is now,
   and the handle drops the `VaultNames` of an owner that is gone.
 - A phone session holds the same `VaultNames` as the app's other open
@@ -63,15 +60,6 @@ Decisions 34, 35, 36 and 39). The table and the door are in
   `Vault::update_project` job on the writer per change. It sets that
   field of the stored record and nothing else, and the window shows it
   after commit (rule 4). A job whose Project is gone is dropped.
-- The tests, beside ADR 0130's interleaving test, whose random steps
-  gain the door's actions:
-  - a mark made while a move of its document waits: the move brings the
-    name;
-  - a mark, a rename and a Forget from a tab whose document has moved to
-    another Project, or was filed, and has not reloaded: `Gone`, and no
-    table changes;
-  - a Forget from a member's tab after its Project's delete ran: `Gone`;
-  - a Project's rename queued behind a move into it: both land.
 - [ADR 0130](../adr/0130-one-ordering-rule-for-vault-operations.md)
   rule 1 lets only writer jobs write the Vault; the PR that builds the
   door amends it (Decision 50).
@@ -124,9 +112,8 @@ pub enum NameStepKind {
   `unmerge(name)`, `merge(name, from)`; `redo` issues the action again,
   with `to_custom` (Decision 86). A `Category` step's `from` is every
   name the action changed (Decision 72); a member already forgotten is
-  not one, and keeps its category and alias (Decision 83). The test:
-  merge B into A, forget B alone, `set_category(A)`; Undo and Redo both
-  act, and B never changes. A step with an empty `from` changed nothing:
+  not one, and keeps its category and alias (Decision 83). A step with
+  an empty `from` changed nothing:
   the history keeps none.
 - Each checks and acts under one lock. `undo` acts only while the table
   is as the step left it: the alias is `to`; `name`'s group, leaving out
@@ -142,8 +129,7 @@ pub enum NameStepKind {
 - The history then moves another step's `at` for a name the `undo` or
   `redo` changed, only where that step's `at` for it is at or above the
   `before` of that write, so only another document's later action
-  blocks it (Decisions 52, 84, 89). The test: a document renames A to
-  B, then B to C; two Undos give A, two Redos C.
+  blocks it (Decisions 52, 84, 89).
 - `render` makes the text a name action changes, in the acting document
   too; history never replays it.
 - Undo and Redo bring back a snapshot of the text (`review/history.rs`;

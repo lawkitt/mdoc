@@ -49,7 +49,7 @@ impl DocumentView {
     }
 
     /// Its document `id` was just made, Unfiled: its review names in that
-    /// document's table from now on (docs/specs/names-move-undo.md, "Before
+    /// document's table from now on (docs/specs/names-commit.md, "Before
     /// the Vault"). One that named nothing takes the table as it is
     /// (Decision 24); one that named something first brings its names
     /// there, its review moving with them, before its text is written.

@@ -460,7 +460,7 @@ final class RealCoreTests: XCTestCase {
     /// Move to Project re-aliases the document for the Project it joins; the
     /// Project it left stays, and Undo moves it back with the old aliases.
     /// The Project it joined keeps the names the move gave it: a table
-    /// holds what it was given (names-move-undo, Undo).
+    /// holds what it was given (names-moves, Undo).
     func testMoveToProjectAndUndoThroughTheCore() throws {
         let core = try core()
         let letter = try reviewed(core)
