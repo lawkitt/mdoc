@@ -209,6 +209,26 @@ final class ProjectNamesTests: XCTestCase {
         XCTAssertEqual(try library.nameRows(of: table.project).get().map(\.name.alias), ["PERSON_1", "PERSON_2", "ORG_1"])
     }
 
+    /// Forget asks before it erases a name's mapping: the row's Forget
+    /// identity… only sets the question, a dismissed question erases
+    /// nothing, and only its Forget Identity forgets.
+    func testForgetErasesOnlyOnceItsQuestionIsAnswered() throws {
+        let table = try table()
+        let list = NamesListModel(library: table.app.library, projectID: table.project)
+        let ann = try table.id("PERSON_1")
+        let row = try XCTUnwrap(try list.read().get().first { $0.id == ann })
+        list.forget()
+        XCTAssertFalse(try table.view("PERSON_1").forgotten, "nothing asked: nothing erased")
+        list.forgetting = row
+        XCTAssertFalse(try table.view("PERSON_1").forgotten, "asked: nothing erased yet")
+        list.forgetting = nil
+        list.forget()
+        XCTAssertFalse(try table.view("PERSON_1").forgotten, "dismissed: nothing erased")
+        list.forgetting = row
+        list.forget()
+        XCTAssertTrue(try table.view("PERSON_1").forgotten, "answered: forgotten")
+    }
+
     /// Forget erases the group the list showed when it was asked, or
     /// nothing: another window's change to the group meanwhile refuses it
     /// (ADR 0130), and the list then shows the group as it is.
