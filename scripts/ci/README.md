@@ -67,8 +67,7 @@ no job runs for it, and the gate names it paused.
   third-party code. A docs-only top commit runs nothing, so a full-suite
   trial puts code and docs in one commit.
 - `gh workflow run nightly.yml --repo lawkitt/mdoc` runs the nightly;
-  `-f drill=true` runs only the CI targets job, forced red; `-f names=true`
-  only the names model job.
+  `-f drill=true` runs only the CI targets job, forced red.
 
 ## The PC's runners
 

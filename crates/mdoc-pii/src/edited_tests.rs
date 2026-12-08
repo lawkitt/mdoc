@@ -168,20 +168,6 @@ fn a_stale_scan_takes_nothing_and_seams_drop_finds() {
     assert!(!review.edits_unscanned());
 }
 
-/// A saved review counts its text as scanned; `owe_whole_text` takes that
-/// back, for a document that may have been left mid-edit.
-#[test]
-fn a_restored_review_owes_nothing_until_told_otherwise() {
-    let (review, text) = replaced();
-    let mut restored = Review::restore(review.save(), &text, 1).unwrap();
-    assert!(!restored.edits_unscanned());
-    restored.owe_whole_text();
-    let edited = restored.edited_text().unwrap();
-    assert_eq!(edited.text(), text);
-    assert!(restored.ingest_edited(&text, &edited, Vec::new()).unwrap());
-    assert!(!restored.edits_unscanned());
-}
-
 /// Before any text, nothing is owed; the first text the review takes counts
 /// as scanned.
 #[test]

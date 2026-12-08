@@ -133,7 +133,7 @@ fn a_move_in_changes_no_name_the_destination_held() {
     assert_ne!(bob.alias, named(&after, "Ann Lee").alias);
 }
 
-/// #1527 Decision 60 (names-moves.md; names-build.md, invariant 6): a
+/// #1527 Decision 60 (names-moves.md, Admitting): a
 /// live name moved back in, its id forgotten there, stays forgotten; it
 /// comes as a new name under a fresh id, with its wordings. Only a move's
 /// Undo brings it in forgotten.

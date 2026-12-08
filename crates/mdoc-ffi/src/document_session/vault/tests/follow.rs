@@ -66,29 +66,6 @@ fn a_rename_elsewhere_shows_in_an_open_document() {
     );
 }
 
-/// Undo across a follow reaches a state written before the rename: it
-/// shows the new alias too, and Redo comes back to the followed state.
-#[test]
-fn undo_across_a_follow_shows_the_new_alias() {
-    let scratch = Scratch::new();
-    let (_vault, project, _, session) = opened(&scratch, "Ann Lee met Bob Hart.", &["Ann Lee"]);
-    let bob = at(&text(&session), "Bob Hart", 0);
-    (session.add_selection(bob, Some(Category::Person))).unwrap();
-    session.replace(bob, Scope::All).unwrap();
-    assert_eq!(text(&session), "PERSON_1 met PERSON_2.");
-    let other = self::vault(&scratch);
-    let ann = id_of(&other, &project, "Ann Lee");
-    (other.rename_name(project.clone(), ann, "CLIENT".into())).unwrap();
-    session.follow_names().unwrap().expect("the table changed");
-    assert_eq!(text(&session), "CLIENT met PERSON_2.");
-    session.undo().unwrap();
-    assert_eq!(text(&session), "CLIENT met Bob Hart.");
-    session.redo().unwrap();
-    assert_eq!(text(&session), "CLIENT met PERSON_2.");
-    session.undo().unwrap();
-    assert_eq!(text(&session), "CLIENT met Bob Hart.");
-}
-
 /// A merge elsewhere shows its group's alias; a Forget elsewhere of the
 /// group (its root, as a names list asks it, ADR 0130) shows each name's
 /// own alias again and writes no wording back.
@@ -110,31 +87,6 @@ fn a_merge_and_a_forget_elsewhere_show_as_the_table_has_them() {
     session.follow_names().unwrap().expect("forgotten");
     assert_eq!(text(&session), "PERSON_1 met PERSON_2.");
     assert!(!text(&session).contains("Lee") && !text(&session).contains("Hart"));
-}
-
-/// A rename on this handle's own names list follows too, and what the
-/// document left off stays left off: it saves Ready with the new alias.
-#[test]
-fn a_follow_keeps_what_the_document_leaves_off() {
-    let scratch = Scratch::new();
-    let (vault, project, id, session) = opened(&scratch, "Ann Lee met Bob Hart.", &["Ann Lee"]);
-    let bob = at(&text(&session), "Bob Hart", 0);
-    (session.add_selection(bob, Some(Category::Person))).unwrap();
-    session.replace(bob, Scope::All).unwrap();
-    session.save_pending_into_vault(vault.clone()).unwrap();
-    session.undo().unwrap();
-    session.undo().unwrap();
-    assert_eq!(text(&session), "PERSON_1 met Bob Hart.");
-    let ann = id_of(&vault, &project, "Ann Lee");
-    (vault.rename_name(project.clone(), ann, "CLIENT".into())).unwrap();
-    session.follow_names().unwrap().expect("renamed here");
-    assert_eq!(text(&session), "CLIENT met Bob Hart.");
-    session.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(
-        vault.store().document(&id).unwrap().markdown,
-        "CLIENT met Bob Hart."
-    );
-    assert_eq!(vault.readiness(id).unwrap(), crate::vault::Readiness::Ready);
 }
 
 fn states(session: &DocumentSession) -> Vec<(String, MentionState)> {
@@ -169,35 +121,6 @@ fn undo_and_redo_across_a_follow_keep_what_is_replaced() {
     let (again, opened) = reopened(&vault, &id);
     assert_eq!(opened.text, "CLIENT met PERSON_2. Noted.");
     assert_eq!(states(&again), replaced);
-}
-
-/// Codex on #1697, finding 5: a correction that changes the text's length
-/// moves Undo's and Redo's focus with it.
-#[test]
-fn a_follow_moves_undo_and_redo_focus() {
-    let scratch = Scratch::new();
-    let (_vault, project, _, session) = opened(&scratch, "Ann Lee met Bob Hart.", &["Ann Lee"]);
-    let bob = at(&text(&session), "Bob Hart", 0);
-    (session.add_selection(bob, Some(Category::Person))).unwrap();
-    session.replace(bob, Scope::All).unwrap();
-    let other = self::vault(&scratch);
-    let ann = id_of(&other, &project, "Ann Lee");
-    (other.rename_name(project.clone(), ann, "CLIENT".into())).unwrap();
-    let followed = session.follow_names().unwrap().expect("renamed");
-    assert_eq!(followed.text, "CLIENT met PERSON_2.");
-    let focus = |range: Option<TextRange>, text: &str| {
-        let range = range.unwrap();
-        text[range.start as usize..range.end as usize].to_owned()
-    };
-    let undo = followed.undo_step.unwrap().range;
-    assert_eq!(focus(undo, &followed.text), "PERSON_2");
-    session.undo().unwrap();
-    let undone = session.snapshot().unwrap();
-    assert_eq!(undone.text, "CLIENT met Bob Hart.");
-    assert_eq!(
-        focus(undone.redo_step.unwrap().range, &undone.text),
-        "Bob Hart"
-    );
 }
 
 /// Codex on #1697, finding 3: names merged here with Same as, then

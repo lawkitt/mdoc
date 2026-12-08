@@ -1,5 +1,26 @@
 # Development
 
+## Before users
+
+Until the first store or public release with outside users (the
+maintainer's own test builds don't count), this section overrides every
+rule here and every lane brief. The goal: a change costs what it did in the
+first weeks.
+
+- Remove weight before adding any; add no gates. Delete a bad pattern's
+  examples, since agents copy what they see.
+- No compat: no migrations, converters, `Legacy` variants, fallbacks or
+  old-data tests. Wipe the dev profile.
+- No test by default: the profile's first two `rules` say when one is
+  written and what it may assert. Tests don't specify screens; renders and
+  design tokens do. A test a refactor breaks without changing behaviour is
+  deleted. Test code stays under half the product code.
+- Cross-provider review covers privacy and data paths; a finding that
+  matters only with users is "moot".
+- A rule added here removes one. A milestone ends with a removal item, done
+  when net lines fell, and reports the median Queue time, the test-to-code
+  ratio and this file's length.
+
 ## Build from source
 
 All dependencies are public:
@@ -8,20 +29,13 @@ Development commands are [just](https://just.systems) recipes that CI runs
 too.
 
 **The repository gate.** Before a PR is ready, run `just lint` and the tests
-of what it changes: `cargo nextest run -p <crate>`, the app's with
-`-p mdoc --features headless-renders`, a script's suite with
-`bash scripts/<area>/test-<suite>.sh`, and `just test` for a change to
-`Cargo.lock`, the toolchain or `.config/nextest.toml`. A slow test is a bug
-to fix, not a limit to raise; tests never retry.
+of what it changes (the profile's `gate` below). A slow test is a bug to
+fix, not a limit to raise; tests never retry.
 
 ## Docs
 
 The code is the record of what mdoc does. Read this file and your area's
-spec: [desktop](specs/desktop.md), [mobile](specs/mobile.md),
-[originals](specs/originals.md), [recognition](specs/recognition.md),
-[projects and privacy](specs/projects-and-privacy.md),
-[names](specs/names.md), [CI](specs/ci.md) or
-[release](specs/release.md). [ROADMAP.md](../ROADMAP.md) is the plan,
+spec in [specs/](specs/). [ROADMAP.md](../ROADMAP.md) is the plan,
 [Issues](https://github.com/lawkitt/mdoc/issues) the work,
 [CONTEXT.md](../CONTEXT.md) terms, and [adr/](adr/) the few hard-to-reverse
 choices. [privacy.md](privacy.md) is for users.
@@ -34,8 +48,9 @@ choices. [privacy.md](privacy.md) is for users.
   stale, so delete it. History lives in git, PRs and issues.
 - **Specs: test or delete.** One rule per bullet, with at most one "because"
   clause, paths only where an agent must go, and no narration. A rule about
-  privacy, data loss or the Vault key that a test can pin becomes that test
-  and leaves the spec; a behaviour the code already shows leaves.
+  privacy, document loss or detection quality that a test can pin becomes
+  that test and leaves the spec; no other rule becomes a test, and a
+  behaviour the code already shows leaves.
 - **ADRs** record a choice that is hard to reverse, surprising without
   context and the result of a real trade-off. Template: title;
   `Status: Accepted, YYYY-MM-DD.`; Why; Rejected; Revisit when. A change
@@ -44,14 +59,14 @@ choices. [privacy.md](privacy.md) is for users.
   and the story of how code got here belong in git.
 - **CONTEXT.md** keeps a term only if it fixes a word users see, forbids a
   synonym, or names a domain idea with no type in the code.
-- A grill's record goes in its PR or an issue; its output is the spec or
-  code change. Docs for one script or module live beside it, in its header
-  or folder README. Agent guidance lives here: no `AGENTS.md` or
-  `CLAUDE.md`.
+- Grills decide product questions only (what users see, data formats,
+  privacy, releases, scope); their record goes in a PR or issue. A refactor
+  gets a one-screen plan in its issue. Docs for one script or module live
+  beside it, in its header or folder README. Agent guidance lives here: no
+  `AGENTS.md` or `CLAUDE.md`.
 - Survey or before-and-after PNGs go in the PR. Evidence stays only while a
   rerun script reads it; acceptance results go in the release's issue.
 - A PR that trims rules lists each one it dropped, with a reason.
-- `just lint` runs `scripts/dev/docs-lint.sh` (its header lists the rules).
 
 ### Roadmap upkeep
 
@@ -75,8 +90,9 @@ ideas, and each ticket is an issue
   must-fix items.
 - A bug enters the patch milestone when it gives wrong output, loses data or
   makes an action fail silently, and needs no design decision.
-- Finishing an item: its PR says `fixes #n` and adds a `changes/<slug>.md`
-  ([format](../changes/README.md)).
+- Finishing an item: its PR says `fixes #n`; a change users can see adds a
+  `changes/<slug>.md` ([format](../changes/README.md)). Roadmap updates ride in it, never in a
+  PR of their own.
 - Groom after each release and acceptance run: close the milestone, triage
   issues and fork upstreams, pick the next minor's items, merge green patch
   and minor crate bumps, close superseded ones. Major bumps and new crates go
@@ -109,10 +125,9 @@ module's header says what it owns.
 - A refactor preserves behaviour; anything a user can observe needs its own
   decision. Judge it by clearer ownership, explicit effects and measured
   cost; file size alone never justifies a split.
-- A test goes when it exercises removed code, duplicates another, asserts
-  implementation detail or cannot fail. UI tests boot through the real tab
-  shell with production dependencies and deterministic fixtures, never real
-  downloads, and cover only what the real UI shows.
+- UI tests boot through the real tab shell with production dependencies
+  and deterministic fixtures, never real downloads, and cover only what the
+  real UI shows.
 - A closed tab or stale completion never changes another tab or frees a
   running worker's slot.
 
@@ -120,9 +135,8 @@ module's header says what it owns.
 `just lint` fails when `Cargo.lock` isn't what cargo resolves from it. An
 exact pin carries its reason in a comment. Bump `dirs`, `aes-gcm` and
 `docxide-pdf` deliberately, one PR each, checking their paths, Vault files
-and the preview corpus. If Cargo's Git fetch cannot authenticate, use
-`CARGO_NET_GIT_FETCH_WITH_CLI=true`; never change global Cargo
-configuration. Never distribute local user-provided fixtures.
+and the preview corpus. Never change global Cargo configuration. Never
+distribute local user-provided fixtures.
 
 **Native checks.** Appearance, shortcuts, IME, accessibility, GPU
 presentation and installers need a native run by agents in the PR, on both
@@ -132,11 +146,8 @@ never tests for leaked or wrongly restored names
 ([#1492](https://github.com/lawkitt/mdoc/issues/1492)).
 
 **Tests and OS services.** A test never asks the OS's security or identity
-services (the code signature, the Vault key, the build identity built on
-them): tests open a Vault with an injected key and take the build label as
-`Dev`. `mdoc-store`'s `deny-os-services` feature makes those calls
-panic in every test build; a new call into such a service goes behind the
-same guard.
+services: `mdoc-store`'s `deny-os-services` feature makes those calls panic
+in every test build, and a new call into one goes behind the same guard.
 
 **Shell scripts.** Recipes stay one command; anything longer is a Bash
 script in [scripts/](../scripts/README.md) that sources `lib.sh`, no
@@ -151,34 +162,20 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
 - Never override profiles or `RUSTFLAGS` through environment variables, or
   share a `CARGO_TARGET_DIR` between worktrees: both invalidate artifacts,
   and a shared one tested stale code.
-- Cargo never deletes superseded artifacts: after a toolchain bump or
-  large dependency update, run `cargo clean --profile dev`; `just disk` and
-  `just retire-worktree <path>` manage worktrees' `target/`.
+- After a toolchain bump or large dependency update, run
+  `cargo clean --profile dev`: Cargo never deletes superseded artifacts.
 
 ## Fleet
 
-- Other machines: the maintainer's `fleet` skill.
-- A lane stops and reports before adding a dependency, vendoring code,
-  patching `vendor/` or a GPUI platform crate, or editing outside its item.
-- Android is frozen while its CI is paused
-  ([#1610](https://github.com/lawkitt/mdoc/issues/1610)): stop and report
-  before editing it.
+- Other machines: the maintainer's `fleet` skill. A lane's stop rules,
+  Android's freeze ([#1610](https://github.com/lawkitt/mdoc/issues/1610))
+  included, are the profile's `rules` below.
 - A GUI check runs a debug build with `MDOC_DEV_PROFILE=<new folder>`
-  (macOS and Windows): the profile and a plain Vault key file live there,
-  the Keychain and DPAPI are never asked, and the title says "dev profile".
-  Release builds ignore it. Without it, a debug build uses the real profile
-  and the one a test run leaves in `target/debug` panics.
-- **Real model check:** `scripts/dev/connector-real-model.sh`, by hand on
-  macOS, never in CI (it spends Claude usage).
-- A hub run expecting 3+ core or iOS-area PRs a day lands them as one
-  rollup PR from a wave (the `fleet` skill's `hub.md`;
-  `wave/<milestone>-<n>`, capped by `[wave]`;
-  [#1609](https://github.com/lawkitt/mdoc/issues/1609)). Sync `main` into
-  a wave with `gh pr merge <N> --merge`, never squash, only when the rollup
-  is `CONFLICTING`. An uncapped integration branch
-  ([#1153](https://github.com/lawkitt/mdoc/issues/1153)) keeps `main`'s
-  required checks and, every 2–3 merges, a non-blocking privacy and
-  data-loss review whose findings go to a running fix list.
+  (macOS and Windows): the Keychain and DPAPI are never asked. Without it,
+  a debug build uses the real profile.
+- A change to a shared type, record format or core API has one owner on
+  one branch and lands as a few large PRs, reviewed by area; other lanes
+  take only independent work. A hub runs at most 3 lanes.
 - A test quarantined by [ci.md](specs/ci.md#quarantine) gets an issue. The
   list is capped at 16: adding a test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).
@@ -194,28 +191,19 @@ read_first = [
   "`docs/development.md` (Fleet, Code layout, repository gate)",
   "`CONTEXT.md` (the terms the item uses)",
 ]
-# A fast subset (Build from source): the app is `-p mdoc --features
+# The tests of what a change touches: the app is `-p mdoc --features
 # headless-renders`, a script's suite `bash scripts/<area>/test-<suite>.sh`, and a
 # change to Cargo.lock, the toolchain or .config/nextest.toml runs `just test`.
 gate = ["just lint", "cargo nextest run -p <each changed crate>"]
 merge_queue = true
 checks = ["lint (ubuntu)", "merge-gate"]
 rules = [
+  "Write no test unless the change touches a name leak, document or Vault loss, detection quality on a fixture, or a bug a user could hit (failing-first). Go through a public surface (an exported FFI object, `Vault`, `recognition::proposals`, a fixture, the real tab shell); never assert private items, intermediate state, call order, counters, copy, sizes or old formats. A review finding gets a test only on those grounds.",
+  "No new UI test or snapshot. What users see goes in a headless scene (desktop) or the agent's GUI or simulator check; keyboard, IME, appearance and accessibility too. The iOS smoke set holds at most 8 UI tests: adding one removes one.",
   "Never run the app against the real profile (`~/Library/Application Support/mdoc`, `%LOCALAPPDATA%\\mdoc`) or touch the real Keychain key; tests use injected stores, and a GUI row runs a debug build with `MDOC_DEV_PROFILE=<new scratch folder>`.",
   "Stop and report to the hub before adding a dependency, vendoring code, patching `vendor/` or a GPUI platform crate, or editing outside the item's area.",
   "Android code is frozen while its CI is paused (#1610): stop and report to the hub before editing `apps/android/**` or `scripts/android/**`.",
 ]
-
-[wave]
-prefix = "wave/"
-max_prs = 8
-max_lines = 3000
-max_hours = 24
-checks = ["lint (ubuntu)", "merge-gate"]
-midwave = "`gh workflow run ci-desktop.yml --ref {wave} -f os=windows`"
-midwave_every = 3
-keep_days = 14
-trigger = "a hub run expecting 3 or more core or iOS-area PRs within a day"
 
 [disk]
 per_worktree_gib = 30
@@ -231,7 +219,7 @@ done_when = "headless renders of {what}, light and dark (the hosted desktop job 
 
 [bookkeeping]
 issue = "the PR body says `fixes #{number}`; no roadmap edit"
-fragment = "add `changes/{slug}.md`, or `changes/ios/{slug}.md` / `changes/android/{slug}.md` for one app, `changes/mobile/{slug}.md` for both (format in `changes/README.md`)"
+fragment = "only for a change users can see: add `changes/{slug}.md`, or `changes/ios/{slug}.md` / `changes/android/{slug}.md` for one app, `changes/mobile/{slug}.md` for both (format in `changes/README.md`)"
 
 [ci]
 scarce = { macos = { slots = 5, labels = ["macos-26", "xcode-27"] } }

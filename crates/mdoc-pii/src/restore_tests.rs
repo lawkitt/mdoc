@@ -1315,8 +1315,6 @@ fn a_plain_edit_before_a_correction_moves_its_applied_range() {
     let renamed = review.rewrite_with(&replaced, &corrections, &[(0..7, "PERSON_10".into())], 1);
     assert_eq!(renamed, "PERSON_10 met CLIENT.");
     assert_eq!(review.applied()[0].range, 14..20);
-    let reopened = Review::restore(review.save(), &renamed, 2).expect("the review fits");
-    assert_eq!(reopened.applied().len(), 1);
 }
 
 /// #1716's review, finding 1: Carl's custom `PERSON-2` restores Carl, not

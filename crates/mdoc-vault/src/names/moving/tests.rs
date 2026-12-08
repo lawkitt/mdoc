@@ -1,5 +1,5 @@
 //! A move's names, the tables and records alone
-//! (docs/specs/names-move-undo.md).
+//! (docs/specs/names-moves.md).
 use super::*;
 use crate::{NameToken, ReplyOwner, names::Name};
 use mdoc_pii::{
@@ -386,8 +386,8 @@ fn a_managed_surnames_own_name_comes_without_a_wording() {
 /// A spelling moved from `a` to `b` keeps `a` as its seed (Decision 98).
 /// When `a` holds no slot with that spelling, the seed names only `a`:
 /// `a` comes with the document with no wording, and none of its unrelated
-/// wordings leaves the table (invariant 34). The seed follows `a` to its
-/// id where the document goes.
+/// wordings leaves the table (names-moves.md, What comes). The seed
+/// follows `a` to its id where the document goes.
 #[test]
 fn a_seed_with_no_slot_of_its_spelling_comes_without_a_wording() {
     let from = table(vec![

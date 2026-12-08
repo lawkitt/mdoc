@@ -10,13 +10,9 @@ This file has the table and the door. The rest of the spec:
   names, Unfiled and Undo;
 - [names-saved.md](names-saved.md): what a document stores;
 - [names-replies.md](names-replies.md): what a reply stores;
-- [names-moves.md](names-moves.md): `admit`, the function of a move;
-- [names-move-undo.md](names-move-undo.md): the move and its Undo, and
-  a review begun before the Vault;
-- [names-commit.md](names-commit.md): its commit, and reads of one
-  moment;
-- [names-deleted.md](names-deleted.md): what is deleted;
-- [names-build.md](names-build.md): the invariants and the items.
+- [names-moves.md](names-moves.md): a move, `admit` and the move's Undo;
+- [names-commit.md](names-commit.md): its commit, reads of one moment,
+  and a review begun before the Vault.
 
 A *name* is [CONTEXT.md](../../CONTEXT.md)'s Identity.
 
@@ -196,7 +192,7 @@ impl VaultNames {
   changes the name `name` shows as and every name whose links pass
   through that one, as Forget does (Decision 16), so a group's live names
   share one category; its opposite carries the whole group back
-  (Decision 72), tested on a linked name.
+  (Decision 72).
 - Members already forgotten stay (Decision 83).
 - Each changed name with a generated alias takes its current or latest
   earlier generated alias of that category (the one it showed last;

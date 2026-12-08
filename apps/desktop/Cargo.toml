@@ -229,8 +229,6 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 craft-offcrypto = { workspace = true }
 # `exits-suite` lets the exits suite take the AI connector's check out.
 mdoc-connector = { path = "../../crates/mdoc-connector", features = ["exits-suite"] }
-# The wrong-names test draws its sequences with the names model's Rng (#1667).
-mdoc-names-model = { path = "../../crates/mdoc-names-model" }
 
 # examples/floating_window_spike.rs (Milestone 2 item 4): the spike reaches
 # the GPUI window's HWND and calls the hotkey, tray and capture APIs itself.

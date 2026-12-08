@@ -1,7 +1,7 @@
 //! Moving a Document into or out of a Project, and deleting a Project
 //! (#1091 Decisions 4 and 9), by Document id. A move carries the names its
 //! review and its replies use from the table it leaves into the table it
-//! joins (docs/specs/names-move-undo.md).
+//! joins (docs/specs/names-moves.md).
 use super::{Vault, WriteLock};
 use crate::{
     VaultError,
@@ -125,7 +125,7 @@ impl Vault {
     /// returns to the id it had there; a name the user changed meanwhile
     /// moves as it is now. Every name the move brought stays where it
     /// went, as replies saved there may name it. Never refused for what
-    /// changed since (docs/specs/names-move-undo.md, Undo): moved on since,
+    /// changed since (docs/specs/names-moves.md, Undo): moved on since,
     /// it moves back as an ordinary move; back already, it stays, and the
     /// answer is where it is.
     pub fn undo_move(&self, undo: &MoveUndo) -> Result<Moved, VaultError> {
@@ -161,7 +161,7 @@ impl Vault {
     }
 
     /// A review begun before the Vault (on a `MemoryNames`, or a phone's
-    /// stand-in) joins `owner`'s table (docs/specs/names-move-undo.md,
+    /// stand-in) joins `owner`'s table (docs/specs/names-commit.md,
     /// Before the Vault): `incoming`, its names, admitted in one
     /// transaction under `.lock`, written whole or not at all, and shown by
     /// the owner's door. `owner` must stand: a new Unfiled Document's
@@ -329,7 +329,7 @@ impl Vault {
         // A new Project keeps the dismissed hints between the names its
         // document marks, one merged away where it was too; its old
         // Project's other names, which the review knows of but its text
-        // does not hold, stay behind (names-move-undo.md, The move). Their
+        // does not hold, stay behind (names-moves.md, The move). Their
         // ids hold there: every name enters an empty table as itself.
         if let Landing::New(project) = &mut to {
             let marked = marked_names(&review);

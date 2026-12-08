@@ -100,61 +100,6 @@ fn a_wording_held_by_two_groups_is_several_and_by_one_its_root() {
 }
 
 #[test]
-fn a_group_whose_root_lacks_the_wording_answers_its_earliest_holder() {
-    let door = MemoryNames::new();
-    let root = named(&*door, Category::Person, "Ann Lee");
-    let first = door.new_name(Category::Person, &["Ann"], None).unwrap()[0]
-        .name
-        .clone();
-    let second = door.new_name(Category::Person, &["Ann"], None).unwrap()[0]
-        .name
-        .clone();
-    door.merge(&second, &root).unwrap();
-    door.merge(&first, &root).unwrap();
-    let asked = one(door
-        .name_wordings(&[(Category::Person, "Ann")])
-        .unwrap()
-        .remove(0));
-    assert_eq!(asked.name, first);
-}
-
-#[test]
-fn add_wording_numbers_each_wording_once() {
-    let door = MemoryNames::new();
-    let a = named(&*door, Category::Person, "Ann Lee");
-    let added = door.add_wording(&a, "Ms Lee").unwrap();
-    assert_eq!(added.wording, 1);
-    assert_eq!(door.add_wording(&a, "Ann Lee").unwrap().wording, 0);
-    assert_eq!(wordings(&*door, &a), ["Ann Lee", "Ms Lee"]);
-    let unknown = door.add_wording("nobody", "Ann");
-    assert_eq!(unknown, Err(NameError::Unknown("nobody".into())));
-}
-
-#[test]
-fn new_name_numbers_repeated_wordings_once_and_takes_a_given_alias() {
-    let door = MemoryNames::new();
-    let refs = door
-        .new_name(Category::Person, &["Ann", "Lee", "Ann"], Some("PERSON_7"))
-        .unwrap();
-    let numbers: Vec<_> = refs.iter().map(|reference| reference.wording).collect();
-    assert_eq!(numbers, [0, 1, 0]);
-    let view = door.name(&refs[0].name).unwrap();
-    assert!(view.custom);
-    assert_eq!(view.alias, "PERSON_7");
-    // `given` rises past an alias of the generated shape.
-    assert_eq!(
-        door.next_alias(Category::Person).as_deref(),
-        Some("PERSON_8")
-    );
-    assert_eq!(
-        door.new_name(Category::Person, &[], None),
-        Err(NameError::NoWording)
-    );
-    let held = door.new_name(Category::Person, &["Bo"], Some("PERSON_7"));
-    assert!(matches!(held, Err(NameError::AliasHeld { .. })));
-}
-
-#[test]
 fn rename_keeps_earlier_aliases_and_takes_one_back() {
     let door = MemoryNames::new();
     let a = named(&*door, Category::Person, "Ann");
@@ -209,62 +154,6 @@ fn set_category_moves_the_whole_group_and_back() {
     assert_eq!(alias(&*door, &a), "PERSON_1");
     assert_eq!(alias(&*door, &b), "PERSON_2");
     assert_eq!(alias(&*door, &c), "Carrier");
-}
-
-/// A name renamed back to a generated alias of another category keeps
-/// it when its category turns to that one: no number is spent
-/// (Decision 87).
-#[test]
-fn a_category_change_keeps_a_current_alias_of_that_category() {
-    let door = MemoryNames::new();
-    let a = named(&*door, Category::Person, "Boris");
-    door.set_category(&a, Category::Organization).unwrap();
-    assert_eq!(alias(&*door, &a), "ORG_1");
-    door.rename(&a, "PERSON_1").unwrap();
-    door.set_category(&a, Category::Person).unwrap();
-    let view = door.name(&a).unwrap();
-    assert_eq!(
-        (view.category, view.alias.as_str()),
-        (Category::Person, "PERSON_1")
-    );
-    let b = named(&*door, Category::Person, "Peter");
-    assert_eq!(alias(&*door, &b), "PERSON_2");
-}
-
-/// A member forgotten before a category change keeps its category and
-/// alias, and is no part of the step: Undo and Redo both act
-/// (Decision 83).
-#[test]
-fn a_forgotten_member_stays_out_of_a_category_change() {
-    let door = MemoryNames::new();
-    let a = named(&*door, Category::Person, "Ann");
-    let b = named(&*door, Category::Person, "Bo");
-    door.merge(&b, &a).unwrap();
-    door.forget(&b).unwrap();
-    let b_was = |door: &MemoryNames| {
-        let view = door.name(&b).unwrap();
-        assert_eq!(
-            (view.category, view.alias.as_str()),
-            (Category::Person, "PERSON_2")
-        );
-    };
-    let mut step = door.set_category(&a, Category::Organization).unwrap();
-    assert_eq!(
-        step.kind,
-        NameStepKind::Category {
-            name: a.clone(),
-            from: vec![(a.clone(), Category::Person)],
-            to: Category::Organization
-        }
-    );
-    assert_eq!(door.name(&a).unwrap().category, Category::Organization);
-    b_was(&door);
-    door.undo(&mut step).unwrap();
-    assert_eq!(alias(&*door, &a), "PERSON_1");
-    b_was(&door);
-    door.redo(&mut step).unwrap();
-    assert_eq!(alias(&*door, &a), "ORG_1");
-    b_was(&door);
 }
 
 #[test]
@@ -445,28 +334,6 @@ fn an_undo_moves_no_step_past_another_documents_change() {
     assert_eq!(alias(&*door, &a), "B");
 }
 
-/// Decision 86: Undo and Redo give a rename's `custom` back from the
-/// step, not from the alias's shape: a custom `PERSON_7` stays custom, and
-/// a category change keeps it.
-#[test]
-fn undo_and_redo_of_a_rename_give_back_its_custom() {
-    let door = MemoryNames::new();
-    let a = named(&*door, Category::Person, "Ann");
-    let mut step = door.rename(&a, "PERSON_7").unwrap();
-    assert!(door.name(&a).unwrap().custom);
-    let crossed = step.checks.clone();
-    door.undo(&mut step).unwrap();
-    assert!(!door.name(&a).unwrap().custom);
-    assert_eq!(step.checks[0].before, crossed[0].at);
-    door.redo(&mut step).unwrap();
-    assert_eq!(
-        (alias(&*door, &a), door.name(&a).unwrap().custom),
-        ("PERSON_7".into(), true)
-    );
-    door.set_category(&a, Category::Organization).unwrap();
-    assert_eq!(alias(&*door, &a), "PERSON_7");
-}
-
 /// Decision 86 through the Vault's door, the survey's seed 2121: a custom
 /// `ORG_8` renamed away and undone is custom again, so a category change
 /// keeps it rather than giving a generated alias.
@@ -485,38 +352,6 @@ fn an_undone_rename_to_a_custom_alias_keeps_it_through_a_category_change() {
     );
     door.set_category(&a, Category::Person).unwrap();
     assert_eq!(alias(&*door, &a), "ORG_8");
-}
-
-/// Decision 85: a category's Undo that needs a new alias where the
-/// category has none left is refused, and nothing is written.
-#[test]
-fn a_category_undo_with_no_alias_left_is_refused() {
-    let door = MemoryNames::new();
-    // Bo is a person who never held a person's generated alias.
-    let bo = door
-        .new_name(Category::Person, &["Bo"], Some("ORG_3"))
-        .unwrap()[0]
-        .name
-        .clone();
-    door.rename(&bo, "Y").unwrap();
-    door.rename(&bo, "ORG_3").unwrap();
-    assert!(!door.name(&bo).unwrap().custom);
-    let mut step = door.set_category(&bo, Category::Organization).unwrap();
-    assert_eq!(alias(&*door, &bo), "ORG_3");
-    let ann = named(&*door, Category::Person, "Ann");
-    let last = format!("PERSON_{}", mdoc_pii::restore::MAX_ALIAS_NUMBER);
-    door.rename(&ann, &last).unwrap();
-    let revision = door.revision();
-    assert_eq!(
-        door.undo(&mut step),
-        Err(NameError::NoAlias(Category::Person))
-    );
-    assert_eq!(door.revision(), revision);
-    let view = door.name(&bo).unwrap();
-    assert_eq!(
-        (view.alias, view.category),
-        ("ORG_3".into(), Category::Organization)
-    );
 }
 
 #[test]
@@ -625,19 +460,6 @@ fn undo_of_unmerge_and_category_puts_them_back() {
     );
     door.redo(&mut recategorized).unwrap();
     assert_eq!(door.name(&b).unwrap().category, Category::Organization);
-}
-
-#[test]
-fn memory_names_counts_only_changes() {
-    let door = MemoryNames::new();
-    assert_eq!((door.revision(), door.table()), (0, NamesTable::default()));
-    let a = named(&*door, Category::Person, "Ann");
-    assert_eq!(door.revision(), 1);
-    named(&*door, Category::Person, "Ann");
-    door.add_wording(&a, "Ann").unwrap();
-    assert!(door.merge(&a, &a).is_err());
-    assert_eq!(door.revision(), 1);
-    assert_eq!(door.table().names.len(), 1);
 }
 
 #[test]
@@ -764,26 +586,6 @@ fn a_table_goes_with_its_owner() {
     assert!(matches!(gone, Err(VaultError::NotFound { .. })));
 }
 
-#[test]
-fn names_in_use_reads_the_owners_summaries() {
-    let (_temp, vault, project, document) = vault();
-    // No saved review refers to names by id yet (#1622).
-    assert!(
-        vault
-            .names_in_use(&Owner::Project(project))
-            .unwrap()
-            .is_empty()
-    );
-    assert!(
-        vault
-            .names_in_use(&Owner::Document(document))
-            .unwrap()
-            .is_empty()
-    );
-    let invalid = vault.names_in_use(&Owner::Project("../x".into()));
-    assert!(matches!(invalid, Err(VaultError::InvalidId)));
-}
-
 /// The names in use are the union of the owner's documents' names, each
 /// once, and no other owner's.
 #[test]
@@ -806,86 +608,6 @@ fn names_in_use_is_the_union_of_the_owners_documents() {
     assert_eq!(used(Owner::Document(unfiled)), set(&["n5"]));
     // A Project's document is no Unfiled owner.
     assert!(used(Owner::Document(first)).is_empty());
-}
-
-#[test]
-fn a_dismissed_hint_is_a_pair_of_ids_either_way_round() {
-    let temp = tempfile::tempdir().unwrap();
-    let vault = Vault::open(temp.path().join("vault"), &KEY).unwrap();
-    let mut project = vault.create_project(NewProject::default()).unwrap();
-    assert!(project.dismiss_hint("a", "b"));
-    assert!(project.hint_dismissed("b", "a"));
-    assert!(!project.dismiss_hint("b", "a"));
-    assert!(!project.hint_dismissed("a", "c"));
-    // A record from before the field reads with none.
-    let mut json = serde_json::to_value(&project).unwrap();
-    json.as_object_mut().unwrap().remove("dismissed_hint_ids");
-    let read: Project = serde_json::from_value(json).unwrap();
-    assert!(read.dismissed_hint_ids.is_empty());
-}
-
-/// Rollup #1617 review: a Project delete whose table could not be removed
-/// has still deleted the Project, in memory too; deleting again, once the
-/// folder is writable, removes the table without reopening the Vault.
-#[cfg(unix)]
-#[test]
-fn a_project_delete_whose_table_failed_is_finished_by_deleting_again() {
-    use std::os::unix::fs::PermissionsExt;
-    let (temp, vault, project, _) = vault();
-    let owner = Owner::Project(project.clone());
-    named(&*vault.names(&owner).unwrap(), Category::Person, "Ann");
-    let root = temp.path().join("vault");
-    let table = names_path(&root, &project);
-    let names = table.parent().unwrap().to_path_buf();
-    let mode = |mode| std::fs::set_permissions(&names, std::fs::Permissions::from_mode(mode));
-    mode(0o555).unwrap();
-    let deleted = vault.delete_project(&project, ProjectDocuments::Delete);
-    mode(0o755).unwrap();
-    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
-    assert!(table.exists(), "the failure kept the table");
-    assert!(vault.projects().iter().all(|summary| summary.id != project));
-    assert!(matches!(
-        vault.names(&owner),
-        Err(VaultError::NotFound { .. })
-    ));
-    let again = vault.delete_project(&project, ProjectDocuments::Delete);
-    assert!(
-        matches!(again, Err(VaultError::NotFound { .. })),
-        "{again:?}"
-    );
-    assert!(!table.exists(), "deleting again removed the table");
-}
-
-/// #1625 review: a Project delete whose record's removal failed after the
-/// record was renamed away has gone in memory too once deleting again
-/// finds no record, its door and its table with it.
-#[cfg(unix)]
-#[test]
-fn a_project_delete_whose_record_removal_failed_is_finished_by_deleting_again() {
-    use std::os::unix::fs::PermissionsExt;
-    let (temp, vault, project, _) = vault();
-    let owner = Owner::Project(project.clone());
-    named(&*vault.names(&owner).unwrap(), Category::Person, "Ann");
-    let root = temp.path().join("vault");
-    let record = crate::manifest::project_path(&root, &project);
-    let table = names_path(&root, &project);
-    // Renamed away, the record cannot be opened to be zeroed.
-    std::fs::set_permissions(&record, std::fs::Permissions::from_mode(0o444)).unwrap();
-    let deleted = vault.delete_project(&project, ProjectDocuments::Delete);
-    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
-    assert!(!record.exists(), "the record went");
-    assert!(table.exists(), "the failure kept the table");
-    let again = vault.delete_project(&project, ProjectDocuments::Delete);
-    assert!(
-        matches!(again, Err(VaultError::NotFound { .. })),
-        "{again:?}"
-    );
-    assert!(vault.projects().iter().all(|summary| summary.id != project));
-    assert!(matches!(
-        vault.names(&owner),
-        Err(VaultError::NotFound { .. })
-    ));
-    assert!(!table.exists(), "deleting again removed the table");
 }
 
 /// A delete stopped after its owner's record and before its table: the

@@ -112,14 +112,6 @@ perf:
 wrong-names:
     cargo test --locked -p mdoc --features headless-renders --bin mdoc -- --exact --ignored --nocapture workspace::tests::wrong_names::no_sequence_leaks_or_swaps_a_name_long
 
-# The names model's long run (#1593), optimized: the model builds in seconds and runs 8 times as many: MDOC_NAMES_MODEL_SECONDS (300) of sequences from MDOC_NAMES_MODEL_SEED; MDOC_NAMES_MODEL_FOUND, a file for a failure instead of failing
-names-model:
-    cargo test --locked --release -p mdoc-names-model --test random_sequences -- --exact --ignored --nocapture the_model_keeps_the_rules_long
-
-# The Vault core's long run against the names model (#1635), optimized: MDOC_NAMES_CORE_SECONDS (300) of sequences from MDOC_NAMES_CORE_SEED; MDOC_NAMES_CORE_FOUND, a file for a failure instead of failing
-names-core:
-    cargo test --locked --release -p mdoc-vault --test names_model -- --exact --ignored --nocapture the_door_keeps_the_model_rules_long
-
 # Release gate: download the pinned OCR runtime and recognize EN/RU fixtures
 smoke-ocr:
     scripts/desktop/smoke-ocr.sh

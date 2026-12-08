@@ -619,8 +619,8 @@ impl Review {
     }
 
     /// The review `saved` holds, over `text`, the text it was saved with,
-    /// its names read from `names`, the table of its document's owner;
-    /// otherwise as [`Review::restore`].
+    /// its names read from `names`, the table of its document's owner.
+    /// Nothing is scanned again, and undo starts afresh.
     ///
     /// A name the table forgot holds no wording here: its wordings and
     /// their mentions, occurrence overrides and owner pairs are dropped, as
@@ -781,9 +781,6 @@ impl SavedReview {
         if self.format > FORMAT {
             return Err(RestoreError::Newer(self.format));
         }
-        if self.format < FORMAT {
-            return Err(RestoreError::Unconverted);
-        }
         self.check(text)?;
         for wording in &self.wordings {
             let pending = (self.pending.iter())
@@ -847,9 +844,6 @@ impl SavedReview {
     fn format_2(self, text: &str, names: &dyn Names) -> Result<Saved2, RestoreError> {
         if self.format > FORMAT {
             return Err(RestoreError::Newer(self.format));
-        }
-        if self.format < FORMAT {
-            return Err(RestoreError::Unconverted);
         }
         self.check(text)?;
         let at = |range: &Range<usize>| text[range.clone()].to_owned();

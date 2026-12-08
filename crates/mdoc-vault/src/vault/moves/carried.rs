@@ -1,4 +1,4 @@
-//! A move's names through the tables (docs/specs/names-move-undo.md, The
+//! A move's names through the tables (docs/specs/names-moves.md, The
 //! move): what the document's review and its own replies use comes from
 //! the table it leaves into the table it joins, and the document, that
 //! table and the replies whose tokens changed are written as one commit.

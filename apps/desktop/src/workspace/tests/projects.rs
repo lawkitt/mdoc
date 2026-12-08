@@ -389,7 +389,7 @@ fn reopening_a_project_document_restores_its_mapping(cx: &mut TestAppContext) {
             Some("Petrova")
         );
         // It names in its Project's table; an alias in its text is not
-        // matched to a name (names-deleted.md).
+        // matched to a name (names-saved.md).
         let names = crate::names::held(view.pii.review());
         assert_eq!(names.len(), 1);
         assert_eq!(names[0].alias, "PERSON_1");

@@ -470,21 +470,6 @@ fn over(door: Arc<dyn Names>, text: &str) -> Review {
     review
 }
 
-/// Codex on #1709, finding 2: a wording two names of the table hold, which
-/// show apart, makes no third name; it is not proposed under either.
-#[test]
-fn a_wording_two_names_hold_makes_no_name() {
-    let door: Arc<dyn Names> = crate::local_names::LocalNames::new();
-    door.new_name(Category::Person, &["Alex"], None).unwrap();
-    door.new_name(Category::Person, &["Alex", "Alex Roe"], None)
-        .unwrap();
-    let text = "Alex met Alex Roe.";
-    let mut review = over(door.clone(), text);
-    assert_eq!(review.propose_known(text), 1);
-    assert_eq!(proposed(&review), [("Alex Roe".into(), "PERSON_2".into())]);
-    assert_eq!(door.names().len(), 2, "no name made");
-}
-
 /// Codex on #1709, finding 3: a wording its name gained elsewhere is
 /// proposed even where that name's other wording is replaced already.
 #[test]

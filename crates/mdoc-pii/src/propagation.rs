@@ -2325,57 +2325,6 @@ mod tests {
     }
 
     #[test]
-    fn first_names_and_patronymics_decline_by_suffix() {
-        let has = |name: &str, form: &str| given_forms(name).iter().any(|f| f == form);
-        for form in ["марины", "марине", "марину", "мариной"] {
-            assert!(has("марина", form), "{form}");
-        }
-        assert!(has("мариша", "маришей"));
-        assert!(has("мариша", "мариши"), "и after ш");
-        assert!(has("мария", "марией"));
-        assert!(has("иван", "ивану"));
-        assert!(has("дмитрий", "дмитрию"));
-        assert!(has("сергей", "сергеем"));
-        assert!(has("игорь", "игоря"));
-        assert_eq!(given_forms("maya"), ["maya"]);
-        assert!(patronymic_forms("сергеевна").contains(&"сергеевной".into()));
-        assert!(patronymic_forms("андреевич").contains(&"андреевичу".into()));
-        assert!(patronymic_like("андреевичу") && patronymic_like("сергеевны"));
-        assert!(!patronymic_like("марина") && !patronymic_like("павлова"));
-    }
-
-    #[test]
-    fn wordings_read_as_forms() {
-        assert_eq!(
-            form("Ms Bennett"),
-            Form::Word {
-                word: "bennett".into(),
-                titled: true
-            }
-        );
-        assert_eq!(
-            form("Марина Сергеевна"),
-            Form::Patronymic {
-                first: "марина".into(),
-                patronymic: "сергеевна".into()
-            }
-        );
-        let initials = |surname: &str, initials: &[char]| Form::Initials {
-            surname: surname.into(),
-            initials: initials.to_vec(),
-        };
-        assert_eq!(form("Павловой М. С."), initials("павловой", &['м', 'с']));
-        assert_eq!(form("Павлова М.С."), initials("павлова", &['м', 'с']));
-        assert_eq!(form("М.С. Павлова"), initials("павлова", &['м', 'с']));
-        assert_eq!(form("M. Bennett"), initials("bennett", &['m']));
-        // Two names without a patronymic, or initials between names, are not
-        // forms: a full name is one.
-        assert_eq!(parse_form("Maya Bennett"), None);
-        assert_eq!(parse_form("Павлова Марина Сергеевна"), None);
-        assert_eq!(parse_form("John F. Kennedy"), None);
-    }
-
-    #[test]
     fn a_form_with_one_candidate_joins_it() {
         let names = ["Павлова Марина Сергеевна", "Шахова Ирина Олеговна"];
         for wording in [
