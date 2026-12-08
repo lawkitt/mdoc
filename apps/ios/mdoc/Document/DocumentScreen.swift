@@ -370,7 +370,7 @@ struct DocumentScreen: View {
     @ViewBuilder
     private var noticeCards: some View {
         let notice = model.isEditing || model.noticeClosed
-            ? nil : model.snapshot.notice ?? LaunchConfiguration.current.uiNotice
+            ? nil : model.snapshot.notice
         let interruption = model.isEditing ? nil : model.interruption
         if notice != nil || interruption != nil {
             VStack(spacing: Space.xs) {

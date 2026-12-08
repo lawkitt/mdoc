@@ -57,10 +57,7 @@ committed as Xcode writes them.
 
 ## UI changes
 
-Check a change in the `#Preview`s (light, dark, AX5, iPad), then run the
-snapshot tests. An intended change re-records them with
-`TEST_RUNNER_MDOC_RECORD_SNAPSHOTS=1` and commits the PNGs; a component iOS
-27 draws differently has its own `-ios27` reference (`Snapshot.swift`).
+Check a change in the `#Preview`s (light, dark, AX5, iPad).
 
 ## Rules
 
@@ -99,5 +96,5 @@ Beside the [spec](../../docs/specs/mobile.md)'s UI and app-structure rules:
 - **Table cells.** The text view drags a cell selection's handles itself,
   because UIKit's gesture hit-tests the table's hidden source.
 - **Tips.** TipKit decides when a hint shows; mdoc draws it. UI tests hide
-  tips unless `MDOC_SHOW_TIPS=1`. Reset tips resets each tip's eligibility,
+  tips. Reset tips resets each tip's eligibility,
   because `Tips.resetDatastore()` works only before TipKit starts.

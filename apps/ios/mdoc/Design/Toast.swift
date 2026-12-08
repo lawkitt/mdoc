@@ -39,8 +39,6 @@ struct ToastCountdown: Equatable {
 /// VoiceOver hears the toast once, not every second.
 private struct ToastCountdownRing: View {
     let countdown: ToastCountdown
-    /// Shows this moment instead of the clock: snapshots and the UI survey.
-    var frozenAt: Date?
     @ScaledMetric(relativeTo: .footnote) private var size = Size.toastRing
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -48,14 +46,8 @@ private struct ToastCountdownRing: View {
         // Grows with the text up to a hit target's size, so at the largest
         // sizes the words and the action keep the room they need.
         let side = min(size, Size.target)
-        Group {
-            if let frozenAt {
-                ring(at: frozenAt)
-            } else {
-                TimelineView(.periodic(from: countdown.start, by: reduceMotion ? 1 : 0.05)) { context in
-                    ring(at: context.date)
-                }
-            }
+        TimelineView(.periodic(from: countdown.start, by: reduceMotion ? 1 : 0.05)) { context in
+            ring(at: context.date)
         }
         .frame(width: side, height: side)
         .accessibilityHidden(true)
@@ -82,12 +74,7 @@ struct Toast: View {
     let message: ToastMessage
     /// How long it stays, for a toast with an action; nil shows no ring.
     var duration: TimeInterval?
-    /// The moment the ring shows, instead of the clock.
-    var frozenAt: Date?
     var dismiss: () -> Void = {}
-    /// A solid fill instead of the material: snapshots, whose offscreen
-    /// render draws materials unevenly.
-    var opaque = false
 
     /// The action button. The action runs before the toast goes, so the
     /// toast's end never acts first (Delete happens when its toast ends,
@@ -101,7 +88,7 @@ struct Toast: View {
     var body: some View {
         HStack(spacing: Space.s) {
             if let duration, message.action != nil {
-                ToastCountdownRing(countdown: ToastCountdown(start: message.created, duration: duration), frozenAt: frozenAt)
+                ToastCountdownRing(countdown: ToastCountdown(start: message.created, duration: duration))
             }
             // The words regular and the action at medium weight in the
             // primary text colour, so it stands out without a colour
@@ -121,13 +108,7 @@ struct Toast: View {
         }
         .padding(.horizontal, Space.m)
         .frame(minHeight: Size.target)
-        .background {
-            if opaque {
-                Capsule().fill(Palette.surface)
-            } else {
-                Capsule().fill(.regularMaterial)
-            }
-        }
+        .background(Capsule().fill(.regularMaterial))
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         // Its action stays a button of its own for VoiceOver and tests.
         .accessibilityElement(children: .contain)
@@ -141,10 +122,8 @@ struct ToastPresenter: ViewModifier {
     var seconds: Double = 4
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Longer with an action (Undo, Redo): time to reach it. The UI survey
-    /// photographs a toast in two appearances, which takes longer.
+    /// Longer with an action (Undo, Redo): time to reach it.
     static func duration(of message: ToastMessage, seconds: Double) -> TimeInterval {
-        if LaunchConfiguration.current.slowToasts { return 15 }
         return message.action == nil ? seconds : seconds + 2
     }
 
@@ -168,8 +147,7 @@ struct ToastPresenter: ViewModifier {
                 let duration = Self.duration(of: message, seconds: seconds)
                 let countdown = ToastCountdown(start: message.created, duration: duration)
                 Toast(
-                    message: message, duration: duration,
-                    frozenAt: LaunchConfiguration.current.slowToasts ? message.created : nil
+                    message: message, duration: duration
                 ) {
                     if self.message?.id == message.id { self.message = nil }
                 }

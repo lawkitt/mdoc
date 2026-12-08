@@ -59,7 +59,7 @@ enum BigButton {
     /// bar's included; it grows with the text, never below (`Size.barButton`).
     static let height: CGFloat = 44
     /// What the system's glass button adds above and below its label at the
-    /// regular control size; `ComponentSnapshotTests` checks the sum is 44.
+    /// regular control size, so the sum is 44.
     static let systemPadding: CGFloat = 7
     /// What it adds each side of an icon in a circle: 12 pt on iOS 26, the
     /// same as above and below (7 pt) from iOS 27, where a fixed 12 left

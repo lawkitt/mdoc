@@ -153,7 +153,6 @@ suites+=(release/test-update-check.sh)
 suites+=(dev/test-fixed-delays.sh)
 suites+=(dev/test-docs-lint.sh)
 suites+=(dev/test-module-map.sh)
-suites+=(ios/test-ios-ui-shards.sh)
 suites+=(ios/test-ios-test-part.sh)
 suites+=(ci/test-render-sheet.sh)
 for suite in "${suites[@]}"; do

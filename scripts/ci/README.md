@@ -31,9 +31,6 @@ no job runs for it, and the gate names it paused.
   8 GB per job.
 - Parallel Simulator clones (`MDOC_IOS_TEST_WORKERS`) stay off: two clones
   were slower and failed UI tests.
-- The organization's policy lets no workflow open a PR, so the hub opens
-  and enqueues the nightly's `nightly/ui-class-times` branch with its own
-  token.
 
 ## Caches
 
@@ -60,8 +57,6 @@ no job runs for it, and the gate names it paused.
   reason.
 - A dedicated CI Mac is reconsidered only if capacity re-runs still fail
   more than about once a week.
-- The iOS UI shards each build for themselves: a build-once hand-off would
-  put a serial build on the critical path to save about 3 runner-minutes.
 - Build tools (sccache, other linkers, Cranelift) wait until a job's warm
   build step passes 5 minutes; building takes 2 to 4 minutes of each job.
 

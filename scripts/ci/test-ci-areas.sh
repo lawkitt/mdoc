@@ -71,7 +71,7 @@ routes() { # expected files...
   check "$* -> ${want:-no area}" [ "$(areas_of "$@")" = "$want" ]
 }
 routes ios apps/ios/mdoc/App/MdocApp.swift
-routes ios apps/ios/mdoc.xcodeproj/project.pbxproj scripts/ios/build-ios-core.sh scripts/ios/ios-survey.sh scripts/ios/ios-toolchain.sh scripts/ios/ios-scan-pages.swift
+routes ios apps/ios/mdoc.xcodeproj/project.pbxproj scripts/ios/build-ios-core.sh scripts/ios/ios-toolchain.sh scripts/ios/ios-scan-pages.swift
 routes android apps/android/app/build.gradle.kts
 routes android scripts/android/build-android-core.sh scripts/android/android-emulator.sh scripts/android/android-package-xml.py scripts/android/install-android-sdk.sh
 routes "core desktop recognition ios android ci" crates/mdoc-ffi/src/lib.rs

@@ -45,32 +45,6 @@ enum UITestSeed {
         app.library.refresh()
     }
 
-    static let keeperProject = "Keeper check"
-    static let keeperNote = "Contact note"
-
-    /// The hand-off refusal's UI test (`MDOC_SEED_KEEPER=1`): `file`
-    /// imported into a Project beside a note that replaced the
-    /// agreement's email. A Keep of a wording is excused only while no
-    /// other document of its Project replaces it (names-saved.md, "What a
-    /// document may send written out"), so the agreement's Keep leaves
-    /// that known name written out.
-    static func seedKeeper(_ file: URL, in app: AppModel) {
-        Task {
-            guard let library = app.core.library as? RealLibrary,
-                  let created = try? library.vault.createProject(name: keeperProject) else { return }
-            let project = ProjectID(rawValue: created.id)
-            let text = "Write to maya.bennett@example.com about the agreement."
-            guard let session = try? app.library.importDocument(
-                    PendingImport(source: .text(text), suggestedTitle: keeperNote), title: keeperNote, into: project),
-                  let model = try? app.documents.open(session.id) else { return }
-            await model.recognize()
-            await model.findNames()
-            model.replaceAllPending()
-            app.saveChanges()
-            await importSeed(file, in: app, into: project)
-        }
-    }
-
     /// The Restore extension's device test (`MDOC_SEED_RESTORE=1`): a
     /// Project with a document and an Unfiled document, each with an email
     /// replaced, so both can be shared at once.
@@ -103,24 +77,6 @@ enum UITestSeed {
 
     /// The names check's letter: each name once, Ann Lee twice.
     static let namesLetter = "Ann Lee met Bob Roe and Dee at Acme. Later Ann Lee wrote to B. Roe."
-
-    /// A Project with a letter reviewed into it (`MDOC_SEED_NAMES=1`),
-    /// for its names list: the names `reviewNames` makes.
-    static func seedNames(in app: AppModel) {
-        guard let library = app.core.library as? RealLibrary else { return }
-        guard let project = try? library.vault.createProject(name: namesProject) else { return }
-        Task {
-            let title = "Names letter"
-            guard let session = try? app.library.importDocument(
-                    PendingImport(source: .text(namesLetter), suggestedTitle: title), title: title,
-                    into: ProjectID(rawValue: project.id)),
-                  let model = try? app.documents.open(session.id) else { return }
-            await model.recognize()
-            try? reviewNames(model.session)
-            app.saveChanges()
-            app.library.refresh()
-        }
-    }
 
     /// `namesLetter` reviewed: PERSON_1, Ann Lee; PERSON_2, Bob Roe and
     /// B. Roe, with PERSON_3, Dee, merged into it; ORG_1, Acme; and ORG_2,

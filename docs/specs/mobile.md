@@ -10,7 +10,7 @@ implementation rules are in `apps/ios/README.md`.
   looks like. Screenshots show the [sample document](#sample-document) only,
   never a real document.
 - Change the tokens or the components first; a screen only composes them.
-- Before and after shots (`just ios-survey` or `just android-survey`, into a
+- Before and after shots (Simulator screenshots or `just android-survey`, into a
   folder outside the repository) go in the PR description.
 - The maintainer checks the TestFlight build.
 - A grill is only for a pattern this page lacks, which this page then gains.

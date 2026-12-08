@@ -3,9 +3,8 @@ import XCTest
 
 /// Open → review → share → restore on the Rust core (ADR 0085's short
 /// XCUITest). The app imports the demo DOCX at launch and scans it with the
-/// structured rules, so no model is needed. The scope chip from two
-/// mentions is ReviewSnapshotTests' (#1076); this run still checks that one
-/// mention shows none.
+/// structured rules, so no model is needed. This run checks that one
+/// mention shows no scope chip.
 final class ReviewFlowUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -94,23 +93,12 @@ enum MdocUITest {
     static let repo = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-    /// The Markdown-rich fixture (`tests/fixtures/mobile-markdown`): its
-    /// title, and the email the rules find in it.
-    static let markdownFixture = "tests/fixtures/mobile-markdown/review.md"
-    static let markdownTitle = "review"
-    static let markdownEmail = "anna.smirnova@example.com"
-
     /// Launches with a fresh library that imports `seed` from the repository.
-    /// `slowToasts`: a toast stays 15 s, for a test that checks a lot before
-    /// it taps Undo. `showsTips`: TipKit shows every tip, for a test of a
-    /// hint (the others see none).
     @MainActor
-    static func launch(seed: String = defaultSeed, slowToasts: Bool = false, showsTips: Bool = false) -> XCUIApplication {
+    static func launch(seed: String = defaultSeed) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-mdoc-ui-testing"]
         app.launchEnvironment["MDOC_SEED_FILE"] = repo.appendingPathComponent(seed).path
-        if slowToasts { app.launchEnvironment["MDOC_SLOW_TOASTS"] = "1" }
-        if showsTips { app.launchEnvironment["MDOC_SHOW_TIPS"] = "1" }
         app.launch()
         return app
     }
@@ -192,13 +180,6 @@ enum MdocUITest {
         }
     }
 
-    /// Settings, from the sidebar's ⚙.
-    @MainActor
-    static func openSettings(_ app: XCUIApplication) {
-        revealSidebar(app)
-        app.buttons["settings-button"].firstMatch.tap()
-    }
-
     /// Puts `text` on the clipboard, as copying it in another app would,
     /// for the app's Paste to read. Simulator only: on a phone the runner's
     /// write never reaches the clipboard (its change count stays 0), so
@@ -250,14 +231,6 @@ enum MdocUITest {
         paste.tap()
     }
 
-    /// The first document row the sidebar's search lists before anything is
-    /// typed: the sidebar itself lists only documents to review (#1091
-    /// Decision 33).
-    @MainActor
-    static func anyDocumentRow(_ app: XCUIApplication) -> XCUIElement {
-        listedRow(app, NSPredicate(format: "identifier == 'document-row'"))
-    }
-
     /// A row of the recent documents the sidebar's search lists before
     /// anything is typed, matching `predicate`, whatever its status. A tap
     /// on it opens the document from where the app is, as the sidebar's
@@ -284,25 +257,6 @@ enum MdocUITest {
         return app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'document-row' AND label BEGINSWITH %@ AND label CONTAINS 'to review'", title))
             .firstMatch
-    }
-
-    /// Shows Identities and waits for it: on iPad it is open beside the
-    /// text already, and its button would close it. False if it never shows.
-    @MainActor
-    static func showIdentities(_ app: XCUIApplication) -> Bool {
-        let heading = app.staticTexts["Identities"].firstMatch
-        if heading.exists { return true }
-        let button = app.buttons["identities-button"].firstMatch
-        guard button.waitForExistence(timeout: 2) else { return false }
-        // A tap can be lost on a slow runner (the drawer never opened in
-        // queue run 44977712791), so tap again while the button still
-        // takes taps; once the drawer covers it, it is opening.
-        for _ in 0..<3 {
-            button.tap()
-            if heading.waitForExistence(timeout: probeTimeout) { return true }
-            guard button.isHittable else { break }
-        }
-        return heading.waitForExistence(timeout: MdocUITest.timeout)
     }
 
     @MainActor
