@@ -1063,6 +1063,46 @@ fn text_leaves_the_vault_only_when_ready() {
     );
 }
 
+/// A Keep of a wording is excused only while no other document of its
+/// Project replaces it (names-saved.md, "What a document may send written
+/// out"): a lone keeper is Ready, and once another document there replaces
+/// the wording, it is a known name written out.
+#[test]
+fn a_keeper_is_ready_until_another_document_of_its_project_replaces_the_wording() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Keeper".into()).unwrap();
+    let scanned = |text: &str, title: &str| {
+        let session = session(text, title);
+        session
+            .join_project(vault.clone(), project.id.clone())
+            .unwrap();
+        let id = session.save_into_vault(vault.clone()).unwrap().id;
+        session.scan(None, None).unwrap();
+        (session, id)
+    };
+    let email = "maya.bennett@example.com";
+    let (keeper, id) = scanned("Write to maya.bennett@example.com today.", "Agreement");
+    let text = keeper.snapshot().unwrap().text;
+    keeper.keep(at(&text, email, 0), Scope::This).unwrap();
+    keeper.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.readiness(id.clone()).unwrap(),
+        crate::vault::Readiness::Ready,
+        "a lone keeper"
+    );
+
+    let (note, _) = scanned("Ask maya.bennett@example.com first.", "Note");
+    note.replace_all().unwrap();
+    note.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.readiness(id.clone()).unwrap(),
+        crate::vault::Readiness::NamesNotReplaced { count: 1 },
+        "another document replaces it"
+    );
+    assert!(vault.text_for_ai(id).is_err());
+}
+
 /// An alias a document's own Not a name retired stays retired when it is
 /// opened again, Unfiled or in a Project: Undo starts afresh, so nothing
 /// can give it back, and another name taking it would restore old replies
