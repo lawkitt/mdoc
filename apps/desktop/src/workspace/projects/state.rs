@@ -154,6 +154,9 @@ pub(in crate::workspace) enum ProjectChange {
         always: bool,
         wording: String,
     },
+    /// Forget's wordings leave the Always and Never lists too (#1743
+    /// item 7).
+    Forget(Vec<String>),
     /// A category switched off (`skipped`), or back on.
     Skip {
         token: String,
@@ -182,6 +185,10 @@ impl ProjectChange {
                 always: false,
                 wording,
             } => project.lists.remove_never(wording),
+            Self::Forget(wordings) => wordings.iter().fold(false, |changed, wording| {
+                let always = project.lists.remove_always(wording);
+                project.lists.remove_never(wording) | always | changed
+            }),
             Self::Skip { token, skipped } => {
                 if project.skip.contains(token) == *skipped {
                     return false;

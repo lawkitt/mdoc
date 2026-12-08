@@ -2412,6 +2412,36 @@ fn a_projects_names_list_reads_and_changes_its_table() {
     assert_eq!(vault.project_names("0".repeat(32)), Err(TableRefusal::Gone));
 }
 
+/// #1743 item 7: Forget takes its wordings off the Project's Always and
+/// Never lists, and leaves the others there.
+#[test]
+fn forget_takes_its_wordings_off_the_project_lists() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob Hart.",
+        &names,
+        "One",
+    );
+    (vault.store())
+        .update_project(&project.id, |p| {
+            p.lists.add_always("ann lee", mdoc_pii::Category::Person);
+            p.lists.add_never("Bob Hart");
+        })
+        .unwrap();
+    let listed = vault.project_names(project.id.clone()).unwrap();
+    let lists = || vault.store().project(&project.id).unwrap().lists;
+    forget_group(&vault, &project.id, &listed[0].id).unwrap();
+    assert!(lists().always_for("Ann Lee").is_none());
+    assert!(lists().never_has("Bob Hart"));
+    forget_group(&vault, &project.id, &listed[1].id).unwrap();
+    assert!(lists().is_empty());
+}
+
 /// #1642, Decision 35: a change another handle made to the table (the
 /// Restore extension's) shows once the list reloads, and once only.
 #[test]
