@@ -5,17 +5,14 @@ them: [the app's README](README.md).
 
 ## The smoke set
 
-The Simulator UI tests are a smoke set, one or two per main flow end to end:
-open, review, share masked and restore (`ReviewFlowUITests`); a new document
-(`NewDocumentUITests`); edit mode and saving (`EditModeUITests`); notes
-(`NotesPromoteUITests`); projects (`ProjectPageUITests`); the Original
-(`OriginalChromeUITests`); Ask AI and the hand-off gates (`NamesCheckedUITests`,
-`ReadyChecksUITests`, `SelectionCopyUITests`, `HandOffRefusalUITests`); and
-names (`Identities*UITests`). A behaviour's details, its words, a key's or a
-menu's other paths belong in the unit tests (`mdocTests`), which drive the
-same views far faster; a new UI test earns its place only for a flow none of
-these walks, or a bug that reached users. `SurveyUITests` takes screenshots
-only with `MDOC_SURVEY=1`, off the queue.
+The Simulator UI tests are a smoke set of at most 8 tests: adding one
+removes one. Each guards a name leak, document or Vault loss, or the basic
+flow: open, review, share masked and restore (`ReviewFlowUITests`); typed
+text kept across a relaunch (`EditModeUITests`); Copy for AI asking below
+the floor (`NamesCheckedUITests`); a selection's copy (`SelectionCopyUITests`);
+and deleting a Project or documents (`ProjectPageUITests`). Everything else
+belongs in the unit tests (`mdocTests`), which drive the same views far
+faster.
 
 ## Device UI tests
 
@@ -59,8 +56,6 @@ rules alone, the only such scan, so review needs no model. On a phone the
 seed reads the copy `just ios-device-test` put in the container.
 `MDOC_KEEP_LIBRARY=1` keeps the library across launches; `MDOC_OCR_TESTS=1`
 runs the tests that download the OCR model (with `MDOC_REAL_DOWNLOADS=1`);
-`MDOC_UI_DETECTOR_TIER=1` gives the detector tier. `MDOC_UI_READINESS`
-(`changed` or `excluded`) makes every saved document read as changed since
-its review or excluded from AI, states only a computer makes today.
+`MDOC_UI_DETECTOR_TIER=1` gives the detector tier.
 `MDOC_MARKED_LIFETIME` (seconds) makes a marked copy leave the clipboard that
 soon, so a test sees which copies are marked.

@@ -104,17 +104,10 @@ final class AppModel {
                 downloader: models, network: NetworkMonitor(), preferences: preferences)
             #if DEBUG
             if let seed = launch.seedFile {
-                if launch.seedsKeeper {
-                    UITestSeed.seedKeeper(UITestSeed.fixture(seed), in: app)
-                } else {
-                    UITestSeed.run(UITestSeed.fixture(seed), in: app)
-                }
+                UITestSeed.run(UITestSeed.fixture(seed), in: app)
             }
             if launch.seedsRestorePlaces {
                 UITestSeed.seedRestorePlaces(in: app)
-            }
-            if launch.seedsNames {
-                UITestSeed.seedNames(in: app)
             }
             #endif
             return app

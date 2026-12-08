@@ -204,11 +204,6 @@ ios-test device="iPhone 17" *only: ios-core
 ios-device-test udid tier="auto": ios-core
     scripts/ios/ios-device-test.sh "{{udid}}" "{{tier}}"
 
-# Take the iOS UI survey (every screen, light and dark) into a folder (ADR 0087)
-[macos]
-ios-survey out device="iPhone 17 Pro": ios-core
-    scripts/ios/ios-survey.sh "{{device}}" "{{out}}"
-
 # Regenerate the icon set from build/appicon.svg (macOS)
 icon:
     scripts/desktop/make-icon.sh

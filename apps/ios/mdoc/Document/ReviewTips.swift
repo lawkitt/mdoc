@@ -125,9 +125,8 @@ final class Hints {
     enum Mode: Equatable {
         /// The app: TipKit with its own store.
         case live
-        /// UI tests: TipKit with every tip hidden, or every tip shown for a
-        /// test of a hint (`MDOC_SHOW_TIPS`).
-        case uiTesting(showsTips: Bool)
+        /// UI tests: TipKit with every tip hidden.
+        case uiTesting
         /// Unit tests: no TipKit; tests say what is available.
         case unitTesting
     }
@@ -149,9 +148,7 @@ final class Hints {
     func start(_ mode: Mode) {
         self.mode = mode
         guard mode != .unitTesting, watchers.isEmpty else { return }
-        if case .uiTesting(let showsTips) = mode {
-            if showsTips { Tips.showAllTipsForTesting() } else { Tips.hideAllTipsForTesting() }
-        }
+        if mode == .uiTesting { Tips.hideAllTipsForTesting() }
         do {
             // One at a time is mdoc's: one line per document, the demo only
             // in Select. TipKit's frequency would hold a tip back for a day

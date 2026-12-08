@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: scripts/ios/ios-test-part.sh <part> [<test>...]
-# ci-ios.yml's Tests step for one part (`unit`, `ui 1`, ...):
+# ci-ios.yml's Tests step for one part (`unit` or `ui`):
 # `just --no-deps ios-test "iPhone 17" <test>...` with
 # `test-without-building` (MDOC_IOS_TEST_ACTION), on the app the core job
 # built for testing (`just ios-app`, downloaded to target/ios/DerivedData,
@@ -56,7 +56,7 @@ bundle=io.github.lawkitt.mdoc
 first_test_limit=${MDOC_IOS_FIRST_TEST_LIMIT:-300}
 retry_budget=${MDOC_IOS_RETRY_BUDGET:-900}
 ui=
-case "$part" in "ui "*) ui=1 ;; esac
+case "$part" in ui) ui=1 ;; esac
 # The watch's mark that it stopped a hung run.
 hung=$(mktemp "${TMPDIR:-/tmp}/ios-test-part-hung.XXXXXX") || exit 1
 rm -f "$hung"

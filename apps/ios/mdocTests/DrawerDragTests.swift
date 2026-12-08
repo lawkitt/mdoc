@@ -124,10 +124,6 @@ final class DrawerDragTests: XCTestCase {
 
     // MARK: What keeps its own sideways swipes (`DrawerSwipes`)
 
-    // Hit-testing moved here from `IdentitiesGesturesUITests` (#1076),
-    // which keeps real drags on a wide table and on the review card, and
-    // the drawers' own drags.
-
     /// A screen-sized view in a window, as the drawer's container is.
     @MainActor
     private func container() -> (UIWindow, UIView) {

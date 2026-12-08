@@ -153,11 +153,11 @@ run() {
 grep -qx 'export MDOC_IOS_TEST_ACTION=test-without-building' scripts/ios/ios-test-part.sh ||
   fail "ios-test-part.sh lost the line ci-ios.yml looks for"
 first='test-without-building|--no-deps ios-test iPhone 17 mdocUITests/AUITests mdocUITests/BUITests'
-warning='::warning::ci/ios (ui 1): UI test runner failed to start; retried once'
+warning='::warning::ci/ios (ui): UI test runner failed to start; retried once'
 
 # A green part: the device of the pin's runtime warmed up (booted, the app
 # installed and launched once with the UI tests' flag), then one run.
-run green 'ui 1' pass
+run green 'ui' pass
 [ "$rc" = 0 ] || fail "a green part failed: $(cat "$out")"
 [ "$(cat "$JUST_LOG")" = "$first" ] || fail "a green part ran more: $(cat "$JUST_LOG")"
 [ "$(cat "$XCRUN_LOG")" = "simctl bootstatus $pin_udid -b
@@ -168,21 +168,21 @@ simctl launch $pin_udid io.github.lawkitt.mdoc -mdoc-ui-testing" ] || fail "not 
 [ "$(grep -vc '^Simulator warm-up: ' "$out")" = 0 ] || fail "a green part said more: $(cat "$out")"
 
 # A launch that fails leaves the warm-up, and the tests run.
-XCRUN_LAUNCH_FAIL=1 run nolaunch 'ui 1' pass
+XCRUN_LAUNCH_FAIL=1 run nolaunch 'ui' pass
 [ "$rc" = 0 ] || fail "a failed warm-up failed the part: $(cat "$out")"
 grep -q '^Simulator warm-up: iPhone 17 booted in [0-9]*s; the app did not install and launch within 2 minutes each$' "$out" ||
   fail "no failed warm-up line: $(cat "$out")"
 
 # A first test that starts in time is not stopped, however long the tests take.
-run slow 'ui 1' slow
+run slow 'ui' slow
 [ "$rc" = 0 ] || fail "a slow part failed: $(cat "$out")"
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 1 ] || fail "a slow part retried: $(cat "$JUST_LOG")"
-grep -q '^ci/ios (ui 1): the first UI test started [0-9]*s in$' "$out" || fail "no first test line: $(cat "$out")"
+grep -q '^ci/ios (ui): the first UI test started [0-9]*s in$' "$out" || fail "no first test line: $(cat "$out")"
 
 # The runner hangs before its first test, then passes: stopped at the limit
 # with its session log shown, then one retry on the erased device, warmed
 # up again; green, with the warning; the hung attempt's .xcresult moved.
-run hung 'ui 2' hang pass
+run hung 'ui' hang pass
 [ "$rc" = 0 ] || fail "a pass after a hang failed the part: $(cat "$out")"
 [ "$(sort -u "$JUST_LOG")" = "$first" ] || fail "the retry ran something else: $(cat "$JUST_LOG")"
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 2 ] || fail "not one retry: $(cat "$JUST_LOG")"
@@ -190,27 +190,27 @@ has "$out" 'No UI test started within 3s: stopping xcodebuild. The end of its se
 has "$out" 'Beginning test session 1'
 has "$XCRUN_LOG" "simctl erase $pin_udid"
 [ "$(grep -c 'simctl launch' "$XCRUN_LOG")" = 2 ] || fail "not warmed up again: $(cat "$XCRUN_LOG")"
-has "$out" '::warning::ci/ios (ui 2): UI test runner hung before the first test; retried once'
-has "$GITHUB_STEP_SUMMARY" '### ci/ios (ui 2): UI test runner hung before the first test; retried once'
+has "$out" '::warning::ci/ios (ui): UI test runner hung before the first test; retried once'
+has "$GITHUB_STEP_SUMMARY" '### ci/ios (ui): UI test runner hung before the first test; retried once'
 [ -d "$dir/target/ios/DerivedData/Logs/RunnerFailed/Test-mdoc-1.xcresult" ] || fail "the hung attempt's xcresult did not move"
 pgrep -f 'sleep 4321' >/dev/null && fail "the hung run is still running"
 
 # A hang before xcodebuild made its result bundle retries too.
-run nobundle 'ui 1' nobundle-hang pass
+run nobundle 'ui' nobundle-hang pass
 [ "$rc" = 0 ] || fail "a hang with no bundle did not retry: $(cat "$out")"
 has "$out" '(none yet: xcodebuild had made no result bundle)'
 
 # Two hangs: the part fails, naming them, without a third run.
-run hungtwice 'ui 3' hang hang
+run hungtwice 'ui' hang hang
 [ "$rc" = 1 ] || fail "two hangs exited $rc: $(cat "$out")"
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 2 ] || fail "not one retry: $(cat "$JUST_LOG")"
-has "$out" '::error::ci/ios (ui 3): UI test runner hung twice before the first test'
+has "$out" '::error::ci/ios (ui): UI test runner hung twice before the first test'
 grep -q '^::warning::' "$out" && fail "two hangs warned: $(cat "$out")"
 pgrep -f 'sleep 4321' >/dev/null && fail "a hung run is still running"
 
 # A first test that starts as the limit comes, and fails: its failure
 # stands, with no retry to hide it.
-TEST_JSON="$tmp/test.json" run late 'ui 1' late-fail pass
+TEST_JSON="$tmp/test.json" run late 'ui' late-fail pass
 [ "$rc" = 65 ] || fail "a test failing at the limit exited $rc: $(cat "$out")"
 has "$out" 'No UI test started within 3s: stopping xcodebuild. The end of its session log:'
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 1 ] || fail "a test failing at the limit retried: $(cat "$JUST_LOG")"
@@ -218,10 +218,10 @@ grep -q '^::warning::' "$out" && fail "a test failing at the limit warned: $(cat
 
 # A hang past the retry budget fails at once, naming it, with no retry
 # that could not finish within the job's limit.
-MDOC_IOS_RETRY_BUDGET=0 run late-hang 'ui 1' hang pass
+MDOC_IOS_RETRY_BUDGET=0 run late-hang 'ui' hang pass
 [ "$rc" = 1 ] || fail "a late hang exited $rc: $(cat "$out")"
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 1 ] || fail "a late hang retried: $(cat "$JUST_LOG")"
-grep -q "^::error::ci/ios (ui 1): UI test runner hung before the first test [0-9]*s in, too late for a retry to finish within the job's limit$" "$out" ||
+grep -q "^::error::ci/ios (ui): UI test runner hung before the first test [0-9]*s in, too late for a retry to finish within the job's limit$" "$out" ||
   fail "no late-hang error: $(cat "$out")"
 grep -qE 'simctl (shutdown|erase)' "$XCRUN_LOG" && fail "a late hang reset the Simulator: $(cat "$XCRUN_LOG")"
 
@@ -229,7 +229,7 @@ grep -qE 'simctl (shutdown|erase)' "$XCRUN_LOG" && fail "a late hang reset the S
 # the same tests on the erased iPhone 17 of the pin's runtime (not another
 # runtime's, nor an iPhone 17 Pro); green, with the warning; the failed
 # attempt's .xcresult out of the later steps' folder.
-run retried 'ui 1' "fail $runner_json" pass
+run retried 'ui' "fail $runner_json" pass
 [ "$rc" = 0 ] || fail "a pass on the retry failed the part: $(cat "$out")"
 [ "$(sort -u "$JUST_LOG")" = "$first" ] || fail "the retry ran something else: $(cat "$JUST_LOG")"
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 2 ] || fail "not one retry: $(cat "$JUST_LOG")"
@@ -238,14 +238,14 @@ has "$XCRUN_LOG" 'simctl erase 4AD2086B-7B8F-4608-A742-AA422A0B8D74'
 [ "$(grep -c 'simctl erase' "$XCRUN_LOG")" = 1 ] || fail "erased another device: $(cat "$XCRUN_LOG")"
 has "$out" "$warning"
 [ "$(grep -c '^::warning::' "$out")" = 1 ] || fail "not one warning: $(cat "$out")"
-has "$GITHUB_STEP_SUMMARY" '### ci/ios (ui 1): UI test runner failed to start; retried once'
+has "$GITHUB_STEP_SUMMARY" '### ci/ios (ui): UI test runner failed to start; retried once'
 [ -d "$dir/target/ios/DerivedData/Logs/RunnerFailed/Test-mdoc-1.xcresult" ] || fail "the failed attempt's xcresult did not move"
 [ -z "$(ls "$dir/target/ios/DerivedData/Logs/Test")" ] || fail "the failed attempt's xcresult is still read: $(ls "$dir/target/ios/DerivedData/Logs/Test")"
 
 # The runner fails to start twice (the crash, then the AX time-out): one
 # retry, then the part fails with the retry's status, no warning, and the
 # retry's .xcresult for the Failing tests step.
-run twice 'ui 1' "fail $runner_json" "fail $tmp/runner-ax.json"
+run twice 'ui' "fail $runner_json" "fail $tmp/runner-ax.json"
 [ "$rc" = 65 ] || fail "two runner failures exited $rc: $(cat "$out")"
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 2 ] || fail "not one retry: $(cat "$JUST_LOG")"
 [ "$(sort -u "$JUST_LOG")" = "$first" ] || fail "the retry ran something else: $(cat "$JUST_LOG")"
@@ -254,12 +254,12 @@ grep -q '^::warning::' "$out" && fail "a failed retry warned: $(cat "$out")"
 [ -d "$dir/target/ios/DerivedData/Logs/Test/Test-mdoc-2.xcresult" ] || fail "the retry's xcresult is missing"
 
 # The AX time-out alone retries too.
-run ax 'ui 2' "fail $tmp/runner-ax.json" pass
+run ax 'ui' "fail $tmp/runner-ax.json" pass
 [ "$rc" = 0 ] || fail "the AX time-out did not retry: $(cat "$out")"
-has "$out" '::warning::ci/ios (ui 2): UI test runner failed to start; retried once'
+has "$out" '::warning::ci/ios (ui): UI test runner failed to start; retried once'
 
 # A test failed: no retry; the part fails.
-run test 'ui 1' "fail $tmp/test.json" pass
+run test 'ui' "fail $tmp/test.json" pass
 [ "$rc" = 65 ] || fail "a failed test exited $rc: $(cat "$out")"
 [ "$(cat "$JUST_LOG")" = "$first" ] || fail "a failed test retried: $(cat "$JUST_LOG")"
 grep -qE 'simctl (shutdown|erase)' "$XCRUN_LOG" && fail "a failed test reset the Simulator: $(cat "$XCRUN_LOG")"
@@ -267,12 +267,12 @@ grep -q '^::warning::' "$out" && fail "a failed test warned: $(cat "$out")"
 
 # No such device, or its erase fails: no retry, the failed attempt's
 # .xcresult left for the Failing tests step.
-XCRUN_NO_DEVICE=1 run nodevice 'ui 1' "fail $runner_json" pass
+XCRUN_NO_DEVICE=1 run nodevice 'ui' "fail $runner_json" pass
 [ "$rc" = 65 ] || fail "no device exited $rc: $(cat "$out")"
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 1 ] || fail "no device retried: $(cat "$JUST_LOG")"
 has "$out" "::warning::no iPhone 17 on iOS $IOS_SIM_BUILDS_RUNTIME to reset, so no retry"
 [ -d "$dir/target/ios/DerivedData/Logs/Test/Test-mdoc-1.xcresult" ] || fail "no device moved the xcresult"
-XCRUN_ERASE_FAIL=1 run noerase 'ui 1' "fail $runner_json" pass
+XCRUN_ERASE_FAIL=1 run noerase 'ui' "fail $runner_json" pass
 [ "$rc" = 65 ] || fail "a failed erase exited $rc: $(cat "$out")"
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 1 ] || fail "a failed erase retried: $(cat "$JUST_LOG")"
 has "$out" '::warning::could not erase iPhone 17 (4AD2086B-7B8F-4608-A742-AA422A0B8D74), so no retry'
@@ -281,7 +281,7 @@ has "$out" '::warning::could not erase iPhone 17 (4AD2086B-7B8F-4608-A742-AA422A
 # reads the first attempt's error as the retry's.
 moved="$tmp/nomove/target/ios/DerivedData/Logs/RunnerFailed"
 mkdir -p "$moved" && chmod 555 "$moved"
-run nomove 'ui 1' "fail $runner_json" pass
+run nomove 'ui' "fail $runner_json" pass
 chmod 755 "$moved"
 [ "$rc" = 65 ] || fail "a failed move exited $rc: $(cat "$out")"
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 1 ] || fail "a failed move retried: $(cat "$JUST_LOG")"
@@ -297,7 +297,7 @@ MDOC_IOS_FIRST_TEST_LIMIT=0 run unitslow unit slow
 [ -s "$out" ] && fail "the unit part was watched: $(cat "$out")"
 
 # A build failure (no .xcresult): no retry.
-run build 'ui 3' 'exit 65' pass
+run build 'ui' 'exit 65' pass
 [ "$rc" = 65 ] || fail "a build failure exited $rc: $(cat "$out")"
 [ "$(wc -l <"$JUST_LOG" | tr -d ' ')" = 1 ] || fail "a build failure retried: $(cat "$JUST_LOG")"
 

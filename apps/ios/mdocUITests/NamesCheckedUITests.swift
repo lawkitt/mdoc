@@ -2,10 +2,10 @@ import UIKit
 import XCTest
 
 /// "I checked the names myself": below the floor, where the UI tests run,
-/// a pasted document's Copy for AI and Ask AI each ask first. Cancel hands
-/// out nothing; confirming goes on with the same exit. It never asks again
-/// for unchanged text, relaunched too. Share, the title menu's Share and
-/// asking again after an edit are NamesCheckedTests'.
+/// a pasted document's Copy for AI asks first. Cancel hands
+/// out nothing; confirming copies. It never asks again for unchanged text,
+/// relaunched too. Ask AI, Share, the title menu's Share and asking again
+/// after an edit are NamesCheckedTests'.
 final class NamesCheckedUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -87,14 +87,6 @@ final class NamesCheckedUITests: XCTestCase {
         }
     }
 
-    /// The share sheet shows, with no question left over it.
-    @MainActor
-    private func expectShareSheet(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let sheet = app.otherElements["ActivityListView"].firstMatch
-        XCTAssertTrue(sheet.waitForExistence(timeout: MdocUITest.timeout), "no share sheet", file: file, line: line)
-        XCTAssertFalse(app.alerts.firstMatch.exists, "an alert over it", file: file, line: line)
-    }
-
     // MARK: Tests
 
     /// Copy asks; Cancel hands out nothing and the next Copy asks again;
@@ -126,30 +118,5 @@ final class NamesCheckedUITests: XCTestCase {
         tapCopy(again)
         expectNoQuestion(again)
         expectCopied(true)
-    }
-
-    /// Ask AI asks, and confirming opens the share sheet for the AI app.
-    @MainActor
-    func testAskAIAsksThenShares() throws {
-        let app = pasted()
-        MdocUITest.openSettings(app)
-        let toggle = app.switches["settings-ai-connector-preview"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: MdocUITest.timeout))
-        for _ in 0..<5 where !toggle.isHittable { app.swipeUp() }
-        toggle.switches.firstMatch.tap()
-        XCTAssertTrue(toggle.wait(until: NSPredicate(format: "value == '1'"), timeout: 5), "the preview turned on")
-        app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(toggle.waitForNonExistence(timeout: MdocUITest.timeout))
-        let row = MdocUITest.listedRow(app, title: Self.title)
-        XCTAssertTrue(row.waitForExistence(timeout: MdocUITest.timeout))
-        row.tap()
-        let ask = app.buttons["ask-ai"].firstMatch
-        XCTAssertTrue(ask.waitForExistence(timeout: MdocUITest.timeout), "no Ask AI")
-        ask.tap()
-        question(app).buttons["Cancel"].tap()
-        XCTAssertFalse(app.otherElements["ActivityListView"].firstMatch.exists, "shared on Cancel")
-        ask.tap()
-        question(app).buttons["I checked the names myself"].tap()
-        expectShareSheet(app)
     }
 }

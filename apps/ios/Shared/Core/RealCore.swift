@@ -1401,10 +1401,6 @@ final class RealSession: DocumentSession, @unchecked Sendable {
 
     func savedReadiness() -> SavedReadiness? {
         guard let vaultID else { return nil }
-        #if DEBUG
-        // A UI test's stand-in for a state only a computer makes today.
-        if let readiness = LaunchConfiguration.current.uiReadiness { return readiness }
-        #endif
         if (try? library.vault.document(id: vaultID))?.excludeFromAi == true { return .excludedFromAI }
         return switch try? library.vault.readiness(id: vaultID) {
         case .ready?: .ready
