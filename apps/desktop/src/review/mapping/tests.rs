@@ -3611,3 +3611,152 @@ fn a_saved_review_reopens_as_it_was(cx: &mut gpui::TestAppContext) {
         );
     });
 }
+
+/// Person proposals for `wordings` in `source`, all one identity, applied.
+fn applied_person(
+    app: &mut DocumentView,
+    source: &str,
+    wordings: &[&str],
+    cx: &mut Context<DocumentView>,
+) {
+    app.editor.update(cx, |e, cx| e.set_text(source, cx));
+    app.pii.review = Default::default();
+    app.pii.reviewing = true;
+    // Longest first; a match inside one already found is no mention.
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for wording in wordings {
+        for (at, w) in source.match_indices(wording) {
+            let range = at..at + w.len();
+            if !ranges
+                .iter()
+                .any(|r| r.start < range.end && range.start < r.end)
+            {
+                ranges.push(range);
+            }
+        }
+    }
+    let detections = (ranges.into_iter())
+        .map(|range| mdoc_pii::Detection {
+            range,
+            category: Category::Person,
+            score: 0.9,
+            recognizer: mdoc_pii::Recognizer::Model,
+        })
+        .collect();
+    app.pii.review.ingest(source, detections).unwrap();
+    let groups: Vec<u64> = app.pii.review.variants().iter().map(|g| g.id).collect();
+    let target = app.pii.review.variant_identity(groups[0]).unwrap();
+    for group in &groups[1..] {
+        app.change_mapping(MappingAction::AssignVariant(*group, target), cx);
+    }
+    app.pii.mapping.begin_review();
+    app.review_changed(cx);
+    app.apply_aliases(cx);
+}
+
+/// Every wording its door's names hold.
+fn held_wordings(review: &Review) -> Vec<String> {
+    (review.names().names().into_iter())
+        .flat_map(|name| name.wordings.into_iter().map(|(_, w)| w.to_string()))
+        .collect()
+}
+
+/// #1732: New alias on a replaced occurrence of a name forgotten since is
+/// refused, as every other action on a forgotten name is (names.md,
+/// `forget`; Decision 16): the text stays and no name holds its wording.
+#[gpui::test]
+fn new_alias_on_a_forgotten_name_s_occurrence_writes_no_wording_back(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        applied_person(app, "Bob Hart met Ann Lee.", &["Bob Hart", "Ann Lee"], cx);
+        let text = app.editor.read(cx).text().to_owned();
+        assert_eq!(text, "PERSON_1 met PERSON_1.");
+        let bob = app.pii.review.applied()[0].clone();
+        let name = bob.step.name.clone().unwrap().name;
+        app.pii.review.names().forget(&name).unwrap();
+        app.pii.review.refresh(&text);
+        app.select_occurrence(Selection::Applied(bob.id), cx);
+        app.change_mapping(MappingAction::AssignApplied(bob.id, None, false), cx);
+        assert_eq!(app.editor.read(cx).text(), text);
+        assert!(app.pii.error.is_some());
+        let held = held_wordings(&app.pii.review);
+        assert!(!held.iter().any(|w| w == "Bob Hart"), "{held:?}");
+    });
+}
+
+/// #1732: New alias on a replaced occurrence whose wording a narrowing
+/// elsewhere erased (#1717): the new name holds the group's primary
+/// wording, and no name holds the erased one again.
+#[gpui::test]
+fn new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        applied_person(
+            app,
+            "Mr Ann Lee met Ann Lee.",
+            &["Mr Ann Lee", "Ann Lee"],
+            cx,
+        );
+        let text = app.editor.read(cx).text().to_owned();
+        assert_eq!(text, "PERSON_1 met PERSON_1.");
+        let wide = app.pii.review.applied()[0].clone();
+        assert_eq!(wide.step.original(), "Mr Ann Lee");
+        let name = wide.step.name.clone().unwrap().name;
+        (app.pii.review.names().erase_wording(&name, "Mr Ann Lee")).unwrap();
+        app.pii.review.refresh(&text);
+        let held = held_wordings(&app.pii.review);
+        assert!(!held.iter().any(|w| w == "Mr Ann Lee"), "{held:?}");
+        app.select_occurrence(Selection::Applied(wide.id), cx);
+        app.change_mapping(MappingAction::AssignApplied(wide.id, None, false), cx);
+        assert_eq!(app.pii.error, None);
+        assert_eq!(app.editor.read(cx).text(), "PERSON_3 met PERSON_1.");
+        // One name more, holding the primary; the erased wording stays gone.
+        let mut after = held_wordings(&app.pii.review);
+        after.sort();
+        let mut expected = [held, vec!["Ann Lee".to_owned()]].concat();
+        expected.sort();
+        assert_eq!(after, expected);
+        // Its replacement refers to the new name: the document saves.
+        let text = app.editor.read(cx).text().to_owned();
+        app.pii.review.save_names(&text).unwrap();
+    });
+}
+
+/// #1732: the popup's New alias in This one and in All scope (a `Scoped`
+/// split) of an occurrence narrowed elsewhere: the new name holds the
+/// group's primary, no name holds the erased wording again, and the
+/// document saves.
+#[gpui::test]
+fn popup_new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary(
+    cx: &mut gpui::TestAppContext,
+) {
+    for scope in [Scope::Mention, Scope::Entity] {
+        let (app, cx) = crate::document::tests::boot(cx);
+        app.update(cx, |app, cx| {
+            let source = "Mr Ann Lee met Mr Ann Lee.";
+            applied_person(app, source, &["Mr Ann Lee"], cx);
+            let text = app.editor.read(cx).text().to_owned();
+            assert_eq!(text, "PERSON_1 met PERSON_1.");
+            let wide = app.pii.review.applied()[0].clone();
+            let name = wide.step.name.clone().unwrap().name;
+            let names = app.pii.review.names();
+            names.add_wording(&name, "Ann Lee").unwrap();
+            names.erase_wording(&name, "Mr Ann Lee").unwrap();
+            app.pii.review.refresh(&text);
+            app.select_occurrence(Selection::Applied(wide.id), cx);
+            app.pii.mapping.set_scope(scope);
+            app.separate_with_new_alias(cx);
+            assert_eq!(app.pii.error, None, "{scope:?}");
+            assert_ne!(app.editor.read(cx).text(), text, "{scope:?}");
+            let held = held_wordings(&app.pii.review);
+            assert!(
+                !held.iter().any(|w| w == "Mr Ann Lee"),
+                "{scope:?}: {held:?}"
+            );
+            let text = app.editor.read(cx).text().to_owned();
+            (app.pii.review.save_names(&text)).unwrap_or_else(|e| panic!("{scope:?}: {e}"));
+        });
+    }
+}

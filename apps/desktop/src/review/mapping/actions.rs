@@ -460,7 +460,7 @@ impl DocumentView {
                     // Split off: a new name holding the mentions' wording.
                     let wording = (ranges.iter())
                         .find_map(|(start, end)| review.mention_wording(&(*start..*end)))
-                        .ok_or(text::ENTITY_NO_LONGER_AVAILABLE)?;
+                        .ok_or(text::ENTITY_NO_LONGER_AVAILABLE)??;
                     review.split_identity(
                         category.unwrap_or(current.category),
                         &wording,
@@ -565,11 +565,10 @@ impl DocumentView {
                     .clone();
                 let target = match target {
                     Some(target) => target,
-                    None => review.split_identity(
-                        selected.step.category,
-                        selected.step.original(),
-                        None,
-                    )?,
+                    None => {
+                        let wording = review.split_wording(&selected)?;
+                        review.split_identity(selected.step.category, &wording, None)?
+                    }
                 };
                 review
                     .identity(target)

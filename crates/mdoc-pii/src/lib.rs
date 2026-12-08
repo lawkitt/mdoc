@@ -40,6 +40,9 @@ use std::{
 use syntax::{plain_text_span, protected_syntax};
 use tracking::{Applied, Assignment, ReplacementPlan, Step, Tracking};
 
+/// What an action on an occurrence of a forgotten name answers (#1732).
+pub const NAME_FORGOTTEN: &str = "This name was forgotten.";
+
 /// Its variant names are part of a saved review's format (`saved`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Category {
@@ -627,17 +630,18 @@ impl Review {
     pub fn applied_occurrence(&self, id: u64) -> Option<&Applied> {
         self.tracking.get(id)
     }
-    /// The wording a mention at `range` stands for: its proposal's, or the
-    /// original its replacement restores.
-    pub fn mention_wording(&self, range: &Range<usize>) -> Option<Arc<str>> {
+    /// The wording a mention at `range` splits off under: its proposal's,
+    /// or, replaced, the one its name's table holds now
+    /// ([`Self::split_wording`]), refused for a forgotten name (#1732).
+    pub fn mention_wording(&self, range: &Range<usize>) -> Option<Result<Arc<str>, String>> {
         (self.candidates().iter())
             .find(|c| c.range == *range)
             .and_then(|c| self.variant(c.variant))
-            .map(|variant| variant.original.clone())
+            .map(|variant| Ok(variant.original.clone()))
             .or_else(|| {
                 (self.applied().iter())
                     .find(|a| a.range == *range)
-                    .map(|a| a.step.original_shared().clone())
+                    .map(|a| self.split_wording(a))
             })
     }
     pub fn assignments(&self) -> &[Assignment] {
@@ -785,6 +789,18 @@ impl Review {
         (erased.then(|| restore::group_primary(&door.names(), &name.name)))
             .flatten()
             .unwrap_or_else(|| original.clone())
+    }
+    /// The wording New alias splits `applied` off under, as its name's
+    /// table has it now (`applied_wording`): the group's primary wording
+    /// when a narrowing erased its own (#1717). A forgotten name's is
+    /// refused, as every other action on that name is: no wording of it
+    /// comes back, and its alias becomes none (names.md, `forget`;
+    /// Decision 16; #1732).
+    pub fn split_wording(&self, applied: &Applied) -> Result<Arc<str>, String> {
+        if self.of_forgotten_name(applied) {
+            return Err(NAME_FORGOTTEN.into());
+        }
+        Ok(self.applied_wording(applied))
     }
     /// After a travel from state `from`, whose replaced occurrences
     /// `before` named names forgotten since: each no longer replaced whose

@@ -61,7 +61,7 @@ impl ReviewText {
                 // A forgotten name has no words left to fix, and its alias
                 // is none of them (#1732).
                 if self.review.of_forgotten_name(applied) {
-                    return Err(CoreError::review("This name was forgotten."));
+                    return Err(CoreError::review(mdoc_pii::NAME_FORGOTTEN));
                 }
                 let original = self.review.applied_wording(applied).to_string();
                 let mut text = self.text.clone();
