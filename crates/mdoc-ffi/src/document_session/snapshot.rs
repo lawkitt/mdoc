@@ -262,7 +262,7 @@ pub(super) fn of(
         mentions.push(Mention {
             range: TextRange::of(&applied.range),
             state: MentionState::Replaced,
-            original: applied.step.original().to_owned(),
+            original: review.applied_wording(applied).to_string(),
             alias: Some(applied.step.after.to_string()),
             category: applied.step.category.into(),
             identity: Some(applied.step.identity).filter(|id| *id != 0),
@@ -307,7 +307,20 @@ pub(super) fn of(
         _ => MentionState::Replaced,
     };
 
-    let exported: HashMap<_, _> = review.export_identities_with_ids().into_iter().collect();
+    // A row's first wording is what restore puts back for its alias; its
+    // other wordings are this document's own, not kept, longest first.
+    let door = review.names();
+    let names = door.names();
+    let forgotten = |key: &str| (names.iter()).any(|name| name.id == key && name.forgotten);
+    let restore = mdoc_pii::restore::RestoreMap::from_names(names.clone());
+    // What restore puts back for a name's own alias: its group's primary
+    // wording, read under the name itself, never another name the alias
+    // also reads as.
+    let restored = |key: &str, alias: &str| {
+        let index = (restore.names().iter()).position(|identity| identity.id == key)?;
+        let restored = restore.restore_read(alias, &[(0..alias.len(), Some(index))]);
+        (restored.restored.len() == 1).then_some(restored.text)
+    };
     let first: HashMap<u64, u64> = mentions.iter().rev().fold(HashMap::new(), |mut first, m| {
         if let Some(id) = m.identity {
             first.insert(id, m.range.start);
@@ -319,16 +332,26 @@ pub(super) fn of(
         .into_iter()
         .filter_map(|id| {
             let identity = review.identity(id)?;
-            let originals = exported.get(&id).map_or_else(
-                || {
-                    review
-                        .identity_wording(id)
-                        .into_iter()
-                        .map(|w| w.to_string())
-                        .collect()
-                },
-                |e| e.originals.iter().map(|o| o.to_string()).collect(),
-            );
+            // A name its table forgot has no row (Decision 16).
+            if !identity.key.is_empty() && forgotten(&identity.key) {
+                return None;
+            }
+            let mut originals: Vec<String> = restored(&identity.key, &identity.alias)
+                .into_iter()
+                .collect();
+            let mut own: Vec<&str> = (mentions.iter())
+                .filter(|m| m.identity == Some(id) && m.state != MentionState::Kept)
+                .map(|m| m.original.as_str())
+                .collect();
+            own.sort_by_key(|wording| std::cmp::Reverse(wording.chars().count()));
+            for wording in own {
+                if !originals.iter().any(|o| o == wording) {
+                    originals.push(wording.to_owned());
+                }
+            }
+            if originals.is_empty() {
+                originals.extend(review.identity_wording(id).map(|w| w.to_string()));
+            }
             let tally = tallies.get(&id);
             // `Review::identity_count`, from the mentions already found: it
             // walks every mention for each identity.
@@ -368,6 +391,12 @@ pub(super) fn of(
         if m.state != MentionState::Kept || m.alias.is_none() {
             continue;
         }
+        // The same rules as an active row: no row for a forgotten name,
+        // and what restore puts back first, then the kept wordings.
+        let key = review.identity(id).map(|identity| identity.key.as_str());
+        if key.is_some_and(|key| !key.is_empty() && forgotten(key)) {
+            continue;
+        }
         match kept_identities.iter_mut().find(|row| row.id == id) {
             Some(row) => {
                 if !row.originals.contains(&m.original) {
@@ -380,7 +409,17 @@ pub(super) fn of(
                 id,
                 alias: m.alias.clone().unwrap_or_default(),
                 category: m.category,
-                originals: vec![m.original.clone()],
+                originals: {
+                    let alias = m.alias.as_deref().unwrap_or_default();
+                    let mut originals: Vec<String> = key
+                        .and_then(|key| restored(key, alias))
+                        .into_iter()
+                        .collect();
+                    if !originals.contains(&m.original) {
+                        originals.push(m.original.clone());
+                    }
+                    originals
+                },
                 mentions: 1,
                 proposed: 0,
                 owner: None,

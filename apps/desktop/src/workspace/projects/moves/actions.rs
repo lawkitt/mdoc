@@ -2,7 +2,6 @@
 //! and back with Undo; the job on the writer, the members it reloads, and
 //! the toast.
 
-use crate::workspace::projects::state::count_renumbered;
 use crate::workspace::projects::{MoveToast, text};
 use crate::workspace::{
     Workspace,
@@ -10,7 +9,6 @@ use crate::workspace::{
     saving::document_writer::Target,
 };
 use gpui::{Context, Window};
-use mdoc_pii::restore::ExportedIdentity;
 use mdoc_store::document_id::{DocumentId, VaultId};
 use mdoc_vault::{MoveUndo, Moved, NewProject, ProjectDocuments, VaultError};
 use std::time::Duration;
@@ -215,9 +213,9 @@ impl Workspace {
         // What its tab shows now, typed while the move waited included, is
         // what moves (ADR 0130). A name applied meanwhile joins the source
         // Project's names first: reconciling an alias the Project retired
-        // since rewrites the text, which is then written as it shows, and
-        // `write_now` writes those names before the move reads them. If any
-        // of it fails, nothing moves.
+        // since rewrites the text, which is then written as it shows. Each
+        // change to a Project made before it ran first, as its own write.
+        // If any of it fails, nothing moves.
         let tab = self.find_document(&DocumentId::Vault(document.clone()), None, cx);
         if let Some(tab) = tab
             && !self.broken_order()
@@ -234,60 +232,44 @@ impl Workspace {
         let from = self.project_of(id);
         let before = vault.document(id).ok();
         let title = before.as_ref().map(|d| d.title.clone()).unwrap_or_default();
-        // The Projects it writes hold every open member's names, a change
-        // still waiting for its fold included: the move numbers the
-        // document's names against all of them (ADR 0130).
+        // The Projects it writes hold every open member's names, those
+        // still being found included: the move numbers the document's names
+        // against all of them (ADR 0130).
         let places = match &op {
             Op::Move { to } => vec![from.clone(), to.clone()],
             Op::Undo { undo, .. } => vec![from.clone(), undo.project.clone()],
             _ => vec![from.clone()],
         };
-        if let Err(error) = self.fold_members(&places, cx) {
-            self.projects.moving.remove(&document);
-            self.notices.post(text::move_names_not_kept(&title, &error));
-            cx.notify();
-            return Ran::Ended;
-        }
+        self.find_members_names_now(&places, cx);
         // The Project an Undo deleted with the move, and whether its page
         // shows.
         let mut gone = None;
         let mut leave_page = false;
         let (result, moving, made) = match op {
-            Op::Move { to } => (
-                self.write_now(&vault, &[from.clone(), to.clone()])
-                    .and_then(|()| vault.move_document(id, to.as_deref())),
-                Moving::Into,
-                None,
-            ),
+            Op::Move { to } => (vault.move_document(id, to.as_deref()), Moving::Into, None),
             Op::New {
                 name,
                 skip,
                 dismissed,
             } => {
-                let result = self
-                    .write_now(&vault, std::slice::from_ref(&from))
-                    .and_then(|()| {
-                        let new = NewProject {
-                            name,
-                            colour: None,
-                            pinned: false,
-                        };
-                        // Its categories start from Settings › Detection, and
-                        // the hints it dismissed stay dismissed: written with
-                        // the move, so nothing can fail once it is in.
-                        vault.move_document_to_new_project_with(id, new, |project| {
-                            project.skip = skip;
-                            project.dismissed_hints = dismissed;
-                        })
-                    });
+                let new = NewProject {
+                    name,
+                    colour: None,
+                    pinned: false,
+                };
+                // Its categories start from Settings › Detection, and the
+                // hints it dismissed stay dismissed: written with the move,
+                // so nothing can fail once it is in.
+                let result = vault.move_document_to_new_project_with(id, new, |project| {
+                    project.skip = skip;
+                    project.dismissed_hint_ids = dismissed;
+                });
                 let made = (result.as_ref().ok())
                     .and_then(|moved| moved.project.as_ref().map(|p| p.id.clone()));
                 (result, Moving::New, made)
             }
             Op::Undo { undo, made } => {
-                let result = self
-                    .write_now(&vault, &[from.clone(), undo.project.clone()])
-                    .and_then(|()| vault.undo_move(&undo));
+                let result = vault.undo_move(&undo);
                 // A Project the move made goes with the undo, once empty:
                 // from the window too (#1337). A delete that failed after
                 // its record went counts as done.
@@ -317,22 +299,9 @@ impl Workspace {
                 {
                     let _ = self.write_tab_now(tab, &vault, cx);
                 }
-                let (names, aliases) = (before.as_ref())
-                    .and_then(|before| self.alias_changes(before, &moved))
-                    .unwrap_or_default();
-                let renumbered = before.as_ref().map_or(0, |before| {
-                    count_renumbered(&before.markdown, &names, &aliases)
-                });
-                // The Projects as the window had them: what their open
-                // members follow is what the move changed since.
-                let before: Vec<(String, mdoc_vault::Mapping)> = (moved.project.iter())
-                    .chain(&moved.left)
-                    .filter_map(|p| {
-                        Some((p.id.clone(), self.projects.project(&p.id)?.mapping.clone()))
-                    })
-                    .collect();
+                let renumbered = moved.renumbered;
                 self.took_move(&moved, gone.as_deref());
-                self.sync_members(&moved, &document, &before, cx);
+                self.sync_members(&moved, &document, cx);
                 // The Project an Ask waited for: the one made, or the
                 // shared one it moved into (#1312).
                 let (into, shared) = match moving {
@@ -408,10 +377,7 @@ impl Workspace {
             }
             Err(error) => {
                 self.projects.moving.remove(&document);
-                self.notices.post(match error {
-                    VaultError::ChangedSinceMove => text::move_not_undone(&title),
-                    error => text::could_not_move(&title, &error),
-                });
+                self.notices.post(text::could_not_move(&title, &error));
                 if let Some(tab) = self.find_document(&DocumentId::Vault(document), None, cx) {
                     self.autosave(tab, window, cx);
                 }
@@ -424,18 +390,19 @@ impl Workspace {
         self.hold_for_reloads()
     }
 
-    /// Fold the names of every open member of `projects` whose change waits
-    /// for its fold, or whose names are still being found, for a job about to write those Projects.
-    pub(in crate::workspace) fn fold_members(
+    /// Every open member of `projects` whose names are still being found
+    /// finds them now, and its Project takes them, for a job about to write
+    /// those Projects.
+    pub(in crate::workspace) fn find_members_names_now(
         &mut self,
         projects: &[Option<String>],
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) {
         let tabs: Vec<u64> = (self.tabs.iter())
             .filter(|tab| {
                 tab.view().is_some_and(|view| {
                     let view = view.read(cx);
-                    (view.project_save_pending() || view.pii.review().awaiting_discovery())
+                    view.pii.review().awaiting_discovery()
                         && (view.project.link())
                             .is_some_and(|link| projects.iter().flatten().any(|p| *p == link.id))
                 })
@@ -444,14 +411,10 @@ impl Workspace {
             .collect();
         for tab in tabs {
             if let Some(view) = self.tab_view(tab) {
-                view.update(cx, |view, cx| {
-                    view.find_names_now(cx);
-                    view.take_project_save()
-                });
+                view.update(cx, |view, cx| view.find_names_now(cx));
             }
-            self.fold_into_project(tab, cx)?;
+            self.member_changed(tab, cx);
         }
-        Ok(())
     }
 
     /// A job that started reloads holds the writer until they end: no
@@ -498,33 +461,21 @@ impl Workspace {
                 id.to_string(),
             ));
         self.projects.remove(id);
-        self.project_ui.names.remove(id);
         self.ai_project_gone(id, cx);
         self.tree.forget_project(id);
     }
 
-    /// The other open members of the Projects a move wrote take their names
-    /// as they are now: a name the move brought is known, and its alias is
-    /// taken, before any of them can hand that alias to someone else; a
-    /// merge it brought (`before`: each Project's mapping before it) is
-    /// followed.
+    /// The other open members of the Projects a move wrote show their names
+    /// as the Project's table holds them now, through the door: a name the
+    /// move brought is known. A move links no two names a table held
+    /// (names-build.md, invariant 8), so there is no merge to follow.
     pub(in crate::workspace::projects) fn sync_members(
         &mut self,
         moved: &Moved,
         document: &VaultId,
-        before: &[(String, mdoc_vault::Mapping)],
         cx: &mut Context<Self>,
     ) {
         for project in moved.project.iter().chain(&moved.left) {
-            let Some(project) = self.projects.project(&project.id) else {
-                continue;
-            };
-            let renames = (before.iter())
-                .find(|(id, _)| *id == project.id)
-                .map(|(_, before)| project.mapping.renames_since(before))
-                .unwrap_or_default();
-            let exported = project.mapping.exported();
-            let reserved = project.mapping.reserved_aliases();
             for tab in self.tabs.iter() {
                 let Some(view) = tab.view() else {
                     continue;
@@ -536,44 +487,10 @@ impl Workspace {
                         .document
                         .is(&DocumentId::Vault(document.clone()));
                 if member {
-                    view.update(cx, |view, cx| {
-                        view.pii.review_mut().reserve_aliases(&reserved);
-                        view.sync_project_identities(&renames, &exported, cx);
-                    });
+                    view.update(cx, |view, cx| view.follow_names(cx));
                 }
             }
         }
-    }
-
-    /// The names `before` had where it was, each beside the alias the move
-    /// gave it, where a token for it can read otherwise now: the alias
-    /// differs, or the name had earlier ones, which the move leaves behind.
-    /// A moved document's names keep their ids. Read before the window takes
-    /// the move's Projects.
-    pub(in crate::workspace::projects) fn alias_changes(
-        &self,
-        before: &mdoc_vault::Document,
-        moved: &Moved,
-    ) -> Option<(Vec<ExportedIdentity>, Vec<Option<String>>)> {
-        let from = match &before.project {
-            Some(id) => &self.projects.project(id)?.mapping,
-            None => &before.mapping,
-        };
-        let to = match &moved.project {
-            Some(project) => &project.mapping,
-            None => &moved.document.mapping,
-        };
-        Some(
-            (from.identities.iter())
-                .filter_map(|identity| Some((identity, from.export_of(&identity.id)?)))
-                .map(|(identity, exported)| {
-                    let now = (to.bound(&identity.id))
-                        .map(|now| now.alias.clone())
-                        .filter(|alias| *alias != exported.alias || !exported.previous.is_empty());
-                    (exported, now)
-                })
-                .unzip(),
-        )
     }
 
     /// Load tab `id`'s document again from the Vault: a move rewrote it.
@@ -595,8 +512,7 @@ impl Workspace {
             .unwrap_or_default();
         view.update(cx, |view, cx| {
             record.caret = view.editor.read(cx).cursor();
-            let (_, effect) = view.project.leave();
-            view.carry_out_project_link(Some(effect), cx);
+            view.project.leave();
         });
         match self.load_document(id, DocumentId::Vault(document.clone()), record, window, cx) {
             Some(generation) => {

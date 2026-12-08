@@ -230,6 +230,7 @@ mod tests {
             source_sha256: None,
             counts: None,
             names: Vec::new(),
+            hidden: Vec::new(),
         }
     }
 
@@ -251,6 +252,7 @@ mod tests {
             title: format!("Reply {id}"),
             source_app: None,
             created,
+            names: Vec::new(),
         }
     }
 

@@ -242,7 +242,7 @@ private final class Events: @unchecked Sendable {
     func add(_ event: SaveEvent) { lock.withLock { events.append(event) } }
     var saved: [DocumentID] {
         lock.withLock {
-            events.compactMap { if case .saved(let id, _) = $0 { id } else { nil } }
+            events.compactMap { if case .saved(let id) = $0 { id } else { nil } }
         }
     }
 }

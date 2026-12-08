@@ -391,9 +391,6 @@
     "There is no text to pseudonymize." : {
 
     },
-    "These names stay merged: Undo can't separate names once the Project has merged them." : {
-
-    },
     "Names merged where “%@” came from are apart here. You can merge them again." : {
 
     },
@@ -1795,6 +1792,9 @@
 
     },
     "Unlock the document in Text to show its original." : {
+
+    },
+    "Unlock to name: mdoc proposes the names once your iPhone is unlocked." : {
 
     },
     "URL" : {

@@ -269,10 +269,9 @@ final class StorageTests: XCTestCase {
         #endif
     }
 
-    /// The Vault and the intake folder sit beside the old library's folder,
-    /// never inside it (#1091 Decision 2), and preparing the storage makes
-    /// none of the old library's folders.
-    func testTheVaultIsASiblingOfTheOldLibrary() throws {
+    /// The Vault and the intake folder sit beside the storage root, never
+    /// inside it (#1091 Decision 2).
+    func testTheVaultIsASiblingOfTheRoot() throws {
         let storage = try MdocStorage.shared(folder: "mdoc-sibling-test", vaultFolder: "vault-sibling-test")
         defer {
             for folder in [storage.root, storage.vault, storage.intake] { try? FileManager.default.removeItem(at: folder) }
@@ -281,9 +280,6 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(storage.vault, base.appendingPathComponent("vault-sibling-test", isDirectory: true))
         XCTAssertEqual(storage.intake, base.appendingPathComponent("vault-sibling-test-intake", isDirectory: true))
         try storage.prepare()
-        for old in ["documents", "cases", "imports", "originals"] {
-            XCTAssertFalse(FileManager.default.fileExists(atPath: storage.root.appendingPathComponent(old).path), old)
-        }
         XCTAssertFalse(storage.url(.intake).path.hasPrefix(storage.root.path + "/"))
         XCTAssertFalse(storage.url(.ocr).path.hasPrefix(storage.root.path + "/"))
     }

@@ -187,8 +187,8 @@ pub(super) enum ProjectEvent {
     Changed,
     /// Add a name to the tab's Project before it appears.
     AddTerm(String),
-    /// Keep a dismissed merge hint, as its (shorter, fuller) primary
-    /// wordings, in the tab's Project.
+    /// Keep a dismissed merge hint, as its (shorter, fuller) names' ids, in
+    /// the tab's Project.
     DismissHint(String, String),
     /// Move to New Project, from Share.
     MoveToNew,
@@ -340,9 +340,11 @@ impl Workspace {
             })
             .unwrap_or(true)
         });
-        cx.observe_window_activation(window, |_, window, cx| {
+        cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 crate::shelf::menu_bar::window_activated(cx);
+                // What another handle changed in its tables shows now.
+                this.window_activated(cx);
             }
         })
         .detach();

@@ -5,15 +5,14 @@
 //! Document in its place that is reviewed like any other.
 mod common;
 
-use common::{Folder, KEY, new_document, new_project, person};
-use mdoc_pii::restore::ExportedIdentity;
+use common::{Folder, KEY, Person, new_document, new_project, person, seed};
 use mdoc_vault::{
-    Document, DocumentOrigin, Fault, FaultHook, Mapping, NewReply, ObjectKind, Readiness,
-    ReplyOwner, SourceKind, Stage, Vault, VaultError,
+    Document, DocumentOrigin, Fault, FaultHook, NewReply, ObjectKind, Owner, Readiness, ReplyOwner,
+    SourceKind, Stage, Vault, VaultError,
 };
 use std::sync::Arc;
 
-fn project(vault: &Vault, name: &str, names: &[ExportedIdentity]) -> String {
+fn project(vault: &Vault, name: &str, names: &[Person]) -> String {
     new_project(vault, name, names).id
 }
 
@@ -218,7 +217,7 @@ fn a_project_reply_promotes_into_its_project_and_is_kept() {
     assert_eq!(promoted.origin, DocumentOrigin::Ordinary);
     assert_eq!(promoted.from_reply.as_deref(), Some(id.as_str()));
     assert!(promoted.original.is_none() && promoted.review.is_none());
-    assert!(!promoted.scanned && promoted.mapping.is_empty());
+    assert!(!promoted.scanned);
     assert_eq!(
         vault.readiness(&promoted.id).unwrap(),
         Readiness::NotReviewed
@@ -234,10 +233,12 @@ fn a_project_reply_promotes_into_its_project_and_is_kept() {
         "PERSON_2 owes PERSON_1 the deposit; PERSON_9 too."
     );
     // Its names are the Project's, so a review marks them again.
-    let names = (vault.project(&memo).unwrap().mapping.exported())
-        .into_iter()
-        .flat_map(|identity| identity.originals)
-        .filter(|original| promoted.markdown.contains(original.as_ref()))
+    let table = vault
+        .names_table(&ReplyOwner::Project(memo.clone()))
+        .unwrap();
+    let names = (table.views().into_iter())
+        .flat_map(|name| name.wordings)
+        .filter(|(_, wording)| promoted.markdown.contains(wording.as_ref()))
         .count();
     assert_eq!(names, 2);
     // A text save keeps where it came from.
@@ -256,22 +257,23 @@ fn a_project_reply_promotes_into_its_project_and_is_kept() {
     assert_eq!(promoted.markdown, "Anna Petrova agreed.");
 }
 
-/// An Unfiled Document's Reply promotes into Unfiled, with the identities
-/// the Reply is bound to as its own names, under the same aliases, so a
-/// review marks them again; names the Reply does not use stay behind.
+/// An Unfiled Document's Reply promotes into Unfiled, with the names its
+/// tokens name in a table of its own, under the same aliases, so a review
+/// marks them again; names the Reply does not use stay behind.
 #[test]
 fn an_unfiled_reply_promotes_into_unfiled_with_its_names() {
     let folder = Folder::new();
     let vault = folder.open();
     let note = document(&vault, None, "Note", "PERSON_1 met PERSON_2 and PERSON_3.");
-    let mut local = Mapping::default();
-    local.merge(&[
-        person("PERSON_1", &["Anna Petrova"]),
-        person("PERSON_2", &["Boris Ivanov"]),
-        person("PERSON_3", &["Carl Diaz"]),
-    ]);
-    let source = local.clone();
-    vault.update_document(&note, |d| d.mapping = local).unwrap();
+    seed(
+        &vault,
+        &Owner::Document(note.clone()),
+        &[
+            person("PERSON_1", &["Anna Petrova"]),
+            person("PERSON_2", &["Boris Ivanov"]),
+            person("PERSON_3", &["Carl Diaz"]),
+        ],
+    );
     let id = reply(
         &vault,
         ReplyOwner::Document(note.clone()),
@@ -280,20 +282,24 @@ fn an_unfiled_reply_promotes_into_unfiled_with_its_names() {
     let promoted = vault.promote_reply(&id).unwrap();
     assert_eq!(promoted.project, None);
     assert_eq!(promoted.markdown, "Boris Ivanov thanks Anna Petrova.");
-    let own: Vec<(String, String, Vec<String>)> = (promoted.mapping.identities.iter())
-        .map(|i| (i.id.clone(), i.alias.clone(), i.originals.clone()))
+    // Its own table is written with it, in one commit.
+    let own = (vault.names_table(&ReplyOwner::Document(promoted.id.clone()))).unwrap();
+    let names: Vec<(String, Vec<Option<String>>)> = (own.names.iter())
+        .map(|name| (name.alias.clone(), name.wordings.clone()))
         .collect();
-    let expected: Vec<_> = ["PERSON_2", "PERSON_1"]
-        .into_iter()
-        .map(|alias| {
-            let i = source.identity_named(alias).unwrap();
-            (i.id.clone(), i.alias.clone(), i.originals.clone())
-        })
-        .collect();
-    assert_eq!(own, expected, "the bound identities only, as they are");
-    // Its own mapping is saved with it, and later saves keep it.
-    let stored = vault.document(&promoted.id).unwrap();
-    assert_eq!(stored.mapping, promoted.mapping);
+    let named = |alias: &str, wording: &str| (alias.to_owned(), vec![Some(wording.to_owned())]);
+    assert_eq!(
+        names,
+        [
+            named("PERSON_1", "Anna Petrova"),
+            named("PERSON_2", "Boris Ivanov")
+        ],
+        "the names its tokens name only, as they are"
+    );
+    drop(vault);
+    let vault = folder.open();
+    let stored = (vault.names_table(&ReplyOwner::Document(promoted.id.clone()))).unwrap();
+    assert_eq!(stored, own);
     assert_eq!(vault.documents_in(None).len(), 2);
     assert!(vault.reply(&id).is_ok());
 }

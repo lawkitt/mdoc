@@ -15,7 +15,6 @@ This file has the table and the door. The rest of the spec:
   a review begun before the Vault;
 - [names-commit.md](names-commit.md): its commit, and reads of one
   moment;
-- [names-converter.md](names-converter.md): the one-time converter;
 - [names-deleted.md](names-deleted.md): what is deleted;
 - [names-build.md](names-build.md): the invariants and the items.
 
@@ -58,8 +57,8 @@ pub struct Name {
 - A name is never removed, and its id never changes.
 - An alias, current or earlier, belongs to one name of its table for good
   (Decision 27).
-- A wording's number is its index. Wordings are appended only; an erased
-  slot is never refilled.
+- A wording's number is its index. Wordings are appended only; only Adjust
+  Words' Undo refills an erased slot.
 - A name is *forgotten* when it has slots and every one is erased:
   computed, never stored. A name with no slot is not: it holds an alias
   and a link only.

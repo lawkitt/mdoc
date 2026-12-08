@@ -2,17 +2,17 @@
 //! members' names, the writes, rename, categories and lists, and the Open
 //! Project list's.
 
-use super::state::{fold, keep_fields};
+use super::state::ProjectChange;
 use super::text;
 use crate::workspace::{
     Workspace, projects::ProjectLink, saving::autosave::Write, saving::document_writer::Target,
 };
 use crate::{document::DocumentView, document::markdown_search};
 use gpui::{App, Context, Entity, Focusable, Window, prelude::*};
-use mdoc_pii::restore::{ExportedIdentity, RestoreMap};
+use mdoc_pii::names::{NameView, Names};
 use mdoc_store::{document_id::VaultId, lists::Lists};
-use mdoc_vault::{Project, Vault, VaultError};
-use std::collections::HashSet;
+use mdoc_vault::{NamesTable, Owner};
+use std::sync::Arc;
 
 impl Workspace {
     /// The Open Project list's Delete: the list closes, and the Project's
@@ -213,47 +213,62 @@ impl Workspace {
         let Some(document) = self.tab_document(id, cx) else {
             return;
         };
-        let Some(numbers) = (self.project_of(document.as_str()))
-            .and_then(|project| self.projects.numbers(&project))
-        else {
-            return;
-        };
         let Some(project) = (self.project_of(document.as_str()))
             .and_then(|project| self.projects.project(&project))
         else {
             return;
         };
+        // Its text was read elsewhere: another handle moved it since. It
+        // keeps the place it was read in, so its next write is refused
+        // rather than written into this Project (#1706).
+        if view.read(cx).pii.vault_place().as_deref() != Some(project.id.as_str()) {
+            return;
+        }
+        // Its review names through its Project's table, each action one
+        // transaction that checks it is still the Project's.
+        let Some(vault) = self.vault.vault().cloned() else {
+            return;
+        };
+        let owner = mdoc_vault::Owner::Project(project.id.clone());
+        let door = match vault.names_of(document.as_str(), &owner) {
+            Ok(door) => door,
+            // Its names can't be read: it doesn't open, rather than name
+            // in memory what the table never sees.
+            Err(error) => {
+                let error = text::names_not_read(&error);
+                view.update(cx, |view, cx| {
+                    let generation = view.lifecycle.begin_load();
+                    view.lifecycle.finish_load(generation, false);
+                    view.error = Some(error);
+                    cx.notify();
+                });
+                return;
+            }
+        };
         let link = ProjectLink::of(project);
         let link_id = link.id.clone();
-        let identities = project.mapping.exported();
-        let reserved = project.mapping.reserved_aliases();
         let skip = project.skipped();
         let lists = project.lists.clone();
-        let dismissed = project.dismissed_hints.clone();
-        // What it took off as Not a name that the Project keeps for another
-        // member stays off.
-        let not_names = project.mapping.not_names_of(document.as_str());
+        let dismissed = project.dismissed_hint_ids.clone();
         view.update(cx, |view, cx| {
             // Its new names take their ids and aliases from the Project.
-            view.pii.set_numbers(numbers);
+            view.pii.set_door(crate::review::ReviewDoor::Vault(
+                door,
+                Some(link_id.clone()),
+            ));
             view.project.set_skip(skip);
             view.project.set_lists(lists);
             view.dismiss_project_hints(&dismissed, cx);
-            if restored {
-                // Its review came back as saved: each of its identities
-                // follows the Project's of its id, and it proposes the names
-                // it lacks.
-                view.pii.review_mut().reserve_aliases(&reserved);
-                view.project.attach(Some(link));
-                view.sync_project_identities(&identities, &identities, cx);
-            } else {
-                view.open_project_mapping(link, &identities, &reserved, cx);
-                view.pii.review_mut().leave_off(&not_names);
+            // Its review came back as saved, or it has none: it shows its
+            // names as the table does, and proposes those it lacks.
+            view.project.attach(Some(link));
+            view.follow_names_at_open(cx);
+            if !restored {
                 // A member moved mid-edit opens with its review cleared.
                 view.owe_if_left_mid_edit(cx);
             }
         });
-        self.project_names_changed(&link_id, cx);
+        self.project_names_changed_but(&link_id, Some(&view), cx);
         // Loaded in the AI project: it entered it (#1164 Decision 5).
         self.scan_on_entry(cx);
         cx.notify();
@@ -277,75 +292,38 @@ impl Workspace {
             })
     }
 
-    /// A member tab's mapping changed: fold it into its Project.
-    pub(in crate::workspace) fn project_changed(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Err(error) = self.fold_into_project(id, cx) {
-            self.notices.post(text::names_not_kept(&error));
-        }
+    /// Project `id`'s table as the Vault holds it now.
+    pub(in crate::workspace) fn project_table(&self, id: &str) -> Option<Arc<NamesTable>> {
+        let vault = self.vault.vault()?;
+        Some(vault.names(&Owner::Project(id.to_string())).ok()?.table())
     }
 
-    /// [`Self::project_changed`]; an error when an alias the Project has
-    /// retired could not be reconciled, and nothing was folded.
-    pub(in crate::workspace) fn fold_into_project(
-        &mut self,
-        id: u64,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    /// Project `id`'s names, one per group, as its members show them.
+    pub(in crate::workspace) fn project_exported(&self, id: &str) -> Vec<NameView> {
+        self.project_table(id)
+            .map_or_else(Vec::new, |table| crate::names::groups(&table.views()))
+    }
+
+    /// The Project's names as its clipboard source restores and
+    /// pseudonymizes with them, as its door reads them.
+    pub(in crate::workspace) fn project_known(&self, id: &str) -> Vec<NameView> {
+        self.project_table(id)
+            .map_or_else(Vec::new, |table| table.views())
+    }
+
+    /// A member tab's names changed, as the change is made: its Project's
+    /// lists take its Keeps and manual marks, one change of the Project
+    /// each, and its other open members show the table. Its names are in
+    /// the Project's table already, each action one transaction through its
+    /// door.
+    pub(in crate::workspace) fn member_changed(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(view) = self.tab_view(id) else {
-            return Ok(());
+            return;
         };
-        let Some(member) = self.tab_document(id, cx) else {
-            return Ok(());
+        let Some(link) = view.read(cx).project.link().cloned() else {
+            return;
         };
-        let member = member.as_str().to_string();
-        if let Some(project) = view
-            .read(cx)
-            .project
-            .link()
-            .and_then(|link| self.projects.project(&link.id))
-        {
-            // Undo can restore an alias the Project has irreversibly
-            // retired. Reconcile it before saving, rather than silently
-            // dropping the member's mapping at the tombstone boundary.
-            let reserved = project.mapping.reserved_aliases_for(&member);
-            if view
-                .read(cx)
-                .pii
-                .review()
-                .export_identities()
-                .iter()
-                .any(|identity| {
-                    reserved.contains(&identity.alias)
-                        || identity
-                            .previous
-                            .iter()
-                            .any(|alias| reserved.contains(alias))
-                })
-            {
-                let identities = project.mapping.exported();
-                view.update(cx, |view, cx| {
-                    view.join_project_identities(&identities, &reserved, cx)
-                })
-                .map_err(|error| error.to_string())?;
-            }
-        }
-        let (link, identities, not_names, kept, merges) = {
-            let v = view.read(cx);
-            let Some(link) = v.project.link().cloned() else {
-                return Ok(());
-            };
-            let review = v.pii.review();
-            (
-                link,
-                review.export_identities(),
-                review.not_a_name_pairs(),
-                review.kept_pairs(),
-                // Sent once: the Project's mapping other members write
-                // takes each merge a single time, and keeps it (#1527
-                // Decision 19).
-                review.unsent_merge_ops(),
-            )
-        };
+        let not_names = view.read(cx).pii.review().not_a_name_pairs();
         // Its Keeps and manual marks since the last save, for the Project's
         // lists; what other open members still list stays.
         let others: Vec<_> = self
@@ -361,42 +339,7 @@ impl Workspace {
             .map(|changes| changes.sparing(&others));
         // What this tab still lists (a homonym's Keep) stays too.
         let own = view.read(cx).project.listed().clone();
-        // A Not a name keeps a wording another member's saved text still
-        // restores.
-        let used = if not_names.is_empty() {
-            HashSet::new()
-        } else {
-            (self.projects.project(&link.id))
-                .map(|project| self.restored_in_members(project, &member))
-                .unwrap_or_default()
-        };
-        // The mapping keeps what the Project's numbering gave, so a
-        // renumbering never gives it again, after a restart too.
-        let given = |projects: &super::Projects| {
-            (projects.project(&link.id)).map(|project| project.mapping.given.clone())
-        };
-        let given_before = given(&self.projects);
-        self.projects.numbered(&link.id);
-        if given(&self.projects) != given_before {
-            self.write_project(&link.id, cx);
-        }
-        // What this tab must follow of the fold, even when it changed
-        // nothing in the Project.
-        let mut follow = Vec::new();
-        let mut sent = false;
-        let folded = self.projects.edit(&link.id, |project| {
-            sent = true;
-            let before = project.mapping.clone();
-            let lists_before = project.lists.clone();
-            follow = fold(
-                &mut project.mapping,
-                &identities,
-                &merges,
-                &kept,
-                &not_names,
-                &member,
-                |alias| used.contains(alias),
-            );
+        let lists = self.projects.edit(&link.id, |project| {
             // A wording taken off leaves both lists, whatever session put it
             // there, unless another open member lists it.
             let mut changes = listed.clone().unwrap_or_default();
@@ -416,106 +359,22 @@ impl Workspace {
                     changes.never_removed.push(wording.clone());
                 }
             }
-            let lists = (!changes.is_empty() && project.lists.apply(&changes))
-                .then(|| project.lists.clone());
-            if project.mapping == before && project.lists == lists_before {
-                return None;
-            }
-            // Renamed, recategorized or merged identities, by id.
-            let renames = project.mapping.renames_since(&before);
-            let added = project.mapping.identities.len() > before.identities.len();
-            Some((renames, added, project.mapping.exported(), lists))
+            (!changes.is_empty()).then_some(changes)
         });
-        if sent && !merges.is_empty() {
-            view.update(cx, |view, _| {
-                view.pii.review_mut().mark_merges_sent(&merges)
-            });
-        }
-        // This tab's own: names renumbered, merged elsewhere or given a new
-        // id; no other member has them. A merge it makes again is one its
-        // Undo took back, which the Project keeps (#1527 Decision 19).
-        if !follow.is_empty() {
-            let exported = (self.projects.project(&link.id))
-                .map(|project| project.mapping.exported())
-                .unwrap_or_default();
-            let merged = view.update(cx, |view, cx| {
-                view.sync_project_identities(&follow, &exported, cx)
-            });
-            if merged > 0 {
-                self.notices.post(text::NAMES_STAY_MERGED);
-            }
-        }
-        // A save that changes no name still tells which names it uses.
-        self.note_names_used(&link.id, &view, cx);
-        let Some((renames, added, exported, lists)) = folded else {
-            self.project_names_changed(&link.id, cx);
-            return Ok(());
-        };
-        self.projects.numbered(&link.id);
-        view.update(cx, |view, _| view.project.set_names(exported.clone()));
-        self.note_names_used(&link.id, &view, cx);
-        self.project_names_changed(&link.id, cx);
-        self.write_project(&link.id, cx);
-        if let Some(lists) = lists {
+        // Every other open member knows the Project's names now, a new
+        // wording of a name included: a hand copy of it is marked and the
+        // shelf counts it as written out (#1209). Each shows its names as the
+        // table has them, outside Undo, and proposes the names it lacks. The
+        // member itself shows its change already; following it again would
+        // only answer its change with another.
+        self.project_names_changed_but(&link.id, Some(&view), cx);
+        if let Some(changes) = lists
+            && self.change_project(&link.id, ProjectChange::Lists(changes), cx)
+            && let Some(project) = self.projects.project(&link.id)
+        {
+            let lists = project.lists.clone();
             self.project_lists_changed(&link.id, &lists, cx);
         }
-        // Every open member knows the Project's names now, a new wording of
-        // an identity included: a hand copy of it is marked and the shelf
-        // counts it as written out (#1209).
-        for tab in &self.tabs {
-            if let Some(other) = tab.view()
-                && tab.id() != id
-                && other.read(cx).project.is(&link.id)
-            {
-                other.update(cx, |other, _| other.project.set_names(exported.clone()));
-            }
-        }
-        if renames.is_empty() && !added {
-            return Ok(());
-        }
-        // Open members follow, each as an edit in its own history.
-        for tab in &self.tabs {
-            if tab.id() == id && renames.is_empty() {
-                continue;
-            }
-            if let Some(view) = tab.view()
-                && view.read(cx).project.is(&link.id)
-            {
-                view.update(cx, |view, cx| {
-                    view.sync_project_identities(&renames, &exported, cx)
-                });
-            }
-        }
-        Ok(())
-    }
-
-    /// The aliases of `project`'s identities that its members' saved text
-    /// restores, `member`'s own included; a member that can't be read
-    /// counts as needing them all.
-    pub(super) fn restored_in_members(&self, project: &Project, member: &str) -> HashSet<String> {
-        let map = RestoreMap::new(project.mapping.exported());
-        let all = || -> HashSet<String> {
-            map.identities()
-                .iter()
-                .map(|identity| identity.alias.clone())
-                .collect()
-        };
-        let Some(vault) = self.vault.vault() else {
-            return all();
-        };
-        let mut members: Vec<String> = (vault.documents_in(Some(&project.id)).into_iter())
-            .map(|summary| summary.id)
-            .collect();
-        if !members.iter().any(|id| id == member) {
-            members.push(member.to_string());
-        }
-        members
-            .iter()
-            .flat_map(|id| match vault.document(id) {
-                Ok(document) => map.restored_aliases(&document.markdown),
-                Err(_) => all().into_iter().collect(),
-            })
-            .collect()
     }
 
     /// A name the Project should replace before any document mentions it.
@@ -547,18 +406,11 @@ impl Workspace {
         else {
             return;
         };
-        let pair = (from.to_string(), into.to_string());
-        if self
-            .projects
-            .edit(&link.id, |project| {
-                (!project.dismissed_hints.contains(&pair))
-                    .then(|| project.dismissed_hints.push(pair.clone()))
-            })
-            .is_none()
-        {
+        let change = ProjectChange::DismissHint(from.to_string(), into.to_string());
+        if !self.change_project(&link.id, change, cx) {
             return;
         }
-        self.write_project(&link.id, cx);
+        let pair = (from.to_string(), into.to_string());
         for tab in &self.tabs {
             if let Some(view) = tab.view()
                 && view.read(cx).project.is(&link.id)
@@ -576,89 +428,98 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let term = term.trim();
-        let Some(numbers) = self.projects.numbers(project_id) else {
+        let known = self.projects.project(project_id).is_none()
+            || (self.project_exported(project_id).iter())
+                .any(|name| name.wordings.iter().any(|(_, w)| w.as_ref() == term));
+        if term.is_empty() || known {
+            return;
+        }
+        // One transaction on the Project's table gives it its id and alias.
+        let Some(vault) = self.vault.vault().cloned() else {
             return;
         };
-        // A name added now is unused until a member refers to it.
-        let _ = self.project_names(project_id);
-        let Some(exported) = self.projects.edit(project_id, |project| {
-            if term.is_empty()
-                || (project.mapping.identities.iter())
-                    .any(|i| i.originals.iter().any(|o| o == term))
-            {
-                return None;
-            }
-            let category = mdoc_detect::guess_category(term, 0..term.len());
-            let (id, alias) = numbers.issue(category)?;
-            let identity = ExportedIdentity {
-                id,
-                absorbed: Vec::new(),
-                alias,
-                previous: Vec::new(),
-                category,
-                custom: false,
-                originals: vec![term.into()],
-            };
-            project.mapping.merge(&[identity]);
-            Some(project.mapping.exported())
-        }) else {
+        let category = mdoc_detect::guess_category(term, 0..term.len());
+        let owner = mdoc_vault::Owner::Project(project_id.to_string());
+        let made = (vault.names(&owner).map_err(|error| error.to_string())).and_then(|door| {
+            (door.new_name(category, &[term], None)).map_err(|error| error.to_string())
+        });
+        if let Err(error) = made {
+            self.notices.post(text::names_not_written(&error));
+            cx.notify();
             return;
-        };
-        self.projects.numbered(project_id);
-        self.write_project(project_id, cx);
-        for tab in &self.tabs {
-            if let Some(view) = tab.view()
-                && view.read(cx).project.is(project_id)
-            {
-                view.update(cx, |view, cx| {
-                    view.sync_project_identities(&[], &exported, cx)
-                });
-            }
         }
         self.project_names_changed(project_id, cx);
     }
 
-    /// Save Project `id` through the writer, as it is when its write runs.
-    pub(in crate::workspace) fn write_project(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// Make `change` to Project `id` in this window, and queue it as its
+    /// own write, made to the record the Vault holds when it runs. Returns
+    /// whether this window's copy changed.
+    pub(in crate::workspace) fn change_project(
+        &mut self,
+        id: &str,
+        change: ProjectChange,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if (self
+            .projects
+            .edit(id, |project| change.apply(project).then_some(())))
+        .is_none()
+        {
+            return false;
+        }
         // A reply on show restores with the names as they are now.
         self.refresh_reply_page(cx);
-        if !self.project_ui.unwritten.insert(id.to_string()) {
-            return;
-        }
+        let n = self.document_writer.next_op;
+        self.document_writer.next_op += 1;
+        let target = Target::Project(id.to_string(), n);
         let entity = cx.entity().downgrade();
         let window = self.window.window_handle;
         cx.defer(move |cx| {
             let _ = window.update(cx, |_, window, cx| {
-                let _ = entity.update(cx, |this, cx| this.queue_project_writes(window, cx));
+                let _ = entity.update(cx, |this, cx| {
+                    this.queue_write(target, Write::Project(change), window, cx);
+                });
             });
         });
+        true
     }
 
-    /// Queue the writes `write_project` asked for.
-    pub(in crate::workspace) fn queue_project_writes(
+    /// A change of a Project ran: the window keeps `stored`, the record as
+    /// the Vault holds it, with its changes still waiting on top. What
+    /// another window wrote shows, and a change that failed is left out.
+    pub(in crate::workspace) fn project_written(
         &mut self,
-        window: &mut Window,
+        mut stored: mdoc_vault::Project,
         cx: &mut Context<Self>,
     ) {
-        let ids: Vec<_> = self.project_ui.unwritten.drain().collect();
-        for id in ids {
-            self.queue_write(Target::Project(id), Write::Project, window, cx);
-        }
-    }
-
-    /// Write the Projects a move reads, as this window has them, before it
-    /// runs: a move then never loses a change waiting to be written.
-    pub(in crate::workspace) fn write_now(
-        &mut self,
-        vault: &Vault,
-        ids: &[Option<String>],
-    ) -> Result<(), VaultError> {
-        for id in ids.iter().flatten() {
-            if let Some(project) = self.projects.project(id).cloned() {
-                vault.update_project(id, |stored| keep_fields(stored, &project))?;
+        for (target, write) in self.document_writer.waiting() {
+            if let (Target::Project(id, _), Write::Project(change)) = (target, write)
+                && *id == stored.id
+            {
+                change.apply(&mut stored);
             }
         }
-        Ok(())
+        let id = stored.id.clone();
+        let (link, lists) = (ProjectLink::of(&stored), stored.lists.clone());
+        let kept = self
+            .projects
+            .project(&id)
+            .map(|p| (ProjectLink::of(p), p.lists.clone()));
+        self.projects.put(stored);
+        if kept.as_ref().is_none_or(|(kept, _)| *kept != link) {
+            for view in self.tabs.iter().filter_map(|tab| tab.view()) {
+                view.update(cx, |view, cx| {
+                    if view.project.is(&id) {
+                        view.project.attach(Some(link.clone()));
+                        cx.notify();
+                    }
+                });
+            }
+        }
+        if kept.is_none_or(|(_, kept)| kept != lists) {
+            self.project_lists_changed(&id, &lists, cx);
+        }
+        cx.notify();
     }
 
     pub(in crate::workspace) fn start_rename_project(
@@ -734,19 +595,12 @@ impl Workspace {
         }
         let name = input.read(cx).value().trim().to_string();
         if save && !name.is_empty() {
-            if self
-                .projects
-                .edit(&project_id, |project| {
-                    (project.name != name).then(|| project.name = name.clone())
-                })
-                .is_some()
-            {
-                self.write_project(&project_id, cx);
-            }
+            self.change_project(&project_id, ProjectChange::Name(name.clone()), cx);
             for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {
                 view.update(cx, |view, cx| {
-                    let effect = view.project.project_renamed(&project_id, &name);
-                    view.carry_out_project_link(effect, cx);
+                    if view.project.project_renamed(&project_id, &name) {
+                        cx.notify();
+                    }
                 });
             }
         }
@@ -861,22 +715,20 @@ impl Workspace {
         category: mdoc_pii::Category,
         cx: &mut Context<Self>,
     ) {
-        let Some(skip) = self.projects.edit(project_id, |project| {
-            let token = category.token().to_string();
-            if project.skip.contains(&token) {
-                project.skip.retain(|s| *s != token);
-            } else {
-                project.skip.push(token);
-            }
-            Some(project.skipped())
-        }) else {
+        let Some(project) = self.projects.project(project_id) else {
             return;
         };
-        self.write_project(project_id, cx);
+        let token = category.token().to_string();
+        let skipped = !project.skip.contains(&token);
+        self.change_project(project_id, ProjectChange::Skip { token, skipped }, cx);
+        let Some(skip) = self.projects.project(project_id).map(|p| p.skipped()) else {
+            return;
+        };
         for view in self.tabs.iter().filter_map(|t| t.view().cloned()) {
             view.update(cx, |view, cx| {
-                let effect = view.project.project_skip_changed(project_id, &skip);
-                view.carry_out_project_link(effect, cx);
+                if view.project.project_skip_changed(project_id, &skip) {
+                    cx.notify();
+                }
             });
         }
         cx.notify();
@@ -906,17 +758,13 @@ impl Workspace {
         wording: &str,
         cx: &mut Context<Self>,
     ) {
-        let Some(lists) = self.projects.edit(project_id, |project| {
-            let removed = if always {
-                project.lists.remove_always(wording)
-            } else {
-                project.lists.remove_never(wording)
-            };
-            removed.then(|| project.lists.clone())
-        }) else {
+        let wording = wording.to_string();
+        if !self.change_project(project_id, ProjectChange::Unlist { always, wording }, cx) {
+            return;
+        }
+        let Some(lists) = self.projects.project(project_id).map(|p| p.lists.clone()) else {
             return;
         };
-        self.write_project(project_id, cx);
         self.project_lists_changed(project_id, &lists, cx);
     }
 

@@ -206,21 +206,30 @@ impl DocumentView {
             return;
         }
         let text = editor.text();
+        // A name forgotten from its table shows no wording (Decision 16):
+        // its occurrences keep their alias in the original too.
+        let forgotten: std::collections::HashSet<u64> = (self.pii.review.forgotten_applied())
+            .iter()
+            .map(|a| a.id)
+            .collect();
         let applied: Vec<_> = self
             .pii
             .review
             .applied()
             .iter()
             .filter(|a| text.get(a.range.clone()) == Some(a.step.after.as_ref()))
+            .filter(|a| !forgotten.contains(&a.id))
             .collect();
         if applied.is_empty() {
             self.close_compare(window, cx);
             return;
         }
         let text = text.to_owned();
-        let pairs: Vec<_> = applied
-            .iter()
-            .map(|a| (a.range.clone(), a.step.original()))
+        let wordings: Vec<_> = (applied.iter())
+            .map(|a| self.pii.review.applied_wording(a))
+            .collect();
+        let pairs: Vec<_> = (applied.iter().zip(&wordings))
+            .map(|(a, wording)| (a.range.clone(), wording.as_ref()))
             .collect();
         let (before, marks) = compare_texts(&text, &pairs);
         let theme = self.theme.get();
@@ -247,7 +256,7 @@ impl DocumentView {
             match state.shown.get(&id) {
                 None => {
                     added.insert(id);
-                    rolls.push((after_range.clone(), a.step.original().to_owned().into()));
+                    rolls.push((after_range.clone(), wordings[*i].to_string().into()));
                 }
                 Some((alias, _)) if alias.as_str() != a.step.after.as_ref() => {
                     rolls.push((after_range.clone(), alias.clone().into()));
@@ -349,11 +358,7 @@ impl DocumentView {
         let Some(state) = self.compare.as_ref() else {
             return;
         };
-        let key = Some((
-            self.reply.revision(),
-            self.pii.review.revision(),
-            self.theme.get(),
-        ));
+        let key = Some((self.reply.restorations(), self.theme.get()));
         if key == state.reply_key {
             return;
         }

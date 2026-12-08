@@ -526,6 +526,114 @@ fn project(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> md
     cx.update(|_, cx| tabs.read(cx).projects.project(id).cloned().unwrap())
 }
 
+/// A name of a table as the tests read it: the earlier aliases as
+/// `previous`, the wordings not erased as `originals`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NameRow {
+    id: String,
+    alias: String,
+    previous: Vec<String>,
+    category: String,
+    custom: bool,
+    originals: Vec<String>,
+    merged_into: Option<String>,
+}
+
+/// The names `owner`'s table holds, as rows.
+fn table_identities(vault: &mdoc_vault::Vault, owner: mdoc_vault::Owner) -> Vec<NameRow> {
+    let table = vault.names(&owner).unwrap().table();
+    (table.names.iter())
+        .map(|name| NameRow {
+            id: name.id.to_string(),
+            alias: name.alias.clone(),
+            previous: name.earlier.clone(),
+            category: name.category.token().to_string(),
+            custom: name.custom,
+            originals: name.wordings.iter().flatten().cloned().collect(),
+            merged_into: name.merged_into.as_ref().map(ToString::to_string),
+        })
+        .collect()
+}
+
+/// The names Project `id`'s table holds, as identity rows.
+fn project_rows(tabs: &Entity<Workspace>, cx: &mut VisualTestContext, id: &str) -> Vec<NameRow> {
+    table_identities(&vault(tabs, cx), mdoc_vault::Owner::Project(id.to_string()))
+}
+
+/// A group of a table as the tests read it: its shown name's id, alias,
+/// category and custom flag, its members' aliases and every earlier one
+/// as `previous`, and every wording of its names not forgotten.
+#[derive(Clone, Debug, PartialEq)]
+struct Group {
+    id: String,
+    alias: String,
+    previous: Vec<String>,
+    category: mdoc_pii::Category,
+    custom: bool,
+    originals: Vec<std::sync::Arc<str>>,
+}
+
+/// The groups `owner`'s table holds, one per shown name with a wording.
+fn table_names(vault: &mdoc_vault::Vault, owner: mdoc_vault::Owner) -> Vec<Group> {
+    let table = vault.names(&owner).unwrap().table();
+    let mut groups: Vec<Group> = Vec::new();
+    for name in table.names.iter().filter(|name| !name.forgotten()) {
+        let Some(root) = (table.shown_id(&name.id)).and_then(|shown| table.name(shown)) else {
+            continue;
+        };
+        let at = match groups.iter().position(|group| group.id == root.id) {
+            Some(at) => at,
+            None => {
+                groups.push(Group {
+                    id: root.id.clone(),
+                    alias: root.alias.clone(),
+                    previous: Vec::new(),
+                    category: root.category,
+                    custom: root.custom,
+                    originals: Vec::new(),
+                });
+                groups.len() - 1
+            }
+        };
+        let group = &mut groups[at];
+        if name.id != root.id {
+            group.previous.push(name.alias.clone());
+        }
+        group.previous.extend(name.earlier.iter().cloned());
+        group
+            .originals
+            .extend(name.wordings.iter().flatten().map(|w| w.as_str().into()));
+    }
+    groups.retain(|group| !group.originals.is_empty());
+    groups
+}
+
+/// The names `owner`'s table holds, as its door reads them.
+fn table_views(
+    vault: &mdoc_vault::Vault,
+    owner: mdoc_vault::Owner,
+) -> Vec<mdoc_pii::names::NameView> {
+    vault.names(&owner).unwrap().table().views()
+}
+
+/// Give Project `project`'s table a name: `wordings` under `alias`, or
+/// under the next free alias when `alias` is empty. Its id.
+fn seed_name(
+    vault: &mdoc_vault::Vault,
+    project: &str,
+    category: mdoc_pii::Category,
+    wordings: &[&str],
+    alias: &str,
+) -> String {
+    use mdoc_pii::names::Names;
+    let names = vault
+        .names(&mdoc_vault::Owner::Project(project.to_string()))
+        .unwrap();
+    let alias = (!alias.is_empty()).then_some(alias);
+    let made = names.new_name(category, wordings, alias).unwrap();
+    made[0].name.clone()
+}
+
 /// The window's Vault.
 fn vault(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Arc<mdoc_vault::Vault> {
     cx.update(|_, cx| tabs.read(cx).opened_vault().unwrap())
@@ -580,21 +688,13 @@ fn saved_project(vault: &mdoc_vault::Vault) -> (String, String) {
             pinned: false,
         })
         .unwrap();
-    vault
-        .update_project(&project.id, |project| {
-            project
-                .mapping
-                .merge(&[mdoc_pii::restore::ExportedIdentity {
-                    id: String::new(),
-                    absorbed: Vec::new(),
-                    alias: "PERSON_1".into(),
-                    previous: vec![],
-                    category: mdoc_pii::Category::Person,
-                    custom: false,
-                    originals: vec!["Anna Petrova".into()],
-                }])
-        })
-        .unwrap();
+    seed_name(
+        vault,
+        &project.id,
+        mdoc_pii::Category::Person,
+        &["Anna Petrova"],
+        "PERSON_1",
+    );
     let document = vault
         .create_document(mdoc_vault::NewDocument {
             project: Some(project.id.clone()),

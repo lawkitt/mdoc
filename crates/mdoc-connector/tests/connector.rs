@@ -4,9 +4,9 @@
 //! read, labels never from a stored title, the outline for long
 //! documents, and nothing shared or started by default.
 use mdoc_connector::{Connector, ConnectorError, LONG, PART_MAX, Read, Readiness, State};
-use mdoc_pii::{Category, restore::ExportedIdentity};
+use mdoc_pii::{Category, names::Names};
 use mdoc_store::settings::AiConnectorConfig;
-use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, SourceKind, Vault};
+use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, SourceKind, Vault};
 use std::sync::Arc;
 
 const KEY: [u8; 32] = [7; 32];
@@ -25,16 +25,10 @@ struct Fixture {
     connector: Connector,
 }
 
-fn person(alias: &str, original: &str) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: alias.into(),
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: vec![Arc::from(original)],
-    }
+/// `wording` named in Project `project`'s table, under its next alias.
+fn name_in(vault: &Vault, project: &str, wording: &str) {
+    let door = vault.names(&Owner::Project(project.into())).unwrap();
+    door.new_name(Category::Person, &[wording], None).unwrap();
 }
 
 fn fixture() -> Fixture {
@@ -56,13 +50,10 @@ impl Fixture {
                 name: name.into(),
                 ..NewProject::default()
             })
-            .unwrap();
-        (self.vault)
-            .update_project(&project.id, |p| {
-                p.mapping.merge(&[person("PERSON_1", "Anna Petrova")])
-            })
             .unwrap()
-            .id
+            .id;
+        name_in(&self.vault, &project, "Anna Petrova");
+        project
     }
 
     /// A document saved as the review saves a Ready text.
@@ -172,13 +163,8 @@ fn each_read_rechecks_the_projects_names() {
     assert_eq!(text, f.vault.text_for_ai(&letter).unwrap());
 
     // Another document of the Project names Boris.
-    let memo = f.ready(Some(&project), "Memo", "PERSON_2 signed.");
-    (f.vault)
-        .update_project(&project, |p| {
-            p.mapping
-                .merge_from(&[person("PERSON_2", "Boris Ivanov")], Some(&memo));
-        })
-        .unwrap();
+    f.ready(Some(&project), "Memo", "PERSON_2 signed.");
+    name_in(&f.vault, &project, "Boris Ivanov");
 
     let not_ready = State::NeedsReview(Readiness::NamesNotReplaced(1));
     let row = f.row(&letter);

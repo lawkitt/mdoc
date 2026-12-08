@@ -260,15 +260,20 @@ impl Workspace {
         if let Some(view) = tab.filter(|view| view.read(cx).lifecycle.ready()) {
             return replaceable(view.read(cx).pii.review());
         }
-        let stored = (self.vault.vault()).and_then(|vault| vault.document(document).ok());
-        let Some(saved) = stored.as_ref().and_then(|stored| stored.review.clone()) else {
+        // A closed one's, back over its text through its owner's table; a
+        // document never reviewed proposes nothing.
+        let vault = self.vault.vault()?;
+        let stored = vault.document(document).ok()?;
+        let Some(saved) = stored.review else {
             return Some(Vec::new());
         };
-        // A review that no longer fits the text proposes nothing.
-        match Review::restore(saved, &stored?.markdown, 0) {
-            Ok(review) => replaceable(&review),
-            Err(_) => Some(Vec::new()),
-        }
+        let owner = match stored.project {
+            Some(project) => mdoc_vault::Owner::Project(project),
+            None => mdoc_vault::Owner::Document(document.to_string()),
+        };
+        let names = vault.names_of(document, &owner).ok()?;
+        let review = mdoc_pii::Review::restore_names(saved, &stored.markdown, names, 0).ok()?;
+        replaceable(&review)
     }
 
     /// The tab that has Vault document `document`, if one does.
@@ -316,10 +321,11 @@ impl Workspace {
     /// Vault now: what the companion's Copy puts on the clipboard.
     pub(crate) fn companion_reply_text(&self, id: &str) -> Option<String> {
         let reply = self.vault.vault()?.reply(id).ok()?;
-        let map = (self.reply_restore_map(&reply))
+        let restored = (self.restored_reply(&reply))
+            .map(|(_, restored)| restored)
             // Its owner is gone: nothing restores.
-            .unwrap_or_else(|_| mdoc_vault::ReplyMap::empty());
-        Some(map.restore(&reply.markdown).text)
+            .unwrap_or_else(|_| crate::workspace::replies::unrestored(&reply.markdown));
+        Some(restored.text)
     }
 
     /// The companion's Stop sharing.

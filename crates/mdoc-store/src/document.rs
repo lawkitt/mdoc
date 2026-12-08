@@ -17,17 +17,21 @@ pub struct Document {
     /// Whether that save recorded it Ready, and scanned.
     pub ready: bool,
     pub scanned: bool,
+    /// The Vault revision it was read or last written at: a write names
+    /// it, and is refused once another write came since (#1706).
+    pub revision: u64,
 }
 
 impl Document {
-    /// A Vault document whose text was last saved as `saved`.
-    pub fn in_vault(id: VaultId, saved: String) -> Self {
+    /// A Vault document whose text was saved as `saved` at `revision`.
+    pub fn in_vault(id: VaultId, saved: String, revision: u64) -> Self {
         Self {
             vault: Some(id),
             saved,
             review: None,
             ready: false,
             scanned: false,
+            revision,
         }
     }
 

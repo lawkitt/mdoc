@@ -303,7 +303,7 @@ impl Workspace {
         let theme = self.window.theme.get();
         let p = theme.pdf_style();
         let id = project.id.clone();
-        let names = project.mapping.exported().len();
+        let names = self.project_exported(&project.id).len();
         let name = match self
             .project_ui
             .renaming

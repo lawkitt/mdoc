@@ -33,6 +33,14 @@ impl DocumentView {
         window.focus(&self.pii.focus, cx);
         cx.notify();
     }
+    /// A hidden applied field's label: its category and the wording the
+    /// table gives it, the alias once its name is forgotten.
+    pub(crate) fn hidden_applied_label(&self, id: u64) -> Option<String> {
+        let review = &self.pii.review;
+        let applied = review.applied_occurrence(id)?;
+        let wording = review.applied_wording(applied);
+        Some(format!("{} · {wording}", applied.step.category.label()))
+    }
     fn choose_step(&mut self, backwards: bool, cx: &mut Context<Self>) {
         if let Some(selected) = self.pii.step_choice(backwards) {
             self.pii
@@ -118,16 +126,7 @@ impl DocumentView {
                                     .map(|index| {
                                         let id = ids[index];
                                         let label = if id & APPLIED_ID != 0 {
-                                            this.pii
-                                                .review
-                                                .applied_occurrence(id & !APPLIED_ID)
-                                                .map(|o| {
-                                                    format!(
-                                                        "{} · {}",
-                                                        o.step.category.label(),
-                                                        o.step.before
-                                                    )
-                                                })
+                                            this.hidden_applied_label(id & !APPLIED_ID)
                                         } else {
                                             this.pii.review.variant(id >> 32).map(|g| {
                                                 format!("{} · {}", g.category.label(), g.original)

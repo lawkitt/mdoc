@@ -2,10 +2,8 @@ import Foundation
 
 // A Project's names as its page's list reads and changes them, in the shape
 // of the names spec's door (docs/specs/names.md, The door): every name by
-// id, with its alias, category, wordings and link. Until #1642 puts the app
-// on the Vault's table, the real core's names are read-only
-// (`ReadOnlyNames`), and `StandInNames` holds a table in memory for the
-// tests and the UI suite (#1599 part b).
+// id, with its alias, category, wordings and link, on the Vault's table
+// (`CoreNames`, #1642).
 
 /// One name of a Project's table (the door's `NameView`).
 struct NameView: Identifiable, Hashable, Sendable {
@@ -28,14 +26,14 @@ enum NameRefusal: Error, Equatable, Sendable {
     case invalidAlias
     /// Merge across categories: change one first (Decision 48).
     case otherCategory(Category)
-    /// The name changed under the action: merged, forgotten, gone or in
-    /// one group already.
+    /// The name changed under the action: merged, forgotten, gone, in
+    /// one group already, or its group not the one shown (ADR 0130).
     case changed
     /// Every generated alias of the category is held or was, up to the
     /// core's last number.
     case noAlias(Category)
-    /// The app's names can't change here until #1642.
-    case readOnly
+    /// Reading or writing the table failed.
+    case storage(String)
 
     var message: String {
         switch self {
@@ -49,30 +47,44 @@ enum NameRefusal: Error, Equatable, Sendable {
             String(localized: "That name changed meanwhile. Try again.")
         case .noAlias(let category):
             String(localized: "No \(category.label) alias is left. Give the name an alias of your own first.")
-        case .readOnly:
-            String(localized: "A Project's names change in its documents for now.")
+        case .storage(let message):
+            String(localized: "The names couldn't be saved: \(message)")
         }
+    }
+
+    /// Why reading the names failed, under the list's "Names couldn't be
+    /// read".
+    var readMessage: String {
+        if case .storage(let why) = self { why } else { message }
     }
 }
 
 /// A Project's names, through the door. Every action takes the name
 /// given, and a refused one throws `NameRefusal` and changes nothing.
 protocol ProjectNames: AnyObject {
-    /// Whether the actions are offered: false for the real core until
-    /// #1642.
-    var canChange: Bool { get }
-    /// Every name, forgotten ones too, in the order they were made.
-    func names() -> [NameView]
+    /// Every name, forgotten ones too, in the order they were made; a read
+    /// that failed throws `NameRefusal.storage`, and the list says so.
+    func names() throws -> [NameView]
     /// The names a document of the Project refers to (Decision 34).
-    func namesInUse() -> Set<String>
+    func namesInUse() throws -> Set<String>
     func rename(_ name: String, to alias: String) throws
     /// The name and every name whose links pass through it (Decision 47).
     func setCategory(_ name: String, to category: Category) throws
     func merge(_ name: String, into: String) throws
     func unmerge(_ name: String) throws
     /// Erases the wordings of the name and of each name whose links pass
-    /// through it (Decision 16).
-    func forget(_ name: String) throws
+    /// through it (Decision 16): `seen`, their ids as the list showed them
+    /// when Forget was asked. Another window's change to the group since
+    /// refuses it with `changed` (ADR 0130).
+    func forget(_ name: String, seen: [String]) throws
+    /// Reads the names as stored: true when another handle changed them
+    /// since, so the list reads them again (Decision 35). A read that
+    /// failed throws `NameRefusal.storage`.
+    func reload() throws -> Bool
+}
+
+extension ProjectNames {
+    func reload() throws -> Bool { false }
 }
 
 /// One row of the names list: a group that shows as one name.
@@ -165,34 +177,16 @@ struct NameRow: Identifiable, Hashable, Sendable {
     }
 }
 
-/// The real core's names until #1642: the Project page's names as the
-/// mapping exports them, one per alias, each counted as used, with no
-/// action. Linear in the names and their wordings.
-final class ReadOnlyNames: ProjectNames {
-    private let rows: [NameView]
+/// The names of a library with no Vault (`UnavailableLibrary`, the
+/// tests' stand-ins): they can't be read, and nothing changes them.
+final class NoNames: ProjectNames {
+    private var unread: NameRefusal { .storage(String(localized: "The library isn't open.")) }
 
-    init(_ names: [ProjectNameRow]) {
-        var rows: [NameView] = []
-        var byAlias: [String: (row: Int, wordings: Set<String>)] = [:]
-        for name in names {
-            let at = byAlias[name.alias]?.row ?? rows.count
-            if at == rows.count {
-                rows.append(NameView(id: name.alias, alias: name.alias, category: name.category, wordings: []))
-                byAlias[name.alias] = (at, [])
-            }
-            for wording in name.originals where byAlias[name.alias]!.wordings.insert(wording).inserted {
-                rows[at].wordings.append(wording)
-            }
-        }
-        self.rows = rows
-    }
-
-    var canChange: Bool { false }
-    func names() -> [NameView] { rows }
-    func namesInUse() -> Set<String> { Set(rows.map(\.id)) }
-    func rename(_ name: String, to alias: String) throws { throw NameRefusal.readOnly }
-    func setCategory(_ name: String, to category: Category) throws { throw NameRefusal.readOnly }
-    func merge(_ name: String, into: String) throws { throw NameRefusal.readOnly }
-    func unmerge(_ name: String) throws { throw NameRefusal.readOnly }
-    func forget(_ name: String) throws { throw NameRefusal.readOnly }
+    func names() throws -> [NameView] { throw unread }
+    func namesInUse() throws -> Set<String> { throw unread }
+    func rename(_ name: String, to alias: String) throws { throw unread }
+    func setCategory(_ name: String, to category: Category) throws { throw unread }
+    func merge(_ name: String, into: String) throws { throw unread }
+    func unmerge(_ name: String) throws { throw unread }
+    func forget(_ name: String, seen: [String]) throws { throw unread }
 }

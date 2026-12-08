@@ -54,7 +54,8 @@ pub enum ReviewAction {
         range: TextRange,
         category: Category,
     },
-    /// An alias another identity has fails with `ReviewError::AliasTaken`.
+    /// An alias another identity has fails with `ReviewError::AliasTaken`;
+    /// one another name of its door holds or held, with `AliasHeld`.
     Rename {
         mention: u64,
         scope: Scope,
@@ -347,7 +348,24 @@ impl Document {
                         identity,
                     });
                 }
-                self.review.rename(range, scope, alias)?;
+                if let Some(by) = self.review.alias_held_by(alias, own) {
+                    return Err(ReviewError::AliasHeld {
+                        alias: alias.to_owned(),
+                        by,
+                    });
+                }
+                if let Err(error) = self.review.rename(range, scope, alias) {
+                    // The refused write read the table as stored: a name
+                    // another handle gave the alias since holds it now
+                    // (Decision 27).
+                    return Err(match self.review.alias_held_by(alias, own) {
+                        Some(by) => ReviewError::AliasHeld {
+                            alias: alias.to_owned(),
+                            by,
+                        },
+                        None => error.into(),
+                    });
+                }
             }
             A::SetCategory {
                 mention,
@@ -628,6 +646,22 @@ mod tests {
         assert!(renamed.identities.iter().any(|i| i.alias == "CLIENT"));
         // Its own alias again is no refusal.
         session.review(rename("CLIENT")).unwrap();
+        // One another name held before is refused and names it (Decision
+        // 27); its own earlier alias is not.
+        session.review(rename("WITNESS")).unwrap();
+        let rename_bob = |alias: &str| ReviewAction::Rename {
+            mention: id(&start, "Bob Hart", 0),
+            scope: Scope::All,
+            alias: alias.into(),
+        };
+        match session.review(rename_bob("CLIENT")) {
+            Err(ReviewError::AliasHeld { alias, by }) => {
+                assert_eq!(alias, "CLIENT");
+                assert!(!by.is_empty(), "the name that held it");
+            }
+            other => panic!("{other:?}"),
+        }
+        session.review(rename("CLIENT")).unwrap();
     }
 
     /// Fix the words on a replaced name: the draft shows its original as a
@@ -664,9 +698,19 @@ mod tests {
         assert_eq!(step.label, "Fix the words · Ann Lee");
         assert_eq!(step.range, Some(TextRange { start: 3, end: 11 }));
         assert_eq!(fixed.identities.len(), 1);
+        // The narrowing erased the old wording from the name (#1717):
+        // restore puts back the new words, and the row lists them alone.
         assert_eq!(fixed.identities[0].originals, ["Ann Lee"]);
+        let restore = |reply: &str| session.restore_reply(reply.into()).unwrap().text;
+        assert_eq!(restore("Mr PERSON_1 paid."), "Mr Ann Lee paid.");
+        // Undo brings the old wording back.
         let undone = session.review(ReviewAction::Undo).unwrap();
         assert_eq!(undone.text, replaced.text);
+        assert_eq!(undone.identities[0].originals, ["Mr Ann Lee"]);
+        assert_eq!(restore("PERSON_1 paid."), "Mr Ann Lee paid.");
+        let redone = session.review(ReviewAction::Redo).unwrap();
+        assert_eq!(redone.identities[0].originals, ["Ann Lee"]);
+        assert_eq!(restore("Mr PERSON_1 paid."), "Mr Ann Lee paid.");
     }
 
     /// Copy for AI refuses while proposals are pending, and until the

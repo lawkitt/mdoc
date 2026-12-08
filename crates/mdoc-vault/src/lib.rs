@@ -28,7 +28,6 @@
 
 mod clock;
 mod manifest;
-mod mapping;
 pub mod names;
 mod original;
 mod records;
@@ -38,20 +37,17 @@ mod vault;
 
 #[cfg(all(debug_assertions, feature = "headless-renders"))]
 pub use clock::{pin_clock_for_renders, stamp_for_renders, time_for_renders};
-pub use mapping::{
-    Binding, Bound, Identity, Mapping, NotName, ReplyMap, ReplyToken, bindings_of, bound_of,
-};
 pub use names::{MemoryNames, NamesTable, Owner, VaultNames};
 pub use original::{OriginalReader, source_sha256};
 pub use records::{
-    Colour, Document, DocumentOrigin, DocumentSummary, NewDocument, NewProject, NewReply, Original,
-    OriginalInfo, Project, ProjectSummary, Reply, ReplyOwner, ReplySummary, ReviewCounts,
-    SharedFrom, SourceKind, UserLists,
+    Colour, Document, DocumentOrigin, DocumentSummary, NameToken, NewDocument, NewProject,
+    NewReply, Original, OriginalInfo, Project, ProjectSummary, Reply, ReplyOwner, ReplySummary,
+    ReviewCounts, SharedFrom, SourceKind, UserLists,
 };
 pub use vault::{
     ACTIVITY_KEPT, AiActivity, AiEvent, AiRead, AiText, Delivered, Exported, Fault, FaultHook,
-    ManifestCheck, MoveUndo, Moved, Names, NewDelivery, ORIGINALS, ProjectDocuments, ReadAt,
-    Readiness, ReplyHandle, Saved, Stage, StagedImport, Vault, WriteStep,
+    ManifestCheck, MoveUndo, Moved, NewDelivery, ORIGINALS, ProjectDocuments, ReadAt, Readiness,
+    ReplyHandle, Saved, Stage, StagedImport, Vault, WriteStep,
 };
 
 use std::io;
@@ -127,12 +123,8 @@ pub enum VaultError {
     /// A move into the Project, or into Unfiled, the document is in.
     #[error("The document is there already.")]
     AlreadyThere,
-    /// The Undo of a move, once names changed where the document went or
-    /// where it left (#1527 Decision 20); nothing was written.
-    #[error("Names changed since the move, so it was not undone.")]
-    ChangedSinceMove,
     /// A move could not line the document's names up with its new
-    /// mapping; nothing was written.
+    /// table; nothing was written.
     #[error("The document's names could not be lined up: {0}")]
     Names(String),
     /// Copy for AI, Share, the shelf or MCP asked for a Document marked
@@ -152,6 +144,14 @@ pub enum VaultError {
     /// A record sealed larger than the Vault reads back; nothing was written.
     #[error("The {kind} {id} is too large to store.")]
     TooLarge { kind: ObjectKind, id: String },
+    /// A write for the document as it was in one place found it moved:
+    /// another handle moved it since; nothing was written (#1706).
+    #[error("Another window or app moved the document since it opened.")]
+    Moved,
+    /// A write for the document at one revision found another write
+    /// since, by another handle or app; nothing was written (#1706).
+    #[error("Another window or app changed the document since it opened.")]
+    Changed,
     /// A fault hook stopped a write; the handle writes nothing more.
     #[error("The Vault handle stopped at an injected fault.")]
     Crashed,

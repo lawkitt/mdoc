@@ -29,17 +29,14 @@ const COMMIT_ID: &str = "commit";
 const STAGED: &str = "commit";
 
 /// One record a commit writes or removes.
-#[cfg_attr(not(test), expect(dead_code, reason = "the move commits (#1595 c)"))]
 pub(crate) enum Entry {
     Put {
         kind: ObjectKind,
         id: String,
         plain: Vec<u8>,
     },
-    Remove {
-        kind: ObjectKind,
-        id: String,
-    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "the move commits (#1595 c)"))]
+    Remove { kind: ObjectKind, id: String },
 }
 
 /// `commit.enc`: what the commit publishes, and no record.
@@ -55,9 +52,10 @@ impl Vault {
     /// Write `entries` all or nothing: each `Put` sealed and staged, then
     /// `commit.enc`, then each published. A record over the file limit is
     /// [`VaultError::TooLarge`] for it, and nothing is written; no total
-    /// limits a commit. Each object once; a Project, Document, Reply or
-    /// table of names.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the move commits (#1595 c)"))]
+    /// limits the records' bytes. The listing is one sealed record, so
+    /// past about a million entries it is `TooLarge` for `commit.enc`
+    /// (#1527 Decision 103). Each object once; a Project, Document, Reply
+    /// or table of names.
     pub(crate) fn commit(
         &self,
         lock: &WriteLock<'_>,
@@ -100,6 +98,13 @@ impl Vault {
         // would publish.
         sync_dir(&self.root)?;
         sweep_unlisted(&self.root);
+        // A folder an entry cannot be published into refuses the commit
+        // before its point, so an error leaves every record as it was
+        // (housekeeping's partial Project delete on #1691).
+        for item in &listed {
+            let to = destination(&self.root, item.kind, &item.id).ok_or_else(damaged)?;
+            writable_beside(&to, item.put)?;
+        }
         for (kind, id, bytes) in &staged {
             self.check_alive()?;
             write_synced(&staged_path(&self.root, *kind, id), bytes)?;
@@ -221,6 +226,23 @@ fn finish(
         return Err(VaultError::Crashed);
     }
     Ok(())
+}
+
+/// A file can be made in the folder `file` lies in: the rename that
+/// publishes it there, or the removal of it, would be refused otherwise.
+/// `put`: the folder is made if missing; a removal from one missing has
+/// nothing to remove.
+fn writable_beside(file: &Path, put: bool) -> io::Result<()> {
+    let dir = (file.parent()).ok_or_else(|| io::Error::other("A Vault file has no folder"))?;
+    if put {
+        std::fs::create_dir_all(dir)?;
+    } else if !dir.try_exists()? {
+        return Ok(());
+    }
+    tempfile::Builder::new()
+        .prefix(crate::seal::TEMP_PREFIX)
+        .tempfile_in(dir)
+        .map(drop)
 }
 
 /// Each folder from `root` down to the one `file` lies in.

@@ -3,7 +3,7 @@
 //! scheme, `www.` and trailing-slash writings.
 use super::tests::plan_all;
 use super::*;
-use crate::restore::{ExportedIdentity, RestoreMap};
+use crate::restore::RestoreMap;
 
 fn url(source: &str, text: &str) -> Detection {
     let start = source.find(text).unwrap();
@@ -183,18 +183,11 @@ fn a_kept_address_still_holds_the_name_inside_it() {
 
 #[test]
 fn a_web_address_alias_restores_to_its_wording() {
-    let map = RestoreMap::new(vec![ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: "URL_1".into(),
-        previous: Vec::new(),
-        category: Category::Url,
-        custom: false,
-        originals: vec![
-            Arc::from("https://drive.invalid/s/Q7x"),
-            Arc::from("drive.invalid/s/Q7x"),
-        ],
-    }]);
+    let map = RestoreMap::from_names(vec![crate::tests::view(
+        "URL_1",
+        Category::Url,
+        &["https://drive.invalid/s/Q7x", "drive.invalid/s/Q7x"],
+    )]);
     let restored = map.restore("Open URL_1 or url-1, not URL_10.");
     let mut out = "Open URL_1 or url-1, not URL_10.".to_owned();
     for (range, value) in restored.edits.iter().rev() {

@@ -6,7 +6,7 @@ use crate::{document::DocumentView, document::markdown_search};
 #[cfg(test)]
 use gpui::Window;
 use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, px};
-use mdoc_pii::{Category, tracking::ReplacementPlan};
+use mdoc_pii::{Category, names::NameId, tracking::ReplacementPlan};
 use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};
 
 mod actions;
@@ -202,9 +202,9 @@ pub(super) struct MappingUi {
     /// The panel's filter button and its menu, likewise.
     pub(super) filter_focus: FocusHandle,
     pub(super) filter_menu_focus: FocusHandle,
-    /// Merge hints dismissed in this tab or its Project, by the wordings that
-    /// matched. Forgetting removes affected pairs and clears caches.
-    dismissed_hints: std::collections::HashSet<(Arc<str>, Arc<str>)>,
+    /// Merge hints dismissed in this tab or its Project, by their names'
+    /// ids, the lesser first (names-actions.md).
+    dismissed_hints: std::collections::HashSet<(NameId, NameId)>,
     /// The fuller wording of the last hint Merge and the state it created.
     merged: Option<(Arc<str>, u64)>,
     /// Each shown hint's Merge and × Tab stops, by (from, into) identity.
@@ -317,30 +317,21 @@ impl MappingUi {
             .filter(|(_, at)| *at == history)
             .map(|(wording, _)| wording)
     }
-    /// Hide the hint for `pair`; false when it was hidden already.
-    pub(super) fn dismiss_hint(&mut self, pair: (Arc<str>, Arc<str>)) -> bool {
-        let pair = if pair.0 <= pair.1 {
-            pair
-        } else {
-            (pair.1, pair.0)
-        };
-        self.dismissed_hints.insert(pair)
+    /// Hide the hint between the names `a` and `b`; false when it was
+    /// hidden already.
+    pub(super) fn dismiss_hint(&mut self, a: &str, b: &str) -> bool {
+        self.dismissed_hints.insert(ordered(a, b))
     }
-    pub(super) fn hint_dismissed(&self, pair: &(Arc<str>, Arc<str>)) -> bool {
-        self.dismissed_hints.contains(pair)
-            || self
-                .dismissed_hints
-                .contains(&(pair.1.clone(), pair.0.clone()))
+    pub(super) fn hint_dismissed(&self, a: &str, b: &str) -> bool {
+        self.dismissed_hints.contains(&ordered(a, b))
     }
     pub(super) fn dismissed_hint_count(&self) -> usize {
         self.dismissed_hints.len()
     }
-    /// Irreversible forgetting also discards hint wordings and cached rows;
-    /// moving this tab must not carry a forgotten name into a new Project.
+    /// Irreversible forgetting clears the merge flash and cached rows. A
+    /// dismissed hint names ids, so the Forget leaves no wording in it.
     pub(super) fn forget_project_originals(&mut self, originals: &[String]) {
         let forgotten = |wording: &Arc<str>| originals.iter().any(|o| o == wording.as_ref());
-        self.dismissed_hints
-            .retain(|(from, into)| !forgotten(from) && !forgotten(into));
         if self
             .merged
             .as_ref()
@@ -350,16 +341,6 @@ impl MappingUi {
         }
         self.projection.get_mut().take();
         self.entries_cache.get_mut().take();
-    }
-    /// Every dismissed pair, sorted, for saving into a new Project.
-    pub(super) fn dismissed_hint_pairs(&self) -> Vec<(String, String)> {
-        let mut pairs: Vec<_> = self
-            .dismissed_hints
-            .iter()
-            .map(|(a, b)| (a.to_string(), b.to_string()))
-            .collect();
-        pairs.sort_unstable();
-        pairs
     }
     pub(super) fn record_applied(&mut self, count: usize, history: u64) {
         self.applied = Some((count, history));
@@ -535,4 +516,13 @@ pub(super) enum Applying {
 struct MappingChange {
     plans: Vec<ReplacementPlan>,
     assignments: Vec<(Range<usize>, u64)>,
+}
+
+/// The pair of ids `a` and `b`, the lesser first.
+fn ordered(a: &str, b: &str) -> (NameId, NameId) {
+    if a <= b {
+        (a.to_string(), b.to_string())
+    } else {
+        (b.to_string(), a.to_string())
+    }
 }

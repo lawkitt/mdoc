@@ -435,11 +435,7 @@ impl DocumentView {
                 let review = &self.pii.review;
                 let (identity, range, original) = if annotation & APPLIED_ID != 0 {
                     let a = review.applied_occurrence(annotation & !APPLIED_ID)?;
-                    (
-                        a.step.identity,
-                        a.range.clone(),
-                        a.step.original_shared().clone(),
-                    )
+                    (a.step.identity, a.range.clone(), review.applied_wording(a))
                 } else {
                     let c = review.candidate(annotation)?;
                     (

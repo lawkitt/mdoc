@@ -69,7 +69,7 @@ use crate::{
     shelf::shelf_ui::ShelfView,
     shelf::{Readiness, ShelfKey},
 };
-use mdoc_pii::{Category::Person, restore::ExportedIdentity};
+use mdoc_pii::Category::Person;
 use mdoc_store::document_id::VaultId;
 
 /// What the document says: Anna Petrova is its name, Boris Ivanov only a
@@ -266,7 +266,8 @@ enum Scenario {
     /// tab, or by another writer in the stored text.
     MappedNameAsWritten,
     /// Boris Ivanov joins the Project's names in the Vault from outside the
-    /// window, which never hears of it: only the Vault's check knows.
+    /// window, which never hears of it: only the Vault's check and the
+    /// tab's own reading of the table at a copy know.
     NameOnlyTheVaultKnows,
     /// Another writer adds a sentence naming no one the Project knows to
     /// the stored text: changed since its review, with no known name in it,
@@ -440,12 +441,11 @@ fn ready(cx: &mut TestAppContext, via: Via, scenario: Scenario) -> Fixture<'_> {
         // A heading, reviewed with the rest, names the document to an AI.
         let store = vault(&tabs, cx);
         (store.update_document(document.as_str(), |document| {
-            document.markdown = format!(
-                "# {LIST_HEADING}
-
-{}",
-                document.markdown
-            );
+            let heading = format!("# {LIST_HEADING}\n\n");
+            document.markdown = heading.clone() + &document.markdown;
+            if let Some(review) = &mut document.review {
+                past(review, heading.len());
+            }
             document.set_ready(true);
         }))
         .unwrap();
@@ -548,19 +548,13 @@ impl Fixture<'_> {
                 );
             }
             Scenario::NameOnlyTheVaultKnows => {
-                vault(&tabs, cx)
-                    .update_project(&self.project, |project| {
-                        project.mapping.merge(&[ExportedIdentity {
-                            id: String::new(),
-                            absorbed: Vec::new(),
-                            alias: "PERSON_2".into(),
-                            previous: vec![],
-                            category: Person,
-                            custom: false,
-                            originals: vec!["Boris Ivanov".into()],
-                        }])
-                    })
-                    .unwrap();
+                seed_name(
+                    &vault(&tabs, cx),
+                    &self.project,
+                    Person,
+                    &["Boris Ivanov"],
+                    "PERSON_2",
+                );
             }
         }
         match scenario {
@@ -608,6 +602,7 @@ impl Fixture<'_> {
             view.editor
                 .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
         });
+        type_after_undo(&view, self.cx);
         tab
     }
 
@@ -637,9 +632,9 @@ impl Fixture<'_> {
         let expected = match (way, &other) {
             (Move::New, _) => Place::NotIn(self.project.clone()),
             (Move::Into, Some(other)) => Place::Project(other.clone()),
-            // Its names found and kept since the move changed the new
-            // Project's: the Undo is refused and it stays (#1527 Decision 20).
-            (Move::Undone, _) => Place::NotIn(self.project.clone()),
+            // Its names found since the move don't hold the Undo back: it
+            // moves back (docs/specs/names-move-undo.md, Undo).
+            (Move::Undone, _) => Place::Project(self.project.clone()),
             _ => Place::Unfiled,
         };
         let tab = self.change_while_finding();
@@ -659,13 +654,6 @@ impl Fixture<'_> {
             }
         });
         self.cx.run_until_parked();
-        if way == Move::Undone {
-            let notice = self
-                .cx
-                .update(|_, cx| (tabs.read(cx).notices.message()).map(str::to_owned));
-            let refused = notice.is_some_and(|n| n.ends_with("names changed since the move."));
-            assert!(refused, "the Undo was refused with its notice");
-        }
         self.moved(tab, expected);
     }
 
@@ -719,9 +707,8 @@ impl Fixture<'_> {
         self.cx.run_until_parked();
         view.update_in(self.cx, |view, window, cx| {
             (view.editor).update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
-            // Its waiting fold was taken by an earlier write, without him.
-            view.take_project_save();
         });
+        type_after_undo(&view, self.cx);
         let document = self.document.clone();
         tabs.update_in(self.cx, |tabs, window, cx| {
             view.update(cx, |view, _| view.lose_discovery());
@@ -829,6 +816,16 @@ fn append(
     }
 }
 
+/// An Undo renders its tab's text, which finds its names again at once
+/// (names-saved.md); a space typed after it leaves them waiting to be
+/// found again, as any edit does.
+fn type_after_undo(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
+    view.update(cx, |view, cx| {
+        let end = view.editor.read(cx).text().len();
+        (view.editor).update(cx, |editor, cx| editor.replace_range(end..end, " ", cx));
+    });
+}
+
 /// What the name finder finds in edited text: Dana Rowe.
 fn dana(text: &str) -> Vec<mdoc_pii::Detection> {
     text.match_indices("Dana Rowe")
@@ -839,6 +836,25 @@ fn dana(text: &str) -> Vec<mdoc_pii::Detection> {
             recognizer: mdoc_pii::Recognizer::Model,
         })
         .collect()
+}
+
+/// `review`'s positions moved `by` bytes on: text put before all of it.
+fn past(review: &mut mdoc_pii::saved::v3::SavedReview, by: usize) {
+    use mdoc_pii::saved::v3::Cue;
+    let on = |range: &mut std::ops::Range<usize>| *range = range.start + by..range.end + by;
+    for wording in &mut review.wordings {
+        wording.mentions.iter_mut().for_each(on);
+        for cue in wording.cues.iter_mut().flatten() {
+            *cue = match *cue {
+                Cue::Before(at) => Cue::Before(at + by),
+                Cue::After(at) => Cue::After(at + by),
+            };
+        }
+    }
+    review.pending.iter_mut().for_each(|m| on(&mut m.range));
+    review.applied.iter_mut().for_each(|a| on(&mut a.range));
+    review.assignments.iter_mut().for_each(|a| on(&mut a.range));
+    review.exclusions.iter_mut().for_each(|e| on(&mut e.range));
 }
 
 /// The heading [`Via::ConnectorList`]'s document is given: its label once
@@ -1239,20 +1255,21 @@ fn names_found_again_are_folded(cx: &mut TestAppContext) {
     view.update_in(fixture.cx, |view, window, cx| {
         (view.editor).update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx));
     });
-    // Its waiting fold was taken by an earlier write, without him.
-    view.update(fixture.cx, |view, _| {
+    type_after_undo(&view, fixture.cx);
+    view.read_with(fixture.cx, |view, _| {
         assert!(view.pii.review().awaiting_discovery());
-        view.take_project_save();
     });
     fixture.cx.run_until_parked();
     view.read_with(fixture.cx, |view, _| {
         assert!(!view.pii.review().awaiting_discovery());
-        assert!(view.project_save_pending(), "its names wait for the fold");
     });
     written(fixture.cx);
-    let names = vault(&tabs, fixture.cx).project(&project).unwrap().mapping;
-    let boris = |i: &mdoc_vault::Identity| i.originals.iter().any(|o| o == "Boris Ivanov");
-    assert!(names.identities.iter().any(boris), "{names:?}");
+    let names = table_identities(
+        &vault(&tabs, fixture.cx),
+        mdoc_vault::Owner::Project(project),
+    );
+    let boris = |i: &NameRow| i.originals.iter().any(|o| o == "Boris Ivanov");
+    assert!(names.iter().any(boris), "{names:?}");
 }
 
 #[gpui::test]
@@ -1293,6 +1310,11 @@ fn taken_out_fails_only(cx: &mut TestAppContext, gate: Gate) {
             &[Scenario::NameOnlyTheVaultKnows]
         };
         for &scenario in scenarios {
+            // An open tab reads its Project's table when it copies, so the
+            // editor's unchecked copy replaces a name only the Vault holds.
+            if gate == Gate::EditorCopyForAi && scenario == Scenario::NameOnlyTheVaultKnows {
+                continue;
+            }
             let faults = run(cx, exit, scenario);
             if exit.gate == gate {
                 assert!(

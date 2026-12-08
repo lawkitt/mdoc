@@ -1,10 +1,10 @@
 //! What the Vault's integration tests share (#1667): a temp folder opened
-//! with an injected key, the files under it, and the names, Projects and
-//! Documents a test starts from.
+//! with an injected key, the files under it, and the names (made in a
+//! table), Projects and Documents a test starts from.
 #![allow(dead_code, reason = "each test file uses its own part")]
 
-use mdoc_pii::{Category, restore::ExportedIdentity};
-use mdoc_vault::{DocumentOrigin, Mapping, NewDocument, NewProject, Project, SourceKind, Vault};
+use mdoc_pii::{Category, names::Names};
+use mdoc_vault::{DocumentOrigin, NewDocument, NewProject, Owner, Project, SourceKind, Vault};
 use std::{
     collections::BTreeMap,
     fs,
@@ -74,37 +74,43 @@ pub fn new_document(project: Option<&str>, title: &str, markdown: &str) -> NewDo
     }
 }
 
-pub fn identity(alias: &str, category: Category, originals: &[&str]) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
+/// A name to make in a table: its alias, category and wordings.
+pub struct Person {
+    pub alias: String,
+    pub category: Category,
+    pub custom: bool,
+    pub originals: Vec<Arc<str>>,
+}
+
+pub fn person(alias: &str, originals: &[&str]) -> Person {
+    Person {
         alias: alias.into(),
-        previous: Vec::new(),
-        category,
+        category: Category::Person,
         custom: false,
         originals: originals.iter().map(|o| Arc::from(*o)).collect(),
     }
 }
 
-pub fn person(alias: &str, originals: &[&str]) -> ExportedIdentity {
-    identity(alias, Category::Person, originals)
+/// `names` made in `owner`'s table, each under its alias: a generated one
+/// when it is the next.
+pub fn seed(vault: &Vault, owner: &Owner, names: &[Person]) {
+    let door = vault.names(owner).unwrap();
+    for name in names {
+        let wordings: Vec<&str> = name.originals.iter().map(|w| w.as_ref()).collect();
+        let next = door.next_alias(name.category) == Some(name.alias.clone());
+        let alias = (name.custom || !next).then_some(name.alias.as_str());
+        (door.new_name(name.category, &wordings, alias)).unwrap();
+    }
 }
 
-pub fn mapping(exported: &[ExportedIdentity]) -> Mapping {
-    let mut mapping = Mapping::default();
-    mapping.merge(exported);
-    mapping
-}
-
-/// A Project holding `names`.
-pub fn new_project(vault: &Vault, name: &str, names: &[ExportedIdentity]) -> Project {
+/// A Project holding `names` in its table.
+pub fn new_project(vault: &Vault, name: &str, names: &[Person]) -> Project {
     let project = vault
         .create_project(NewProject {
             name: name.into(),
             ..NewProject::default()
         })
         .unwrap();
-    vault
-        .update_project(&project.id, |p| p.mapping.merge(names))
-        .unwrap()
+    seed(vault, &Owner::Project(project.id.clone()), names);
+    project
 }

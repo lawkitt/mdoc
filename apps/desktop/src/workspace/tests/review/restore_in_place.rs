@@ -2,7 +2,7 @@
 //! view, and the reply saved to the Vault.
 use crate::review::CompareMode;
 use crate::workspace::tests::*;
-use mdoc_pii::{Category, restore::ExportedIdentity};
+use mdoc_pii::Category;
 
 /// Open the Inspector's Share tab and draw it, so the reply box exists.
 fn open_share(view: &Entity<DocumentView>, cx: &mut VisualTestContext) {
@@ -41,8 +41,15 @@ fn summary(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
     cx.update(|_, cx| view.read(cx).reply.summary())
 }
 
+/// A name of a captured reply: its alias, category and wordings.
+struct Captured {
+    alias: String,
+    category: Category,
+    originals: Vec<Arc<str>>,
+}
+
 /// An `identities.json` of a captured reply (tests/fixtures/restore/README.md).
-fn captured_identities(json: &str) -> Vec<ExportedIdentity> {
+fn captured_identities(json: &str) -> Vec<Captured> {
     let list: serde_json::Value = serde_json::from_str(json).unwrap();
     let strings = |value: &serde_json::Value| -> Vec<String> {
         value
@@ -59,14 +66,7 @@ fn captured_identities(json: &str) -> Vec<ExportedIdentity> {
                 .iter()
                 .find(|c| c.token() == entry["category"].as_str().unwrap())
                 .unwrap();
-            let generated = alias
-                .split_once('_')
-                .is_some_and(|(p, n)| p == category.token() && n.parse::<u64>().is_ok());
-            ExportedIdentity {
-                id: String::new(),
-                absorbed: Vec::new(),
-                custom: !generated,
-                previous: strings(&entry["previous"]),
+            Captured {
                 originals: strings(&entry["originals"])
                     .iter()
                     .map(|o| Arc::from(o.as_str()))
@@ -112,14 +112,26 @@ fn captured_replies_restore_completely_in_the_reply_view(cx: &mut TestAppContext
             cx.run_until_parked();
         }
         let view = active(&tabs, cx);
+        // The names it was sent with are in its table: the reply view
+        // reads them there.
         view.update(cx, |view, cx| {
-            let text = view.editor.read(cx).text().to_owned();
-            let history = view.editor.read(cx).history_id();
-            let review = view.pii.review_mut();
-            let ids = review.seed(&identities, &text);
-            review.relink(&text, &identities, &ids, history);
+            let names = view.pii.vault_names().expect("a Vault document");
+            for e in &identities {
+                let originals: Vec<&str> = e.originals.iter().map(|o| &**o).collect();
+                match names.alias_holder(&e.alias) {
+                    Some(id) => {
+                        for wording in &originals {
+                            names.add_wording(&id, wording).unwrap();
+                        }
+                    }
+                    None => {
+                        names
+                            .new_name(e.category, &originals, Some(&e.alias))
+                            .unwrap();
+                    }
+                }
+            }
             view.review_changed(cx);
-            assert!(view.has_applied_aliases(), "{name}");
         });
         open_share(&view, cx);
         fill(&view, &read("reply.md"), cx);
@@ -312,32 +324,20 @@ fn the_reply_box_restores_at_once_and_open_reply_shows_it_saved(cx: &mut TestApp
     cx.run_until_parked();
     source.update_in(cx, |view, window, cx| {
         view.set_view_mode(Some(CompareMode::Reply), window, cx);
-        view.forget_project_identity(
-            &[view.key_of("PERSON_1")],
-            &["PERSON_1"],
-            &["Anna Petrova".into()],
-            &[],
-            cx,
-        );
+        view.forget_in_table("PERSON_1", &["Anna Petrova".into()], cx);
     });
     draw(cx);
     assert_eq!(
         reply_view_text(&source, cx),
         "**PERSON_1** owes Northwind Traders Ltd; person 1 and PERSON_7 disagree with PERSON_8."
     );
-    // "person 1" named Anna when pasted: gone, it is unrecognized too.
+    // "person 1" spells the forgotten Anna's alias: unrecognized too.
     assert_eq!(summary(&source, cx), "1 value restored · 4 unrecognized");
 
     // Reply is independent of the document's before/after views. Removing
     // the last applied identity must leave the reply readable and editable.
     source.update(cx, |view, cx| {
-        view.forget_project_identity(
-            &[view.key_of("ORG_1")],
-            &["ORG_1"],
-            &["Northwind Traders Ltd".into()],
-            &[],
-            cx,
-        );
+        view.forget_in_table("ORG_1", &["Northwind Traders Ltd".into()], cx);
     });
     draw(cx);
     assert_eq!(mode(&source, cx), Some(CompareMode::Reply));
@@ -483,20 +483,8 @@ fn without_aliases_the_box_hides_and_a_left_reply_restores_nothing(cx: &mut Test
     cx.update(|_, cx| assert!(source.read(cx).reply.restorable()));
 
     source.update(cx, |view, cx| {
-        view.forget_project_identity(
-            &[view.key_of("PERSON_1")],
-            &["PERSON_1"],
-            &["Anna Petrova".into()],
-            &[],
-            cx,
-        );
-        view.forget_project_identity(
-            &[view.key_of("ORG_1")],
-            &["ORG_1"],
-            &["Northwind Traders Ltd".into()],
-            &[],
-            cx,
-        );
+        view.forget_in_table("PERSON_1", &["Anna Petrova".into()], cx);
+        view.forget_in_table("ORG_1", &["Northwind Traders Ltd".into()], cx);
     });
     draw(cx);
     cx.update(|_, cx| assert!(!source.read(cx).has_applied_aliases()));
@@ -591,115 +579,12 @@ fn typing_in_the_reply_box_stays_out_of_the_replacements_list(cx: &mut TestAppCo
     assert_eq!(state(cx), before, "the list and document are untouched");
 }
 
-/// Two documents whose people hold opposite aliases: the Project's `a.md`
-/// has Boris as PERSON_1 and Anna as PERSON_2; `b.md`, Unfiled, has Anna as
-/// PERSON_1 and Boris as PERSON_2, and a reply naming both.
-struct Swapped<'a> {
-    tabs: Entity<Workspace>,
-    cx: &'a mut VisualTestContext,
-    first: u64,
-    second: u64,
-    view: Entity<DocumentView>,
-    project_id: String,
-}
-
-const SWAPPED_REPLY: &str = "PERSON_1 owes PERSON_2, says person 1.";
-const SWAPPED_RESTORED: &str = "Anna Petrova owes Boris Ivanov, says Anna Petrova.";
-
-fn swapped<'a>(cx: &'a mut TestAppContext, dir: &std::path::Path) -> Swapped<'a> {
-    use mdoc_pii::Category::Person;
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let first = open_applied(
-        &tabs,
-        cx,
-        dir,
-        "a.md",
-        "Boris Ivanov met Anna Petrova.",
-        &[("Boris Ivanov", Person), ("Anna Petrova", Person)],
-    );
-    let first_view = active(&tabs, cx);
-    let project_id = new_project(&tabs, cx, first);
-    let second = open_applied(
-        &tabs,
-        cx,
-        dir,
-        "b.md",
-        "Anna Petrova wrote to Boris Ivanov.",
-        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
-    );
-    let view = active(&tabs, cx);
-    cx.update(|_, cx| {
-        assert_eq!(
-            first_view.read(cx).editor.read(cx).text(),
-            "PERSON_1 met PERSON_2."
-        );
-        assert_eq!(
-            view.read(cx).editor.read(cx).text(),
-            "PERSON_1 wrote to PERSON_2."
-        );
-    });
-    open_share(&view, cx);
-    fill(&view, SWAPPED_REPLY, cx);
-    assert_eq!(restored_reply(&view, cx), SWAPPED_RESTORED);
-    Swapped {
-        tabs,
-        cx,
-        first,
-        second,
-        view,
-        project_id,
-    }
-}
-
-/// The reply restored against the tab's mapping now.
+/// The reply restored against the tab's names now.
 fn restored_reply(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
     view.update(cx, |view, _| {
         view.refresh_reply();
         view.reply.restored().text.clone()
     })
-}
-
-/// A move into a Project that holds the same people under each other's
-/// aliases renumbers the document, and the reply's tokens follow: it still
-/// restores to the same people, in the box and Copy reply, and after Undo.
-#[gpui::test]
-fn a_move_that_swaps_aliases_keeps_the_reply_naming_the_same_people(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let Swapped {
-        tabs,
-        cx,
-        second,
-        view,
-        project_id,
-        ..
-    } = swapped(cx, dir.path());
-    move_tab(&tabs, cx, second, Some(&project_id));
-    draw(cx);
-    let joined = "PERSON_2 owes PERSON_1, says person 2.";
-    cx.update(|_, cx| {
-        let view = view.read(cx);
-        assert_eq!(view.editor.read(cx).text(), "PERSON_2 wrote to PERSON_1.");
-        assert_eq!(view.reply.text(), joined, "the tokens follow their people");
-    });
-    assert_eq!(restored_reply(&view, cx), SWAPPED_RESTORED);
-    open_share(&view, cx);
-    click_toolbar(cx, "share-copy-reply");
-    cx.update(|_, cx| {
-        assert_eq!(
-            cx.read_from_clipboard().unwrap().text().unwrap(),
-            SWAPPED_RESTORED
-        )
-    });
-    // The toast's Undo moves it back, and the reply with it.
-    tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let view = view.read(cx);
-        assert_eq!(view.editor.read(cx).text(), "PERSON_1 wrote to PERSON_2.");
-        assert_eq!(view.reply.text(), SWAPPED_REPLY);
-    });
-    assert_eq!(restored_reply(&view, cx), SWAPPED_RESTORED);
 }
 
 /// A move reloads the tab with the review it keeps (#1531): the reply
@@ -728,14 +613,9 @@ fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     let view = active(&tabs, cx);
     let ids = |view: &Entity<DocumentView>, cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
-            (view
-                .read(cx)
-                .pii
-                .review()
-                .export_identities_with_ids()
-                .iter())
-            .map(|(id, identity)| (*id, identity.alias.clone()))
-            .collect::<Vec<_>>()
+            (crate::names::held(view.read(cx).pii.review()).into_iter())
+                .map(|identity| (identity.id, identity.alias))
+                .collect::<Vec<_>>()
         })
     };
     let reply = "PERSON_2 signs by DATE_1, then writes to ORG_1 and ORG_2.";
@@ -764,194 +644,6 @@ fn a_move_that_reloads_the_review_keeps_the_reply(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     check("its Project's delete", None, cx);
-}
-
-/// Review of #1490: a name applied while the move waits is renumbered as
-/// the move writes the tab, and the reply follows that before it takes the
-/// move's own aliases.
-#[gpui::test]
-fn a_reply_follows_a_renumbering_the_move_itself_made(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let people = &[("Anna Petrova", Person), ("Boris Ivanov", Person)];
-    let other = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "c.md",
-        "Boris Ivanov signed.",
-        &people[1..],
-    );
-    let to = new_project(&tabs, cx, other);
-    let first = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "b.md",
-        "Anna Petrova called Boris Ivanov.",
-        people,
-    );
-    let from = new_project(&tabs, cx, first);
-    let tab = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "a.md",
-        "Anna Petrova met Boris Ivanov.",
-        people,
-    );
-    move_tab(&tabs, cx, tab, Some(&from));
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
-    cx.run_until_parked();
-    let view = active(&tabs, cx);
-    open_share(&view, cx);
-    fill(&view, "PERSON_1 met PERSON_2.", cx);
-    let restored = "Anna Petrova met Boris Ivanov.";
-    assert_eq!(restored_reply(&view, cx), restored);
-    cx.run_until_parked();
-    // The move waits behind another write. Meanwhile another member's Not a
-    // name retires PERSON_1 in the Project, as its save would.
-    let other_view = cx.update(|_, cx| {
-        tabs.read(cx)
-            .tabs
-            .get(other)
-            .unwrap()
-            .view()
-            .unwrap()
-            .clone()
-    });
-    other_view.update(cx, |view, cx| {
-        view.editor.update(cx, |editor, cx| {
-            let later = format!("{} Later.", editor.text());
-            editor.set_text(later, cx);
-        })
-    });
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.autosave_all(window, cx);
-        tabs.move_tab(tab, Some(to.clone()), window, cx);
-    });
-    let first_id = cx.update(|_, cx| tabs.read(cx).tab_document(first, cx).unwrap());
-    tabs.update(cx, |tabs, _| {
-        tabs.projects.edit(&from, |project| {
-            let anna = (project.mapping.identities.iter_mut())
-                .find(|identity| identity.alias == "PERSON_1")?;
-            anna.originals.clear();
-            anna.not_a_name_by = Some(first_id.as_str().to_string());
-            Some(())
-        })
-    });
-    // A change of the tab's own names folds into the Project with the move.
-    view.update(cx, |view, cx| view.schedule_project_save(cx));
-    cx.run_until_parked();
-    assert_eq!(project_of_tab(&tabs, cx, tab).as_deref(), Some(to.as_str()));
-    assert_eq!(restored_reply(&view, cx), restored);
-}
-
-/// Review of #1490: a reply written before a rename uses the name's earlier
-/// alias, which the Project it moves to gives someone else.
-#[gpui::test]
-fn a_reply_with_an_earlier_alias_keeps_its_name_through_a_move(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot(cx, Session::default());
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let rename = |view: &Entity<DocumentView>, alias: &str, cx: &mut VisualTestContext| {
-        view.update(cx, |view, cx| {
-            let anna = view.pii.review().identity_by_alias(alias).unwrap();
-            view.retag_identities(&[(anna, "WITNESS".into(), Person, true)], cx)
-                .unwrap();
-        });
-        cx.run_until_parked();
-    };
-    let people = &[("Boris Ivanov", Person), ("Anna Petrova", Person)];
-    let other = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "c.md",
-        "Boris Ivanov met Anna Petrova.",
-        people,
-    );
-    rename(&active(&tabs, cx), "PERSON_2", cx);
-    let to = new_project(&tabs, cx, other);
-    let tab = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "b.md",
-        "Anna Petrova wrote to Boris Ivanov.",
-        &people[1..],
-    );
-    new_project(&tabs, cx, tab);
-    let view = active(&tabs, cx);
-    view.update(cx, |view, cx| {
-        let review = view.pii.review_mut();
-        let anna = review.identity_by_alias("PERSON_1").unwrap();
-        review.rename_identity(anna, "WITNESS").unwrap();
-        view.review_changed(cx);
-    });
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
-    cx.run_until_parked();
-    open_share(&view, cx);
-    fill(&view, "PERSON_1 agrees.", cx);
-    assert_eq!(restored_reply(&view, cx), "Anna Petrova agrees.");
-    move_tab(&tabs, cx, tab, Some(&to));
-    assert_eq!(project_of_tab(&tabs, cx, tab).as_deref(), Some(to.as_str()));
-    cx.update(|_, cx| {
-        assert_eq!(
-            view.read(cx).editor.read(cx).text(),
-            "WITNESS wrote to Boris Ivanov."
-        )
-    });
-    assert_eq!(restored_reply(&view, cx), "Anna Petrova agrees.");
-    // Its one alias is the same: nothing was renumbered.
-    cx.update(|_, cx| {
-        let toast = tabs.read(cx).project_ui.toast.as_ref().unwrap();
-        assert_eq!(toast.text, "“b” moved to “c”.");
-    });
-}
-
-/// A rename in one member reaches another as its own edit; that member's
-/// reply follows the renamed identity.
-#[gpui::test]
-fn a_member_synced_after_another_member_renames_keeps_its_reply(cx: &mut TestAppContext) {
-    use mdoc_pii::Category::Person;
-    let dir = tempfile::tempdir().unwrap();
-    let Swapped {
-        tabs,
-        cx,
-        first,
-        second,
-        view,
-        project_id,
-    } = swapped(cx, dir.path());
-    move_tab(&tabs, cx, second, Some(&project_id));
-    let first_view = cx.update(|_, cx| {
-        tabs.read(cx)
-            .tabs
-            .get(first)
-            .and_then(|t| t.view().cloned())
-            .unwrap()
-    });
-    first_view.update(cx, |view, cx| {
-        let anna = view.pii.review().identity_by_alias("PERSON_2").unwrap();
-        view.retag_identities(&[(anna, "BUYER".into(), Person, true)], cx)
-            .unwrap();
-    });
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
-    cx.run_until_parked();
-    let renamed = "BUYER owes PERSON_1, says BUYER.";
-    cx.update(|_, cx| {
-        let view = view.read(cx);
-        assert_eq!(view.editor.read(cx).text(), "BUYER wrote to PERSON_1.");
-        assert_eq!(view.reply.text(), renamed);
-    });
-    assert_eq!(restored_reply(&view, cx), SWAPPED_RESTORED);
 }
 
 /// A real paste into the box is kept exactly: no Markdown paste rules split

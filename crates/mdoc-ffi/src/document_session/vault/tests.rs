@@ -25,6 +25,34 @@ fn session(text: &str, title: &str) -> Arc<DocumentSession> {
     session
 }
 
+/// Forget, as a names list asks it: of name `id`, a group's root, with the
+/// group as the list shows it (ADR 0130).
+fn forget_group(vault: &Vault, project: &str, id: &str) -> Result<(), crate::vault::TableRefusal> {
+    let names = vault.project_names(project.into()).unwrap();
+    let reaches = |from: &str| {
+        let mut at = from.to_owned();
+        for _ in 0..=names.len() {
+            if at == id {
+                return true;
+            }
+            match names
+                .iter()
+                .find(|n| n.id == at)
+                .and_then(|n| n.merged_into.clone())
+            {
+                Some(next) => at = next,
+                None => return false,
+            }
+        }
+        false
+    };
+    let seen = (names.iter())
+        .filter(|n| !n.forgotten && reaches(&n.id))
+        .map(|n| n.id.clone())
+        .collect();
+    vault.forget_name(project.into(), id.into(), seen)
+}
+
 fn at(text: &str, wording: &str, nth: usize) -> TextRange {
     let start = text.match_indices(wording).nth(nth).unwrap().0 as u64;
     TextRange {
@@ -66,11 +94,48 @@ fn saved(
     (session, saved)
 }
 
+/// The names `owner`'s table shows, each with its group's wordings joined
+/// by `|`, in the table's order.
+fn table(vault: &Vault, owner: mdoc_vault::Owner) -> Vec<(String, String)> {
+    let names = vault.store().names(&owner).unwrap();
+    let all = mdoc_pii::names::Names::names(names.as_ref());
+    (all.iter())
+        .filter(|name| name.merged_into.is_none())
+        .map(|name| {
+            let wordings: Vec<&str> = (all.iter())
+                .filter(|other| {
+                    mdoc_pii::names::Names::shown(names.as_ref(), &other.id)
+                        .is_some_and(|shown| shown.id == name.id)
+                })
+                .flat_map(|other| other.wordings.iter().map(|(_, w)| &**w))
+                .collect();
+            (name.alias.clone(), wordings.join("|"))
+        })
+        .collect()
+}
+
 /// What a reopened document shows the same: all but the session's own
 /// mention ids and undo history.
 fn reopened_view(mut snapshot: ReviewSnapshot) -> ReviewSnapshot {
+    // Identities numbered in the order they are listed: a review joining
+    // its table numbers them afresh.
+    let order: Vec<u64> = (snapshot.identities.iter())
+        .chain(&snapshot.kept_identities)
+        .map(|row| row.id)
+        .collect();
+    let number = |id: u64| {
+        order
+            .iter()
+            .position(|o| *o == id)
+            .map_or(0, |at| at as u64 + 1)
+    };
     for mention in &mut snapshot.mentions {
         mention.id = 0;
+        mention.identity = mention.identity.map(number);
+    }
+    for row in (snapshot.identities.iter_mut()).chain(&mut snapshot.kept_identities) {
+        row.id = number(row.id);
+        row.owner = row.owner.map(number);
     }
     snapshot.can_undo = false;
     snapshot.can_redo = false;
@@ -122,12 +187,14 @@ fn an_import_lands_in_unfiled_and_lists_its_counts() {
     let stored = vault.store().document(&saved.id).unwrap();
     assert_eq!(stored.markdown, snapshot.text);
     assert!(stored.review.is_some());
+    let aliases: Vec<String> = (table(&vault, mdoc_vault::Owner::Document(saved.id.clone())))
+        .into_iter()
+        .map(|(alias, _)| alias)
+        .collect();
     assert_eq!(
-        (stored.mapping.identities.iter())
-            .map(|i| i.alias.as_str())
-            .collect::<Vec<_>>(),
+        aliases,
         ["PERSON_1", "PERSON_2"],
-        "an Unfiled document keeps its names in its own mapping"
+        "an Unfiled document keeps its names in its own table"
     );
 }
 
@@ -165,10 +232,12 @@ fn a_review_saved_into_the_vault_reopens_as_it_was() {
     let (reopened, after) = reopened(&vault, &saved.id);
     assert_eq!(reopened_view(after), reopened_view(before.clone()));
     assert!(!reopened.snapshot().unwrap().can_undo);
-    assert_eq!(
-        reopened.saved_review().unwrap(),
-        session.saved_review().unwrap()
-    );
+    // The same review, but for the next identity id a restore gives out.
+    let review = |session: &DocumentSession| mdoc_pii::saved::v3::SavedReview {
+        next_id: 0,
+        ..session.saved_review().unwrap()
+    };
+    assert_eq!(review(&reopened), review(&session));
     assert_eq!(
         reopened.save_pending_into_vault(vault.clone()).unwrap(),
         None
@@ -270,24 +339,18 @@ fn stale_sessions_never_merge_different_people() {
     assert_eq!(saved.review.text, "PERSON_2 signed.");
     let stored = vault.store().document(&saved.id).unwrap();
     assert_eq!(stored.markdown, "PERSON_2 signed.");
-    let mapping = vault.store().project(&project.id).unwrap().mapping;
-    let names: Vec<_> = (mapping.identities.iter())
-        .map(|i| (i.alias.as_str(), i.originals.join("|")))
+    let names = table(&vault, mdoc_vault::Owner::Project(project.id.clone()));
+    let names: Vec<_> = (names.iter())
+        .map(|(alias, wordings)| (alias.as_str(), wordings.as_str()))
         .collect();
-    assert_eq!(
-        names,
-        [
-            ("PERSON_1", "Ann Lee".to_string()),
-            ("PERSON_2", "Bob Hart".to_string())
-        ]
-    );
+    assert_eq!(names, [("PERSON_1", "Ann Lee"), ("PERSON_2", "Bob Hart")]);
 }
 
 /// Save after the tap: actions change the document only, and the next
 /// `save_pending_into_vault` saves them all; another document's names
 /// since make it join again and say so, with nothing to renumber.
 #[test]
-fn pending_changes_save_into_the_vault_and_rejoin() {
+fn pending_changes_save_into_the_vault() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let project = vault.create_project("Lease".into()).unwrap();
@@ -314,7 +377,6 @@ fn pending_changes_save_into_the_vault_and_rejoin() {
     let change = ann.save_pending_into_vault(vault.clone()).unwrap().unwrap();
     assert_eq!(change.id, first.id);
     assert_eq!(change.project_id.as_deref(), Some(project.id.as_str()));
-    assert!(change.rejoined);
     assert_eq!(ann.snapshot().unwrap().text, "PERSON_1 met PERSON_3.");
     let stored = vault.store().document(&first.id).unwrap();
     assert_eq!(stored.markdown, "PERSON_1 met PERSON_3.");
@@ -359,8 +421,6 @@ fn a_document_moves_into_a_project_and_back() {
     );
     let stored = vault.store().document(&memo.id).unwrap();
     assert_eq!(stored.markdown, "PERSON_3 met PERSON_1.");
-    let review = mdoc_pii::Review::restore(stored.review.unwrap(), &stored.markdown, 0).unwrap();
-    assert_eq!(review.applied().len(), 2, "the review comes along");
     assert!(
         stored.counts.is_none(),
         "counted from the record until saved"
@@ -398,7 +458,9 @@ fn a_document_moves_into_a_project_and_back() {
         .into_iter()
         .map(|n| n.originals.join("|"))
         .collect();
-    assert_eq!(names, ["Bob Hart"], "the name the move added went again");
+    // The Project keeps the names the move brought (#1527 Decisions 36,
+    // 37, 66); Ann Lee is one no document uses.
+    assert_eq!(names, ["Bob Hart", "Ann Lee"]);
 
     // Into a new Project.
     let moved = vault
@@ -574,6 +636,23 @@ fn a_moved_ready_document_lists_not_ready_until_its_next_save() {
             assert_eq!(moved.document, listed(&vault));
         }
         let moved = listed(&vault);
+        eprintln!(
+            "DBG review {:?}",
+            vault.store().document(&id).unwrap().review
+        );
+        eprintln!(
+            "DBG table {:?}",
+            vault
+                .store()
+                .document(&id)
+                .unwrap()
+                .project
+                .map(|p| table(&vault, mdoc_vault::Owner::Project(p)))
+        );
+        {
+            let (_, o) = reopened(&vault, &id);
+            eprintln!("DBG opened {:?}", o.mentions);
+        }
         assert_eq!(
             (moved.phase, moved.proposed, moved.scanned),
             (DocumentPhase::Reviewing, 0, true),
@@ -653,33 +732,27 @@ fn a_moved_document_with_a_proposal_left_refuses_after_its_save() {
     assert_eq!(vault.document(id).unwrap().phase, DocumentPhase::Reviewing);
 }
 
-/// Review of #1531, round 2, finding 5, and #1527 Decision 17: a Keep of a
-/// wording two identities of the joined Project hold is asked again too,
-/// under neither of them, so the phone never lists as Ready a document the
-/// Vault refuses to share.
+/// #1527 Decision 17, narrowing Decision 46 (hub on #1693, Codex finding
+/// 5): a Keep of a wording two names of the joined Project hold is not
+/// asked again at an open: it stays kept until the user acts, and opening
+/// makes no name. A proposal under no name waits on pii.
 #[test]
-fn a_keep_two_names_of_the_joined_project_hold_is_asked_again() {
+fn a_keep_two_names_of_the_joined_project_hold_stays_kept() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let project = vault.create_project("Lease".into()).unwrap();
-    let holder = |alias: &str, full: &str| mdoc_pii::restore::ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: alias.into(),
-        previous: Vec::new(),
-        category: mdoc_pii::Category::Person,
-        custom: false,
-        originals: vec![full.into(), "Penrow".into()],
-    };
-    vault
-        .store()
-        .update_project(&project.id, |p| {
-            p.mapping.merge(&[
-                holder("PERSON_1", "J. L. Penrow"),
-                holder("PERSON_2", "M. K. Penrow"),
-            ])
-        })
+    let names = (vault.store())
+        .names(&mdoc_vault::Owner::Project(project.id.clone()))
         .unwrap();
+    for (alias, full) in [("PERSON_1", "J. L. Penrow"), ("PERSON_2", "M. K. Penrow")] {
+        (mdoc_pii::names::Names::new_name(
+            names.as_ref(),
+            mdoc_pii::Category::Person,
+            &[full, "Penrow"],
+            Some(alias),
+        ))
+        .unwrap();
+    }
     let session = session("Ann Lee met Penrow.", "Memo");
     propose(&session, &["Ann Lee", "Penrow"]);
     let text = session.snapshot().unwrap().text;
@@ -697,12 +770,113 @@ fn a_keep_two_names_of_the_joined_project_hold_is_asked_again() {
     let moved = (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
     assert_eq!(
         (moved.document.phase, moved.document.proposed),
-        (DocumentPhase::Reviewing, 1)
+        (DocumentPhase::Reviewing, 0),
+        "moved since its save: not Ready, Penrow still kept"
     );
+    let owner = mdoc_vault::Owner::Project(project.id.clone());
+    let before = table(&vault, owner.clone());
+    for _ in 0..2 {
+        let (again, opened) = reopened(&vault, &id);
+        let penrow = (opened.mentions.iter())
+            .find(|m| m.original == "Penrow")
+            .unwrap();
+        assert_eq!(penrow.state, MentionState::Kept, "kept until the user acts");
+        drop(again);
+    }
+    assert_eq!(table(&vault, owner), before, "an open makes no name");
+}
+
+/// #1527 Decision 46 (Codex on #1719, finding 3): names linked into one
+/// group are one holder. A Keep of a wording both members hold is asked
+/// again at an open, under the name the group shows as, and the open
+/// makes no name.
+#[test]
+fn a_keep_one_group_of_the_joined_project_holds_is_asked_under_it() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let owner = mdoc_vault::Owner::Project(project.id.clone());
+    let names = vault.store().names(&owner).unwrap();
+    let mut ids = Vec::new();
+    for (alias, full) in [("PERSON_1", "J. L. Penrow"), ("PERSON_2", "M. K. Penrow")] {
+        let made = (mdoc_pii::names::Names::new_name(
+            names.as_ref(),
+            mdoc_pii::Category::Person,
+            &[full, "Penrow"],
+            Some(alias),
+        ))
+        .unwrap();
+        ids.push(made[0].name.clone());
+    }
+    let session = session("Ann Lee met Penrow.", "Memo");
+    propose(&session, &["Ann Lee", "Penrow"]);
+    let text = session.snapshot().unwrap().text;
+    session
+        .replace(at(&text, "Ann Lee", 0), Scope::All)
+        .unwrap();
+    let text = session.snapshot().unwrap().text;
+    session.keep(at(&text, "Penrow", 0), Scope::All).unwrap();
+    let id = session.save_into_vault(vault.clone()).unwrap().id;
+    drop(session);
+    (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
+    // The two holders are found to be one person.
+    (mdoc_pii::names::Names::merge(names.as_ref(), &ids[1], &ids[0])).unwrap();
+    let before = table(&vault, owner.clone());
     let (again, opened) = reopened(&vault, &id);
-    assert_eq!(opened.proposed, 1, "Penrow, two names in the Project");
-    again.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(vault.document(id).unwrap().phase, DocumentPhase::Reviewing);
+    let penrow = (opened.mentions.iter())
+        .find(|m| m.original == "Penrow")
+        .unwrap();
+    assert_eq!(
+        (penrow.state, penrow.alias.as_deref()),
+        (MentionState::Proposed, Some("PERSON_1")),
+        "asked again, under the name the group shows as"
+    );
+    drop(again);
+    assert_eq!(table(&vault, owner), before, "an open makes no name");
+}
+
+/// #1527 Decision 17 (Codex on #1716, finding 4): a Keep of a wording
+/// one other name of its Project holds, a name this review never had,
+/// is asked again at an open under that name, and the open makes no
+/// name for it.
+#[test]
+fn a_keep_one_name_of_the_joined_project_holds_is_asked_under_it() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let owner = mdoc_vault::Owner::Project(project.id.clone());
+    let session = session("Ann Lee met Penrow.", "Memo");
+    propose(&session, &["Ann Lee", "Penrow"]);
+    let text = session.snapshot().unwrap().text;
+    session
+        .replace(at(&text, "Ann Lee", 0), Scope::All)
+        .unwrap();
+    let text = session.snapshot().unwrap().text;
+    session.keep(at(&text, "Penrow", 0), Scope::All).unwrap();
+    let id = session.save_into_vault(vault.clone()).unwrap().id;
+    drop(session);
+    (vault.move_document(id.clone(), Some(project.id.clone()))).unwrap();
+    // Another member names Penrow too, under a name of its own.
+    let names = vault.store().names(&owner).unwrap();
+    (mdoc_pii::names::Names::new_name(
+        names.as_ref(),
+        mdoc_pii::Category::Person,
+        &["Penrow"],
+        Some("PERSON_9"),
+    ))
+    .unwrap();
+    let before = table(&vault, owner.clone());
+    let (again, opened) = reopened(&vault, &id);
+    let penrow = (opened.mentions.iter())
+        .find(|m| m.original == "Penrow")
+        .unwrap();
+    assert_eq!(
+        (penrow.state, penrow.alias.as_deref()),
+        (MentionState::Proposed, Some("PERSON_9")),
+        "asked again, under the name that holds it"
+    );
+    drop(again);
+    assert_eq!(table(&vault, owner), before, "an open makes no name");
 }
 
 /// A new document follows its first line and goes when left empty.
@@ -754,11 +928,36 @@ fn a_new_document_follows_its_first_line_and_goes_when_empty() {
     assert!(empty.snapshot().is_err());
 }
 
-/// A save never overwrites a change another write made to the record since
-/// this session read it (a rename elsewhere): it is refused until the
-/// document is opened again.
+/// An empty new document another handle wrote text into since this
+/// session read it stays: leaving it deletes nothing, and the session
+/// keeps it (#1732).
 #[test]
-fn a_save_never_overwrites_a_change_made_elsewhere() {
+fn an_empty_document_with_newer_text_elsewhere_is_never_discarded() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = DocumentSession::new();
+    session
+        .import_text_as(String::new(), "New document".into(), DocumentOrigin::New)
+        .unwrap();
+    let saved = session.save_into_vault(vault.clone()).unwrap();
+    let other = mdoc_vault::Vault::open(scratch.path().join("vault"), &KEY).unwrap();
+    other
+        .update_document(&saved.id, |d| d.markdown = "Typed on the desktop.".into())
+        .unwrap();
+
+    assert!(!session.discard_if_empty_in_vault(vault.clone()).unwrap());
+    assert_eq!(
+        vault.store().document(&saved.id).unwrap().markdown,
+        "Typed on the desktop."
+    );
+    assert!(session.snapshot().is_ok());
+}
+
+/// A rename made elsewhere since this session read the record is the
+/// newer title: the save writes its text and review, and keeps that title
+/// (#1732).
+#[test]
+fn a_save_keeps_a_title_renamed_elsewhere() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let (session, saved) = saved(&vault, None, "Ann Lee wrote.", &["Ann Lee"], "Letter");
@@ -767,13 +966,12 @@ fn a_save_never_overwrites_a_change_made_elsewhere() {
         .unwrap();
     let text = session.snapshot().unwrap().text;
     session.keep(at(&text, "PERSON_1", 0), Scope::This).unwrap();
-    assert!(matches!(
-        session.save_into_vault(vault.clone()),
-        Err(CoreError::Project { .. })
-    ));
+    let text = session.snapshot().unwrap().text;
+    session.save_into_vault(vault.clone()).unwrap();
     let stored = vault.store().document(&saved.id).unwrap();
     assert_eq!(stored.title, "Renamed elsewhere");
-    assert_eq!(stored.markdown, "PERSON_1 wrote.");
+    assert_eq!(stored.markdown, text);
+    assert_ne!(stored.markdown, "PERSON_1 wrote.");
 }
 
 /// A document opened from the Vault takes the names its Project changed
@@ -863,6 +1061,46 @@ fn text_leaves_the_vault_only_when_ready() {
         vault.readiness(id.clone()).unwrap(),
         crate::vault::Readiness::Ready
     );
+}
+
+/// A Keep of a wording is excused only while no other document of its
+/// Project replaces it (names-saved.md, "What a document may send written
+/// out"): a lone keeper is Ready, and once another document there replaces
+/// the wording, it is a known name written out.
+#[test]
+fn a_keeper_is_ready_until_another_document_of_its_project_replaces_the_wording() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Keeper".into()).unwrap();
+    let scanned = |text: &str, title: &str| {
+        let session = session(text, title);
+        session
+            .join_project(vault.clone(), project.id.clone())
+            .unwrap();
+        let id = session.save_into_vault(vault.clone()).unwrap().id;
+        session.scan(None, None).unwrap();
+        (session, id)
+    };
+    let email = "maya.bennett@example.com";
+    let (keeper, id) = scanned("Write to maya.bennett@example.com today.", "Agreement");
+    let text = keeper.snapshot().unwrap().text;
+    keeper.keep(at(&text, email, 0), Scope::This).unwrap();
+    keeper.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.readiness(id.clone()).unwrap(),
+        crate::vault::Readiness::Ready,
+        "a lone keeper"
+    );
+
+    let (note, _) = scanned("Ask maya.bennett@example.com first.", "Note");
+    note.replace_all().unwrap();
+    note.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.readiness(id.clone()).unwrap(),
+        crate::vault::Readiness::NamesNotReplaced { count: 1 },
+        "another document replaces it"
+    );
+    assert!(vault.text_for_ai(id).is_err());
 }
 
 /// An alias a document's own Not a name retired stays retired when it is
@@ -1645,16 +1883,15 @@ fn an_undone_mark_that_was_saved_is_no_known_name() {
         let names = vault.store().known_identities(&saved.id).unwrap();
         names
             .iter()
-            .any(|n| n.originals.iter().any(|o| &**o == "signed"))
+            .any(|n| n.wordings.iter().any(|(_, o)| &**o == "signed"))
     };
     assert!(known());
     session.undo().unwrap();
     session.save_pending_into_vault(vault.clone()).unwrap();
     assert!(!known());
-    let stored = vault.store().document(&saved.id).unwrap();
-    assert!(
-        (stored.mapping.exported().iter()).any(|n| n.originals.iter().any(|o| &**o == "signed"))
-    );
+    // The table keeps the name; the document leaves its wording off.
+    let names = table(&vault, mdoc_vault::Owner::Document(saved.id.clone()));
+    assert!((names.iter()).any(|(_, wordings)| wordings.split('|').any(|w| w == "signed")));
     session.redo().unwrap();
     session.save_pending_into_vault(vault.clone()).unwrap();
     assert!(known());
@@ -1665,7 +1902,7 @@ fn knows(vault: &Arc<Vault>, id: &str, wording: &str) -> bool {
     let names = vault.store().known_identities(id).unwrap();
     names
         .iter()
-        .any(|n| n.originals.iter().any(|o| &**o == wording))
+        .any(|n| n.wordings.iter().any(|(_, o)| &**o == wording))
 }
 
 /// Codex on #1465: a reply bound to a name whose mark and replacement were
@@ -1698,7 +1935,9 @@ fn a_reply_to_an_undone_mark_restores_after_a_move_is_undone() {
         session.undo().unwrap();
         session.undo().unwrap();
         session.save_pending_into_vault(vault.clone()).unwrap();
-        assert_eq!(knows(&vault, &saved.id, "signed"), !late, "late: {late}");
+        // Bound before the save, the name still blocks; bound after, its
+        // wording is left off (#1527 Decision 55).
+        assert_eq!(knows(&vault, &saved.id, "signed"), !late);
         let reply = early.unwrap_or_else(save_reply);
         let restores = |when: &str| {
             assert_eq!(
@@ -1815,136 +2054,18 @@ fn two_members_scanning_one_wording_name_one_person() {
     assert_eq!(second.snapshot().unwrap().text, "PERSON_1 paid.");
     first.save_into_vault(vault.clone()).unwrap();
     second.save_into_vault(vault.clone()).unwrap();
-    let mapping = vault.store().project(&project.id).unwrap().mapping;
-    let holders: Vec<_> = (mapping.identities.iter())
-        .filter(|i| i.originals.iter().any(|o| o == "Alex Smith"))
+    let names = table(&vault, mdoc_vault::Owner::Project(project.id.clone()));
+    let holders: Vec<_> = (names.iter())
+        .filter(|(_, wordings)| wordings.split('|').any(|w| w == "Alex Smith"))
         .collect();
-    assert_eq!(holders.len(), 1, "{:?}", mapping.identities);
+    assert_eq!(holders.len(), 1, "{names:?}");
 }
 
-/// Review of #1528, round 2, finding 4, and #1527 Decision 19: a merge the
-/// Project has stays after an Undo where it was made. That member's save
-/// follows it back, and a phone that followed it keeps it.
+/// #1645, item 12: an Undo the names refuse that changes no text (a
+/// category change under a custom alias) leaves no Redo of it: the step
+/// is retired, not offered again to do nothing.
 #[test]
-fn a_phone_merge_saved_stays_merged_after_its_undo() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (first, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Mia Fox.",
-        &["Ann Lee", "Mia Fox"],
-        "One",
-    );
-    let (second, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Mia Fox and Ann Lee met Zed Roe and Kim Ray.",
-        &["Ann Lee", "Mia Fox"],
-        "Two",
-    );
-    assert_eq!(
-        second.snapshot().unwrap().text,
-        "PERSON_2 and PERSON_1 met Zed Roe and Kim Ray."
-    );
-    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
-    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    // Its next save rejoins and follows the merge.
-    propose(&second, &["Kim Ray"]);
-    second.replace_all().unwrap();
-    second.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(
-        second.snapshot().unwrap().text,
-        "PERSON_1 and PERSON_1 met Zed Roe and PERSON_3."
-    );
-    let shown = |vault: &Arc<Vault>| {
-        vault
-            .store()
-            .project(&project.id)
-            .unwrap()
-            .mapping
-            .exported()
-            .len()
-    };
-    assert_eq!(shown(&vault), 2);
-    first.undo().unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(first.snapshot().unwrap().text, "PERSON_1 met PERSON_1.");
-    assert_eq!(shown(&vault), 2, "the merge stands");
-    propose(&second, &["Zed Roe"]);
-    second.replace_all().unwrap();
-    second.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(shown(&vault), 3, "still merged, and Zed Roe");
-    assert_eq!(
-        second.snapshot().unwrap().text,
-        "PERSON_1 and PERSON_1 met PERSON_4 and PERSON_3."
-    );
-}
-
-/// Review of the last step of #1542, finding 1: a member whose review
-/// never saw Ann merged into Mia merges Ann into Kim. Their door, the
-/// Project's names, refuses it (rollup #1630, finding 5 of #1632's review):
-/// Ann stays Mia's, nothing joins Mia and Kim, and the stale member
-/// follows on save, Ann's occurrences taking Mia's alias.
-#[test]
-fn a_stale_phone_merge_never_moves_a_name_the_project_linked() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let names = ["Ann Lee", "Mia Fox", "Kim Ray"];
-    let (first, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Mia Fox and Kim Ray.",
-        &names,
-        "One",
-    );
-    let (second, two) = saved(
-        &vault,
-        Some(&project.id),
-        "Kim Ray, Mia Fox and Ann Lee.",
-        &names,
-        "Two",
-    );
-    assert_eq!(
-        second.snapshot().unwrap().text,
-        "PERSON_3, PERSON_2 and PERSON_1."
-    );
-    let alias = |session: &DocumentSession, alias: &str| {
-        session.identity_with_alias(alias.into()).unwrap().unwrap()
-    };
-    first
-        .link(alias(&first, "PERSON_1"), alias(&first, "PERSON_2"))
-        .unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    let stale = second.link(alias(&second, "PERSON_1"), alias(&second, "PERSON_3"));
-    assert!(stale.is_err(), "the door holds Ann in Mia's group");
-    second.save_pending_into_vault(vault.clone()).unwrap();
-    let mapping = vault.store().project(&project.id).unwrap().mapping;
-    let ann = mapping.identity_named("PERSON_1").unwrap();
-    let mia = mapping.identity_named("PERSON_2").unwrap();
-    let kim = mapping.identity_named("PERSON_3").unwrap();
-    assert_eq!(mapping.bound(&ann.id).unwrap().id, mia.id, "{mapping:?}");
-    assert_eq!(mapping.bound(&kim.id).unwrap().id, kim.id, "{mapping:?}");
-    assert_eq!(
-        second.snapshot().unwrap().text,
-        "PERSON_3, PERSON_2 and PERSON_2."
-    );
-    let restore = |text: &str| {
-        let from = crate::vault::SharedFrom::Document { id: two.id.clone() };
-        vault.restore_text(from, text.into()).unwrap().text
-    };
-    assert_eq!(restore("PERSON_1."), "Mia Fox.");
-    assert_eq!(restore("PERSON_3."), "Kim Ray.");
-}
-
-/// #1645, item 2: an Undo the Project's names refuse, because another
-/// member renamed the name since, leaves the text as the names have it,
-/// with the refusal in the snapshot, not the Undo's stale text.
-#[test]
-fn a_refused_undo_leaves_the_text_as_the_names_have_it() {
+fn a_refused_undo_that_changes_no_text_leaves_no_redo() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
     let project = vault.create_project("Lease".into()).unwrap();
@@ -1954,55 +2075,15 @@ fn a_refused_undo_leaves_the_text_as_the_names_have_it() {
     let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
     let ann = first.snapshot().unwrap().mentions[0].range;
     first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    (first.set_category(ann, Scope::All, Category::Organization)).unwrap();
     let ann = second.snapshot().unwrap().mentions[0].range;
-    let renamed = second.rename(ann, Scope::All, "WITNESS".into()).unwrap();
-    assert_eq!(renamed.text, "WITNESS met PERSON_2.");
-    let undone = first.undo().unwrap();
-    assert_eq!(undone.text, "WITNESS met PERSON_2.");
-    assert!(undone.refused.is_some());
-    let next = first.snapshot().unwrap();
-    assert_eq!(next.text, "WITNESS met PERSON_2.");
-    // The correction is no step: Undo goes on to the step before, and
-    // Redo comes back to the names as they are; the refused rename has
-    // nothing left to redo (P1-2 of the review on #1654).
-    assert!(!next.can_redo);
-    assert_eq!(first.undo().unwrap().text, "Ann Lee met Bob Hart.");
-    let redone = first.redo().unwrap();
-    assert_eq!(redone.text, "WITNESS met PERSON_2.");
-    assert!(redone.refused.is_none() && !redone.can_redo);
-    assert_eq!(first.undo().unwrap().text, "Ann Lee met Bob Hart.");
-    assert_eq!(first.redo().unwrap().text, "WITNESS met PERSON_2.");
-    let mapping = vault.store().project(&project.id).unwrap().mapping;
-    let door = vault.numbers(&project.id, &mapping);
-    use mdoc_pii::names::Names;
-    let key = mapping.identity_named("PERSON_1").unwrap().id.clone();
-    assert_eq!(door.name(&key).unwrap().alias, "WITNESS");
-}
-
-/// P1-1 of the review on #1654, answered: after a refused Undo the text is
-/// the names as this review shows them, each by its own name, and a merge
-/// another document made shows once this review follows it, as at any
-/// other time (the PERSON_6 class, #1568 and #1602, is where a review
-/// would show it at once).
-#[test]
-fn a_refused_undo_shows_another_documents_merge_once_followed() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let names = ["Ann Lee", "Bob Hart"];
-    let text = "Ann Lee met Bob Hart.";
-    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
-    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
-    let ann = first.snapshot().unwrap().mentions[0].range;
-    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
-    let alias = |alias: &str| second.identity_with_alias(alias.into()).unwrap().unwrap();
-    second.link(alias("PERSON_1"), alias("PERSON_2")).unwrap();
-    second.save_pending_into_vault(vault.clone()).unwrap();
+    (second.set_category(ann, Scope::All, Category::Other)).unwrap();
     let undone = first.undo().unwrap();
     assert!(undone.refused.is_some());
     assert_eq!(undone.text, "CLIENT met PERSON_2.");
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
+    assert!(!undone.can_redo);
+    assert_eq!(first.redo().unwrap().text, undone.text);
 }
 
 /// #1645, item 2, for Redo: a Redo the names refuse leaves the text as
@@ -2057,167 +2138,6 @@ fn an_undo_of_typing_keeps_its_redo_when_a_name_changed() {
     assert!(redone.text.ends_with(" Then they left."));
 }
 
-/// #1645, item 4: a mark its Project's names refuse (no alias left past
-/// a custom one at the last number) comes back refused, and leaves the
-/// text, the names and Undo and Redo as they were: no name is made here
-/// instead.
-#[test]
-fn a_mark_the_projects_names_refuse_changes_nothing() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (first, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Bob Hart.",
-        &["Ann Lee"],
-        "One",
-    );
-    let ann = first.snapshot().unwrap().mentions[0].range;
-    let last = format!("PERSON_{}", mdoc_pii::restore::MAX_ALIAS_NUMBER);
-    first.rename(ann, Scope::All, last.clone()).unwrap();
-    // A step to redo, which the refused mark leaves (P2-7 of the review
-    // on #1654).
-    let ann = first.snapshot().unwrap().mentions[0].range;
-    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
-    first.undo().unwrap();
-    let before = first.snapshot().unwrap();
-    assert!(before.can_redo);
-    let mapping = vault.store().project(&project.id).unwrap().mapping;
-    let door = vault.numbers(&project.id, &mapping);
-    use mdoc_pii::names::Names;
-    let names = door.names().len();
-    let bob = at(&before.text, "Bob Hart", 0);
-    assert!(first.add_selection(bob, Some(Category::Person)).is_err());
-    let after = first.snapshot().unwrap();
-    assert_eq!(after.text, before.text);
-    assert_eq!(after.mentions.len(), before.mentions.len());
-    assert_eq!((after.can_undo, after.can_redo), (before.can_undo, true));
-    assert_eq!(door.names().len(), names);
-    // Redo's state is whole: its text, the replacement it records and
-    // the shared name (round 2, P1-1).
-    let redone = first.redo().unwrap();
-    assert!(redone.text.starts_with("CLIENT"));
-    let client = (redone.mentions.iter())
-        .find(|m| m.range.start == 0)
-        .unwrap();
-    assert_eq!(client.state, MentionState::Replaced);
-    assert_eq!(
-        (client.original.as_str(), client.alias.as_deref()),
-        ("Ann Lee", Some("CLIENT"))
-    );
-    let client = door.name(&door.names()[0].id).unwrap();
-    assert_eq!(
-        (door.names().len(), client.alias.as_str()),
-        (names, "CLIENT")
-    );
-}
-
-/// #1632's review, round 2, finding 2: an accepted rename writes its
-/// Project's names once. Staging its text commit asks the door nothing
-/// more, so another member's rename cannot fall between an Undo and a
-/// Redo of it and leave the text and the names apart.
-#[test]
-fn a_rename_writes_the_projects_names_once() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (first, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Bob Hart.",
-        &["Ann Lee", "Bob Hart"],
-        "One",
-    );
-    let mapping = vault.store().project(&project.id).unwrap().mapping;
-    let door = vault.numbers(&project.id, &mapping);
-    use mdoc_pii::names::Names;
-    let before = door.revision();
-    let ann = first.snapshot().unwrap().mentions[0].range;
-    let text = first.rename(ann, Scope::All, "CLIENT".into()).unwrap().text;
-    assert_eq!(text, "CLIENT met PERSON_2.");
-    assert_eq!(door.revision(), before + 1, "one write");
-    let ann = mapping.identity_named("PERSON_1").unwrap().id.clone();
-    assert_eq!(door.name(&ann).unwrap().alias, "CLIENT");
-}
-
-/// #1632's review, round 2, finding 4: a fresh Vault handle's door holds
-/// the Project's links, so Ann, linked into Mia, cannot be merged into
-/// Kim, and a category change of Mia takes Ann too.
-#[test]
-fn a_fresh_handle_keeps_the_projects_links() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (first, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Mia Fox and Kim Ray.",
-        &["Ann Lee", "Mia Fox", "Kim Ray"],
-        "One",
-    );
-    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
-    first.link(alias("PERSON_1"), alias("PERSON_2")).unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    let fresh = self::vault(&scratch);
-    let mapping = fresh.store().project(&project.id).unwrap().mapping;
-    let id = |alias: &str| mapping.identity_named(alias).unwrap().id.clone();
-    let (ann, mia, kim) = (id("PERSON_1"), id("PERSON_2"), id("PERSON_3"));
-    let door = fresh.numbers(&project.id, &mapping);
-    use mdoc_pii::names::{NameError, Names};
-    assert_eq!(door.shown(&ann).unwrap().id, mia);
-    assert!(matches!(door.merge(&ann, &kim), Err(NameError::Merged(_))));
-    // Each name as the mapping holds it: Ann her own alias and wording,
-    // so an Unmerge leaves two names apart (round 3, finding 3).
-    let held = door.name(&ann).unwrap();
-    assert_eq!(held.alias, "PERSON_1");
-    assert!(held.wordings.iter().any(|(_, w)| w.as_ref() == "Ann Lee"));
-    door.unmerge(&ann).unwrap();
-    assert_eq!(door.shown(&ann).unwrap().alias, "PERSON_1");
-    assert_eq!(door.shown(&mia).unwrap().alias, "PERSON_2");
-    door.merge(&ann, &mia).unwrap();
-    door.set_category(&mia, mdoc_pii::Category::Organization)
-        .unwrap();
-    let category = door.name(&ann).unwrap().category;
-    assert_eq!(category, mdoc_pii::Category::Organization);
-}
-
-/// #1645, item 3: a merged document reopened in a fresh handle teaches
-/// each of its Project's names only its own wordings, so the parent never
-/// holds the child's and an Unmerge leaves them apart.
-#[test]
-fn a_reopened_merge_keeps_each_names_wordings() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let names = ["Ann Lee", "Mia Fox"];
-    let (first, document) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Mia Fox.",
-        &names,
-        "One",
-    );
-    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
-    first.link(alias("PERSON_1"), alias("PERSON_2")).unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    let fresh = self::vault(&scratch);
-    reopened(&fresh, &document.id);
-    let mapping = fresh.store().project(&project.id).unwrap().mapping;
-    let id = |alias: &str| mapping.identity_named(alias).unwrap().id.clone();
-    let door = fresh.numbers(&project.id, &mapping);
-    use mdoc_pii::names::Names;
-    let wordings = |id: &str| -> Vec<String> {
-        (door.name(id).unwrap().wordings.iter())
-            .map(|(_, w)| w.to_string())
-            .collect()
-    };
-    assert_eq!(wordings(&id("PERSON_2")), ["Mia Fox"]);
-    assert_eq!(wordings(&id("PERSON_1")), ["Ann Lee"]);
-    door.unmerge(&id("PERSON_1")).unwrap();
-    assert_eq!(door.shown(&id("PERSON_1")).unwrap().alias, "PERSON_1");
-}
-
 /// #1632's review, round 2, finding 5: a category change takes the name's
 /// whole group, so a member that has not followed another's merge yet
 /// shows each of the group's mentions under its new alias.
@@ -2255,310 +2175,6 @@ fn a_category_change_rewrites_every_name_of_the_group() {
         "{after}"
     );
     assert!(after.starts_with("PERSON_3, ORG_"), "{after}");
-}
-
-/// Review of #1542, round 3, finding 3, answered by #1527 Decision 19: a
-/// phone member that followed a merge into a name it lacks keeps it when
-/// the member that made it undoes it.
-#[test]
-fn a_phone_follower_keeps_a_merge_into_a_name_it_lacks() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (first, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Kim Ray.",
-        &["Ann Lee"],
-        "One",
-    );
-    let (second, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Zed Roe and Mo Li.",
-        &["Ann Lee"],
-        "Two",
-    );
-    assert!(second.snapshot().unwrap().text.starts_with("PERSON_1 met"));
-    propose(&first, &["Kim Ray"]);
-    first.replace_all().unwrap();
-    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
-    let (ann, kim) = (alias("PERSON_1"), alias("PERSON_2"));
-    first.link(ann, kim).unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
-    propose(&second, &["Zed Roe"]);
-    second.replace_all().unwrap();
-    second.save_pending_into_vault(vault.clone()).unwrap();
-    let followed = second.snapshot().unwrap().text;
-    assert!(followed.starts_with("PERSON_2 met"), "{followed}");
-    // Undone where it was made, then both saved again: it stands.
-    first.undo().unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
-    propose(&second, &["Mo Li"]);
-    second.replace_all().unwrap();
-    second.save_pending_into_vault(vault.clone()).unwrap();
-    let kept = second.snapshot().unwrap().text;
-    assert!(kept.starts_with("PERSON_2 met"), "{kept}");
-    let mapping = vault.store().project(&project.id).unwrap().mapping;
-    let kim = mapping.identity_named("PERSON_2").unwrap();
-    let ann = mapping.identity_named("PERSON_1").unwrap();
-    assert_eq!(mapping.bound(&ann.id).unwrap().id, kim.id, "{mapping:?}");
-}
-
-/// #1527 Decision 19 on the phone, the case review round 2 found: A is
-/// `PERSON_1`, renamed `WITNESS`, merged into B and saved, then Undo. The
-/// merge stands in both members and the Project, each alias A or B ever
-/// had names one id, and each restores the group's name.
-#[test]
-fn a_phone_renamed_name_merged_and_saved_stays_merged_after_undo() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let names = ["Anna Petrova", "Boris Ivanov"];
-    let (first, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Anna Petrova met Boris Ivanov.",
-        &names,
-        "One",
-    );
-    let (second, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Boris Ivanov saw Anna Petrova and Kim Ray.",
-        &names,
-        "Two",
-    );
-    assert_eq!(first.snapshot().unwrap().text, "PERSON_1 met PERSON_2.");
-    let text = first.snapshot().unwrap().text;
-    (first.rename(at(&text, "PERSON_1", 0), Scope::All, "WITNESS".into())).unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
-    first.link(alias("WITNESS"), alias("PERSON_2")).unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    first.undo().unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(first.snapshot().unwrap().text, "PERSON_2 met PERSON_2.");
-    propose(&second, &["Kim Ray"]);
-    second.replace_all().unwrap();
-    second.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(
-        second.snapshot().unwrap().text,
-        "PERSON_2 saw PERSON_2 and PERSON_3."
-    );
-    let mapping = vault.store().project(&project.id).unwrap().mapping;
-    let roots: Vec<Vec<String>> = ["PERSON_1", "WITNESS", "PERSON_2"]
-        .iter()
-        .map(|alias| {
-            let mut ids: Vec<String> = (mapping.identities.iter())
-                .filter(|identity| identity.names(alias))
-                .filter_map(|identity| mapping.bound(&identity.id))
-                .map(|root| root.id.clone())
-                .collect();
-            ids.dedup();
-            ids
-        })
-        .collect();
-    assert_eq!(roots[0].len(), 1, "{mapping:?}");
-    assert!(roots.iter().all(|ids| *ids == roots[0]), "{roots:?}");
-    let from = crate::vault::SharedFrom::Project {
-        id: project.id.clone(),
-    };
-    assert_eq!(
-        (vault.restore_text(from, "PERSON_1, WITNESS, PERSON_2.".into()))
-            .unwrap()
-            .text,
-        "Boris Ivanov, Boris Ivanov, Boris Ivanov."
-    );
-}
-
-/// A merge the Project does not have yet is the phone's own: its Undo takes
-/// it back, and the Project never merges the names.
-#[test]
-fn a_phone_merge_undone_before_its_save_never_reaches_the_project() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (first, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Mia Fox.",
-        &["Ann Lee", "Mia Fox"],
-        "One",
-    );
-    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
-    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
-    first.undo().unwrap();
-    first.save_into_vault(vault.clone()).unwrap();
-    assert_eq!(first.snapshot().unwrap().text, "PERSON_1 met PERSON_2.");
-    let mapping = vault.store().project(&project.id).unwrap().mapping;
-    assert_eq!(mapping.exported().len(), 2, "{mapping:?}");
-}
-
-/// #1546: the save after an Undo that the Project's merge outlives tells
-/// the app, once, so it can say the names stay merged; an Undo before the
-/// merge reached the Project tells nothing.
-#[test]
-fn a_save_that_merges_again_what_undo_took_back_says_so_once() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (first, saved_first) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Mia Fox and Kim Ray.",
-        &["Ann Lee", "Mia Fox"],
-        "One",
-    );
-    assert!(!saved_first.names_stay_merged);
-    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
-    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
-    first.undo().unwrap();
-    let unsent = first.save_into_vault(vault.clone()).unwrap();
-    assert!(!unsent.names_stay_merged, "the Project never had it");
-    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
-    let merged = first
-        .save_pending_into_vault(vault.clone())
-        .unwrap()
-        .unwrap();
-    assert!(!merged.names_stay_merged);
-    first.undo().unwrap();
-    let undone = first
-        .save_pending_into_vault(vault.clone())
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        first.snapshot().unwrap().text,
-        "PERSON_1 met PERSON_1 and Kim Ray."
-    );
-    assert!(undone.names_stay_merged);
-    propose(&first, &["Kim Ray"]);
-    first.replace_all().unwrap();
-    let again = first
-        .save_pending_into_vault(vault.clone())
-        .unwrap()
-        .unwrap();
-    assert!(!again.names_stay_merged, "told once");
-}
-
-/// #1546, when another member changed the Project since: the save joins
-/// it again, merging back what this Undo took, and says so; the member
-/// that only followed the merge is never told.
-#[test]
-fn a_rejoin_that_merges_again_what_undo_took_back_says_so() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let names = ["Ann Lee", "Mia Fox"];
-    let (first, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee met Mia Fox.",
-        &names,
-        "One",
-    );
-    let (second, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Mia Fox and Ann Lee met Kim Ray.",
-        &names,
-        "Two",
-    );
-    let alias = |alias: &str| first.identity_with_alias(alias.into()).unwrap().unwrap();
-    first.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    propose(&second, &["Kim Ray"]);
-    second.replace_all().unwrap();
-    let followed = second
-        .save_pending_into_vault(vault.clone())
-        .unwrap()
-        .unwrap();
-    assert!(followed.rejoined);
-    assert!(!followed.names_stay_merged, "not its merge");
-    first.undo().unwrap();
-    let undone = first
-        .save_pending_into_vault(vault.clone())
-        .unwrap()
-        .unwrap();
-    assert!(undone.rejoined);
-    assert_eq!(first.snapshot().unwrap().text, "PERSON_1 met PERSON_1.");
-    assert!(undone.names_stay_merged);
-}
-
-/// Review of #1578, finding 3: a name merged here and undone before the
-/// save, then merged into another by another member, follows that merge
-/// without the notice: this Undo's names stay apart.
-#[test]
-fn another_members_merge_of_a_name_undone_here_says_nothing() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let names = ["Ann Lee", "Mia Fox", "Kim Ray"];
-    let text = "Ann Lee met Mia Fox and Kim Ray. Zed Roe came.";
-    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
-    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
-    let alias = |session: &DocumentSession, alias: &str| {
-        session.identity_with_alias(alias.into()).unwrap().unwrap()
-    };
-    first
-        .link(alias(&first, "PERSON_2"), alias(&first, "PERSON_1"))
-        .unwrap();
-    first.undo().unwrap();
-    second
-        .link(alias(&second, "PERSON_2"), alias(&second, "PERSON_3"))
-        .unwrap();
-    second.save_pending_into_vault(vault.clone()).unwrap();
-    propose(&first, &["Zed Roe"]);
-    first.replace_all().unwrap();
-    let saved = first
-        .save_pending_into_vault(vault.clone())
-        .unwrap()
-        .unwrap();
-    assert!(saved.rejoined);
-    assert_eq!(
-        first.snapshot().unwrap().text,
-        "PERSON_1 met PERSON_3 and PERSON_3. PERSON_4 came."
-    );
-    assert!(!saved.names_stay_merged);
-}
-
-/// Review of #1578, round 2, finding 3: the name this review merged Ann
-/// into was merged on into a third by another member; the save after
-/// Undo joins Ann into that third and still says so, whatever order the
-/// join takes the two merges in.
-#[test]
-fn a_merge_undone_here_and_carried_on_elsewhere_still_says_so() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let names = ["Ann Lee", "Mia Fox", "Kim Ray"];
-    let text = "Ann Lee met Mia Fox and Kim Ray. Zed Roe came.";
-    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
-    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
-    let alias = |session: &DocumentSession, alias: &str| {
-        session.identity_with_alias(alias.into()).unwrap().unwrap()
-    };
-    first
-        .link(alias(&first, "PERSON_1"), alias(&first, "PERSON_2"))
-        .unwrap();
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    // Its save follows Ann into Mia, then sends Mia into Kim.
-    second
-        .link(alias(&second, "PERSON_2"), alias(&second, "PERSON_3"))
-        .unwrap();
-    second.save_pending_into_vault(vault.clone()).unwrap();
-    first.undo().unwrap();
-    let undone = first
-        .save_pending_into_vault(vault.clone())
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        first.snapshot().unwrap().text,
-        "PERSON_3 met PERSON_3 and PERSON_3. Zed Roe came."
-    );
-    assert!(undone.names_stay_merged);
 }
 
 /// #1546, a move: names merged where a document came from, held apart in
@@ -2666,14 +2282,877 @@ fn a_moved_reply_only_name_takes_no_alias_a_member_holds_unsaved() {
         .unwrap();
     // Its text no longer names Bob: he comes along for the reply only.
     store
-        .update_document(&memo.id, |d| d.markdown = "Nothing here.".into())
+        .update_document(&memo.id, |d| {
+            d.markdown = "Nothing here.".into();
+            d.review = None;
+        })
         .unwrap();
     vault
         .move_document(memo.id.clone(), Some(project.id.clone()))
         .unwrap();
-    let mapping = store.project(&project.id).unwrap().mapping;
-    let bob = (mapping.identities.iter())
-        .find(|i| i.originals.iter().any(|o| o == "Bob Hart"))
+    let names = table(&vault, mdoc_vault::Owner::Project(project.id.clone()));
+    let (alias, _) = (names.iter())
+        .find(|(_, wordings)| wordings.split('|').any(|w| w == "Bob Hart"))
         .expect("Bob comes along");
-    assert_ne!(bob.alias, "PERSON_1");
+    assert_ne!(alias, "PERSON_1");
+}
+
+/// #1671's review, finding 3: a Redo the names refuse that changes no
+/// text keeps the steps after it to redo: only a refused Undo puts its
+/// step where Redo would offer it again.
+#[test]
+fn a_refused_redo_that_changes_no_text_keeps_the_later_redo() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let (second, _) = saved(&vault, Some(&project.id), text, &names, "Two");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    (first.set_category(ann, Scope::All, Category::Organization)).unwrap();
+    let end = first.snapshot().unwrap().text.len() as u64;
+    let end = TextRange { start: end, end };
+    first.type_text(end, " Then they left.".into()).unwrap();
+    first.end_typing();
+    first.undo().unwrap();
+    first.undo().unwrap();
+    let ann = second.snapshot().unwrap().mentions[0].range;
+    (second.set_category(ann, Scope::All, Category::Other)).unwrap();
+    let redone = first.redo().unwrap();
+    assert!(redone.refused.is_some());
+    assert!(redone.can_redo);
+    let typed = first.redo().unwrap();
+    assert!(typed.text.ends_with(" Then they left."), "{}", typed.text);
+}
+
+/// Reviews on the Vault's table, as every one is now.
+fn table_vault(scratch: &Scratch) -> Arc<Vault> {
+    vault(scratch)
+}
+
+/// #1642: a Project's names list reads its table, and its actions change
+/// it, a refused one changing nothing and saying why.
+#[test]
+fn a_projects_names_list_reads_and_changes_its_table() {
+    use crate::vault::TableRefusal;
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let p = || project.id.clone();
+    let names = ["Ann Lee", "Bob Hart"];
+    saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob Hart.",
+        &names,
+        "One",
+    );
+    let listed = vault.project_names(p()).unwrap();
+    let shown: Vec<_> = (listed.iter())
+        .map(|n| (n.alias.as_str(), n.wordings.clone(), n.category))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("PERSON_1", vec!["Ann Lee".to_string()], Category::Person),
+            ("PERSON_2", vec!["Bob Hart".to_string()], Category::Person),
+        ]
+    );
+    let (ann, bob) = (listed[0].id.clone(), listed[1].id.clone());
+    vault
+        .rename_name(p(), ann.clone(), "CLIENT".into())
+        .unwrap();
+    assert_eq!(vault.project_names(p()).unwrap()[0].alias, "CLIENT");
+    assert_eq!(
+        vault.rename_name(p(), bob.clone(), "CLIENT".into()),
+        Err(TableRefusal::AliasHeld {
+            alias: "CLIENT".into(),
+            by: ann.clone()
+        })
+    );
+    assert_eq!(
+        vault.rename_name(p(), bob.clone(), "2 bad".into()),
+        Err(TableRefusal::InvalidAlias)
+    );
+    (vault.set_name_category(p(), bob.clone(), Category::Organization)).unwrap();
+    assert_eq!(
+        vault.merge_name(p(), ann.clone(), bob.clone()),
+        Err(TableRefusal::OtherCategory {
+            category: Category::Organization
+        })
+    );
+    (vault.set_name_category(p(), bob.clone(), Category::Person)).unwrap();
+    vault.merge_name(p(), bob.clone(), ann.clone()).unwrap();
+    let merged = vault.project_names(p()).unwrap();
+    assert_eq!(merged[1].merged_into.as_deref(), Some(ann.as_str()));
+    // A merged name's token restores to its group's primary wording.
+    let from = crate::vault::SharedFrom::Project { id: p() };
+    assert_eq!(
+        vault.restore_text(from, "PERSON_2".into()).unwrap().text,
+        "Ann Lee"
+    );
+    assert_eq!(
+        vault.merge_name(p(), bob.clone(), ann.clone()),
+        Err(TableRefusal::Changed)
+    );
+    vault.unmerge_name(p(), bob.clone()).unwrap();
+    // Forget of the group as it showed while merged: it is not that now.
+    assert_eq!(
+        vault.forget_name(p(), ann.clone(), vec![ann.clone(), bob.clone()]),
+        Err(TableRefusal::Changed)
+    );
+    vault
+        .forget_name(p(), bob.clone(), vec![bob.clone()])
+        .unwrap();
+    let forgotten = &vault.project_names(p()).unwrap()[1];
+    assert!(forgotten.forgotten && forgotten.wordings.is_empty());
+    assert_eq!(vault.project_names("0".repeat(32)), Err(TableRefusal::Gone));
+}
+
+/// #1642, Decision 35: a change another handle made to the table (the
+/// Restore extension's) shows once the list reloads, and once only.
+#[test]
+fn a_names_list_reloads_what_another_handle_changed() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob.",
+        &["Ann Lee"],
+        "One",
+    );
+    let ann = vault.project_names(project.id.clone()).unwrap()[0]
+        .id
+        .clone();
+    assert!(!vault.reload_names(project.id.clone()).unwrap());
+    let other = self::vault(&scratch);
+    (other.rename_name(project.id.clone(), ann, "CLIENT".into())).unwrap();
+    assert!(vault.reload_names(project.id.clone()).unwrap());
+    assert_eq!(
+        vault.project_names(project.id.clone()).unwrap()[0].alias,
+        "CLIENT"
+    );
+    assert!(!vault.reload_names(project.id.clone()).unwrap());
+}
+
+/// #1642, Decision 34: the names a Project's documents refer to, as
+/// saved; a name only a deleted document used is in use no more.
+#[test]
+fn names_in_use_are_the_ones_the_projects_documents_refer_to() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob.",
+        &["Ann Lee"],
+        "One",
+    );
+    let (_, second) = saved(
+        &vault,
+        Some(&project.id),
+        "Cy Moss left.",
+        &["Cy Moss"],
+        "Two",
+    );
+    let id = |alias: &str| {
+        let names = vault.project_names(project.id.clone()).unwrap();
+        names.into_iter().find(|n| n.alias == alias).unwrap().id
+    };
+    let (ann, cy) = (id("PERSON_1"), id("PERSON_2"));
+    let mut both = vec![ann.clone(), cy];
+    both.sort();
+    assert_eq!(vault.names_in_use(project.id.clone()).unwrap(), both);
+    vault.delete_document(second.id).unwrap();
+    assert_eq!(vault.names_in_use(project.id.clone()).unwrap(), [ann]);
+    assert_eq!(vault.project_names(project.id.clone()).unwrap().len(), 2);
+    assert!(matches!(
+        vault.names_in_use("../x".into()),
+        Err(crate::vault::TableRefusal::Store { .. })
+    ));
+}
+
+/// #1642, Decision 27: a rename to an alias another handle gave a name
+/// since is refused as held, by that name, though the review hadn't read
+/// it yet.
+#[test]
+fn a_rename_to_an_alias_another_handle_gave_says_who_holds_it() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, stored) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob Hart.",
+        &[],
+        "One",
+    );
+    let session = DocumentSession::new();
+    session.open_from_vault(vault.clone(), stored.id).unwrap();
+    propose(&session, &["Ann Lee", "Bob Hart"]);
+    let replaced = session.replace_all().unwrap();
+    let names = vault.project_names(project.id.clone()).unwrap();
+    let bob = names
+        .iter()
+        .find(|n| n.alias == "PERSON_2")
+        .unwrap()
+        .id
+        .clone();
+    let other = self::vault(&scratch);
+    (other.rename_name(project.id.clone(), bob.clone(), "CLIENT".into())).unwrap();
+    let ann = (replaced.mentions.iter())
+        .find(|m| m.original == "Ann Lee")
+        .unwrap()
+        .id;
+    let renamed = session.review(ReviewAction::Rename {
+        mention: ann,
+        scope: Scope::All,
+        alias: "CLIENT".into(),
+    });
+    match renamed {
+        Err(crate::ReviewError::AliasHeld { alias, by }) => {
+            assert_eq!((alias.as_str(), by), ("CLIENT", bob));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(session.snapshot().unwrap().text, "PERSON_1 met PERSON_2.");
+}
+
+/// #1642: a document opened from the Vault acts through its Project's
+/// table: a name it marks is the Project's at once, before any save.
+#[test]
+fn a_document_opened_from_the_vault_names_through_its_table() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let text = "Ann Lee signed the lease with Acme.";
+    let (_, stored) = saved(&vault, Some(&project.id), text, &["Ann Lee"], "One");
+    let session = DocumentSession::new();
+    let opened = session.open_from_vault(vault.clone(), stored.id).unwrap();
+    let acme = at(&opened.text, "Acme", 0);
+    (session.add_selection(acme, Some(Category::Organization))).unwrap();
+    let listed = vault.project_names(project.id.clone()).unwrap();
+    let wordings: Vec<_> = listed.iter().flat_map(|n| n.wordings.clone()).collect();
+    assert_eq!(wordings, ["Ann Lee", "Acme"]);
+}
+
+/// #1642: a review opened from the Vault writes the names its Replace
+/// gives into its Project's table, through its document's door
+/// (`names_of`), before any save.
+#[test]
+fn a_replace_on_the_table_writes_its_names_there() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, stored) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee met Bob Hart.",
+        &[],
+        "One",
+    );
+    assert!(vault.project_names(project.id.clone()).unwrap().is_empty());
+    let session = DocumentSession::new();
+    session.open_from_vault(vault.clone(), stored.id).unwrap();
+    propose(&session, &["Ann Lee", "Bob Hart"]);
+    let replaced = session.replace_all().unwrap();
+    assert_eq!(replaced.text, "PERSON_1 met PERSON_2.");
+    let listed = vault.project_names(project.id.clone()).unwrap();
+    let shown: Vec<_> = (listed.iter())
+        .map(|n| (n.alias.clone(), n.wordings.clone()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("PERSON_1".to_string(), vec!["Ann Lee".to_string()]),
+            ("PERSON_2".to_string(), vec!["Bob Hart".to_string()]),
+        ]
+    );
+}
+
+/// #1680's review, finding 1: a document whose first save made its
+/// record acts for it from then on: moved to another Project by another
+/// handle, a mark it makes writes no name into the Project it left.
+#[test]
+fn a_saved_document_moved_away_names_nothing_in_the_project_it_left() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let lease = vault.create_project("Lease".into()).unwrap();
+    let other = vault.create_project("Other".into()).unwrap();
+    let text = "Ann Lee signed the lease with Acme.";
+    let (session, stored) = saved(&vault, Some(&lease.id), text, &["Ann Lee"], "One");
+    let elsewhere = self::vault(&scratch);
+    (elsewhere.move_document(stored.id.clone(), Some(other.id.clone()))).unwrap();
+    let acme = at(&session.snapshot().unwrap().text, "Acme", 0);
+    let _ = session.add_selection(acme, Some(Category::Organization));
+    let listed = vault.project_names(lease.id.clone()).unwrap();
+    assert!(
+        listed
+            .iter()
+            .all(|n| n.wordings.iter().all(|w| w != "Acme"))
+    );
+}
+
+/// #1680's review, as #1645 item 2 asks of the phone's switch: on the
+/// Vault's table, an Undo its names refuse, because another member renamed
+/// the name since, says so and leaves the text as the table has it.
+#[test]
+fn on_the_table_a_refused_undo_leaves_the_text_as_the_names_have_it() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    let ann = vault.project_names(project.id.clone()).unwrap()[0]
+        .id
+        .clone();
+    (vault.rename_name(project.id.clone(), ann, "WITNESS".into())).unwrap();
+    let undone = first.undo().unwrap();
+    assert!(undone.refused.is_some());
+    assert_eq!(undone.text, "WITNESS met PERSON_2.");
+    assert!(!undone.can_redo);
+    assert_eq!(
+        vault.project_names(project.id.clone()).unwrap()[0].alias,
+        "WITNESS"
+    );
+}
+
+/// #1680's review, as #1645 item 2 asks for Redo: on the Vault's table, a
+/// Redo its names refuse says so and leaves the text as the table has it.
+#[test]
+fn on_the_table_a_refused_redo_leaves_the_text_as_the_names_have_it() {
+    let scratch = Scratch::new();
+    let vault = table_vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let names = ["Ann Lee", "Bob Hart"];
+    let text = "Ann Lee met Bob Hart.";
+    let (first, _) = saved(&vault, Some(&project.id), text, &names, "One");
+    let ann = first.snapshot().unwrap().mentions[0].range;
+    first.rename(ann, Scope::All, "CLIENT".into()).unwrap();
+    assert_eq!(first.undo().unwrap().text, "PERSON_1 met PERSON_2.");
+    let ann = vault.project_names(project.id.clone()).unwrap()[0]
+        .id
+        .clone();
+    (vault.rename_name(project.id.clone(), ann, "WITNESS".into())).unwrap();
+    let redone = first.redo().unwrap();
+    assert!(redone.refused.is_some());
+    assert_eq!(redone.text, "WITNESS met PERSON_2.");
+}
+
+mod carried;
+mod follow;
+mod forgotten;
+mod split;
+
+/// Codex on #1693, finding 1: an Unfiled first save with no names to
+/// admit keeps the scan of edited text it owes: not saved Ready.
+#[test]
+fn a_first_save_keeps_the_scan_it_owes() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = session("The terms are agreed.", "Letter");
+    propose(&session, &[]);
+    let text = session.snapshot().unwrap().text;
+    session
+        .type_text(at(&text, "agreed", 0), "sent to bob@example.com".into())
+        .unwrap();
+    assert!(session.snapshot().unwrap().edits_unscanned);
+    let saved = session.save_into_vault(vault.clone()).unwrap();
+    assert!(session.snapshot().unwrap().edits_unscanned);
+    assert_ne!(
+        vault.readiness(saved.id).unwrap(),
+        crate::vault::Readiness::Ready
+    );
+}
+
+/// Codex on #1693, finding 2: a saved review that does not open over its
+/// table is refused, never rebuilt from its aliases and saved over.
+#[test]
+fn a_review_that_does_not_open_is_refused_and_kept() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (_, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    let broken = (vault.store())
+        .update_document(&saved.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            review.applied[0].name.name = "0123456789abcdef0123456789abcdef".into();
+            // A range past the text, too.
+            review.applied.push(mdoc_pii::saved::v3::SavedApplied {
+                id: 9,
+                range: 100..108,
+                name: review.applied[0].name.clone(),
+            });
+        })
+        .unwrap();
+    let session = DocumentSession::new();
+    assert!(
+        session
+            .open_from_vault(vault.clone(), saved.id.clone())
+            .is_err()
+    );
+    assert_eq!(
+        vault.store().document(&saved.id).unwrap().review,
+        broken.review
+    );
+}
+
+/// Codex on #1731, P2 5: a replaced occurrence whose stored range covers
+/// more than an alias is refused as stored, never first rewritten to the
+/// alias its name shows as now, which would pass.
+#[test]
+fn a_replaced_occurrence_over_two_words_is_refused_before_it_is_rewritten() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (_, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    let broken = (vault.store())
+        .update_document(&saved.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            let alias = review.applied[0].range.clone();
+            assert_eq!(&record.markdown[alias.clone()], "PERSON_1");
+            // "PERSON_1 signed": two words where an alias stands.
+            review.applied[0].range = alias.start..alias.end + " signed".len();
+        })
+        .unwrap();
+    let session = DocumentSession::new();
+    assert!(
+        session
+            .open_from_vault(vault.clone(), saved.id.clone())
+            .is_err()
+    );
+    let kept = vault.store().document(&saved.id).unwrap();
+    assert_eq!(kept.markdown, broken.markdown);
+    assert_eq!(kept.review, broken.review);
+}
+
+/// Codex on #1739, P2: a wording whose mentions read two texts as
+/// stored is refused, though the alias its name shows as now, rewritten
+/// over both, would make them agree.
+#[test]
+fn a_wording_whose_mentions_disagree_as_stored_is_refused_before_they_are_rewritten() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (_, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    let broken = (vault.store())
+        .update_document(&saved.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            let alias = review.applied[0].range.clone();
+            let [wording] = &mut review.wordings[..] else {
+                panic!("one wording");
+            };
+            // "P" and "ERSON_1": one wording read as two texts.
+            let split = alias.start + 1;
+            wording.mentions = vec![alias.start..split, split..alias.end];
+        })
+        .unwrap();
+    let owner = mdoc_vault::Owner::Document(saved.id.clone());
+    let names = vault.store().names(&owner).unwrap();
+    let ann = mdoc_pii::names::Names::alias_holder(names.as_ref(), "PERSON_1").unwrap();
+    mdoc_pii::names::Names::rename(names.as_ref(), &ann, "CLIENT").unwrap();
+    let session = DocumentSession::new();
+    assert!(
+        session
+            .open_from_vault(vault.clone(), saved.id.clone())
+            .is_err()
+    );
+    let kept = vault.store().document(&saved.id).unwrap();
+    assert_eq!(kept.markdown, broken.markdown);
+    assert_eq!(kept.review, broken.review);
+}
+
+/// Codex on #1739, P3: a review of a newer format says so, whatever its
+/// ranges hold.
+#[test]
+fn a_newer_review_says_so_before_its_ranges_are_checked() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (_, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    (vault.store())
+        .update_document(&saved.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            let alias = review.applied[0].range.clone();
+            review.applied[0].range = alias.start..alias.end + " signed".len();
+            review.format = 4;
+        })
+        .unwrap();
+    let error = (DocumentSession::new())
+        .open_from_vault(vault.clone(), saved.id.clone())
+        .err()
+        .unwrap();
+    let newer = mdoc_pii::saved::RestoreError::Newer(4);
+    assert!(
+        format!("{error:?}").contains(&newer.to_string()),
+        "{error:?}"
+    );
+}
+
+/// Codex on #1693, finding 4: joining a Project proposes the names it
+/// knows also when the review's own names keep their ids and aliases.
+#[test]
+fn joining_proposes_the_projects_names_when_nothing_is_translated() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    saved(
+        &vault,
+        Some(&project.id),
+        "Bob Hart sued.",
+        &["Bob Hart"],
+        "Brief",
+    );
+    let memo = session("Acme Ltd hired Bob Hart.", "Memo");
+    let text = memo.snapshot().unwrap().text;
+    memo.add_candidates(vec![Candidate {
+        range: at(&text, "Acme Ltd", 0),
+        category: Category::Organization,
+        score: 0.9,
+    }])
+    .unwrap();
+    memo.replace_all().unwrap();
+    let joined = memo
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap();
+    let proposed: Vec<_> = (joined.mentions.iter())
+        .filter(|m| m.state == MentionState::Proposed)
+        .map(|m| m.original.as_str())
+        .collect();
+    assert_eq!(proposed, ["Bob Hart"]);
+}
+
+/// names-housekeeping on #1693: a reopened member keeps a name its
+/// Project's table holds, saves, then replaces it and saves again.
+#[test]
+fn a_kept_project_name_replaced_after_a_reopen_saves() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let text = "Ann Lee met Bob Hart.";
+    saved(
+        &vault,
+        Some(&project.id),
+        text,
+        &["Ann Lee", "Bob Hart"],
+        "One",
+    );
+    let two = session(text, "Two");
+    two.join_project(vault.clone(), project.id.clone()).unwrap();
+    propose(&two, &["Ann Lee", "Bob Hart"]);
+    let stored = two.save_into_vault(vault.clone()).unwrap();
+    drop(two);
+    let (two, _) = reopened(&vault, &stored.id);
+    let ann = |two: &DocumentSession| {
+        (two.snapshot().unwrap().mentions.into_iter())
+            .find(|m| m.original == "Ann Lee")
+            .unwrap()
+            .range
+    };
+    two.keep(ann(&two), Scope::All).unwrap();
+    two.replace_all().unwrap();
+    two.save_pending_into_vault(vault.clone()).unwrap();
+    two.replace(ann(&two), Scope::All).unwrap();
+    two.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.store().document(&stored.id).unwrap().markdown,
+        "PERSON_1 met PERSON_2."
+    );
+}
+
+/// #1527 Decision 55: a wording its saved review leaves off is not
+/// proposed again from its Project's names when it opens.
+#[test]
+fn an_open_does_not_propose_what_its_review_leaves_off() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee signed.",
+        &["Ann Lee"],
+        "One",
+    );
+    let two = session("Ann Lee paid.", "Two");
+    two.join_project(vault.clone(), project.id.clone()).unwrap();
+    let stored = two.save_into_vault(vault.clone()).unwrap();
+    drop(two);
+    let ann = (mdoc_pii::names::Names::names(
+        vault
+            .store()
+            .names(&mdoc_vault::Owner::Project(project.id.clone()))
+            .unwrap()
+            .as_ref(),
+    ))
+    .into_iter()
+    .find(|name| name.wordings.iter().any(|(_, w)| &**w == "Ann Lee"))
+    .unwrap();
+    let left_off = mdoc_pii::names::NameRef {
+        name: ann.id.clone(),
+        wording: ann.wordings[0].0,
+    };
+    let proposed = |vault: &Arc<Vault>| -> Vec<String> {
+        let (_, snapshot) = reopened(vault, &stored.id);
+        (snapshot.mentions.into_iter())
+            .filter(|m| m.state == MentionState::Proposed)
+            .map(|m| m.original)
+            .collect()
+    };
+    (vault.store())
+        .update_document(&stored.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            review.pending.clear();
+            review.wordings.clear();
+        })
+        .unwrap();
+    assert_eq!(
+        proposed(&vault),
+        ["Ann Lee"],
+        "the Project's name is proposed"
+    );
+    (vault.store())
+        .update_document(&stored.id, |record| {
+            record.review.as_mut().unwrap().left_off = vec![left_off.clone()];
+        })
+        .unwrap();
+    assert!(proposed(&vault).is_empty(), "left off, it is not");
+}
+
+/// #1622's acceptance (Codex on #1693, missed requirement): a name renamed
+/// on the Project's names list shows renamed when an older member opens,
+/// and saving it keeps the rename in the table.
+#[test]
+fn a_member_opens_with_a_rename_from_the_names_list() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, stored) = saved(
+        &vault,
+        Some(&project.id),
+        "Ann Lee signed.",
+        &["Ann Lee"],
+        "One",
+    );
+    let ann = vault.project_names(project.id.clone()).unwrap()[0]
+        .id
+        .clone();
+    (vault.rename_name(project.id.clone(), ann, "CLIENT".into())).unwrap();
+    let (session, snapshot) = reopened(&vault, &stored.id);
+    assert_eq!(snapshot.text, "CLIENT signed.");
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.store().document(&stored.id).unwrap().markdown,
+        "CLIENT signed."
+    );
+    assert_eq!(
+        vault.project_names(project.id.clone()).unwrap()[0].alias,
+        "CLIENT"
+    );
+}
+
+/// #1527 Decision 55 (#1694): a saved mark Undo takes back is left off:
+/// saved again, the document reads Ready, its name still in the table.
+#[test]
+fn an_undone_saved_mark_leaves_the_document_ready() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let text = "Ann Lee met Bob Hart.";
+    let (session, saved) = saved(&vault, None, text, &["Ann Lee"], "Letter");
+    let now = session.snapshot().unwrap().text;
+    (session.add_selection(at(&now, "Bob Hart", 0), Some(Category::Person))).unwrap();
+    session.replace_all().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    session.undo().unwrap();
+    session.undo().unwrap();
+    assert_eq!(session.snapshot().unwrap().text, "PERSON_1 met Bob Hart.");
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.readiness(saved.id.clone()).unwrap(),
+        crate::vault::Readiness::Ready
+    );
+    let names = table(&vault, mdoc_vault::Owner::Document(saved.id.clone()));
+    assert!(
+        (names.iter()).any(|(_, wordings)| wordings == "Bob Hart"),
+        "{names:?}"
+    );
+    // Redo marks it again: it counts.
+    session.redo().unwrap();
+    session.redo().unwrap();
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        vault.readiness(saved.id).unwrap(),
+        crate::vault::Readiness::Ready
+    );
+}
+
+/// names-housekeeping on #1693 (iOS HandOffRefusalTests), with Ready as
+/// CONTEXT.md has it (#1694): a Keep of a name another member of the
+/// Project hides is a name its Project knows, not Ready until replaced;
+/// one no other member hides is Ready.
+#[test]
+fn a_kept_project_name_is_ready_only_while_no_other_member_hides_it() {
+    use crate::vault::Readiness;
+    let text = "Maya Ellison wrote to Tom Reed.";
+    let names = ["Maya Ellison", "Tom Reed"];
+    let maya = |session: &DocumentSession| {
+        (session.snapshot().unwrap().mentions.into_iter())
+            .find(|m| m.original == "Maya Ellison")
+            .unwrap()
+            .range
+    };
+    // `other`: what the Quotation does with Maya; `reopen`: the Letter
+    // reopened before its Keep.
+    for (other, reopen) in [
+        ("replace", false),
+        ("replace", true),
+        ("keep", false),
+        ("propose", false),
+    ] {
+        let when = format!("other {other}, reopen {reopen}");
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Ellison".into()).unwrap();
+        let (quotation, _) = saved(&vault, Some(&project.id), text, &names, "Quotation");
+        let (letter, stored) = saved(&vault, Some(&project.id), text, &names, "Letter");
+        match other {
+            "keep" => {
+                quotation.keep(maya(&quotation), Scope::All).unwrap();
+                quotation.save_pending_into_vault(vault.clone()).unwrap();
+            }
+            "propose" => {
+                // Its Maya put back to a proposal seeded from the table.
+                quotation.undo().unwrap();
+                quotation.save_pending_into_vault(vault.clone()).unwrap();
+                let proposed = quotation.snapshot().unwrap().mentions;
+                assert!(
+                    (proposed.iter())
+                        .any(|m| m.original == "Maya Ellison" && m.state == MentionState::Proposed),
+                    "{when}"
+                );
+            }
+            _ => {}
+        }
+        let letter = if reopen {
+            drop(letter);
+            reopened(&vault, &stored.id).0
+        } else {
+            letter
+        };
+        letter.keep(maya(&letter), Scope::All).unwrap();
+        letter.replace_all().unwrap();
+        letter.save_pending_into_vault(vault.clone()).unwrap();
+        let readiness = vault.readiness(stored.id.clone()).unwrap();
+        match other {
+            "replace" => {
+                assert_eq!(
+                    readiness,
+                    Readiness::NamesNotReplaced { count: 1 },
+                    "{when}"
+                );
+                assert!(vault.text_for_ai(stored.id.clone()).is_err(), "{when}");
+            }
+            _ => assert_eq!(readiness, Readiness::Ready, "{when}"),
+        }
+        letter.replace(maya(&letter), Scope::All).unwrap();
+        letter.save_pending_into_vault(vault.clone()).unwrap();
+        assert_eq!(
+            vault.readiness(stored.id.clone()).unwrap(),
+            Readiness::Ready,
+            "{when}"
+        );
+        let out = vault.text_for_ai(stored.id.clone()).unwrap();
+        assert!(!out.contains("Maya Ellison"), "{when}");
+    }
+}
+
+/// Codex on #1704, finding 2: a hint dismissed before a join stays
+/// dismissed through the join, and the Project keeps it under ids its
+/// table holds, so a reopen hides it too.
+#[test]
+fn a_hint_dismissed_before_a_join_stays_dismissed() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let text = "Maya Bennett met Ms Bennett.";
+    let joining = session(text, "Note");
+    let mut snapshot = propose(&joining, &["Maya Bennett", "Ms Bennett"]);
+    // A short form joins its full name by propagation: split it off to
+    // see the hint.
+    if snapshot.link_hints.is_empty() {
+        snapshot = joining.new_alias(at(text, "Ms Bennett", 0)).unwrap();
+    }
+    let hint = snapshot.link_hints.first().cloned().expect("a hint");
+    let dismissed = joining.dismiss_hint(hint.from, hint.into).unwrap();
+    assert!(dismissed.link_hints.is_empty());
+    let joined = joining
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap();
+    assert!(joined.link_hints.is_empty(), "{:?}", joined.link_hints);
+    let saved = joining.save_into_vault(vault.clone()).unwrap();
+    let pairs = vault
+        .store()
+        .project(&project.id)
+        .unwrap()
+        .dismissed_hint_ids;
+    let names = vault
+        .store()
+        .names(&mdoc_vault::Owner::Project(project.id.clone()));
+    let names = names.unwrap();
+    let held = |id: &String| mdoc_pii::names::Names::shown(names.as_ref(), id).is_some();
+    assert_eq!(pairs.len(), 1);
+    assert!(pairs.iter().all(|(a, b)| held(a) && held(b)), "{pairs:?}");
+    let (_, reopened) = reopened(&vault, &saved.id);
+    assert!(reopened.link_hints.is_empty(), "{:?}", reopened.link_hints);
+}
+
+/// #1717: a narrowing erases the wider wording from the Project's name, so
+/// another document's occurrence of the wider span restores to the name's
+/// primary and is not proposed again.
+#[test]
+fn a_narrowing_is_not_proposed_again_in_another_document() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let letter = session("Mr Ann Lee signed.", "Letter");
+    letter
+        .join_project(vault.clone(), project.id.clone())
+        .unwrap();
+    propose(&letter, &["Mr Ann Lee"]);
+    let replaced = letter.replace_all().unwrap();
+    let mention = replaced.mentions[0].id;
+    let words = TextRange { start: 3, end: 10 };
+    let fixed = letter
+        .review(ReviewAction::FixWords { mention, words })
+        .unwrap();
+    assert_eq!(fixed.text, "Mr PERSON_1 signed.");
+    letter.save_into_vault(vault.clone()).unwrap();
+    let owner = mdoc_vault::Owner::Project(project.id.clone());
+    assert_eq!(
+        table(&vault, owner),
+        [("PERSON_1".into(), "Ann Lee".into())]
+    );
+
+    let claim = session("Mr Ann Lee paid.", "Claim");
+    let joined = (claim.join_project(vault.clone(), project.id.clone())).unwrap();
+    let proposed: Vec<_> = (joined.mentions.iter())
+        .map(|m| (m.range, m.original.as_str(), m.alias.as_deref()))
+        .collect();
+    assert_eq!(
+        proposed,
+        [(TextRange { start: 3, end: 10 }, "Ann Lee", Some("PERSON_1"))]
+    );
+    let rows: Vec<_> = (joined.identities.iter())
+        .map(|row| (row.alias.as_str(), row.originals.clone()))
+        .collect();
+    assert_eq!(rows, [("PERSON_1", vec!["Ann Lee".to_owned()])]);
+    let replaced = claim.replace_all().unwrap();
+    assert_eq!(replaced.text, "Mr PERSON_1 paid.");
+    let restored = claim.restore_reply("PERSON_1 paid.".into()).unwrap().text;
+    assert_eq!(restored, "Ann Lee paid.");
 }

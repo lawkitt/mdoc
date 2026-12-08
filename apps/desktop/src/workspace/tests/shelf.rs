@@ -266,6 +266,61 @@ fn a_document_moved_out_of_a_deleted_project_is_ready_once_opened(cx: &mut TestA
     );
 }
 
+/// Done when (#1527 Decision 55): a saved mark taken back by Undo leaves
+/// its wording off: autosaved, the document reads Ready, and the Project's
+/// table still has the name.
+#[gpui::test]
+fn an_undone_saved_mark_autosaves_ready_with_the_name_kept(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot(cx, Session::default());
+    let text = "Anna Petrova wrote about the lease.";
+    let letter = open_applied(&tabs, cx, dir.path(), "letter.md", text, &[]);
+    let project = new_project(&tabs, cx, letter);
+    let view = active(&tabs, cx);
+    view.update_in(cx, |view, window, cx| {
+        view.pii.set_reviewing(true);
+        // Scanned: a document with nothing left to replace is reviewed.
+        view.pii
+            .add_scan(mdoc_store::settings::PiiConfig::default());
+        view.editor.update(cx, |editor, cx| {
+            editor.set_selection(0.."Anna Petrova".len(), cx)
+        });
+        view.add_manual_candidate(Some(Person), window, cx);
+        view.apply_all_pii(&PiiApplyAll, window, cx);
+    });
+    cx.run_until_parked();
+    written(cx);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(letter, cx).unwrap());
+    let readiness =
+        |cx: &mut VisualTestContext| vault(&tabs, cx).readiness(document.as_str()).unwrap();
+    assert_eq!(readiness(cx), mdoc_vault::Readiness::Ready);
+    // Its Replace undone, then its mark.
+    for _ in 0..2 {
+        view.update_in(cx, |view, window, cx| {
+            view.editor
+                .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+        });
+        cx.run_until_parked();
+    }
+    written(cx);
+    assert!(
+        view.read_with(cx, |view, cx| view
+            .editor
+            .read(cx)
+            .text()
+            .contains("Anna Petrova")),
+        "the Undo took the mark back"
+    );
+    assert_eq!(readiness(cx), mdoc_vault::Readiness::Ready);
+    let names = table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(project));
+    assert!(
+        names
+            .iter()
+            .any(|name| name.originals.iter().any(|o| &**o == "Anna Petrova")),
+        "the table keeps the name"
+    );
+}
+
 /// Done when: a name another document adds to the Project takes a row off
 /// ready without touching its file, and a shelf opened before hands out
 /// nothing for it.
@@ -322,7 +377,7 @@ fn a_name_another_document_adds_takes_a_row_off_ready(cx: &mut TestAppContext) {
     );
     move_tab(&tabs, cx, memo, Some(&project));
     written(cx);
-    let names = vault.project(&project).unwrap().mapping.exported();
+    let names = table_names(&vault, mdoc_vault::Owner::Project(project.clone()));
     assert!(
         names
             .iter()
@@ -555,8 +610,8 @@ fn a_stored_row_waits_for_its_projects_unwritten_names(cx: &mut TestAppContext) 
     };
     assert_eq!(state(cx), Readiness::Ready);
 
-    // The memo names Boris Ivanov: its mapping change waits to be folded
-    // into the Project, then the Project's write.
+    // The memo names Boris Ivanov: its review waits to be written, and
+    // the Project's lists with it.
     let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
         let text = view.editor.read(cx).text().to_owned();

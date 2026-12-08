@@ -22,7 +22,7 @@ pub(in crate::workspace) struct Export {
 #[cfg(test)]
 pub(in crate::workspace) struct ExportSeen {
     pub(in crate::workspace) folder: PathBuf,
-    pub(in crate::workspace) names: Vec<mdoc_pii::restore::ExportedIdentity>,
+    pub(in crate::workspace) names: Vec<mdoc_pii::names::NameView>,
     /// Each member's id, title, Markdown and notes.
     pub(in crate::workspace) documents: Vec<(String, String, String, String)>,
 }
@@ -121,16 +121,6 @@ impl Workspace {
                 self.run_notes_save(&document, window, cx);
             }
         }
-        let names_due = self.project_ui.is_unwritten(&project)
-            || self.document_writer.has(&Target::Project(project.clone()));
-        if names_due {
-            match self.write_now(&vault, &[Some(project.clone())]) {
-                Ok(()) => {
-                    self.project_ui.take_unwritten(&project);
-                }
-                Err(_) => self.project_ui.mark_unwritten(&project),
-            }
-        }
         // A member whose write failed would export an older revision:
         // nothing is exported, and the notice says which.
         let unsaved = self.project_unsaved(&project, cx);
@@ -177,9 +167,9 @@ impl Workspace {
 
     /// What of Project `project` the window holds that the Vault doesn't:
     /// its open members whose text, review or notes are not written, by
-    /// name, and "its names" when the Project's own write failed.
+    /// name.
     fn project_unsaved(&self, project: &str, cx: &gpui::App) -> Vec<String> {
-        let mut unsaved: Vec<String> = (self.open_members(project, cx).into_iter())
+        let unsaved: Vec<String> = (self.open_members(project, cx).into_iter())
             .filter_map(|id| {
                 let view = self.tabs.get(id)?.view()?.read(cx);
                 let behind = self.tabs.unsaved.contains(&id)
@@ -189,9 +179,6 @@ impl Workspace {
                 behind.then(|| text::quoted(view.display_name()))
             })
             .collect();
-        if self.project_ui.is_unwritten(project) {
-            unsaved.push(text::ITS_NAMES.into());
-        }
         unsaved
     }
 
@@ -199,8 +186,8 @@ impl Workspace {
     /// while the job still holds the queue.
     #[cfg(test)]
     fn saw_export(&mut self, vault: &mdoc_vault::Vault, project: &str, folder: PathBuf) {
-        let names = (vault.project(project))
-            .map(|project| project.mapping.exported())
+        let names = (vault.names(&mdoc_vault::Owner::Project(project.to_string())))
+            .map(|names| names.table().views())
             .unwrap_or_default();
         let documents = (vault.documents_in(Some(project)).into_iter())
             .filter_map(|summary| vault.document(&summary.id).ok())

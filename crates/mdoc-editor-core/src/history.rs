@@ -261,6 +261,38 @@ mod tests {
     }
 
     #[test]
+    fn a_correction_after_undo_keeps_redo_and_is_what_undo_stores() {
+        let mut h = History::default();
+        h.record("", 0, &(0..0), "\n");
+        h.record("\n", 1, &(1..1), "\n");
+        let top = h.history_id();
+        let back = h.undo("\n\n", 2).unwrap();
+        assert_eq!(back.content, "\n");
+        let at = h.history_id();
+        let _ = h.take_transaction(1);
+        // The host corrects the text Undo brought back: a new state, no
+        // undo point, Redo kept.
+        h.advance(vec![SourceEdit {
+            range: 0..1,
+            new_len: 2,
+        }]);
+        h.set_last_edit(EditKind::Other);
+        let corrected = h.history_id();
+        assert_ne!(corrected, at);
+        let tx = h.take_transaction(2).unwrap();
+        assert_eq!((tx.changes[0].before, tx.changes[0].after), (at, corrected));
+        assert!(!tx.retained.contains(&at));
+        assert!(h.can_redo());
+        let fwd = h.redo("x\n", 2).unwrap();
+        assert_eq!(fwd.history_id, top);
+        let again = h.undo("\n\n", 2).unwrap();
+        assert_eq!(
+            (again.content.as_str(), again.history_id),
+            ("x\n", corrected)
+        );
+    }
+
+    #[test]
     fn deletes_coalesce_and_a_gap_breaks_typing() {
         let mut h = History::default();
         h.record("abc", 3, &(2..3), "");

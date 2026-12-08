@@ -18,8 +18,6 @@ pub(crate) const MOVING: &str = "The AI reply was not saved: its document is mov
 pub(crate) fn reply_to(title: impl Display) -> String {
     format!("Reply to {title}")
 }
-/// Why a reply waits: its Project's names.
-pub(crate) const PROJECT_NAMES_UNSAVED: &str = "its Project's names are not saved yet";
 /// Why a reply waits: its document's names.
 pub(crate) const DOCUMENT_NAMES_UNSAVED: &str = "its document's names are not saved yet";
 /// Why a reply was not saved: its document's write failed with `error`.
@@ -37,13 +35,6 @@ pub(crate) fn could_not_save(why: impl Display) -> String {
 
 // Promote to Document.
 
-/// The notice when Promote stopped at the Project's names, with `error`.
-pub(crate) fn names_not_saved_for_promote(error: impl Display) -> String {
-    format!(
-        "Could not promote the AI reply: its Project's names could not be saved. \
-         {error}"
-    )
-}
 /// Why a promoted document can't be opened: its id.
 pub(crate) const INVALID_ID: &str = "Invalid id.";
 /// The notice when Promote failed with `error`.

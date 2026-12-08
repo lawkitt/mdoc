@@ -285,6 +285,32 @@ fn a_rename_confirmed_with_apply_is_one_entry_naming_both(cx: &mut gpui::TestApp
     });
 }
 
+/// #1670's review, finding 4: a pending mention given another name and
+/// applied in one action is saved under that name.
+#[gpui::test]
+fn a_mention_assigned_and_applied_at_once_is_saved_under_its_name(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, seed);
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        let maya = (app.pii.review.variants().iter())
+            .find(|v| v.original.as_ref() == "Maya Bennett")
+            .unwrap()
+            .id;
+        let carter = identity(app, "Ms Carter");
+        let action = MappingAction::AssignCandidate(maya, 0..12, Some(carter));
+        let ranges = Applying::Ranges([(0, 12)].into());
+        app.change_mapping_with_apply(action, ranges, cx);
+        assert!(app.pii.error.is_none(), "{:?}", app.pii.error);
+        let review = &app.pii.review;
+        let key = review.identity(carter).unwrap().key.clone();
+        let text = app.editor.read(cx).text().to_owned();
+        let saved = review.save_names(&text).unwrap();
+        let first = saved.applied.iter().find(|a| a.range.start == 0).unwrap();
+        assert_eq!(first.name.name, key);
+    });
+}
+
 #[gpui::test]
 fn re_choosing_the_current_category_makes_no_step_and_no_entry(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);

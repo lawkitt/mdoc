@@ -74,12 +74,11 @@ protocol Library: AnyObject, Sendable {
     /// New Project: an empty Project named `name`, trimmed; a blank name is
     /// refused.
     func createProject(named name: String) throws -> ProjectSummary
-    /// A Project page's names and its Always and Never lists.
+    /// A Project page's Always and Never lists.
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails
-    /// A Project's names for its page's list: read-only, from the
-    /// `projectDetails` the page read already, until #1642 puts them on
-    /// the Vault's table.
-    func projectNames(_ projectID: ProjectID, details: ProjectDetails) -> any ProjectNames
+    /// A Project's names for its page's list, on the Vault's table
+    /// (`CoreNames`).
+    func projectNames(_ projectID: ProjectID) -> any ProjectNames
     /// Deletes a Project with its own AI replies; its documents go to
     /// Unfiled or are deleted, as `documents` says. A document open in
     /// this run follows: moved, it opens again in Unfiled; deleted, nothing
@@ -99,12 +98,8 @@ protocol Library: AnyObject, Sendable {
 
 /// How a save that followed review taps went (`Library.observeSaves`).
 enum SaveEvent: Sendable {
-    /// Saved. `rejoined`: another document changed the Project meanwhile, and
-    /// joining it again may have renumbered this one's aliases.
-    case saved(DocumentID, rejoined: Bool)
-    /// The save merged again names an Undo here took apart: the Project
-    /// has their merge and keeps it (#1527 Decision 19).
-    case namesStayMerged(DocumentID)
+    /// Saved.
+    case saved(DocumentID)
     /// Not saved, and still to save.
     case failed(DocumentID, CoreError)
 }
@@ -124,9 +119,7 @@ extension Library {
     func discardIfEmpty(_ document: DocumentID) throws -> Bool { false }
     func createProject(named name: String) throws -> ProjectSummary { throw CoreError.noProject }
     func projectDetails(_ projectID: ProjectID) throws -> ProjectDetails { throw CoreError.noProject }
-    func projectNames(_ projectID: ProjectID, details: ProjectDetails) -> any ProjectNames {
-        ReadOnlyNames(details.names)
-    }
+    func projectNames(_ projectID: ProjectID) -> any ProjectNames { NoNames() }
     func deleteProject(_ projectID: ProjectID, documents: ProjectDeletion) throws { throw CoreError.noProject }
     func deleteDocuments(_ documents: [DocumentID]) throws {
         for document in documents { try deleteDocument(document) }
@@ -181,6 +174,12 @@ protocol DocumentSession: AnyObject, Sendable {
     /// Saves now what review taps left for their save (ADR 0104): before
     /// the document is left for another, or mdoc leaves the foreground.
     func saveChanges() throws
+    /// The open document follows its Project's names as stored now: a
+    /// rename, merge, Unmerge or Forget made since, here or through another
+    /// handle such as the Restore extension, shows in its text as one edit
+    /// outside Undo; its edits, Undo and what it leaves off stay (#1696).
+    /// Nil when the names didn't change.
+    func followNames() throws -> DocumentSnapshot?
     /// Saves `reply` in the Vault as an AI Reply to text shared from this
     /// document (its Project's, or its own while Unfiled) and shows it in
     /// the Reply pane, restored.
@@ -333,6 +332,8 @@ struct Core: Sendable {
 
 extension DocumentSession {
     func takeUnlockedDocx() -> UnlockedDocx? { nil }
+
+    func followNames() throws -> DocumentSnapshot? { nil }
 
     func notes() -> String { "" }
 

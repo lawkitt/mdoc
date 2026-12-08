@@ -12,7 +12,8 @@ use std::{collections::HashMap, sync::Arc};
 /// changes, and a name is never removed.
 pub type NameId = String;
 /// A wording's number: its index among its name's wordings. Wordings are
-/// appended only, and an erased slot is never refilled.
+/// appended only, and an erased slot is never refilled, except by the
+/// Undo of the Adjust Words that erased it.
 pub type WordingNo = u32;
 
 /// One wording of one name: what an occurrence restores to.
@@ -82,7 +83,7 @@ impl std::fmt::Display for NameError {
             Self::Merged(id) => write!(f, "name {id} is merged into another"),
             Self::SameGroup => f.write_str("the names already show as one"),
             Self::NotMerged => f.write_str("the name is not merged"),
-            Self::NoWording => f.write_str("a new name needs a wording"),
+            Self::NoWording => f.write_str("a name needs a wording"),
             Self::OtherCategory => f.write_str("the names differ in category"),
             Self::Changed => f.write_str("the names changed since"),
             Self::Gone => f.write_str("the names' owner is gone"),
@@ -164,15 +165,23 @@ pub enum NameStepKind {
         name: NameId,
         from: NameId,
     },
+    /// Adjust Words' narrowing erased `text`, which `name` held as number
+    /// `wording`: `undo` puts the text back in that slot.
+    Erase {
+        name: NameId,
+        wording: WordingNo,
+        text: String,
+    },
 }
 
 impl NameStepKind {
     /// The names the step checks, which its `undo` and `redo` change.
     pub fn names(&self) -> Vec<&NameId> {
         match self {
-            Self::Rename { name, .. } | Self::Merge { name, .. } | Self::Unmerge { name, .. } => {
-                vec![name]
-            }
+            Self::Rename { name, .. }
+            | Self::Merge { name, .. }
+            | Self::Unmerge { name, .. }
+            | Self::Erase { name, .. } => vec![name],
             Self::Category { from, .. } => from.iter().map(|(id, _)| id).collect(),
         }
     }
@@ -190,6 +199,12 @@ pub struct Translation {
 /// is one transaction on the stored table.
 pub trait Names: Send + Sync {
     fn revision(&self) -> u64;
+    /// Reads its table as stored, so it shows what another handle changed
+    /// (#1696): true when that moved its revision. A door with no store
+    /// has nothing to read.
+    fn reload(&self) -> Result<bool, NameError> {
+        Ok(false)
+    }
     /// Answers for a forgotten name too, with no wording.
     fn name(&self, id: &str) -> Option<NameView>;
     /// The name `id` shows as: the end of its links, or itself when
@@ -221,6 +236,10 @@ pub trait Names: Send + Sync {
     fn merge(&self, name: &str, into: &str) -> Result<NameStep, NameError>;
     fn unmerge(&self, name: &str) -> Result<NameStep, NameError>;
     fn forget(&self, name: &str) -> Result<(), NameError>;
+    /// Erases the slot `name` holds `wording` in (Adjust Words' narrowing):
+    /// `Changed` when it holds no such wording, `NoWording` when it is the
+    /// name's last. Unlike Forget's, the step's Undo puts the text back.
+    fn erase_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError>;
     /// Issues the step's opposite while the table is as the step left it,
     /// and sets `step.checks` to the write it made.
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError>;

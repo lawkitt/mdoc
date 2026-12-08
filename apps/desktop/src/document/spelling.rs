@@ -397,7 +397,6 @@ mod scheduling_tests {
             app.sync_pii_theme(cx);
             assert_eq!(app.spelling.scheduled, key);
             assert_eq!(app.spelling.snapshots, snapshots);
-            assert!(!app.project_save_pending());
         });
     }
 
