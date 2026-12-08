@@ -298,6 +298,13 @@ impl Workspace {
                 view.forget_names(&originals, cx);
             });
         }
+        // Its originals leave the Project's lists, which keep wordings as
+        // they are (#1743 item 7).
+        if self.change_project(id, ProjectChange::Forget(originals), cx)
+            && let Some(lists) = self.projects.project(id).map(|p| p.lists.clone())
+        {
+            self.project_lists_changed(id, &lists, cx);
+        }
         // A reply on show restores with the names as they are now.
         self.refresh_reply_page(cx);
         cx.notify();

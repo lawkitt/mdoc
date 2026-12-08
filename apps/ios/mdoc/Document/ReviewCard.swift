@@ -252,14 +252,17 @@ struct ReviewCard: View {
                 Label("Rename…", systemImage: "pencil")
             }
             // Adjust Words (ADR 0114, 0115): handles on the name in the
-            // text.
-            Button {
-                model.beginFixWords(candidate.id)
-            } label: {
-                Label("Adjust Words", systemImage: "character.cursor.ibeam")
+            // text; none for a forgotten name, as in its long-press menu
+            // (#1740).
+            if !candidate.isForgotten {
+                Button {
+                    model.beginFixWords(candidate.id)
+                } label: {
+                    Label("Adjust Words", systemImage: "character.cursor.ibeam")
+                }
+                .accessibilityHint(Text("Puts handles on the name's words in the text."))
+                .accessibilityIdentifier(id("review-fix-words"))
             }
-            .accessibilityHint(Text("Puts handles on the name's words in the text."))
-            .accessibilityIdentifier(id("review-fix-words"))
             sameAsMenu
             Button {
                 model.newAlias()

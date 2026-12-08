@@ -21,6 +21,10 @@ impl DocumentView {
         self.pii.review.follow_forgotten();
         self.pii.mapping.forget_project_originals(originals);
         self.review_changed(cx);
+        // A name merged into a forgotten one shows as itself again: its
+        // occurrences take their own alias at once (#1743 item 8).
+        let forgotten = self.pii.review.forgotten();
+        self.render_after_travel(forgotten, cx);
         self.follow_names(cx);
     }
     /// Its table forgets the name called `alias`, whose wordings were

@@ -755,3 +755,23 @@ fn restored_by(map: &RestoreMap, text: &str) -> String {
     }
     out
 }
+
+/// A group merged in the table, then forgotten whole from the names list
+/// while the document is open: a forgotten name shows as itself (names.md,
+/// `forget`), so the merged name's occurrence shows its own alias at once,
+/// as a reopen shows it (#1743 item 8).
+#[test]
+fn a_group_forgotten_whole_shows_each_name_as_itself_at_once() {
+    let (mut review, mut editor, door, ann, bob) = ann_and_bob();
+    door.merge(&bob, &ann).unwrap();
+    let rendering = review.rendering(&editor.text.clone()).unwrap();
+    editor.render(&mut review, rendering);
+    assert_eq!(editor.text, "PERSON_1 met PERSON_1.");
+    crate::tests::forget_in_door(&mut review, &ann);
+    // Neither name has an identity here now, so no render of names
+    // corrects it: the forgotten names' own render does.
+    assert!(review.rendering(&editor.text.clone()).unwrap().is_empty());
+    let rendering = review.rendering_forgotten(review.forgotten(), &editor.text.clone());
+    editor.render(&mut review, rendering);
+    assert_eq!(editor.text, "PERSON_1 met PERSON_2.");
+}

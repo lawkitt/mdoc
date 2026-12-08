@@ -560,3 +560,44 @@ fn a_name_kept_as_written_is_found_and_counted(cx: &mut TestAppContext) {
     );
     assert_eq!(kept, 2, "both mentions count, kept as written");
 }
+
+/// Forget takes its wordings off the Project's Always and Never lists too,
+/// and leaves the others there (#1743 item 7).
+#[gpui::test]
+fn forget_takes_its_wordings_off_the_project_lists(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = in_project(cx, dir.path());
+    let listed = |tabs: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| tabs.read(cx).projects.project(&id).unwrap().lists.clone())
+    };
+    let always = |wording: &str, category: &str| mdoc_store::lists::AlwaysEntry {
+        wording: wording.into(),
+        category: category.into(),
+    };
+    let added = mdoc_store::lists::ListChanges {
+        always_added: vec![always("anna petrova", "PERSON"), always("Riverside", "ORG")],
+        never_added: vec!["Northwind Traders Ltd".into()],
+        ..Default::default()
+    };
+    tabs.update(cx, |tabs, cx| {
+        tabs.change_project(
+            &id,
+            crate::workspace::projects::ProjectChange::Lists(added),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    open_names(&tabs, cx, &id);
+    click(cx, "project-forget-PERSON_1".into());
+    cx.simulate_prompt_answer("Forget Identity");
+    cx.run_until_parked();
+    let lists = listed(&tabs, cx);
+    assert!(lists.always_for("Anna Petrova").is_none(), "{lists:?}");
+    assert!(lists.always_for("Riverside").is_some());
+    assert!(lists.never_has("Northwind Traders Ltd"));
+
+    click(cx, "project-forget-ORG_1".into());
+    cx.simulate_prompt_answer("Forget Identity");
+    cx.run_until_parked();
+    assert!(!listed(&tabs, cx).never_has("Northwind Traders Ltd"));
+}

@@ -1169,3 +1169,36 @@ fn a_box_reply_is_saved_with_the_ids_it_was_read_with(cx: &mut TestAppContext) {
     assert_eq!(&saved.markdown[token.start..token.end], alias);
     assert_eq!(m.restored(&saved.id), "Boris Ivanov agrees.");
 }
+
+/// A group forgotten whole shows each name as itself in an open member at
+/// once, the one merged in with its own alias (#1743 item 8).
+#[gpui::test]
+fn a_group_forgotten_whole_shows_each_name_as_itself_at_once(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, also Elm Row LLP, paid.",
+            "Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let first = m.first.clone();
+    let into = first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = crate::names::called(review, "ORG_2").unwrap();
+        let into = crate::names::called(review, "ORG_1").unwrap();
+        view.merge_identities(from, into, cx);
+        view.key_of("ORG_1")
+    });
+    m.settle();
+    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
+    let id = m.project.clone();
+    m.tabs
+        .update(m.cx, |tabs, cx| tabs.forget_project_group(&id, &into, cx));
+    m.settle();
+    assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
+}

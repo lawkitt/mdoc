@@ -127,16 +127,35 @@ struct NamesListDialogs: ViewModifier {
                 Button("Save") { names.rename() }
             }
             .confirmationDialog(
-                names.forgetting.map { String(localized: "Forget identity “\($0.name.alias)”?") } ?? "",
+                names.forgetting.map(Self.forgetQuestion) ?? "",
                 isPresented: present($names.forgetting), titleVisibility: .visible
             ) {
                 Button("Forget Identity", role: .destructive) { names.forget() }
             } message: {
-                Text("Its originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone.")
+                Text(names.forgetting.map(Self.forgetDetail) ?? "")
             }
             .alert(NameRefusal.changed.message, isPresented: $names.changedMeanwhile) {
                 Button("OK", role: .cancel) {}
             }
+    }
+
+    /// Forget's question, naming the group's alias and each merged
+    /// name's, as the desktop's does.
+    static func forgetQuestion(_ row: NameRow) -> String {
+        let quoted = ([row.name] + row.members).map { "“\($0.alias)”" }
+        guard let last = quoted.last, quoted.count > 1 else {
+            return String(localized: "Forget identity \(quoted.first ?? "")?")
+        }
+        let rest = quoted.dropLast().joined(separator: ", ")
+        return String(localized: "Forget identities \(rest) and \(last)?")
+    }
+
+    /// Forget's detail: a merged name shows as itself once forgotten, so
+    /// the text of a group changes (names.md, forget).
+    static func forgetDetail(_ row: NameRow) -> String {
+        row.members.isEmpty
+            ? String(localized: "Its originals are forgotten from this Project and its documents. Document text is untouched. This cannot be undone.")
+            : String(localized: "Their originals are forgotten from this Project and its documents. In document text, each merged name shows its own alias again. This cannot be undone.")
     }
 
     private func present<Item>(_ item: Binding<Item?>) -> Binding<Bool> {

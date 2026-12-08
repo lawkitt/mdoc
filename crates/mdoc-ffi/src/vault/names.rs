@@ -162,7 +162,22 @@ impl Vault {
         name: String,
         seen: Vec<String>,
     ) -> Result<(), TableRefusal> {
-        self.project_door(&project_id)?.forget_seen(&name, &seen)?;
+        let door = self.project_door(&project_id)?;
+        let table = door.table();
+        let wordings: Vec<String> = (seen.iter().chain([&name]))
+            .filter_map(|id| table.name(id))
+            .flat_map(|name| name.wordings.iter().flatten().cloned())
+            .collect();
+        door.forget_seen(&name, &seen)?;
+        // Its originals leave the Project's lists, which keep wordings as
+        // they are (#1743 item 7).
+        let _writes = self.lock_writes();
+        self.store.update_project(&project_id, |project| {
+            for wording in &wordings {
+                project.lists.remove_always(wording);
+                project.lists.remove_never(wording);
+            }
+        })?;
         Ok(())
     }
 
