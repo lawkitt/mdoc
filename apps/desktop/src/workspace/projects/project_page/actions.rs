@@ -510,13 +510,10 @@ impl Workspace {
     }
 
     /// Project `id`'s documents, by title, from the Vault's summaries.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(in crate::workspace) fn members(&self, id: &str) -> Vec<(VaultId, String)> {
         (self.member_summaries(id).into_iter())

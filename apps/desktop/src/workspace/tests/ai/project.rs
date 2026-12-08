@@ -514,10 +514,12 @@ pub(in crate::workspace::tests) fn deliver(
     (reply, document)
 }
 
+#[cfg(target_os = "macos")]
 pub(in crate::workspace::tests) fn window_active(cx: &mut VisualTestContext) -> bool {
     cx.update(|window, _| window.is_window_active())
 }
 
+#[cfg(target_os = "macos")]
 pub(in crate::workspace::tests) fn document_shown(
     tabs: &Entity<Workspace>,
     cx: &mut VisualTestContext,
@@ -535,6 +537,7 @@ pub(in crate::workspace::tests) fn document_shown(
 
 /// The document in front shows its Review panel, as Pseudonymize opens
 /// it.
+#[cfg(target_os = "macos")]
 pub(in crate::workspace::tests) fn review_open(
     tabs: &Entity<Workspace>,
     cx: &mut VisualTestContext,
