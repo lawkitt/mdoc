@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Usage: scripts/ci/found-issue.sh <wrong-names|names-model>
+# Usage: scripts/ci/found-issue.sh wrong-names
 #
 # A nightly long run found a sequence of steps that breaks a rule, in FOUND:
-# wrong-names, the window-level run for wrong names (#1493); names-model, the
-# names model's run or the Vault core's against it (#1635). One open `bug`
+# wrong-names, the window-level run for wrong names (#1493). One open `bug`
 # issue per run, opened, or commented on while it is open, with the seed,
 # the failure and the shortest sequence. The night stays green: new seeds
 # find old bugs, and a red night stops every merge. DRY_RUN=1 prints the
@@ -16,11 +15,7 @@ case "${1:-}" in
     title="Nightly: a sequence of steps gives a wrong name"
     pin="Pin the sequence in \`OPEN\` of \`apps/desktop/src/workspace/tests/wrong_names.rs\`, or in \`FOUND\` with its fix."
     ;;
-  names-model)
-    title="Nightly: a sequence of steps breaks a rule of names"
-    pin="A sequence with its rule (the Vault core's run) goes in \`OPEN\` of \`crates/mdoc-vault/tests/names_model.rs\`; one without (the model's run) in \`FOUND\` of \`crates/mdoc-names-model/tests/random_sequences.rs\` with its fix."
-    ;;
-  *) die "usage: scripts/ci/found-issue.sh <wrong-names|names-model>" ;;
+  *) die "usage: scripts/ci/found-issue.sh wrong-names" ;;
 esac
 [ -n "${FOUND:-}" ] || die "found-issue.sh: FOUND is empty"
 

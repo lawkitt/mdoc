@@ -1,7 +1,7 @@
 [workspace]
 # Upstream code with one Linux glyph-offset correction; not a workspace crate.
 exclude = ["vendor"]
-members = ["apps/desktop", "crates/gpui-bidi", "crates/mdoc-editor", "crates/mdoc-editor-core", "crates/mdoc-history", "crates/mdoc-markdown", "crates/mdoc-pii", "crates/gpui-pdf", "crates/mdoc-spell", "crates/mdoc-store", "crates/mdoc-vault", "crates/mdoc-connector", "crates/mdoc-mcp", "crates/mdoc-import", "crates/mdoc-detect", "crates/mdoc-ffi", "crates/mdoc-names-model"]
+members = ["apps/desktop", "crates/gpui-bidi", "crates/mdoc-editor", "crates/mdoc-editor-core", "crates/mdoc-history", "crates/mdoc-markdown", "crates/mdoc-pii", "crates/gpui-pdf", "crates/mdoc-spell", "crates/mdoc-store", "crates/mdoc-vault", "crates/mdoc-connector", "crates/mdoc-mcp", "crates/mdoc-import", "crates/mdoc-detect", "crates/mdoc-ffi"]
 # `cargo run` and `cargo build` from the root start or build the app.
 default-members = ["apps/desktop"]
 resolver = "2"
