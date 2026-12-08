@@ -206,6 +206,155 @@ fn pseudonymization_keep_preserves_text_and_popup_edits_are_invalidated(cx: &mut
 }
 
 #[gpui::test]
+fn copy_markdown_refuses_loading_unavailable_and_source_only_views(cx: &mut TestAppContext) {
+    let (app, cx) = boot(cx);
+    for state in 0..3 {
+        app.update_in(cx, |app, window, cx| {
+            app.lifecycle.force(state == 0, state == 1, state == 2);
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string("keep clipboard".into()));
+            app.copy_markdown(&CopyMarkdown, window, cx);
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().as_deref(),
+                Some("keep clipboard")
+            );
+            assert!(app.copy_feedback.is_none());
+        });
+    }
+}
+
+/// An accepted image import always shows the PDF it built, even when an
+/// Original of the same path is already up: the file may have changed
+/// since, and the Original must be the image OCR read.
+#[gpui::test]
+fn an_image_import_replaces_the_original_already_shown(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let photo = dir.path().join("scan.jpg");
+    std::fs::write(&photo, crate::document::preview::tests::marked_photo(1)).unwrap();
+    let (app, cx) = boot(cx);
+    app.update_in(cx, |app, window, cx| {
+        app.open_path(photo.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    let first = cx.update(|_, cx| {
+        app.read(cx)
+            .preview
+            .pdf()
+            .cloned()
+            .expect("the first Original")
+    });
+    // The file changed before OCR ran: the import read the new version.
+    let built =
+        mdoc_import::image_pdf::build(&[&crate::document::preview::tests::marked_photo(6)], 150)
+            .unwrap();
+    app.update_in(cx, |app, window, cx| {
+        let mut imported = converted(photo.clone());
+        imported.source = import::Source::new(photo.clone(), None, built.pdf);
+        imported.is_pdf = true;
+        imported.is_image = true;
+        imported.warning = None;
+        app.proceed(Next::Import(Box::new(imported)), window, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let app = app.read(cx);
+        let shown = app.preview.pdf().expect("the import's Original");
+        assert_ne!(shown.entity_id(), first.entity_id());
+        assert!(shown.read(cx).is_loaded());
+        // Orientation 6 makes the page tall: the import's PDF, not the first.
+        let frame = shown.read(cx).page_frames()[0];
+        assert!(
+            frame.height > frame.width,
+            "{} x {}",
+            frame.width,
+            frame.height
+        );
+    });
+}
+
+#[gpui::test]
+fn failed_replacement_preserves_loaded_preview_and_markdown(cx: &mut TestAppContext) {
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reference.pdf");
+    let (app, cx) = boot(cx);
+    cx.simulate_input("unsaved text");
+    app.update_in(cx, |app, window, cx| app.open_path(source, window, cx));
+    cx.run_until_parked();
+    let old = cx.update(|_, cx| app.read(cx).preview.pdf().cloned().unwrap());
+    for missing in ["missing.pdf", "missing.docx"] {
+        app.update_in(cx, |app, window, cx| {
+            app.open_path(PathBuf::from(missing), window, cx)
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let app = app.read(cx);
+            assert_eq!(app.preview.pdf(), Some(&old));
+            assert!(app.preview.retryable());
+            assert_eq!(app.editor.read(cx).text(), "unsaved text");
+        });
+    }
+}
+
+#[gpui::test]
+fn accepted_import_failure_clears_old_preview_and_pdf_retry_works(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.pdf");
+    let reference =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reference.pdf");
+    let (app, cx) = boot(cx);
+    app.update_in(cx, |app, window, cx| {
+        app.open_path(reference.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        let mut imported = converted(source.clone());
+        imported.is_pdf = true;
+        app.proceed(Next::Import(Box::new(imported)), window, cx);
+        assert!(app.preview.pdf().is_none());
+    });
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| app.read(cx).preview.retryable()));
+    std::fs::copy(reference, &source).unwrap();
+    cx.dispatch_action(crate::document::preview::RetryPreview);
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let app = app.read(cx);
+        assert!(app.preview.pdf().unwrap().read(cx).is_loaded());
+        assert!(!app.preview.retryable());
+    });
+}
+
+#[gpui::test]
+fn close_and_newer_request_discard_pending_completions(cx: &mut TestAppContext) {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let docx = base.join("../../tests/fixtures/import/text.docx");
+    let pdf = base.join("../../tests/fixtures/reference.pdf");
+    let (app, cx) = boot(cx);
+    app.update_in(cx, |app, window, cx| {
+        app.open_docx(docx.clone(), window, cx);
+        app.close_preview(window, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let app = app.read(cx);
+        assert!(app.preview.pdf().is_none());
+        assert!(app.preview.source().is_none());
+        assert!(app.preview.message().is_none());
+        assert!(!app.preview.loading());
+    });
+    app.update_in(cx, |app, window, cx| {
+        app.open_docx(docx, window, cx);
+        app.open_pdf(pdf.clone(), window, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let app = app.read(cx);
+        assert_eq!(app.preview.source(), Some(&pdf));
+        assert!(app.preview.pdf().unwrap().read(cx).is_loaded());
+        assert!(app.preview.docx().is_none());
+    });
+}
+
+#[gpui::test]
 fn copy_markdown_marks_the_copy_and_preserves_source_and_undo(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("legal.md");

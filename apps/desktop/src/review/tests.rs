@@ -4,7 +4,7 @@ use crate::{
     review::{PiiAddCandidate, PiiApplyAll, PiiConfirm, Pseudonymize},
     ui::style::Theme,
 };
-use gpui::{Context, Focusable, Window, px};
+use gpui::{Context, Entity, Focusable, Window, px};
 use mdoc_pii::{Category, names::Names};
 use mdoc_store::{document::Document, settings};
 use std::{
@@ -589,6 +589,48 @@ fn editing_alias_invalidates_provenance_undo_recovers_it_and_paste_creates_none(
 }
 
 #[gpui::test]
+fn dense_hidden_fields_choose_and_restore_by_keyboard(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = crate::document::tests::boot(cx);
+    app.update(cx, |app, cx| {
+        prepare_applied(app, "intro\n\n[link](https://x.invalid/Anna/Bob)", cx)
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let bounds = app.read_with(cx, |app, cx| {
+        let applied = &app.pii.review.applied();
+        let a = app
+            .editor
+            .read(cx)
+            .annotation_bounds(APPLIED_ID | applied[0].id)
+            .unwrap();
+        let b = app
+            .editor
+            .read(cx)
+            .annotation_bounds(APPLIED_ID | applied[1].id)
+            .unwrap();
+        assert_eq!(a, b);
+        a
+    });
+    cx.simulate_click(bounds.center(), Default::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("pii-field-chooser").is_some());
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        app.pii.mapping.set_scope(mapping::Scope::Mention);
+        app.keep_originals(window, cx)
+    });
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        assert_eq!(
+            app.editor.read(cx).text(),
+            "intro\n\n[link](https://x.invalid/PERSON_1/Bob)"
+        )
+    });
+}
+
+#[gpui::test]
 fn selection_replace_supersedes_partial_proposals_and_enter_applies(cx: &mut gpui::TestAppContext) {
     let (app, cx) = crate::document::tests::boot(cx);
     let source = "Contact Иван Петров today. Иван agreed.";
@@ -963,6 +1005,69 @@ fn projectless_scans_follow_the_default_and_a_joined_tab_its_project(
         app.default_categories_unticked(&[Category::Person].into(), cx);
         assert_eq!(app.pii.review.variants().len(), 2);
     });
+}
+
+#[gpui::test]
+fn view_switcher_picks_edit_original_pseudonymized_or_side_by_side(cx: &mut gpui::TestAppContext) {
+    use crate::review::compare::CompareMode;
+    let (app, cx) = crate::document::tests::boot(cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    let draw = |cx: &mut gpui::VisualTestContext| cx.update(|window, cx| window.draw(cx).clear(cx));
+    draw(cx);
+    // The pill always offers zoom; the views join once aliases are applied.
+    assert!(cx.debug_bounds("zoom-reset").is_some());
+    assert!(
+        cx.debug_bounds("view-edit").is_none(),
+        "views only with applied replacements"
+    );
+    app.update(cx, |app, cx| prepare_applied(app, "Anna Bob Anna", cx));
+    cx.run_until_parked();
+    draw(cx);
+    let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+        draw(cx);
+        let at = cx.debug_bounds(id).unwrap().center();
+        cx.simulate_click(at, Default::default());
+        cx.run_until_parked();
+        draw(cx);
+    };
+    let mode = |app: &Entity<DocumentView>, cx: &mut gpui::VisualTestContext| {
+        app.read_with(cx, |app, _| app.compare.as_ref().map(|s| s.mode))
+    };
+    click(cx, "view-original");
+    assert_eq!(mode(&app, cx), Some(CompareMode::Original));
+    assert!(cx.debug_bounds("compare-label-original").is_some());
+    assert!(cx.debug_bounds("compare-label-current").is_none());
+    click(cx, "view-pseudonymized");
+    assert_eq!(mode(&app, cx), Some(CompareMode::Pseudonymized));
+    assert!(cx.debug_bounds("compare-label-original").is_none());
+    assert!(cx.debug_bounds("compare-label-current").is_some());
+    click(cx, "view-side");
+    assert_eq!(mode(&app, cx), Some(CompareMode::Side));
+    assert!(cx.debug_bounds("compare-label-original").is_some());
+    assert!(cx.debug_bounds("compare-label-current").is_some());
+    click(cx, "view-edit");
+    assert_eq!(mode(&app, cx), None);
+    assert!(cx.debug_bounds("compare-view").is_none());
+    // The toolbar toggle still opens Side by side.
+    app.update_in(cx, |app, window, cx| app.toggle_compare(window, cx));
+    assert_eq!(mode(&app, cx), Some(CompareMode::Side));
+    // The View menu's items reach the same views; Side by Side (⌘\) from
+    // another view switches to it, and from itself goes back to Edit.
+    use crate::document::{ShowEditView, ShowOriginalView, ShowPseudonymizedView, ToggleCompare};
+    let focus = app.read_with(cx, |app, cx| app.editor.read(cx).focus_handle(cx));
+    cx.update(|window, cx| window.focus(&focus, cx));
+    cx.dispatch_action(ShowOriginalView);
+    assert_eq!(mode(&app, cx), Some(CompareMode::Original));
+    cx.dispatch_action(ToggleCompare);
+    assert_eq!(mode(&app, cx), Some(CompareMode::Side));
+    cx.dispatch_action(ShowPseudonymizedView);
+    assert_eq!(mode(&app, cx), Some(CompareMode::Pseudonymized));
+    cx.dispatch_action(ShowEditView);
+    assert_eq!(mode(&app, cx), None);
+    cx.dispatch_action(ToggleCompare);
+    assert_eq!(mode(&app, cx), Some(CompareMode::Side));
+    cx.dispatch_action(ToggleCompare);
+    assert_eq!(mode(&app, cx), None);
 }
 
 #[gpui::test]

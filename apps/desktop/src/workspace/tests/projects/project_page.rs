@@ -35,6 +35,57 @@ fn closed_member(
 }
 
 #[gpui::test]
+fn projects_load_with_the_vault_once_it_is_unlocked(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (project, _) = saved_project(&mdoc_vault::Vault::open(&root, &[3; 32]).unwrap());
+    let (tabs, cx) = boot_home_with(cx, Session::default(), {
+        let root = root.clone();
+        move |tabs, _, _| tabs.stage_vault_key(Ok(mdoc_vault::Vault::open(root, &[3; 32]).unwrap()))
+    });
+    tabs.update_in(cx, |tabs, window, cx| tabs.show_project_list(window, cx));
+    draw(cx);
+    assert!(cx.debug_bounds("open-project-row").is_none());
+    assert!(cx.debug_bounds("project-list-locked").is_some());
+    let unlock = cx.debug_bounds("project-list-unlock").unwrap();
+    cx.simulate_click(unlock.center(), Default::default());
+    cx.run_until_parked();
+    tabs.update_in(cx, |tabs, window, cx| tabs.continue_unlock(window, cx));
+    cx.run_until_parked();
+    tabs.update_in(cx, |tabs, window, cx| tabs.show_project_list(window, cx));
+    draw(cx);
+    assert!(cx.debug_bounds("open-project-row").is_some());
+    cx.update(|_, cx| {
+        let w = tabs.read(cx);
+        assert!(w.projects.project(&project).is_some());
+        assert_eq!(w.project_ui.member_reads, 0);
+    });
+}
+
+#[gpui::test]
+fn forgetting_an_unused_seed_cannot_reappear_when_typed_later(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx, _, id) = in_project(cx, dir.path());
+    tabs.update(cx, |tabs, cx| {
+        tabs.add_project_name(&id, "Forgotten Bluebird", cx)
+    });
+    let (key, alias) = (project_rows(&tabs, cx, &id).last())
+        .map(|i| (i.id.clone(), i.alias.clone()))
+        .unwrap();
+    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&id, &key, cx));
+    let view = active(&tabs, cx);
+    view.update(cx, |view, cx| {
+        let source = format!("{} Forgotten Bluebird", view.editor.read(cx).text());
+        view.editor
+            .update(cx, |editor, cx| editor.set_text(source.clone(), cx));
+        view.pii.review_mut().refresh(&source);
+        assert!(
+            !(crate::names::held(view.pii.review()).iter()).any(|identity| identity.alias == alias)
+        );
+    });
+}
+
+#[gpui::test]
 fn project_page_actions_persist_and_delete_keeps_members_text(cx: &mut TestAppContext) {
     cx.update(crate::bind_all_keys);
     let dir = tempfile::tempdir().unwrap();
