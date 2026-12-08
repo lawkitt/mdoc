@@ -533,18 +533,6 @@ impl PreviewState {
         });
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_visible(&mut self, visible: bool) {
-        self.visible = visible;
-    }
-
-    /// Pretend a request for `source` is loading.
-    #[cfg(test)]
-    pub(crate) fn set_loading(&mut self, source: PathBuf) {
-        self.source = Some(source);
-        self.loading = true;
-    }
-
     fn cancel_job(&mut self) {
         if let Some(cancel) = self.cancel.take() {
             cancel.store(true, Ordering::Relaxed);

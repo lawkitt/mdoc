@@ -70,26 +70,6 @@ impl ProjectPage {
         matches!(self.place, Place::Categories)
     }
 
-    #[cfg(test)]
-    pub(in crate::workspace) fn test_inputs(&self) -> (Entity<SearchInput>, Entity<SearchInput>) {
-        (self.filter.clone(), self.add.clone())
-    }
-
-    /// The controls the page draws now: the header's and its segment's.
-    #[cfg(test)]
-    pub(in crate::workspace) fn test_controls(&self) -> Vec<(String, FocusHandle)> {
-        let mut controls: Vec<_> = self
-            .controls
-            .borrow()
-            .iter()
-            .map(|(id, focus)| (id.clone(), focus.clone()))
-            .collect();
-        controls.push(("project-page-color".into(), self.color_focus.clone()));
-        if self.segment == Segment::Names {
-            controls.push(("page-category-PERSON".into(), self.category_focus.clone()));
-        }
-        controls
-    }
     /// The names list's Rename field and the refusal under its row.
     #[cfg(any(
         test,
@@ -107,13 +87,5 @@ impl ProjectPage {
             field,
             self.refusal.as_ref().map(|(_, refusal)| refusal.clone()),
         )
-    }
-    #[cfg(test)]
-    pub(in crate::workspace) fn test_scroll_bounds(&self) -> gpui::Bounds<gpui::Pixels> {
-        self.scroll.bounds()
-    }
-    #[cfg(test)]
-    pub(in crate::workspace) fn test_scroll_offset(&self) -> gpui::Pixels {
-        self.scroll.offset().y
     }
 }

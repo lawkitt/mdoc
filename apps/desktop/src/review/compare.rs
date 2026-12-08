@@ -10,9 +10,9 @@ use super::{APPLIED_ID, CopyFrom};
 // What the moved bodies reach as `super::` from `actions`.
 use super::{check_hand_copies, restore};
 use crate::{document::DocumentView, ui::style};
-use gpui::{Context, Entity, FocusHandle, Pixels, Subscription};
 #[cfg(test)]
-use gpui::{Focusable, px};
+use gpui::px;
+use gpui::{Context, Entity, FocusHandle, Pixels, Subscription};
 use std::{collections::HashMap, ops::Range};
 
 /// Below this width the view shows one column at a time.
@@ -169,18 +169,6 @@ impl CompareState {
         Entity<mdoc_editor::EditorState>,
     ) {
         (self.original.clone(), self.current.clone())
-    }
-    pub(super) fn current_focus(&self, cx: &gpui::App) -> FocusHandle {
-        self.current.read(cx).focus_handle(cx)
-    }
-    /// Both columns' text and whether the pseudonymized one is animating.
-    pub(super) fn texts(&self, cx: &gpui::App) -> (String, String, bool) {
-        let current = self.current.read(cx);
-        (
-            self.original.read(cx).text().to_owned(),
-            current.text().to_owned(),
-            current.is_rolling_text() || current.is_fading_ranges(),
-        )
     }
 }
 

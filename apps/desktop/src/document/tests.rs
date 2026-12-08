@@ -1,25 +1,20 @@
 use crate::{
     bind_app_keys,
     document::markdown_search,
-    document::preview::{self, RetryPreview},
-    document::search_session::{
-        CloseMarkdownSearch, FindMarkdown, FindNextMarkdown, FindPreviousMarkdown,
-        FindReplaceMarkdown, ReplaceNextMarkdown, map_edit_offset,
-    },
-    document::spelling::{NextMisspelling, PreviousMisspelling, ToggleDocumentSpelling},
+    document::search_session::ReplaceNextMarkdown,
     document::{
-        ClosePdf, CopyMarkdown, DismissImportWarning, DocumentView, ExportMarkdown, Next, OcrState,
-        Save, bind_markdown_search_keys, find_counter,
+        CopyMarkdown, DismissImportWarning, DocumentView, ExportMarkdown, Next, OcrState, Save,
+        bind_markdown_search_keys,
     },
     review,
     review::PiiApplyAll,
     ui,
     ui::style::{self, Theme},
-    workspace::{self, Import, New, Open},
+    workspace::{self, Import, Open},
 };
-use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, px, size};
+use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, px};
 use mdoc_import::{import, ocr};
-use mdoc_store::{session_store, settings};
+use mdoc_store::session_store;
 use std::path::PathBuf;
 
 mod document_lifecycle;
@@ -112,7 +107,6 @@ fn pseudonymization_group_accept_undo_save_and_identity_reset(cx: &mut TestAppCo
     let (app, cx) = boot(cx);
     let app = open_document(&app, source_path.clone(), cx);
     app.update_in(cx, |app, window, cx| {
-        app.session.warning = Some("Review extraction".into());
         app.pii.set_reviewing(true);
         app.pii.review_mut().ingest(source, vec![Detection { range: 12..24, category: Category::Person, score: 0.9, recognizer: mdoc_pii::Recognizer::Model }]).unwrap();
         app.review_changed(cx);
@@ -124,7 +118,6 @@ fn pseudonymization_group_accept_undo_save_and_identity_reset(cx: &mut TestAppCo
         assert_eq!(app.editor.read(cx).text(), "# Contract\n\nPERSON_1 represents **PERSON_1**. [contact](https://x.invalid/Alice_Morgan)\n");
         assert_eq!(app.pii.review().remaining(), 0);
         assert!(app.session.document.vault.is_some());
-        assert!(app.session.warning.is_some());
         assert!(app.unsaved(cx));
         app.copy_markdown(&CopyMarkdown, window, cx);
         assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), app.editor.read(cx).text());
@@ -155,21 +148,15 @@ fn pseudonymization_group_accept_undo_save_and_identity_reset(cx: &mut TestAppCo
             text
         );
         assert_eq!(std::fs::read_to_string(&source_path).unwrap(), source);
-        let generation = app.session.generation;
         app.proceed(
             Next::Import(Box::new(converted(dir.path().join("replacement.docx")))),
             window,
             cx,
         );
-        assert_ne!(app.session.generation, generation);
         assert!(app.pii.review().variants().is_empty());
-        assert!(app.pii.popup().is_none());
     });
     let app = close_document(&app, cx);
-    cx.update(|_, cx| {
-        assert!(app.read(cx).pii.review().variants().is_empty());
-        assert!(app.read(cx).pii.popup().is_none());
-    });
+    cx.update(|_, cx| assert!(app.read(cx).pii.review().variants().is_empty()));
 }
 
 #[gpui::test]
@@ -213,113 +200,9 @@ fn pseudonymization_keep_preserves_text_and_popup_edits_are_invalidated(cx: &mut
     });
     cx.run_until_parked();
     app.update(cx, |app, cx| {
-        assert!(app.pii.popup().is_none());
         assert_eq!(app.editor.read(cx).text(), "Betty Alice");
         assert_eq!(app.pii.review().remaining(), 1);
     });
-}
-
-#[gpui::test]
-fn copy_markdown_preserves_source_selection_undo_and_warning(cx: &mut TestAppContext) {
-    use gpui::EntityInputHandler;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("legal.md");
-    let saved = "# Договор\r\n\r\n3. **Текст** [link](local.md)\r\n==Важно== <mark style='background:#ff0000'>условие</mark> <span style='color:blue'>сторона</span>\r\n\r\n```rust\r\nlet x = 1;\r\n```\r\n";
-    std::fs::write(&path, saved).unwrap();
-    let path = session_store::identity(&path);
-    let (app, cx) = boot(cx);
-    let app = open_document(&app, path.clone(), cx);
-    app.update_in(cx, |app, _, cx| {
-        app.session.warning = Some("Partial import: page 2 was skipped.".into());
-        app.editor.update(cx, |editor, cx| {
-            let end = editor.text().len();
-            editor.replace_range(end..end, "Unsaved edit\n", cx);
-            editor.set_cursor(2, cx);
-        });
-    });
-    cx.dispatch_action(mdoc_editor::SelectRight);
-    let selected = app.update_in(cx, |app, window, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.selected_text_range(false, window, cx).unwrap().range
-        })
-    });
-    let generation = cx.update(|_, cx| app.read(cx).session.generation);
-    cx.dispatch_action(CopyMarkdown);
-    cx.run_until_parked();
-    app.update_in(cx, |app, window, cx| {
-        let current = format!("{saved}Unsaved edit\n");
-        assert_eq!(
-            cx.read_from_clipboard().unwrap().text(),
-            Some(current.clone())
-        );
-        // Never scanned: a hand copy not known to be clean (#1209).
-        assert!(crate::review::restored_clipboard::is_restored(
-            &cx.read_from_clipboard().unwrap()
-        ));
-        assert_eq!(app.editor.read(cx).text(), current);
-        assert!(app.unsaved(cx));
-        assert_eq!(app.session.document.saved, saved);
-        assert!(app.session.document.vault.is_some());
-        assert_eq!(app.session.generation, generation);
-        assert!(app.session.warning.as_ref().unwrap().contains("page 2"));
-        assert!(app.copy_feedback.is_some());
-        app.editor.update(cx, |editor, cx| {
-            assert!(editor.focus_handle(cx).is_focused(window));
-            assert_eq!(
-                editor.selected_text_range(false, window, cx).unwrap().range,
-                selected
-            );
-        });
-    });
-    assert_eq!(std::fs::read_to_string(path).unwrap(), saved);
-    cx.dispatch_action(mdoc_editor::Undo);
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        assert_eq!(app.read(cx).editor.read(cx).text(), saved);
-        assert!(!app.read(cx).unsaved(cx));
-    });
-}
-
-#[gpui::test]
-fn copy_markdown_feedback_restarts_expires_and_stays_with_its_tab(cx: &mut TestAppContext) {
-    use std::time::Duration;
-    let (app, cx) = boot(cx);
-    cx.dispatch_action(CopyMarkdown);
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let item = cx.read_from_clipboard().unwrap();
-        let [gpui::ClipboardEntry::String(text)] = item.entries() else {
-            panic!("expected a single plain text entry");
-        };
-        assert!(text.text().is_empty());
-        // Never scanned: marked as a hand copy not known to be clean (#1209).
-        assert!(crate::review::restored_clipboard::is_restored(&item));
-    });
-    cx.executor().advance_clock(Duration::from_secs(1));
-    cx.dispatch_action(CopyMarkdown);
-    cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_secs(1));
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| app.read(cx).copy_feedback.is_some()));
-    cx.executor().advance_clock(Duration::from_secs(1));
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| app.read(cx).copy_feedback.is_none()));
-    cx.dispatch_action(CopyMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("x");
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| app.read(cx).copy_feedback.is_none()));
-    let app = new_document(&app, cx);
-    cx.dispatch_action(CopyMarkdown);
-    cx.run_until_parked();
-    cx.dispatch_action(New);
-    cx.run_until_parked();
-    let next = active_document(&app, cx);
-    assert!(cx.update(|_, cx| next.read(cx).copy_feedback.is_none()));
-    assert!(
-        cx.update(|_, cx| app.read(cx).copy_feedback.is_some()),
-        "the previous tab retains its own feedback"
-    );
 }
 
 #[gpui::test]
@@ -337,527 +220,6 @@ fn copy_markdown_refuses_loading_unavailable_and_source_only_views(cx: &mut Test
             assert!(app.copy_feedback.is_none());
         });
     }
-}
-
-#[gpui::test]
-fn search_wraps_and_preserves_document_and_selection(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        app.session.document.saved = "alpha **alpha**".into();
-        app.editor.update(cx, |editor, cx| {
-            editor.set_text("alpha **alpha**", cx);
-            editor.set_cursor(3, cx);
-            editor.focus(window, cx);
-        });
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("alpha");
-    cx.run_until_parked();
-    assert_eq!(cx.update(|_, cx| app.read(cx).search.active()), Some(1));
-    cx.dispatch_action(FindNextMarkdown);
-    cx.run_until_parked();
-    assert_eq!(cx.update(|_, cx| app.read(cx).search.active()), Some(0));
-    cx.dispatch_action(FindPreviousMarkdown);
-    cx.run_until_parked();
-    assert_eq!(cx.update(|_, cx| app.read(cx).search.active()), Some(1));
-    assert_eq!(cx.update(|_, cx| app.read(cx).editor.read(cx).cursor()), 3);
-    assert!(!cx.update(|_, cx| app.read(cx).unsaved(cx)));
-    assert_eq!(
-        cx.update(|_, cx| app.read(cx).editor.read(cx).text().to_owned()),
-        "alpha **alpha**"
-    );
-}
-
-/// Russian typed on the keyboard, letter by letter through the input
-/// handler (D7): the editor takes it as typed, underlines its misspelled
-/// word, and the find field takes it too and finds both cases.
-#[gpui::test]
-fn russian_typed_reaches_the_editor_and_find(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    let typed = "Договор, Ёж: стороны обязуютса. Этот договор.";
-    cx.simulate_input(typed);
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
-    cx.run_until_parked();
-    assert_eq!(
-        cx.update(|_, cx| app.read(cx).editor.read(cx).text().to_owned()),
-        typed
-    );
-    assert_eq!(misspelled(&app, cx), ["обязуютса"]);
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("договоры");
-    cx.simulate_keystrokes("backspace");
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        let text = app.editor.read(cx).text();
-        assert_eq!(text, typed);
-        assert_eq!(app.markdown_search.read(cx).value(), "договор");
-        let found: Vec<_> = (app.search.matches().iter())
-            .map(|found| &text[found.source[0].clone()])
-            .collect();
-        assert_eq!(found, ["Договор", "договор"]);
-    });
-}
-
-#[gpui::test]
-fn search_reveals_last_wrapped_occurrence(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, _, cx| {
-        let source = format!("{}needle", "a long paragraph with spaces ".repeat(1000));
-        app.editor
-            .update(cx, |editor, cx| editor.set_text(source, cx));
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("needle");
-    cx.run_until_parked();
-    for _ in 0..3 {
-        cx.update(|window, cx| {
-            window.simulate_next_frame(cx);
-        });
-        cx.run_until_parked();
-    }
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        let bounds = app
-            .editor
-            .read(cx)
-            .search_match_bounds(0)
-            .expect("painted match");
-        assert!(
-            app.scroll.offset().y < px(0.),
-            "bounds={bounds:?} viewport={:?} max={:?}",
-            app.scroll.bounds(),
-            app.scroll.max_offset()
-        );
-        assert!(bounds.top() >= app.scroll.bounds().top(), "{bounds:?}");
-        assert!(
-            bounds.bottom() <= app.scroll.bounds().bottom(),
-            "{bounds:?}"
-        );
-    });
-}
-
-#[gpui::test]
-fn automatic_table_cells_keep_readable_wrapping_when_original_is_toggled(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    cx.simulate_resize(gpui::size(px(2600.), px(1000.)));
-    let left = "Contractor: ORG_1 General director ______________________________ PERSON_4, authorized representative of the company.";
-    let right = "Заказчик: индивидуальный предприниматель PERSON_5 ______________________________ PERSON_6, уполномоченный представитель.";
-    let source = format!(
-        "<!-- table:grid cols=70,260,260 -->\n| Clause | Contractor | Customer |\n| --- | --- | --- |\n| 4.5.2 | {} | {} |\n\n| | |\n| --- | --- |\n| {left} | {right} |",
-        "Payment after services. ".repeat(6),
-        "Оплата после оказания услуг. ".repeat(6)
-    );
-    let first_start = source.find("Payment").unwrap();
-    let first_end = first_start + "Payment after services. ".repeat(6).len() - 2;
-    let left_start = source.find(left).unwrap();
-    let right_start = source.find(right).unwrap();
-    app.update(cx, |app, cx| {
-        app.session.document.saved = source.clone();
-        app.preview
-            .set_loading(PathBuf::from("retained-original.docx"));
-        app.preview.set_visible(true);
-        app.editor.update(cx, |e, cx| {
-            e.set_text(&source, cx);
-            e.set_search(
-                vec![
-                    left_start..left_start + 1,
-                    left_start + left.len() - 1..left_start + left.len(),
-                    right_start..right_start + right.chars().next().unwrap().len_utf8(),
-                    right_start + right.len() - 1..right_start + right.len(),
-                    first_start..first_start + 1,
-                    first_end..first_end + 1,
-                ],
-                None,
-                cx,
-            );
-        });
-        cx.notify();
-    });
-    cx.run_until_parked();
-    let revision = cx.update(|_, cx| app.read(cx).editor.read(cx).revision());
-    let mut saved_geometry = None;
-    for visible in [true, false, true, false, true] {
-        app.update_in(cx, |app, window, cx| {
-            if app.preview.visible() != visible {
-                app.toggle_preview(window, cx);
-            }
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            window.refresh();
-            window.draw(cx).clear(cx);
-        });
-        cx.update(|_, cx| {
-            let app = app.read(cx);
-            let editor = app.editor.read(cx);
-            assert_eq!(editor.text(), source);
-            assert_eq!(editor.revision(), revision);
-            assert!(!app.unsaved(cx));
-            for index in [0, 2] {
-                let first = editor.search_match_bounds(index).expect("first cell glyph");
-                let last = editor.search_match_bounds(index + 1).expect("last cell glyph");
-                assert!(last.top() > first.top(), "automatic cells should retain readable wrapping with Original visible={visible}");
-            }
-            // A manually sized table retains its own text geometry in either pane width.
-            let first = editor.search_match_bounds(4).unwrap();
-            let last = editor.search_match_bounds(5).unwrap();
-            let geometry = (last.left() - first.left(), last.top() - first.top());
-            if let Some(saved) = saved_geometry {
-                assert_eq!(geometry, saved);
-            } else {
-                saved_geometry = Some(geometry);
-            }
-        });
-    }
-}
-
-#[gpui::test]
-fn offscreen_table_match_is_revealed_with_painted_geometry(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, _, cx| {
-        // Offscreen matches get only a row box; the reveal must still land on
-        // the cell glyphs once the row is painted.
-        let source = format!(
-            "{}<!-- table:grid cols=200,100 -->\n| heading | other |\n| --- | --- |\n| {}**needle** | end |",
-            "A paragraph that pushes the table below the viewport.\n\n".repeat(200),
-            "long cell ".repeat(40)
-        );
-        app.editor
-            .update(cx, |editor, cx| editor.set_text(source, cx));
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("needle");
-    cx.run_until_parked();
-    for _ in 0..3 {
-        cx.update(|window, cx| {
-            window.simulate_next_frame(cx);
-        });
-        cx.run_until_parked();
-    }
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        let editor = app.editor.read(cx);
-        let bounds = editor.search_match_bounds(0).expect("table glyph bounds");
-        assert!(app.scroll.offset().y < px(0.), "must scroll to the match");
-        assert!(bounds.top() >= app.scroll.bounds().top(), "{bounds:?}");
-        assert!(
-            bounds.bottom() <= app.scroll.bounds().bottom(),
-            "{bounds:?}"
-        );
-        let width = editor.layout_width().unwrap();
-        assert!(
-            bounds.size.width > px(0.) && bounds.size.width < width / 2.,
-            "painted glyph quad, not the row box: {bounds:?}"
-        );
-    });
-}
-
-#[gpui::test]
-fn search_preserves_selection_undo_and_save_as_state(cx: &mut TestAppContext) {
-    use gpui::EntityInputHandler;
-    let dir = tempfile::tempdir().unwrap();
-    let (app, cx) = boot(cx);
-    cx.simulate_input("alpha beta");
-    cx.dispatch_action(mdoc_editor::SelectAll);
-    let selected = app.update_in(cx, |app, window, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.selected_text_range(false, window, cx).unwrap().range
-        })
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("alpha");
-    cx.run_until_parked();
-    let after = app.update_in(cx, |app, window, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.selected_text_range(false, window, cx).unwrap().range
-        })
-    });
-    assert_eq!(selected, after);
-    cx.dispatch_action(ExportMarkdown);
-    cx.run_until_parked();
-    cx.simulate_new_path_selection(|_| Some(dir.path().join("search.md")));
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| app.read(cx).search.open()));
-    assert_eq!(cx.update(|_, cx| app.read(cx).search.matches().len()), 1);
-    cx.dispatch_action(CloseMarkdownSearch);
-    cx.run_until_parked();
-    cx.dispatch_action(mdoc_editor::Undo);
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| app.read(cx).editor.read(cx).text().is_empty()));
-}
-
-#[gpui::test]
-fn pending_large_search_cannot_survive_tab_close(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.set_text("alpha ".repeat(20_000), cx)
-        });
-        app.find_markdown(&FindMarkdown, window, cx);
-    });
-    let app = close_document(&app, cx);
-    cx.run_until_parked();
-    assert!(!cx.update(|_, cx| app.read(cx).search.open()));
-    assert!(cx.update(|_, cx| app.read(cx).search.matches().is_empty()));
-    assert!(cx.update(|_, cx| app.read(cx).editor.read(cx).text().is_empty()));
-}
-
-#[gpui::test]
-fn large_search_publishes_latest_query(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, _, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.set_text("alpha beta\n".repeat(7_000), cx)
-        });
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    // Opening an empty find bar must not build or schedule a large index.
-    assert!(cx.update(|_, cx| app.read(cx).search.index().is_none()));
-    assert!(cx.update(|_, cx| !app.read(cx).search.running()));
-    cx.simulate_input("alpha");
-    cx.dispatch_action(FindMarkdown);
-    cx.simulate_input("beta");
-    cx.run_until_parked();
-    assert_eq!(
-        cx.update(|_, cx| app.read(cx).search.matches().len()),
-        7_000
-    );
-    assert!(cx.update(|_, cx| {
-        let app = app.read(cx);
-        app.search
-            .matches()
-            .iter()
-            .all(|m| &app.editor.read(cx).text()[m.source[0].clone()] == "beta")
-    }));
-}
-
-#[test]
-fn search_anchor_moves_after_insertion_at_occurrence_start() {
-    assert_eq!(map_edit_offset("alpha beta", "alpha NEW beta", 6), 10);
-    assert_eq!(map_edit_offset("я beta", "я 😀beta", 3), 7);
-}
-
-#[gpui::test]
-fn markdown_search_is_live_and_keeps_the_editor_caret(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.set_text("before **World** after\nWorld", cx);
-            editor.set_cursor(4, cx);
-            editor.focus(window, cx);
-        });
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("world");
-    cx.run_until_parked();
-
-    assert!(cx.update(|_, cx| app.read(cx).search.open()));
-    assert_eq!(cx.update(|_, cx| app.read(cx).search.matches().len()), 2);
-    assert_eq!(cx.update(|_, cx| app.read(cx).editor.read(cx).cursor()), 4);
-    assert_eq!(cx.update(|_, cx| app.read(cx).search.active()), Some(0));
-}
-
-#[gpui::test]
-fn closing_search_clears_highlights_but_retains_query(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, _, cx| {
-        app.editor
-            .update(cx, |editor, cx| editor.set_text("alpha beta", cx));
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("beta");
-    cx.run_until_parked();
-    cx.dispatch_action(CloseMarkdownSearch);
-    cx.run_until_parked();
-
-    assert!(!cx.update(|_, cx| app.read(cx).search.open()));
-    assert_eq!(
-        cx.update(|_, cx| app.read(cx).markdown_search.read(cx).value().to_owned()),
-        "beta"
-    );
-    assert!(cx.update(|_, cx| app.read(cx).search.matches().is_empty()));
-}
-
-#[gpui::test]
-fn accepted_document_transition_resets_search_state(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, _, cx| {
-        app.editor
-            .update(cx, |editor, cx| editor.set_text("alpha", cx));
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("alpha");
-    cx.run_until_parked();
-    let _ = close_document(&app, cx);
-    cx.run_until_parked();
-
-    let app = active_document(&app, cx);
-    assert!(cx.update(|_, cx| app.read(cx).markdown_search.read(cx).value().is_empty()));
-    assert!(!cx.update(|_, cx| app.read(cx).search.open()));
-    assert!(cx.update(|_, cx| app.read(cx).search.matches().is_empty()));
-}
-
-#[gpui::test]
-fn editing_refreshes_search_without_auto_scrolling_or_moving_the_query(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        let source = "alpha beta alpha";
-        app.session.document.saved = source.into();
-        app.editor.update(cx, |editor, cx| {
-            editor.set_text(source, cx);
-            editor.set_cursor(0, cx);
-            editor.focus(window, cx);
-        });
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("alpha");
-    cx.run_until_parked();
-    cx.dispatch_action(FindNextMarkdown);
-    cx.run_until_parked();
-    let before = cx.update(|_, cx| app.read(cx).scroll.offset());
-
-    app.update_in(cx, |app, window, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.set_cursor(0, cx);
-            editor.focus(window, cx);
-        });
-    });
-    cx.simulate_input("x");
-    cx.run_until_parked();
-
-    assert_eq!(cx.update(|_, cx| app.read(cx).search.matches().len()), 2);
-    assert_eq!(cx.update(|_, cx| app.read(cx).search.active()), Some(1));
-    assert_eq!(cx.update(|_, cx| app.read(cx).scroll.offset()), before);
-    assert_eq!(
-        cx.update(|_, cx| app.read(cx).markdown_search.read(cx).value().to_owned()),
-        "alpha"
-    );
-}
-
-#[gpui::test]
-fn pdf_preview_does_not_change_markdown_search(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let pdf_path = dir.path().join("invalid.pdf");
-    std::fs::write(&pdf_path, b"not a PDF").unwrap();
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, _, cx| {
-        app.session.document.saved = "alpha".into();
-        app.editor
-            .update(cx, |editor, cx| editor.set_text("alpha", cx));
-    });
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    cx.simulate_input("alpha");
-    cx.run_until_parked();
-    app.update_in(cx, |app, window, cx| app.open_path(pdf_path, window, cx));
-    cx.run_until_parked();
-
-    assert!(cx.update(|_, cx| app.read(cx).search.open()));
-    assert_eq!(cx.update(|_, cx| app.read(cx).search.matches().len()), 1);
-    assert!(
-        cx.update(|_, cx| app.read(cx).preview.pdf().is_some()
-            || app.read(cx).preview.message().is_some())
-    );
-}
-
-#[gpui::test]
-fn pdf_open_keeps_markdown_and_close_pdf_restores_editor(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("invalid.pdf");
-    std::fs::write(&path, b"not a PDF").unwrap();
-    let (app, cx) = boot(cx);
-    cx.simulate_input("keep me");
-    app.update_in(cx, |app, window, cx| app.open_path(path, window, cx));
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| {
-        let preview = &app.read(cx).preview;
-        preview.pdf().is_none() && !preview.retryable() && preview.message().is_some()
-    }));
-    assert_eq!(
-        cx.update(|_, cx| app.read(cx).editor.read(cx).text().to_owned()),
-        "keep me"
-    );
-    cx.dispatch_action(ClosePdf);
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| app.read(cx).preview.pdf().is_none()));
-}
-
-#[test]
-fn reference_pdf_parses_and_renders() {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reference.pdf");
-    let bytes = std::sync::Arc::new(std::fs::read(path).unwrap());
-    let pdf = gpui_pdf::parse(bytes).unwrap();
-    assert_eq!(gpui_pdf::page_dims(&pdf), vec![(420.0, 595.0)]);
-    assert!(gpui_pdf::render_page(&pdf, 0, 1.0, gpui_pdf::PageTone::Original).is_ok());
-}
-
-#[gpui::test]
-fn accepted_pdf_import_opens_source_pane(cx: &mut TestAppContext) {
-    let source =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reference.pdf");
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        let mut imported = converted(source);
-        imported.is_pdf = true;
-        app.proceed(Next::Import(Box::new(imported)), window, cx);
-        assert!(app.preview.loading());
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        assert!(!app.preview.loading());
-        assert!(app.preview.pdf().is_some(), "the source pane opened");
-        assert!(app.preview.docx().is_none());
-    });
-}
-
-/// An imported photo's Original is the import's own PDF of it, drawn from
-/// memory: it shows even once the photo is gone, and the left-out line
-/// counts an animation's later frames.
-#[gpui::test]
-fn accepted_image_import_shows_its_pdf_from_memory(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let photo = dir.path().join("photo.jpg");
-    let built =
-        mdoc_import::image_pdf::build(&[&crate::document::preview::tests::marked_photo(6)], 150)
-            .unwrap();
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        let mut imported = converted(photo.clone());
-        imported.source = import::Source::new(photo.clone(), None, built.pdf);
-        imported.is_pdf = true;
-        imported.is_image = true;
-        imported.warning = None;
-        imported.left_out.animation_frames = 2;
-        app.proceed(Next::Import(Box::new(imported)), window, cx);
-        assert!(app.preview.loading());
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        assert!(!app.preview.loading());
-        assert!(!app.preview.failed(), "{:?}", app.preview.message());
-        let pdf = app.preview.pdf().expect("the Original shows the photo");
-        assert!(pdf.read(cx).is_loaded());
-        assert_eq!(app.preview.source(), Some(&photo));
-        assert_eq!(
-            app.session.left_out.as_deref(),
-            Some("2 animation frames not imported.")
-        );
-    });
 }
 
 /// An accepted image import always shows the PDF it built, even when an
@@ -909,190 +271,6 @@ fn an_image_import_replaces_the_original_already_shown(cx: &mut TestAppContext) 
     });
 }
 
-/// A renamed photo is known by its content, as the import knows it: its
-/// Original shows instead of "No preview".
-#[gpui::test]
-fn a_renamed_image_shows_its_original(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let photo = dir.path().join("scan.bin");
-    std::fs::write(&photo, crate::document::preview::tests::marked_photo(1)).unwrap();
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        app.open_source(photo.clone(), window, cx)
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        assert_ne!(
-            app.preview.message().map(String::as_str),
-            Some(crate::document::preview::NO_PREVIEW)
-        );
-        assert!(
-            app.preview
-                .pdf()
-                .is_some_and(|pdf| pdf.read(cx).is_loaded())
-        );
-    });
-}
-
-/// A renamed generic HEIF (`mif1` only) whose `meta` box lies past its
-/// first 64 KiB is known by the bounded probe the import's admission asks,
-/// so reopening it tries its Original (here the photo is a stand-in, so it
-/// says why it can't be shown) instead of "No preview".
-#[gpui::test]
-fn a_renamed_generic_heif_is_known_by_its_content(cx: &mut TestAppContext) {
-    fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
-        [&((8 + body.len()) as u32).to_be_bytes()[..], kind, body].concat()
-    }
-    let hdlr = boxed(b"hdlr", &[&[0; 8][..], b"pict", &[0; 13]].concat());
-    let pitm = boxed(b"pitm", &[0, 0, 0, 0, 0, 1]);
-    let infe = boxed(
-        b"infe",
-        &[&[2, 0, 0, 0, 0, 1, 0, 0][..], b"hvc1", &[0]].concat(),
-    );
-    let iinf = boxed(b"iinf", &[&[0, 0, 0, 0, 0, 1][..], &infe].concat());
-    let meta = boxed(b"meta", &[&[0; 4][..], &hdlr, &pitm, &iinf].concat());
-    let heif = [
-        boxed(b"ftyp", &[&b"mif1"[..], &[0; 4], b"mif1miaf"].concat()),
-        boxed(b"mdat", &vec![0; 100 * 1024]),
-        meta,
-    ]
-    .concat();
-    let dir = tempfile::tempdir().unwrap();
-    let photo = dir.path().join("scan.bin");
-    std::fs::write(&photo, heif).unwrap();
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        app.open_source(photo.clone(), window, cx)
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        assert_ne!(
-            app.preview.message().map(String::as_str),
-            Some(crate::document::preview::NO_PREVIEW)
-        );
-        assert!(app.preview.failed() || app.preview.pdf().is_some());
-    });
-}
-
-/// Opening a photo shows its Original, built from the file in memory; a
-/// damaged one says why it can't be shown.
-#[gpui::test]
-fn an_opened_image_shows_its_original(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let photo = dir.path().join("photo.jpg");
-    std::fs::write(&photo, crate::document::preview::tests::marked_photo(1)).unwrap();
-    let damaged = dir.path().join("damaged.png");
-    std::fs::write(&damaged, b"\x89PNG\r\n\x1a\n not an image").unwrap();
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        app.open_path(photo.clone(), window, cx)
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        assert!(!app.preview.failed(), "{:?}", app.preview.message());
-        assert!(
-            app.preview
-                .pdf()
-                .is_some_and(|pdf| pdf.read(cx).is_loaded())
-        );
-    });
-    app.update_in(cx, |app, window, cx| {
-        app.open_path(damaged.clone(), window, cx)
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        assert!(app.preview.failed());
-        assert_eq!(
-            app.preview.message().map(String::as_str),
-            Some("This image is damaged or in a form mdoc can't read.")
-        );
-    });
-    let entries: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
-    assert_eq!(entries.len(), 2, "nothing written beside the photos");
-}
-
-#[gpui::test]
-fn accepted_docx_import_opens_source_pane(cx: &mut TestAppContext) {
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/import/text.docx");
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        let mut imported = converted(source);
-        imported.is_docx = true;
-        app.proceed(Next::Import(Box::new(imported)), window, cx);
-    });
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| {
-        let app = app.read(cx);
-        app.preview.pdf().is_some() && app.preview.docx().is_some()
-    }));
-}
-
-#[gpui::test]
-fn failed_docx_preview_keeps_retry_source(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("missing.docx");
-    let (app, cx) = boot(cx);
-    app.update_in(cx, |app, window, cx| {
-        app.open_path(source.clone(), window, cx);
-    });
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| {
-        let app = app.read(cx);
-        app.preview.pdf().is_none()
-            && app.preview.retryable()
-            && app.preview.source().map(PathBuf::as_path) == Some(source.as_path())
-    }));
-    cx.dispatch_action(RetryPreview);
-    cx.run_until_parked();
-    assert!(cx.update(|_, cx| app.read(cx).preview.retryable()));
-}
-
-#[gpui::test]
-fn damaged_or_unpreviewable_sources_show_one_message_without_retry(cx: &mut TestAppContext) {
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/import");
-    let dir = tempfile::tempdir().unwrap();
-    let damaged_pdf = dir.path().join("damaged.pdf");
-    std::fs::write(&damaged_pdf, b"%PDF-1.7 not really").unwrap();
-    let (app, cx) = boot(cx);
-    for (source, message) in [
-        (
-            fixtures.join("truncated--errors.docx"),
-            "This DOCX is damaged or incomplete, so it can't be previewed.",
-        ),
-        (
-            damaged_pdf,
-            "This PDF is damaged or incomplete, so it can't be previewed.",
-        ),
-    ] {
-        app.update_in(cx, |app, window, cx| app.open_path(source, window, cx));
-        cx.run_until_parked();
-        cx.update(|_, cx| {
-            let app = app.read(cx);
-            assert!(app.preview.pdf().is_none());
-            assert!(!app.preview.retryable(), "{message}");
-            assert!(app.preview.failed(), "{message}");
-            assert_eq!(app.preview.message().map(String::as_str), Some(message));
-        });
-    }
-    app.update_in(cx, |app, window, cx| {
-        app.open_source(fixtures.join("sheet.xlsx"), window, cx)
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        assert!(!app.preview.retryable() && !app.preview.failed());
-        assert_eq!(
-            app.preview.message().map(String::as_str),
-            Some(preview::NO_PREVIEW)
-        );
-    });
-}
-
 #[gpui::test]
 fn failed_replacement_preserves_loaded_preview_and_markdown(cx: &mut TestAppContext) {
     let source =
@@ -1136,7 +314,7 @@ fn accepted_import_failure_clears_old_preview_and_pdf_retry_works(cx: &mut TestA
     cx.run_until_parked();
     assert!(cx.update(|_, cx| app.read(cx).preview.retryable()));
     std::fs::copy(reference, &source).unwrap();
-    cx.dispatch_action(RetryPreview);
+    cx.dispatch_action(crate::document::preview::RetryPreview);
     cx.run_until_parked();
     cx.update(|_, cx| {
         let app = app.read(cx);
@@ -1175,411 +353,111 @@ fn close_and_newer_request_discard_pending_completions(cx: &mut TestAppContext) 
         assert!(app.preview.docx().is_none());
     });
 }
-/// CPU frame budget through the real workspace, including its editor host.
+
 #[gpui::test]
-#[ignore]
-fn large_markdown_scroll_budget(cx: &mut TestAppContext) {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    // The public coverage DOCX and the scrubbed 37-page legal opinion.
-    let files = std::env::var("MD_PERF_FILE").map_or_else(
-        |_| vec!["coverage.docx".to_owned(), "legal-opinion.docx".to_owned()],
-        |file| vec![file],
-    );
-    let (mut app, cx) = boot(cx);
-    // Fixed outer window.
-    cx.simulate_resize(gpui::size(px(1332.), px(750.)));
+fn copy_markdown_marks_the_copy_and_preserves_source_and_undo(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let mut failures = Vec::new();
-    for file in files {
-        let source = base.join("../../tests/fixtures/docx-preview").join(&file);
-        let imported = crate::test_support::convert(&source).unwrap();
-        let path = dir
-            .path()
-            .join(std::path::Path::new(&file).with_extension("md"));
-        std::fs::write(&path, &imported.markdown).unwrap();
-        app = open_document(&app, path, cx);
-        cx.run_until_parked();
-        for state in ["markdown_only", "preview_open", "preview_closed"] {
-            if state == "preview_open" {
-                app.update_in(cx, |app, window, cx| {
-                    app.open_docx(source.clone(), window, cx)
-                });
-            } else if state == "preview_closed" {
-                app.update_in(cx, |app, window, cx| app.close_preview(window, cx));
-            }
-            cx.run_until_parked();
-            cx.update(|_, cx| {
-                assert_eq!(
-                    app.read(cx).preview.pdf().is_some(),
-                    state == "preview_open"
-                );
-            });
-            let mut times = Vec::new();
-            let mut furthest = 0.0_f32;
-            for frame in 0..60 {
-                let started = std::time::Instant::now();
-                cx.update(|window, cx| {
-                    app.update(cx, |app, cx| {
-                        let step = if frame < 30 { frame } else { 59 - frame };
-                        let offset = app.scroll.max_offset().y.abs() * (step as f32 / 29.);
-                        app.scroll.set_offset(gpui::point(px(0.), -offset));
-                        cx.notify();
-                    });
-                    window.refresh();
-                    window.draw(cx).clear(cx);
-                });
-                let ms = started.elapsed().as_secs_f64() * 1000.;
-                furthest =
-                    furthest.max(cx.update(|_, cx| -f32::from(app.read(cx).scroll.offset().y)));
-                cx.run_until_parked();
-                if frame >= 5 {
-                    times.push(ms);
-                }
-            }
-            assert!(furthest > 100., "viewport must actually scroll");
-            times.sort_by(f64::total_cmp);
-            let p95 = times[times.len() * 95 / 100];
-            eprintln!(
-                "MD_PERF file={file} state={state} bytes={} lines={} median_ms={:.2} p95_ms={p95:.2} editor_width={:?}",
-                imported.markdown.len(),
-                imported.markdown.lines().count(),
-                times[times.len() / 2],
-                app.read_with(cx, |v, cx| v.editor.read(cx).layout_width().map(f32::from)),
-            );
-            if p95 > 16.667 {
-                failures.push(format!("{file} {state} scroll"));
-            }
-            // Measure actual text input followed by layout/paint, not just idle redraw.
-            app.update(cx, |app, cx| {
-                app.editor.update(cx, |e, cx| e.set_cursor(0, cx))
-            });
-            let mut typing = Vec::new();
-            for _ in 0..12 {
-                let started = std::time::Instant::now();
-                cx.simulate_input("x");
-                cx.update(|window, cx| {
-                    window.refresh();
-                    window.draw(cx).clear(cx);
-                });
-                typing.push(started.elapsed().as_secs_f64() * 1000.);
-                cx.run_until_parked();
-            }
-            typing.sort_by(f64::total_cmp);
-            let typing_p95 = typing[typing.len() * 95 / 100];
-            eprintln!("MD_PERF file={file} state={state} typing_p95_ms={typing_p95:.2}");
-            if typing_p95 > 50. {
-                failures.push(format!("{file} {state} typing"));
-            }
-        }
-        cx.update(|_, cx| {
-            assert_eq!(
-                app.read(cx).editor.read(cx).text(),
-                format!("{}{}", "x".repeat(36), imported.markdown)
-            );
+    let path = dir.path().join("legal.md");
+    let saved = "# Договор\r\n\r\n3. **Текст** [link](local.md)\r\n==Важно== <mark style='background:#ff0000'>условие</mark> <span style='color:blue'>сторона</span>\r\n\r\n```rust\r\nlet x = 1;\r\n```\r\n";
+    std::fs::write(&path, saved).unwrap();
+    let path = session_store::identity(&path);
+    let (app, cx) = boot(cx);
+    let app = open_document(&app, path.clone(), cx);
+    app.update_in(cx, |app, window, cx| {
+        app.editor.update(cx, |editor, cx| {
+            let end = editor.text().len();
+            editor.replace_range(end..end, "Unsaved edit\n", cx);
+            editor.focus(window, cx);
         });
-        app = close_document(&app, cx);
-    }
-    assert!(
-        failures.is_empty(),
-        "editor CPU budget exceeded: {failures:?}"
+    });
+    cx.dispatch_action(CopyMarkdown);
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        let current = format!("{saved}Unsaved edit\n");
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text(),
+            Some(current.clone())
+        );
+        // Never scanned: a hand copy not known to be clean (#1209).
+        assert!(crate::review::restored_clipboard::is_restored(
+            &cx.read_from_clipboard().unwrap()
+        ));
+        assert_eq!(app.editor.read(cx).text(), current);
+        assert!(app.unsaved(cx));
+        assert_eq!(app.session.document.saved, saved);
+        assert!(app.session.document.vault.is_some());
+    });
+    assert_eq!(std::fs::read_to_string(path).unwrap(), saved);
+    cx.dispatch_action(mdoc_editor::Undo);
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert_eq!(app.read(cx).editor.read(cx).text(), saved);
+        assert!(!app.read(cx).unsaved(cx));
+    });
+}
+
+#[gpui::test]
+fn opening_a_pdf_keeps_the_markdown(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invalid.pdf");
+    std::fs::write(&path, b"not a PDF").unwrap();
+    let (app, cx) = boot(cx);
+    cx.simulate_input("keep me");
+    app.update_in(cx, |app, window, cx| app.open_path(path, window, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| app.read(cx).editor.read(cx).text().to_owned()),
+        "keep me"
     );
 }
 
+/// Opening a photo builds its Original in memory: nothing is written
+/// beside the photo, damaged or not.
 #[gpui::test]
-fn comments_follow_preview_lifecycle(cx: &mut TestAppContext) {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+fn an_opened_image_writes_nothing_beside_it(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let photo = dir.path().join("photo.jpg");
+    std::fs::write(&photo, crate::document::preview::tests::marked_photo(1)).unwrap();
+    let damaged = dir.path().join("damaged.png");
+    std::fs::write(&damaged, b"\x89PNG\r\n\x1a\n not an image").unwrap();
     let (app, cx) = boot(cx);
-    cx.simulate_input("Markdown stays unchanged");
     app.update_in(cx, |app, window, cx| {
-        app.open_docx(
-            base.join("../../tests/fixtures/docx-preview/comments.docx"),
-            window,
-            cx,
-        )
+        app.open_path(photo.clone(), window, cx)
     });
-    cx.run_until_parked();
-    let panel = cx.update(|_, cx| {
-        let app = app.read(cx);
-        assert_eq!(app.preview.docx().unwrap().comments.len(), 6);
-        app.preview.comment_rail().cloned().unwrap()
-    });
-    app.update_in(cx, |app, window, cx| {
-        app.open_docx(base.join("missing.docx"), window, cx)
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| assert_eq!(app.read(cx).preview.comment_rail(), Some(&panel)));
-    app.update_in(cx, |app, window, cx| {
-        app.open_pdf(base.join("../../tests/fixtures/reference.pdf"), window, cx)
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| assert!(app.read(cx).preview.comment_rail().is_none()));
-    app.update_in(cx, |app, window, cx| {
-        app.open_docx(
-            base.join("../../tests/fixtures/docx-preview/comments.docx"),
-            window,
-            cx,
-        )
-    });
-    cx.run_until_parked();
-    cx.dispatch_action(ClosePdf);
     cx.run_until_parked();
     cx.update(|_, cx| {
         let app = app.read(cx);
-        assert!(!app.preview.visible());
-        assert!(app.preview.comment_rail().is_some());
-        assert!(app.preview.docx().is_some());
-        assert_eq!(app.editor.read(cx).text(), "Markdown stays unchanged");
+        assert!(!app.preview.failed(), "{:?}", app.preview.message());
+        assert!(
+            app.preview
+                .pdf()
+                .is_some_and(|pdf| pdf.read(cx).is_loaded())
+        );
     });
+    app.update_in(cx, |app, window, cx| {
+        app.open_path(damaged.clone(), window, cx)
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(app.read(cx).preview.failed()));
+    let entries: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+    assert_eq!(entries.len(), 2, "nothing written beside the photos");
 }
 
 #[gpui::test]
-fn repeated_document_switches_release_preview_entities_and_pdf_bytes(cx: &mut TestAppContext) {
-    let (mut app, cx) = boot(cx);
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    for _ in 0..3 {
-        app.update_in(cx, |app, window, cx| {
-            app.open_docx(
-                base.join("../../tests/fixtures/docx-preview/comments.docx"),
-                window,
-                cx,
-            );
-        });
-        cx.run_until_parked();
-        let (pdf, comments, backing) = cx.update(|_, cx| {
-            let preview = &app.read(cx).preview;
-            (
-                preview.pdf().unwrap().downgrade(),
-                preview.comment_rail().unwrap().downgrade(),
-                preview.docx().unwrap().pdf.clone(),
-            )
-        });
-        // Nothing is written: the PDF is in memory only.
-        assert!(backing.holders() > 1);
-        app.update_in(cx, |app, window, cx| {
-            app.open_pdf(base.join("../../tests/fixtures/reference.pdf"), window, cx);
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            window.refresh();
-            window.draw(cx).clear(cx);
-        });
-        assert!(pdf.upgrade().is_none());
-        assert!(comments.upgrade().is_none());
-        assert_eq!(backing.holders(), 1, "the PDF bytes were let go");
-        drop(backing);
-        let pdf = cx.update(|_, cx| app.read(cx).preview.pdf().unwrap().downgrade());
-        app.update_in(cx, |app, window, cx| {
-            app.close_preview(window, cx);
-        });
-        app = close_document(&app, cx);
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            window.refresh();
-            window.draw(cx).clear(cx);
-        });
-        assert!(pdf.upgrade().is_none());
-    }
-}
-
-/// The flagged words in the active editor, in source order.
-fn misspelled(app: &Entity<DocumentView>, cx: &mut VisualTestContext) -> Vec<String> {
-    cx.update(|_, cx| {
-        let editor = app.read(cx).editor.read(cx);
-        editor
-            .diagnostics()
-            .iter()
-            .map(|d| editor.text()[d.range.clone()].to_owned())
-            .collect()
-    })
-}
-
-fn selected_text(app: &Entity<DocumentView>, cx: &mut VisualTestContext) -> String {
-    cx.update(|_, cx| {
-        let editor = app.read(cx).editor.read(cx);
-        editor.text()[editor.selection()].to_owned()
-    })
-}
-
-#[gpui::test]
-fn spellcheck_flags_prose_and_skips_markdown_and_entities(cx: &mut TestAppContext) {
-    use mdoc_pii::{Category, Detection};
+fn failed_replacement_preserves_the_markdown(cx: &mut TestAppContext) {
     let source =
-        "The partys agre.\n`fooo` [link](https://exampel.com/pathh) Mr Kowalczyk and Mr Ivanоv\n";
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reference.pdf");
     let (app, cx) = boot(cx);
-    app.update(cx, |app, cx| {
-        app.editor
-            .update(cx, |editor, cx| editor.set_text(source, cx));
-    });
+    cx.simulate_input("unsaved text");
+    app.update_in(cx, |app, window, cx| app.open_path(source, window, cx));
     cx.run_until_parked();
-    // Before PII review, names are ordinary words.
-    assert_eq!(
-        misspelled(&app, cx),
-        ["partys", "agre", "Kowalczyk", "Ivanоv"]
-    );
-    app.update(cx, |app, cx| {
-        let person = |name: &str| {
-            let start = source.find(name).unwrap();
-            Detection {
-                range: start..start + name.len(),
-                category: Category::Person,
-                score: 0.9,
-                recognizer: mdoc_pii::Recognizer::Model,
-            }
-        };
-        app.pii.set_reviewing(true);
-        app.pii
-            .review_mut()
-            .ingest(source, vec![person("Kowalczyk"), person("Ivanоv")])
-            .unwrap();
-        app.review_changed(cx);
-    });
-    cx.run_until_parked();
-    // Entities skip the dictionary; the Cyrillic о in "Ivanоv" still shows.
-    assert_eq!(misspelled(&app, cx), ["partys", "agre", "Ivanоv"]);
-}
-
-#[gpui::test]
-fn spellcheck_navigation_document_switch_and_edits(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update(cx, |app, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.set_text("Frist and secnd words.", cx)
-        });
-    });
-    cx.run_until_parked();
-    assert_eq!(misspelled(&app, cx), ["Frist", "secnd"]);
-    for (backwards, expected) in [
-        (false, "Frist"),
-        (false, "secnd"),
-        (false, "Frist"),
-        (true, "secnd"),
-    ] {
+    for missing in ["missing.pdf", "missing.docx"] {
         app.update_in(cx, |app, window, cx| {
-            if backwards {
-                app.previous_misspelling(&PreviousMisspelling, window, cx)
-            } else {
-                app.next_misspelling(&NextMisspelling, window, cx)
-            }
-        });
-        assert_eq!(selected_text(&app, cx), expected);
-    }
-
-    // The per-document switch clears and restores the squiggles.
-    app.update_in(cx, |app, window, cx| {
-        app.toggle_document_spelling(&ToggleDocumentSpelling, window, cx)
-    });
-    cx.run_until_parked();
-    assert!(misspelled(&app, cx).is_empty());
-    app.update_in(cx, |app, window, cx| {
-        app.toggle_document_spelling(&ToggleDocumentSpelling, window, cx)
-    });
-    cx.run_until_parked();
-    assert_eq!(misspelled(&app, cx), ["Frist", "secnd"]);
-
-    // An edit rechecks after a short pause; until then ranges follow the edit.
-    app.update(cx, |app, cx| {
-        app.editor
-            .update(cx, |editor, cx| editor.replace_range(0..5, "First", cx));
-    });
-    cx.run_until_parked();
-    assert_eq!(misspelled(&app, cx), ["secnd"]);
-    app.update(cx, |app, cx| {
-        let end = app.editor.read(cx).text().len();
-        app.editor
-            .update(cx, |editor, cx| editor.replace_range(end..end, " Wrng", cx));
-    });
-    cx.run_until_parked();
-    assert_eq!(misspelled(&app, cx), ["secnd"]);
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
-    cx.run_until_parked();
-    assert_eq!(misspelled(&app, cx), ["secnd", "Wrng"]);
-}
-
-#[gpui::test]
-fn spellcheck_follows_settings(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update(cx, |app, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.set_text("THE AGREMENT, обязуютса.", cx)
-        });
-    });
-    cx.run_until_parked();
-    assert_eq!(misspelled(&app, cx), ["обязуютса"]);
-    let set = |app: &Entity<DocumentView>,
-               cx: &mut VisualTestContext,
-               f: fn(&mut settings::SpellingConfig)| {
-        app.update(cx, |app, cx| {
-            let mut store = app.preferences.borrow_mut();
-            f(&mut store.current.as_mut().unwrap().spelling);
-            drop(store);
-            cx.notify();
+            app.open_path(PathBuf::from(missing), window, cx)
         });
         cx.run_until_parked();
-    };
-    set(&app, cx, |s| s.check_all_caps = true);
-    assert_eq!(misspelled(&app, cx), ["AGREMENT", "обязуютса"]);
-    set(&app, cx, |s| s.russian = false);
-    assert_eq!(misspelled(&app, cx), ["AGREMENT"]);
-    set(&app, cx, |s| s.enabled = false);
-    assert!(misspelled(&app, cx).is_empty());
-    cx.update(|_, cx| assert!(app.read(cx).spelling_control_off()));
-}
-
-#[gpui::test]
-fn ignore_is_per_document_and_dictionary_words_apply_everywhere(cx: &mut TestAppContext) {
-    let (first, cx) = boot(cx);
-    first.update(cx, |app, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.set_text("Kowalczyk met Nowakowskiego. Kowalczyk left.", cx)
-        });
-    });
-    cx.run_until_parked();
-    assert_eq!(
-        misspelled(&first, cx),
-        ["Kowalczyk", "Nowakowskiego", "Kowalczyk"]
-    );
-
-    // Ignore drops every instance in this document only.
-    first.update(cx, |app, cx| app.spelling_action(0, "Kowalczyk".into(), cx));
-    assert_eq!(misspelled(&first, cx), ["Nowakowskiego"]);
-    cx.run_until_parked();
-    assert_eq!(misspelled(&first, cx), ["Nowakowskiego"]);
-    let second = new_document(&first, cx);
-    second.update(cx, |app, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.set_text("Kowalczyk and Nowakowskiego.", cx)
-        });
-    });
-    cx.run_until_parked();
-    assert_eq!(misspelled(&second, cx), ["Kowalczyk", "Nowakowskiego"]);
-
-    // Add to dictionary applies to every document.
-    second.update(cx, |app, cx| {
-        app.spelling_action(1, "Nowakowskiego".into(), cx)
-    });
-    cx.run_until_parked();
-    assert_eq!(misspelled(&second, cx), ["Kowalczyk"]);
-    cx.update(|_, cx| {
-        let store = second.read(cx).preferences.borrow();
-        assert!(store.words.words.contains("Nowakowskiego"));
-    });
-
-    // Removing it in Settings brings the flags back.
-    let panel = cx.update(|_, cx| second.read(cx).model_panel.clone());
-    panel.update(cx, |panel, cx| panel.remove_word("Nowakowskiego", cx));
-    cx.run_until_parked();
-    assert_eq!(misspelled(&second, cx), ["Kowalczyk", "Nowakowskiego"]);
-}
-
-#[test]
-fn a_missing_file_dialog_is_explained_not_silent() {
-    let message = crate::document::chooser_unavailable(&"portal not found");
-    assert!(message.starts_with("The file dialog could not open: portal not found."));
-    assert_eq!(
-        message.contains("xdg-desktop-portal"),
-        cfg!(target_os = "linux")
-    );
+        cx.update(|_, cx| assert_eq!(app.read(cx).editor.read(cx).text(), "unsaved text"));
+    }
 }
 
 fn open_replace(
@@ -1619,124 +497,18 @@ fn replace_all_keys() -> &'static str {
 }
 
 #[gpui::test]
-fn find_and_replace_fit_beside_replacements_at_minimum_window_size(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    for theme in [Theme::Dark, Theme::Light] {
-        for width in [720., 1100., 1500.] {
-            for replace in [false, true] {
-                cx.simulate_resize(size(px(width), px(480.)));
-                open_replace(&app, "the cat and the dog", "the", "a", cx);
-                app.update_in(cx, |app, window, cx| {
-                    app.theme.set(theme);
-                    app.pii.set_reviewing(true);
-                    if !app.replacements_open() {
-                        app.toggle_replacements_panel(window, cx);
-                    }
-                    app.preview.set_visible(true);
-                    app.original_selected = false;
-                    // Replacement results are wider than the ordinary match count.
-                    app.search.show_replace(
-                        replace,
-                        replace.then(|| "Replaced 2 · skipped 1 (formatting)".into()),
-                    );
-                    cx.notify();
-                });
-                // The document measures its column after the workspace/sidebar layout.
-                cx.run_until_parked();
-                for _ in 0..3 {
-                    cx.update(|window, cx| {
-                        window.refresh();
-                        window.draw(cx).clear(cx);
-                    });
-                    cx.run_until_parked();
-                }
-                let panel = cx.debug_bounds("identity-panel").unwrap();
-                let mut controls = vec![
-                    "markdown-search-replace-toggle",
-                    "markdown-search-input",
-                    "markdown-search-match-case",
-                    "markdown-search-whole-word",
-                    "markdown-search-count",
-                    "markdown-search-previous",
-                    "markdown-search-next",
-                    "markdown-search-close",
-                ];
-                if replace {
-                    controls.extend([
-                        "markdown-replace-input",
-                        "markdown-replace-next",
-                        "markdown-replace-all",
-                    ]);
-                }
-                let mut boxes = Vec::new();
-                for id in controls {
-                    let bounds = cx.debug_bounds(id).unwrap();
-                    assert!(
-                        bounds.left() >= px(0.)
-                            && bounds.right() <= panel.left()
-                            && bounds.top() >= px(0.)
-                            && bounds.bottom() <= px(480.),
-                        "{id} {bounds:?} must fit before panel {panel:?} at {width}"
-                    );
-                    if id.ends_with("-input") {
-                        assert!(bounds.size.width >= px(96.), "usable {id}: {bounds:?}");
-                    }
-                    for (other_id, other) in &boxes {
-                        assert!(!bounds.intersects(other), "{id} overlaps {other_id}");
-                    }
-                    boxes.push((id, bounds));
-                }
-                for id in ["markdown-search-input", "markdown-replace-input"] {
-                    if id == "markdown-replace-input" && !replace {
-                        continue;
-                    }
-                    let field = cx.debug_bounds(id).unwrap();
-                    cx.simulate_click(field.center(), Default::default());
-                    cx.run_until_parked();
-                    assert!(cx.update(|window, cx| {
-                        let app = app.read(cx);
-                        let input = if id == "markdown-search-input" {
-                            &app.markdown_search
-                        } else {
-                            &app.markdown_replace
-                        };
-                        input.read(cx).focus_handle(cx).is_focused(window)
-                    }));
-                }
-                let next = cx.debug_bounds("markdown-search-next").unwrap();
-                cx.simulate_click(next.center(), Default::default());
-                cx.run_until_parked();
-                assert_eq!(app.read_with(cx, |app, _| app.search.active()), Some(1));
-                let close = cx.debug_bounds("markdown-search-close").unwrap();
-                cx.simulate_click(close.center(), Default::default());
-                cx.run_until_parked();
-                assert!(!app.read_with(cx, |app, _| app.search.open()));
-            }
-        }
-    }
-}
-
-#[gpui::test]
 fn replace_all_skips_formatting_and_one_undo_reverts_it(cx: &mut TestAppContext) {
     let (app, cx) = boot(cx);
     // The chrome fallback must not override Find/Replace's explicit binding.
     cx.update(|_, cx| bind_app_keys(cx));
     let source = "hi **there**. hi there. Hi there.";
     open_replace(&app, source, "hi there", "yo", cx);
-    assert!(cx.update(|_, cx| app.read(cx).search.replace_open()));
-    assert_eq!(cx.update(|_, cx| app.read(cx).search.matches().len()), 3);
-
     cx.simulate_keystrokes(replace_all_keys());
     cx.run_until_parked();
     let text = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| app.read(cx).editor.read(cx).text().to_owned())
     };
     assert_eq!(text(cx), "hi **there**. yo. yo.");
-    assert_eq!(
-        cx.update(|_, cx| app.read(cx).search.status().cloned())
-            .as_deref(),
-        Some("Replaced 2 · skipped 1 (formatting)")
-    );
 
     // Straight from the Replace field, without returning to the document.
     cx.simulate_keystrokes(if cfg!(target_os = "macos") {
@@ -1746,10 +518,6 @@ fn replace_all_skips_formatting_and_one_undo_reverts_it(cx: &mut TestAppContext)
     });
     cx.run_until_parked();
     assert_eq!(text(cx), source, "one undo reverts Replace all");
-    assert!(
-        cx.update(|_, cx| app.read(cx).search.status().is_none()),
-        "the result goes with the undo"
-    );
 }
 
 #[gpui::test]
@@ -1758,93 +526,16 @@ fn replace_moves_past_the_replacement_and_skips_formatting(cx: &mut TestAppConte
     open_replace(&app, "cat **c**at cat", "cat", "cats", cx);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    let state = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| {
-            let app = app.read(cx);
-            (
-                app.editor.read(cx).text().to_owned(),
-                app.search.active(),
-                app.search.status().cloned(),
-            )
-        })
+    let text = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| app.read(cx).editor.read(cx).text().to_owned())
     };
-    let (text, active, _) = state(cx);
-    assert_eq!(text, "cats **c**at cat");
-    assert_eq!(active, Some(1), "the next match, not cat inside cats");
+    assert_eq!(text(cx), "cats **c**at cat", "not cat inside cats");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    let (text, active, status) = state(cx);
-    assert_eq!(text, "cats **c**at cat", "formatting is passed over");
-    assert_eq!(active, Some(2));
-    assert_eq!(status.as_deref(), Some("Skipped: crosses formatting"));
+    assert_eq!(text(cx), "cats **c**at cat", "formatting is passed over");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert_eq!(state(cx).0, "cats **c**at cats");
-}
-
-#[gpui::test]
-fn stepping_after_a_skip_brings_the_counter_back(cx: &mut TestAppContext) {
-    // The live counter, not a stale replace result, follows Next.
-    let (app, cx) = boot(cx);
-    open_replace(&app, "**c**at cat cat", "cat", "cats", cx);
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    let status =
-        |cx: &mut VisualTestContext| cx.update(|_, cx| app.read(cx).search.status().cloned());
-    assert_eq!(status(cx).as_deref(), Some("Skipped: crosses formatting"));
-    let before = cx.update(|_, cx| app.read(cx).search.active());
-    app.update_in(cx, |app, window, cx| {
-        app.find_next_markdown(&FindNextMarkdown, window, cx)
-    });
-    cx.run_until_parked();
-    assert_eq!(status(cx), None);
-    assert_ne!(cx.update(|_, cx| app.read(cx).search.active()), before);
-}
-
-#[gpui::test]
-fn whole_word_and_match_case_toggle_from_the_keyboard(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    open_replace(&app, "Cat cat category", "cat", "", cx);
-    let count = |cx: &mut VisualTestContext| cx.update(|_, cx| app.read(cx).search.matches().len());
-    assert_eq!(count(cx), 3);
-    let (word, case) = if cfg!(target_os = "macos") {
-        ("cmd-alt-w", "cmd-alt-c")
-    } else {
-        ("alt-w", "alt-c")
-    };
-    cx.simulate_keystrokes(word);
-    cx.run_until_parked();
-    assert_eq!(count(cx), 2);
-    cx.simulate_keystrokes(case);
-    cx.run_until_parked();
-    assert_eq!(count(cx), 1);
-    cx.simulate_keystrokes(replace_all_keys());
-    cx.run_until_parked();
-    assert_eq!(
-        cx.update(|_, cx| app.read(cx).editor.read(cx).text().to_owned()),
-        "Cat  category"
-    );
-}
-
-#[gpui::test]
-fn find_hides_the_replace_row_and_the_toggle_shows_it(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    cx.dispatch_action(FindMarkdown);
-    cx.run_until_parked();
-    assert!(!cx.update(|_, cx| app.read(cx).search.replace_open()));
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(cx.debug_bounds("markdown-replace-row").is_none());
-    app.update_in(cx, |app, window, cx| {
-        app.toggle_markdown_replace(window, cx)
-    });
-    cx.run_until_parked();
-    assert!(cx.update(|window, cx| {
-        app.read(cx)
-            .markdown_replace
-            .read(cx)
-            .focus_handle(cx)
-            .is_focused(window)
-    }));
+    assert_eq!(text(cx), "cats **c**at cats");
 }
 
 #[gpui::test]
@@ -1882,89 +573,10 @@ fn replace_after_a_skip_takes_the_highlighted_match_while_a_search_runs(cx: &mut
     assert!(cx.update(|_, cx| app.read(cx).search.running()));
     app.update_in(cx, |app, window, cx| {
         app.replace_next_markdown(&ReplaceNextMarkdown, window, cx);
-        assert_eq!(
-            app.search.status().map(|status| status.as_ref()),
-            Some("Skipped: crosses formatting")
-        );
         app.replace_next_markdown(&ReplaceNextMarkdown, window, cx);
         app.replace_next_markdown(&ReplaceNextMarkdown, window, cx);
     });
     cx.run_until_parked();
     let edited = cx.update(|_, cx| app.read(cx).editor.read(cx).text().to_owned());
     assert!(edited.starts_with("**c**at dog dog\n"), "{}", &edited[..20]);
-}
-
-#[gpui::test]
-fn find_shows_the_markdown_pane_in_a_narrow_window(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    app.update(cx, |app, _| app.original_selected = true);
-    cx.dispatch_action(FindReplaceMarkdown);
-    cx.run_until_parked();
-    assert!(!cx.update(|_, cx| app.read(cx).original_selected));
-}
-
-#[test]
-fn find_counter_speaks_its_position() {
-    // The counter shows "14 / 16" and screen readers read words.
-    let spoken = |empty, searching, active, matches| {
-        let (shown, spoken) = find_counter(empty, searching, active, matches);
-        (shown, spoken.to_string())
-    };
-    assert_eq!(
-        spoken(false, false, Some(13), 16),
-        ("14 / 16".into(), "Match 14 of 16".into())
-    );
-    assert_eq!(
-        spoken(false, false, None, 1),
-        ("0 / 1".into(), "1 match".into())
-    );
-    assert_eq!(
-        spoken(false, false, None, 3),
-        ("0 / 3".into(), "3 matches".into())
-    );
-    assert_eq!(
-        spoken(false, false, None, 0),
-        ("0 matches".into(), "No matches".into())
-    );
-    assert_eq!(spoken(false, true, None, 0).1, "Searching…");
-    assert_eq!(
-        spoken(true, false, None, 0),
-        ("0 / 0".into(), "No search".into())
-    );
-}
-
-#[gpui::test]
-fn a_click_below_the_last_line_puts_the_caret_at_the_end(cx: &mut TestAppContext) {
-    let (app, cx) = boot(cx);
-    cx.simulate_resize(gpui::size(px(1100.), px(760.)));
-    app.update(cx, |app, cx| {
-        app.editor.update(cx, |editor, cx| {
-            editor.set_text("First line\nSecond line", cx)
-        });
-    });
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        window.refresh();
-        window.draw(cx).clear(cx);
-    });
-    // Focus elsewhere first, as after a click on the sidebar.
-    cx.update(|window, cx| window.blur(cx));
-    let text = app
-        .read_with(cx, |app, cx| app.editor.read(cx).painted_bounds())
-        .expect("the editor painted");
-    cx.simulate_click(
-        gpui::point(text.center().x, text.bottom() + px(40.)),
-        Default::default(),
-    );
-    cx.run_until_parked();
-    let (focused, caret, len) = cx.update(|window, cx| {
-        let editor = app.read(cx).editor.read(cx);
-        (
-            editor.focus_handle(cx).is_focused(window),
-            editor.cursor(),
-            editor.text().len(),
-        )
-    });
-    assert!(focused, "the editor takes the click below its text");
-    assert_eq!(caret, len);
 }

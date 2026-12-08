@@ -45,13 +45,9 @@ mod autosave;
 mod copy_markdown;
 pub(crate) use copy_markdown::COPIED_FOR;
 mod files;
-#[cfg(test)]
-use text::chooser_unavailable;
 mod status;
 mod text;
 pub(crate) use search_session::bind_markdown_search_keys;
-#[cfg(test)]
-use text::find_counter;
 #[cfg(test)]
 pub(crate) mod tests;
 mod view;

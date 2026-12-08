@@ -343,15 +343,6 @@ impl Workspace {
         rows
     }
 
-    /// Each palette row with a key: its label and the key, for tests.
-    #[cfg(test)]
-    pub(in crate::workspace) fn palette_shortcuts(&self, cx: &App) -> Vec<(String, String)> {
-        self.palette_rows(cx)
-            .into_iter()
-            .filter_map(|row| Some((row.label, row.command.shortcut()?)))
-            .collect()
-    }
-
     /// The palette list's vertical scroll offset, for tests.
     #[cfg(test)]
     pub(in crate::workspace) fn palette_offset(&self) -> gpui::Pixels {

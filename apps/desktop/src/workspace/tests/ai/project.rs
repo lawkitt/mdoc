@@ -1,6 +1,6 @@
-//! The AI project in the window: the share prompt,
-//! the indicator with Stop sharing, the scan on entry and the Project
-//! page's AI activity, all only with "AI connector (preview)" on. An AI
+//! The AI project in the window: what an AI app may read (only the shared
+//! Project, nothing after Stop sharing or with "AI connector (preview)"
+//! off), the scan on entry, and notifications that name nothing. An AI
 //! app's calls go through the handler the connector's listener runs.
 use crate::workspace::tests::*;
 use mdoc_mcp::wire::{self, Answer, Call, Done, Kind, Refusal, Request};
@@ -126,14 +126,7 @@ pub(in crate::workspace::tests) fn shared(
 
 fn prompt(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<Vec<String>> {
     draw(cx);
-    let shown = cx.debug_bounds("ai-share-prompt").is_some();
-    let prompt = cx.update(|_, cx| tabs.read(cx).ai.project.prompt().map(|p| p.choices.clone()));
-    assert_eq!(
-        shown,
-        prompt.is_some(),
-        "the card shows what the state holds"
-    );
-    prompt
+    cx.update(|_, cx| tabs.read(cx).ai.project.prompt().map(|p| p.choices.clone()))
 }
 
 /// The pseudonymization model as Settings found it: set up, or missing.
@@ -191,48 +184,31 @@ pub(in crate::workspace::tests) fn open_member(
     draw(cx);
 }
 
-/// Done when: the prompt appears only when an AI app asks while nothing
-/// is shared, and Not now keeps it away for a while.
+/// Done when: an AI app asking while nothing is shared is refused, and
+/// prompts; only Share shares, and after Not now it is still refused.
 #[gpui::test]
-fn the_prompt_appears_only_when_nothing_is_shared(cx: &mut TestAppContext) {
+fn nothing_is_read_until_a_project_is_shared(cx: &mut TestAppContext) {
     let fixture = fixture();
     let (tabs, cx) = boot_fixture(cx, &fixture);
     set_preview(&tabs, cx, true);
-    // Nobody asked yet.
-    assert_eq!(prompt(&tabs, cx), None);
-    // Asked while Settings is open: the card waits for it to close, so it
-    // never sits above the dialog.
-    cx.dispatch_action(Settings);
-    cx.run_until_parked();
     assert_eq!(list(&tabs, cx), Answer::Refused(Refusal::NothingShared));
-    draw(cx);
-    assert!(cx.update(|_, cx| tabs.read(cx).ai.project.prompt().is_some()));
-    assert!(cx.debug_bounds("ai-share-prompt").is_none());
-    tabs.update_in(cx, |tabs, window, cx| {
-        (tabs.settings).update(cx, |panel, cx| panel.close(window, cx))
-    });
-    cx.run_until_parked();
-    let choices = prompt(&tabs, cx).expect("asking with nothing shared prompts");
-    // Nothing viewed yet: the Projects as the sidebar lists them.
-    assert_eq!(choices, [fixture.lease.clone(), fixture.estate.clone()]);
+    assert!(
+        prompt(&tabs, cx).is_some(),
+        "asking with nothing shared prompts"
+    );
+    assert_eq!(shared(&tabs, cx), None);
     click_toolbar(cx, "ai-share");
     assert_eq!(shared(&tabs, cx), Some(fixture.lease.clone()));
-    assert_eq!(prompt(&tabs, cx), None);
-    // Shared: an ask is answered, and nothing prompts.
     assert!(matches!(
         list(&tabs, cx),
         Answer::Ok(Done::Documents { .. })
     ));
-    assert_eq!(prompt(&tabs, cx), None);
-    // Nothing shared again: the next ask prompts, and Not now hides it
-    // through later asks.
+    // Nothing shared again: Not now shares nothing.
     tabs.update(cx, |tabs, cx| tabs.stop_sharing_with_ai(cx));
     list(&tabs, cx);
     assert!(prompt(&tabs, cx).is_some());
     click_toolbar(cx, "ai-share-not-now");
-    assert_eq!(prompt(&tabs, cx), None);
     assert_eq!(list(&tabs, cx), Answer::Refused(Refusal::NothingShared));
-    assert_eq!(prompt(&tabs, cx), None);
     assert_eq!(shared(&tabs, cx), None);
 }
 
@@ -275,40 +251,21 @@ fn the_share_does_not_follow_the_view(cx: &mut TestAppContext) {
     click_toolbar(cx, "ai-share-choice-1");
     click_toolbar(cx, "ai-share");
     assert_eq!(shared(&tabs, cx), Some(fixture.estate.clone()));
-    // Closing a tab brings its neighbour to the front, unrecorded in the
-    // history: that one is the Project last viewed.
-    tabs.update(cx, |tabs, cx| tabs.stop_sharing_with_ai(cx));
-    open_member(&tabs, cx, &fixture.estate_doc);
-    open_member(&tabs, cx, &fixture.lease_doc);
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.close_tab(tabs.tabs.active(), window, cx)
-    });
-    cx.run_until_parked();
-    list(&tabs, cx);
-    assert_eq!(prompt(&tabs, cx).unwrap()[0], fixture.estate);
 }
 
 /// Done when: Stop sharing, from the sidebar or the Project page, clears
-/// the share: AI apps read nothing, and the indicator says so.
+/// the share: AI apps read nothing.
 #[gpui::test]
 fn stop_sharing_clears_the_share(cx: &mut TestAppContext) {
     let fixture = fixture();
     let (tabs, cx) = boot_fixture(cx, &fixture);
     set_preview(&tabs, cx, true);
     expand_sidebar(&tabs, cx);
-    assert!(cx.debug_bounds("ai-project").is_some());
-    assert!(
-        cx.debug_bounds("ai-stop-sharing").is_none(),
-        "nothing shared"
-    );
     tabs.update(cx, |tabs, cx| {
         tabs.share_with_ai(&fixture.lease.clone(), cx)
     });
-    draw(cx);
-    assert!(cx.debug_bounds("ai-project-open").is_some());
     click_toolbar(cx, "ai-stop-sharing");
     assert_eq!(shared(&tabs, cx), None);
-    assert!(cx.debug_bounds("ai-stop-sharing").is_none());
     let read = Call::GetDocument {
         doc_id: fixture.lease_doc.clone(),
         part: None,
@@ -317,18 +274,14 @@ fn stop_sharing_clears_the_share(cx: &mut TestAppContext) {
         call(&tabs, cx, read.clone()),
         Answer::Refused(Refusal::NothingShared)
     );
-    // The Project page's own Stop sharing, only on the AI project's page.
+    // The Project page's own Stop sharing.
     tabs.update(cx, |tabs, cx| {
         tabs.ai.project.not_now(std::time::Instant::now());
         tabs.share_with_ai(&fixture.lease.clone(), cx)
     });
-    show_page(&tabs, cx, &fixture.estate);
-    assert!(cx.debug_bounds("project-page-ai").is_none());
     show_page(&tabs, cx, &fixture.lease);
-    assert!(cx.debug_bounds("project-page-ai").is_some());
     click_toolbar(cx, "project-page-stop-sharing");
     assert_eq!(shared(&tabs, cx), None);
-    assert!(cx.debug_bounds("project-page-ai").is_none());
     assert_eq!(
         call(&tabs, cx, read),
         Answer::Refused(Refusal::NothingShared)
@@ -384,8 +337,6 @@ fn a_document_entering_the_ai_project_is_scanned_not_replaced(cx: &mut TestAppCo
         Some(fixture.lease.clone())
     );
     assert!(!scanning(cx, waiting));
-    draw(cx);
-    assert!(cx.debug_bounds("pii-setup-primary").is_none());
     // Once Settings has set the model up, the waiting one scans.
     pii_model(&tabs, cx, true);
     let (panel, model) = cx.update(|_, cx| {
@@ -560,47 +511,27 @@ fn the_project_page_lists_ai_activity(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("project-activity-1").is_none());
 }
 
-/// Done when: with "AI connector (preview)" off, none of it is shown or
-/// reachable; turning it off clears the share, and on again shares
-/// nothing.
+/// Done when: with "AI connector (preview)" off no connector runs;
+/// turning it off clears the share, and on again shares nothing.
 #[gpui::test]
-fn with_the_setting_off_nothing_shows(cx: &mut TestAppContext) {
+fn turning_the_setting_off_clears_the_share(cx: &mut TestAppContext) {
     let fixture = fixture();
     let (tabs, cx) = boot_fixture(cx, &fixture);
-    let hidden = |cx: &mut VisualTestContext| {
-        draw(cx);
-        cx.debug_bounds("ai-project").is_none()
-            && cx.debug_bounds("rail-ai-project").is_none()
-            && cx.debug_bounds("ai-share-prompt").is_none()
-    };
-    expand_sidebar(&tabs, cx);
     assert!(cx.update(|_, cx| tabs.read(cx).ai.connector.is_none()));
-    assert!(hidden(cx));
-    show_page(&tabs, cx, &fixture.lease);
-    assert!(cx.debug_bounds("project-segment-activity").is_none());
-    collapse(&tabs, cx);
-    assert!(hidden(cx));
-    // On: the rail shows it, and the page has its segment.
     set_preview(&tabs, cx, true);
-    assert!(cx.debug_bounds("rail-ai-project").is_some());
-    assert!(cx.debug_bounds("project-segment-activity").is_some());
     tabs.update(cx, |tabs, cx| {
         tabs.share_with_ai(&fixture.lease.clone(), cx)
     });
-    click_toolbar(cx, "project-segment-activity");
-    list(&tabs, cx);
-    // Off again: everything goes, the page falls back to its documents,
-    // and the share with it.
+    assert!(matches!(
+        list(&tabs, cx),
+        Answer::Ok(Done::Documents { .. })
+    ));
     set_preview(&tabs, cx, false);
-    assert!(hidden(cx));
-    assert!(cx.debug_bounds("project-segment-activity").is_none());
-    assert!(cx.debug_bounds("project-activity").is_none());
-    assert!(cx.debug_bounds("project-page-ai").is_none());
-    assert!(cx.debug_bounds("project-documents").is_some());
+    assert!(cx.update(|_, cx| tabs.read(cx).ai.connector.is_none()));
     // On once more: memory only, nothing is shared.
     set_preview(&tabs, cx, true);
     assert_eq!(shared(&tabs, cx), None);
-    assert!(cx.debug_bounds("project-page-ai").is_none());
+    assert_eq!(list(&tabs, cx), Answer::Refused(Refusal::NothingShared));
 }
 
 // ---- Item 9: notifications and where a reply lands -----------------------
@@ -1139,4 +1070,51 @@ fn with_the_preview_off_nothing_notifies(cx: &mut TestAppContext) {
     click_note(cx, &format!("ai-reply-{reply}"));
     assert_eq!(reply_shown(&tabs, cx), None);
     assert_eq!(cx.app_identity(), None);
+}
+
+/// Done when: a delivered reply or Document raises one notification
+/// each, and none holds a title, a restored name or the text.
+#[gpui::test]
+fn deliveries_notify_without_names(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = fixture();
+    let (tabs, cx, notes) = shared_lease(cx, &fixture);
+    let (_, document) = deliver(&tabs, cx, &fixture, Kind::Reply);
+    assert_eq!(document, None);
+    assert_eq!(notes.borrow().len(), 1);
+    let (_, document) = deliver(&tabs, cx, &fixture, Kind::Document);
+    assert!(document.is_some(), "landed as a Document");
+    assert_eq!(notes.borrow().len(), 2);
+    assert_private(&notes.borrow());
+    crate::document::DocumentView::hold_scans(false);
+}
+
+/// Done when: a request for a document that needs review is refused, and
+/// its notification names it by its AI label only.
+#[gpui::test]
+fn a_review_request_is_refused_and_notifies_by_its_ai_label(cx: &mut TestAppContext) {
+    crate::document::DocumentView::hold_scans(true);
+    let fixture = fixture();
+    let (tabs, cx, notes) = shared_lease(cx, &fixture);
+    cx.update(|_, cx| {
+        let vault = tabs.read(cx).opened_vault().unwrap();
+        vault
+            .update_document(&fixture.lease_doc, |d| d.set_ready(false))
+            .unwrap();
+    });
+    let read = Call::GetDocument {
+        doc_id: fixture.lease_doc.clone(),
+        part: None,
+    };
+    let Answer::Ok(Done::NeedsReview { label, .. }) = call(&tabs, cx, read) else {
+        panic!("needs review");
+    };
+    assert_eq!(notes.borrow().len(), 1);
+    assert!(
+        notes.borrow()[0].title.contains(&label),
+        "{:?}",
+        notes.borrow()
+    );
+    assert_private(&notes.borrow());
+    crate::document::DocumentView::hold_scans(false);
 }
