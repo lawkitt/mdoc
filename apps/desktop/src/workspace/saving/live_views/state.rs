@@ -38,17 +38,6 @@ pub(in crate::workspace) struct LiveView<V> {
 }
 
 impl<V> LiveView<V> {
-    /// A tab outside any set, for tests of how tabs are labelled.
-    #[cfg(test)]
-    pub(in crate::workspace) fn detached(id: u64, record: TabRecord) -> Self {
-        Self {
-            id,
-            record,
-            document: None,
-            view: None,
-        }
-    }
-
     pub(in crate::workspace) fn id(&self) -> u64 {
         self.id
     }

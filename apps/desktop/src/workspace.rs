@@ -7,8 +7,6 @@ use crate::{
     document::{DocumentView, OcrState, known_ocr_state},
     ui::style::{self, Theme},
 };
-#[cfg(test)]
-use gpui::div;
 use gpui::{
     App, Context, Entity, EventEmitter, Focusable, Subscription, Window, actions, prelude::*,
 };
@@ -56,8 +54,6 @@ use palette::PaletteConfirm;
 use palette::PaletteDown;
 use palette::PaletteUp;
 pub(crate) use saving::quit_flow::CloseWatch;
-#[cfg(test)]
-use sidebar::state::Reveal;
 mod shelf_source;
 pub(crate) use self::bind_keys as bind_shell_keys;
 pub(crate) use home::ShowHome;
@@ -662,9 +658,6 @@ impl Workspace {
 /// The collapsed rail. Narrow: the traffic lights and the expand toggle sit
 /// in the title row beside the document header, above it.
 const RAIL_WIDTH: f32 = 44.;
-/// The expanded sidebar's width until it is dragged.
-#[cfg(test)]
-const PANEL_WIDTH: f32 = sidebar::DEFAULT_WIDTH;
 /// How far either side of the expanded sidebar's edge a drag can start.
 const RESIZE_GRIP: f32 = 3.;
 const REVEAL_DELAY: Duration = Duration::from_millis(100);

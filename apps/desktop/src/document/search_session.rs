@@ -90,11 +90,6 @@ impl SearchSession {
         self.status.as_ref()
     }
 
-    #[cfg(test)]
-    pub(crate) fn index(&self) -> Option<&SearchIndex> {
-        self.index.as_ref()
-    }
-
     /// The matches of the published query, in document order.
     pub(crate) fn matches(&self) -> &[SearchMatch] {
         &self.matches
@@ -108,16 +103,6 @@ impl SearchSession {
     /// A search is still being built or run.
     pub(crate) fn running(&self) -> bool {
         self.task.is_some()
-    }
-
-    /// Show the Replace row and a Replace result, for tests of how the bar
-    /// lays out.
-    #[cfg(test)]
-    pub(crate) fn show_replace(&mut self, open: bool, status: Option<SharedString>) {
-        self.replace_open = open;
-        if status.is_some() {
-            self.status = status;
-        }
     }
 
     fn invalidate(&mut self) {

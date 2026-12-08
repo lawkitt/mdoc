@@ -276,12 +276,6 @@ impl DocumentView {
 }
 
 impl DocumentView {
-    /// The Review tab's label as the Share tab shows it, for tests.
-    #[cfg(test)]
-    pub(in crate::review) fn review_tab_label(&self, cx: &App) -> String {
-        review_tab_label(self.replacement_entity_count(cx))
-    }
-
     /// The Share tab's copy button: Copy for AI, or the step it needs
     /// first. "Replace N names and copy" counts names, as the status above
     /// it and the header's Apply do (#1314); the step keeps the places, so

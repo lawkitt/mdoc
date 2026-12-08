@@ -31,15 +31,6 @@ enum Primary {
 }
 
 impl DocumentView {
-    /// The header's Apply label while it shows, for tests.
-    #[cfg(test)]
-    pub(crate) fn apply_label(&self, cx: &App) -> Option<String> {
-        match self.primary(cx) {
-            Primary::Apply(n) => Some(apply_label(n)),
-            _ => None,
-        }
-    }
-
     pub(crate) fn chrome_width(&self, window: &Window) -> f32 {
         let width = f32::from(self.view_bounds.get().size.width);
         if width > 0. {

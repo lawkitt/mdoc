@@ -253,10 +253,6 @@ impl MappingUi {
         self.field_error = None;
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
     }
-    #[cfg(test)]
-    pub(super) fn scope(&self) -> Scope {
-        self.scope
-    }
     pub(super) fn set_scope(&mut self, scope: Scope) {
         self.scope = scope;
     }

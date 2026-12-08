@@ -4,16 +4,12 @@ use crate::{
     document::markdown_search,
     document::preview::RetryPreview,
     document::search_session::FindMarkdown,
-    document::{
-        DocumentView, ExportMarkdown, OcrState, Save, TogglePreview, ZoomIn, ZoomReset,
-        bind_markdown_search_keys,
-    },
+    document::{DocumentView, ExportMarkdown, OcrState, Save, bind_markdown_search_keys},
     review::{PiiApplyAll, Pseudonymize},
     ui,
-    ui::style::{self, Theme},
+    ui::style::Theme,
     workspace::{
-        Close, Import, New, Open, OpenProject, PasteAiResponse, PseudonymizeClipboard, Quit,
-        Settings, ToggleSidebar, ToggleTheme,
+        Close, Import, New, Open, PasteAiResponse, PseudonymizeClipboard, Quit, ToggleSidebar,
     },
 };
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, px, size};
@@ -186,29 +182,6 @@ fn collapse(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) {
 fn wait(cx: &mut VisualTestContext, millis: u64) {
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(millis));
-    cx.run_until_parked();
-    draw(cx);
-}
-
-fn hover(cx: &mut VisualTestContext, position: gpui::Point<gpui::Pixels>) {
-    cx.simulate_mouse_move(position, None, gpui::Modifiers::none());
-    cx.run_until_parked();
-    draw(cx);
-}
-
-/// Rest the pointer on the collapsed rail until the full list slides out.
-fn reveal_by_hover(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) {
-    hover(cx, gpui::point(px(20.), px(400.)));
-    wait(cx, 250);
-    cx.update(|_, cx| assert_eq!(tabs.read(cx).sidebar.reveal(), Reveal::Shown));
-}
-
-/// Keyboard focus on a rail control reveals the list at its matching control.
-fn reveal_by_keyboard(cx: &mut VisualTestContext, rail: &gpui::FocusHandle) {
-    cx.update(|window, cx| window.focus(rail, cx));
-    // An unbound key makes the focus keyboard-driven.
-    cx.simulate_keystrokes("f19");
-    draw(cx);
     cx.run_until_parked();
     draw(cx);
 }
@@ -746,22 +719,6 @@ fn activate_control(cx: &mut VisualTestContext) {
     });
     cx.run_until_parked();
     draw(cx);
-}
-
-fn editor_focused(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
-    let view = active(tabs, cx);
-    cx.update(|window, cx| {
-        view.read(cx)
-            .editor
-            .read(cx)
-            .focus_handle(cx)
-            .is_focused(window)
-    })
-}
-
-fn in_toolbar(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
-    let view = active(tabs, cx);
-    cx.update(|window, cx| view.read(cx).toolbar_region.contains_focused(window, cx))
 }
 
 fn in_sidebar(tabs: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
