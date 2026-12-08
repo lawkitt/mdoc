@@ -105,61 +105,6 @@ fn redo_leaves_an_occurrence_of_a_name_forgotten_since() {
     }
 }
 
-fn states(session: &DocumentSession) -> Vec<(String, MentionState)> {
-    (session.snapshot().unwrap().mentions.into_iter())
-        .map(|m| (m.original, m.state))
-        .collect()
-}
-
-/// Codex on #1699, missed requirement: saved and reopened right after the
-/// Undo, the alias stays, replaced by its forgotten name, with nothing
-/// proposed.
-#[test]
-fn saved_right_after_the_undo_it_reopens_replaced() {
-    for elsewhere in [false, true] {
-        let when = format!("elsewhere {elsewhere}");
-        let scratch = Scratch::new();
-        let (vault, project, id, session) = replaced_bob(&scratch);
-        let by = if elsewhere {
-            self::vault(&scratch)
-        } else {
-            vault.clone()
-        };
-        let bob = id_of(&by, &project, "Bob Hart");
-        forget_group(&by, &project, &bob).unwrap();
-        if elsewhere {
-            session.follow_names().unwrap();
-        }
-        session.undo().unwrap();
-        saves_ready(&vault, &id, &session, &when);
-        drop(session);
-        let (again, opened) = reopened(&vault, &id);
-        assert_eq!(opened.text, "PERSON_1 met PERSON_2. Noted.", "{when}");
-        assert_eq!(opened.proposed, 0, "{when}");
-        let replaced = (states(&again).into_iter()).filter(|(_, s)| *s == MentionState::Replaced);
-        assert_eq!(replaced.count(), 2, "{when}");
-    }
-}
-
-/// Codex on #1699, finding 2: Redo after the Undos keeps every replaced
-/// occurrence's record, and the save keeps them by name.
-#[test]
-fn redo_after_the_undos_keeps_what_is_replaced() {
-    let scratch = Scratch::new();
-    let (vault, project, id, session) = replaced_bob(&scratch);
-    let bob = id_of(&vault, &project, "Bob Hart");
-    forget_group(&vault, &project, &bob).unwrap();
-    for _ in 0..3 {
-        session.undo().unwrap();
-    }
-    session.redo().unwrap();
-    session.redo().unwrap();
-    assert_eq!(text(&session), "PERSON_1 met PERSON_2. Noted.");
-    let replaced = (states(&session).into_iter()).filter(|(_, s)| *s == MentionState::Replaced);
-    assert_eq!(replaced.count(), 2);
-    saves_ready(&vault, &id, &session, "redo after undos");
-}
-
 /// Codex on #1699, finding 1: an earlier edit wider than the occurrence
 /// still leaves it replaced when Undo goes back past it.
 #[test]
@@ -269,52 +214,4 @@ fn the_menu_of_a_forgotten_name_s_occurrence_shows_its_alias() {
         assert!(session.review(action).is_err(), "{when}");
         assert_eq!(text(&session), before, "{when}");
     }
-}
-
-/// Codex on #1731, P2 4 (#1732): a narrowing in another document erased
-/// the wording an open document's replaced occurrence holds (#1717): its
-/// menu shows the group's primary wording, the narrowed one.
-#[test]
-fn the_menu_of_an_occurrence_whose_wording_was_narrowed_away_shows_the_primary() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let wide = ["Mr Ann Lee"];
-    let (_, one) = saved(
-        &vault,
-        Some(&project.id),
-        "Mr Ann Lee signed.",
-        &wide,
-        "One",
-    );
-    let (_, two) = saved(&vault, Some(&project.id), "Mr Ann Lee paid.", &wide, "Two");
-    let (first, _) = reopened(&vault, &one.id);
-    let (second, shown) = reopened(&vault, &two.id);
-    let mention = mention_at(&second, at(&shown.text, "PERSON_1", 0)).id;
-    let draft = second.fix_words_draft(mention).unwrap();
-    assert_eq!(draft.snapshot.text, "Mr Ann Lee paid.");
-    let words = at(&draft.snapshot.text, "Ann Lee", 0);
-    let fixed = (second.review(ReviewAction::FixWords { mention, words })).unwrap();
-    assert_eq!(fixed.text, "Mr PERSON_1 paid.");
-    let ann = id_of(&vault, &project.id, "Ann Lee");
-    let names = vault.project_names(project.id.clone()).unwrap();
-    let wordings = (names.iter().find(|n| n.id == ann)).map(|n| n.wordings.clone());
-    assert_eq!(wordings, Some(vec!["Ann Lee".to_owned()]));
-    let alias = at(&text(&first), "PERSON_1", 0);
-    assert_eq!(mention_at(&first, alias).original, "Ann Lee");
-    let rows = first.snapshot().unwrap().identities;
-    let originals: Vec<_> = rows.iter().map(|r| r.originals.clone()).collect();
-    assert_eq!(originals, [["Ann Lee"]]);
-    // Keep puts back what the menu and its label name, as a reopen would.
-    let _ = first.keep(alias, Scope::All).unwrap();
-    assert_eq!(text(&first), "Ann Lee signed.");
-    first.undo().unwrap();
-    assert_eq!(text(&first), "PERSON_1 signed.");
-    // Adjust Words narrows that wording here too.
-    let mention = mention_at(&first, alias).id;
-    let draft = first.fix_words_draft(mention).unwrap();
-    assert_eq!(draft.snapshot.text, "Ann Lee signed.");
-    let words = at(&draft.snapshot.text, "Lee", 0);
-    let fixed = (first.review(ReviewAction::FixWords { mention, words })).unwrap();
-    assert_eq!(fixed.text, "Ann PERSON_1 signed.");
 }

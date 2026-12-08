@@ -27,18 +27,6 @@ use std::{
 };
 
 /// Bumped when a kept page's meaning changes, so older pages are not reused.
-/// 2: the pdf-inspector 1.26.1 sync (#925), whose pages leave out form
-/// field names that format 1's pages carry.
-/// 3: #925's phase 2 forks, whose pages keep a small edge line that a
-/// one-page OCR run used to drop as page furniture, leave out text drawn
-/// in its background's colour and comment annotations' text (OCR reads the
-/// page without them), and count repeated header and footer rows.
-/// 4: #925's phase 2 follow-up, whose pages keep their OCR's repeat
-/// evidence, so a running header or footer OCR reads on every page is
-/// found across pages; a page kept without it can't take part.
-/// 5: #925's M18, whose native text keeps a sparse page's sentence right
-/// under the header: a page kept before it carries native text without that
-/// sentence, which the pass across pages can't bring back.
 const FORMAT: u32 = 5;
 
 /// The folder that keeps finished pages, one subfolder per file and OCR
@@ -128,18 +116,9 @@ impl KeptPages {
     }
 
     fn folder(&self, digest: &str, config: &mdoc_store::settings::OcrConfig) -> Folder {
-        self.folder_in_format(FORMAT, digest, config)
-    }
-
-    fn folder_in_format(
-        &self,
-        format: u32,
-        digest: &str,
-        config: &mdoc_store::settings::OcrConfig,
-    ) -> Folder {
         let manifest = crate::ocr::manifest::for_model(config.model);
         let key = format!(
-            "{format}\n{}\n{}\n{}",
+            "{FORMAT}\n{}\n{}\n{}",
             serde_json::to_string(config).unwrap_or_default(),
             manifest.id,
             manifest.revision
@@ -737,35 +716,6 @@ mod tests {
         // A photo gone since: nothing to find, and no error.
         std::fs::remove_file(&second).unwrap();
         kept.discard_images(&pages).unwrap();
-    }
-
-    /// Pages kept before a format change (form field names in their text,
-    /// before #925's phase 1; comment annotations' text read from the scan,
-    /// before its phase 2; no repeat evidence, before its follow-up; native
-    /// text without a sparse page's sentence under the header, before M18)
-    /// are recognized again, not reused.
-    #[test]
-    fn pages_kept_in_an_older_format_are_not_reused() {
-        let dir = tempfile::tempdir().unwrap();
-        let kept = KeptPages::new(dir.path().into());
-        assert_eq!(FORMAT, 5);
-        for format in 1..FORMAT {
-            let older = kept.folder_in_format(format, "abc", &config());
-            older.open();
-            older.store(&page(1));
-            assert_eq!(older.load(1), Some(page(1)));
-        }
-        let current = kept.folder("abc", &config());
-        current.open();
-        assert_eq!(current.load(1), None);
-        // A format 3 page, without repeat evidence, doesn't read as a
-        // current one even where a current page would be.
-        std::fs::write(
-            current.path(1),
-            br#"{"page":1,"markdown":"Page 1 text.\n","review":false,"repeated_lines":0}"#,
-        )
-        .unwrap();
-        assert_eq!(current.load(1), None);
     }
 
     /// Repeat evidence for page `page` of a `pages`-page scan, as a one-page

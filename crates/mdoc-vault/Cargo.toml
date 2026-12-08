@@ -33,9 +33,5 @@ mdoc-store = { path = "../mdoc-store" }
 # folder sync (vault::commit::durable).
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
-[dev-dependencies]
-# The reference model of a Project's names (#1593): its sequences run against the door.
-mdoc-names-model = { path = "../mdoc-names-model" }
-
 [lints]
 workspace = true

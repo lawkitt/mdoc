@@ -30,50 +30,6 @@ fn an_unreadable_markdown_file_adds_nothing_and_says_so(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn untitled_numbering_reserves_later_restored_names_before_naming_legacy_blanks(
-    cx: &mut TestAppContext,
-) {
-    // The older manifest's unnamed blank precedes named, lazy records.
-    let (tabs, cx) = boot(
-        cx,
-        Session {
-            tabs: vec![
-                serde_json::from_str(r#"{"blank":true}"#).unwrap(),
-                TabRecord {
-                    blank: true,
-                    name: Some("Untitled 3.md".into()),
-                    ..TabRecord::default()
-                },
-                TabRecord {
-                    blank: true,
-                    name: Some("Untitled.md".into()),
-                    ..TabRecord::default()
-                },
-            ],
-            ..Session::default()
-        },
-    );
-    cx.update(|_, cx| {
-        assert_eq!(
-            tabs.read(cx).active_view().unwrap().read(cx).display_name(),
-            "Untitled 2.md"
-        );
-    });
-    tabs.update_in(cx, |tabs, window, cx| {
-        let closed = tabs.tabs[1].id();
-        tabs.close_tab(closed, window, cx);
-        tabs.new_tab(window, cx);
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        assert_eq!(
-            tabs.read(cx).active_view().unwrap().read(cx).display_name(),
-            "Untitled 3.md"
-        );
-    });
-}
-
-#[gpui::test]
 fn pseudonymization_mappings_survive_switches_and_end_with_the_tab(cx: &mut TestAppContext) {
     use mdoc_pii::Category;
     let dir = tempfile::tempdir().unwrap();

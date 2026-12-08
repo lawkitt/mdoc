@@ -382,10 +382,6 @@ pub(super) fn inline_markup(source: &str) -> Vec<InlineMarkup> {
 }
 
 fn inline_markup_with(source: &str, check_roles: bool) -> Vec<InlineMarkup> {
-    #[cfg(test)]
-    if source.len() >= 20_000 {
-        LARGE_MARKUP_SCANS.with(|count| count.set(count.get() + 1));
-    }
     let mut out = Vec::new();
     let escaped = |at: usize| {
         source[..at]
@@ -573,11 +569,6 @@ fn decoded_ordinal(text: &str) -> String {
         }
     }
     out
-}
-
-#[cfg(test)]
-thread_local! {
-    pub(super) static LARGE_MARKUP_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The length of the footnote reference at `at` in `source` (`[^1]`,

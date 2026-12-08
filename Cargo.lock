@@ -4690,7 +4690,6 @@ dependencies = [
  "mdoc-import",
  "mdoc-markdown",
  "mdoc-mcp",
- "mdoc-names-model",
  "mdoc-pii",
  "mdoc-spell",
  "mdoc-store",
@@ -4858,10 +4857,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mdoc-names-model"
-version = "0.1.0"
-
-[[package]]
 name = "mdoc-pii"
 version = "0.1.0"
 dependencies = [
@@ -4907,7 +4902,6 @@ name = "mdoc-vault"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
- "mdoc-names-model",
  "mdoc-pii",
  "mdoc-store",
  "serde",

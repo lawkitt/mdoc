@@ -233,7 +233,7 @@ pub fn admit(
 /// With `back`, the names not forgotten whose `back` id `to` forgot since
 /// the move, and `incoming` with each of them read as forgotten and
 /// linked to nothing: such a name arrives forgotten, under a fresh id, and
-/// no wording of it comes back (docs/specs/names-move-undo.md, Undo). A
+/// no wording of it comes back (docs/specs/names-moves.md, Undo). A
 /// name linked to one of them is linked past it.
 fn forgotten_since<'a>(
     incoming: &'a Incoming,

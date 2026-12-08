@@ -503,7 +503,7 @@ impl Door for DocumentNames {
 door!(DocumentNames);
 
 /// The table's rules over a table in memory, with no file: a review begun
-/// before the Vault (docs/specs/names-move-undo.md).
+/// before the Vault (docs/specs/names-commit.md).
 #[derive(Debug, Default)]
 pub struct MemoryNames {
     table: Mutex<Arc<NamesTable>>,

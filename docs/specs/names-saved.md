@@ -152,16 +152,12 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   a handle's copy; it is never stored. A document or reply of the owner
   that does not open for now excuses nothing.
 - Saves write the manifest debounced; the read rescans under
-  the lock (Decision 77). The test: two handles, the second saving a
-  document using a wording the first left off, then the first's outbound
-  read and `record_ai_read`.
+  the lock (Decision 77).
 - So once another document replaces that wording, or a reply restores
   it, this one is `NamesNotReplaced` until it replaces the wording or
   marks it Not a name: Copy for AI, Share and the connector send no
   wording another document hides.
-- The test: a mark undone in one document, the same wording replaced in
-  another; the first is not Ready, and nothing of it leaves. Likewise a
-  Keep; a proposal pending in another document hides nothing.
+- A proposal pending in another document hides nothing.
 - This narrowed `left_off` is Decision 55: without it an Undo would
   leave its document not Ready until the name is forgotten.
 

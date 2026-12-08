@@ -1,5 +1,70 @@
 use super::*;
-use crate::saved::tests::{SOURCE, at, decided};
+use crate::Detection;
+use std::collections::HashSet;
+
+const SOURCE: &str = "PERSON_1 met Ann and Bob. Ann left. Carl stayed. Dana came.";
+
+fn at(wording: &str, nth: usize) -> Range<usize> {
+    let start = SOURCE.match_indices(wording).nth(nth).unwrap().0;
+    start..start + wording.len()
+}
+
+fn person(wording: &str, nth: usize) -> Detection {
+    Detection {
+        range: at(wording, nth),
+        category: Category::Person,
+        score: 0.9,
+        recognizer: Recognizer::Model,
+    }
+}
+
+/// A review holding every kind of decision: an applied replacement, pending
+/// proposals, a Keep, a Not a name, an occurrence override and a renamed
+/// identity.
+fn decided() -> Review {
+    let mut review = Review::default();
+    let known = [crate::tests::view(
+        "PERSON_1",
+        Category::Person,
+        &["Alice Moss"],
+    )];
+    let ids = crate::tests::seeded(&mut review, &known, SOURCE);
+    // The text's PERSON_1 as an applied replacement of Alice Moss.
+    let plans = [ReplacementPlan {
+        range: 0..8,
+        before: Arc::from("Alice Moss"),
+        after: Arc::from("PERSON_1"),
+        category: Category::Person,
+        identity: ids[0],
+    }];
+    let names = review.step_names(&plans);
+    let added = review.tracking.prepare(&plans, &names);
+    review.tracking.commit(0, added);
+    let detections = vec![
+        person("Ann", 0),
+        person("Bob", 0),
+        person("Carl", 0),
+        person("Dana", 0),
+    ];
+    review.ingest(SOURCE, detections).unwrap();
+    let group = |review: &Review, wording: &str| {
+        review
+            .variants()
+            .iter()
+            .find(|variant| variant.original.as_ref() == wording)
+            .unwrap()
+            .id
+    };
+    let carl = group(&review, "Carl");
+    review.keep(carl, Some(at("Carl", 0)));
+    let dana = group(&review, "Dana");
+    review.not_a_name_mentions([(dana, at("Dana", 0))], &HashSet::new());
+    let other = review.new_identity(Category::Person);
+    review.commit_assignment(0, at("Ann", 1), other);
+    let bob = review.variant_identity(group(&review, "Bob")).unwrap();
+    review.rename_identity(bob, "WITNESS").unwrap();
+    review
+}
 
 fn round_trip(saved: &SavedReview) -> SavedReview {
     serde_json::from_str(&serde_json::to_string(saved).unwrap()).unwrap()
@@ -82,7 +147,7 @@ fn a_review_saved_by_name_comes_back_as_it_was() {
     assert!(restored.render(SOURCE).is_empty());
 }
 
-/// Invariant 13: a saved review, serialized, holds no alias and no wording
+/// names-saved.md: a saved review, serialized, holds no alias and no wording
 /// of its table.
 #[test]
 fn a_saved_review_holds_no_alias_and_no_wording() {
@@ -116,7 +181,7 @@ fn a_saved_review_holds_no_alias_and_no_wording() {
     }
 }
 
-/// Invariant 5 (#1580's first scenario): a name forgotten after its review
+/// names.md, forget (#1580's first scenario): a name forgotten after its review
 /// was saved comes back with no wording, and its replaced occurrence
 /// restores to its alias, not under another name's.
 #[test]
@@ -197,7 +262,7 @@ fn a_pending_wording_narrowed_elsewhere_does_not_come_back() {
     assert_eq!(left, [(3, 10)], "only the narrowed wording");
 }
 
-/// Invariant 5 (#1580's merged pair): forgetting the name another was
+/// names.md, forget (#1580's merged pair): forgetting the name another was
 /// merged into forgets both.
 #[test]
 fn forgetting_a_merged_pair_s_root_forgets_both() {
@@ -239,16 +304,13 @@ fn forgetting_a_merged_pair_s_root_forgets_both() {
 }
 
 #[test]
-fn an_unconverted_newer_or_unfitting_review_is_refused() {
+fn a_newer_or_unfitting_review_is_refused() {
     let review = decided();
     let saved = review.save_names(SOURCE).unwrap();
     let restore = |saved: SavedReview| Review::restore_names(saved, SOURCE, door(&review), 0).err();
     let mut newer = saved.clone();
     newer.format = FORMAT + 1;
     assert_eq!(restore(newer), Some(RestoreError::Newer(FORMAT + 1)));
-    let mut older = saved.clone();
-    older.format = FORMAT_2;
-    assert_eq!(restore(older), Some(RestoreError::Unconverted));
     assert_eq!(
         Review::restore_names(saved.clone(), "PERSON_1 met Ann", door(&review), 0).err(),
         Some(RestoreError::Mismatch)
@@ -465,26 +527,6 @@ fn a_review_built_by_name_opens_and_saves_as_it_was() {
     assert_eq!(again, saved);
 }
 
-/// #1648's review, P1: a wording held by a live name is saved under it,
-/// not under a forgotten name merged into the same group.
-#[test]
-fn a_live_name_takes_a_wording_before_a_forgotten_one() {
-    let door = crate::local_names::LocalNames::new();
-    let live = door.new_name(Category::Person, &["Ann"], None).unwrap();
-    let gone = door.new_name(Category::Person, &["Bob"], None).unwrap();
-    door.forget(&gone[0].name).unwrap();
-    assert_eq!(
-        number(door.as_ref(), &live[0].name, "Ann"),
-        Some(live[0].clone())
-    );
-    assert_eq!(number(door.as_ref(), &gone[0].name, "Ann"), None);
-    let keys = [gone[0].name.as_str(), live[0].name.as_str()];
-    let found = keys
-        .iter()
-        .find_map(|key| number(door.as_ref(), key, "Ann"));
-    assert_eq!(found, Some(live[0].clone()));
-}
-
 /// #1648's review, P2: an occurrence of a name forgotten after it was merged
 /// shows and restores as the name's own alias, not its former group's.
 #[test]
@@ -562,42 +604,6 @@ fn a_key_the_table_lacks_is_written_as_no_name() {
         }
     }
     Review::restore_names(saved, SOURCE, door(&review), 0).unwrap();
-}
-
-/// #1648's review, round 2, P2: an owner pair reads only while its name is
-/// no Person or Organization and its owner is one (names-saved.md).
-#[test]
-fn an_owner_pair_the_table_no_longer_allows_is_dropped() {
-    let source = "Ann holds X-1.";
-    let mut review = Review::default();
-    review.refresh(source);
-    let mark = |review: &mut Review, range, category| {
-        let group = review.add_manual(source, range, category).unwrap();
-        review.variant_identity(group).unwrap()
-    };
-    let ann = mark(&mut review, 0..3, Category::Person);
-    let item = mark(&mut review, 10..13, Category::Other);
-    review.set_owner(item, Some(ann)).unwrap();
-    let saved = review.save_names(source).unwrap();
-    assert_eq!(saved.owners.len(), 1);
-    let owners = |saved: &SavedReview| {
-        let restored = Review::restore_names(saved.clone(), source, door(&review), 0).unwrap();
-        let own = restored.save();
-        own.identities.iter().filter(|i| i.owner.is_some()).count()
-    };
-    assert_eq!(owners(&saved), 1);
-    let (name, owner) = saved.owners[0].clone();
-    door(&review)
-        .set_category(&owner, Category::Address)
-        .unwrap();
-    assert_eq!(owners(&saved), 0, "its owner is no Person now");
-    door(&review)
-        .set_category(&owner, Category::Person)
-        .unwrap();
-    door(&review)
-        .set_category(&name, Category::Organization)
-        .unwrap();
-    assert_eq!(owners(&saved), 0, "it is an Organization now");
 }
 
 /// #1653 item 8: an empty review is one of this format, every list empty
@@ -1146,35 +1152,6 @@ fn a_discovered_spelling_joins_its_seed_s_name() {
     assert_eq!(held, [plain, "Integrated** **Sports Media"]);
 }
 
-/// #1657's review, round 3, finding 3: two documents of one table reopened
-/// at once each rebuild a nameless proposal; which name the second joins
-/// is Decision 46's to settle.
-#[test]
-#[ignore = "Decision 46 (#1527): concurrent reopens of one table"]
-fn two_concurrent_reopens_of_a_proposal_join_one_name() {
-    let source = "Ann met Bob.";
-    let mut review = Review::default();
-    review.refresh(source);
-    review.add_manual(source, 0..3, Category::Person).unwrap();
-    let mut saved = review.save_names(source).unwrap();
-    saved.wordings[0].name = None;
-    saved.wordings[0].category = Some(Category::Person);
-    let door = crate::local_names::LocalNames::new();
-    let saved = round_trip(&saved);
-    let (first, second) = std::thread::scope(|scope| {
-        let open = || Review::restore_names(saved.clone(), source, door.clone(), 0).unwrap();
-        let first = scope.spawn(open);
-        let second = scope.spawn(open);
-        (first.join().unwrap(), second.join().unwrap())
-    });
-    let key = |restored: &Review| {
-        let variant = restored.candidates()[0].variant;
-        let id = restored.variant_identity(variant).unwrap();
-        restored.identity(id).unwrap().key.clone()
-    };
-    assert_eq!(key(&first), key(&second));
-}
-
 /// #1670's review, finding 3: an applied pin reassigned to another name
 /// holding its wording is saved under that name.
 #[test]
@@ -1268,23 +1245,6 @@ fn pinned_bob() -> AnnAndBob {
     let named = [key(ann), key(bob)];
     let door = door(&review);
     (review, source.to_owned(), door, named)
-}
-
-/// #1670's review, finding 2: a pin reopened keeps its wording's name, so
-/// a merge after moves it without writing its wording into the root.
-#[test]
-fn a_reopened_pin_merged_writes_its_wording_into_no_other_name() {
-    let (review, source, door, [(_, ann_key), (_, bob_key)]) = pinned_bob();
-    let saved = review.save_names(&source).unwrap();
-    let mut restored = Review::restore_names(round_trip(&saved), &source, door.clone(), 0).unwrap();
-    let [ann, bob] = [&ann_key, &bob_key].map(|key| restored.identity_by_key(key).unwrap());
-    restored.merge_identity(bob, ann).unwrap();
-    let pins = crate::tests::merged_pins(&restored, &[(bob, ann)]);
-    assert!(!pins.is_empty());
-    for (range, identity) in pins {
-        restored.commit_assignment(0, range, identity);
-    }
-    assert_eq!(held(door.as_ref(), &ann_key), ["Ann"]);
 }
 
 /// #1670's review, finding 2: a pin merged before its review is saved

@@ -96,23 +96,6 @@ fn sidebar_default_and_explicit_choice_survive_document_count_changes(cx: &mut T
     let saved = tabs.update(cx, |tabs, cx| tabs.snapshot(cx));
     assert_eq!(saved.sidebar_choice, Some(true));
     assert!(saved.sidebar_visible);
-    // A session saved without an explicit choice opens expanded.
-    let legacy = Session {
-        sidebar_visible: false,
-        sidebar_choice: None,
-        ..Session::default()
-    };
-    let legacy = cx.update(|window, cx| {
-        cx.new(|cx| {
-            let mut restored = Workspace::empty(window, cx);
-            restored.restore(legacy, window, cx);
-            restored
-        })
-    });
-    cx.run_until_parked();
-    cx.update(|_, cx| assert_eq!(legacy.read(cx).sidebar.choice(), None));
-    let legacy = cx.update(|_, cx| legacy.read(cx).snapshot(cx));
-    assert!(legacy.sidebar_choice.is_none());
 }
 
 #[gpui::test]

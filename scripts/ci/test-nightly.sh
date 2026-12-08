@@ -67,14 +67,9 @@ check "the next one comments on it" eval '[ "$(calls comment)" = 1 ] && [ "$(cal
 check "no sequence is an error" eval '! FOUND= bash scripts/ci/found-issue.sh wrong-names >/dev/null 2>&1'
 check "no run named is an error" eval '! FOUND=x bash scripts/ci/found-issue.sh >/dev/null 2>&1'
 : >"$tmp/gh.log"
-: >"$tmp/open"
-FOUND='seed 9: a rule' bash scripts/ci/found-issue.sh names-model >/dev/null
-check "a broken rule of names opens its own bug issue" grep -q '^issue create --title Nightly: a sequence of steps breaks a rule of names --label bug' "$tmp/gh.log"
-check "naming where it is pinned" grep -q 'names_model\.rs' "$tmp/gh.log"
-: >"$tmp/gh.log"
-out=$(DRY_RUN=1 FOUND='seed 9: a rule' bash scripts/ci/found-issue.sh names-model)
+out=$(DRY_RUN=1 FOUND='seed 9: PERSON_1' bash scripts/ci/found-issue.sh wrong-names)
 check "a dry run calls no gh" [ ! -s "$tmp/gh.log" ]
-check "and prints the issue" eval 'grep -q "^would open or comment on \"Nightly: a sequence of steps breaks a rule of names\"" <<<"$out" && grep -q "seed 9: a rule" <<<"$out"'
+check "and prints the issue" eval 'grep -q "^would open or comment on \"Nightly: a sequence of steps gives a wrong name\"" <<<"$out" && grep -q "seed 9: PERSON_1" <<<"$out"'
 : >"$tmp/open"
 
 check "no arguments is an error" eval '! bash scripts/ci/nightly-issue.sh >/dev/null 2>&1'

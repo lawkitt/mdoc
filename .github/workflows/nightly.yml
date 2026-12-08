@@ -2,8 +2,8 @@ name: Nightly
 
 # Every hosted job on main once a day (ADR 0095, ROADMAP CI redesign item 7):
 # the desktop jobs on both OSes, iOS (Android is paused, #1610), the
-# detection gate, the quarantined tests, the long runs for wrong names and
-# of the names model, and cargo-deny's advisories, which PRs check only
+# detection gate, the quarantined tests, the long run for wrong names, and
+# cargo-deny's advisories, which PRs check only
 # when their dependencies change. A red night opens one issue, "Nightly CI is
 # red", or comments on the open one; a green night closes it
 # (scripts/ci/nightly-issue.sh).
@@ -26,10 +26,6 @@ on:
         description: "Drill: run only the CI targets job, with every window forced red (CI_STATS_DRILL), so it opens or comments on its issue."
         type: boolean
         default: false
-      names:
-        description: "Drill: run only the names model job; nothing reports. The other drill wins over it."
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -40,13 +36,13 @@ concurrency:
 
 jobs:
   macos:
-    if: ${{ !inputs.drill && !inputs.names }}
+    if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-desktop.yml
     with:
       os: macos
 
   windows:
-    if: ${{ !inputs.drill && !inputs.names }}
+    if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-desktop.yml
     with:
       os: windows
@@ -55,14 +51,14 @@ jobs:
   # iOS 27, which the queue does not test (ADR 0124); on main its core job
   # saves the core the archive restores (ios-release.yml).
   ios:
-    if: ${{ !inputs.drill && !inputs.names }}
+    if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-ios.yml
     with:
       timing: true
       xcode: builds
 
   detection:
-    if: ${{ !inputs.drill && !inputs.names }}
+    if: ${{ !inputs.drill }}
     uses: ./.github/workflows/ci-detection.yml
     # The only run the 5-minute model budget fails: twelve shards keep a
     # runner 3 times as slow inside it (ci-detection.yml).
@@ -73,7 +69,7 @@ jobs:
   # Reports and never fails: a quarantined test still failing is expected.
   quarantined:
     name: quarantined tests
-    if: ${{ !inputs.drill && !inputs.names }}
+    if: ${{ !inputs.drill }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -92,7 +88,7 @@ jobs:
   # does.
   wrong-names:
     name: wrong names
-    if: ${{ !inputs.drill && !inputs.names }}
+    if: ${{ !inputs.drill }}
     runs-on: windows-latest
     # A cold build and 20 minutes of sequences.
     timeout-minutes: 75
@@ -120,49 +116,9 @@ jobs:
           [ -f "$file" ] || exit 0
           { echo 'found<<END_OF_FOUND'; cat "$file"; echo END_OF_FOUND; } >>"$GITHUB_OUTPUT"
 
-  # The names model's long run, optimized, then the Vault core's against
-  # it (#1635), on Windows beside wrong names and reported as it is: a
-  # sequence that breaks a rule goes to the report job's issue
-  # (scripts/ci/found-issue.sh); a crash or a failed build fails the night.
-  names-model:
-    name: names model
-    if: ${{ !inputs.drill }}
-    runs-on: windows-latest
-    # A cold build and 20 minutes of sequences.
-    timeout-minutes: 75
-    outputs:
-      found: ${{ steps.found.outputs.found }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          tools: just
-          cache-key: test
-          cache-save: "false"
-      - run: just names-model
-        env:
-          MDOC_NAMES_MODEL_SECONDS: "600"
-          MDOC_NAMES_MODEL_SEED: ${{ github.run_number }}000000
-          MDOC_NAMES_MODEL_FOUND: ${{ runner.temp }}/names-model.txt
-      - run: just names-core
-        env:
-          MDOC_NAMES_CORE_SECONDS: "600"
-          MDOC_NAMES_CORE_SEED: ${{ github.run_number }}000000
-          MDOC_NAMES_CORE_FOUND: ${{ runner.temp }}/names-core.txt
-      # Also after a crash, so the model's sequence is not lost with it.
-      - id: found
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          found=$(cat "$RUNNER_TEMP"/names-model.txt "$RUNNER_TEMP"/names-core.txt 2>/dev/null || true)
-          [ -n "$found" ] || exit 0
-          { echo 'found<<END_OF_FOUND'; echo "$found"; echo END_OF_FOUND; } >>"$GITHUB_OUTPUT"
-
   advisories:
     name: cargo-deny advisories
-    if: ${{ !inputs.drill && !inputs.names }}
+    if: ${{ !inputs.drill }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -180,7 +136,6 @@ jobs:
   # names.
   targets:
     name: CI targets
-    if: ${{ inputs.drill || !inputs.names }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -211,7 +166,7 @@ jobs:
   # workflow open one. Never a push to main.
   ui-class-times:
     name: UI class times
-    if: ${{ !inputs.drill && !inputs.names }}
+    if: ${{ !inputs.drill }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -227,8 +182,8 @@ jobs:
 
   report:
     name: report
-    needs: [macos, windows, ios, detection, quarantined, wrong-names, names-model, advisories, targets, ui-class-times]
-    if: ${{ always() && !inputs.drill && !inputs.names }}
+    needs: [macos, windows, ios, detection, quarantined, wrong-names, advisories, targets, ui-class-times]
+    if: ${{ always() && !inputs.drill }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # The only write permission here; this job runs main's script only.
@@ -248,7 +203,6 @@ jobs:
           detection=${{ needs.detection.result }}
           quarantined=${{ needs.quarantined.result }}
           wrong-names=${{ needs.wrong-names.result }}
-          names-model=${{ needs.names-model.result }}
           advisories=${{ needs.advisories.result }}
           targets=${{ needs.targets.result }}
           ui-class-times=${{ needs.ui-class-times.result }}
@@ -260,13 +214,6 @@ jobs:
         run: bash scripts/ci/found-issue.sh wrong-names
         env:
           FOUND: ${{ needs.wrong-names.outputs.found }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      - if: ${{ !cancelled() && needs.names-model.outputs.found != '' }}
-        run: bash scripts/ci/found-issue.sh names-model
-        env:
-          FOUND: ${{ needs.names-model.outputs.found }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

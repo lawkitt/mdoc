@@ -198,7 +198,7 @@ fn a_new_projects_settings_come_with_the_move() {
 
 /// A new Project keeps the dismissed hints between the names the move
 /// brings it, one merged away where it was among them, and no others: its
-/// Project's other names stay behind (names-move-undo.md, The move). Maya
+/// Project's other names stay behind (names-moves.md, The move). Maya
 /// is merged into Alex; Bob is only in the Project, and the document never
 /// names him.
 #[test]
@@ -482,7 +482,7 @@ fn deleting_a_project_moves_its_documents_to_unfiled_or_deletes_them() {
 }
 
 /// Undo of a move is never refused for what changed since
-/// (docs/specs/names-move-undo.md, Undo): moved on since, it moves back
+/// (docs/specs/names-moves.md, Undo): moved on since, it moves back
 /// as an ordinary move; moved back by hand since, it finds it home.
 #[test]
 fn undoing_a_move_is_never_refused_for_a_move_since() {

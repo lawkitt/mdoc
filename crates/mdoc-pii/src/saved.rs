@@ -140,8 +140,6 @@ pub enum RestoreError {
     Newer(u32),
     /// Its ranges or references do not fit the text it was given.
     Mismatch,
-    /// Of format 1 or 2, where format 3 was asked for: no version reads it.
-    Unconverted,
     /// It refers to this name, which the table it was opened with lacks.
     UnknownName(crate::names::NameId),
 }
@@ -151,7 +149,6 @@ impl fmt::Display for RestoreError {
         match self {
             Self::Newer(_) => f.write_str("This review was saved by a newer mdoc."),
             Self::Mismatch => f.write_str("The saved review does not match the document."),
-            Self::Unconverted => f.write_str("This review was saved by an older mdoc."),
             Self::UnknownName(_) => {
                 f.write_str("The saved review refers to a name its Project does not hold.")
             }
@@ -241,16 +238,9 @@ impl Review {
     }
 
     /// The review `saved` holds, over `source`, the text it was saved with,
-    /// at editor history state `history`, so its
-    /// replacements can be reverted at once. Nothing is scanned again, and
-    /// discovery runs only for a review saved while it waited for discovery;
-    /// undo starts afresh, as for a document just opened.
-    pub fn restore(saved: SavedReview, source: &str, history: u64) -> Result<Self, RestoreError> {
-        Self::restore_over(saved, source, None, history)
-    }
-
-    /// As [`Review::restore`]; with `names`, its door is that table, which
-    /// holds its identities' ids, and the aliases shown are the table's.
+    /// at editor history state `history`, so its replacements can be
+    /// reverted at once; with `names`, its door is that table, which holds
+    /// its identities' ids, and the aliases shown are the table's.
     fn restore_over(
         saved: SavedReview,
         source: &str,
@@ -506,7 +496,3 @@ fn fits(source: &str, range: &Range<usize>) -> bool {
         && source.is_char_boundary(range.start)
         && source.is_char_boundary(range.end)
 }
-
-#[cfg(test)]
-#[path = "saved_tests.rs"]
-mod tests;

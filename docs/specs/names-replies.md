@@ -62,12 +62,11 @@ pub struct ReplyToken {
   read through `view::wording` unless a URL or an e-mail address, as
   today; a token of a forgotten or unknown name stays as written.
 - A forgotten name shows as itself, so its token restores nothing,
-  whatever it was merged into; the test is a reply saved after a merged
-  name was forgotten alone.
+  whatever it was merged into.
 - A reply restores from its owner's table as it is at that moment: a
   Project's, or its Document's Project's, or that Document's own. After
   a move that is the destination's, with its links
-  ([names-move-undo.md](names-move-undo.md)).
+  ([names-moves.md](names-moves.md#admitting)).
 - The reply box, the Reply view, the Reply page, the Restore extension and
   `deliver_reply` read tokens and restore the same way, from the door,
   `reply_names` or `names_table`, a reply and its table as of one moment
@@ -87,9 +86,7 @@ pub struct ReplyToken {
   gives its alias (Decision 59). So within one reply an alias names one
   name (Decision 76), and which of two such tokens an edit kept does not matter. Only
   an alias new to the reply is read from the owner's table, as a new
-  save reads it. The tests: a reply moved into a table where another
-  name holds its token's alias, then edited elsewhere; and an edit there
-  that adds a second such token and deletes the first.
+  save reads it.
 - `update_shared_reply_bound`, `save_shared_reply_bound` and the tab's
   reading they carried go.
 - Nothing else changes a reply's `markdown`. A move translates its

@@ -991,9 +991,8 @@ fn proposals_found_in_the_tab_reach_the_card(cx: &mut TestAppContext) {
     // A scan there finds Anna.
     let mut found = mdoc_pii::Review::default();
     found.add_manual(text, 0..12, Person).unwrap();
-    let found = found.save();
     view_of.update(cx, |view, cx| {
-        view.restore_review(found, cx);
+        view.take_review(found, cx);
         cx.notify();
     });
     cx.run_until_parked();

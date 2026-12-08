@@ -51,19 +51,10 @@ impl DocumentView {
         let id = crate::names::called(review, alias).expect("an identity has the alias");
         review.identity(id).unwrap().key.clone()
     }
-    /// A saved review, back over the tab's text (the companion's tests,
-    /// macOS): what a scan found.
+    /// What a scan found, as the tab's review (the companion's tests,
+    /// macOS).
     #[cfg(all(test, target_os = "macos"))]
-    pub(crate) fn restore_review(
-        &mut self,
-        saved: mdoc_pii::saved::SavedReview,
-        cx: &mut Context<Self>,
-    ) {
-        let editor = self.editor.read(cx);
-        let Ok(review) = mdoc_pii::Review::restore(saved, editor.text(), editor.history_id())
-        else {
-            return;
-        };
+    pub(crate) fn take_review(&mut self, review: mdoc_pii::Review, cx: &mut Context<Self>) {
         self.pii.replace_review(review);
         self.pii.reviewing = true;
         self.review_changed(cx);

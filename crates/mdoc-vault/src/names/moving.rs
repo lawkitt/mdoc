@@ -1,5 +1,5 @@
 //! A move's names as a pure function of the records it reads
-//! (docs/specs/names-move-undo.md, The move): the document's text and
+//! (docs/specs/names-moves.md, The move): the document's text and
 //! saved review and its own replies, the table it leaves and the table it
 //! joins. [`carry`] admits what they use into the table it joins and
 //! gives everything as it reads there; it reads and writes no file, and
@@ -85,7 +85,7 @@ pub fn carry(
     // A user link's seed (Decision 98) comes with its wording only when
     // its slot holds the spelling the link moved; else, as a slot a saver
     // fell back to, as its name alone, so no wording the document does
-    // not use leaves the table (invariant 34).
+    // not use leaves the table (names-moves.md, What comes).
     let spelling = |r: &NameRef| {
         (from.name(&r.name))
             .and_then(|name| name.wordings.get(r.wording as usize))
