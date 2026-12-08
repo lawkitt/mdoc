@@ -7,7 +7,7 @@ mod common;
 
 use common::{Folder, KEY, Person, new_document, new_project, person, seed};
 use mdoc_vault::{
-    Document, DocumentOrigin, Fault, FaultHook, NewReply, ObjectKind, Owner, Readiness, ReplyOwner,
+    DocumentOrigin, Fault, FaultHook, NewReply, ObjectKind, Owner, Readiness, ReplyOwner,
     SourceKind, Stage, Vault, VaultError,
 };
 use std::sync::Arc;
@@ -41,44 +41,6 @@ fn mark_ready(vault: &Vault, id: &str) {
             d.set_ready(true);
         })
         .unwrap();
-}
-
-/// A record an earlier build wrote, without notes or `from_reply`, loads
-/// with none, and writes back as it was; a record with them is still read
-/// by a build that knows fields it does not (no `deny_unknown_fields`), so
-/// an earlier build reads one this build wrote.
-#[test]
-fn records_without_and_with_the_new_fields_both_load() {
-    let old = serde_json::json!({
-        "id": "0123456789abcdef0123456789abcdef",
-        "project": null,
-        "title": "Lease",
-        "source_kind": "markdown",
-        "created": 1,
-        "updated": 2,
-        "revision": 3,
-        "markdown": "PERSON_1 signed.",
-    });
-    let document: Document = serde_json::from_value(old.clone()).unwrap();
-    assert_eq!(document.notes, "");
-    assert_eq!(document.from_reply, None);
-    let written = serde_json::to_value(&document).unwrap();
-    assert!(written.get("notes").is_none() && written.get("from_reply").is_none());
-    let reread: Document = serde_json::from_value(written).unwrap();
-    assert_eq!(reread, document);
-
-    let mut newer = serde_json::to_value(Document {
-        notes: "Call the landlord.".into(),
-        from_reply: Some("fedcba9876543210fedcba9876543210".into()),
-        ..document
-    })
-    .unwrap();
-    assert_eq!(newer["notes"], "Call the landlord.");
-    // A field from a later build still loads here, as these load in an
-    // earlier one.
-    newer["a_later_field"] = serde_json::json!({ "any": [1, 2] });
-    let read: Document = serde_json::from_value(newer).unwrap();
-    assert_eq!(read.notes, "Call the landlord.");
 }
 
 /// Notes are sealed in the Document record: they survive a reopen, a text

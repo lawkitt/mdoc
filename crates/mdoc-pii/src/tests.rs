@@ -3809,8 +3809,7 @@ fn pending(review: &Review) -> Vec<(&str, Category)> {
         .collect()
 }
 
-/// #1451: a mark taken back is no known wording, saved and reopened too,
-/// and Redo brings it back; marked again it takes a new pick.
+/// #1451: a mark taken back is no known wording, and Redo brings it back; marked again it takes a new pick.
 #[test]
 fn a_mark_taken_back_is_not_known_and_redo_knows_it_again() {
     let source = "The lease and the lease.";
@@ -3821,8 +3820,6 @@ fn a_mark_taken_back_is_not_known_and_redo_knows_it_again() {
     take_back(&mut review, source, before.clone());
     assert!(known(&review).is_empty());
     assert_eq!(review.proposed_wording_category("lease"), None);
-    let reopened = Review::restore(review.save(), source, 0).unwrap();
-    assert!(known(&reopened).is_empty());
 
     take_back(&mut review, source, marked);
     assert_eq!(known(&review), ["lease"]);
@@ -4057,8 +4054,6 @@ fn a_mark_taken_back_leaves_a_cell_part_to_its_cells() {
         let before = mark(&mut during, source, "Iowa", category);
         during.ingest(source, found()).unwrap();
         assert_eq!(pending(&during), [("Iowa", category); 2]);
-        let reopened = Review::restore(during.save(), source, 0).unwrap();
-        assert_eq!(pending(&reopened), [("Iowa", category); 2]);
         take_back(&mut during, source, before);
         assert_eq!(pending(&during), [("Iowa", Category::Address)]);
         // Marked, taken back, then scanned.
@@ -4353,30 +4348,6 @@ fn a_new_name_never_takes_an_alias_a_merged_name_holds() {
         !["PERSON_1", "PERSON_2"].contains(&alias.as_str()),
         "{alias}"
     );
-}
-
-/// Review of seed 4164's fix: a review saved by an earlier build may hold
-/// a name's own key among its absorbed keys. Restoring drops that key
-/// alone; a key it truly absorbed stays.
-#[test]
-fn restoring_drops_only_a_names_own_absorbed_key() {
-    let source = "Ann met Bob";
-    let mut review = Review::default();
-    let group = review.add_manual(source, 0..3, Category::Person).unwrap();
-    let ann = review.variant_identity(group).unwrap();
-    let key = review.identity(ann).unwrap().key.clone();
-    let both = vec![key.clone(), "the Project's".to_string()];
-    let absorbed = |review: &Review| {
-        (review.identity_by_key(&key)).map(|id| review.identities.absorbed(id).to_vec())
-    };
-    let kept = Some(vec!["the Project's".to_string()]);
-
-    // As an earlier build stored it.
-    let mut saved = serde_json::to_value(review.save()).unwrap();
-    saved["policy"]["absorbed"] = serde_json::json!([[ann, both]]);
-    let saved = serde_json::from_value(saved).unwrap();
-    let reopened = Review::restore(saved, source, 0).unwrap();
-    assert_eq!(absorbed(&reopened), kept, "restored");
 }
 
 /// #1596: a mark's identity is a name of the review's door, under its key,

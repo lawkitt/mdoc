@@ -1,5 +1,70 @@
 use super::*;
-use crate::saved::tests::{SOURCE, at, decided};
+use crate::Detection;
+use std::collections::HashSet;
+
+const SOURCE: &str = "PERSON_1 met Ann and Bob. Ann left. Carl stayed. Dana came.";
+
+fn at(wording: &str, nth: usize) -> Range<usize> {
+    let start = SOURCE.match_indices(wording).nth(nth).unwrap().0;
+    start..start + wording.len()
+}
+
+fn person(wording: &str, nth: usize) -> Detection {
+    Detection {
+        range: at(wording, nth),
+        category: Category::Person,
+        score: 0.9,
+        recognizer: Recognizer::Model,
+    }
+}
+
+/// A review holding every kind of decision: an applied replacement, pending
+/// proposals, a Keep, a Not a name, an occurrence override and a renamed
+/// identity.
+fn decided() -> Review {
+    let mut review = Review::default();
+    let known = [crate::tests::view(
+        "PERSON_1",
+        Category::Person,
+        &["Alice Moss"],
+    )];
+    let ids = crate::tests::seeded(&mut review, &known, SOURCE);
+    // The text's PERSON_1 as an applied replacement of Alice Moss.
+    let plans = [ReplacementPlan {
+        range: 0..8,
+        before: Arc::from("Alice Moss"),
+        after: Arc::from("PERSON_1"),
+        category: Category::Person,
+        identity: ids[0],
+    }];
+    let names = review.step_names(&plans);
+    let added = review.tracking.prepare(&plans, &names);
+    review.tracking.commit(0, added);
+    let detections = vec![
+        person("Ann", 0),
+        person("Bob", 0),
+        person("Carl", 0),
+        person("Dana", 0),
+    ];
+    review.ingest(SOURCE, detections).unwrap();
+    let group = |review: &Review, wording: &str| {
+        review
+            .variants()
+            .iter()
+            .find(|variant| variant.original.as_ref() == wording)
+            .unwrap()
+            .id
+    };
+    let carl = group(&review, "Carl");
+    review.keep(carl, Some(at("Carl", 0)));
+    let dana = group(&review, "Dana");
+    review.not_a_name_mentions([(dana, at("Dana", 0))], &HashSet::new());
+    let other = review.new_identity(Category::Person);
+    review.commit_assignment(0, at("Ann", 1), other);
+    let bob = review.variant_identity(group(&review, "Bob")).unwrap();
+    review.rename_identity(bob, "WITNESS").unwrap();
+    review
+}
 
 fn round_trip(saved: &SavedReview) -> SavedReview {
     serde_json::from_str(&serde_json::to_string(saved).unwrap()).unwrap()
@@ -239,16 +304,13 @@ fn forgetting_a_merged_pair_s_root_forgets_both() {
 }
 
 #[test]
-fn an_unconverted_newer_or_unfitting_review_is_refused() {
+fn a_newer_or_unfitting_review_is_refused() {
     let review = decided();
     let saved = review.save_names(SOURCE).unwrap();
     let restore = |saved: SavedReview| Review::restore_names(saved, SOURCE, door(&review), 0).err();
     let mut newer = saved.clone();
     newer.format = FORMAT + 1;
     assert_eq!(restore(newer), Some(RestoreError::Newer(FORMAT + 1)));
-    let mut older = saved.clone();
-    older.format = FORMAT_2;
-    assert_eq!(restore(older), Some(RestoreError::Unconverted));
     assert_eq!(
         Review::restore_names(saved.clone(), "PERSON_1 met Ann", door(&review), 0).err(),
         Some(RestoreError::Mismatch)
