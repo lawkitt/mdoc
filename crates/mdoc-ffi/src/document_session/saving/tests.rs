@@ -120,24 +120,26 @@ fn folder(scratch: &Scratch, id: &str) -> std::path::PathBuf {
     scratch.path().join("vault/docs").join(id)
 }
 
-/// Where document `id` keeps its names: its Project's mapping, or its own
+/// The names of document `id`'s owner's table: its Project's, or its own
 /// while Unfiled.
-fn mapping(vault: &Vault, id: &str) -> mdoc_vault::Mapping {
+fn names(vault: &Vault, id: &str) -> Vec<mdoc_pii::names::NameView> {
     let document = vault.store().document(id).unwrap();
-    match &document.project {
-        Some(project) => vault.store().project(project).unwrap().mapping,
-        None => document.mapping,
-    }
+    let owner = match &document.project {
+        Some(project) => mdoc_vault::Owner::Project(project.clone()),
+        None => mdoc_vault::Owner::Document(id.to_string()),
+    };
+    mdoc_pii::names::Names::names(vault.store().names(&owner).unwrap().as_ref())
 }
 
-/// The originals of the identity called `alias` in `mapping(id)`.
+/// The wordings of the name called `alias` in `names(id)`.
 fn originals(vault: &Vault, id: &str, alias: &str) -> Vec<String> {
-    mapping(vault, id)
-        .identities
-        .into_iter()
-        .find(|identity| identity.names(alias))
+    (names(vault, id).into_iter())
+        .find(|name| name.alias == alias || name.earlier.iter().any(|a| a == alias))
         .unwrap()
-        .originals
+        .wordings
+        .into_iter()
+        .map(|(_, wording)| wording.to_string())
+        .collect()
 }
 
 /// A tap changes the session only; `save_pending_into_vault` saves it,
@@ -156,7 +158,6 @@ fn a_tap_waits_for_the_pending_save() {
     assert!(session.has_unsaved_changes());
     assert_eq!(on_disk(&vault, &id), LETTER, "not saved yet");
     let saved = save(&vault, &session);
-    assert!(!saved.rejoined);
     assert_eq!(saved.id, id);
     assert!(!session.has_unsaved_changes());
     assert_eq!(on_disk(&vault, &id), "PERSON_1 met Bob Hart and Cy Moss.");
@@ -292,39 +293,35 @@ fn a_tap_during_a_slow_save_returns_at_once() {
     assert_eq!(on_disk(&vault, &id), "PERSON_1 met PERSON_2 and Cy Moss.");
 }
 
-/// A rejoin whose write then fails is still told with the save that
-/// lands: the app shows the review joined again.
-#[cfg(unix)]
+/// Another handle moves the document after the save's first check: the
+/// check under the Vault's lock refuses it and writes nothing, so the
+/// record keeps its revision and the tap stays unsaved (#1706).
 #[test]
-fn a_rejoin_is_told_after_a_failed_write() {
+fn a_move_during_the_save_writes_nothing() {
     let scratch = Scratch::new();
     let vault = vault(&scratch);
+    let (session, id) = saved_letter(&vault);
     let project = vault.create_project("Lease".into()).unwrap();
-    let sessions: Vec<_> = [
-        ("Ann Lee signed.", "Ann Lee"),
-        ("Bob Hart signed.", "Bob Hart"),
-    ]
-    .into_iter()
-    .map(|(text, name)| {
-        let (session, id) = saved(&vault, Some(&project.id), text, &[], false);
-        propose(&session, &[name]);
-        session.review(ReviewAction::ReplaceAll).unwrap();
-        (session, id)
-    })
-    .collect();
-    save(&vault, &sessions[0].0);
-    let (bob, bob_id) = &sessions[1];
-    let failed = read_only(&folder(&scratch, bob_id), || {
-        bob.save_pending_into_vault(vault.clone())
-    });
-    assert!(failed.is_err(), "{failed:?}");
-    assert_eq!(bob.snapshot().unwrap().text, "PERSON_2 signed.");
-    let saved = save(&vault, bob);
-    assert!(saved.rejoined);
-    bob.review(ReviewAction::Undo).unwrap();
-    bob.review(ReviewAction::Redo).unwrap();
-    let again = save(&vault, bob);
-    assert!(!again.rejoined, "told once");
+    replace_next(&session);
+    let before = vault.store().document(&id).unwrap();
+    let (moving, into) = (vault.clone(), project.id.clone());
+    let (moved, left) = (id.clone(), Arc::new(std::sync::Mutex::new(None)));
+    let leaves = left.clone();
+    *vault.during_save.lock().unwrap() = Some(Box::new(move || {
+        let record = moving.store().move_document(&moved, Some(&into)).unwrap();
+        *leaves.lock().unwrap() = Some(moving.store().document(&moved).unwrap().revision);
+        drop(record);
+    }));
+    let refused = session.save_pending_into_vault(vault.clone());
+    assert!(refused.is_err(), "{refused:?}");
+    let after = vault.store().document(&id).unwrap();
+    assert_eq!(after.project.as_deref(), Some(project.id.as_str()));
+    let moved_revision = left.lock().unwrap().expect("the move ran");
+    assert_eq!(
+        (after.revision, &after.markdown),
+        (moved_revision, &before.markdown)
+    );
+    assert!(session.has_unsaved_changes());
 }
 
 /// A document never saved is left to `save_into_vault`, its import's or
@@ -408,34 +405,6 @@ fn a_save_whose_record_failed_saves_next_time() {
     assert_eq!(restored(&vault, &id, "CLIENT left."), "Ann Lee left.");
 }
 
-/// Review of #1578, round 2, finding 4: a merge whose save wrote the
-/// Project and then failed on the record has reached the Project, so the
-/// save after its Undo says the names stay merged (#1546).
-#[cfg(unix)]
-#[test]
-fn a_merge_the_project_took_before_its_record_failed_says_so_after_undo() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (session, id) = saved(
-        &vault,
-        Some(&project.id),
-        LETTER,
-        &["Ann Lee", "Bob Hart", "Cy Moss"],
-        true,
-    );
-    let alias = |alias: &str| session.identity_with_alias(alias.into()).unwrap().unwrap();
-    session.link(alias("PERSON_2"), alias("PERSON_1")).unwrap();
-    let failed = read_only(&folder(&scratch, &id), || {
-        session.save_pending_into_vault(vault.clone())
-    });
-    assert!(failed.is_err(), "{failed:?}");
-    session.undo().unwrap();
-    let saved = save(&vault, &session);
-    assert_eq!(on_disk(&vault, &id), "PERSON_1 met PERSON_1 and PERSON_3.");
-    assert!(saved.names_stay_merged);
-}
-
 /// `save_pending_into_vault` with no document read yet saves nothing.
 #[test]
 fn nothing_read_is_nothing_to_save() {
@@ -470,81 +439,6 @@ fn not_a_name(session: &DocumentSession, wording: &str) -> ReviewSnapshot {
         .unwrap()
 }
 
-/// Not a name on a saved, replaced name: the save takes its wording out
-/// of the mapping, the alias staying reserved; Undo and the next save put
-/// it back under its old alias.
-#[test]
-fn not_a_name_leaves_the_mapping_and_undo_brings_it_back() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let (session, id) = saved_letter(&vault);
-    replace_next(&session);
-    save(&vault, &session);
-    assert_eq!(originals(&vault, &id, "PERSON_1"), ["Ann Lee"]);
-
-    let snapshot = not_a_name(&session, "Ann Lee");
-    assert_eq!(snapshot.text, LETTER);
-    assert!(snapshot.mentions.iter().all(|m| m.original != "Ann Lee"));
-    save(&vault, &session);
-    assert_eq!(on_disk(&vault, &id), LETTER);
-    assert!(originals(&vault, &id, "PERSON_1").is_empty());
-    assert!(
-        mapping(&vault, &id)
-            .reserved_aliases()
-            .contains(&"PERSON_1".to_string())
-    );
-
-    session.review(ReviewAction::Undo).unwrap();
-    save(&vault, &session);
-    assert_eq!(on_disk(&vault, &id), "PERSON_1 met Bob Hart and Cy Moss.");
-    assert_eq!(originals(&vault, &id, "PERSON_1"), ["Ann Lee"]);
-}
-
-/// Another document's saved text still has the alias: the Project keeps
-/// the wording, so that document still restores.
-#[test]
-fn not_a_name_stays_in_the_project_while_another_document_uses_it() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let sessions: Vec<_> = ["Ann Lee signed.", "Ann Lee paid."]
-        .into_iter()
-        .map(|text| saved(&vault, Some(&project.id), text, &["Ann Lee"], true))
-        .collect();
-    assert_eq!(on_disk(&vault, &sessions[1].1), "PERSON_1 paid.");
-
-    not_a_name(&sessions[0].0, "Ann Lee");
-    save(&vault, &sessions[0].0);
-    assert_eq!(on_disk(&vault, &sessions[0].1), "Ann Lee signed.");
-    assert_eq!(originals(&vault, &sessions[0].1, "PERSON_1"), ["Ann Lee"]);
-}
-
-/// Keep instead, then Not a name, saved, then undone: the kept name comes
-/// back into the mapping under its alias.
-#[test]
-fn undoing_not_a_name_after_keep_instead_refills_the_mapping() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let (session, id) = saved_letter(&vault);
-    replace_next(&session);
-    save(&vault, &session);
-    let mention = mention_of(&session, "Ann Lee");
-    session
-        .review(ReviewAction::Keep {
-            mention,
-            scope: Scope::All,
-        })
-        .unwrap();
-    save(&vault, &session);
-    assert_eq!(originals(&vault, &id, "PERSON_1"), ["Ann Lee"]);
-    not_a_name(&session, "Ann Lee");
-    save(&vault, &session);
-    assert!(originals(&vault, &id, "PERSON_1").is_empty());
-    session.review(ReviewAction::Undo).unwrap();
-    save(&vault, &session);
-    assert_eq!(originals(&vault, &id, "PERSON_1"), ["Ann Lee"]);
-}
-
 /// Another document restores the alias as Restore reads it
 /// ("PERSON_1-like"), so the Project keeps the wording; the document that
 /// took it off still leaves it off when it opens again.
@@ -574,137 +468,4 @@ fn a_wording_the_project_keeps_stays_off_when_the_document_opens() {
     assert_eq!(reopened.text, "Ann Lee signed.");
     assert!(reopened.mentions.iter().all(|m| m.original != "Ann Lee"));
     assert_eq!(reopened.proposed, 0);
-}
-
-/// Another document saves between this document's saved Not a name and
-/// its undo: joining the Project again keeps this document's reserved
-/// alias for it, so the undo's save takes it back unrenumbered.
-#[test]
-fn undo_after_another_documents_save_keeps_the_alias() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (ann, ann_id) = saved(&vault, Some(&project.id), "Ann Lee signed.", &[], false);
-    let (bob, bob_id) = saved(&vault, Some(&project.id), "Bob Hart paid.", &[], false);
-    propose(&ann, &["Ann Lee"]);
-    ann.review(ReviewAction::ReplaceAll).unwrap();
-    save(&vault, &ann);
-    not_a_name(&ann, "Ann Lee");
-    save(&vault, &ann);
-
-    propose(&bob, &["Bob Hart"]);
-    bob.review(ReviewAction::ReplaceAll).unwrap();
-    save(&vault, &bob);
-    assert_eq!(
-        on_disk(&vault, &bob_id),
-        "PERSON_2 paid.",
-        "PERSON_1 stays reserved"
-    );
-
-    ann.review(ReviewAction::Undo).unwrap();
-    let saved = save(&vault, &ann);
-    assert!(saved.rejoined);
-    assert_eq!(on_disk(&vault, &ann_id), "PERSON_1 signed.");
-    assert_eq!(originals(&vault, &ann_id, "PERSON_1"), ["Ann Lee"]);
-}
-
-/// Another document's saved text has only the longer custom alias
-/// ("Buyer-Lead"): the shorter one's wording still leaves the Project.
-#[test]
-fn a_longer_alias_elsewhere_does_not_keep_a_shorter_ones_wording() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (session, id) = saved(
-        &vault,
-        Some(&project.id),
-        LETTER,
-        &["Ann Lee", "Bob Hart", "Cy Moss"],
-        false,
-    );
-    let rename = |wording: &str, alias: &str| {
-        let mention = mention_of(&session, wording);
-        session
-            .review(ReviewAction::Replace {
-                mention,
-                scope: Scope::All,
-            })
-            .unwrap();
-        let mention = mention_of(&session, wording);
-        session
-            .review(ReviewAction::Rename {
-                mention,
-                scope: Scope::All,
-                alias: alias.into(),
-            })
-            .unwrap();
-    };
-    rename("Ann Lee", "Buyer");
-    rename("Bob Hart", "Buyer-Lead");
-    save(&vault, &session);
-
-    let (_, other) = saved(&vault, Some(&project.id), "Paid.", &[], false);
-    vault
-        .store()
-        .update_document(&other, |record| {
-            record.markdown = "Buyer-Lead paid.".into();
-        })
-        .unwrap();
-
-    not_a_name(&session, "Ann Lee");
-    save(&vault, &session);
-    assert!(originals(&vault, &id, "Buyer").is_empty());
-    assert_eq!(originals(&vault, &id, "Buyer-Lead"), ["Bob Hart"]);
-}
-
-/// Undo after another document's save: joining the Project again leaves
-/// the live document's own decisions, so the undone proposal shows.
-#[test]
-fn undo_survives_joining_the_project_again() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let b = DocumentSession::new();
-    b.import_text("Ann Lee paid Bob Hart.".into(), "B".into())
-        .unwrap();
-    b.join_project(vault.clone(), project.id.clone()).unwrap();
-    propose(&b, &["Ann Lee", "Bob Hart"]);
-    let mention = mention_of(&b, "Ann Lee");
-    b.review(ReviewAction::Replace {
-        mention,
-        scope: Scope::All,
-    })
-    .unwrap();
-    b.save_into_vault(vault.clone()).unwrap();
-
-    let (a, _) = saved(&vault, Some(&project.id), "Ann Lee signed.", &[], false);
-    assert!(
-        a.snapshot()
-            .unwrap()
-            .mentions
-            .iter()
-            .any(|m| m.original == "Ann Lee")
-    );
-    not_a_name(&a, "Ann Lee");
-    save(&vault, &a);
-
-    let mention = mention_of(&b, "Bob Hart");
-    b.review(ReviewAction::Rename {
-        mention,
-        scope: Scope::All,
-        alias: "Payee".into(),
-    })
-    .unwrap();
-    save(&vault, &b);
-
-    a.review(ReviewAction::Undo).unwrap();
-    let saved = save(&vault, &a);
-    assert!(saved.rejoined);
-    assert!(
-        a.snapshot()
-            .unwrap()
-            .mentions
-            .iter()
-            .any(|m| m.original == "Ann Lee")
-    );
 }

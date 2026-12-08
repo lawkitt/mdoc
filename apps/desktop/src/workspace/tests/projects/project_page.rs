@@ -116,18 +116,21 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
         tabs.add_project_name(&id, "Project Bluebird", cx)
     });
     cx.run_until_parked();
-    let (key, alias) = (project(&tabs, cx, &id).mapping.identities.iter())
+    let (key, alias) = (project_rows(&tabs, cx, &id).into_iter())
         .find(|i| i.originals == ["Project Bluebird"])
         .map(|i| (i.id.clone(), i.alias.clone()))
         .unwrap();
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.confirm_forget_project_identity(&id, &key, &alias, window, cx)
+        tabs.confirm_forget_project_name(&id, &key, &alias, window, cx)
     });
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
-    assert!((project(&tabs, cx, &id).mapping.exported().iter()).any(|i| i.alias == alias));
+    assert!(
+        (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
+            .any(|i| i.alias == alias)
+    );
     tabs.update_in(cx, |tabs, window, cx| {
-        tabs.confirm_forget_project_identity(&id, &key, &alias, window, cx)
+        tabs.confirm_forget_project_name(&id, &key, &alias, window, cx)
     });
     cx.simulate_prompt_answer("Forget Identity");
     cx.run_until_parked();
@@ -147,7 +150,10 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
     let saved = vault(&tabs, cx).project(&id).unwrap();
     assert_eq!(saved.colour, Some(Colour::Teal));
     assert_eq!(saved.name, "Petrova v Northwind");
-    assert!(!saved.mapping.exported().iter().any(|i| i.alias == alias));
+    assert!(
+        !(table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
+            .any(|i| i.alias == alias)
+    );
     // The member's text never changes for any of it.
     let document = cx.update(|_, cx| tabs.read(cx).tab_document(tab, cx).unwrap());
     let text = vault(&tabs, cx)
@@ -172,7 +178,7 @@ fn project_page_actions_persist_and_delete_returns_home_with_members_open(cx: &m
         assert!(w.tabs.contains(tab));
         let view = w.tabs.get(tab).unwrap().view().unwrap().read(cx);
         assert!(view.project.link().is_none());
-        assert!(!view.pii.review().export_identities().is_empty());
+        assert!(!crate::names::held(view.pii.review()).is_empty());
     });
     assert!(vault(&tabs, cx).project(&id).is_err());
     let text = vault(&tabs, cx)
@@ -255,7 +261,11 @@ fn page_document_activation_is_explicit(cx: &mut TestAppContext) {
     // The member opened from the page has its Project's names.
     cx.update(|_, cx| {
         assert_eq!(view.read(cx).project.link().unwrap().id, id);
-        assert_eq!(view.read(cx).pii.review().applied().len(), 1);
+        let names = crate::names::held(view.read(cx).pii.review());
+        assert!(
+            names.iter().any(|name| name.alias == "PERSON_1"),
+            "{names:?}"
+        );
     });
 }
 
@@ -302,7 +312,7 @@ fn names_filter_add_binding_and_every_page_control_are_keyboard_reachable(cx: &m
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert!(
-        (project(&tabs, cx, &id).mapping.identities.iter())
+        (project_rows(&tabs, cx, &id).into_iter())
             .any(|identity| identity.originals == ["New name by keyboard"])
     );
     assert_eq!(cx.update(|_, cx| add.read(cx).value().to_string()), "");
@@ -480,10 +490,10 @@ fn forgetting_an_unused_seed_cannot_reappear_when_typed_later(cx: &mut TestAppCo
     tabs.update(cx, |tabs, cx| {
         tabs.add_project_name(&id, "Forgotten Bluebird", cx)
     });
-    let (key, alias) = (project(&tabs, cx, &id).mapping.identities.last())
+    let (key, alias) = (project_rows(&tabs, cx, &id).last())
         .map(|i| (i.id.clone(), i.alias.clone()))
         .unwrap();
-    tabs.update(cx, |tabs, cx| tabs.forget_project_identity(&id, &key, cx));
+    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&id, &key, cx));
     let view = active(&tabs, cx);
     view.update(cx, |view, cx| {
         let source = format!("{} Forgotten Bluebird", view.editor.read(cx).text());
@@ -491,7 +501,7 @@ fn forgetting_an_unused_seed_cannot_reappear_when_typed_later(cx: &mut TestAppCo
             .update(cx, |editor, cx| editor.set_text(source.clone(), cx));
         view.pii.review_mut().refresh(&source);
         assert!(
-            !(view.pii.review().export_identities().iter()).any(|identity| identity.alias == alias)
+            !(crate::names::held(view.pii.review()).iter()).any(|identity| identity.alias == alias)
         );
     });
 }
@@ -505,13 +515,18 @@ fn forget_with_no_member_open_reaches_the_projects_names(cx: &mut TestAppContext
     let dir = tempfile::tempdir().unwrap();
     let (tabs, cx, tab, id) = in_project(cx, dir.path());
     tabs.update(cx, |tabs, cx| tabs.add_project_name(&id, "Bluebird", cx));
-    let key = (project(&tabs, cx, &id).mapping.identities.last())
+    let key = (project_rows(&tabs, cx, &id).last())
         .map(|i| i.id.clone())
         .unwrap();
-    let door = tabs.update(cx, |tabs, _| tabs.projects.numbers(&id).unwrap());
+    let door = tabs.update(cx, |tabs, _| {
+        let vault = tabs.opened_vault().unwrap();
+        vault
+            .names(&mdoc_vault::Owner::Project(id.clone()))
+            .unwrap()
+    });
     tabs.update_in(cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
     cx.run_until_parked();
-    tabs.update(cx, |tabs, cx| tabs.forget_project_identity(&id, &key, cx));
+    tabs.update(cx, |tabs, cx| tabs.forget_project_group(&id, &key, cx));
     assert!(door.name(&key).unwrap().forgotten);
     let named = door
         .name_wordings(&[(mdoc_pii::Category::Person, "Bluebird")])
@@ -575,12 +590,14 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
     let (tabs, cx, _, id) = in_project(cx, dir.path());
     tabs.update(cx, |tabs, cx| {
         tabs.add_project_name(&id, "Bob", cx);
-        let bob = (tabs.projects.project(&id).unwrap().mapping.identities)
-            .last()
-            .unwrap()
-            .clone();
+        let bob = table_identities(
+            &tabs.opened_vault().unwrap(),
+            mdoc_vault::Owner::Project(id.clone()),
+        )
+        .pop()
+        .unwrap();
         assert_eq!(bob.alias, "PERSON_2");
-        tabs.forget_project_identity(&id, &bob.id, cx);
+        tabs.forget_project_group(&id, &bob.id, cx);
     });
     cx.run_until_parked();
     let member = open_applied(
@@ -595,20 +612,15 @@ fn forgetting_the_highest_alias_reserves_it_in_new_members(cx: &mut TestAppConte
     let view = active(&tabs, cx);
     cx.update(|_, cx| {
         assert_eq!(view.read(cx).editor.read(cx).text(), "PERSON_3");
-        let identities = view.read(cx).pii.review().export_identities();
+        let identities = crate::names::held(view.read(cx).pii.review());
         assert!(
             (identities.iter())
-                .any(|identity| identity.alias == "PERSON_3" && identity.wording() == "Carol")
+                .any(|identity| identity.alias == "PERSON_3" && &*identity.originals[0] == "Carol")
         );
     });
     assert!(
-        (vault(&tabs, cx)
-            .project(&id)
-            .unwrap()
-            .mapping
-            .exported()
-            .iter())
-        .any(|identity| identity.alias == "PERSON_3" && identity.wording() == "Carol")
+        (table_names(&vault(&tabs, cx), mdoc_vault::Owner::Project(id.clone())).iter())
+            .any(|identity| identity.alias == "PERSON_3" && &*identity.originals[0] == "Carol")
     );
 }
 
@@ -811,7 +823,11 @@ fn the_counts_follow_documents_replies_and_names(cx: &mut TestAppContext) {
             (
                 w.members(&id).len(),
                 w.project_replies(&id).len(),
-                w.projects.project(&id).unwrap().mapping.exported().len(),
+                table_names(
+                    &w.opened_vault().unwrap(),
+                    mdoc_vault::Owner::Project(id.clone()),
+                )
+                .len(),
             )
         })
     };
@@ -935,4 +951,102 @@ fn the_three_segments_show_documents_replies_and_names(cx: &mut TestAppContext) 
     filter.update(cx, |input, cx| input.set_value("nobody".into(), cx));
     draw(cx);
     assert!(cx.debug_bounds("project-identity-PERSON_1").is_none());
+}
+
+/// names-actions.md, Ordering: each change to a Project is its own write,
+/// made to the record the Vault holds when it runs. A colour picked here
+/// and a rename made through another handle at once both stay, as does a
+/// rename here after a colour picked there.
+#[gpui::test]
+fn changes_from_two_handles_at_once_both_stay(cx: &mut TestAppContext) {
+    use crate::workspace::projects::ProjectChange;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (project, _) = saved_project(&mdoc_vault::Vault::open(&root, &[3; 32]).unwrap());
+    let (tabs, cx) = boot_home_with(cx, Session::default(), {
+        let root = root.clone();
+        move |tabs, _, _| tabs.use_vault(mdoc_vault::Vault::open(root, &[3; 32]).unwrap())
+    });
+    tabs.update(cx, |tabs, cx| tabs.load_projects(cx));
+    cx.run_until_parked();
+    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
+    let stored = |cx: &mut VisualTestContext| {
+        let project = vault(&tabs, cx).project(&project).unwrap();
+        (project.name, project.colour)
+    };
+
+    // The colour's write waits its turn while the other handle renames.
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.set_project_color(&project, Colour::Teal, window, cx)
+    });
+    (other.update_project(&project, |p| p.name = "Renamed there".into())).unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        stored(cx),
+        ("Renamed there".to_string(), Some(Colour::Teal))
+    );
+
+    // The window still shows the old name; its rename keeps the colour
+    // the other handle picked since.
+    (other.update_project(&project, |p| p.colour = Some(Colour::Pink))).unwrap();
+    tabs.update(cx, |tabs, cx| {
+        let change = ProjectChange::Name("Renamed here".into());
+        assert!(tabs.change_project(&project, change, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(stored(cx), ("Renamed here".to_string(), Some(Colour::Pink)));
+    // The window takes the record back as written: the colour from there.
+    let shown = cx.update(|_, cx| {
+        let project = tabs.read(cx).projects.project(&project).unwrap();
+        (project.name.clone(), project.colour)
+    });
+    assert_eq!(shown, ("Renamed here".to_string(), Some(Colour::Pink)));
+}
+
+/// A change of a Project the Vault could not write is left out of the
+/// window's copy, so making it again writes it.
+#[cfg(unix)]
+#[gpui::test]
+fn a_project_change_that_failed_can_be_made_again(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let (project, _) = saved_project(&mdoc_vault::Vault::open(&root, &[3; 32]).unwrap());
+    let (tabs, cx) = boot_home_with(cx, Session::default(), {
+        let root = root.clone();
+        move |tabs, _, _| tabs.use_vault(mdoc_vault::Vault::open(root, &[3; 32]).unwrap())
+    });
+    tabs.update(cx, |tabs, cx| tabs.load_projects(cx));
+    cx.run_until_parked();
+    let records = root.join("projects");
+    let mode = |mode| std::fs::set_permissions(&records, std::fs::Permissions::from_mode(mode));
+
+    mode(0o555).unwrap();
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.set_project_color(&project, Colour::Teal, window, cx)
+    });
+    cx.run_until_parked();
+    mode(0o755).unwrap();
+    let (notice, shown) = cx.update(|_, cx| {
+        let tabs = tabs.read(cx);
+        let shown = tabs.projects.project(&project).unwrap().colour;
+        (tabs.notices.message().map(str::to_owned), shown)
+    });
+    assert!(
+        notice
+            .as_deref()
+            .unwrap_or_default()
+            .starts_with("Could not save the Project"),
+        "{notice:?}"
+    );
+    assert_ne!(shown, Some(Colour::Teal));
+
+    tabs.update_in(cx, |tabs, window, cx| {
+        tabs.set_project_color(&project, Colour::Teal, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        vault(&tabs, cx).project(&project).unwrap().colour,
+        Some(Colour::Teal)
+    );
 }

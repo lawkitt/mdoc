@@ -5,7 +5,7 @@ use super::{MappingAction, PanelCursor, panel_rows::MENTION_INSET};
 use crate::review::text;
 use crate::{document::DocumentView, ui};
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
-use mdoc_pii::merge_hints::MergeHint;
+use mdoc_pii::{merge_hints::MergeHint, names::NameId};
 use std::sync::Arc;
 
 impl DocumentView {
@@ -41,12 +41,12 @@ impl DocumentView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.pii.mapping.dismiss_hint(hint.pair.clone()) && self.project.link().is_some() {
+        if let Some((from, into)) = self.hint_names(hint)
+            && self.pii.mapping.dismiss_hint(&from, &into)
+            && self.project.link().is_some()
+        {
             cx.emit(crate::workspace::TabEvent::Project(
-                crate::workspace::ProjectEvent::DismissHint(
-                    hint.pair.0.to_string(),
-                    hint.pair.1.to_string(),
-                ),
+                crate::workspace::ProjectEvent::DismissHint(from, into),
             ));
         }
         self.pii.mapping.cursor = Some(PanelCursor::Header(hint.from));
@@ -54,21 +54,34 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// The hints dismissed in this tab, which a Project made from it keeps.
-    pub(crate) fn dismissed_merge_hints(&self) -> Vec<(String, String)> {
-        self.pii.mapping.dismissed_hint_pairs()
+    /// The ids of the names a hint joins, `from`'s first; `None` while
+    /// either has no name in its door.
+    pub(crate) fn hint_names(&self, hint: &MergeHint) -> Option<(NameId, NameId)> {
+        let key = |id| {
+            (self.pii.review.identity(id))
+                .map(|identity| identity.key.clone())
+                .filter(|key| !key.is_empty())
+        };
+        Some((key(hint.from)?, key(hint.into)?))
+    }
+
+    /// Every dismissed hint, by ids, sorted: a Project made from this tab
+    /// keeps those between the names the move brings it (the Vault's
+    /// rule, names-move-undo.md).
+    pub(crate) fn dismissed_merge_hints(&self) -> Vec<(NameId, NameId)> {
+        let mut pairs: Vec<_> = self.pii.mapping.dismissed_hints.iter().cloned().collect();
+        pairs.sort_unstable();
+        pairs
     }
 
     /// Hints the Project's members dismissed stay hidden here.
     pub(crate) fn dismiss_project_hints(
         &mut self,
-        pairs: &[(String, String)],
+        pairs: &[(NameId, NameId)],
         cx: &mut Context<Self>,
     ) {
         for (from, into) in pairs {
-            self.pii
-                .mapping
-                .dismiss_hint((Arc::from(from.as_str()), Arc::from(into.as_str())));
+            self.pii.mapping.dismiss_hint(from, into);
         }
         cx.notify();
     }

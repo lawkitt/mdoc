@@ -162,17 +162,6 @@ impl Workspace {
                     return Ran::Ended;
                 }
             }
-            // The Project's names as the window holds them, written before
-            // anything moves; if they can't be, nothing moves.
-            if let Err(error) = self.write_now(&vault, &[Some(project_id.clone())]) {
-                for member in &members {
-                    self.projects.moving.remove(member);
-                }
-                self.project_ui.mark_unwritten(&project_id);
-                self.notices.post(text::delete_names_not_saved(&error));
-                cx.notify();
-                return Ran::Ended;
-            }
         }
         // Only what was confirmed is deleted: the Vault compares the
         // Project's documents with the ones asked about under its write

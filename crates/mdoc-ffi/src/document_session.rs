@@ -28,10 +28,9 @@ pub use editing::Typed;
 #[cfg(test)]
 pub(crate) use intake::BEFORE_KEEPING;
 pub(crate) use intake::Source;
-use mdoc_pii::restore::RestoreMap;
 pub use origin::{DocumentOrigin, first_line_title};
-pub(crate) use review::Counts;
 use review::ReviewText;
+pub(crate) use review::{Counts, ReviewDoor};
 pub use review::{Scope, StepKind};
 pub use scanning::Thermal;
 pub(crate) use scanning::{PhoneScan, check_free_memory};
@@ -140,9 +139,6 @@ struct Document {
     /// `change_key` at the last save: equal now, nothing changed since,
     /// and a save would write what is there.
     saved: Option<ChangeKey>,
-    /// A `save_pending_into_vault` joined the Project again, and no save
-    /// has told the app yet (`SavedVaultChange::rejoined`).
-    rejoined: bool,
     /// How it began, when that matters later: a new document is named
     /// after its first line, the sample restores.
     origin: DocumentOrigin,
@@ -153,6 +149,9 @@ struct Document {
     source_kind: mdoc_vault::SourceKind,
     /// What its first Vault save keeps as its Source Original; gone once
     /// kept.
+    /// An import whose record is made but whose converted text is not
+    /// written yet: the next write is its first (`Pending::imported`).
+    import_unwritten: bool,
     source: Option<intake::Source>,
     /// Where it is in the Vault, once it joined a Project there or was
     /// saved or opened there (`vault`); `None` before then.
@@ -590,14 +589,12 @@ impl DocumentSession {
         self.copy_for_ai()
     }
 
-    /// Restore an AI reply with this document's mapping, as desktop's reply
-    /// box does.
+    /// Restore an AI reply with the names its door holds, as desktop's
+    /// reply box does.
     pub fn restore_reply(&self, reply: String) -> Result<RestoredReply, CoreError> {
         self.read_document(|document| {
-            RestoredReply::of(
-                &RestoreMap::new(document.review.review.export_identities()),
-                &reply,
-            )
+            let names = document.review.review.names().names();
+            RestoredReply::of_names(names, &reply)
         })
     }
 }
@@ -703,11 +700,11 @@ impl DocumentSession {
             generation,
             scanned: false,
             saved: None,
-            rejoined: false,
             origin: DocumentOrigin::Ordinary,
             followed: None,
             source_kind: imported.source_kind,
             source: imported.source,
+            import_unwritten: false,
             vault: None,
             notes: String::new(),
             notes_edits: 0,
@@ -720,7 +717,7 @@ impl DocumentSession {
         if let Some(opened) = opened {
             document.origin = opened.origin;
             if let Some(from) = opened.vault {
-                document.open_in_vault(from);
+                document.open_in_vault(from)?;
             }
         }
         let snapshot = document.snapshot();
@@ -788,27 +785,8 @@ impl DocumentSession {
 impl DocumentSession {
     /// The open document's review, saved: what reopening it needs besides
     /// its text and whether it was scanned.
-    pub fn saved_review(&self) -> Result<mdoc_pii::saved::SavedReview, CoreError> {
-        self.read_document(|document| document.review.saved_review())
-    }
-
-    /// Reopen the open document's review as `saved` from this same text,
-    /// scanned as `scanned` says, with no rescan. Undo starts afresh; a
-    /// document that had nothing to save still has nothing to save.
-    pub fn reopen_review(
-        &self,
-        saved: mdoc_pii::saved::SavedReview,
-        scanned: bool,
-    ) -> Result<ReviewSnapshot, CoreError> {
-        self.with_document(|document| {
-            let as_saved = document.saved == Some(document.change_key());
-            document.review.reopen(saved)?;
-            document.scanned = scanned;
-            if as_saved {
-                document.saved = Some(document.change_key());
-            }
-            Ok(())
-        })
+    pub fn saved_review(&self) -> Result<mdoc_pii::saved::v3::SavedReview, CoreError> {
+        self.read_document(|document| document.review.saved_review())?
     }
 }
 
@@ -854,9 +832,16 @@ mod tests {
         vault.restore_text(from, reply.into()).unwrap().text
     }
 
-    /// Vault document `id`'s own names (Unfiled), as stored.
+    /// Vault document `id`'s own names (Unfiled), as stored, merged ones
+    /// apart.
     fn stored_names(vault: &Vault, id: &str) -> usize {
-        vault.store().document(id).unwrap().mapping.identities.len()
+        let names = vault
+            .store()
+            .names(&mdoc_vault::Owner::Document(id.into()))
+            .unwrap();
+        (mdoc_pii::names::Names::names(names.as_ref()).iter())
+            .filter(|name| name.merged_into.is_none() && !name.wordings.is_empty())
+            .count()
     }
 
     /// The OCR pages a resuming import keeps, in a folder the test names.
@@ -882,119 +867,6 @@ mod tests {
                 Some(Category::Person),
             )
             .unwrap();
-    }
-
-    /// What a reopened document shows the same: all but the session's own
-    /// mention ids and undo history.
-    fn reopened_view(mut snapshot: ReviewSnapshot) -> ReviewSnapshot {
-        for mention in &mut snapshot.mentions {
-            mention.id = 0;
-        }
-        snapshot.can_undo = false;
-        snapshot.can_redo = false;
-        snapshot.undo_step = None;
-        snapshot.redo_step = None;
-        snapshot
-    }
-
-    /// Vault & Projects item 2: a review holding every kind of decision —
-    /// replaced, proposed, kept, Not a name, a mention split off to its own
-    /// identity, a renamed alias — saves through JSON and reopens over its
-    /// text to the same snapshot, with no rescan, and carries on as it would
-    /// have.
-    #[test]
-    fn a_saved_review_reopens_as_it_was() {
-        let text =
-            "Ann Lee met Bob Hart. Ann Lee left. Carl Fox stayed. Dana Kim came. Ann Lee rang.";
-        let at = |text: &str, wording: &str, nth: usize| {
-            let start = text.match_indices(wording).nth(nth).unwrap().0 as u64;
-            TextRange {
-                start,
-                end: start + wording.len() as u64,
-            }
-        };
-        let session = session(text, "Letter");
-        let candidates = ["Ann Lee", "Bob Hart", "Carl Fox", "Dana Kim"]
-            .map(|wording| Candidate {
-                range: at(text, wording, 0),
-                category: Category::Person,
-                score: 0.9,
-            })
-            .to_vec();
-        session.add_candidates(candidates).unwrap();
-        session
-            .replace(at(text, "Bob Hart", 0), Scope::This)
-            .unwrap();
-        let text = session.snapshot().unwrap().text;
-        let bob = session.snapshot().unwrap().mentions[1].range;
-        session.rename(bob, Scope::All, "WITNESS".into()).unwrap();
-        let text_now = session.snapshot().unwrap().text;
-        assert_ne!(text, text_now);
-        let text = text_now;
-        session.keep(at(&text, "Carl Fox", 0), Scope::This).unwrap();
-        let dana = session
-            .snapshot()
-            .unwrap()
-            .mentions
-            .into_iter()
-            .find(|mention| mention.original == "Dana Kim")
-            .unwrap()
-            .id;
-        session
-            .review(ReviewAction::NotAName {
-                mention: dana,
-                scope: Scope::This,
-            })
-            .unwrap();
-        session.new_alias(at(&text, "Ann Lee", 1)).unwrap();
-        let before = session.snapshot().unwrap();
-        let states: Vec<_> = before.mentions.iter().map(|m| m.state).collect();
-        assert_eq!(
-            states,
-            [
-                MentionState::Proposed,
-                MentionState::Replaced,
-                MentionState::Proposed,
-                MentionState::Kept,
-                MentionState::Proposed,
-            ],
-            "Dana Kim is shown nowhere: {:?}",
-            before.mentions
-        );
-        assert_ne!(
-            before.mentions[0].identity, before.mentions[2].identity,
-            "the second Ann Lee is an identity of its own"
-        );
-
-        let saved = session.saved_review().unwrap();
-        let json = serde_json::to_string(&saved).unwrap();
-        let reopened = DocumentSession::new();
-        reopened
-            .import_text(before.text.clone(), "Letter".into())
-            .unwrap();
-        let after = reopened
-            .reopen_review(serde_json::from_str(&json).unwrap(), true)
-            .unwrap();
-        assert_eq!(reopened_view(after), reopened_view(before.clone()));
-        assert_eq!(reopened.saved_review().unwrap(), saved);
-        assert!(!reopened.snapshot().unwrap().can_undo);
-
-        // Both carry on alike: the replacement reverts at once, then the
-        // rest is replaced.
-        for each in [&session, &reopened] {
-            each.keep(before.mentions[1].range, Scope::This).unwrap();
-        }
-        assert_eq!(
-            reopened_view(reopened.snapshot().unwrap()),
-            reopened_view(session.snapshot().unwrap())
-        );
-        assert!(reopened.snapshot().unwrap().text.contains("Bob Hart"));
-        session.replace_all().unwrap();
-        reopened.replace_all().unwrap();
-        assert_eq!(
-            reopened_view(reopened.snapshot().unwrap()),
-            reopened_view(session.snapshot().unwrap())
-        );
     }
 
     /// Cancelling from the progress callback, or starting a newer import
@@ -1173,7 +1045,15 @@ mod tests {
         let saved = first.save_into_vault(vault.clone()).unwrap();
         let stored = vault.store().document(&saved.id).unwrap();
         assert_eq!(stored.markdown, "Ann Lee wrote to PERSON_2 and Cy Day.");
-        assert_eq!(stored.mapping.given, [("PERSON".to_string(), 2)]);
+        let names = vault
+            .store()
+            .names(&mdoc_vault::Owner::Document(saved.id.clone()))
+            .unwrap();
+        let aliases: Vec<String> = (mdoc_pii::names::Names::names(names.as_ref()).into_iter())
+            .map(|name| name.alias)
+            .collect();
+        // The proposal Undo left keeps its name: the Project numbers on.
+        assert_eq!(aliases, ["PERSON_1", "PERSON_2"]);
 
         let reopened = DocumentSession::new();
         reopened
@@ -1842,7 +1722,7 @@ mod tests {
                 .store()
                 .project(&project.id)
                 .unwrap()
-                .dismissed_hints
+                .dismissed_hint_ids
                 .len(),
             1
         );
@@ -1851,6 +1731,157 @@ mod tests {
             .unwrap();
         assert_eq!(reopened.identities.len(), 2);
         assert!(reopened.link_hints.is_empty());
+    }
+
+    /// × on a merge hint in an Unfiled document stays in its open review,
+    /// and Move to New Project takes it into the new Project: reopened
+    /// there, the document no longer shows it.
+    #[test]
+    fn an_unfiled_dismissal_goes_into_its_new_project() {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let session = session("Maya Bennett met Ms Bennett.", "Letter");
+        select(&session, "Maya Bennett");
+        select(&session, "Ms Bennett");
+        let mut snapshot = session.snapshot().unwrap();
+        if snapshot.identities.len() == 1 {
+            snapshot = session
+                .new_alias(range_of(&snapshot, "Ms Bennett", 0))
+                .unwrap();
+        }
+        let hint = snapshot.link_hints[0].clone();
+        session.dismiss_hint(hint.from, hint.into).unwrap();
+        session.replace_all().unwrap();
+        let saved = session.save_into_vault(vault.clone()).unwrap();
+        assert!(saved.project.is_none());
+        let moved = session
+            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
+            .unwrap();
+        let project = moved.project.unwrap();
+        assert_eq!(
+            vault
+                .store()
+                .project(&project.id)
+                .unwrap()
+                .dismissed_hint_ids
+                .len(),
+            1
+        );
+        let reopened = session.open_from_vault(vault.clone(), saved.id).unwrap();
+        assert_eq!(reopened.identities.len(), 2);
+        assert!(reopened.link_hints.is_empty());
+    }
+
+    /// A dismissal another name hides the hint of for now still goes with
+    /// its two names into a new Project: "Daniel Bennett" makes "Ms
+    /// Bennett" ambiguous, so no hint shows.
+    #[test]
+    fn a_dismissal_whose_hint_is_hidden_for_now_moves_with_its_names() {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let session = session(
+            "Maya Bennett met Ms Bennett. Daniel Bennett witnessed.",
+            "Letter",
+        );
+        select(&session, "Maya Bennett");
+        select(&session, "Ms Bennett");
+        let mut snapshot = session.snapshot().unwrap();
+        if snapshot.identities.len() == 1 {
+            snapshot = session
+                .new_alias(range_of(&snapshot, "Ms Bennett", 0))
+                .unwrap();
+        }
+        let hint = snapshot.link_hints[0].clone();
+        session.dismiss_hint(hint.from, hint.into).unwrap();
+        select(&session, "Daniel Bennett");
+        let snapshot = session.snapshot().unwrap();
+        assert_eq!(snapshot.identities.len(), 3);
+        session.replace_all().unwrap();
+        session.save_into_vault(vault.clone()).unwrap();
+        assert!(
+            session.snapshot().unwrap().link_hints.is_empty(),
+            "no hint while Ms Bennett could be either"
+        );
+
+        let moved = session
+            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
+            .unwrap();
+        let fresh = vault.store().project(&moved.project.unwrap().id).unwrap();
+        assert_eq!(fresh.dismissed_hint_ids.len(), 1);
+    }
+
+    /// A dismissal goes into a new Project with a name merged into another
+    /// since: the document still marks Maya Bennett under her own name, so
+    /// unmerged there, she keeps her dismissed hint (Codex on #1730).
+    #[test]
+    fn a_dismissal_of_a_merged_name_moves_with_it() {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let session = session("Maya Bennett met Ms Bennett. Alex Fox signed.", "Letter");
+        select(&session, "Maya Bennett");
+        select(&session, "Ms Bennett");
+        let mut snapshot = session.snapshot().unwrap();
+        if snapshot.identities.len() == 1 {
+            snapshot = session
+                .new_alias(range_of(&snapshot, "Ms Bennett", 0))
+                .unwrap();
+        }
+        let hint = snapshot.link_hints[0].clone();
+        session.dismiss_hint(hint.from, hint.into).unwrap();
+        select(&session, "Alex Fox");
+        let replaced = session.replace_all().unwrap();
+        assert_eq!(replaced.text, "PERSON_1 met PERSON_2. PERSON_3 signed.");
+        session.save_into_vault(vault.clone()).unwrap();
+        let alias = |alias: &str| session.identity_with_alias(alias.into()).unwrap().unwrap();
+        session.link(alias("PERSON_1"), alias("PERSON_3")).unwrap();
+        session.save_into_vault(vault.clone()).unwrap();
+
+        let moved = session
+            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
+            .unwrap();
+        let fresh = vault.store().project(&moved.project.unwrap().id).unwrap();
+        assert_eq!(fresh.dismissed_hint_ids.len(), 1);
+    }
+
+    /// A move into a new Project takes only the dismissals of its own
+    /// names: one another document of its Project made stays behind.
+    #[test]
+    fn a_move_leaves_another_documents_dismissal_behind() {
+        let scratch = Scratch::new();
+        let vault = vault(&scratch);
+        let project = vault.create_project("Lease".into()).unwrap();
+        let named = |text: &str, title: &str, names: [&str; 2]| {
+            let session = session(text, title);
+            session
+                .join_project(vault.clone(), project.id.clone())
+                .unwrap();
+            for name in names {
+                select(&session, name);
+            }
+            let snapshot = session.snapshot().unwrap();
+            if snapshot.identities.len() == 1 {
+                session.new_alias(range_of(&snapshot, names[1], 0)).unwrap();
+            }
+            session
+        };
+        let first = named(
+            "Maya Bennett met Ms Bennett.",
+            "Letter",
+            ["Maya Bennett", "Ms Bennett"],
+        );
+        let hint = first.snapshot().unwrap().link_hints[0].clone();
+        first.dismiss_hint(hint.from, hint.into).unwrap();
+        first.replace_all().unwrap();
+        first.save_into_vault(vault.clone()).unwrap();
+        let second = named("Bob Hart met Mr Hart.", "Memo", ["Bob Hart", "Mr Hart"]);
+        second.replace_all().unwrap();
+        second.save_into_vault(vault.clone()).unwrap();
+
+        let moved = second
+            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
+            .unwrap();
+        let fresh = vault.store().project(&moved.project.unwrap().id).unwrap();
+        assert!(fresh.dismissed_hint_ids.is_empty());
     }
 
     /// A merge hint only suggests: replacing, saving and reopening leave

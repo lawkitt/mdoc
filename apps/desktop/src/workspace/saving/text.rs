@@ -20,10 +20,6 @@ pub(crate) fn notes_not_saved(name: &str, error: impl std::fmt::Display) -> Stri
 pub(crate) fn closed_notes_not_saved(error: impl std::fmt::Display) -> String {
     format!("Could not save a closed document's notes: {error}")
 }
-/// A Project's open members' names could not be folded before its write.
-pub(crate) fn project_names_not_kept(error: impl std::fmt::Display) -> String {
-    format!("Could not keep the Project's names: {error}")
-}
 /// A write with no Vault this run.
 pub(crate) const DOCUMENTS_UNAVAILABLE: &str = "Documents are unavailable.";
 /// A document the Vault made with an id mdoc can't read.
@@ -113,9 +109,6 @@ pub(crate) fn document_cannot_open(why: impl std::fmt::Display) -> String {
 
 pub(crate) fn quit_not_saved(name: &str, error: impl std::fmt::Display) -> String {
     format!("Could not save \u{201c}{}\u{201d}: {error}", name)
-}
-pub(crate) fn quit_project_not_saved(name: &str, error: impl std::fmt::Display) -> String {
-    format!("Could not save the Project \u{201c}{name}\u{201d}: {error}")
 }
 pub(crate) fn list_not_saved(error: impl std::fmt::Display) -> String {
     format!("Could not save the document list: {error}")

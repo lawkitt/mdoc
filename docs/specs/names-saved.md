@@ -37,13 +37,15 @@ pub struct SavedWording {
     pub detected: bool,
     pub recognizer: Option<Recognizer>,
     pub mid_sentence: bool,
-    pub cues: Option<Vec<Cue>>,
+    pub cues: Option<Vec<Cue>>, // None: every mention counts
     pub managed: bool,
     pub own: Option<NameRef>,
+    pub seed: Option<NameRef>, // a user link: the name it moved from
     pub automatic: bool,
     pub every_mention: bool,
     pub surname: bool,
 }
+pub enum Cue { Before(usize), After(usize) } // where a label is read
 pub struct SavedMention { pub id: u64, pub wording: u64, pub range: Range<usize> }
 pub struct SavedApplied { pub id: u64, pub range: Range<usize>, pub name: NameRef }
 pub struct SavedAssignment { pub id: u64, pub range: Range<usize>, pub name: NameId }
@@ -55,6 +57,7 @@ pub struct SavedExclusion {
 }
 
 impl Review {
+    pub fn save(&self, text: &str) -> Result<SavedReview, Unrecorded>;
     pub fn restore(saved: SavedReview, text: &str, names: Arc<dyn Names>,
         history: u64) -> Result<Self, RestoreError>;
     pub fn render(&self, text: &str) -> Vec<(Range<usize>, String)>;
@@ -67,6 +70,16 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
 - A pending mention's and an exclusion's wording is the text at its range;
   an applied occurrence's alias is the text at its range, and its wording
   is `name.wording` in the table.
+- A date of birth's cue keeps a kind and a position, never its label's
+  text (Decision 97): `Before(at)` is the label `text` reads before `at`,
+  `After(at)` the one it reads after. A save places each label at the
+  first of the review's own range starts (`Before`) or ends (`After`)
+  where `text` reads it, so `save` takes the text it is saved with. A
+  label read at none of them saves the wording's cues as `None`: every
+  mention counts, never fewer than before.
+- A user link keeps its `seed`, the name its spelling was moved from
+  (Decision 98), so the review reads it as reassigned after a reopen; a
+  link propagation made has none.
 - A wording no name was picked for keeps its category, which neither the
   table nor the text holds for it; a category is no alias and no wording.
 - Format 2's `identities`, `steps`, `normalized`, `occupied_tokens`,
@@ -74,15 +87,14 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
   `absorbed` and `dropped`, a variant's `original` and `replacement`, and
   its `category` once it has a name are not stored: each is read from
   the table or the text.
-- Its fields are public plain data, so the converter builds one.
-- `restore` checks that every range lies on character boundaries, that
-  each list is in source order, that applied ranges do not overlap and
-  each holds a `valid_replacement`, and that every id is a name of the
-  table.
+- `restore` checks that every range and cue position lies on character
+  boundaries, that each list is in source order, that applied ranges do
+  not overlap and each holds a `valid_replacement`, and that every id is a
+  name of the table.
 - `UnknownName` and `Mismatch` open no review, and no save replaces a
   review that did not open, because it is the only record of what the
   document's aliases stand for.
-- Format 1 or 2 is `Unconverted`: only the converter reads it.
+- Format 1 or 2 is `Unconverted`: no version reads it.
 - `render` gives, for each applied occurrence whose text is not the alias
   of the name it shows as, the edit that makes it so. A forgotten name
   shows as itself, so its occurrences keep its own alias.
@@ -111,44 +123,59 @@ pub enum RestoreError { Newer(u32), Unconverted, Mismatch, UnknownName(NameId) }
 - Readiness, `check_selection` and a review's proposals of known names
   read every wording of the owner's table, through `RestoreMap` built
   from `Names::names()`. A document that holds one is
-  `NamesNotReplaced`, with two exceptions.
+  `NamesNotReplaced`, with three exceptions.
 - Not a name is the document's own mark: a wording inside one of its
   Not a name exclusions is not counted, also when another document
   replaces it, as today (`not_names_of`). It is the only wording of its
-  table a document sends written out by the user's word.
+  table a document sends written out whatever other documents do.
+- A Keep wording (a non-silent exclusion with its name) is excused as a
+  `left_off` one is, below: a Keep gives the wording a table name at
+  once, which the Project knows only through this document. Two keepers
+  are both Ready; once another replaces it, the keeper is not.
 - `left_off` lists the wordings whose mark here Undo took back, until the
-  document names one again, as references (Decision 55).
-- A `left_off` wording is not counted only while no other document of the
-  owner refers to a name of its group and no reply of this document names
-  one. That is read at `readiness` and at every outbound read, under the
-  lock that reads the Document and the table, from the stored manifest's
-  `DocumentSummary.names` and `ReplySummary.names`
-  ([names-actions.md](names-actions.md)), never a handle's copy; it is
-  never stored.
-- So a save that changes a document's or a reply's `names` writes the
-  manifest before it releases the lock, not later with the debounced
-  writes (Decision 77). The test: two handles, the second saving a document that uses
-  a wording the first's document left off, then the first's outbound
+  document names one again, as references (Decision 55). The review keeps
+  it outside its undo history: the host hands `Review::marks()`, read
+  before an Undo, to `Review::took_back` after it; a mark again, a Redo's
+  included, drops it. A mark is a replaced occurrence's wording or a hand
+  mark still in place (#1451); a proposal a scan or the table seeded is
+  none. It excuses only at readiness and on the way out: the session
+  still proposes a left-off wording, as an Undo of a Replace gives it
+  back, and `Review::left_off()` is what the host does not seed again at
+  a reopen. The Vault stores it as sent: an alias typed over is no Undo,
+  so the wording counts.
+- A Keep or `left_off` wording is not counted only while no other
+  document of the owner hides a name of its group (replaces it, or
+  assigns it) and no reply of this document names one. That is read at
+  `readiness` and every outbound read, under the lock, from the manifest
+  rescanned against the stored records, `DocumentSummary.hidden`
+  and `ReplySummary.names` ([names-actions.md](names-actions.md)), never
+  a handle's copy; it is never stored. A document or reply of the owner
+  that does not open for now excuses nothing.
+- Saves write the manifest debounced; the read rescans under
+  the lock (Decision 77). The test: two handles, the second saving a
+  document using a wording the first left off, then the first's outbound
   read and `record_ai_read`.
 - So once another document replaces that wording, or a reply restores
   it, this one is `NamesNotReplaced` until it replaces the wording or
   marks it Not a name: Copy for AI, Share and the connector send no
   wording another document hides.
 - The test: a mark undone in one document, the same wording replaced in
-  another; the first is not Ready, and nothing of it leaves.
+  another; the first is not Ready, and nothing of it leaves. Likewise a
+  Keep; a proposal pending in another document hides nothing.
 - This narrowed `left_off` is Decision 55: without it an Undo would
   leave its document not Ready until the name is forgotten.
 
 ## Wording numbers
 
-- A reference `(name, wording)` reads the same text for as long as that
-  wording is not forgotten.
+- A reference `(name, wording)` reads the same text while that wording
+  is not forgotten.
 - Naming a wording, `add_wording` and `admit` append: no number moves.
 - A merge and an Unmerge move no wording: each name keeps its own, so
-  `(A, 2)` reads the same before, during and after.
+  `(A, 2)` reads the same throughout.
 - A Forget erases text in place; the numbers stay taken.
 - A wording the user gives to another name is `add_wording` there and the
   document's references pointed at the new pair; the old slot stays with
   its name.
-- Adjust Words names the new text (`name_wordings`, or `add_wording` on
-  the same name) and points the occurrence at it.
+- Adjust Words names the new text (`name_wordings` or `add_wording`) and
+  points the occurrence at it; a narrowing erases the old wording in
+  place, which its Undo refills.

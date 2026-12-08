@@ -65,55 +65,6 @@ impl DocumentView {
         self.compare.as_ref().map(|c| c.mode) == Some(CompareMode::Reply)
     }
 
-    /// The box shows the reply as it is now.
-    fn show_reply_text(&mut self, cx: &mut Context<Self>) {
-        let text = self.reply.text().to_owned();
-        if let Some(editor) = self.reply_box().cloned()
-            && editor.read(cx).text() != text
-        {
-            editor.update(cx, |editor, cx| editor.set_text(text, cx));
-        }
-    }
-
-    fn bind_reply(&mut self) {
-        let review = &self.pii.review;
-        self.reply
-            .bind(review.revision(), review.export_identities());
-    }
-
-    /// Another review took this one's place, after a move or a reopen: the
-    /// reply's tokens follow their identities into it by id.
-    pub(crate) fn follow_replaced_review(&mut self, cx: &mut Context<Self>) {
-        if self.reply.exists() {
-            self.follow_reply_aliases(cx);
-        }
-    }
-
-    /// The mapping may have changed: once this update settles (a join or an
-    /// undo commits its identities last), the reply's alias tokens follow
-    /// any identity whose alias changed, and the Project keeps the result.
-    pub(crate) fn follow_reply_aliases_soon(&mut self, cx: &mut Context<Self>) {
-        if !self.reply.exists() {
-            return;
-        }
-        let weak = cx.entity().downgrade();
-        cx.defer(move |cx| {
-            let _ = weak.update(cx, |this, cx| this.follow_reply_aliases(cx));
-        });
-    }
-
-    fn follow_reply_aliases(&mut self, cx: &mut Context<Self>) {
-        let review = &self.pii.review;
-        if !self
-            .reply
-            .follow(review.revision(), || review.export_identities())
-        {
-            return;
-        }
-        self.show_reply_text(cx);
-        cx.notify();
-    }
-
     fn carry_out_reply(
         &mut self,
         effects: Vec<ReplyEffect>,
@@ -122,11 +73,7 @@ impl DocumentView {
     ) {
         for effect in effects {
             match effect {
-                ReplyEffect::Store => {
-                    // A new reply's tokens name today's identities.
-                    self.bind_reply();
-                    self.save_reply_soon(cx);
-                }
+                ReplyEffect::Store => self.save_reply_soon(cx),
                 ReplyEffect::ShowReply => {
                     // Typing goes on in the box while the view opens beside it.
                     let focused = window.focused(cx);
@@ -149,11 +96,32 @@ impl DocumentView {
         cx.notify();
     }
 
-    /// Bring the reply's restoration up to date with the reply and mapping.
+    /// Bring the reply's restoration up to date with the reply and the
+    /// names its door gives now.
     pub(crate) fn refresh_reply(&mut self) -> bool {
-        let review = &self.pii.review;
-        self.reply
-            .refresh(review.revision(), || review.export_identities())
+        let names = self.pii.review.names().names();
+        self.reply.refresh(names)
+    }
+
+    /// The box's saved reply as the Vault holds it now, read with its
+    /// owner's `table` as of one moment (`Vault::reply_names`): restored
+    /// from the door while that is the same table as read, else from
+    /// `table`; an edit keeps it while its owner is where the document is.
+    pub(crate) fn reread_reply(
+        &mut self,
+        reply: mdoc_vault::Reply,
+        table: &mdoc_vault::NamesTable,
+    ) {
+        let door = self.pii.review.names();
+        let names = table.views();
+        let own = (door.revision() != table.revision || door.names() != names).then_some(names);
+        let kept = match &reply.owner {
+            mdoc_vault::ReplyOwner::Project(id) => {
+                (self.project.link()).is_some_and(|link| &link.id == id)
+            }
+            mdoc_vault::ReplyOwner::Document(_) => true,
+        };
+        self.reply.reread(reply, own, kept);
     }
 
     /// Copy reply: the restored text.

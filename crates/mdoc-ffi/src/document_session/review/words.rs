@@ -56,11 +56,14 @@ impl ReviewText {
     pub(crate) fn draft(&self, range: &Range<usize>) -> Result<Draft, CoreError> {
         let (text, wording, replaced) = match self.mention(range)? {
             At::Replaced { id, .. } => {
-                let original = self
-                    .review
-                    .applied_occurrence(id)
-                    .map(|a| a.step.original().to_owned())
+                let applied = (self.review.applied_occurrence(id))
                     .ok_or_else(|| CoreError::review("Document changed. Review it again."))?;
+                // A forgotten name has no words left to fix, and its alias
+                // is none of them (#1732).
+                if self.review.of_forgotten_name(applied) {
+                    return Err(CoreError::review(mdoc_pii::NAME_FORGOTTEN));
+                }
+                let original = self.review.applied_wording(applied).to_string();
                 let mut text = self.text.clone();
                 text.replace_range(range.clone(), &original);
                 let wording = range.start..range.start + original.len();
@@ -347,17 +350,24 @@ mod tests {
                 ("Ann Lee", "PERSON_2")
             ])
         );
-        // The identity lists the new wording, not the old one.
-        let rows = document.review.export_identities();
-        let person = rows.iter().find(|r| r.alias == "PERSON_1").unwrap();
-        assert_eq!(
-            person
+        // The narrowing erased the old wording from the name (#1717): the
+        // identity lists the new wording alone.
+        let originals = |document: &mut ReviewText| {
+            document.sync_ids();
+            let rows = crate::document_session::snapshot::of(
+                "",
+                &Default::default(),
+                document,
+                None,
+                true,
+            )
+            .identities;
+            (rows.into_iter())
+                .find(|r| r.alias == "PERSON_1")
+                .unwrap()
                 .originals
-                .iter()
-                .map(|o| o.as_ref())
-                .collect::<Vec<_>>(),
-            [NAME]
-        );
+        };
+        assert_eq!(originals(&mut document), [NAME]);
         // One step, named for the new words, focused on them.
         let (step, focus) = document.undo_step().unwrap();
         assert_eq!(step.kind, StepKind::FixWords);
@@ -372,6 +382,7 @@ mod tests {
                 ("Ann Lee", "PERSON_2")
             ])
         );
+        assert_eq!(originals(&mut document), [LONG], "Undo puts it back");
         assert!(!document.can_undo());
         assert!(document.redo());
         assert_eq!(
@@ -382,6 +393,7 @@ mod tests {
                 ("Ann Lee", "PERSON_2")
             ])
         );
+        assert_eq!(originals(&mut document), [NAME]);
     }
 
     #[test]
@@ -430,7 +442,8 @@ mod tests {
 
     /// #1645, item 6: Fix the words on a replaced name its door refuses
     /// the new wording (another document forgot the name) leaves the text,
-    /// the replacements and Undo as they were: the original never shows.
+    /// the replacements and Undo as they were: the original never shows,
+    /// in the draft either, which a forgotten name has none of (#1732).
     #[test]
     fn fixed_words_its_door_refuses_leave_the_replaced_text() {
         let (_, mut document) = two_mentions();
@@ -443,13 +456,13 @@ mod tests {
         };
         let before = applied(&document);
         let undo = document.undo.len();
-        let person = (document.review.export_identities().into_iter())
-            .find(|i| i.alias == "PERSON_1")
+        let names = document.review.names();
+        names
+            .forget(&names.alias_holder("PERSON_1").unwrap())
             .unwrap();
-        document.review.names().forget(&person.id).unwrap();
         let alias = at(&text, "PERSON_1", 1);
-        let draft = document.draft(&alias).unwrap();
-        let words = at(&draft.text, NAME, 0);
+        assert!(document.draft(&alias).is_err());
+        let words = alias.start..alias.start + "PERSON".len();
         assert!(document.fix_words(alias, words).is_err());
         assert_eq!(document.text, text);
         assert_eq!(applied(&document), before);
@@ -470,24 +483,25 @@ mod tests {
                 .collect()
         };
         let before = kept(&document);
-        let person = (document.review.export_identities().into_iter())
-            .find(|i| i.alias == "PERSON_1")
+        let names = document.review.names();
+        names
+            .forget(&names.alias_holder("PERSON_1").unwrap())
             .unwrap();
-        document.review.names().forget(&person.id).unwrap();
         assert!(document.fix_words(first, at(&text, NAME, 0)).is_err());
         assert_eq!(kept(&document), before);
     }
 
     /// #1662's review, finding 2: a refused Fix the words whose new words
-    /// are a mark undone since leaves that mark for Redo.
+    /// are a mark undone since leaves that mark for Redo. The name is kept:
+    /// a replaced one's draft refuses a forgotten name first (#1732).
     #[test]
     fn fixed_words_its_door_refuses_leave_an_undone_mark_to_redo() {
         let text = "Acme Holdings signed. Acme paid.";
         let mut document = document(text, &[(0..13, Category::Organization)]);
-        document.replace_all().unwrap();
-        let replaced = document.text.clone();
-        let acme = at(&replaced, "Acme", 0);
-        (document.add_selection(acme.clone(), Some(Category::Organization))).unwrap();
+        let name = at(text, "Acme Holdings", 0);
+        document.keep(name.clone(), Scope::This).unwrap();
+        let acme = at(text, "Acme", 1);
+        (document.add_selection(acme, Some(Category::Organization))).unwrap();
         let marked = mentions(&document);
         assert!(document.undo());
         // Another document forgot the names: the door takes no wording.
@@ -495,11 +509,8 @@ mod tests {
         for name in door.names() {
             door.forget(&name.id).unwrap();
         }
-        let alias = 0..replaced.find(' ').unwrap();
-        let draft = document.draft(&alias).unwrap();
-        let words = at(&draft.text, "Acme", 0);
-        assert!(document.fix_words(alias, words).is_err());
-        assert_eq!(document.text, replaced);
+        assert!(document.fix_words(name, at(text, "Acme", 0)).is_err());
+        assert_eq!(document.text, text);
         assert!(document.redo());
         assert_eq!(mentions(&document), marked);
     }

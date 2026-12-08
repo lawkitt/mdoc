@@ -22,10 +22,14 @@ use std::{
 };
 
 mod ask;
+mod chrome;
 pub(crate) mod comment_rail;
 pub(crate) mod comparison;
 pub(crate) mod comparison_ui;
+mod decision_history;
+mod document_lifecycle;
 pub(crate) mod images;
+mod import_flow;
 pub(crate) mod markdown_search;
 pub(crate) mod notes;
 pub(crate) mod pdf_comments;
@@ -34,11 +38,6 @@ mod project;
 mod project_link;
 pub(crate) mod search_session;
 pub(crate) mod spelling;
-use project_link::ProjectEffect;
-mod chrome;
-mod decision_history;
-mod document_lifecycle;
-mod import_flow;
 #[cfg(test)]
 pub(crate) use import_flow::PasswordPrompt;
 pub(crate) use import_flow::known_ocr_state;
@@ -214,8 +213,6 @@ pub(crate) struct DocumentView {
     pub(crate) saved_replies: Vec<review::SavedReplyRow>,
     /// The Project this tab's mapping belongs to.
     pub(crate) project: project_link::ProjectState,
-    /// The waiting fold of the mapping into the Project.
-    project_save: Option<gpui::Task<()>>,
     /// The waiting autosave of the document.
     autosave: Option<gpui::Task<()>>,
     pub(crate) project_names_open: bool,
@@ -339,7 +336,6 @@ impl DocumentView {
                     this.clipboard_notice.clear();
                     this.pii_edited(cx);
                     this.schedule_spellcheck(true, cx);
-                    this.schedule_project_save(cx);
                     this.lifecycle.edited();
                     this.schedule_autosave(cx);
                     this.refresh_markdown_search(SearchRefresh::DocumentEdit, false, window, cx);
@@ -437,7 +433,6 @@ impl DocumentView {
             reply_save: None,
             saved_replies: Vec::new(),
             project: Default::default(),
-            project_save: None,
             autosave: None,
             project_names_open: false,
             project_term: None,

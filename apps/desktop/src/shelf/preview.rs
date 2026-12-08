@@ -3,7 +3,9 @@
 //! document knows pseudonymized, never an original.
 
 use mdoc_markdown::{lines, spans, tables};
-use mdoc_pii::restore::RestoreMap;
+use std::sync::Arc;
+
+use mdoc_pii::restore::{Pending, Restorable, RestoreMap};
 use std::ops::Range;
 
 /// A preview is cut after about this many characters: more than two
@@ -138,7 +140,7 @@ pub(super) const LINE_MARK: char = '\u{1f}';
 /// split over lines is still masked whole.
 fn drop_furniture(mut paragraph: Styled, names: &RestoreMap) -> Styled {
     let words: std::collections::HashSet<String> = names
-        .identities()
+        .names()
         .iter()
         .flat_map(|identity| identity.originals.iter())
         .flat_map(|original| {
@@ -276,7 +278,7 @@ fn squeezed(text: &str) -> String {
 fn spells_an_original(text: &str, names: &RestoreMap) -> bool {
     let text = squeezed(text);
     names
-        .identities()
+        .names()
         .iter()
         .flat_map(|identity| identity.originals.iter())
         .filter(|original| original.split_whitespace().nth(1).is_some())
@@ -482,29 +484,37 @@ fn block_content(mut line: &str) -> &str {
     }
 }
 
-/// `names` with each original also in the wording a preview shows it in:
+/// `names` with each wording also in the wording a preview shows it in:
 /// runs of whitespace (non-breaking spaces too) as one space, so a stored
 /// "Anna  Petrova" is masked once the preview has collapsed it.
-fn preview_names(names: &RestoreMap) -> RestoreMap {
-    RestoreMap::new(
-        names
-            .identities()
-            .iter()
-            .map(|identity| {
-                let mut identity = identity.clone();
-                let collapsed: Vec<_> = identity
-                    .originals
-                    .iter()
-                    .map(|original| original.split_whitespace().collect::<Vec<_>>().join(" "))
-                    .filter(|collapsed| !identity.originals.iter().any(|o| **o == **collapsed))
-                    .collect();
-                identity
-                    .originals
-                    .extend(collapsed.into_iter().map(Into::into));
-                identity
+fn preview_names(names: &Restorable) -> Restorable {
+    let collapsed = |wording: &str| -> Option<Arc<str>> {
+        let one = wording.split_whitespace().collect::<Vec<_>>().join(" ");
+        (one != wording).then(|| one.into())
+    };
+    let mut names = names.clone();
+    for name in &mut names.names {
+        let mut next = name.wordings.iter().map(|(n, _)| *n).max().unwrap_or(0);
+        let more: Vec<Arc<str>> = (name.wordings.iter())
+            .filter_map(|(_, w)| collapsed(w))
+            .filter(|one| !name.wordings.iter().any(|(_, w)| w == one))
+            .collect();
+        for one in more {
+            next += 1;
+            name.wordings.push((next, one));
+        }
+    }
+    let more: Vec<Pending> = (names.pending.iter())
+        .filter_map(|p| {
+            let wording = collapsed(&p.wording)?;
+            Some(Pending {
+                wording,
+                ..p.clone()
             })
-            .collect(),
-    )
+        })
+        .collect();
+    names.pending.extend(more);
+    names
 }
 
 /// A code fence's character and length: three or more of `` ` `` or `~`.
@@ -523,8 +533,8 @@ fn fence(line: &str) -> Option<(u8, usize)> {
 /// cut after about [`PREVIEW_CHARS`] at a word and ending in "…" when the
 /// text goes on. `None` without prose. Never an original: a name the
 /// syntax split, which only shows once it is hidden, is replaced too.
-pub(crate) fn preview_lines(text: &str, names: &RestoreMap) -> Option<Preview> {
-    let names = &preview_names(names);
+pub(crate) fn preview_lines(text: &str, names: &Restorable) -> Option<Preview> {
+    let names = &RestoreMap::from_restorable(preview_names(names));
     let mut styled = Styled::default();
     // The paragraph's source, its lines joined by spaces.
     let mut paragraph = String::new();

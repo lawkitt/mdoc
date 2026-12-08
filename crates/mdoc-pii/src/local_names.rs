@@ -14,8 +14,7 @@ use super::{
         NameCheck, NameError, NameId, NameRef, NameStep, NameStepKind, NameView, Named, Names,
         valid_alias,
     },
-    numbering::Numbers,
-    restore::{ExportedIdentity, MAX_ALIAS_NUMBER, parse_alias},
+    restore::{MAX_ALIAS_NUMBER, parse_alias},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -64,9 +63,20 @@ struct Table {
     at: HashMap<NameId, usize>,
     aliases: HashMap<String, usize>,
     given: HashMap<Category, u64>,
-    /// Aliases its mapping retired (a forgotten name's, one Not a name
-    /// took): no rename takes one.
-    retired: std::collections::HashSet<String>,
+}
+
+/// A name as [`LocalNames::adopt`] takes it from a review's identities:
+/// under its id, with its aliases, wordings and the ids merged into it.
+/// The review's own identities go with #1700, and this with them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Taught {
+    pub(crate) id: String,
+    pub(crate) absorbed: Vec<String>,
+    pub(crate) alias: String,
+    pub(crate) previous: Vec<String>,
+    pub(crate) category: Category,
+    pub(crate) custom: bool,
+    pub(crate) originals: Vec<Arc<str>>,
 }
 
 /// The door over a table in memory: see the module's comment.
@@ -80,30 +90,11 @@ impl LocalNames {
         Arc::default()
     }
 
-    /// A table that holds every alias `numbers` knows and numbers past
-    /// what it gave: a mapping's ([`Numbers::new`]).
-    pub fn from_numbers(numbers: &Numbers) -> Arc<Self> {
-        let names = Self::new();
-        names.learn(numbers.aliases());
-        names.learn_given(numbers.given());
-        names
-    }
-
-    /// A mapping's table: its names under their ids, and every alias it
-    /// holds and number it gave ([`Numbers`]).
-    pub fn seeded(numbers: &Numbers, names: &[ExportedIdentity]) -> Arc<Self> {
-        let table = Self::new();
-        table.adopt(names);
-        table.learn(numbers.aliases());
-        table.learn_given(numbers.given());
-        table
-    }
-
     /// `names` under their ids, each with its aliases and wordings; an id
     /// held already takes the aliases and wordings it lacks, but for a
     /// forgotten one, which takes no wording. The ids merged into a name
     /// new to it are linked into it.
-    pub fn adopt(&self, names: &[ExportedIdentity]) {
+    pub(crate) fn adopt(&self, names: &[Taught]) {
         let mut table = self.lock();
         let mut new = HashSet::new();
         let mut taught = false;
@@ -175,28 +166,6 @@ impl LocalNames {
         }
     }
 
-    /// Names its mapping forgot, each `(id, alias, category)`: held
-    /// forgotten, so no review that still has one gives it a wording back
-    /// (#1650's review, finding 1).
-    pub fn hold_forgotten(&self, names: &[(NameId, String, Category)]) {
-        let mut table = self.lock();
-        for (id, alias, category) in names.iter().filter(|(id, _, _)| !id.is_empty()) {
-            let at = match table.at.get(id) {
-                Some(&at) => at,
-                None => table.push(Name {
-                    id: id.clone(),
-                    custom: false,
-                    ..Name::alias_only(alias.clone(), *category)
-                }),
-            };
-            let name = &mut table.names[at];
-            if name.wordings.is_empty() {
-                name.wordings.push(None);
-            }
-            name.wordings.iter_mut().for_each(|w| *w = None);
-        }
-    }
-
     /// Aliases held now or before by names it does not know: each is
     /// taken for good, by a name with no wording.
     pub fn learn(&self, aliases: impl IntoIterator<Item = String>) {
@@ -207,19 +176,6 @@ impl LocalNames {
                 table.push(Name::alias_only(alias, category));
             }
         }
-    }
-
-    /// The numbers given, the highest per category: never given again.
-    /// Aliases its mapping retired: held for good, and no rename takes one.
-    pub fn reserve(&self, aliases: impl IntoIterator<Item = String>) {
-        let aliases: Vec<String> = aliases.into_iter().collect();
-        self.learn(aliases.iter().cloned());
-        self.lock().retired.extend(aliases);
-    }
-
-    /// Whether its mapping retired `alias`.
-    pub fn retired(&self, alias: &str) -> bool {
-        self.lock().retired.contains(alias)
     }
 
     /// A new name holding `alias` and no wording, unless a name holds it.
@@ -242,13 +198,6 @@ impl LocalNames {
         })
     }
 
-    /// The aliases its mapping retired.
-    pub fn reserved(&self) -> Vec<String> {
-        let mut aliases: Vec<String> = self.lock().retired.iter().cloned().collect();
-        aliases.sort();
-        aliases
-    }
-
     pub fn learn_given(&self, given: impl IntoIterator<Item = (Category, u64)>) {
         let mut table = self.lock();
         for (category, number) in given {
@@ -256,7 +205,7 @@ impl LocalNames {
         }
     }
 
-    /// The highest number given per category, for the mapping to keep.
+    /// The highest number given per category.
     pub fn given(&self) -> Vec<(Category, u64)> {
         let mut given: Vec<_> = self.lock().given.iter().map(|(c, n)| (*c, *n)).collect();
         given.sort_by_key(|(category, _)| *category as u8);
@@ -268,11 +217,6 @@ impl LocalNames {
         let mut aliases: Vec<String> = self.lock().aliases.keys().cloned().collect();
         aliases.sort();
         aliases
-    }
-
-    /// What it holds as a [`Numbers`], for the Vault calls that take one.
-    pub fn numbers(&self) -> Numbers {
-        Numbers::new(0, self.aliases(), self.given())
     }
 
     /// A new name of `category` that holds an alias and no wording yet: a
@@ -305,12 +249,11 @@ impl LocalNames {
             && let Some(local) = &review.names.local
         {
             let before = local.names();
-            self.adopt(&(before.iter().map(exported).collect::<Vec<_>>()));
+            self.adopt(&(before.iter().map(taught).collect::<Vec<_>>()));
             let given = (before.iter())
                 .flat_map(|n| std::iter::once(&n.alias).chain(&n.earlier))
                 .filter_map(|alias| parse_alias(alias));
             self.learn_given(given.collect::<Vec<_>>());
-            self.reserve(local.reserved());
         }
         review.set_door(super::Door {
             names: self.clone(),
@@ -397,8 +340,8 @@ fn checks(kind: &NameStepKind, prior: &HashMap<NameId, u64>, at: u64) -> Vec<Nam
 }
 
 /// A view as `adopt` takes it.
-fn exported(view: &NameView) -> ExportedIdentity {
-    ExportedIdentity {
+fn taught(view: &NameView) -> Taught {
+    Taught {
         id: view.id.clone(),
         absorbed: Vec::new(),
         alias: view.alias.clone(),
@@ -574,6 +517,36 @@ impl Table {
             merged_into: None,
             changed: 0,
         }))
+    }
+    /// `erase_wording`, as `VaultNames` rules it: `Changed` when `id`
+    /// holds no such wording, `NoWording` when it is the name's last.
+    fn erase_wording(&mut self, id: &str, wording: &str) -> Result<NameStepKind, NameError> {
+        let at = self.live(id)?;
+        let name = &mut self.names[at];
+        let number = name.number_of(wording).ok_or(NameError::Changed)?;
+        if name.wordings.iter().flatten().count() == 1 {
+            return Err(NameError::NoWording);
+        }
+        name.wordings[number as usize] = None;
+        Ok(NameStepKind::Erase {
+            name: id.to_string(),
+            wording: number,
+            text: wording.to_string(),
+        })
+    }
+    /// An `Erase` step's Undo, as `VaultNames` rules it: the text back in
+    /// its erased slot, unless the name holds it again since.
+    fn unerase(&mut self, id: &str, wording: u32, text: &str) -> Result<(), NameError> {
+        let at = self.live(id)?;
+        let name = &mut self.names[at];
+        let slot = (name.wordings.get(wording as usize)).ok_or(NameError::Changed)?;
+        if slot.is_some() {
+            return Err(NameError::Changed);
+        }
+        if name.number_of(text).is_none() {
+            name.wordings[wording as usize] = Some(Arc::from(text));
+        }
+        Ok(())
     }
     fn rename(&mut self, id: &str, alias: &str) -> Result<NameStepKind, NameError> {
         let at = self.live(id)?;
@@ -821,6 +794,9 @@ impl Names for LocalNames {
             Ok(())
         })
     }
+    fn erase_wording(&self, name: &str, wording: &str) -> Result<NameStep, NameError> {
+        self.step(|table| table.erase_wording(name, wording))
+    }
     fn undo(&self, step: &mut NameStep) -> Result<(), NameError> {
         let (prior, at) = self.replay(step, false)?;
         step.checks = checks(&step.kind, &prior, at);
@@ -873,6 +849,18 @@ impl LocalNames {
             NameStepKind::Category { name, from, to } => {
                 return self.recategorize(step, name, from, *to, false);
             }
+            NameStepKind::Erase {
+                name,
+                wording,
+                text,
+            } => {
+                return self.act(|table| {
+                    table.unchanged_since(step)?;
+                    let prior = table.changed();
+                    table.unerase(name, *wording, text)?;
+                    Ok((prior, table.revision + 1))
+                });
+            }
         };
         self.apply(step, &opposite)
     }
@@ -918,6 +906,18 @@ impl LocalNames {
                         return Err(NameError::Changed);
                     }
                     table.names[at].merged_into = None;
+                }
+                // Only the slot the step erased, as `VaultNames` rules it.
+                NameStepKind::Erase {
+                    name,
+                    wording,
+                    text,
+                } => {
+                    let at = table.live(name)?;
+                    if table.names[at].number_of(text) != Some(*wording) {
+                        return Err(NameError::Changed);
+                    }
+                    table.erase_wording(name, text)?;
                 }
                 NameStepKind::Category { .. } => unreachable!("recategorize"),
             }
@@ -971,11 +971,9 @@ mod tests {
 
     #[test]
     fn it_numbers_past_what_its_mapping_holds_and_gave() {
-        let names = LocalNames::from_numbers(&Numbers::new(
-            0,
-            ["PERSON_2".to_string()],
-            [(Category::Organization, 4)],
-        ));
+        let names = LocalNames::new();
+        names.learn(["PERSON_2".to_string()]);
+        names.learn_given([(Category::Organization, 4)]);
         assert_eq!(
             names.next_alias(Category::Person).as_deref(),
             Some("PERSON_3")
@@ -994,7 +992,7 @@ mod tests {
     #[test]
     fn adopted_names_keep_their_ids_aliases_and_wordings() {
         let names = LocalNames::new();
-        let boris = ExportedIdentity {
+        let boris = Taught {
             id: "b".repeat(32),
             absorbed: Vec::new(),
             alias: "PERSON_7".into(),
@@ -1116,5 +1114,54 @@ mod tests {
         names.merge(&bob, &ann).unwrap();
         assert_eq!(names.redo(&mut first), Err(NameError::Changed));
         assert_eq!(names.name(&ann).unwrap().merged_into, None);
+    }
+
+    /// #1717: an erasure as `VaultNames` rules it; its Undo puts the text
+    /// back in the same slot.
+    #[test]
+    fn an_erased_wording_comes_back_by_undo_alone() {
+        let names = LocalNames::new();
+        let ann = names.new_name(Category::Person, &["Mr Ann Lee", "Ann Lee"], None);
+        let ann = ann.unwrap()[0].name.clone();
+        let wordings = || -> Vec<(u32, String)> {
+            let view = names.name(&ann).unwrap();
+            view.wordings
+                .iter()
+                .map(|(no, w)| (*no, w.to_string()))
+                .collect()
+        };
+        let mut erased = names.erase_wording(&ann, "Mr Ann Lee").unwrap();
+        assert_eq!(wordings(), [(1, "Ann Lee".to_string())]);
+        assert_eq!(
+            names.erase_wording(&ann, "Ann Lee"),
+            Err(NameError::NoWording)
+        );
+        assert_eq!(names.erase_wording(&ann, "Ms Lee"), Err(NameError::Changed));
+        names.undo(&mut erased).unwrap();
+        assert_eq!(
+            wordings(),
+            [(0, "Mr Ann Lee".to_string()), (1, "Ann Lee".to_string())]
+        );
+        names.redo(&mut erased).unwrap();
+        assert_eq!(wordings(), [(1, "Ann Lee".to_string())]);
+        names.rename(&ann, "Ann").unwrap();
+        assert_eq!(names.undo(&mut erased), Err(NameError::Changed));
+    }
+
+    /// Codex on #1721, finding 4: Redo erases only the slot its step
+    /// erased, never a copy of the text re-added in another slot.
+    #[test]
+    fn redo_erases_the_slot_it_erased_alone() {
+        let names = LocalNames::new();
+        let ann = names.new_name(Category::Person, &["Mr Ann Lee", "Ann Lee"], None);
+        let ann = ann.unwrap()[0].name.clone();
+        let mut erased = names.erase_wording(&ann, "Mr Ann Lee").unwrap();
+        assert_eq!(names.add_wording(&ann, "Mr Ann Lee").unwrap().wording, 2);
+        names.undo(&mut erased).unwrap();
+        assert_eq!(names.redo(&mut erased), Err(NameError::Changed));
+        let numbers: Vec<u32> = (names.name(&ann).unwrap().wordings.iter())
+            .map(|(no, _)| *no)
+            .collect();
+        assert_eq!(numbers, [1, 2]);
     }
 }

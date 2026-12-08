@@ -148,11 +148,7 @@ impl DocumentView {
             }
         }
         for a in review.applied() {
-            add(
-                a.step.identity,
-                a.step.original_shared().clone(),
-                Some(true),
-            );
+            add(a.step.identity, review.applied_wording(a), Some(true));
             members
                 .entry(a.step.identity)
                 .or_default()
@@ -306,7 +302,7 @@ impl DocumentView {
             }
             entries.push(((*row).clone(), PanelItem::Header));
             for hint in projection.hints.get(&row.id).into_iter().flatten() {
-                if !mapping.hint_dismissed(&hint.pair) {
+                if !(self.hint_names(hint)).is_some_and(|(a, b)| mapping.hint_dismissed(&a, &b)) {
                     entries.push(((*row).clone(), PanelItem::Hint(hint.clone())));
                 }
             }
@@ -382,53 +378,48 @@ impl DocumentView {
 }
 
 #[cfg(test)]
+impl DocumentView {
+    /// Each applied mention's wording as its panel row and, selected, the
+    /// popup header show it.
+    pub(crate) fn applied_wordings_shown(&mut self, cx: &App) -> Vec<Arc<str>> {
+        let projection = self.replacement_projection(cx);
+        let applied: Vec<_> = (self.pii.review.applied().iter())
+            .map(|a| (a.id, a.step.identity))
+            .collect();
+        let mut shown = Vec::new();
+        for (id, identity) in applied {
+            let rows = projection.rows.iter().filter(|r| r.id == identity);
+            shown.extend(rows.map(|r| r.original.clone()));
+            self.pii.mapping.select(super::Selection::Applied(id));
+            shown.extend(self.active_original());
+        }
+        self.pii.mapping.deselect();
+        shown
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::SetupCopy;
     use mdoc_import::{model_download::Pending, ocr};
     use mdoc_store::settings::{Model, PiiModel};
 
-    /// A model installed beside an earlier release's runtime (a 0.4.0-rc.3
-    /// profile) is an update of the runtime's size; a first setup, a
-    /// cancelled one and a ready model keep their words.
+    /// A first setup, a cancelled one and a ready model name the download.
     #[test]
-    fn an_earlier_runtime_asks_for_an_update() {
+    fn setup_copy_names_the_download() {
         let model = Some(Model::Pii(PiiModel::Fp16));
         let runtime = ocr::onnx_runtime_size();
         let full = 600_000_000 + runtime;
-        let update = SetupCopy::new(
-            model,
-            Pending {
-                model: 0,
-                runtime,
-                full,
-                replaces_runtime: true,
-            },
-        );
-        assert_eq!(update.title, "Update pseudonymization");
-        assert_eq!(update.action, "Update & scan");
-        assert_eq!(update.note, "Standard model · 185 MB runtime update");
-        assert!(update.text.contains("newer shared runtime"));
-
         let first = Pending {
             model: 600_000_000,
             runtime,
             full,
-            replaces_runtime: false,
         };
         let setup = SetupCopy::new(model, first);
         assert_eq!(setup.title, "Set up pseudonymization");
         assert_eq!(setup.action, "Download & scan");
         assert_eq!(setup.note, "Standard model · 785 MB download, once");
-        // The model missing too is a setup, whatever runtime is there.
-        let both = SetupCopy::new(
-            model,
-            Pending {
-                replaces_runtime: true,
-                ..first
-            },
-        );
-        assert_eq!(both, setup);
-        // Only the runtime missing, with none installed: as before.
+        // Only the runtime missing.
         let runtime_only = SetupCopy::new(model, Pending { model: 0, ..first });
         assert_eq!(runtime_only.title, "Set up pseudonymization");
         assert_eq!(

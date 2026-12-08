@@ -9,7 +9,6 @@ use crate::{
     seal::{Sealer, Unseal, read_limited},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use sha2::Digest as _;
 use std::{
     collections::BTreeMap,
     io,
@@ -17,8 +16,9 @@ use std::{
 };
 
 /// The manifest's format; another one is rebuilt. 2: Document summaries
-/// carry the source hash.
-const FORMAT: u32 = 2;
+/// carry the source hash. 3: Document and Reply summaries list the names
+/// they refer to.
+const FORMAT: u32 = 3;
 
 /// A sealed file's header (magic, kind, nonce) and tag: the nonce is new on
 /// every write, so a stamp tells two writes apart even within one tick of
@@ -158,19 +158,6 @@ pub(crate) trait Record: Clone + Serialize + DeserializeOwned {
     /// As read from its file, before anyone sees it: fill in what an older
     /// build left out.
     fn loaded(&mut self) {}
-    /// [`Self::keyed`] will read a Project.
-    fn reads_project(&self) -> bool {
-        false
-    }
-    /// After [`Self::loaded`]: give a review saved before identity ids
-    /// the ids of its mapping, which `project` reads for a Project's id. A
-    /// Project that can't be read is an error, never an empty mapping.
-    fn keyed(
-        &mut self,
-        _project: &dyn Fn(&str) -> Result<crate::mapping::Mapping, crate::VaultError>,
-    ) -> Result<(), crate::VaultError> {
-        Ok(())
-    }
 }
 
 impl Record for Project {
@@ -234,48 +221,15 @@ impl Record for Document {
         }
         self.from_reply.clone_from(&stored.from_reply);
         self.unconverted &= stored.pending_conversion() && self.markdown.is_empty();
-        if self.project.is_some() {
-            self.mapping = crate::mapping::Mapping::default();
-        }
         self.created = stored.created;
         self.revision = revision;
+        let content = self.markdown != stored.markdown || self.review != stored.review;
+        self.content_revision = if content {
+            revision
+        } else {
+            stored.content_revision
+        };
         self.updated = now;
-    }
-    fn reads_project(&self) -> bool {
-        self.project.is_some()
-            && self
-                .review
-                .as_ref()
-                .is_some_and(|review| review.lacks_keys())
-    }
-    /// A Document imported before `unconverted` existed says so here, so a
-    /// write that changes something else keeps it waiting.
-    fn keyed(
-        &mut self,
-        project: &dyn Fn(&str) -> Result<crate::mapping::Mapping, crate::VaultError>,
-    ) -> Result<(), crate::VaultError> {
-        let Some(review) = self.review.as_mut().filter(|review| review.lacks_keys()) else {
-            return Ok(());
-        };
-        let mapping = match &self.project {
-            Some(id) => project(id)?,
-            None => self.mapping.clone(),
-        };
-        // A name no mapping knows gets an id from the Document's id and its
-        // number in the review: the same at every read until a save keeps
-        // it, so two reads never disagree.
-        let document = self.id.clone();
-        review.fill_keys(
-            |alias| {
-                (mapping.identity_named(alias))
-                    .map(|i| (i.id.clone(), i.alias == alias, i.folded.clone()))
-            },
-            |number| {
-                let digest = sha2::Sha256::digest(format!("mdoc-identity:{document}:{number}"));
-                digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
-            },
-        );
-        Ok(())
     }
     fn loaded(&mut self) {
         self.unconverted = self.pending_conversion();
@@ -532,7 +486,9 @@ fn sealed_files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
         .collect())
 }
 
-/// `docs/<id>/doc.enc`, by id, for every document folder holding one.
+/// `docs/<id>/doc.enc`, by id, for every document folder holding one. A
+/// folder that cannot be searched may hold one: its read fails and marks
+/// it damaged, never missing (#1589 lane 1, finding 4).
 fn document_files(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     Ok(entries(&root.join("docs"))?
         .into_iter()
@@ -540,7 +496,11 @@ fn document_files(root: &Path) -> io::Result<Vec<(String, PathBuf)>> {
             let name = entry.file_name();
             let id = name.to_str().filter(|id| is_id(id))?;
             let path = entry.path().join("doc.enc");
-            path.is_file().then(|| (id.to_string(), path))
+            let held = match std::fs::metadata(&path) {
+                Ok(meta) => meta.is_file(),
+                Err(error) => error.kind() != io::ErrorKind::NotFound,
+            };
+            held.then(|| (id.to_string(), path))
         })
         .collect())
 }

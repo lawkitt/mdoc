@@ -11,9 +11,8 @@ use crate::{
     clock::now,
     manifest::reply_path,
     new_id,
-    records::{Document, Project, Reply, ReplyOwner},
+    records::{Document, Reply, ReplyOwner},
 };
-use mdoc_pii::restore::RestoreMap;
 
 /// The most characters of a delivery's title kept.
 const TITLE_CHARS: usize = 120;
@@ -55,9 +54,9 @@ pub struct Delivered {
 
 impl Vault {
     /// Save `delivery` for Project `project`, all under the write lock: an
-    /// AI Reply of the Project, its aliases bound to the identities they
-    /// mean in the Project's mapping now (so it restores by identity, as a
-    /// pasted reply does), its app as the reply's `source_app`; then, when
+    /// AI Reply of the Project, each alias token naming the name that holds
+    /// it in the Project's table now (so it restores by name, as a pasted
+    /// reply does), its app as the reply's `source_app`; then, when
     /// it asks, a Document promoted from it ([`Self::promote_reply`]); then
     /// its line in the Project's AI activity. When the Document or the line
     /// can't be written, the reply and Document are taken back, so a retry
@@ -75,7 +74,7 @@ impl Vault {
         delivery: NewDelivery,
     ) -> Result<Delivered, VaultError> {
         let lock = self.write_lock()?;
-        let mapping = self.load_record::<Project>(project)?.mapping;
+        let table = self.owner_table(&ReplyOwner::Project(project.to_string()))?;
         let mut titles = Vec::with_capacity(delivery.read.len());
         for id in &delivery.read {
             let document: Document = self.load_record(id)?;
@@ -93,11 +92,7 @@ impl Vault {
         let given = (delivery.title.as_deref())
             .and_then(|title| title.lines().map(str::trim).find(|line| !line.is_empty()));
         let title = match given {
-            Some(title) => {
-                RestoreMap::new(mapping.exported())
-                    .restore_in_place(title)
-                    .text
-            }
+            Some(title) => table.restore_preview(title).text,
             None => reply_to(&titles),
         };
         let app = app_name(&delivery.app);
@@ -106,12 +101,11 @@ impl Vault {
             owner: ReplyOwner::Project(project.to_string()),
             title: title.chars().take(TITLE_CHARS).collect(),
             source_app: (!app.is_empty()).then(|| app.clone()),
-            bindings: mapping.bindings(&delivery.markdown),
-            tokens: None,
+            tokens: Some(table.name_tokens(&delivery.markdown)),
             markdown: delivery.markdown,
             created: now(),
         };
-        let restored = mapping.saved_reply_map(&reply).restore(&reply.markdown);
+        let restored = table.restore_reply(&reply);
         let mut unresolved: Vec<String> = Vec::new();
         for range in restored.unresolved {
             let token = &restored.text[range];

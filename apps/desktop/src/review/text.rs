@@ -106,13 +106,7 @@ impl SetupCopy {
         model: Option<settings::Model>,
         pending: mdoc_import::model_download::Pending,
     ) -> Self {
-        let update = pending.runtime_update();
         let note = match model {
-            Some(m) if update => format!(
-                "{} · {} MB runtime update",
-                crate::app::models::short_name(m),
-                mdoc_import::model_download::megabytes(pending.total())
-            ),
             Some(m) if pending.total() > 0 => format!(
                 "{} · {}, once",
                 crate::app::models::short_name(m),
@@ -124,20 +118,11 @@ impl SetupCopy {
             ),
             None => String::new(),
         };
-        if update {
-            Self {
-                title: "Update pseudonymization",
-                text: "The model is already on this computer; this version of mdoc needs a newer shared runtime to run it. Review the whole document before sharing.",
-                action: "Update & scan",
-                note,
-            }
-        } else {
-            Self {
-                title: "Set up pseudonymization",
-                text: "Detects names, organizations and identifiers on this computer. Review the whole document before sharing.",
-                action: "Download & scan",
-                note,
-            }
+        Self {
+            title: "Set up pseudonymization",
+            text: "Detects names, organizations and identifiers on this computer. Review the whole document before sharing.",
+            action: "Download & scan",
+            note,
         }
     }
 }
@@ -596,3 +581,13 @@ pub(super) fn needs_aliases(action: &str) -> String {
          Apply replacements, copy the text for the AI, then paste its reply here."
     )
 }
+
+/// A new document's review whose names couldn't join its table in the
+/// Vault: its review isn't written until they do.
+pub(crate) fn names_not_in_vault(error: impl Display) -> String {
+    format!("Its names could not be saved: {error}")
+}
+pub(crate) const ALIASES_CHANGED: &str = "its aliases changed on joining the Vault";
+pub(crate) const NAMES_IN_MEMORY: &str = "they are not in the Vault yet";
+pub(crate) const REVIEW_DID_NOT_OPEN: &str =
+    "its saved review did not open, and only it records what its aliases stand for";

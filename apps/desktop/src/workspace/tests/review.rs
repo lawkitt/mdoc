@@ -202,11 +202,10 @@ fn review_host_performance(cx: &mut TestAppContext) {
     let start = Instant::now();
     first_view.update_in(cx, |view, window, cx| {
         view.close_compare(window, cx);
-        let id = view.pii.review().identity_by_alias("PERSON_1").unwrap();
-        view.retag_identities(&[(id, "CLIENT".into(), Category::Person, true)], cx)
-            .unwrap();
+        let id = crate::names::called(view.pii.review(), "PERSON_1").unwrap();
+        view.rename_identity(id, "CLIENT", cx).unwrap();
     });
-    tabs.update(cx, |tabs, cx| tabs.project_changed(first, cx));
+    tabs.update(cx, |tabs, cx| tabs.member_changed(first, cx));
     cx.run_until_parked();
     draw(cx);
     eprintln!(
@@ -228,13 +227,7 @@ fn review_host_performance(cx: &mut TestAppContext) {
             .collect();
         assert_eq!(members.len(), 3);
         for view in members {
-            assert!(
-                view.read(cx)
-                    .pii
-                    .review()
-                    .identity_by_alias("CLIENT")
-                    .is_some()
-            );
+            assert!(crate::names::called(view.read(cx).pii.review(), "CLIENT").is_some());
         }
     });
 }

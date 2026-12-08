@@ -1,12 +1,13 @@
 //! `Vault::text_for_ai_in` reads the Document and its Project's names at
 //! one moment (#1198; the review of #1194): a hook runs between the two
 //! reads, where another handle's writes would land without the lock.
+use crate::names::Owner;
 use crate::{
     NewDocument, NewProject, Readiness, Vault,
     records::{DocumentOrigin, SourceKind},
 };
-use mdoc_pii::{Category, restore::ExportedIdentity};
-use std::{cell::RefCell, fs::TryLockError, sync::Arc, sync::mpsc};
+use mdoc_pii::{Category, names::Names};
+use std::{cell::RefCell, fs::TryLockError, sync::mpsc};
 
 type Meanwhile = Box<dyn FnOnce()>;
 
@@ -22,16 +23,12 @@ pub(super) fn between_reads() {
     }
 }
 
-fn person(alias: &str, original: &str) -> ExportedIdentity {
-    ExportedIdentity {
-        id: String::new(),
-        absorbed: Vec::new(),
-        alias: alias.into(),
-        previous: Vec::new(),
-        category: Category::Person,
-        custom: false,
-        originals: vec![Arc::from(original)],
-    }
+/// A new Person in `owner`'s table, named `wording`, under the next
+/// alias.
+fn name(vault: &Vault, owner: &Owner, wording: &str) {
+    (vault.names(owner).unwrap())
+        .new_name(Category::Person, &[wording], None)
+        .unwrap();
 }
 
 /// Another handle takes a name out of the text and then forgets its
@@ -50,8 +47,8 @@ fn a_write_between_the_connectors_two_reads_waits_for_the_check() {
         ..NewProject::default()
     };
     let project = vault.create_project(new).unwrap().id;
-    let anna = [person("PERSON_1", "Anna Petrova")];
-    (vault.update_project(&project, |p| p.mapping.merge(&anna))).unwrap();
+    let owner = Owner::Project(project.clone());
+    name(&vault, &owner, "Anna Petrova");
     let new = NewDocument {
         project: Some(project.clone()),
         title: "Letter".into(),
@@ -65,8 +62,7 @@ fn a_write_between_the_connectors_two_reads_waits_for_the_check() {
         d.set_ready(true);
     }))
     .unwrap();
-    let boris = [person("PERSON_2", "Boris Ivanov")];
-    (vault.update_project(&project, |p| p.mapping.merge(&boris))).unwrap();
+    name(&vault, &owner, "Boris Ivanov");
     assert_eq!(
         vault.readiness(&letter).unwrap(),
         Readiness::NamesNotReplaced(1)
@@ -101,12 +97,9 @@ fn a_write_between_the_connectors_two_reads_waits_for_the_check() {
             }
             let edit = |d: &mut crate::Document| d.markdown = "PERSON_1 met PERSON_2.".into();
             other.update_document(&letter, edit).unwrap();
-            let forget = |p: &mut crate::Project| {
-                assert!(
-                    p.forget_identity(&p.mapping.identity_named("PERSON_2").unwrap().id.clone())
-                )
-            };
-            other.update_project(&project, forget).unwrap();
+            let door = other.names(&Owner::Project(project)).unwrap();
+            door.forget(&door.alias_holder("PERSON_2").unwrap())
+                .unwrap();
             if free {
                 tried.send(true).unwrap();
             }

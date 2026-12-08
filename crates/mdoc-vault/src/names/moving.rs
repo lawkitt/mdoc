@@ -1,0 +1,214 @@
+//! A move's names as a pure function of the records it reads
+//! (docs/specs/names-move-undo.md, The move): the document's text and
+//! saved review and its own replies, the table it leaves and the table it
+//! joins. [`carry`] admits what they use into the table it joins and
+//! gives everything as it reads there; it reads and writes no file, and
+//! the Vault's move writes its answer as one commit.
+use super::{
+    MemoryNames, NamesTable,
+    admit::{Incoming, Uses, admit},
+    rules::NewId,
+};
+use crate::records::Reply;
+use mdoc_pii::{
+    Review,
+    names::{NameError, NameId, NameRef, Translation},
+    saved::{
+        RestoreError,
+        v3::{SavedReview, SavedWording},
+    },
+};
+use std::collections::{BTreeSet, HashMap};
+
+/// What a moving document holds, as stored.
+#[derive(Clone, Copy, Debug)]
+pub struct Carried<'a> {
+    /// The text its review was saved with.
+    pub text: &'a str,
+    pub review: &'a SavedReview,
+    /// Its own replies.
+    pub replies: &'a [Reply],
+}
+
+/// [`Carried`] as it reads in the table it joins.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Carry {
+    pub text: String,
+    pub review: SavedReview,
+    /// The replies whose tokens it changed, those alone.
+    pub replies: Vec<Reply>,
+    /// The table it joins, with what it brought.
+    pub table: NamesTable,
+    /// This move's translation, inverted: an Undo carries it.
+    pub back: Translation,
+    /// The names applied in its text whose alias changed.
+    pub renumbered: usize,
+    /// Whether a group merged where it was came apart where it goes: its
+    /// names joined two or more groups there (#1527 Decision 21).
+    pub apart: bool,
+}
+
+/// Why a move is refused. Nothing is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// `admit` could not make an id or an alias.
+    Names(NameError),
+    /// The saved review does not open over its text and the table it
+    /// leaves, as it would not open there.
+    Review(RestoreError),
+}
+
+/// `carried`, from `from`, joining `to`: an empty table for a new Project
+/// and for an Unfiled document's first entry. `back`: for the Undo of a
+/// move, the `back` it returned.
+pub fn carry(
+    carried: Carried<'_>,
+    from: &NamesTable,
+    mut to: NamesTable,
+    back: Option<&Translation>,
+    new_id: NewId<'_>,
+) -> Result<Carry, Refused> {
+    let mut named: Vec<NameId> = Vec::new();
+    for reply in carried.replies {
+        let tokens = reply.tokens.iter().flatten();
+        for name in tokens.filter_map(|token| token.name.as_ref()) {
+            if !named.contains(name) {
+                named.push(name.clone());
+            }
+        }
+    }
+    let review = carried.review;
+    // It opens over its text and the table it leaves, or it does not move:
+    // every range on the text, every id a name there.
+    let door = MemoryNames::of(from.clone());
+    Review::restore_names(review.clone(), carried.text, door, 0).map_err(Refused::Review)?;
+    // A user link's seed (Decision 98) comes with its wording only when
+    // its slot holds the spelling the link moved; else, as a slot a saver
+    // fell back to, as its name alone, so no wording the document does
+    // not use leaves the table (invariant 34).
+    let spelling = |r: &NameRef| {
+        (from.name(&r.name))
+            .and_then(|name| name.wordings.get(r.wording as usize))
+            .and_then(Option::as_deref)
+    };
+    let holds = |wording: &SavedWording, seed: &NameRef| {
+        let moved = wording.name.as_ref().and_then(spelling);
+        moved.is_some() && spelling(seed) == moved
+    };
+    let refs: Vec<NameRef> = (review.wordings.iter())
+        .flat_map(|wording| {
+            let seed = (wording.seed.iter()).filter(|seed| holds(wording, seed));
+            wording.name.iter().chain(seed)
+        })
+        .chain(review.applied.iter().map(|applied| &applied.name))
+        .cloned()
+        .collect();
+    // A managed surname's own is a name, never a wording of it
+    // (Decision 100): it comes as an assignment's name does, with no
+    // wording.
+    let assigned: Vec<NameId> = (review.assignments.iter())
+        .map(|assignment| assignment.name.clone())
+        .chain((review.wordings.iter()).filter_map(|wording| wording.own.clone()))
+        .chain((review.wordings.iter()).filter_map(|wording| {
+            let seed = wording.seed.as_ref()?;
+            (!holds(wording, seed)).then(|| seed.name.clone())
+        }))
+        .collect();
+    let uses = Uses {
+        refs: &refs,
+        assigned: &assigned,
+        replies: &named,
+    };
+    let mut incoming = Incoming::of(from, &uses, back);
+    // Decision 60 reads the alias a forgotten name has in the text, which a
+    // rename at the source before the Forget left as it was: the held
+    // one's if the text shows it, else the first it shows (#1589 lane 1,
+    // finding 2). With no occurrence, its alias at the source.
+    for name in incoming.names.iter_mut().filter(|name| name.forgotten) {
+        let held = to.name(&name.id).filter(|held| held.forgotten());
+        let shown: Vec<&str> = (review.applied.iter())
+            .filter(|applied| applied.name.name == name.id)
+            .filter_map(|applied| carried.text.get(applied.range.clone()))
+            .collect();
+        let alias = (shown.iter())
+            .find(|text| held.is_some_and(|held| held.alias == **text))
+            .or(shown.first());
+        if let Some(alias) = alias.filter(|alias| **alias != name.alias) {
+            let generated = mdoc_pii::restore::parse_alias(alias);
+            name.custom = generated.is_none_or(|(category, _)| category != name.category);
+            name.alias = alias.to_string();
+        }
+    }
+    let by = admit(&incoming, &mut to, back, new_id).map_err(Refused::Names)?;
+    let mut landed: HashMap<&str, &str> = HashMap::new();
+    let apart = (by.names.iter()).any(|(was, is)| match (from.shown_id(was), to.shown_id(is)) {
+        (Some(group), Some(there)) => *landed.entry(group).or_insert(there) != there,
+        _ => false,
+    });
+
+    // The alias a name shows where the document goes: its group's, or its
+    // own when forgotten.
+    let alias = |id: &str| {
+        let shown = to.shown_id(id)?;
+        to.name(shown).map(|name| name.alias.clone())
+    };
+    let mut renumbered: BTreeSet<NameId> = BTreeSet::new();
+    for applied in &review.applied {
+        let id = match by.wordings.get(&applied.name) {
+            Some(to) => to.name.clone(),
+            None => (by.names.get(&applied.name.name))
+                .unwrap_or(&applied.name.name)
+                .clone(),
+        };
+        if let Some(alias) = alias(&id)
+            && carried.text.get(applied.range.clone()) != Some(alias.as_str())
+        {
+            renumbered.insert(id);
+        }
+    }
+    let (review, text) = review.clone().translated(carried.text, &by, &alias);
+
+    // A token's name that did not come, one the source never held, names
+    // no one there: it keeps no id the table it joins may give another.
+    let replies = (carried.replies.iter())
+        .filter_map(|reply| {
+            let tokens = reply.tokens.as_ref()?;
+            let moved: Vec<_> = (tokens.iter())
+                .map(|token| {
+                    let mut token = token.clone();
+                    token.name = (token.name.as_ref()).and_then(|id| by.names.get(id).cloned());
+                    token
+                })
+                .collect();
+            (moved != *tokens).then(|| Reply {
+                tokens: Some(moved),
+                ..reply.clone()
+            })
+        })
+        .collect();
+    Ok(Carry {
+        text,
+        review,
+        replies,
+        table: to,
+        back: inverted(&by),
+        renumbered: renumbered.len(),
+        apart,
+    })
+}
+
+/// `by` read the other way: two incoming names never become one, nor two
+/// wordings.
+fn inverted(by: &Translation) -> Translation {
+    Translation {
+        names: (by.names.iter())
+            .map(|(from, to)| (to.clone(), from.clone()))
+            .collect(),
+        wordings: (by.wordings.iter())
+            .map(|(from, to)| (to.clone(), from.clone()))
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

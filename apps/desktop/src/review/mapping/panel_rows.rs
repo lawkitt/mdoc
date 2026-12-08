@@ -565,13 +565,8 @@ impl DocumentView {
         let applied = annotation & APPLIED_ID != 0;
         let current = self.mention_selected(annotation);
         let original = if applied {
-            self.pii
-                .review
-                .applied_occurrence(annotation & !APPLIED_ID)
-                .unwrap()
-                .step
-                .original_shared()
-                .clone()
+            let review = &self.pii.review;
+            review.applied_wording(review.applied_occurrence(annotation & !APPLIED_ID).unwrap())
         } else {
             let candidate = self.pii.review.candidate(annotation).unwrap();
             self.pii

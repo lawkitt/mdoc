@@ -22,8 +22,7 @@ use gpui::{App, Entity};
 use mdoc_store::document_id::VaultId;
 use mdoc_vault::MoveUndo;
 pub(crate) use state::ProjectLink;
-pub(super) use state::{Projects, door_names, forgotten_names, keep_fields};
-use std::collections::HashSet;
+pub(super) use state::{ProjectChange, Projects};
 
 gpui::actions!(
     projects,
@@ -62,8 +61,6 @@ pub(in crate::workspace) struct ProjectsState {
     /// its name is ready to edit once the document's tab has loaded again.
     naming: std::collections::HashMap<VaultId, String>,
     pub(in crate::workspace) list_open: bool,
-    /// Projects changed since their last write was queued.
-    unwritten: HashSet<String>,
     pub(in crate::workspace) toast: Option<MoveToast>,
     /// Member loader invocations, including attempts that would fail to read.
     #[cfg(test)]
@@ -78,9 +75,6 @@ pub(in crate::workspace) struct ProjectsState {
     /// New Project's name question, while it shows.
     pub(in crate::workspace) new_project: Option<new_project::NewProjectSheet>,
     pub(in crate::workspace) new_project_group: gpui::FocusHandle,
-    /// Each Project's names as the names list reads and changes them: a
-    /// stand-in until the desktop reads the Vault's table (#1597).
-    pub(in crate::workspace) names: crate::names::StandInTables,
 }
 
 impl ProjectsState {
@@ -94,7 +88,6 @@ impl ProjectsState {
             rename_blur: None,
             naming: Default::default(),
             list_open: false,
-            unwritten: Default::default(),
             toast: None,
             #[cfg(test)]
             member_reads: 0,
@@ -104,23 +97,6 @@ impl ProjectsState {
             folder_sheet_focus: None,
             new_project: None,
             new_project_group: cx.focus_handle(),
-            names: Default::default(),
         }
-    }
-
-    /// Project `id`'s last write failed: queue it again with the next.
-    pub(in crate::workspace) fn mark_unwritten(&mut self, id: &str) {
-        self.unwritten.insert(id.to_string());
-    }
-
-    /// Project `id` changed since its last write was queued, or that write
-    /// failed.
-    pub(in crate::workspace) fn is_unwritten(&self, id: &str) -> bool {
-        self.unwritten.contains(id)
-    }
-
-    /// A job writes Project `id` now: it no longer waits.
-    pub(in crate::workspace) fn take_unwritten(&mut self, id: &str) -> bool {
-        self.unwritten.remove(id)
     }
 }

@@ -601,7 +601,7 @@ mod tests {
                     aliases: vec!["PERSON_1"],
                     pending: 0,
                     checking: false,
-                    names: Vec::new(),
+                    names: Default::default(),
                     project: None,
                     edited: SystemTime::UNIX_EPOCH,
                     stored: None,

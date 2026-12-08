@@ -762,6 +762,30 @@ final class DocumentViewModel {
         checkSaved()
     }
 
+    /// The text shows the Project's names as they are now (#1696): a
+    /// change made since, here or elsewhere, applied as the core's snapshot
+    /// with Undo and the edits as they were. A table that can't be read
+    /// leaves the document as it shows; the names list says why. In edit
+    /// mode it waits for Done: the keyboard's marked text and the link
+    /// sheet hold ranges of the text as it was (Codex on #1702).
+    func followNames() {
+        guard !isEditing else {
+            followsAfterEditing = true
+            return
+        }
+        followsAfterEditing = false
+        guard let followed = try? session.followNames() else { return }
+        applyReview(followed)
+    }
+
+    /// A follow asked in edit mode, made at Done.
+    @ObservationIgnored var followsAfterEditing = false
+
+    /// After a change here that may have changed the Project's names (a
+    /// review action, its Undo or Redo): the other open documents follow
+    /// it (#1696, ADR 0134).
+    @ObservationIgnored var namesMayHaveChanged: (@MainActor (DocumentViewModel) -> Void)?
+
     /// The one change runner: runs a core change, shows the new snapshot
     /// (the review bar follows it) and, when the change made an undo step,
     /// mirrors it on the window's undo stack. A failure shows its message
@@ -781,6 +805,7 @@ final class DocumentViewModel {
             errorMessage = error.localizedDescription
             return false
         }
+        namesMayHaveChanged?(self)
         if undoable && snapshot.canUndo && snapshot.undoStep != before {
             registerSystemUndo()
             if isReviewing { updateReview { $0.changed() } }
@@ -810,6 +835,11 @@ final class DocumentViewModel {
         // The draft was of the text before this change; a snapshot of the
         // same text and history (discovery, a job's tick) keeps it.
         if new.textRevision != snapshot.textRevision || new.undoStep != snapshot.undoStep { wordsFix = nil }
+        // Nor one whose name's wording changed since: a Forget elsewhere
+        // leaves the text as it is, and no wording of it in a draft (#1732).
+        if let fix = wordsFix, new.candidate(fix.candidate)?.original != snapshot.candidate(fix.candidate)?.original {
+            wordsFix = nil
+        }
         // The record is of the text before this change until it saves.
         if new.textRevision != snapshot.textRevision || new.undoStep != snapshot.undoStep
             || new.phase != snapshot.phase {

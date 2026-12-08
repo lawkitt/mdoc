@@ -154,6 +154,8 @@ struct DocumentScreen: View {
                 // The window's undo holds this document's steps only (#672).
                 model.attachSystemUndo(undoManager, for: screenID)
                 model.refresh()
+                // A names change made while it didn't show (#1696).
+                model.followNames()
             }
             .onDisappear {
                 // Leaving the document ends edit mode; its save follows (ADR 0109).

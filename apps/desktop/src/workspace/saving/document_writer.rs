@@ -13,8 +13,8 @@ pub(in crate::workspace) enum Target {
     /// The document tab `u64` is becoming: created by its first write.
     Tab(u64),
     Document(DocumentId),
-    /// A Project, as the window holds it when its write starts.
-    Project(String),
+    /// One change of a Project (`String`): each is its own.
+    Project(String, u64),
     /// A move, a delete, an export, an import, a reply's save or delete:
     /// each is its own.
     Op(u64),
@@ -32,11 +32,9 @@ pub(in crate::workspace) struct DocumentWriter<W> {
     writing: Option<Target>,
     /// At most one write per target, in the order they first queued.
     pending: VecDeque<(Target, W)>,
-    /// Moves and deletes in the writer's queue are numbered.
+    /// Moves, deletes and Project changes in the writer's queue are
+    /// numbered.
     pub(in crate::workspace) next_op: u64,
-    /// Projects a document's save is writing off the main thread: their
-    /// names are not the Vault's until it ends.
-    pub(in crate::workspace) projects_saving: std::collections::HashSet<String>,
     /// The running job started reloads and ends once they have (ADR 0130).
     pub(in crate::workspace) reloads_hold_writer: bool,
 }
@@ -47,7 +45,6 @@ impl<W> Default for DocumentWriter<W> {
             writing: None,
             pending: VecDeque::new(),
             next_op: 0,
-            projects_saving: Default::default(),
             reloads_hold_writer: false,
         }
     }
@@ -96,6 +93,17 @@ impl<W> DocumentWriter<W> {
     pub(in crate::workspace) fn has(&self, target: &Target) -> bool {
         self.writing.as_ref() == Some(target) || self.pending.iter().any(|(t, _)| t == target)
     }
+
+    /// The writes still waiting, in the order they run.
+    pub(in crate::workspace) fn waiting(&self) -> impl Iterator<Item = &(Target, W)> {
+        self.pending.iter()
+    }
+
+    /// A change of Project `id` runs or waits.
+    pub(in crate::workspace) fn has_project(&self, id: &str) -> bool {
+        let of = |target: &Target| matches!(target, Target::Project(project, _) if project == id);
+        self.writing.as_ref().is_some_and(of) || self.pending.iter().any(|(t, _)| of(t))
+    }
 }
 
 #[cfg(test)]
@@ -136,6 +144,22 @@ mod tests {
         assert_eq!(writer.finished(), Some((Target::UserLists, "lists")));
         assert_eq!(writer.finished(), Some((document(2), "b1")));
         assert_eq!(writer.finished(), Some((Target::Quit, "quit")));
+    }
+
+    /// Two changes of one Project both wait: neither replaces the other.
+    #[test]
+    fn each_change_of_a_project_waits_its_turn() {
+        let mut writer = DocumentWriter::default();
+        assert!(writer.queue(document(1), "save").is_some());
+        let change = |n| Target::Project("p".into(), n);
+        assert_eq!(writer.queue(change(1), "colour"), None);
+        assert_eq!(writer.queue(change(2), "name"), None);
+        assert!(writer.has_project("p") && !writer.has_project("q"));
+        assert_eq!(writer.finished(), Some((change(1), "colour")));
+        assert_eq!(writer.finished(), Some((change(2), "name")));
+        assert!(writer.has_project("p"));
+        assert_eq!(writer.finished(), None);
+        assert!(!writer.has_project("p"));
     }
 
     #[test]

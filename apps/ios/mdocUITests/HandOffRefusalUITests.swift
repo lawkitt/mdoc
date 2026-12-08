@@ -12,12 +12,14 @@ final class HandOffRefusalUITests: XCTestCase {
 
     // MARK: Steps
 
-    /// The seeded agreement, open, its one email proposed.
+    /// The seeded agreement, open, its one email proposed; in a Project
+    /// whose other document replaced that email (`MDOC_SEED_KEEPER=1`).
     @MainActor
     private func openAgreement() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-mdoc-ui-testing"]
         app.launchEnvironment["MDOC_SEED_FILE"] = MdocUITest.repo.appendingPathComponent(MdocUITest.defaultSeed).path
+        app.launchEnvironment["MDOC_SEED_KEEPER"] = "1"
         app.launch()
         let row = MdocUITest.documentRow(app)
         XCTAssertTrue(row.waitForExistence(timeout: 60))
@@ -77,10 +79,12 @@ final class HandOffRefusalUITests: XCTestCase {
 
     // MARK: Tests
 
-    /// A known name written out: the email kept as written is a name the
-    /// document knows, so the review is done but the text may not leave.
-    /// The bar and the menu say so before any tap, and Review opens the bar
-    /// on the email; replaced, Share comes back.
+    /// A known name written out: the email kept as written is a name its
+    /// Project's other document replaces, so the review is done but the
+    /// text may not leave (a lone keeper would be Ready: names-saved.md,
+    /// "What a document may send written out"). The bar and the menu say
+    /// so before any tap, and Review opens the bar on the email; replaced,
+    /// Share comes back.
     @MainActor
     func testAKnownNameWrittenOutOffersReview() throws {
         let app = openAgreement()

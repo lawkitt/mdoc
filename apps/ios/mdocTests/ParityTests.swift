@@ -15,7 +15,7 @@ final class ParityTests: XCTestCase {
         try String(contentsOf: Self.repo.appendingPathComponent(path), encoding: .utf8)
     }
 
-    private struct ExportedIdentity: Decodable {
+    private struct FixtureIdentity: Decodable {
         var alias: String
         var category: String
         var originals: [String]
@@ -40,7 +40,7 @@ final class ParityTests: XCTestCase {
 
     /// Every whole occurrence of each original, as Rust's `match_indices`
     /// finds them (left to right, not overlapping), sorted by range.
-    private static func candidates(_ text: String, _ identities: [ExportedIdentity]) -> [Candidate] {
+    private static func candidates(_ text: String, _ identities: [FixtureIdentity]) -> [Candidate] {
         let haystack = Array(text.utf8)
         var found: [Candidate] = []
         for identity in identities {
@@ -77,7 +77,7 @@ final class ParityTests: XCTestCase {
     func testSettlementDocxMatchesTheGoldens() throws {
         let docx = Self.repo.appendingPathComponent("docs/product-media/Settlement agreement.docx")
         let identities = try JSONDecoder().decode(
-            [ExportedIdentity].self, from: Data(read("tests/fixtures/restore/claude-en/identities.json").utf8))
+            [FixtureIdentity].self, from: Data(read("tests/fixtures/restore/claude-en/identities.json").utf8))
         let goldens = "tests/fixtures/mobile-parity/settlement-docx/"
 
         let session = DocumentSession()
@@ -113,7 +113,7 @@ final class ParityTests: XCTestCase {
         let key = Data(repeating: 42, count: 32)
         let vault = try Vault.open(root: root.path, key: key)
         let identities = try JSONDecoder().decode(
-            [ExportedIdentity].self, from: Data(read("tests/fixtures/restore/claude-en/identities.json").utf8))
+            [FixtureIdentity].self, from: Data(read("tests/fixtures/restore/claude-en/identities.json").utf8))
         let markdown = try read("docs/product-media/Settlement agreement.md")
 
         let session = DocumentSession()

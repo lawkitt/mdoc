@@ -106,10 +106,11 @@ impl Workspace {
 
     /// The quit at the head of the writer's queue, all in this one turn:
     /// what every tab shows (its names, its text, its notes, its reply
-    /// box), every Project whose names wait, the tab list and the Vault's
-    /// summaries are written, and the window closes, so no keystroke can
-    /// land between what is written and the close. Anything that can't be
-    /// written cancels the quit, its edit still in its tab.
+    /// box), the tab list and the Vault's summaries are written, and the
+    /// window closes, so no keystroke can land between what is written and
+    /// the close. Each change to a Project ran before it, as its own write.
+    /// Anything that can't be written cancels the quit, its edit still in
+    /// its tab.
     pub(in crate::workspace) fn run_quit(
         &mut self,
         window: &mut Window,
@@ -142,27 +143,6 @@ impl Workspace {
                 if !self.quit_flow.finishing() {
                     return saving::autosave::Ran::Ended;
                 }
-            }
-            let projects: Vec<String> = (self.projects.summaries().into_iter())
-                .map(|summary| summary.id)
-                .filter(|id| {
-                    self.project_ui.is_unwritten(id)
-                        || self
-                            .document_writer
-                            .has(&saving::document_writer::Target::Project(id.clone()))
-                })
-                .collect();
-            for id in projects {
-                if let Err(error) = self.write_now(&vault, &[Some(id.clone())]) {
-                    self.project_ui.mark_unwritten(&id);
-                    let name =
-                        (self.projects.project(&id)).map_or_else(String::new, |p| p.name.clone());
-                    self.notices
-                        .post(text::quit_project_not_saved(&name, &error));
-                    self.quit_failed(window, cx);
-                    return saving::autosave::Ran::Ended;
-                }
-                self.project_ui.take_unwritten(&id);
             }
         }
         // The tab list as it stands now that every document has its id.

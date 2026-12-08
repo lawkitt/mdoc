@@ -56,11 +56,8 @@ struct Entry {
 }
 
 /// Persist only a bounded kind, never an engine's message or a path in it.
-/// Legacy `status` fields are ignored; their missing kind defaults to Unknown
-/// and is replaced by the next check.
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 enum CheckKind {
-    #[default]
     Unknown,
     Missing,
     Ready,
@@ -72,7 +69,6 @@ enum CheckKind {
 struct StoredEntry {
     model: Model,
     files: Files,
-    #[serde(default)]
     kind: CheckKind,
 }
 
@@ -273,23 +269,6 @@ mod tests {
                 Some(Status::Damaged(_) | Status::Unavailable(_))
             ));
         }
-    }
-
-    #[test]
-    fn legacy_status_defaults_to_unknown_and_is_sanitized_on_save() {
-        let dir = tempfile::tempdir().unwrap();
-        let settings = dir.path().join("settings.json");
-        let files = Files::read(&[dir.path().join("model.onnx")]);
-        let legacy = serde_json::json!({"entries": [{"model": MODEL, "files": files, "status": {"Unavailable": "private old error"}}]});
-        let path = dir.path().join("model-state.json");
-        std::fs::write(&path, legacy.to_string()).unwrap();
-        let state = ModelState::open(Some(&settings));
-        assert_eq!(state.status(MODEL, &files), Some(Status::Unknown));
-        state.save().unwrap();
-        let json = std::fs::read_to_string(path).unwrap();
-        assert!(!json.contains("private old error"));
-        assert!(!json.contains("Unavailable"));
-        assert!(json.contains("Unknown"));
     }
 
     #[test]

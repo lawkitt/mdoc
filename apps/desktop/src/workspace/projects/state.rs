@@ -3,11 +3,8 @@
 //! names. GPUI-free.
 
 use crate::app::clock;
-use mdoc_pii::{
-    local_names::LocalNames,
-    restore::{ExportedIdentity, RestoreMap},
-};
-use mdoc_vault::{Colour, Mapping, Project, ProjectSummary};
+use mdoc_store::lists::ListChanges;
+use mdoc_vault::{Colour, Project, ProjectSummary};
 use std::collections::HashSet;
 
 /// What a tab, a reply and the shelf know of a Project.
@@ -48,9 +45,6 @@ pub(in crate::workspace) struct Projects {
     /// generation: an older load ending is not the reload.
     pub(in crate::workspace) reloading:
         std::collections::HashMap<mdoc_store::document_id::VaultId, u64>,
-    /// Each Project's door to its names, which its open members' reviews
-    /// ask for new identities: a stand-in for the Vault's table until #1597.
-    numbers: std::collections::HashMap<String, std::sync::Arc<LocalNames>>,
 }
 
 impl Projects {
@@ -90,47 +84,6 @@ impl Projects {
         self.projects.is_empty()
     }
 
-    /// Project `id`'s door, made from its mapping the first time.
-    pub(in crate::workspace) fn numbers(&mut self, id: &str) -> Option<std::sync::Arc<LocalNames>> {
-        if let Some(numbers) = self.numbers.get(id) {
-            return Some(numbers.clone());
-        }
-        let mapping = &self.project(id)?.mapping;
-        let numbers = LocalNames::seeded(&mapping.numbers(0), &door_names(mapping));
-        numbers.hold_forgotten(&forgotten_names(mapping));
-        self.numbers.insert(id.to_string(), numbers.clone());
-        Some(numbers)
-    }
-
-    /// Project `id` forgot the names `forgotten`: its door, held for the
-    /// members open now or later, hands no wording of them out again
-    /// (rollup #1630, finding 2).
-    pub(in crate::workspace) fn forget_names(&mut self, id: &str, forgotten: &[String]) {
-        // Made now if none is held yet: a door made later takes the
-        // mapping's names, its forgotten ones too (#1650's review, 1).
-        if let Some(numbers) = self.numbers(id) {
-            for name in forgotten {
-                let _ = mdoc_pii::names::Names::forget(numbers.as_ref(), name);
-            }
-        }
-    }
-
-    /// Project `id`'s mapping changed: its door learns its names and
-    /// aliases, and the mapping keeps what the door gave.
-    pub(in crate::workspace) fn numbered(&mut self, id: &str) {
-        let Some(numbers) = self.numbers.get(id).cloned() else {
-            return;
-        };
-        if let Some(project) = self.projects.iter_mut().find(|p| p.id == id) {
-            numbers.adopt(&door_names(&project.mapping));
-            numbers.learn(
-                (project.mapping.identities.iter())
-                    .flat_map(|i| std::iter::once(i.alias.clone()).chain(i.previous.clone())),
-            );
-            project.mapping.keep_given(&numbers.given());
-        }
-    }
-
     pub(in crate::workspace) fn link(&self, id: &str) -> Option<ProjectLink> {
         self.project(id).map(ProjectLink::of)
     }
@@ -161,36 +114,24 @@ impl Projects {
 
     /// Keep `project` as the Vault stored it: new, or written by a move.
     pub(in crate::workspace) fn put(&mut self, project: Project) {
-        let id = project.id.clone();
         match self.projects.iter_mut().find(|p| p.id == project.id) {
             Some(kept) => *kept = project,
             None => self.projects.push(project),
         }
-        self.numbered(&id);
         self.counted();
     }
 
-    /// A move wrote `project`: take its mapping, keeping what this window
+    /// A move wrote `project`: take its revision, keeping what this window
     /// changed in its other fields since it last wrote them.
     pub(in crate::workspace) fn moved(&mut self, project: Project) {
-        let id = project.id.clone();
-        self.moved_mapping(project);
-        self.numbered(&id);
-    }
-
-    fn moved_mapping(&mut self, project: Project) {
         match self.projects.iter_mut().find(|p| p.id == project.id) {
-            Some(kept) => {
-                kept.mapping = project.mapping;
-                kept.revision = project.revision;
-            }
+            Some(kept) => kept.revision = project.revision,
             None => self.projects.push(project),
         }
         self.counted();
     }
 
     pub(in crate::workspace) fn remove(&mut self, id: &str) -> bool {
-        self.numbers.remove(id);
         let before = self.projects.len();
         self.projects.retain(|project| project.id != id);
         self.counted();
@@ -198,84 +139,69 @@ impl Projects {
     }
 }
 
-/// Fold a document's names into `mapping`, its Project's: its identities,
-/// what an undo of its Not a name gave back, and its Not a name wordings,
-/// which stay where `in_use` finds their alias restored in another
-/// document; `merges` are the merges its user made. Returns the identities
-/// the document must follow ([`Mapping::fold_document`]).
-pub(super) fn fold(
-    mapping: &mut Mapping,
-    identities: &[ExportedIdentity],
-    merges: &[(ExportedIdentity, String)],
-    kept: &[(String, String)],
-    not_names: &[(String, String)],
-    document: &str,
-    in_use: impl Fn(&str) -> bool,
-) -> Vec<ExportedIdentity> {
-    let follow = mapping.fold_document(identities, merges, Some(document));
-    mapping.refill(kept, document);
-    mapping.drop_wordings(not_names, document, |identity| in_use(&identity.alias));
-    follow
+/// One change this window makes to a Project. Each is its own write, made
+/// to the record as the Vault holds it under its write lock: a change
+/// another window wrote meanwhile stays, though the record is written whole
+/// (names-actions.md, Ordering).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum ProjectChange {
+    Name(String),
+    Colour(Colour),
+    /// A member's Keeps and marks since its last save.
+    Lists(ListChanges),
+    /// The Project page's Remove on an Always (`always`) or Never entry.
+    Unlist {
+        always: bool,
+        wording: String,
+    },
+    /// Forget's wordings leave the Always and Never lists too (#1743
+    /// item 7).
+    Forget(Vec<String>),
+    /// A category switched off (`skipped`), or back on.
+    Skip {
+        token: String,
+        skipped: bool,
+    },
+    /// A merge hint a member dismissed, by its two names' ids.
+    DismissHint(String, String),
 }
 
-/// Copy what this window keeps of a Project over `stored`: everything a
-/// move doesn't own.
-pub(in crate::workspace) fn keep_fields(stored: &mut Project, project: &Project) {
-    stored.name.clone_from(&project.name);
-    stored.colour = project.colour;
-    stored.pinned = project.pinned;
-    stored.mapping.clone_from(&project.mapping);
-    stored.lists.clone_from(&project.lists);
-    stored.skip.clone_from(&project.skip);
-    stored.dismissed_hints.clone_from(&project.dismissed_hints);
-}
-
-/// How many of `names` that `text` uses took another alias.
-pub(super) fn count_renumbered(
-    text: &str,
-    names: &[ExportedIdentity],
-    aliases: &[Option<String>],
-) -> usize {
-    let map = RestoreMap::new(names.to_vec());
-    let mut seen = HashSet::new();
-    (map.tokens(text).into_iter())
-        .filter_map(|token| token.identity)
-        .filter(|index| seen.insert(*index))
-        .filter(|index| {
-            (aliases[*index].as_ref()).is_some_and(|alias| *alias != names[*index].alias)
-        })
-        .count()
-}
-
-/// The names `mapping` forgot, for its door to hold forgotten.
-pub(in crate::workspace) fn forgotten_names(
-    mapping: &mdoc_vault::Mapping,
-) -> Vec<(String, String, mdoc_pii::Category)> {
-    (mapping.identities.iter())
-        .filter(|identity| identity.originals.is_empty())
-        .filter_map(|identity| {
-            let category =
-                (mdoc_pii::Category::ALL.iter()).find(|c| c.token() == identity.category)?;
-            Some((identity.id.clone(), identity.alias.clone(), *category))
-        })
-        .collect()
-}
-
-/// A mapping's names for its door: each with its own aliases and
-/// wordings, and the ids linked or folded into it, so a fresh door holds
-/// each name as the mapping does (#1632's review, round 3, finding 3).
-pub(in crate::workspace) fn door_names(
-    mapping: &mdoc_vault::Mapping,
-) -> Vec<mdoc_pii::restore::ExportedIdentity> {
-    (mapping.identities.iter())
-        .filter_map(|identity| {
-            let mut name = identity.exported()?;
-            let linked = (mapping.identities.iter())
-                .filter(|other| other.merged_into.as_deref() == Some(identity.id.as_str()));
-            name.absorbed.extend(linked.map(|other| other.id.clone()));
-            Some(name)
-        })
-        .collect()
+impl ProjectChange {
+    /// Make the change to `project`. Returns whether it changed.
+    pub(in crate::workspace) fn apply(&self, project: &mut Project) -> bool {
+        match self {
+            Self::Name(name) => {
+                let changed = project.name != *name;
+                project.name.clone_from(name);
+                changed
+            }
+            Self::Colour(colour) => project.colour.replace(*colour) != Some(*colour),
+            Self::Lists(changes) => project.lists.apply(changes),
+            Self::Unlist {
+                always: true,
+                wording,
+            } => project.lists.remove_always(wording),
+            Self::Unlist {
+                always: false,
+                wording,
+            } => project.lists.remove_never(wording),
+            Self::Forget(wordings) => wordings.iter().fold(false, |changed, wording| {
+                let always = project.lists.remove_always(wording);
+                project.lists.remove_never(wording) | always | changed
+            }),
+            Self::Skip { token, skipped } => {
+                if project.skip.contains(token) == *skipped {
+                    return false;
+                }
+                match skipped {
+                    true => project.skip.push(token.clone()),
+                    false => project.skip.retain(|s| s != token),
+                }
+                true
+            }
+            Self::DismissHint(from, into) => project.dismiss_hint(from, into),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -325,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn a_move_brings_its_mapping_and_keeps_the_windows_other_changes() {
+    fn a_move_brings_its_revision_and_keeps_the_windows_other_changes() {
         let mut projects = Projects::default();
         let mut kept = project('a', "Mine", false, 1);
         kept.skip = vec!["PERSON".into()];
@@ -334,16 +260,10 @@ mod tests {
         written.name = "Stale".into();
         written.skip.clear();
         written.revision = 7;
-        written.mapping.not_names.push(mdoc_vault::NotName {
-            document: "d".repeat(32),
-            identity: "a".repeat(32),
-            wording: "Anna".into(),
-        });
         projects.moved(written.clone());
         let now = projects.project(&kept.id).unwrap();
         assert_eq!(now.name, "Mine");
         assert_eq!(now.skip, ["PERSON"]);
-        assert_eq!(now.mapping, written.mapping);
         assert_eq!(now.revision, 7);
         assert!(projects.remove(&kept.id));
         assert!(!projects.remove(&kept.id));

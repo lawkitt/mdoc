@@ -118,6 +118,16 @@ impl ReviewText {
         })
     }
 
+    /// The name of its door that holds `alias`, now or earlier, when it is
+    /// not identity `own`'s: a rename to it is refused (Decision 27), as
+    /// the table refuses it.
+    pub fn alias_held_by(&self, alias: &str, own: Option<u64>) -> Option<String> {
+        let key = own
+            .and_then(|id| self.review.identity(id))
+            .map(|i| i.key.as_str());
+        (self.door.names().alias_holder(alias.trim())).filter(|by| Some(by.as_str()) != key)
+    }
+
     /// The wording an identity's toast names: its primary original, else
     /// its alias.
     pub(super) fn wording(&self, id: u64) -> String {
@@ -414,7 +424,7 @@ impl ReviewText {
                     // Split off: a new name holding the mentions' wording.
                     let wording = (ranges.iter())
                         .find_map(|(start, end)| review.mention_wording(&(*start..*end)))
-                        .ok_or("Entity is no longer available.")?;
+                        .ok_or("Entity is no longer available.")??;
                     review.split_identity(
                         category.unwrap_or(current.category),
                         &wording,
@@ -515,11 +525,10 @@ impl ReviewText {
                     .clone();
                 let target = match target {
                     Some(target) => target,
-                    None => review.split_identity(
-                        selected.step.category,
-                        selected.step.original(),
-                        None,
-                    )?,
+                    None => {
+                        let wording = review.split_wording(&selected)?;
+                        review.split_identity(selected.step.category, &wording, None)?
+                    }
                 };
                 review
                     .identity(target)

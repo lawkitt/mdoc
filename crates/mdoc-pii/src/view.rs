@@ -208,6 +208,21 @@ pub(super) fn wording(text: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// How full `text` reads as a wording, greater being fuller: the one
+/// rule for a group's primary wording (docs/specs/names-replies.md,
+/// Restoring). Most characters as read, emphasis gaps, ordinal tags and
+/// line-end hyphens undone, a letter and its combining marks one, as NFC
+/// writes them; on a tie one read as written, then one already NFC.
+pub fn wording_rank(text: &str) -> (usize, bool, bool) {
+    let marked = wording(text);
+    let read = unwrapped(&marked);
+    (
+        read.nfc().count(),
+        read.chars().count() == text.chars().count(),
+        unicode_normalization::is_nfc(text),
+    )
+}
+
 /// Source ranges and what the view reads for each, in order, never
 /// overlapping.
 fn rewrites(source: &str, markup: &[InlineMarkup]) -> Vec<(Range<usize>, String)> {

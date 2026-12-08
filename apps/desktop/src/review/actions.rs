@@ -18,31 +18,110 @@ impl DocumentView {
         (saved != Review::default().save()).then_some(saved)
     }
 
-    /// A document's saved review, back over the text it was saved with.
-    /// A review that no longer fits the text is dropped: the document then
-    /// opens as if never scanned.
-    pub(crate) fn restore_review(
+    /// A Vault document's stored review (format 3), back over the text it
+    /// was saved with, its names read through its door, its owner's table.
+    /// It is the review as last written, so it is no edit to save unless its
+    /// names show otherwise in the table now. A review
+    /// that does not open (it no longer fits the text, names what the
+    /// table lacks, or has no Vault door) opens nothing, and no save
+    /// replaces it (names-saved.md, `restore`).
+    pub(crate) fn restore_stored_review(
         &mut self,
-        saved: mdoc_pii::saved::SavedReview,
+        saved: mdoc_pii::saved::v3::SavedReview,
         cx: &mut Context<Self>,
     ) {
         let editor = self.editor.read(cx);
-        let Ok(review) = Review::restore(saved, editor.text(), editor.history_id()) else {
+        let restored = (self.pii.vault_names()).and_then(|names| {
+            Review::restore_names(saved, editor.text(), names, editor.history_id()).ok()
+        });
+        let Some(review) = restored else {
+            self.pii.unopened = true;
             return;
         };
         self.pii.replace_review(review);
         self.pii.reviewing = true;
-        self.follow_replaced_review(cx);
+        // Its names as its owner's table shows them now, a Project's member
+        // or Unfiled; a changed text saves as an edit does (#1731's review,
+        // finding 6).
+        self.render_names(cx);
         self.review_changed(cx);
+        self.session.document.review = self.saved_review();
+    }
+
+    /// Its document `id` was just made, Unfiled: its review names in that
+    /// document's table from now on (docs/specs/names-move-undo.md, "Before
+    /// the Vault"). One that named nothing takes the table as it is
+    /// (Decision 24); one that named something first brings its names
+    /// there, its review moving with them, before its text is written.
+    pub(crate) fn join_vault(
+        &mut self,
+        vault: &mdoc_vault::Vault,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        use mdoc_vault::names::{Incoming, Uses};
+        let Some(memory) = self.pii.memory_names() else {
+            return Ok(());
+        };
+        let owner = mdoc_vault::Owner::Document(id.to_string());
+        let names = vault.names_of(id, &owner).map_err(|e| e.to_string())?;
+        if mdoc_pii::names::Names::names(memory.as_ref()).is_empty() {
+            self.pii
+                .set_door(crate::review::ReviewDoor::Vault(names, None));
+            return Ok(());
+        }
+        let editor = self.editor.read(cx);
+        let (text, history) = (editor.text().to_string(), editor.history_id());
+        let saved = (self.pii.review.save_names(&text)).map_err(|e| e.to_string())?;
+        let refs: Vec<mdoc_pii::names::NameRef> = (saved.wordings.iter())
+            .flat_map(|wording| wording.name.iter().chain(&wording.seed))
+            .chain(saved.applied.iter().map(|applied| &applied.name))
+            .cloned()
+            .collect();
+        let assigned: Vec<mdoc_pii::names::NameId> = (saved.assignments.iter())
+            .map(|assignment| assignment.name.clone())
+            .chain(
+                saved
+                    .wordings
+                    .iter()
+                    .filter_map(|wording| wording.own.clone()),
+            )
+            .collect();
+        let uses = Uses {
+            refs: &refs,
+            assigned: &assigned,
+            replies: &[],
+        };
+        let incoming = Incoming::of(&table_of(memory.as_ref()), &uses, None);
+        let by = (vault.admit_new(&owner, &incoming)).map_err(|e| e.to_string())?;
+        let table = vault.names(&owner).map_err(|e| e.to_string())?.table();
+        let alias = |id: &str| {
+            let shown = table.shown_id(id)?;
+            table.name(shown).map(|name| name.alias.clone())
+        };
+        let (saved, moved) = saved.translated(&text, &by, &alias);
+        // A new document's table held nothing an alias could clash with.
+        if moved != text {
+            return Err(super::text::names_not_in_vault(
+                super::text::ALIASES_CHANGED,
+            ));
+        }
+        let review = Review::restore_names(saved, &text, names.clone(), history)
+            .map_err(|e| format!("{e:?}"))?;
+        self.pii
+            .set_door(crate::review::ReviewDoor::Vault(names, None));
+        self.pii.replace_review(review);
+        self.review_changed(cx);
+        Ok(())
     }
 
     pub(crate) fn reset_pii(&mut self, cx: &mut Context<Self>) {
         self.pii.cancel();
         self.pii.replace_review(Review::default());
-        self.follow_replaced_review(cx);
         self.pii.scans.clear();
         self.pii.dismiss_popup();
         self.pii.error = None;
+        self.pii.unopened = false;
         self.pii.mapping = mapping::MappingUi::new(self.theme.clone(), cx);
         self.pii.decisions.clear();
         // The new review lists nothing; what the old one put on the Project's
@@ -74,11 +153,11 @@ impl DocumentView {
         self.pii.finding_names() || self.save_scheduled()
     }
 
-    /// Domain changes schedule spellcheck and a fold into the Project. Derived review data
+    /// Domain changes schedule spellcheck and reach the Project. Derived review data
     /// needs no bump here: it follows `Review::revision`.
     pub(crate) fn review_changed(&mut self, cx: &mut Context<Self>) {
         self.refresh_review_exclusions(cx);
-        self.schedule_project_save(cx);
+        self.mapping_changed(cx);
     }
     pub(super) fn refresh_review_exclusions(&mut self, cx: &mut Context<Self>) {
         self.sync_annotations(cx);
@@ -449,12 +528,26 @@ impl DocumentView {
         let picked = picked.filter(|_| pickable);
         let category = picked.unwrap_or(guess);
         let before = self.editor.read(cx).history_id();
-        let Some(id) = self.checkpoint_review(cx, |review| {
-            review
-                .add_manual(&source, range.clone(), category)
-                .expect("validated unchanged selection")
+        let Some(marked) = self.checkpoint_review(cx, |review| {
+            review.add_manual(&source, range.clone(), category)
         }) else {
             return;
+        };
+        // The selection is valid, so only its names refuse the mark: the
+        // review is as it was, and the refusal shows (#1645, item 9).
+        let id = match marked {
+            Ok(id) => id,
+            Err(refused) => {
+                self.pii.error = Some(refused);
+                // The Review panel says why, so it opens (#1671's review,
+                // finding 4).
+                if !self.pii.mapping.open {
+                    self.pii.mapping.open_panel(window.focused(cx));
+                }
+                self.review_changed(cx);
+                cx.notify();
+                return;
+            }
         };
         let original = source[range.clone()].into();
         self.record_decision(
@@ -632,10 +725,20 @@ impl DocumentView {
         transaction: &mdoc_editor::EditorTransaction,
         cx: &mut Context<Self>,
     ) {
+        let path = self.editor.read(cx).history_path();
+        // An Undo travels to a state its Redo reaches back from: the marks
+        // it took back leave their wordings off (#1527 Decision 55).
+        let undone = (transaction.changes.iter()).any(|change| {
+            change.edits.is_empty() && path.steps_to(change.before).is_some_and(|steps| steps > 0)
+        });
+        let marks = undone.then(|| self.pii.review.marks());
+        // Before the review follows the travel: the occurrences of names
+        // forgotten since that it takes back are replaced again (#1698).
+        let travel = (transaction.changes.iter()).any(|change| change.edits.is_empty());
+        let forgotten = travel.then(|| self.pii.review.forgotten());
         self.pii
             .review
             .on_transaction(transaction, self.editor.read(cx).text());
-        let path = self.editor.read(cx).history_path();
         self.pii.decisions.follow(&path);
         if transaction
             .changes
@@ -650,7 +753,15 @@ impl DocumentView {
             }
             self.sync_identity_selection_after_history(cx);
         }
+        if let Some(marks) = marks {
+            self.pii.review.took_back(marks);
+        }
         self.sync_annotations(cx);
+        // The text a travel brings back shows its names as the table does
+        // now: rendered outside Undo (names-saved.md).
+        if let Some(forgotten) = forgotten {
+            self.render_after_travel(forgotten, cx);
+        }
         // Text changes emit Changed next and get its one debounced request.
         if transaction.changes.iter().all(|change| {
             change.edits.is_empty()
@@ -660,7 +771,7 @@ impl DocumentView {
                     .all(|edit| edit.range.is_empty() && edit.new_len == 0)
         }) {
             self.schedule_spellcheck(false, cx);
-            self.schedule_project_save(cx);
+            self.mapping_changed(cx);
         }
         cx.notify();
     }
@@ -695,5 +806,35 @@ impl DocumentView {
             window.focus(&self.editor.read(cx).focus_handle(cx), cx);
         }
         cx.notify();
+    }
+}
+
+/// The table `names` holds, as the Vault keeps one: a review's memory
+/// door read for the names it brings into the Vault.
+fn table_of(names: &mdoc_pii::local_names::LocalNames) -> mdoc_vault::NamesTable {
+    let view = mdoc_pii::names::Names::names(names);
+    mdoc_vault::NamesTable {
+        revision: 0,
+        names: (view.into_iter())
+            .map(|name| {
+                let slots = (name.wordings.iter().map(|(no, _)| *no as usize + 1).max())
+                    .unwrap_or(usize::from(name.forgotten));
+                let mut wordings = vec![None; slots];
+                for (no, wording) in &name.wordings {
+                    wordings[*no as usize] = Some(wording.to_string());
+                }
+                mdoc_vault::names::Name {
+                    id: name.id,
+                    alias: name.alias,
+                    custom: name.custom,
+                    earlier: name.earlier,
+                    category: name.category,
+                    wordings,
+                    merged_into: name.merged_into,
+                    changed: 0,
+                }
+            })
+            .collect(),
+        given: names.given(),
     }
 }

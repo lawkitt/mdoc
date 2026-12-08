@@ -93,19 +93,27 @@ impl DocumentView {
                     .applied()
                     .iter()
                     .find(|a| a.range == *range)
-                    .map(|a| a.step.original_shared().clone())
+                    .map(|a| review.applied_wording(a))
             })
     }
 
     /// The originals of these applied mentions, one per mention.
     pub(in crate::review) fn applied_originals(&self, ids: &HashSet<u64>) -> Vec<Arc<str>> {
-        self.pii
-            .review
-            .applied()
-            .iter()
+        let review = &self.pii.review;
+        (review.applied().iter())
             .filter(|a| ids.contains(&a.id))
-            .map(|a| a.step.original_shared().clone())
+            .map(|a| review.applied_wording(a))
             .collect()
+    }
+
+    /// Each applied mention's wording as the decision labels name it.
+    #[cfg(test)]
+    pub(crate) fn applied_labels(&self) -> Vec<Arc<str>> {
+        let review = &self.pii.review;
+        let ids = review.applied().iter().map(|a| a.id).collect();
+        let mut labels = self.applied_originals(&ids);
+        labels.extend((review.applied().iter()).filter_map(|a| self.mention_original(&a.range)));
+        labels
     }
 
     /// The decision a mapping change is, named before it happens. Setting an
@@ -121,7 +129,7 @@ impl DocumentView {
         let applied = |id: u64| {
             review
                 .applied_occurrence(id)
-                .map(|a| a.step.original_shared().clone())
+                .map(|a| review.applied_wording(a))
         };
         Some(match action {
             MappingAction::Rename(id, alias) => Decision::Rename {

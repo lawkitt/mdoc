@@ -3,8 +3,7 @@
 //! them to the Vault one at a time.
 
 use super::state::{
-    Captured, Failed, Job, Names, Notes, Op, Ran, Save, TabWriteError, Write, Wrote,
-    first_line_title,
+    Captured, Job, Notes, Op, Ran, Save, TabWriteError, Write, Wrote, first_line_title,
 };
 use crate::workspace::saving::text;
 use crate::workspace::{Workspace, saving::document_writer::Target};
@@ -35,6 +34,18 @@ pub(super) fn vault_save(
     let names = view.pii.review();
     // Proposals left as the window counts them (`remaining`), so Home and
     // the Project page say Needs review once the view is gone.
+    // As its document keeps it: by name in its owner's table, read
+    // through its door, which a review naming in memory doesn't have.
+    let stored = match (&review, view.pii.vault_names()) {
+        _ if view.pii.unopened => Err(crate::review::text::names_not_in_vault(
+            crate::review::text::REVIEW_DID_NOT_OPEN,
+        )),
+        (None, _) => Ok(None),
+        (Some(_), Some(_)) => (names.save_names(&text).map(Some)).map_err(|e| e.to_string()),
+        (Some(_), None) => Err(crate::review::text::names_not_in_vault(
+            crate::review::text::NAMES_IN_MEMORY,
+        )),
+    };
     let counts = review.as_ref().map(|_| ReviewCounts {
         proposed: names.remaining() as u64,
         replaced: names.applied().len() as u64,
@@ -47,97 +58,70 @@ pub(super) fn vault_save(
             .then(|| first_line_title(&text)),
         markdown: text,
         review,
+        stored,
         notes: view.session.source.is_some().then(|| Notes {
             warning: view.session.warning.clone(),
             left_out: view.session.left_out.clone(),
             password_protected: view.import.unlock().is_some(),
         }),
-        names: Names {
-            identities: names.export_identities(),
-            kept: names.kept_pairs(),
-            not_names: names.not_a_name_pairs(),
-            cancelled: names.cancelled_pairs(),
-            merges: names.merge_ops(),
-            split: names.split_keys(),
-            given: view.pii.numbers().given(),
-        },
         ready: crate::workspace::shelf_source::ready(view, cx),
         edits_unscanned: names.edits_unscanned(),
         scanned: view.session.document.scanned || !view.pii.scans().is_empty(),
         counts,
+        place: view.pii.vault_place(),
+        revision: view.session.document.revision,
     }
 }
 
-/// Write what `captured` holds: its Project first, the names its text
-/// uses, then the document. Any thread.
-pub(super) fn write_captured(vault: &mdoc_vault::Vault, captured: &Captured) -> Result<(), String> {
-    if let Some(project) = &captured.project {
-        match vault.update_project(&project.id, |stored| {
-            crate::workspace::projects::keep_fields(stored, project)
-        }) {
-            Ok(_) | Err(mdoc_vault::VaultError::NotFound { .. }) => {}
-            Err(error) => return Err(error.to_string()),
-        }
-    }
+/// Write what `captured` holds: the revision written, if it wrote. Any
+/// thread.
+pub(super) fn write_captured(
+    vault: &mdoc_vault::Vault,
+    captured: &Captured,
+) -> Result<Option<u64>, String> {
     match &captured.save {
-        Some(save) => save_vault(vault, &captured.document, save),
-        None => Ok(()),
+        Some(save) => save_vault(vault, &captured.document, save).map(Some),
+        None => Ok(None),
     }
 }
 
-/// Save `save` into document `id`.
+/// Save `save` into document `id`: the revision written.
 pub(super) fn save_vault(
     vault: &mdoc_vault::Vault,
     id: &VaultId,
     save: &Save,
-) -> Result<(), String> {
-    let bound = (!save.names.cancelled.is_empty())
-        .then(|| vault.reply_bound(id.as_str()))
-        .flatten();
+) -> Result<u64, String> {
+    let stored = save.stored.clone()?;
+    let change = |document: &mut mdoc_vault::Document| {
+        // A phone's "I checked the names myself" was of the text as it
+        // was (item 48): new text was never checked.
+        if document.markdown != save.markdown {
+            document.names_checked_by_hand = false;
+        }
+        document.markdown.clone_from(&save.markdown);
+        // Its text is written: it opens as text from now on.
+        document.unconverted = false;
+        document.review.clone_from(&stored);
+        // Counted from the review it saves; none without one.
+        document.counts = save.counts;
+        if let (Some(notes), Some(original)) = (&save.notes, document.original.as_mut()) {
+            original.info.import_warning.clone_from(&notes.warning);
+            original.info.left_out.clone_from(&notes.left_out);
+            original.info.password_protected |= notes.password_protected;
+        }
+        if let Some(title) = &save.title {
+            document.title.clone_from(title);
+        }
+        // `scanned`: all of its text was scanned.
+        document.scanned =
+            !save.edits_unscanned && (document.scanned || save.scanned || save.ready);
+        document.set_ready(save.ready);
+    };
+    // Its review's names are its owner's: another handle's move or write
+    // since refuses the write, and the edit stays in its tab (#1706).
     vault
-        .update_document(id.as_str(), |document| {
-            // A phone's "I checked the names myself" was of the text as it
-            // was (item 48): new text was never checked.
-            if document.markdown != save.markdown {
-                document.names_checked_by_hand = false;
-            }
-            document.markdown.clone_from(&save.markdown);
-            // Its text is written: it opens as text from now on.
-            document.unconverted = false;
-            document.review.clone_from(&save.review);
-            // Counted from the review it saves; none without one.
-            document.counts = save.counts;
-            if let (Some(notes), Some(original)) = (&save.notes, document.original.as_mut()) {
-                original.info.import_warning.clone_from(&notes.warning);
-                original.info.left_out.clone_from(&notes.left_out);
-                original.info.password_protected |= notes.password_protected;
-            }
-            if let Some(title) = &save.title {
-                document.title.clone_from(title);
-            }
-            // In a Project its names are the Project's.
-            if document.project.is_none() {
-                let (names, mapping) = (&save.names, &mut document.mapping);
-                mapping.keep_given(&names.given);
-                // Its own mapping, which no other document writes: an Undo
-                // here takes a merge back there too.
-                mapping.split(&names.split);
-                mapping.fold_document(&names.identities, &names.merges, Some(id.as_str()));
-                mapping.refill(&names.kept, id.as_str());
-                mapping.leave_off(
-                    &names.not_names,
-                    &names.cancelled,
-                    &names.identities,
-                    bound.as_ref(),
-                    id.as_str(),
-                );
-            }
-            // `scanned`: all of its text was scanned.
-            document.scanned =
-                !save.edits_unscanned && (document.scanned || save.scanned || save.ready);
-            document.set_ready(save.ready);
-        })
-        .map(|_| ())
+        .update_document_at(id.as_str(), save.place.as_deref(), save.revision, change)
+        .map(|written| written.revision)
         .map_err(|e| e.to_string())
 }
 
@@ -268,7 +252,6 @@ impl Workspace {
                 && review == view.session.document.review
                 && !ready_unwritten(view, cx)
                 && !self.document_writer.has(&target)
-                && !view.project_save_pending()
             {
                 return;
             }
@@ -407,7 +390,7 @@ impl Workspace {
                 });
                 Ran::Holds
             }
-            write @ (Write::Create | Write::Save | Write::Project) => {
+            write @ (Write::Create | Write::Save | Write::Project(_)) => {
                 self.run_save(target, write, window, cx)
             }
         };
@@ -425,16 +408,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Ran {
         let job = match (&target, write) {
-            (Target::Project(id), Write::Project) => {
-                // Its open members' names waiting for their fold go too.
-                if let Err(error) = self.fold_members(&[Some(id.clone())], cx) {
-                    self.notices.post(text::project_names_not_kept(&error));
-                }
-                match self.projects.project(id) {
-                    Some(project) => Job::Project(Box::new(project.clone())),
-                    // Deleted since.
-                    None => return Ran::Ended,
-                }
+            (Target::Project(id, _), Write::Project(change)) => {
+                // Its open members' names still being found go too.
+                self.find_members_names_now(&[Some(id.clone())], cx);
+                Job::Project(id.clone(), change)
             }
             (Target::Tab(tab), Write::Create) => match self.new_document_of(*tab, cx) {
                 Some(new) => Job::Create(new),
@@ -445,16 +422,7 @@ impl Workspace {
                     return Ran::Ended;
                 };
                 match self.capture(tab, false, cx) {
-                    Ok(Some(captured)) => {
-                        // Its names are not the Vault's until this write
-                        // ends: the shelf waits for them.
-                        if let Some(project) = &captured.project {
-                            self.document_writer
-                                .projects_saving
-                                .insert(project.id.clone());
-                        }
-                        Job::Save(Box::new(captured))
-                    }
+                    Ok(Some(captured)) => Job::Save(Box::new(captured)),
                     Ok(None) => return Ran::Ended,
                     Err(error) => {
                         self.save_failed(&target, error, window, cx);
@@ -468,51 +436,43 @@ impl Workspace {
         let task = cx.background_executor().spawn(async move {
             let no_vault = || text::DOCUMENTS_UNAVAILABLE.to_string();
             let Some(vault) = vault else {
-                return Err(Failed {
-                    error: no_vault(),
-                    captured: match job {
-                        Job::Save(captured) => Some(captured),
-                        _ => None,
-                    },
-                });
+                return Err(no_vault());
             };
             match job {
                 Job::Create(new) => {
                     let follows = new.origin == DocumentOrigin::New;
                     let title = new.title.clone();
-                    let failed = |error: String| Failed {
-                        error,
-                        captured: None,
-                    };
-                    let created = vault
-                        .create_document(new)
-                        .map_err(|e| failed(e.to_string()))?;
-                    let id = VaultId::parse(&created.id)
-                        .ok_or_else(|| failed(text::INVALID_ID.to_string()))?;
+                    let created = vault.create_document(new).map_err(|e| e.to_string())?;
+                    let id =
+                        VaultId::parse(&created.id).ok_or_else(|| text::INVALID_ID.to_string())?;
                     Ok(Wrote::Created {
                         id,
                         markdown: created.markdown,
+                        revision: created.revision,
                         follows,
                         title,
                     })
                 }
-                Job::Save(captured) => match write_captured(&vault, &captured) {
-                    Ok(()) => Ok(Wrote::Saved(captured)),
-                    Err(error) => Err(Failed {
-                        error,
-                        captured: Some(captured),
-                    }),
-                },
-                Job::Project(project) => {
-                    match vault.update_project(&project.id, |stored| {
-                        crate::workspace::projects::keep_fields(stored, &project)
+                Job::Save(captured) => {
+                    let revision = write_captured(&vault, &captured)?;
+                    Ok(Wrote::Saved(captured, revision))
+                }
+                // On the record read under the write lock: what another
+                // window changed meanwhile stays.
+                // The window takes the record back as written; a change that
+                // failed is left out of it, so it can be made again.
+                Job::Project(id, change) => {
+                    let (stored, failed) = match vault.update_project(&id, |stored| {
+                        change.apply(stored);
                     }) {
-                        Ok(_) | Err(mdoc_vault::VaultError::NotFound { .. }) => Ok(Wrote::Project),
-                        Err(error) => Err(Failed {
-                            error: error.to_string(),
-                            captured: None,
-                        }),
-                    }
+                        Ok(stored) => (Some(stored), None),
+                        Err(mdoc_vault::VaultError::NotFound { .. }) => (None, None),
+                        Err(error) => (vault.project(&id).ok(), Some(error.to_string())),
+                    };
+                    Ok(Wrote::Project {
+                        stored: stored.map(Box::new),
+                        failed,
+                    })
                 }
             }
         });
@@ -533,7 +493,7 @@ impl Workspace {
     pub(super) fn write_finished(
         &mut self,
         target: Target,
-        result: Result<Wrote, Failed>,
+        result: Result<Wrote, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -543,31 +503,31 @@ impl Workspace {
                 Ok(Wrote::Created {
                     id,
                     markdown,
+                    revision,
                     follows,
                     title,
                 }),
             ) => {
                 // A closed tab's document is in the Vault all the same.
-                if self.took_created(tab, id, markdown, follows, title, cx) {
+                let created = (id, markdown, revision);
+                if self.took_created(tab, created, follows, title, cx) {
                     // Typing went on while it was created.
                     self.autosave(tab, window, cx);
                 }
             }
-            (_, Ok(Wrote::Saved(captured))) => {
-                if let Some(project) = &captured.project {
-                    self.document_writer.projects_saving.remove(&project.id);
+            (_, Ok(Wrote::Saved(captured, Some(revision)))) => {
+                self.commit_captured(&captured, revision, cx)
+            }
+            (target, Ok(Wrote::Project { stored, failed })) => {
+                if let Some(stored) = stored {
+                    self.project_written(*stored, cx);
                 }
-                self.commit_captured(&captured, cx)
+                if let Some(error) = failed {
+                    self.save_failed(&target, error, window, cx);
+                }
             }
             (_, Ok(_)) => {}
-            (target, Err(Failed { error, captured })) => {
-                if let Some(project) = captured.as_ref().and_then(|c| c.project.as_ref()) {
-                    self.document_writer.projects_saving.remove(&project.id);
-                    // Written again by the next write of it, or the quit.
-                    self.project_ui.mark_unwritten(&project.id);
-                }
-                self.save_failed(&target, error, window, cx);
-            }
+            (target, Err(error)) => self.save_failed(&target, error, window, cx),
         }
         self.advance_writer(window, cx);
     }
@@ -577,8 +537,7 @@ impl Workspace {
     pub(super) fn took_created(
         &mut self,
         tab: u64,
-        id: VaultId,
-        markdown: String,
+        (id, markdown, revision): (VaultId, String, u64),
         follows: bool,
         title: String,
         cx: &mut Context<Self>,
@@ -587,12 +546,21 @@ impl Workspace {
             return false;
         };
         let document = DocumentId::Vault(id.clone());
-        view.update(cx, |view, cx| {
+        let vault = self.vault.vault().cloned();
+        // A review whose names didn't join keeps naming in memory: its
+        // write fails saying so (`vault_save`), and the next one joins
+        // them again (`capture`).
+        let _joined = view.update(cx, |view, cx| {
             if view.session.document.id().is_none() {
-                view.session.document = Document::in_vault(id.clone(), markdown);
+                view.session.document = Document::in_vault(id.clone(), markdown, revision);
                 view.session.name = Some(title);
                 view.session.follows_first_line = follows;
                 cx.notify();
+            }
+            // Before its first write: its names go where its text does.
+            match &vault {
+                Some(vault) => view.join_vault(vault, id.as_str(), cx),
+                None => Ok(()),
             }
         });
         self.tabs.set_document(tab, Some(document));
@@ -628,9 +596,7 @@ impl Workspace {
             Self::quit_cancelled(cx);
             crate::shelf::menu_bar::reveal_if_hidden(window, cx);
         }
-        if let Target::Project(id) = target {
-            // Written again by the next write of it, or the next quit.
-            self.project_ui.mark_unwritten(id);
+        if let Target::Project(id, _) = target {
             let name = (self.projects.project(id)).map_or_else(String::new, |p| p.name.clone());
             self.notices.post(text::project_not_saved(&name, &error));
             return;
@@ -672,8 +638,9 @@ impl Workspace {
     /// 0130): its names join its Project first, which may renumber an alias
     /// the Project retired in its text, and only then its text, review and
     /// names are read. The window's copy of its Project comes along while
-    /// its names wait to be written. `fold`: fold its names even when no
-    /// change waits for its fold (moves, deletes, exports and the quit).
+    /// its names wait to be written. `fold`: its names still being found
+    /// are found now and its Project takes them (moves, deletes, exports
+    /// and the quit).
     /// `None` when there is nothing to write.
     pub(in crate::workspace) fn capture(
         &mut self,
@@ -694,25 +661,18 @@ impl Workspace {
             }
             document
         };
-        let waiting = view.update(cx, |view, cx| {
-            if fold {
-                view.find_names_now(cx);
-            }
-            view.take_project_save()
-        });
-        if fold || waiting {
-            self.fold_into_project(id, cx)?;
+        // A first write whose names did not join its table: they try
+        // again before each write.
+        if let Some(vault) = self.vault.vault().cloned() {
+            view.update(cx, |view, cx| {
+                if view.pii.memory_names().is_some() {
+                    let _ = view.join_vault(&vault, document.as_str(), cx);
+                }
+            });
         }
-        let link = (view.read(cx).project.link()).map(|link| link.id.clone());
-        let project = link
-            .filter(|project| {
-                self.project_ui.is_unwritten(project)
-                    || self.document_writer.has(&Target::Project(project.clone()))
-            })
-            .and_then(|project| self.projects.project(&project).cloned())
-            .map(Box::new);
-        if let Some(project) = &project {
-            self.project_ui.take_unwritten(&project.id);
+        if fold {
+            view.update(cx, |view, cx| view.find_names_now(cx));
+            self.member_changed(id, cx);
         }
         let save = {
             let view = view.read(cx);
@@ -729,15 +689,22 @@ impl Workspace {
         };
         let captured = Captured {
             document,
-            project,
+            tab: id,
             save,
         };
         Ok(captured.writes().then_some(captured))
     }
 
     /// What `captured` wrote is the Vault's now: every tab showing its
-    /// document learns it.
-    pub(super) fn commit_captured(&mut self, captured: &Captured, cx: &mut Context<Self>) {
+    /// document learns it. Only the tab it was read from, and one showing
+    /// the same text, take its revision: another with other text would
+    /// write over it unseen (#1732).
+    pub(super) fn commit_captured(
+        &mut self,
+        captured: &Captured,
+        revision: u64,
+        cx: &mut Context<Self>,
+    ) {
         let Some(save) = &captured.save else {
             return;
         };
@@ -753,6 +720,9 @@ impl Workspace {
             }
             self.tabs.unsaved.remove(&tab);
             let member = view.update(cx, |view, cx| {
+                if tab == captured.tab || *view.editor.read(cx).text() == save.markdown {
+                    view.session.document.revision = revision;
+                }
                 view.session.document.saved = save.markdown.clone();
                 view.session.document.review = save.review.clone();
                 view.session.document.ready = save.ready;
@@ -767,7 +737,7 @@ impl Workspace {
             // A Not a name its saved text no longer restores leaves the
             // Project now.
             if member {
-                self.project_changed(tab, cx);
+                self.member_changed(tab, cx);
             }
         }
     }
@@ -785,16 +755,13 @@ impl Workspace {
             return Ok(());
         };
         match write_captured(vault, &captured) {
-            Ok(()) => {
-                self.commit_captured(&captured, cx);
+            Ok(written) => {
+                if let Some(revision) = written {
+                    self.commit_captured(&captured, revision, cx);
+                }
                 Ok(())
             }
-            Err(error) => {
-                if let Some(project) = &captured.project {
-                    self.project_ui.mark_unwritten(&project.id);
-                }
-                Err(TabWriteError::Write(error))
-            }
+            Err(error) => Err(TabWriteError::Write(error)),
         }
     }
 
@@ -812,7 +779,8 @@ impl Workspace {
         let title = new.title.clone();
         let created = vault.create_document(new).map_err(|e| e.to_string())?;
         let document = VaultId::parse(&created.id).ok_or_else(|| text::INVALID_ID.to_string())?;
-        self.took_created(id, document, created.markdown, follows, title, cx);
+        let created = (document, created.markdown, created.revision);
+        self.took_created(id, created, follows, title, cx);
         Ok(())
     }
 

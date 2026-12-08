@@ -15,6 +15,14 @@ pub struct Step {
     pub after: Arc<str>,
     pub category: Category,
     pub predecessor: Option<Arc<Step>>,
+    /// The name whose wording `original` is, as the door numbered it when
+    /// this step was taken: what a save by name restores it to, even once
+    /// that name is forgotten. Kept in memory only; format 2 does not
+    /// write it.
+    pub name: Option<crate::names::NameRef>,
+    /// `name` is its pinned mention's, not its wording's: a later step
+    /// carries it whatever its wording's name becomes (#1653).
+    pub pinned: bool,
 }
 impl Step {
     pub fn original(&self) -> &str {
@@ -25,12 +33,25 @@ impl Step {
             .as_ref()
             .map_or(&self.before, |step| step.original_shared())
     }
+    /// This step taken from another first wording: the same renames since
+    /// (#1732).
+    pub(crate) fn over(&self, original: Arc<str>) -> Arc<Self> {
+        let mut step = self.clone();
+        match &self.predecessor {
+            Some(predecessor) => step.predecessor = Some(predecessor.over(original)),
+            None => step.before = original,
+        }
+        Arc::new(step)
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Assignment {
     pub id: u64,
     pub range: Range<usize>,
     pub identity: u64,
+    /// The name its mention's wording took when it was pinned: what its
+    /// occurrence is saved under once applied (#1653).
+    pub name: Option<crate::names::NameRef>,
 }
 /// One replacement in a source-sorted batch: `before` is the current text at
 /// `range`, `after` the alias recorded for `identity`.
@@ -42,7 +63,9 @@ pub struct ReplacementPlan {
     pub category: Category,
     pub identity: u64,
 }
-type StepKey = (Arc<str>, Arc<str>, Category, usize, u64);
+/// A step's name, read before it is prepared, and whether it is a pin's.
+pub(crate) type StepName = (Option<crate::names::NameRef>, bool);
+type StepKey = (Arc<str>, Arc<str>, Category, usize, u64, StepName);
 #[derive(Clone, Debug)]
 pub struct Applied {
     pub id: u64,
@@ -110,6 +133,32 @@ pub(super) fn rebase<T>(
     *items = kept;
     removed
 }
+/// `range` across sorted `edits`: shifted by those before it, carried to
+/// what replaced it by one of exactly it; inside a wider one, at the same
+/// offset from its start, where its text may have stayed (the caller
+/// checks it did, Codex on #1699); none when one cuts across it.
+fn carry(range: Range<usize>, edits: &[SourceEdit]) -> Option<Range<usize>> {
+    let mut delta = 0isize;
+    for edit in edits {
+        if edit.range == range {
+            let start = range.start.saturating_add_signed(delta);
+            return Some(start..start + edit.new_len);
+        }
+        if edit.range.end <= range.start {
+            delta += edit.new_len as isize - edit.range.len() as isize;
+        } else if edit.range.start <= range.start && range.end <= edit.range.end {
+            let offset = range.start - edit.range.start;
+            (offset + range.len() <= edit.new_len).then_some(())?;
+            let start = edit.range.start.saturating_add_signed(delta) + offset;
+            return Some(start..start + range.len());
+        } else if edit.range.start < range.end {
+            return None;
+        } else {
+            break;
+        }
+    }
+    Some(range.start.saturating_add_signed(delta)..range.end.saturating_add_signed(delta))
+}
 fn merge<T>(items: &mut Vec<T>, added: Vec<T>, key: impl Fn(&T) -> usize) {
     if added.is_empty() {
         return;
@@ -168,7 +217,7 @@ impl Tracking {
                         .any(|a| a.identity == id)
             })
     }
-    pub(crate) fn forget_identity(&mut self, id: u64) {
+    pub(crate) fn forget_identity(&mut self, id: u64, keep_applied: bool) {
         let keep = |applied: &Applied| {
             let mut step = Some(applied.step.as_ref());
             while let Some(current) = step {
@@ -179,14 +228,21 @@ impl Tracking {
             }
             true
         };
-        self.applied.retain(keep);
+        if !keep_applied {
+            self.applied.retain(keep);
+        }
         self.assignments
             .retain(|assignment| assignment.identity != id);
         self.exclusions
             .retain(|excluded| excluded.identity != Some(id));
         for delta in self.journal.values_mut() {
-            delta.removed.retain(keep);
-            delta.added.retain(keep);
+            // Kept, its replaced occurrences stay in every state: Undo and
+            // Redo carry them as they carry the text, so a travel's
+            // render finds them (#1698; Codex on #1708).
+            if !keep_applied {
+                delta.removed.retain(keep);
+                delta.added.retain(keep);
+            }
             delta
                 .removed_keeps
                 .retain(|excluded| excluded.identity != Some(id));
@@ -235,6 +291,10 @@ impl Tracking {
         self.lookup.clear();
         self.lookup
             .extend(self.applied.iter().enumerate().map(|(i, o)| (o.id, i)));
+    }
+    /// The editor history state it follows now.
+    pub(crate) fn current(&self) -> Option<u64> {
+        self.current
     }
     pub fn matches_history(&self, history: u64) -> bool {
         self.current == Some(history)
@@ -362,7 +422,12 @@ impl Tracking {
         }
         for mention in &removed {
             if let Some(identity) = mention.identity {
-                self.commit_assignment(self.current.unwrap_or(0), mention.range.clone(), identity);
+                self.commit_assignment(
+                    self.current.unwrap_or(0),
+                    mention.range.clone(),
+                    identity,
+                    None,
+                );
             }
         }
         removed
@@ -395,7 +460,14 @@ impl Tracking {
                     removed_keeps,
                     ..Default::default()
                 };
+                // A state another still leaves from (one Redo reaches,
+                // after an edit outside Undo) stays: composing it away
+                // would cut that state off (Codex on #1709, finding 1).
+                let left = |journal: &HashMap<u64, Delta>| {
+                    journal.values().any(|delta| delta.before == change.before)
+                };
                 if !transaction.retained.contains(&change.before)
+                    && !left(&self.journal)
                     && let Some(previous) = self.journal.get(&change.before)
                     && previous.edits.len() == 1
                     && delta.edits.len() == 1
@@ -439,6 +511,17 @@ impl Tracking {
     }
     fn travel(&mut self, target: u64) {
         let current = self.current.unwrap_or(target);
+        // A state on another branch (a correction made in place of a state
+        // Undo reached, #1697) is reached through the state both came
+        // from: back to it, then forward.
+        if let Some(common) = self.common_ancestor(current, target)
+            && common != current
+            && common != target
+        {
+            self.travel(common);
+            self.travel(target);
+            return;
+        }
         let mut path = Vec::new();
         let mut at = current;
         while at != target {
@@ -521,12 +604,66 @@ impl Tracking {
         }
         self.current = Some(target);
     }
+    /// `range` of state `from`'s text, where it lies in the current state's,
+    /// through the state both came from; none once an edit cut into it or
+    /// a line leaves the journal. An edit of exactly `range` carries it to
+    /// what replaced it (#1698).
+    pub(crate) fn carried(&self, from: u64, range: Range<usize>) -> Option<Range<usize>> {
+        let to = self.current?;
+        let common = self.common_ancestor(from, to)?;
+        let mut range = range;
+        let mut at = from;
+        while at != common {
+            let delta = self.journal.get(&at)?;
+            range = carry(range, &inverse_edits(&delta.edits))?;
+            at = delta.before;
+        }
+        let mut path = Vec::new();
+        let mut at = to;
+        while at != common {
+            path.push(at);
+            at = self.journal.get(&at)?.before;
+        }
+        for id in path.into_iter().rev() {
+            range = carry(range, &self.journal.get(&id)?.edits)?;
+        }
+        Some(range)
+    }
+    /// The latest state `a` and `b` both came from, as the journal has
+    /// them; none when either's line leaves it.
+    fn common_ancestor(&self, a: u64, b: u64) -> Option<u64> {
+        let line = |from: u64| {
+            let mut line = vec![from];
+            let mut at = from;
+            while let Some(delta) = self.journal.get(&at) {
+                if line.len() > self.journal.len() {
+                    break;
+                }
+                at = delta.before;
+                line.push(at);
+            }
+            line
+        };
+        let theirs: HashSet<u64> = line(a).into_iter().collect();
+        line(b).into_iter().find(|at| theirs.contains(at))
+    }
     fn prune(&mut self, retained: &[u64]) {
+        // Each retained state's line is kept down to the state they all
+        // came from: on one line the oldest retained, across the branches
+        // corrections make (#1697, #1698) one older still.
         let oldest = retained.iter().copied().min().unwrap_or(0);
+        let shared = (retained.iter().copied())
+            .try_fold(None::<u64>, |shared, id| match shared {
+                None => Some(Some(id)),
+                Some(at) => self.common_ancestor(at, id).map(Some),
+            })
+            .flatten()
+            .filter(|shared| *shared <= oldest)
+            .unwrap_or(oldest);
         let mut live = HashSet::new();
         for &id in retained {
             let mut at = id;
-            while at > oldest && live.insert(at) {
+            while at != shared && live.insert(at) {
                 let Some(delta) = self.journal.get(&at) else {
                     break;
                 };
@@ -536,19 +673,28 @@ impl Tracking {
         self.journal.retain(|id, _| live.contains(id));
     }
     /// Prepare before the text commit; captured predecessor is occurrence-specific.
-    pub(crate) fn prepare(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
+    /// Each plan's step takes the name `names` holds at its index, none
+    /// past its end.
+    pub(crate) fn prepare(
+        &mut self,
+        plans: &[ReplacementPlan],
+        names: &[StepName],
+    ) -> Vec<Applied> {
         let mut delta = 0isize;
         let mut steps: HashMap<StepKey, Arc<Step>> = HashMap::new();
         plans
             .iter()
-            .map(|plan| {
+            .enumerate()
+            .map(|(at, plan)| {
                 let predecessor = self.at(&plan.range).map(|o| o.step.clone());
+                let (name, pinned) = names.get(at).cloned().unwrap_or_default();
                 let key = (
                     plan.before.clone(),
                     plan.after.clone(),
                     plan.category,
                     predecessor.as_ref().map_or(0, |s| Arc::as_ptr(s) as usize),
                     plan.identity,
+                    (name.clone(), pinned),
                 );
                 let step = steps
                     .entry(key)
@@ -559,6 +705,8 @@ impl Tracking {
                             after: plan.after.clone(),
                             category: plan.category,
                             predecessor,
+                            name,
+                            pinned,
                         })
                     })
                     .clone();
@@ -576,13 +724,32 @@ impl Tracking {
             })
             .collect()
     }
+    /// The pin of `range`, if any, saved under `name` from now on.
+    pub(crate) fn name_pin(&mut self, range: &Range<usize>, name: Option<crate::names::NameRef>) {
+        let index = self
+            .assignments
+            .partition_point(|a| a.range.start < range.start);
+        if let Some(pin) = self
+            .assignments
+            .get_mut(index)
+            .filter(|a| a.range == *range)
+        {
+            pin.name = name;
+        }
+    }
     pub(crate) fn assignment(&self, range: &Range<usize>) -> Option<&Assignment> {
         let index = self
             .assignments
             .partition_point(|a| a.range.start < range.start);
         self.assignments.get(index).filter(|a| a.range == *range)
     }
-    pub fn commit_assignment(&mut self, history: u64, range: Range<usize>, identity: u64) {
+    pub fn commit_assignment(
+        &mut self,
+        history: u64,
+        range: Range<usize>,
+        identity: u64,
+        name: Option<crate::names::NameRef>,
+    ) {
         let mut removed = Vec::new();
         self.assignments.retain(|a| {
             if a.range == range {
@@ -596,6 +763,7 @@ impl Tracking {
             id: self.id(),
             range,
             identity,
+            name,
         };
         if let Some(delta) = self.journal.get_mut(&history) {
             delta.removed_assignments.extend(removed);
@@ -605,10 +773,14 @@ impl Tracking {
     }
     /// Identity correction retains the original, rather than adding an alias as
     /// another restoration layer. Undo still retains the previous exact Step.
-    pub(crate) fn prepare_corrections(&mut self, plans: &[ReplacementPlan]) -> Vec<Applied> {
-        type CorrectionKey = (Arc<str>, Arc<str>, Category, u64);
+    pub(crate) fn prepare_corrections(
+        &mut self,
+        plans: &[ReplacementPlan],
+        names: &[StepName],
+    ) -> Vec<Applied> {
+        type CorrectionKey = (Arc<str>, Arc<str>, Category, u64, StepName);
         let mut shared: HashMap<CorrectionKey, Arc<Step>> = HashMap::new();
-        let added = self.prepare(plans);
+        let added = self.prepare(plans, names);
         added
             .into_iter()
             .map(|mut a| {
@@ -619,6 +791,7 @@ impl Tracking {
                         a.step.after.clone(),
                         a.step.category,
                         a.step.identity,
+                        (a.step.name.clone(), a.step.pinned),
                     );
                     a.step = shared
                         .entry(key)
@@ -629,6 +802,8 @@ impl Tracking {
                                 after: a.step.after.clone(),
                                 category: a.step.category,
                                 predecessor: None,
+                                name: a.step.name.clone(),
+                                pinned: a.step.pinned,
                             })
                         })
                         .clone();
