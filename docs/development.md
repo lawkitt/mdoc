@@ -11,12 +11,12 @@ first weeks.
   examples, since agents copy what they see.
 - No compat: no migrations, converters, `Legacy` variants, fallbacks or
   old-data tests. Wipe the dev profile.
-- Tests go through public surfaces (a crate's API, the FFI, the CLI, app
-  flows) and must cover privacy, document loss and the detection quality
-  gates; the rest is optional. A test a refactor breaks without changing
-  behaviour is deleted. Rust test code stays at or below the code it tests.
-- Cross-provider review covers privacy and data paths and rollups; a
-  finding that matters only with users is "moot".
+- No test by default: the profile's first two `rules` say when one is
+  written and what it may assert. Tests don't specify screens; renders and
+  design tokens do. A test a refactor breaks without changing behaviour is
+  deleted. Test code stays under half the product code.
+- Cross-provider review covers privacy and data paths; a finding that
+  matters only with users is "moot".
 - A rule added here removes one. A milestone ends with a removal item, done
   when net lines fell, and reports the median Queue time, the test-to-code
   ratio and this file's length.
@@ -48,8 +48,9 @@ choices. [privacy.md](privacy.md) is for users.
   stale, so delete it. History lives in git, PRs and issues.
 - **Specs: test or delete.** One rule per bullet, with at most one "because"
   clause, paths only where an agent must go, and no narration. A rule about
-  privacy, data loss or the Vault key that a test can pin becomes that test
-  and leaves the spec; a behaviour the code already shows leaves.
+  privacy, document loss or detection quality that a test can pin becomes
+  that test and leaves the spec; no other rule becomes a test, and a
+  behaviour the code already shows leaves.
 - **ADRs** record a choice that is hard to reverse, surprising without
   context and the result of a real trade-off. Template: title;
   `Status: Accepted, YYYY-MM-DD.`; Why; Rejected; Revisit when. A change
@@ -89,8 +90,8 @@ ideas, and each ticket is an issue
   must-fix items.
 - A bug enters the patch milestone when it gives wrong output, loses data or
   makes an action fail silently, and needs no design decision.
-- Finishing an item: its PR says `fixes #n` and adds a `changes/<slug>.md`
-  ([format](../changes/README.md)). Roadmap updates ride in it, never in a
+- Finishing an item: its PR says `fixes #n`; a change users can see adds a
+  `changes/<slug>.md` ([format](../changes/README.md)). Roadmap updates ride in it, never in a
   PR of their own.
 - Groom after each release and acceptance run: close the milestone, triage
   issues and fork upstreams, pick the next minor's items, merge green patch
@@ -175,8 +176,6 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
 - A change to a shared type, record format or core API has one owner on
   one branch and lands as a few large PRs, reviewed by area; other lanes
   take only independent work. A hub runs at most 3 lanes.
-- Waves and line caps end with milestone 21's last rollup
-  ([#1609](https://github.com/lawkitt/mdoc/issues/1609)).
 - A test quarantined by [ci.md](specs/ci.md#quarantine) gets an issue. The
   list is capped at 16: adding a test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).
@@ -199,22 +198,12 @@ gate = ["just lint", "cargo nextest run -p <each changed crate>"]
 merge_queue = true
 checks = ["lint (ubuntu)", "merge-gate"]
 rules = [
+  "Write no test unless the change touches a name leak, document or Vault loss, detection quality on a fixture, or a bug a user could hit (failing-first). Go through a public surface (an exported FFI object, `Vault`, `recognition::proposals`, a fixture, the real tab shell); never assert private items, intermediate state, call order, counters, copy, sizes or old formats. A review finding gets a test only on those grounds.",
+  "No new UI test or snapshot. What users see goes in a headless scene (desktop) or the agent's GUI or simulator check; keyboard, IME, appearance and accessibility too. The iOS smoke set holds at most 8 UI tests: adding one removes one.",
   "Never run the app against the real profile (`~/Library/Application Support/mdoc`, `%LOCALAPPDATA%\\mdoc`) or touch the real Keychain key; tests use injected stores, and a GUI row runs a debug build with `MDOC_DEV_PROFILE=<new scratch folder>`.",
   "Stop and report to the hub before adding a dependency, vendoring code, patching `vendor/` or a GPUI platform crate, or editing outside the item's area.",
   "Android code is frozen while its CI is paused (#1610): stop and report to the hub before editing `apps/android/**` or `scripts/android/**`.",
 ]
-
-# Retired after milestone 21's last rollup (Fleet, above).
-[wave]
-prefix = "wave/"
-max_prs = 8
-max_lines = 3000
-max_hours = 24
-checks = ["lint (ubuntu)", "merge-gate"]
-midwave = "`gh workflow run ci-desktop.yml --ref {wave} -f os=windows`"
-midwave_every = 3
-keep_days = 14
-trigger = "a hub run expecting 3 or more core or iOS-area PRs within a day"
 
 [disk]
 per_worktree_gib = 30
@@ -230,7 +219,7 @@ done_when = "headless renders of {what}, light and dark (the hosted desktop job 
 
 [bookkeeping]
 issue = "the PR body says `fixes #{number}`; no roadmap edit"
-fragment = "add `changes/{slug}.md`, or `changes/ios/{slug}.md` / `changes/android/{slug}.md` for one app, `changes/mobile/{slug}.md` for both (format in `changes/README.md`)"
+fragment = "only for a change users can see: add `changes/{slug}.md`, or `changes/ios/{slug}.md` / `changes/android/{slug}.md` for one app, `changes/mobile/{slug}.md` for both (format in `changes/README.md`)"
 
 [ci]
 scarce = { macos = { slots = 5, labels = ["macos-26", "xcode-27"] } }

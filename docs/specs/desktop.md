@@ -1,7 +1,7 @@
 # Desktop
 
 Rules of the macOS and Windows app that the code can't show; headless
-renders and flow tests specify the screens. Terms are in
+renders show the screens. Terms are in
 [CONTEXT.md](../../CONTEXT.md).
 
 ## Scope
