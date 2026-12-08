@@ -1,9 +1,8 @@
 # Mobile
 
 Rules for the iOS and Android apps. A rule or section marked iOS is iOS
-only; Android follows the rest as it reaches each screen. UI and snapshot
-tests specify each screen's layout and motion; iOS implementation rules are
-in `apps/ios/README.md`.
+only; Android follows the rest as it reaches each screen. iOS
+implementation rules are in `apps/ios/README.md`.
 
 ## Changing the UI
 
@@ -21,7 +20,7 @@ in `apps/ios/README.md`.
 - Every rule about documents, Projects, review, aliases, file names and restore
   lives in `crates/mdoc-ffi` or below: the app lays out what a snapshot says,
   never derives a review fact itself, and moves a rule it finds into the core.
-- View-model and snapshot tests run the real core over temporary storage
+- View-model tests run the real core over temporary storage
   with a fixed Vault key; there is no fake library or document session.
 - Test fakes and the fixed Vault key are never compiled into the app or the
   extension.
@@ -30,8 +29,6 @@ in `apps/ios/README.md`.
 - A review tap saves off the main thread once taps pause, because a save on
   the tap took longer than a frame; a crash before then loses those taps.
 - Every bug fix has a test that fails without it.
-- A fresh reviewer agent reviews every iOS PR, whether or not Codex is
-  available.
 
 ## Device and models
 
