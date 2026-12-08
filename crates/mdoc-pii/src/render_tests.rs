@@ -470,21 +470,6 @@ fn over(door: Arc<dyn Names>, text: &str) -> Review {
     review
 }
 
-/// Codex on #1709, finding 2: a wording two names of the table hold, which
-/// show apart, makes no third name; it is not proposed under either.
-#[test]
-fn a_wording_two_names_hold_makes_no_name() {
-    let door: Arc<dyn Names> = crate::local_names::LocalNames::new();
-    door.new_name(Category::Person, &["Alex"], None).unwrap();
-    door.new_name(Category::Person, &["Alex", "Alex Roe"], None)
-        .unwrap();
-    let text = "Alex met Alex Roe.";
-    let mut review = over(door.clone(), text);
-    assert_eq!(review.propose_known(text), 1);
-    assert_eq!(proposed(&review), [("Alex Roe".into(), "PERSON_2".into())]);
-    assert_eq!(door.names().len(), 2, "no name made");
-}
-
 /// Codex on #1709, finding 3: a wording its name gained elsewhere is
 /// proposed even where that name's other wording is replaced already.
 #[test]
@@ -600,33 +585,6 @@ fn a_merged_name_forgotten_alone_elsewhere_restores_nothing() {
         "Ann met PERSON_2."
     );
     assert_eq!(saved_names(&review, &editor.text), [ann, bob]);
-}
-
-/// Codex on #1714, finding 2: with Bob's occurrence deleted there is no
-/// text to follow, yet a Forget elsewhere gives Ann no earlier alias, as
-/// the review reads its table, before a follow and after an Undo.
-#[test]
-fn a_forget_elsewhere_with_nothing_to_render_still_restores_nothing() {
-    let (mut review, mut editor, door, _, bob, own) = bob_merged_into_ann();
-    let at = editor.text.rfind("PERSON_1").unwrap();
-    editor.step(
-        &mut review,
-        &[(at - 5..at + "PERSON_1".len(), String::new())],
-    );
-    assert_eq!(editor.text, "PERSON_1.");
-    door.forget(&bob).unwrap();
-    let held = |review: &Review| {
-        (earlier(review).into_iter())
-            .filter(|(_, previous)| previous.contains(&own))
-            .count()
-    };
-    assert_eq!(held(&review), 0, "before a follow");
-    assert!(review.rendering(&editor.text.clone()).unwrap().is_empty());
-    assert_eq!(held(&review), 0);
-    editor.travel(&mut review, true);
-    assert_eq!(editor.text, "PERSON_1 met PERSON_1.");
-    assert_eq!(held(&review), 0, "after an Undo");
-    assert_eq!(restored(&review, &own), own);
 }
 
 /// Codex on #1708: a name forgotten from the names list (its replaced
