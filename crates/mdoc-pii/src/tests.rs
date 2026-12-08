@@ -4124,6 +4124,28 @@ fn the_index_reads_its_names_wordings_from_the_door() {
     );
 }
 
+/// Review of #1626, finding 2: a review that leaves a shared door for
+/// another takes its own names there, not the other names of the first.
+#[test]
+fn a_review_takes_only_its_own_names_to_its_next_door() {
+    let first = crate::local_names::LocalNames::new();
+    let mut other = Review::default();
+    first.attach(&mut other);
+    (other.add_manual("Zed paid.", 0..3, Category::Person)).unwrap();
+    let mut review = Review::default();
+    first.attach(&mut review);
+    let ann = (review.add_manual("Ann signed.", 0..3, Category::Person)).unwrap();
+    let ann = review
+        .identity(review.variant_identity(ann).unwrap())
+        .unwrap()
+        .key
+        .clone();
+    let next = crate::local_names::LocalNames::new();
+    next.attach(&mut review);
+    assert!(next.name(&ann).is_some());
+    assert!(!(next.names().iter()).any(|name| name.wordings.iter().any(|(_, w)| &**w == "Zed")));
+}
+
 /// Review of #1626, findings 4 and 5: a rename to an alias another
 /// member's name holds is refused, but a name takes back its own earlier
 /// alias.

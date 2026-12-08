@@ -1180,6 +1180,74 @@ fn the_rules_alone_mark_an_email_address_and_leave_the_document_unscanned() {
     );
 }
 
+/// A document saved above the floor, unscanned, is saved Ready by its next
+/// save once the phone falls below it (timing the detector can put it
+/// there) and the user checked its names, with no change of its own;
+/// opened again, the same (review 3, item 48).
+#[test]
+fn a_document_saved_above_the_floor_is_ready_once_the_phone_falls_below_it() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let session = session("Ann Lee met Bob Hart.", "Letter");
+    let saved = session.save_into_vault(vault.clone()).unwrap();
+    let readiness = || vault.readiness(saved.id.clone()).unwrap();
+    assert_eq!(readiness(), crate::vault::Readiness::NotReviewed);
+    assert!(
+        session
+            .save_pending_into_vault(vault.clone())
+            .unwrap()
+            .is_none(),
+        "nothing owed above the floor"
+    );
+
+    session.set_no_name_finder(true);
+    // The rule pack runs, and finds nothing.
+    session.save_pending_into_vault(vault.clone()).unwrap();
+    assert_eq!(
+        readiness(),
+        crate::vault::Readiness::NotReviewed,
+        "below the floor, unchecked: still not Ready"
+    );
+    assert!(
+        session
+            .confirm_names_checked(session.snapshot().unwrap().text)
+            .unwrap()
+    );
+    assert!(
+        session
+            .save_pending_into_vault(vault.clone())
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(readiness(), crate::vault::Readiness::Ready);
+    assert!(
+        session
+            .save_pending_into_vault(vault.clone())
+            .unwrap()
+            .is_none(),
+        "saved once"
+    );
+
+    let (below, _) = reopened(&vault, &saved.id);
+    below.set_no_name_finder(true);
+    assert!(
+        below
+            .save_pending_into_vault(vault.clone())
+            .unwrap()
+            .is_none(),
+        "opened Ready: nothing owed"
+    );
+    let (above, _) = reopened(&vault, &saved.id);
+    assert!(
+        above
+            .save_pending_into_vault(vault.clone())
+            .unwrap()
+            .is_some(),
+        "above the floor again, the fingerprint goes"
+    );
+    assert_eq!(readiness(), crate::vault::Readiness::NotReviewed);
+}
+
 /// The key is the app's: 32 bytes, and another key's Vault never opens.
 #[test]
 fn a_vault_opens_only_with_its_key() {
@@ -1796,6 +1864,44 @@ fn a_move_or_a_first_join_takes_no_alias_a_member_holds_unsaved() {
     assert_ne!(joined.split(' ').next(), moved.split(' ').next());
 }
 
+/// Review of #1542, round 3, finding 7: a reply-only name a move brings
+/// takes no alias a member of the joined Project holds unsaved.
+#[test]
+fn a_moved_reply_only_name_takes_no_alias_a_member_holds_unsaved() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let project = vault.create_project("Lease".into()).unwrap();
+    let (_, one) = saved(&vault, Some(&project.id), "Ann Lee signed.", &[], "One");
+    let (first, _) = reopened(&vault, &one.id);
+    propose(&first, &["Ann Lee"]);
+    assert_eq!(first.replace_all().unwrap().text, "PERSON_1 signed.");
+    let (_, memo) = saved(&vault, None, "Bob Hart paid.", &["Bob Hart"], "Memo");
+    let store = vault.store();
+    store
+        .save_reply(mdoc_vault::NewReply {
+            owner: mdoc_vault::ReplyOwner::Document(memo.id.clone()),
+            title: "Reply".into(),
+            source_app: None,
+            markdown: "PERSON_1 agrees.".into(),
+        })
+        .unwrap();
+    // Its text no longer names Bob: he comes along for the reply only.
+    store
+        .update_document(&memo.id, |d| {
+            d.markdown = "Nothing here.".into();
+            d.review = None;
+        })
+        .unwrap();
+    vault
+        .move_document(memo.id.clone(), Some(project.id.clone()))
+        .unwrap();
+    let names = table(&vault, mdoc_vault::Owner::Project(project.id.clone()));
+    let (alias, _) = (names.iter())
+        .find(|(_, wordings)| wordings.split('|').any(|w| w == "Bob Hart"))
+        .expect("Bob comes along");
+    assert_ne!(alias, "PERSON_1");
+}
+
 /// #1671's review, finding 3: a Redo the names refuse that changes no
 /// text keeps the steps after it to redo: only a refused Undo puts its
 /// step where Redo would offer it again.
@@ -2183,6 +2289,41 @@ fn a_replaced_occurrence_over_two_words_is_refused_before_it_is_rewritten() {
             review.applied[0].range = alias.start..alias.end + " signed".len();
         })
         .unwrap();
+    let session = DocumentSession::new();
+    assert!(
+        session
+            .open_from_vault(vault.clone(), saved.id.clone())
+            .is_err()
+    );
+    let kept = vault.store().document(&saved.id).unwrap();
+    assert_eq!(kept.markdown, broken.markdown);
+    assert_eq!(kept.review, broken.review);
+}
+
+/// Codex on #1739, P2: a wording whose mentions read two texts as
+/// stored is refused, though the alias its name shows as now, rewritten
+/// over both, would make them agree.
+#[test]
+fn a_wording_whose_mentions_disagree_as_stored_is_refused_before_they_are_rewritten() {
+    let scratch = Scratch::new();
+    let vault = vault(&scratch);
+    let (_, saved) = saved(&vault, None, "Ann Lee signed.", &["Ann Lee"], "Letter");
+    let broken = (vault.store())
+        .update_document(&saved.id, |record| {
+            let review = record.review.as_mut().unwrap();
+            let alias = review.applied[0].range.clone();
+            let [wording] = &mut review.wordings[..] else {
+                panic!("one wording");
+            };
+            // "P" and "ERSON_1": one wording read as two texts.
+            let split = alias.start + 1;
+            wording.mentions = vec![alias.start..split, split..alias.end];
+        })
+        .unwrap();
+    let owner = mdoc_vault::Owner::Document(saved.id.clone());
+    let names = vault.store().names(&owner).unwrap();
+    let ann = mdoc_pii::names::Names::alias_holder(names.as_ref(), "PERSON_1").unwrap();
+    mdoc_pii::names::Names::rename(names.as_ref(), &ann, "CLIENT").unwrap();
     let session = DocumentSession::new();
     assert!(
         session

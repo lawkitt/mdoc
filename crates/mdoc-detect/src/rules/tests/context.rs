@@ -2527,3 +2527,39 @@ fn a_labelled_case_number_wins_over_the_models_guess_on_its_repeats() {
         pairs(&[("T20418893-0098", "BANK"), ("T20418893", "CASE")])
     );
 }
+
+/// Part of #364: New York's index number with its label glued to a tag or
+/// a header, its year in two digits too; the label and the tag stay
+/// outside.
+#[test]
+fn an_index_number_label_glued_to_a_tag_gives_its_case_number() {
+    for source in [
+        "NYSCEF DOC. NO. 9</u>INDEX NO. 60123/41",
+        "RECEIVED 05:03 PMINDEX NO. 60123/41",
+        "RECEIVED 05:03 AMINDEX NO. 60123/41",
+        "<u>INDEX NO.</u> 60123/41",
+        "<u>INDEX NO.</u>60123/41",
+        "<u>INDEX NO. 60123/41</u>",
+    ] {
+        assert_eq!(cases(source), ["60123/41"], "{source}");
+    }
+    // Glued to the label's letter, the rule finds the number, but the
+    // review takes whole words only.
+    let source = "Index Number60123/2041";
+    let found: Vec<&str> = pack()
+        .context(source)
+        .into_iter()
+        .map(|d| &source[d.range])
+        .collect();
+    assert_eq!(found, ["60123/2041"]);
+    assert!(cases(source).is_empty());
+    for source in [
+        "PRICEINDEX NO. 2031/12",
+        "WHOLESALE PRICEINDEX NO. 60123/41, baseline 100",
+        "<u>WHOLESALE PRICEINDEX NO.</u>60123/41, baseline 100",
+        "Index Number of prices 60123",
+        "INDEX NO.</u> page 60123",
+    ] {
+        assert!(cases(source).is_empty(), "{source}");
+    }
+}

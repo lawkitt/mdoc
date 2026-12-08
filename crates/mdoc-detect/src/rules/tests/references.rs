@@ -206,6 +206,30 @@ fn established_series_keep_names_and_unexplained_members() {
     }
 }
 
+#[test]
+fn party_codes_use_the_decoded_document_and_keep_other_categories() {
+    let source = "Mrs Penrow (&ldquo;C1&rdquo;).\n(a) C1’s trustees; C3—C5; staff C1.";
+    assert_eq!(
+        shown(
+            source,
+            &[("(a) C1’s trustees", "organization"), ("C3—C5", "person")]
+        ),
+        []
+    );
+    let raw = [crate::RawEntity {
+        start: source.rfind("C1").unwrap(),
+        end: source.rfind("C1").unwrap() + 2,
+        label: "national_id_number".into(),
+        score: 0.8,
+        text: "C1".into(),
+    }];
+    assert!(
+        crate::correct(source, &raw)
+            .iter()
+            .any(|d| d.category == Category::Identity)
+    );
+}
+
 /// US and UK citations are no identifiers, addresses or names: reporter,
 /// Westlaw and law-report citations, codes and their abbreviations,
 /// sections, the record and a form's outline letter (guide rule 8,
@@ -777,6 +801,108 @@ fn citation_parts_follow_up_probes() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Case, wrapping and an independently recognized trading name all
+/// protect a company's short name; uncertainty keeps it (g1 finding 3).
+#[test]
+fn citation_parts_keep_company_casing_wraps_and_trading_names() {
+    for (source, full, short_n, expected_full) in [
+        (
+            "CHAPTER 11 LTD supplied the books. Chapter 11 refused a refund.",
+            "CHAPTER 11 LTD",
+            0,
+            "CHAPTER 11 LTD",
+        ),
+        (
+            "Chapter 11 Books supplied the books. Chapter 11 refused a refund.",
+            "Chapter 11 Books",
+            1,
+            "Chapter 11 Books",
+        ),
+        (
+            "Chapter 11\nLtd supplied the books. Chapter 11 refused a refund.",
+            "Chapter 11\nLtd",
+            1,
+            "Chapter 11",
+        ),
+        (
+            "Chapter 11 LLC supplied the books. Chapter 11 refused repayment.",
+            "Chapter 11 LLC",
+            1,
+            "Chapter 11 LLC",
+        ),
+        // Affirmative reference cues still defer to independent
+        // company evidence, including a later model-only trading name.
+        (
+            "CHAPTER 11 LTD supplied the books. See Chapter 11.",
+            "CHAPTER 11 LTD",
+            0,
+            "CHAPTER 11 LTD",
+        ),
+        (
+            "Chapter 11\nLtd supplied the books. See Chapter 11.",
+            "Chapter 11\nLtd",
+            1,
+            "Chapter 11",
+        ),
+        (
+            "Chapter 11 Books supplied the books. See Chapter 11.",
+            "Chapter 11 Books",
+            1,
+            "Chapter 11 Books",
+        ),
+    ] {
+        assert_eq!(
+            shown_at(
+                source,
+                &[
+                    (full, 0, "organization"),
+                    ("Chapter 11", short_n, "organization")
+                ]
+            ),
+            pairs(&[(expected_full, "ORG"), ("Chapter 11", "ORG")]),
+            "{source}"
+        );
+    }
+    assert_eq!(
+        shown(
+            "The books were supplied by Chapter 11. Chapter 11 refused a refund.",
+            &[("Chapter 11", "organization")]
+        ),
+        pairs(&[("Chapter 11", "ORG"), ("Chapter 11", "ORG")])
+    );
+    for source in [
+        "The applicant trades as Section IV.",
+        "Chapter 11.",
+        "Chapter 11 governs repayment.",
+    ] {
+        let name = if source.contains("Section") {
+            "Section IV"
+        } else {
+            "Chapter 11"
+        };
+        assert_eq!(
+            shown(source, &[(name, "organization")]),
+            pairs(&[(name, "ORG")]),
+            "{source}"
+        );
+    }
+    let source = "See Chapter 11. Chapter 11 Books supplied the books.";
+    assert_eq!(
+        shown_at(
+            source,
+            &[
+                ("Chapter 11", 0, "organization"),
+                ("Chapter 11 Books", 0, "organization")
+            ]
+        ),
+        pairs(&[("Chapter 11", "ORG"), ("Chapter 11 Books", "ORG")])
+    );
+    let source = "C.F.R. LLC supplied the books. See C.F.R.";
+    // Source evidence matching must accept punctuation belonging to
+    // the short spelling, independently of category shape filters.
+    assert!(pack().company_short_name(source, "C.F.R."));
+}
+
 /// A shared given name and punctuation prove no document label, and
 /// an attendance time is no pinpoint (g1 finding 4).
 #[test]
@@ -1297,6 +1423,91 @@ fn cited_cases_leave_the_case_at_hands_people() {
         ),
         []
     );
+}
+
+/// Unicode spaces and line breaks cannot hide a sentence boundary (r5).
+#[test]
+fn cited_sentence_boundaries_accept_unicode_whitespace() {
+    for space in [
+        " ", "\u{00a0}", "\u{1680}", "\u{2000}", "\u{2001}", "\u{2002}", "\u{2003}", "\u{2004}",
+        "\u{2005}", "\u{2006}", "\u{2007}", "\u{2008}", "\u{2009}", "\u{200a}", "\u{202f}",
+        "\u{205f}", "\u{3000}", "\t", "\n", "\r\n",
+    ] {
+        for citation in [
+            "Pellam v. Ostrand, 912 F.3d 455, controls.",
+            "Pellam, 912 F.3d at 460, controls.",
+        ] {
+            let source = format!("The witness was Ivo Harrow Jr.{space}{citation}");
+            assert_eq!(
+                shown(&source, &[("Ivo Harrow", "person"), ("Pellam", "person")]),
+                pairs(&[("Ivo Harrow", "PERSON")]),
+                "{source:?}"
+            );
+        }
+    }
+    let source = "The witness was Ivo Harrow Jr.\u{00a0}Pellam v. Ostrand, 912 F.3d 455.";
+    assert_eq!(
+        shown(source, &[("Ivo Harrow", "person")]),
+        pairs(&[("Ivo Harrow", "PERSON")])
+    );
+}
+
+/// A caption protects both parties when a party or reporter wraps (r7).
+#[test]
+fn wrapped_citation_bearing_captions_keep_both_parties() {
+    for caption in [
+        "Ivo Harrow v.\nQuillon Ltd, 912 F.3d 455 (9th Cir. 2031)",
+        "Ivo Harrow\nv. Quillon Ltd, 912 F.3d 455 (9th Cir. 2031)",
+        "Ivo Harrow\nv.\nQuillon Ltd, 912 F.3d 455 (9th Cir. 2031)",
+        "Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch)",
+    ] {
+        let source = format!("{caption}\n\nOpinion");
+        assert_eq!(
+            shown(
+                &source,
+                &[("Ivo Harrow", "person"), ("Quillon Ltd", "organization")]
+            ),
+            pairs(&[("Ivo Harrow", "PERSON"), ("Quillon Ltd", "ORG")]),
+            "{source}"
+        );
+    }
+}
+
+/// Prose identifying the decision under review protects all its parties (r7).
+#[test]
+fn decisions_under_review_keep_the_case_at_hands_parties() {
+    let parties = &[("Ivo Harrow", "person"), ("Quillon Ltd", "organization")];
+    let expected = pairs(&[("Ivo Harrow", "PERSON"), ("Quillon Ltd", "ORG")]);
+    let citation = "Ivo Harrow v. Quillon Ltd\n[2024] EWHC 12 (Ch).";
+    let source = format!("The judgment under appeal is {citation}");
+    assert_eq!(shown(&source, parties), expected, "{source}");
+    for phrase in [
+        "under appeal",
+        "appealed from",
+        "appeal from",
+        "the decision below",
+        "the judgment below",
+        "the order below",
+        "on appeal from",
+        "the court below",
+        "this appeal",
+        "the present case",
+        "the instant case",
+        "this case",
+        "this action",
+    ] {
+        for phrase in [phrase.to_owned(), phrase.to_uppercase()] {
+            let source = format!("We identify {phrase} as {citation}");
+            assert_eq!(shown(&source, parties), expected, "{source}");
+        }
+    }
+    // The window counts characters, including multibyte ones, and
+    // includes a phrase starting exactly 60 characters before the case.
+    let source = format!("under appeal{} {citation}", "é".repeat(47));
+    assert_eq!(shown(&source, parties), expected, "{source}");
+    // A phrase outside that window does not establish the case at hand.
+    let source = format!("under appeal{} {citation}", "é".repeat(48));
+    assert_eq!(shown(&source, parties), [], "{source}");
 }
 
 /// A document's citation-bearing caption protects its parties everywhere.

@@ -521,6 +521,41 @@ fn a_table_that_does_not_open_is_damaged() {
 }
 
 #[test]
+fn a_door_whose_owner_or_document_went_is_gone() {
+    let (_temp, vault, project, document) = vault();
+    let owner = Owner::Project(project.clone());
+    let review = vault.names_of(&document, &owner).unwrap();
+    let a = named(&*review, Category::Person, "Ann");
+    // Its document left: the review's door is gone, the list's is not.
+    vault.move_document(&document, None).unwrap();
+    assert_eq!(review.rename(&a, "Client"), Err(NameError::Gone));
+    assert!(vault.names_of(&document, &owner).is_err());
+    let names = vault.names(&owner).unwrap();
+    names.rename(&a, "Client").unwrap();
+    // An Unfiled owner filed since is gone.
+    let unfiled = Owner::Document(document.clone());
+    let own = vault.names_of(&document, &unfiled).unwrap();
+    named(&*own, Category::Person, "Bo");
+    vault.move_document(&document, Some(&project)).unwrap();
+    assert_eq!(own.rename(&a, "Bo"), Err(NameError::Gone));
+    assert!(matches!(
+        vault.names(&unfiled),
+        Err(VaultError::NotFound { .. })
+    ));
+    // A document of another Project is not this owner's.
+    let elsewhere = (vault.create_project(NewProject::default()).unwrap()).id;
+    let stranger = self::document(&vault, Some(&elsewhere));
+    assert!(matches!(
+        vault.names_of(&stranger, &owner),
+        Err(VaultError::NotFound { .. })
+    ));
+    assert!(matches!(
+        vault.names_of("../x", &owner),
+        Err(VaultError::InvalidId)
+    ));
+}
+
+#[test]
 fn a_table_goes_with_its_owner() {
     let (temp, vault, project, _) = vault();
     let root = temp.path().join("vault");

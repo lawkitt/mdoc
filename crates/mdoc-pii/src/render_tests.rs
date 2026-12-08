@@ -587,6 +587,33 @@ fn a_merged_name_forgotten_alone_elsewhere_restores_nothing() {
     assert_eq!(saved_names(&review, &editor.text), [ann, bob]);
 }
 
+/// Codex on #1714, finding 2: with Bob's occurrence deleted there is no
+/// text to follow, yet a Forget elsewhere gives Ann no earlier alias, as
+/// the review reads its table, before a follow and after an Undo.
+#[test]
+fn a_forget_elsewhere_with_nothing_to_render_still_restores_nothing() {
+    let (mut review, mut editor, door, _, bob, own) = bob_merged_into_ann();
+    let at = editor.text.rfind("PERSON_1").unwrap();
+    editor.step(
+        &mut review,
+        &[(at - 5..at + "PERSON_1".len(), String::new())],
+    );
+    assert_eq!(editor.text, "PERSON_1.");
+    door.forget(&bob).unwrap();
+    let held = |review: &Review| {
+        (earlier(review).into_iter())
+            .filter(|(_, previous)| previous.contains(&own))
+            .count()
+    };
+    assert_eq!(held(&review), 0, "before a follow");
+    assert!(review.rendering(&editor.text.clone()).unwrap().is_empty());
+    assert_eq!(held(&review), 0);
+    editor.travel(&mut review, true);
+    assert_eq!(editor.text, "PERSON_1 met PERSON_1.");
+    assert_eq!(held(&review), 0, "after an Undo");
+    assert_eq!(restored(&review, &own), own);
+}
+
 /// Codex on #1708: a name forgotten from the names list (its replaced
 /// occurrences kept, its door's Forget) shows in clear after no
 /// Undo or Redo: each one's render puts its alias back (#1698).
