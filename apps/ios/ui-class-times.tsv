@@ -6,17 +6,21 @@
 # it. Written by scripts/ios/ios-ui-class-times.py; the nightly refreshes it
 # (scripts/ios/ios-ui-class-times.sh), replacing a row only with 3 parts or more.
 # A class missing here counts as the median.
-DeviceBelowFloorUITests	0	22
-DeviceLongJobsUITests	0	22
-EditModeUITests	168	25
-HandOffRefusalUITests	254	1
-IdentitiesGesturesUITests	315	23
-IdentitiesHeaderUITests	144	23
-IdentitiesSelectUITests	68	23
-NamesCheckedUITests	240	1
-NewDocumentUITests	62	25
-OriginalChromeUITests	78	22
-ReadyChecksUITests	66	1
-ReviewFlowUITests	80	1
-SelectionCopyUITests	227	1
-SurveyUITests	2	22
+DeviceBelowFloorUITests	0	127
+DeviceLongJobsUITests	0	127
+DeviceRestoreUITests	0	129
+EditModeUITests	206	128
+HandOffRefusalUITests	260	96
+IdentitiesGesturesUITests	268	139
+IdentitiesHeaderUITests	104	129
+IdentitiesSelectUITests	54	132
+NamesCheckedUITests	226	65
+NewDocumentUITests	91	130
+NotesPromoteUITests	76	126
+OriginalChromeUITests	93	129
+ProjectNamesUITests	73	5
+ProjectPageUITests	238	125
+ReadyChecksUITests	112	104
+ReviewFlowUITests	65	127
+SelectionCopyUITests	389	84
+SurveyUITests	2	129
