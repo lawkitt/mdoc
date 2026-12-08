@@ -27,18 +27,47 @@ enum UITestSeed {
     }
 
     static func run(_ file: URL, in app: AppModel) {
+        Task { await importSeed(file, in: app, into: nil) }
+    }
+
+    /// `file` imported into `project` (`nil`: Unfiled) and scanned.
+    private static func importSeed(_ file: URL, in app: AppModel, into project: ProjectID?) async {
+        let title = file.deletingPathExtension().lastPathComponent
+        guard let source = source(file, storage: app.storage),
+              let session = try? app.library.importDocument(
+                PendingImport(source: source, suggestedTitle: title), title: title, into: project),
+              let model = try? app.documents.open(session.id) else { return }
+        await model.recognize()
+        // A scan waits here for its OCR model.
+        if model.snapshot.phase == .unscanned {
+            await model.findNames()
+        }
+        app.library.refresh()
+    }
+
+    static let keeperProject = "Keeper check"
+    static let keeperNote = "Contact note"
+
+    /// The hand-off refusal's UI test (`MDOC_SEED_KEEPER=1`): `file`
+    /// imported into a Project beside a note that replaced the
+    /// agreement's email. A Keep of a wording is excused only while no
+    /// other document of its Project replaces it (names-saved.md, "What a
+    /// document may send written out"), so the agreement's Keep leaves
+    /// that known name written out.
+    static func seedKeeper(_ file: URL, in app: AppModel) {
         Task {
-            let title = file.deletingPathExtension().lastPathComponent
-            guard let source = source(file, storage: app.storage),
-                  let session = try? app.library.importDocument(
-                    PendingImport(source: source, suggestedTitle: title), title: title, into: nil),
+            guard let library = app.core.library as? RealLibrary,
+                  let created = try? library.vault.createProject(name: keeperProject) else { return }
+            let project = ProjectID(rawValue: created.id)
+            let text = "Write to maya.bennett@example.com about the agreement."
+            guard let session = try? app.library.importDocument(
+                    PendingImport(source: .text(text), suggestedTitle: keeperNote), title: keeperNote, into: project),
                   let model = try? app.documents.open(session.id) else { return }
             await model.recognize()
-            // A scan waits here for its OCR model.
-            if model.snapshot.phase == .unscanned {
-                await model.findNames()
-            }
-            app.library.refresh()
+            await model.findNames()
+            model.replaceAllPending()
+            app.saveChanges()
+            await importSeed(file, in: app, into: project)
         }
     }
 
