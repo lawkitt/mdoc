@@ -4,6 +4,7 @@ use crate::{
     DocumentOrigin, NewDocument, NewProject, ProjectDocuments, SourceKind, Vault,
     manifest::names_path,
 };
+use mdoc_pii::names::NameStepKind;
 
 const KEY: [u8; 32] = [7; 32];
 
@@ -22,6 +23,11 @@ fn named(door: &dyn Names, category: Category, wording: &str) -> NameId {
 
 fn alias(door: &dyn Names, id: &str) -> String {
     door.name(id).unwrap().alias
+}
+
+fn wordings(door: &dyn Names, id: &str) -> Vec<String> {
+    let view = door.name(id).unwrap();
+    view.wordings.iter().map(|(_, w)| w.to_string()).collect()
 }
 
 /// A Vault with a Project and one of its documents.
@@ -174,6 +180,39 @@ fn forget_refuses_a_group_changed_since_it_was_seen() {
         assert!(names.name(id).unwrap().forgotten, "{id}");
     }
     assert!(!names.name(&d).unwrap().forgotten);
+}
+
+/// #1717: Adjust Words' narrowing erases the old wording; its Undo puts
+/// the text back in the same slot, and Redo erases it again.
+#[test]
+fn an_erased_wording_comes_back_by_undo_alone() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Mr Ann Lee");
+    door.add_wording(&a, "Ann Lee").unwrap();
+    let mut erased = door.erase_wording(&a, "Mr Ann Lee").unwrap();
+    let text = "Mr Ann Lee".to_string();
+    assert_eq!(
+        erased.kind,
+        NameStepKind::Erase {
+            name: a.clone(),
+            wording: 0,
+            text: text.clone()
+        }
+    );
+    assert_eq!(wordings(&*door, &a), ["Ann Lee"]);
+    // A name keeps one wording; one it does not hold is no erasure.
+    assert_eq!(door.erase_wording(&a, "Ann Lee"), Err(NameError::NoWording));
+    assert_eq!(door.erase_wording(&a, "Ms Lee"), Err(NameError::Changed));
+    door.undo(&mut erased).unwrap();
+    assert_eq!(wordings(&*door, &a), ["Mr Ann Lee", "Ann Lee"]);
+    assert_eq!(door.add_wording(&a, "Mr Ann Lee").unwrap().wording, 0);
+    door.redo(&mut erased).unwrap();
+    assert_eq!(wordings(&*door, &a), ["Ann Lee"]);
+    // Another change of the name blocks it, as any step's.
+    door.rename(&a, "Ann").unwrap();
+    assert_eq!(door.undo(&mut erased.clone()), Err(NameError::Changed));
+    door.forget(&a).unwrap();
+    assert_eq!(door.undo(&mut erased), Err(NameError::Forgotten(a)));
 }
 
 #[test]

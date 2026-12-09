@@ -891,4 +891,20 @@ mod tests {
         };
         assert!(matches!(store.os_key(), Err(KeyError::KeychainStore(_))));
     }
+
+    /// The guard covers the slot: a test that reaches for the OS Vault key,
+    /// to read or to keep one, fails at once.
+    #[cfg(feature = "deny-os-services")]
+    #[test]
+    #[should_panic(expected = "a test asked the OS for the Vault key, to store it")]
+    fn storing_a_vault_key_in_a_test_panics() {
+        let _ = store_vault_key(&[1; 32]);
+    }
+
+    #[cfg(feature = "deny-os-services")]
+    #[test]
+    #[should_panic(expected = "a test asked the OS for the Vault key")]
+    fn reading_the_vault_key_in_a_test_panics() {
+        let _ = vault_key(true);
+    }
 }

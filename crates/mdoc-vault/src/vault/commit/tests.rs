@@ -3,7 +3,7 @@
 use super::{Entry, STAGED, commit_path};
 use crate::{
     DocumentOrigin, Fault, FaultHook, NamesTable, NewDocument, NewProject, NewReply, ObjectKind,
-    Owner, ReplyOwner, SourceKind, Stage, Vault, VaultError, WriteStep, new_id,
+    Owner, ReplyHandle, ReplyOwner, Saved, SourceKind, Stage, Vault, VaultError, WriteStep, new_id,
 };
 use std::{
     path::Path,
@@ -216,6 +216,18 @@ fn a_crash_at_every_write_boundary_leaves_all_or_nothing() {
     let steps = steps_of(&probe, &ids);
     let point = (ObjectKind::Commit, "commit".to_string(), Stage::AfterRename);
     let at_point = steps.iter().position(|step| *step == point).unwrap();
+    let stages: Vec<Stage> = steps.iter().map(|(_, _, stage)| *stage).collect();
+    assert_eq!(
+        stages,
+        [
+            [Stage::Staged; 4].as_slice(),
+            &[Stage::BeforeRename, Stage::AfterRename],
+            &[Stage::AfterRename; 4],
+            &[Stage::Removed, Stage::Unsynced, Stage::Removed],
+        ]
+        .concat(),
+        "{steps:?}"
+    );
     for (n, step) in steps.iter().enumerate() {
         let root = temp.path().join(format!("crash-{n}"));
         copy(&base_root, &root);
@@ -225,6 +237,94 @@ fn a_crash_at_every_write_boundary_leaves_all_or_nothing() {
         assert_eq!(seen_by(&vault, &ids), seen(expected), "crash at {step:?}");
         assert_clean(&root);
     }
+}
+
+/// A read paused once it found no `commit.enc`, while another handle
+/// commits and stops after replacing the Project, before its Document:
+/// the read finishes the commit before it answers, so the Project it
+/// returns comes with the rest of the commit.
+#[test]
+fn a_read_that_found_no_commit_finishes_one_made_before_it_reads() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let (at, then) = (root.clone(), ids.clone());
+    crate::vault::AFTER_PROBE.set(Some(Box::new(move || {
+        let rename = (
+            ObjectKind::Project,
+            then.project.clone(),
+            Stage::AfterRename,
+        );
+        drop(crash_at(&at, &then, &rename));
+        assert!(commit_path(&at).exists());
+    })));
+    assert_eq!(reader.project(&ids.project).unwrap().name, "Lease 2");
+    assert!(crate::vault::AFTER_PROBE.take().is_none(), "never paused");
+    assert_clean(&root);
+    assert_eq!(seen_by(&reader, &ids), seen(AFTER));
+}
+
+/// A handle open before another stopped after the commit point finishes
+/// the commit at its next read, and notes it in its summaries.
+#[test]
+fn a_read_finishes_a_commit_another_handle_left() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let rename = (ObjectKind::Project, ids.project.clone(), Stage::AfterRename);
+    drop(crash_at(&root, &ids, &rename));
+    assert!(commit_path(&root).exists());
+    assert_eq!(reader.document(&ids.document).unwrap().title, "Brief 2");
+    assert_clean(&root);
+    assert_eq!(seen_by(&reader, &ids), seen(AFTER));
+}
+
+/// A table's door that takes `.lock` finishes a commit too, and the
+/// handle's summaries and its other doors take what it published.
+#[test]
+fn a_door_finishes_a_commit_and_the_handle_notes_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let door = reader.names(&Owner::Project(ids.project.clone())).unwrap();
+    let staged = (ObjectKind::Commit, "commit".to_string(), Stage::AfterRename);
+    drop(crash_at(&root, &ids, &staged));
+    // Taken on finishing, and still reported once to whoever reloads.
+    assert!(door.reload().unwrap());
+    assert!(!door.reload().unwrap());
+    assert_eq!(door.table().revision, 5);
+    let summary = (reader.documents().into_iter())
+        .find(|summary| summary.id == ids.document)
+        .unwrap();
+    assert_eq!(summary.title, "Brief 2");
+    assert!(
+        reader
+            .document_replies(&ids.document)
+            .iter()
+            .all(|reply| reply.id != ids.gone)
+    );
+    assert_clean(&root);
+}
+
+/// `refresh` finishes a commit, the Restore extension's included, so a
+/// scan never lists half of one.
+#[test]
+fn refresh_finishes_a_commit_first() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let replies = ReplyHandle::open(&root, &KEY).unwrap();
+    let point = (ObjectKind::Commit, "commit".to_string(), Stage::AfterRename);
+    drop(crash_at(&root, &ids, &point));
+    assert!(replies.refresh().unwrap());
+    assert_clean(&root);
+    let titles: Vec<String> = (replies.document_replies(&ids.document).into_iter())
+        .map(|reply| reply.title)
+        .collect();
+    assert_eq!(titles, ["Answer 2"]);
 }
 
 /// A `commit.enc` this key does not open is never finished, removed or
@@ -304,6 +404,38 @@ fn open_finishes_a_commit_before_it_sweeps() {
     assert_clean(&root);
 }
 
+/// A handle that finishes a commit removing a Document notes the removal:
+/// its old copy of it saves as `Skipped`, as after its own delete.
+#[test]
+fn a_finished_removal_skips_an_old_copy() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let old = reader.document(&ids.document).unwrap();
+    let hook: FaultHook = Arc::new(|step: &WriteStep<'_>| {
+        if (step.kind, step.stage) == (ObjectKind::Commit, Stage::AfterRename) {
+            Fault::Crash
+        } else {
+            Fault::Continue
+        }
+    });
+    let crashing = Vault::open_with_hook(&root, &KEY, hook).unwrap();
+    let lock = crashing.write_lock().unwrap();
+    let remove = Entry::Remove {
+        kind: ObjectKind::Document,
+        id: ids.document.clone(),
+    };
+    assert!(matches!(
+        crashing.commit(&lock, vec![remove]),
+        Err(VaultError::Crashed)
+    ));
+    drop(lock);
+    drop(crashing);
+    assert_eq!(reader.save_document(&old).unwrap(), Saved::Skipped);
+    assert!(!crate::manifest::document_path(&root, &ids.document).exists());
+}
+
 fn crash_where(stage: Stage, kind: ObjectKind) -> FaultHook {
     Arc::new(move |step: &WriteStep<'_>| {
         if (step.kind, step.stage) == (kind, stage) {
@@ -312,6 +444,42 @@ fn crash_where(stage: Stage, kind: ObjectKind) -> FaultHook {
             Fault::Continue
         }
     })
+}
+
+/// A table removed while its Project stays: the door every open review
+/// holds now reads as the empty table, reports it on `reload`, and stays
+/// the Project's one door.
+#[test]
+fn a_removed_table_empties_the_door_its_owner_keeps() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    let ids = base(&root);
+    let owner = Owner::Project(ids.project.clone());
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let door = reader.names(&owner).unwrap();
+    assert_eq!(door.table().revision, 1);
+    let crashing = Vault::open_with_hook(
+        &root,
+        &KEY,
+        crash_where(Stage::AfterRename, ObjectKind::Commit),
+    )
+    .unwrap();
+    let lock = crashing.write_lock().unwrap();
+    let remove = Entry::Remove {
+        kind: ObjectKind::Names,
+        id: ids.project.clone(),
+    };
+    assert!(matches!(
+        crashing.commit(&lock, vec![remove]),
+        Err(VaultError::Crashed)
+    ));
+    drop(lock);
+    drop(crashing);
+    reader.refresh().unwrap();
+    assert_eq!(*door.table(), NamesTable::default());
+    assert!(Arc::ptr_eq(&door, &reader.names(&owner).unwrap()));
+    assert!(door.reload().unwrap());
+    assert!(!door.reload().unwrap());
 }
 
 /// A Vault whose only records are staged behind a real `commit.enc`, with
@@ -347,5 +515,41 @@ fn another_key_is_told_from_damage_when_the_records_are_staged() {
     assert!(commit_path(&root).exists());
     let vault = Vault::open(&root, &KEY).unwrap();
     assert_eq!(vault.project(&project.id).unwrap().name, "Lease");
+    assert_clean(&root);
+}
+
+/// Admitting names takes `.lock` and so finishes a commit another handle
+/// left first: the Project that commit made is there to take them, and
+/// the reads under the lock neither wait on it nor skip the commit.
+#[test]
+fn admitting_names_finishes_a_commit_first() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("vault");
+    base(&root);
+    let source = Vault::open(temp.path().join("source"), &KEY).unwrap();
+    let new = NewProject {
+        name: "Lease 3".into(),
+        ..NewProject::default()
+    };
+    let project = source.create_project(new).unwrap();
+    let reader = Vault::open(&root, &KEY).unwrap();
+    let crashing = Vault::open_with_hook(
+        &root,
+        &KEY,
+        crash_where(Stage::AfterRename, ObjectKind::Commit),
+    )
+    .unwrap();
+    let lock = crashing.write_lock().unwrap();
+    let entries = vec![put(ObjectKind::Project, &project.id, &project)];
+    assert!(matches!(
+        crashing.commit(&lock, entries),
+        Err(VaultError::Crashed)
+    ));
+    drop(lock);
+    drop(crashing);
+    let to = Owner::Project(project.id.clone());
+    let incoming = crate::names::Incoming::default();
+    reader.admit_new(&to, &incoming).unwrap();
+    assert_eq!(reader.project(&project.id).unwrap().name, "Lease 3");
     assert_clean(&root);
 }
