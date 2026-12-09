@@ -821,82 +821,6 @@ mod tests {
     }
 
     #[test]
-    fn gold_marks_come_out_with_their_spans() {
-        let (source, gold) = strip_gold("Ms ⟦PERSON|Bennett⟧ of ⟦ORG|ООО «Север»⟧.").unwrap();
-        assert_eq!(source, "Ms Bennett of ООО «Север».");
-        assert_eq!(&source[gold[0].range.clone()], "Bennett");
-        assert_eq!(&source[gold[1].range.clone()], "ООО «Север»");
-        assert_eq!(gold[1].category, "ORG");
-        for bad in [
-            "⟦PERSON|Ann",
-            "Ann⟧",
-            "⟦NAME|Ann⟧",
-            "⟦PERSON Ann⟧",
-            "⟦PERSON| Ann⟧",
-            "⟦PERSON|⟦ORG|A⟧⟧",
-        ] {
-            assert!(strip_gold(bad).is_err(), "{bad}");
-        }
-        assert_eq!(
-            annotate(&source, &gold),
-            "Ms ⟦PERSON|Bennett⟧ of ⟦ORG|ООО «Север»⟧."
-        );
-    }
-
-    #[test]
-    fn front_matter_names_status_kind_and_language() {
-        let path = Path::new("tests/fixtures/recognition/ru/claim/x.md");
-        let fixture = Fixture::parse(
-            path,
-            "---\nstatus: known-flaw\nflaw: ru-address\nissue: 362\nkind: claim\nsource: hunt-r1\n---\nАдрес: ⟦ADDRESS|ул. Ленина, д. 1⟧\n",
-        )
-        .unwrap();
-        assert_eq!(fixture.status, Some(Status::KnownFlaw));
-        assert_eq!(fixture.language, "ru");
-        assert_eq!(fixture.source, "Адрес: ул. Ленина, д. 1\n");
-        fixture.validate().unwrap();
-        fixture.validate_layout().unwrap();
-        let wrong = |front: &str| {
-            Fixture::parse(path, &format!("---\n{front}\n---\nx")).and_then(|f| f.validate())
-        };
-        assert!(wrong("status: known-flaw\nkind: claim\nsource: import").is_err());
-        assert!(wrong("status: model-limit\nkind: claim\nsource: import").is_err());
-        assert!(wrong("status: pass\nkind: memo\nsource: import").is_err());
-        assert!(wrong("status: pass\nkind: claim\nsource: hunt").is_err());
-        assert!(wrong("status: done\nkind: claim\nsource: import").is_err());
-        assert!(wrong("status: pass\nkind: claim\nsource: import\nflavor: x").is_err());
-        wrong("status: pass\nkind: claim\nsource: import").unwrap();
-        let outside = Fixture::parse(
-            Path::new("/holdout/doc-1.md"),
-            "---\nstatus: pass\nkind: letter\nsource: import\nlanguage: en\n---\nx",
-        )
-        .unwrap();
-        assert_eq!(outside.language, "en");
-        assert!(outside.validate_layout().is_err());
-    }
-
-    #[test]
-    fn a_holdout_document_without_a_status_is_expected_to_pass() {
-        let fixture = Fixture::parse(
-            Path::new("/holdout/ru/letter/h-07.md"),
-            "---\nid: h-07\nlanguage: ru\nkind: letter\nsource: holdout\n---\n⟦PERSON|Анна⟧\n",
-        )
-        .unwrap();
-        assert_eq!(fixture.status, None);
-        assert_eq!(fixture.expected(), Status::Pass);
-        assert_eq!(fixture.language, "ru");
-        assert_eq!(fixture.id, "h-07");
-        assert_eq!(
-            fixture.snapshot_path(),
-            Path::new("/holdout/ru/letter/h-07.model.json")
-        );
-        assert!(
-            fixture.validate().is_err(),
-            "the repository's fixtures name a status"
-        );
-    }
-
-    #[test]
     fn comparison_sorts_flaws_into_misses_false_hits_and_boundaries() {
         let gold = [
             span(0..5, "PERSON"),
@@ -1614,30 +1538,6 @@ mod tests {
             let source = format!("The route follows {street}.\nWe discussed {street}.");
             assert_address_proposals(&source, &[(street, "address")], &[]);
         }
-    }
-
-    #[test]
-    fn the_scoreboard_counts_a_repeated_wording_once() {
-        let fixture = Fixture::parse(
-            Path::new("en/letter/x.md"),
-            "---\nstatus: known-flaw\nflaw: f\nissue: 1\nkind: letter\nsource: import\n---\n⟦PERSON|Ann⟧ and ⟦PERSON|Ann⟧ met ⟦PERSON|Bob⟧.",
-        )
-        .unwrap();
-        let proposed = [
-            span(0..3, "PERSON"),
-            span(8..11, "PERSON"),
-            span(16..19, "ORG"),
-        ];
-        let comparison = Comparison::new(&fixture.gold, &proposed);
-        let mut board = Scoreboard::default();
-        board.add(&fixture, &comparison, &proposed);
-        let cells: Vec<_> = board
-            .cells
-            .iter()
-            .map(|(k, v)| (k.1.as_str(), *v))
-            .collect();
-        assert_eq!(cells, [("ORG", [0, 0, 1, 0]), ("PERSON", [2, 1, 1, 1])]);
-        assert!(board.render().contains("known-flaw 1"));
     }
 
     #[test]

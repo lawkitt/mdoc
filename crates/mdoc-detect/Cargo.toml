@@ -12,7 +12,7 @@ mdoc-pii = { path = "../mdoc-pii" }
 mdoc-store = { path = "../mdoc-store" }
 mdoc-import = { path = "../mdoc-import" }
 regex = "1"
-# Exact: structured-rule predictions are frozen against the corpus.
+# Exact: structured-rule results must not shift under an update.
 presidio-analyzer = { version = "=0.1.11", default-features = false }
 # Exact: the pinned GLiNER2 export must load unchanged.
 gliner2-rs = { version = "=0.9.6", default-features = false }

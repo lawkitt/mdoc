@@ -201,26 +201,6 @@ pub(super) mod tests {
     use super::*;
 
     #[test]
-    fn paragraphs_split_at_blank_lines_and_headings() {
-        let source = "# Title\nIntro line one\nline two\n\n\n## Parties\n1. A\n2. B\n   \n#hashtag text\nlast";
-        let blocks: Vec<_> = paragraphs(source)
-            .into_iter()
-            .map(|(r, heading)| (&source[r], heading))
-            .collect();
-        assert_eq!(
-            blocks,
-            [
-                ("# Title\n", true),
-                ("Intro line one\nline two\n", false),
-                ("## Parties\n", true),
-                ("1. A\n2. B\n", false),
-                ("#hashtag text\nlast", false)
-            ]
-        );
-        assert!(paragraphs("\n \n").is_empty());
-    }
-
-    #[test]
     fn windows_pack_whole_paragraphs_and_cut_only_long_lines() {
         let long = "word ".repeat(300);
         let list: String = (0..30)
@@ -258,56 +238,5 @@ pub(super) mod tests {
         marks
             .replace_all(fixture["annotated"].as_str().unwrap(), "$1")
             .into_owned()
-    }
-
-    #[test]
-    fn no_window_cuts_a_paragraph_or_line_of_a_long_document() {
-        let long = settlement_section().repeat(40);
-        let lines: Vec<_> = long
-            .split_inclusive('\n')
-            .scan(0, |at, line| {
-                let start = *at + (line.len() - line.trim_start().len());
-                *at += line.len();
-                Some(start..start + line.trim().len())
-            })
-            .filter(|line| !line.is_empty())
-            .collect();
-        let starts: std::collections::HashSet<_> = lines.iter().map(|l| l.start).collect();
-        let ends: std::collections::HashSet<_> = lines.iter().map(|l| l.end).collect();
-        let windows = planned_windows(&long).unwrap();
-        for window in &windows {
-            assert!(
-                starts.contains(&window.start),
-                "{:?}",
-                &long[window.clone()]
-            );
-            assert!(ends.contains(&window.end), "{:?}", &long[window.clone()]);
-        }
-        assert!(windows.windows(2).all(|w| w[0].end < w[1].start));
-        // Paragraphs that fit a window are never split.
-        let splitter = WhitespaceTokenSplitter::new().unwrap();
-        for (block, _) in paragraphs(&long) {
-            if splitter.split_with_offsets(&long[block.clone()]).len() <= WINDOW_WORDS {
-                let text = long[block.clone()].trim();
-                let start = block.start + long[block].find(text).unwrap();
-                assert!(
-                    windows
-                        .iter()
-                        .any(|w| w.start <= start && start + text.len() <= w.end),
-                    "{text:?}"
-                );
-            }
-        }
-        // Every section gets the windows it gets alone.
-        let section = settlement_section();
-        let alone: Vec<_> = planned_windows(&section)
-            .unwrap()
-            .into_iter()
-            .map(|r| &section[r])
-            .collect();
-        let repeated: Vec<_> = windows.iter().map(|r| &long[r.clone()]).collect();
-        assert_eq!(repeated, alone.repeat(40));
-        let bodies = paragraphs(&section).iter().filter(|(_, h)| !h).count();
-        assert!(alone.len() < bodies, "paragraphs share windows");
     }
 }

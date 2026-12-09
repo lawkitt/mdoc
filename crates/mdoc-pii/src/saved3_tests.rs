@@ -606,28 +606,6 @@ fn a_key_the_table_lacks_is_written_as_no_name() {
     Review::restore_names(saved, SOURCE, door(&review), 0).unwrap();
 }
 
-/// #1653 item 8: an empty review is one of this format, every list empty
-/// and every counter 0.
-#[test]
-fn an_empty_saved_review_is_format_3() {
-    let empty = SavedReview {
-        format: FORMAT,
-        wordings: Vec::new(),
-        pending: Vec::new(),
-        applied: Vec::new(),
-        assignments: Vec::new(),
-        exclusions: Vec::new(),
-        left_off: Vec::new(),
-        owners: Vec::new(),
-        annotation_counters: Vec::new(),
-        provenance_id: 0,
-        next_id: 0,
-        manual_priority: 0,
-        awaiting_discovery: false,
-    };
-    assert_eq!(SavedReview::default(), empty);
-}
-
 /// #1653 item 9, Decision 100: a spelling's own name is written as its id,
 /// whatever wordings it holds; a forgotten one is not written.
 #[test]

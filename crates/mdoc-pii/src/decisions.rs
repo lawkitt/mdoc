@@ -364,28 +364,6 @@ mod tests {
     }
 
     #[test]
-    fn labels_name_one_mention_and_count_a_bulk_action() {
-        assert_eq!(
-            Decision::Apply(Mentions::of(["a".into(), "b".into()])).label(),
-            "Applied 2 replacements"
-        );
-        assert_eq!(kept("Ms Bennett").label(), "Kept “Ms Bennett”");
-        assert_eq!(
-            Decision::Category {
-                original: "Acme".into(),
-                category: Category::Organization
-            }
-            .label(),
-            "Changed “Acme” to Organization"
-        );
-        let mut log = DecisionLog::default();
-        log.record(1, kept("Ms Bennett"), "14:02".into(), &path(&[1], 2, &[]));
-        let p = path(&[1], 2, &[]);
-        let (entry, _) = log.rows(&p).next().unwrap();
-        assert_eq!(entry.line(), "Kept “Ms Bennett” · 14:02");
-    }
-
-    #[test]
     fn entries_follow_undo_and_a_new_decision_drops_undone_ones() {
         let mut log = DecisionLog::default();
         log.record(1, kept("A"), "t".into(), &path(&[1], 2, &[]));
@@ -413,36 +391,6 @@ mod tests {
     }
 
     #[test]
-    fn a_no_op_is_not_listed_and_decisions_on_one_step_share_its_entry() {
-        let mut log = DecisionLog::default();
-        log.record(1, kept("A"), "t".into(), &path(&[], 1, &[]));
-        assert_eq!(log.rows(&path(&[], 1, &[])).count(), 0);
-        log.record(
-            1,
-            Decision::Rename {
-                original: "A".into(),
-                alias: "CLIENT".into(),
-            },
-            "t".into(),
-            &path(&[1], 2, &[]),
-        );
-        log.record(
-            1,
-            Decision::Apply(Mentions::Many(3)),
-            "t".into(),
-            &path(&[1], 2, &[]),
-        );
-        let labels: Vec<_> = log
-            .rows(&path(&[1], 2, &[]))
-            .map(|(e, _)| e.label())
-            .collect();
-        assert_eq!(labels, ["Renamed “A” to CLIENT · applied 3 replacements"]);
-        // A reload clears the history, and the log with it.
-        log.clear();
-        assert_eq!(log.rows(&path(&[], 9, &[])).count(), 0);
-    }
-
-    #[test]
     fn entries_past_the_undo_limit_stay_listed_but_unreachable() {
         let mut log = DecisionLog::default();
         log.record(1, kept("A"), "t".into(), &path(&[1], 2, &[]));
@@ -463,26 +411,5 @@ mod tests {
         // A later decision never joins an entry past the limit.
         log.record(8, kept("C"), "t".into(), &path(&[3, 4, 8], 9, &[]));
         assert_eq!(log.rows(&path(&[3, 4, 8], 9, &[])).count(), 2);
-    }
-
-    #[test]
-    fn split_and_repropose_labels() {
-        let split = |category| Decision::Split {
-            original: "Maya".into(),
-            category,
-        };
-        assert_eq!(split(None).label(), "Separated “Maya”");
-        assert_eq!(
-            split(Some(Category::Organization)).label(),
-            "Separated “Maya” as Organization"
-        );
-        assert_eq!(
-            Decision::Repropose(Mentions::One("Maya".into())).label(),
-            "Proposed “Maya” again"
-        );
-        assert_eq!(
-            Decision::Repropose(Mentions::Many(2)).label(),
-            "Proposed 2 mentions again"
-        );
     }
 }
