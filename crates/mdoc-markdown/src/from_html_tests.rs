@@ -134,3 +134,16 @@ fn no_text_is_lost_inside_any_markup() {
         }
     }
 }
+
+#[test]
+fn links_keep_only_safe_targets() {
+    assert_eq!(
+        md(r#"<p><a href="https://example.com/a b">site</a></p>"#),
+        "[site](https://example.com/a%20b)"
+    );
+    assert_eq!(
+        md(r#"<p><a href="javascript:alert(1)">site</a></p>"#),
+        "site"
+    );
+    assert_eq!(md("<p><a>site</a></p>"), "site");
+}

@@ -1231,4 +1231,35 @@ mod tests {
             assert_eq!(actual, Some(0..2));
         });
     }
+
+    #[gpui::test]
+    fn copy_metadata_tags_every_copy_and_cut(cx: &mut gpui::TestAppContext) {
+        let (editor, cx) = cx.add_window_view(EditorState::new);
+        editor.update_in(cx, |editor, window, cx| {
+            editor.set_text("Anna Petrova", cx);
+            editor.select_all(&SelectAll, window, cx);
+            editor.copy(&Copy, window, cx);
+            assert_eq!(cx.read_from_clipboard().unwrap().metadata(), None);
+            editor.set_copy_metadata(Some("tag".into()));
+            type CopyFn = fn(&mut EditorState, &mut Window, &mut Context<EditorState>);
+            let copies: [CopyFn; 3] = [
+                |e, w, cx| e.copy(&Copy, w, cx),
+                |e, w, cx| e.copy_plain(w, cx),
+                |e, w, cx| e.cut(&Cut, w, cx),
+            ];
+            for copy in copies {
+                cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+                editor.select_all(&SelectAll, window, cx);
+                copy(editor, window, cx);
+                let item = cx.read_from_clipboard().unwrap();
+                assert_eq!(item.text().as_deref(), Some("Anna Petrova"));
+                assert_eq!(item.metadata().map(String::as_str), Some("tag"));
+                editor.set_text("Anna Petrova", cx);
+            }
+            editor.set_copy_metadata(None);
+            editor.select_all(&SelectAll, window, cx);
+            editor.copy(&Copy, window, cx);
+            assert_eq!(cx.read_from_clipboard().unwrap().metadata(), None);
+        });
+    }
 }
