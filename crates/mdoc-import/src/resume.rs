@@ -534,6 +534,70 @@ mod tests {
         mdoc_store::settings::OcrConfig::default()
     }
 
+    /// An image's pages are kept under its file's digest, not the digest of
+    /// the PDF built from it: a later run reuses them, and discarding them
+    /// by the file finds them.
+    #[test]
+    fn an_image_keeps_its_pages_under_the_file_s_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = crate::image_pdf::tests::write_photo(dir.path(), "scan.jpg");
+        let kept = KeptPages::new(dir.path().join("kept"));
+        let missing = dir.path().join("not installed");
+        let installed = crate::ocr::Installed {
+            config: config(),
+            models: missing.clone(),
+            pdfium: missing.clone(),
+            onnx: missing,
+        };
+        // No OCR runtime here: the run stops at loading it, after keeping
+        // its folder ready.
+        let result = prepare_resumable(
+            &photo,
+            None,
+            Some(&installed),
+            false,
+            &AtomicBool::new(false),
+            &kept,
+            &|_, _| {},
+        );
+        assert!(
+            matches!(result, Err(ImportError::OcrFailed(_))),
+            "{result:?}"
+        );
+        let file_digest = digest(&std::fs::read(&photo).unwrap());
+        let folder = kept.folder(&file_digest, &installed.config);
+        assert!(folder.0.is_dir());
+        // A page kept under the file's digest is reused: the run needs no
+        // OCR runtime and recognizes nothing.
+        folder.store(&Page {
+            page: 1,
+            markdown: "Kept text of the scanned page.\n".into(),
+            review: false,
+            repeated_lines: 0,
+            repeat_evidence: Vec::new(),
+        });
+        let recognized = std::cell::Cell::new(0);
+        let (imported, completed) = prepare_resumable(
+            &photo,
+            None,
+            Some(&installed),
+            false,
+            &AtomicBool::new(false),
+            &kept,
+            &|_, _| recognized.set(recognized.get() + 1),
+        )
+        .unwrap();
+        assert_eq!(recognized.get(), 0);
+        assert!(imported.is_image && imported.is_pdf);
+        assert_eq!(imported.markdown.trim(), "Kept text of the scanned page.");
+        // The photo is the page OCR read, not a picture left out (#1070).
+        assert_eq!(imported.left_out, LeftOut::default());
+        assert_eq!(imported.note(), None);
+        assert!(completed.is_some());
+        kept.discard(&photo).unwrap();
+        assert!(!folder.0.exists());
+    }
+
     /// Photos imported together keep their pages under their digests
     /// together, in order: a different order, or one photo alone, is
     /// another document. Discarding the same photos finds them.
@@ -788,6 +852,34 @@ mod tests {
         assert_eq!(b_small.load(1), Some(page(1)));
         completed.remove();
         assert!(!b_small.0.exists() && !b_cyrillic.0.exists());
+    }
+
+    /// A page that finishes after its import was discarded (cancelled, then
+    /// dropped while the page was still being recognized) is not kept.
+    #[test]
+    fn a_page_finishing_after_a_discard_is_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = KeptPages::new(dir.path().join("imports"));
+        let source = dir.path().join("a.pdf");
+        std::fs::write(&source, b"%PDF-a").unwrap();
+        let folder = kept.folder(&digest(b"%PDF-a"), &config());
+        folder.open();
+        let cancel = AtomicBool::new(false);
+        let result = recognize_pages(
+            3,
+            Some(&folder),
+            &cancel,
+            |_| true,
+            |n| {
+                if n == 2 {
+                    cancel.store(true, Ordering::Relaxed);
+                    kept.discard(&source).unwrap();
+                }
+                Ok(page(n))
+            },
+        );
+        assert!(matches!(result, Err(ImportError::Cancelled)));
+        assert!(!folder.0.exists());
     }
 
     /// Without OCR this is the desktop's import: a partly scanned PDF still
