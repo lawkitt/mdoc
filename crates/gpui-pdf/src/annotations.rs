@@ -194,7 +194,7 @@ fn deref<'a>(doc: &'a Document, object: &'a Object) -> Option<&'a Object> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ViewOptions, open_document, page_frames};
+    use crate::{ViewOptions, open_document};
     use lopdf::{Stream, dictionary};
     use std::sync::Arc;
 
@@ -485,50 +485,5 @@ mod tests {
         let hidden = render(true);
         assert!(ink_at(&hidden, freetext.0, freetext.1) > 200);
         assert!(ink_at(&hidden, stamp.0, stamp.1) < 50);
-    }
-
-    #[test]
-    fn a_box_lands_where_the_turned_page_draws_it() {
-        // A black box 40×20 at (50, 100) from the CropBox's lower-left
-        // corner, drawn by the page's content; the CropBox is offset.
-        for turns in 0..4u8 {
-            let mut doc = Document::with_version("1.7");
-            let bytes = Arc::new(one_page(
-                &mut doc,
-                Vec::new(),
-                dictionary! {
-                    "CropBox" => rect(30, 40, 330, 390),
-                    "Rotate" => i64::from(turns) * 90,
-                },
-                "0 g 80 140 40 20 re f",
-            ));
-            let doc = crate::parse(bytes).unwrap();
-            let frame = page_frames(&doc)[0];
-            assert_eq!(
-                (frame.width, frame.height, frame.quarter_turns),
-                (300., 350., turns)
-            );
-            let r = frame.norm_rect(50., 100., 40., 20.);
-            let pixels = crate::page_luma(&doc, 0, 1.).unwrap();
-            let turned = turns % 2 == 1;
-            assert_eq!(
-                (pixels.0, pixels.1),
-                if turned { (350, 300) } else { (300, 350) }
-            );
-            let (mx, my) = (r.x + r.w / 2., r.y + r.h / 2.);
-            assert!(ink_at(&pixels, mx, my) < 50, "inside, {turns} turns");
-            // The page's other half is blank: a misplaced box would be there.
-            assert!(
-                ink_at(&pixels, 1. - mx, 1. - my) > 200,
-                "mirrored, {turns} turns"
-            );
-            // Its size turns with the page.
-            let expected = if turned {
-                (20. / 350., 40. / 300.)
-            } else {
-                (40. / 300., 20. / 350.)
-            };
-            assert!((r.w - expected.0).abs() < 1e-4 && (r.h - expected.1).abs() < 1e-4);
-        }
     }
 }

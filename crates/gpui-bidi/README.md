@@ -8,7 +8,7 @@ together, which is false for right-to-left text: carets collapse, clicks land
 on the wrong character, and wrapped RTL paragraphs read bottom-to-top.
 
 - `VisualMap` maps logical byte offsets to x positions and back over
-  reordered glyphs. Its core is gpui-free and unit-tested on plain
+  reordered glyphs. Its core is gpui-free and works on plain
   `(index, x)` pairs.
 - `map_of_wrapped` builds a map from a wrapped GPUI line.
 - `layout_rows` and `paint_row` break a paragraph in logical order

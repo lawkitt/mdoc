@@ -40,10 +40,6 @@ mdoc-markdown = { path = "../mdoc-markdown" }
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true }
 
-# A CommonMark/GFM reader for tests that check what the copied Markdown
-# renders as. Already in the graph through mdoc-pii.
-markdown = "1"
-
 # The demo wires the editor to the app's spell checker. Dev-only,
 # so the editor crate itself stays host-agnostic.
 mdoc-spell = { path = "../mdoc-spell" }

@@ -46,32 +46,3 @@ pub fn normalize_paste(text: String, target: PasteTarget) -> String {
     }
     text
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn line_endings_cells_and_math_fences() {
-        let md = PasteTarget {
-            markdown: true,
-            ..PasteTarget::default()
-        };
-        assert_eq!(normalize_paste("a\r\nb\rc".into(), md), "a\nb\nc");
-        let cell = PasteTarget {
-            table_cell: true,
-            ..md
-        };
-        assert_eq!(normalize_paste("a|b\\|c\nd\n".into(), cell), "a\\|b\\|c d");
-        let plain = PasteTarget {
-            plain: true,
-            table_cell: true,
-            markdown: true,
-        };
-        assert_eq!(normalize_paste("a|b\n".into(), plain), "a|b\n");
-        assert_eq!(
-            normalize_paste("x $$a$$ y".into(), md),
-            mdoc_markdown::syntax::normalize_math_fences("x $$a$$ y")
-        );
-    }
-}

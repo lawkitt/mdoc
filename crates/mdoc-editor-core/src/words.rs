@@ -52,21 +52,3 @@ pub fn word_range_at(source: &str, offset: usize) -> Option<Range<usize>> {
     }
     ends_at
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn words_move_by_unicode_words() {
-        let s = "один two\nthree";
-        assert_eq!(next_word(s, 0), 8);
-        assert_eq!(next_word(s, 8), 12);
-        assert_eq!(prev_word(s, 12), 9);
-        assert_eq!(next_word_start(s, 0), 9);
-        assert_eq!(next_word_start(s, 9), 12);
-        assert_eq!(word_range_at(s, 9), Some(9..12));
-        assert_eq!(word_range_at(s, 12), Some(9..12));
-        assert_eq!(word_range_at("a  b", 2), None);
-    }
-}

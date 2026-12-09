@@ -4755,7 +4755,6 @@ dependencies = [
  "gpui-bidi",
  "gpui-pre",
  "gpui-pre-platform",
- "markdown",
  "mdoc-editor-core",
  "mdoc-history",
  "mdoc-markdown",

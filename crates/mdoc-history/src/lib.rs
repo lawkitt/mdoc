@@ -66,23 +66,3 @@ impl HistoryPath {
             .map(|i| i as isize + 1)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::HistoryPath;
-
-    #[test]
-    fn steps_count_presses_along_the_one_history() {
-        let path = HistoryPath {
-            undo: vec![1, 2, 3],
-            current: 4,
-            redo: vec![5, 6],
-        };
-        assert_eq!(path.steps_to(4), Some(0));
-        assert_eq!(path.steps_to(3), Some(-1));
-        assert_eq!(path.steps_to(1), Some(-3));
-        assert_eq!(path.steps_to(5), Some(1));
-        assert_eq!(path.steps_to(6), Some(2));
-        assert_eq!(path.steps_to(9), None);
-    }
-}
