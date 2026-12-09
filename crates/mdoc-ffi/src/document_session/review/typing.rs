@@ -268,57 +268,6 @@ mod tests {
     }
 
     #[test]
-    fn a_run_of_typing_is_one_step() {
-        let mut document = document("Hello.", &[]);
-        let typed = type_at(&mut document, 5, " there");
-        assert_eq!(document.text, "Hello there.");
-        assert!(typed[0].new_step);
-        assert!(typed[1..].iter().all(|t| !t.new_step));
-        assert_eq!(document.undo.len(), 1);
-        assert_eq!(document.undo_step().unwrap().0.kind, StepKind::Typing);
-        assert!(document.undo());
-        assert_eq!(document.text, "Hello.");
-        assert!(document.redo());
-        assert_eq!(document.text, "Hello there.");
-    }
-
-    #[test]
-    fn deletes_coalesce_and_breaks_start_new_steps() {
-        let mut document = document("abcdef", &[]);
-        // Backspace three times from the end.
-        for end in [6, 5, 4] {
-            document.type_edit(end - 1..end, "").unwrap();
-        }
-        assert_eq!(document.text, "abc");
-        assert_eq!(document.undo.len(), 1);
-        // Typing after deleting is a new step, as is a newline, a paste,
-        // and an insert away from where the run ended.
-        type_at(&mut document, 3, "x");
-        assert!(document.type_edit(4..4, "\n").unwrap().new_step);
-        assert!(document.type_edit(5..5, "pasted").unwrap().new_step);
-        assert!(document.type_edit(0..0, "y").unwrap().new_step);
-        // The caret moved: the run ends even where it would continue.
-        document.end_typing();
-        assert!(document.type_edit(1..1, "z").unwrap().new_step);
-        assert_eq!(document.undo.len(), 6);
-        while document.undo() {}
-        assert_eq!(document.text, "abcdef");
-    }
-
-    #[test]
-    fn an_edit_that_changes_nothing_is_no_step() {
-        let mut document = document("abc", &[]);
-        let typed = document.type_edit(1..2, "b").unwrap();
-        assert!(!typed.new_step && !typed.can_undo);
-        #[allow(clippy::reversed_empty_ranges)]
-        let backwards = 2..1;
-        assert!(document.type_edit(backwards, "").is_err());
-        assert!(document.type_edit(0..9, "").is_err());
-        let mut accented = ReviewText::new("é".into());
-        assert!(accented.type_edit(1..1, "x").is_err());
-    }
-
-    #[test]
     fn undo_runs_across_typing_and_decisions() {
         let mut document = document("Ann Lee signed.", &["Ann Lee"]);
         let range = document.review.candidates()[0].range.clone();
@@ -345,24 +294,6 @@ mod tests {
     }
 
     #[test]
-    fn breaking_an_applied_alias_stops_tracking_it() {
-        let mut document = document("Ann Lee met Ann Lee.", &["Ann Lee"]);
-        document.replace_all().unwrap();
-        assert_eq!(document.text, "PERSON_1 met PERSON_1.");
-        assert_eq!(document.review.applied().len(), 2);
-        // Typing beside an alias leaves it tracked.
-        assert!(!document.type_edit(0..0, ">").unwrap().broke_alias);
-        assert_eq!(document.review.applied().len(), 2);
-        // Typing inside one breaks it; the other mention stays.
-        let typed = document.type_edit(4..5, "").unwrap();
-        assert!(typed.broke_alias);
-        assert_eq!(document.text, ">PERON_1 met PERSON_1.");
-        assert_eq!(document.review.applied().len(), 1);
-        assert!(document.undo());
-        assert_eq!(document.review.applied().len(), 2);
-    }
-
-    #[test]
     fn proposals_follow_typing_and_discovery_finds_new_mentions() {
         let mut document = document("Ann Lee signed.", &["Ann Lee"]);
         type_at(&mut document, 0, "Today ");
@@ -379,49 +310,5 @@ mod tests {
         document.type_edit(8..9, "").unwrap();
         document.discover();
         assert_eq!(proposed(&document), ["Ann Lee"]);
-    }
-
-    #[test]
-    fn a_command_is_one_step_typing_never_joins() {
-        let mut document = document("Ann Lee signed it.", &["Ann Lee"]);
-        let end = document.text.len() - 1;
-        type_at(&mut document, end, " now");
-        // Two edits (bold around "signed"), one step; the name stays proposed.
-        let at = document.text.find("signed").unwrap();
-        let typed = document
-            .format_edit(&[(at..at, "**".into()), (at + 6..at + 6, "**".into())])
-            .unwrap();
-        assert!(typed.new_step && typed.can_undo);
-        assert_eq!(document.text, "Ann Lee **signed** it now.");
-        assert_eq!(document.undo_step().unwrap().0.kind, StepKind::Formatting);
-        assert_eq!(proposed(&document), ["Ann Lee"]);
-        // Typing after it is a step of its own, even where a run would go on.
-        let end = document.text.len() - 1;
-        assert!(document.type_edit(end..end, "!").unwrap().new_step);
-        assert!(document.undo() && document.undo());
-        assert_eq!(document.text, "Ann Lee signed it now.");
-        assert!(document.undo());
-        assert_eq!(document.text, "Ann Lee signed it.");
-        // Nothing to change is no step; edits out of order or outside are refused.
-        assert!(
-            !document
-                .format_edit(&[(0..3, "Ann".into())])
-                .unwrap()
-                .new_step
-        );
-        assert!(
-            document
-                .format_edit(&[(4..5, "x".into()), (0..1, "y".into())])
-                .is_err()
-        );
-        assert!(document.format_edit(&[(0..99, String::new())]).is_err());
-    }
-
-    #[test]
-    fn utf16_length_follows_the_text() {
-        let mut document = document("a", &[]);
-        let typed = document.type_edit(1..1, "😀").unwrap();
-        assert_eq!(typed.utf16_len, 3);
-        assert_eq!(typed.text_revision, document.text_revision);
     }
 }

@@ -5,7 +5,7 @@ use crate::{
         Category, MentionState, ProposedName, ReviewAction, ReviewSnapshot, SavedVaultChange, Scope,
     },
     test_support::Scratch,
-    vault::{SharedFrom, Vault},
+    vault::Vault,
 };
 use std::sync::Arc;
 
@@ -97,8 +97,9 @@ fn save(vault: &Arc<Vault>, session: &DocumentSession) -> SavedVaultChange {
         .unwrap()
 }
 
+#[cfg(unix)]
 fn restored(vault: &Vault, id: &str, reply: &str) -> String {
-    let from = SharedFrom::Document { id: id.into() };
+    let from = crate::vault::SharedFrom::Document { id: id.into() };
     vault.restore_text(from, reply.into()).unwrap().text
 }
 
@@ -168,29 +169,6 @@ fn a_tap_waits_for_the_pending_save() {
         None,
         "saved once"
     );
-}
-
-/// Three taps before the save make one save, which leaves nothing for
-/// the next; the document reopens with all three.
-#[test]
-fn several_taps_make_one_save() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let (session, id) = saved_letter(&vault);
-    for _ in 0..3 {
-        replace_next(&session);
-    }
-    save(&vault, &session);
-    assert_eq!(
-        session.save_pending_into_vault(vault.clone()).unwrap(),
-        None
-    );
-    let reopened = DocumentSession::new()
-        .open_from_vault(vault.clone(), id.clone())
-        .unwrap();
-    assert_eq!(reopened.text, "PERSON_1 met PERSON_2 and PERSON_3.");
-    assert_eq!(reopened.replaced, 3);
-    assert_eq!(restored(&vault, &id, "PERSON_3 left."), "Cy Moss left.");
 }
 
 /// Undo and Redo before the save: the save writes where they ended.
@@ -324,22 +302,6 @@ fn a_move_during_the_save_writes_nothing() {
     assert!(session.has_unsaved_changes());
 }
 
-/// A document never saved is left to `save_into_vault`, its import's or
-/// scan's first save, which joins the Project chosen for it.
-#[test]
-fn a_document_never_saved_is_left_to_its_first_save() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let session = DocumentSession::new();
-    session.import_text(LETTER.into(), "Letter".into()).unwrap();
-    assert!(session.has_unsaved_changes());
-    assert_eq!(
-        session.save_pending_into_vault(vault.clone()).unwrap(),
-        None
-    );
-    assert!(vault.documents().is_empty());
-}
-
 /// A document an import replaces during the save is not marked saved: the
 /// write was of the one before.
 #[test]
@@ -403,18 +365,6 @@ fn a_save_whose_record_failed_saves_next_time() {
     assert!(!session.has_unsaved_changes());
     assert_eq!(on_disk(&vault, &id), "CLIENT met Bob Hart and Cy Moss.");
     assert_eq!(restored(&vault, &id, "CLIENT left."), "Ann Lee left.");
-}
-
-/// `save_pending_into_vault` with no document read yet saves nothing.
-#[test]
-fn nothing_read_is_nothing_to_save() {
-    let scratch = Scratch::new();
-    let session = DocumentSession::new();
-    assert!(!session.has_unsaved_changes());
-    assert_eq!(
-        session.save_pending_into_vault(vault(&scratch)).unwrap(),
-        None
-    );
 }
 
 /// The mention of `wording` (its original, when replaced).

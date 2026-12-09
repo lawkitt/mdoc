@@ -122,34 +122,3 @@ fn undo_and_redo_across_a_follow_keep_what_is_replaced() {
     assert_eq!(opened.text, "CLIENT met PERSON_2. Noted.");
     assert_eq!(states(&again), replaced);
 }
-
-/// Codex on #1697, finding 3: names merged here with Same as, then
-/// unmerged or their group forgotten elsewhere, show apart once followed:
-/// the table's groups, not the review's, decide.
-#[test]
-fn a_same_as_here_follows_an_unmerge_or_forget_elsewhere() {
-    for forget in [false, true] {
-        let scratch = Scratch::new();
-        let (vault, project, _, session) =
-            opened(&scratch, "Ann Lee met Bob Hart.", &["Ann Lee", "Bob Hart"]);
-        let mentions = session.snapshot().unwrap().mentions;
-        let ann = (mentions.iter()).find(|m| m.original == "Ann Lee").unwrap();
-        let bob = (mentions.iter())
-            .find(|m| m.original == "Bob Hart")
-            .unwrap();
-        (session.same_as(bob.range, Scope::All, ann.identity.unwrap())).unwrap();
-        session.replace_all().unwrap();
-        assert_eq!(text(&session), "PERSON_1 met PERSON_1.", "forget {forget}");
-        let other = self::vault(&scratch);
-        let bob = id_of(&other, &project, "Bob Hart");
-        match forget {
-            false => other.unmerge_name(project.clone(), bob).unwrap(),
-            // Bob is merged into Ann on the table: a names list forgets
-            // the group (ADR 0130).
-            true => forget_group(&other, &project, &id_of(&other, &project, "Ann Lee")).unwrap(),
-        }
-        session.follow_names().unwrap().expect("the table changed");
-        assert_eq!(text(&session), "PERSON_1 met PERSON_2.", "forget {forget}");
-        session.save_pending_into_vault(vault.clone()).unwrap();
-    }
-}

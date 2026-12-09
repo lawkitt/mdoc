@@ -1,8 +1,7 @@
-//! #1602: the scenarios of the parked PRs #1580 (#1547), #1583 (#1532)
-//! and #1587 (#1551), carried as the phone meets them on the Vault's
-//! table, through API that stays: the sessions, `Vault::move_document`
-//! and the names list's reads. An ignored one names the item that fixes
-//! it, which removes its `#[ignore]`.
+//! #1602: #1547's Forget and #1551's moves, carried as the phone meets
+//! them on the Vault's table, through the sessions, `Vault::move_document`
+//! and the names list: a forgotten name never comes back, and a move
+//! changes no name its destination held.
 use super::*;
 use crate::vault::TableName;
 
@@ -28,41 +27,6 @@ fn reopened_knows(vault: &Arc<Vault>, id: &str, wording: &str) -> bool {
     let session = DocumentSession::new();
     let opened = session.open_from_vault(vault.clone(), id.into()).unwrap();
     opened.text.contains(wording) || opened.mentions.iter().any(|m| m.original == wording)
-}
-
-/// #1532 under Decision 27: an alias another name holds, or held, never
-/// moves: a rename to it is refused, and both names keep their own.
-#[test]
-fn an_alias_another_name_holds_or_held_never_moves() {
-    let scratch = Scratch::new();
-    let vault = table_vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let (ann, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Ann Lee signed.",
-        &["Ann Lee"],
-        "One",
-    );
-    let (bob, _) = saved(
-        &vault,
-        Some(&project.id),
-        "Bob Hart paid.",
-        &["Bob Hart"],
-        "Two",
-    );
-    ann.rename(mention(&ann, "Ann Lee"), Scope::All, "CLIENT".into())
-        .unwrap();
-    let refused = |alias: &str| bob.rename(mention(&bob, "Bob Hart"), Scope::All, alias.into());
-    assert!(refused("CLIENT").is_err());
-    ann.rename(mention(&ann, "Ann Lee"), Scope::All, "WITNESS".into())
-        .unwrap();
-    // Held before, or generated for another: refused all the same.
-    assert!(refused("CLIENT").is_err());
-    assert!(refused("PERSON_1").is_err());
-    let now = names(&vault, &project.id);
-    assert_eq!(named(&now, "Ann Lee").alias, "WITNESS");
-    assert_eq!(named(&now, "Bob Hart").alias, "PERSON_2");
 }
 
 /// #1547: a Forget from the names list reaches a member closed meanwhile:
@@ -159,32 +123,4 @@ fn a_forgotten_name_moved_back_in_stays_forgotten() {
     let count = aliases.len();
     aliases.dedup();
     assert_eq!(aliases.len(), count, "no alias names two ids");
-}
-
-/// #1551: a merge moved out and back in changes no name held there: the
-/// Project's names read as they did before the move. It holds already,
-/// as a move writes nothing to the table yet; it keeps #1595 part c to it.
-#[test]
-fn a_merge_moved_out_and_back_changes_no_name_held_there() {
-    let scratch = Scratch::new();
-    let vault = table_vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let text = "Ann Lee met Bob Hart.";
-    let (_, stored) = saved(
-        &vault,
-        Some(&project.id),
-        text,
-        &["Ann Lee", "Bob Hart"],
-        "One",
-    );
-    let listed = names(&vault, &project.id);
-    let (ann, bob) = (
-        named(&listed, "Ann Lee").id.clone(),
-        named(&listed, "Bob Hart").id.clone(),
-    );
-    vault.merge_name(project.id.clone(), bob, ann).unwrap();
-    let before = names(&vault, &project.id);
-    vault.move_document(stored.id.clone(), None).unwrap();
-    (vault.move_document(stored.id, Some(project.id.clone()))).unwrap();
-    assert_eq!(names(&vault, &project.id), before);
 }

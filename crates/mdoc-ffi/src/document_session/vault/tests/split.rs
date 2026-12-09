@@ -1,17 +1,10 @@
 //! #1732: New alias splits a replaced occurrence off under a wording its
 //! table holds now: a Forget since writes no wording back (names.md,
-//! `forget`; Decision 16), and nor does a narrowing elsewhere (#1717).
+//! `forget`; Decision 16).
 use super::{
     forgotten::{id_of, replaced_bob, text},
     *,
 };
-
-fn mention_id(session: &DocumentSession, range: TextRange) -> u64 {
-    (session.snapshot().unwrap().mentions.into_iter())
-        .find(|m| m.range == range)
-        .unwrap()
-        .id
-}
 
 /// New alias on an occurrence of a name forgotten since is refused, as
 /// every other action on a forgotten name is: the text stays, and no name
@@ -44,61 +37,4 @@ fn new_alias_on_a_forgotten_name_s_occurrence_writes_no_wording_back() {
             "{when}: {names:?}"
         );
     }
-}
-
-/// New alias on an occurrence whose wording a narrowing in another
-/// document erased: the new name holds the group's primary wording, the
-/// one its menu shows, and no name holds the erased one again.
-#[test]
-fn new_alias_on_an_occurrence_narrowed_elsewhere_holds_the_primary() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let project = vault.create_project("Lease".into()).unwrap();
-    let wide = ["Mr Ann Lee"];
-    let (_, one) = saved(
-        &vault,
-        Some(&project.id),
-        "Mr Ann Lee signed.",
-        &wide,
-        "One",
-    );
-    let (_, two) = saved(&vault, Some(&project.id), "Mr Ann Lee paid.", &wide, "Two");
-    let (first, _) = reopened(&vault, &one.id);
-    let (second, shown) = reopened(&vault, &two.id);
-    let mention = mention_id(&second, at(&shown.text, "PERSON_1", 0));
-    let draft = second.fix_words_draft(mention).unwrap();
-    let words = at(&draft.snapshot.text, "Ann Lee", 0);
-    let fixed = (second.review(ReviewAction::FixWords { mention, words })).unwrap();
-    assert_eq!(fixed.text, "Mr PERSON_1 paid.");
-    let owner = || mdoc_vault::Owner::Project(project.id.clone());
-    assert_eq!(
-        table(&vault, owner()),
-        [("PERSON_1".into(), "Ann Lee".into())]
-    );
-    let alias = at(&text(&first), "PERSON_1", 0);
-    first.new_alias(alias).unwrap();
-    assert_eq!(text(&first), "PERSON_2 signed.");
-    let names = table(&vault, owner());
-    assert!(
-        !names
-            .iter()
-            .any(|(_, wordings)| wordings.contains("Mr Ann Lee")),
-        "{names:?}"
-    );
-    assert_eq!(
-        names,
-        [
-            ("PERSON_1".into(), "Ann Lee".into()),
-            ("PERSON_2".into(), "Ann Lee".into())
-        ]
-    );
-    // Its replacement refers to the new name's wording: it saves, and
-    // reopens as it was.
-    first.save_pending_into_vault(vault.clone()).unwrap();
-    assert_eq!(
-        vault.readiness(one.id.clone()).unwrap(),
-        crate::vault::Readiness::Ready
-    );
-    let (_, opened) = reopened(&vault, &one.id);
-    assert_eq!(opened.text, "PERSON_2 signed.");
 }

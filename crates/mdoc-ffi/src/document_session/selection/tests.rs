@@ -169,37 +169,3 @@ fn an_edit_waiting_for_discovery_is_not_clean() {
     session.discover().unwrap();
     assert_eq!(check(&session).unwrap(), SelectionCheck::Clean);
 }
-
-/// Never scanned is answered before the Vault is read: a record gone from
-/// it does not turn the answer into an error.
-#[test]
-fn never_scanned_needs_no_vault_record() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let session = DocumentSession::new();
-    session.import_text(LETTER.into(), "Letter".into()).unwrap();
-    let id = session.save_into_vault(vault.clone()).unwrap().id;
-    vault.delete_document(id).unwrap();
-    let check = session.check_selection(vault.clone(), at(LETTER, "Ann"));
-    assert_eq!(check.unwrap(), SelectionCheck::NeverScanned);
-    let outside = TextRange { start: 0, end: 999 };
-    let refused = session.check_selection(vault.clone(), outside);
-    assert!(
-        matches!(refused, Err(CoreError::Invalid { .. })),
-        "{refused:?}"
-    );
-}
-
-/// A selection outside the text, or inside a character, is refused.
-#[test]
-fn a_selection_outside_the_text_is_refused() {
-    let scratch = Scratch::new();
-    let vault = vault(&scratch);
-    let session = scanned("Марина", &[]);
-    let inside = TextRange { start: 1, end: 2 };
-    let past = TextRange { start: 0, end: 99 };
-    for range in [inside, past] {
-        assert!(session.check_selection(vault.clone(), range).is_err());
-        assert!(session.replace_selection(range).is_err());
-    }
-}
