@@ -222,9 +222,6 @@ gpui = { workspace = true, features = ["test-support"] }
 mdoc-store = { path = "../../crates/mdoc-store", features = ["deny-os-services"] }
 # Decodes the recovery key's QR as painted (approved, #1492 decision 10).
 rqrr = { version = "0.11", default-features = false }
-# tests/docx_worker.rs inspects the worker's DOCX package.
-roxmltree = "0.21"
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Locks fixtures for the password card's tests.
 craft-offcrypto = { workspace = true }
 # `exits-suite` lets the exits suite take the AI connector's check out.

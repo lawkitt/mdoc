@@ -9,8 +9,6 @@ mod view;
 
 use crate::document::markdown_search::SearchInput;
 use gpui::{Entity, FocusHandle, Subscription};
-#[cfg(test)]
-pub(in crate::workspace) use names::Refusal;
 pub(crate) use state::Segment;
 pub(in crate::workspace) use state::{Place, created_date};
 use std::{cell::RefCell, collections::HashMap};
@@ -71,13 +69,10 @@ impl ProjectPage {
     }
 
     /// The names list's Rename field and the refusal under its row.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(in crate::workspace) fn rename_state(
         &self,

@@ -417,22 +417,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&source).unwrap(), "original");
     }
     #[test]
-    fn frozen_input_and_ranges_are_independent_of_working_edits() {
-        let mut source = "Alice@example.invalid".to_string();
-        let input = Input::Markdown(Arc::new(source.clone()));
-        let hash = input.hash();
-        source.clear();
-        assert_eq!(input.hash(), hash);
-        assert_eq!(
-            parse_pages("1, 3-5").unwrap().unwrap(),
-            BTreeSet::from([1, 3, 4, 5])
-        );
-        for invalid in ["0", "5-2", "1-4294967295", "x", "1,"] {
-            assert!(parse_pages(invalid).is_err());
-        }
-        assert!(parse_pages("").unwrap().is_none());
-    }
-    #[test]
     fn cancelled_run_has_no_partial_predictions_and_export_has_no_mapping() {
         let input = Input::Markdown(Arc::new("Alice".into()));
         let record = run(

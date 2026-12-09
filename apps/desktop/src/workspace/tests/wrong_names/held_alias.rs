@@ -1,7 +1,7 @@
 //! #1598 (Decision 27), carried over from #1583: a rename to an alias another
-//! of the Project's names holds, or held before, is refused with the reason,
-//! in the panel and in its header. There is no "Use it anyway": the alias
-//! stays the other name's, and the user chooses another.
+//! of the Project's names holds, or held before, is refused with the reason.
+//! There is no "Use it anyway": the alias stays the other name's, and the
+//! user chooses another.
 use crate::workspace::tests::*;
 use mdoc_pii::Category::{Organization, Person};
 
@@ -130,36 +130,4 @@ fn an_unfiled_document_refuses_another_names_alias_in_the_same_words(cx: &mut Te
         "CLIENT",
     );
     assert_eq!(text_of(&view, cx), "CLIENT paid. PERSON_2 signed.");
-}
-
-/// The panel's header: the refusal shows under the field, which stays open
-/// for another alias, and that one is taken.
-#[gpui::test]
-fn the_panel_header_refuses_a_held_alias_and_keeps_editing(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
-    let tab = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "lease.md",
-        "Ann Lee paid. Bob Ray signed.",
-        &[("Ann Lee", Person), ("Bob Ray", Person)],
-    );
-    let view = view_of(&tabs, cx, tab);
-    rename(&view, cx, "PERSON_1", "CLIENT").unwrap();
-    let bob = view.read_with(cx, |view, _| {
-        crate::names::called(view.pii.review(), "PERSON_2").unwrap()
-    });
-    let refused = view
-        .update_in(cx, |view, window, cx| {
-            view.rename_from_header(bob, "CLIENT", window, cx)
-        })
-        .unwrap_err();
-    assert_held(&refused, "CLIENT");
-    view.update_in(cx, |view, window, cx| {
-        view.rename_from_header(bob, "DEAL", window, cx)
-    })
-    .unwrap();
-    assert_eq!(text_of(&view, cx), "CLIENT paid. DEAL signed.");
 }

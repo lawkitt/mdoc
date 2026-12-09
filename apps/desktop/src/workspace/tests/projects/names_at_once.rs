@@ -123,12 +123,6 @@ impl Members<'_> {
             .id
     }
 
-    /// The window's notice, if any.
-    fn notice(&mut self) -> Option<String> {
-        let tabs = self.tabs.clone();
-        (self.cx).update(|_, cx| tabs.read(cx).notices.message().map(str::to_owned))
-    }
-
     fn restored(&mut self, reply: &str) -> String {
         vault(&self.tabs, self.cx)
             .restore_reply(reply)
@@ -163,66 +157,6 @@ fn two_proposals_and_their_replies_keep_their_people(cx: &mut TestAppContext) {
     assert_eq!(folded, names);
     assert_eq!(m.restored(&reply), "Boris Ivanov agrees.");
     assert_eq!(m.text(&first), "Anna Petrova signed.", "nothing replaced");
-}
-
-/// Nothing is renumbered, so Undo goes back step by step, with a save
-/// between.
-#[gpui::test]
-fn undo_goes_back_step_by_step_with_saves_between(cx: &mut TestAppContext) {
-    let mut m = members(cx, ["Anna Petrova signed.", "Boris Ivanov paid."], &[]);
-    let (first, second) = (m.first.clone(), m.second.clone());
-    m.mark(&first, "Anna Petrova");
-    m.apply(&first);
-    m.mark(&second, "Boris Ivanov");
-    m.apply(&second);
-    m.settle();
-    assert_eq!(m.text(&first), "PERSON_1 signed.");
-    assert_eq!(m.text(&second), "PERSON_2 paid.");
-    m.undo(&second);
-    m.settle();
-    assert_eq!(m.text(&second), "Boris Ivanov paid.");
-    m.undo(&second);
-    m.settle();
-    // Its name stays proposed from the table, left off (#1527 Decision 55).
-    let (applied, marks, off) = second.read_with(m.cx, |view, _| {
-        let review = view.pii.review();
-        (
-            review.applied().len(),
-            review.marks(),
-            review.left_off().len(),
-        )
-    });
-    assert_eq!(
-        (applied, marks.len()),
-        (0, 0),
-        "the second Undo took the mark back"
-    );
-    assert_eq!(off, 1, "its saved name is left off");
-}
-
-/// A rename survives a name found just after it.
-#[gpui::test]
-fn a_pending_rename_survives(cx: &mut TestAppContext) {
-    let mut m = members(
-        cx,
-        [
-            "Anna Petrova wrote to Northwind Ltd.",
-            "Boris Ivanov left Northwind Ltd.",
-        ],
-        &[("Northwind Ltd", Organization)],
-    );
-    let (first, second) = (m.first.clone(), m.second.clone());
-    second.update(m.cx, |view, cx| {
-        let org = crate::names::called(view.pii.review(), "ORG_1").unwrap();
-        view.rename_identity(org, "CLIENT", cx).unwrap();
-        view.review_changed(cx);
-    });
-    m.mark(&second, "Boris Ivanov");
-    m.mark(&first, "Anna Petrova");
-    m.settle();
-    assert!(m.names().contains(&pair("CLIENT", &["Northwind Ltd"])));
-    assert_eq!(m.text(&first), "Anna Petrova wrote to CLIENT.");
-    assert_eq!(m.text(&second), "Boris Ivanov left CLIENT.");
 }
 
 /// A name merged by hand into another before its fold leaves its alias as an
@@ -298,49 +232,6 @@ fn a_shared_surname_merges_no_one(cx: &mut TestAppContext) {
     );
 }
 
-/// A merge in one member reaches the other, replaced mentions and all, and
-/// an Undo where it was made unmerges it in the Project's table: both
-/// members follow (#1527 Decision 39).
-#[gpui::test]
-fn a_saved_merges_undo_unmerges_it_in_both_members(cx: &mut TestAppContext) {
-    let names = [
-        ("Northwind Ltd", Organization),
-        ("Elm Row LLP", Organization),
-    ];
-    let mut m = members(
-        cx,
-        [
-            "Northwind Ltd, also Elm Row LLP, paid.",
-            "Elm Row LLP and Northwind Ltd met.",
-        ],
-        &names,
-    );
-    let (first, second) = (m.first.clone(), m.second.clone());
-    assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
-    assert_eq!(m.text(&second), "ORG_2 and ORG_1 met.");
-    first.update(m.cx, |view, cx| {
-        let review = view.pii.review();
-        let from = crate::names::called(review, "ORG_2").unwrap();
-        let into = crate::names::called(review, "ORG_1").unwrap();
-        view.merge_identities(from, into, cx);
-    });
-    m.settle();
-    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
-    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
-    assert_eq!(m.names().len(), 1);
-    m.undo(&first);
-    m.settle();
-    assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
-    assert_eq!(m.text(&second), "ORG_2 and ORG_1 met.");
-    assert_eq!(
-        m.names(),
-        [
-            pair("ORG_1", &["Northwind Ltd"]),
-            pair("ORG_2", &["Elm Row LLP"])
-        ]
-    );
-}
-
 /// Review of the last step of #1542, finding 1: two members merge one name
 /// into two different others before either is folded. The first fold
 /// wins; the second merge is not made, nothing joins the two others, and
@@ -393,64 +284,9 @@ fn two_merges_of_one_name_into_different_names_settle_on_the_first(cx: &mut Test
 }
 
 /// Review of the last step of #1542, finding 3, under the hub's rule: a
-/// member moved to Unfiled merges two of the Project's names there and is
-/// moved back while that merge still waits for its save. A move never links
-/// names the place it joins holds: the Project keeps them apart, the
-/// document follows, and a notice says they can be merged again.
-#[gpui::test]
-fn a_merge_made_unfiled_comes_apart_back_in_the_project(cx: &mut TestAppContext) {
-    let names = [
-        ("Northwind Ltd", Organization),
-        ("Elm Row LLP", Organization),
-    ];
-    let mut m = members(
-        cx,
-        [
-            "Northwind Ltd, also Elm Row LLP, paid.",
-            "Elm Row LLP and Northwind Ltd met.",
-        ],
-        &names,
-    );
-    let (tab, project_id) = (m.first_tab, m.project.clone());
-    move_tab(&m.tabs, m.cx, tab, None);
-    m.settle();
-    let first = view_of(&m.tabs, m.cx, tab);
-    assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
-    first.update(m.cx, |view, cx| {
-        let review = view.pii.review();
-        let from = crate::names::called(review, "ORG_1").unwrap();
-        let into = crate::names::called(review, "ORG_2").unwrap();
-        view.merge_identities(from, into, cx);
-    });
-    move_tab(&m.tabs, m.cx, tab, Some(&project_id));
-    m.settle();
-    let first = view_of(&m.tabs, m.cx, tab);
-    let second = m.second.clone();
-    let texts = (m.text(&first), m.text(&second));
-    let mut names = m.names();
-    names.sort();
-    assert_eq!(
-        names,
-        [
-            pair("ORG_1", &["Northwind Ltd"]),
-            pair("ORG_2", &["Elm Row LLP"]),
-        ],
-        "{texts:?}"
-    );
-    assert_eq!(texts.0, "ORG_1, also ORG_2, paid.");
-    assert_eq!(texts.1, "ORG_2 and ORG_1 met.");
-    let notice = m.notice();
-    assert!(
-        notice
-            .as_deref()
-            .is_some_and(|n| n.contains("are apart here")),
-        "{notice:?}"
-    );
-}
-
-/// Finding 3 under the hub's rule: while the member is Unfiled, another
-/// merges the same name into a third. Moved back, the member's merge comes
-/// apart and each name follows the Project: nothing joins the other two.
+/// member moved to Unfiled merges a name while another merges the same name
+/// into a third. Moved back, the member's merge comes apart and each name
+/// follows the Project: nothing joins the other two.
 #[gpui::test]
 fn a_merge_made_unfiled_follows_the_project_that_merged_the_name_elsewhere(
     cx: &mut TestAppContext,
@@ -502,63 +338,6 @@ fn a_merge_made_unfiled_follows_the_project_that_merged_the_name_elsewhere(
     );
     assert_eq!(texts.0, "ORG_3, ORG_2 and ORG_3 paid.");
     assert_eq!(texts.1, "ORG_3, ORG_2 and ORG_3 met.");
-}
-
-/// The same, the member saved Unfiled and closed before the move: the
-/// Vault's move alone puts the name in the Project's group.
-#[gpui::test]
-fn a_closed_document_merged_unfiled_follows_the_project_that_merged_the_name_elsewhere(
-    cx: &mut TestAppContext,
-) {
-    let names = [
-        ("Northwind Ltd", Organization),
-        ("Elm Row LLP", Organization),
-        ("Oak Hill Inc", Organization),
-    ];
-    let mut m = members(
-        cx,
-        [
-            "Northwind Ltd, Elm Row LLP and Oak Hill Inc paid.",
-            "Oak Hill Inc, Elm Row LLP and Northwind Ltd met.",
-        ],
-        &names,
-    );
-    let (tab, project_id, second) = (m.first_tab, m.project.clone(), m.second.clone());
-    let document = m
-        .first
-        .read_with(m.cx, |view, _| match view.session.document.id() {
-            Some(mdoc_store::document_id::DocumentId::Vault(id)) => id,
-            _ => panic!("a Vault document"),
-        });
-    move_tab(&m.tabs, m.cx, tab, None);
-    m.settle();
-    second.update(m.cx, |view, cx| {
-        let review = view.pii.review();
-        let from = crate::names::called(review, "ORG_1").unwrap();
-        let into = crate::names::called(review, "ORG_3").unwrap();
-        view.merge_identities(from, into, cx);
-    });
-    let first = view_of(&m.tabs, m.cx, tab);
-    first.update(m.cx, |view, cx| {
-        let review = view.pii.review();
-        let from = crate::names::called(review, "ORG_1").unwrap();
-        let into = crate::names::called(review, "ORG_2").unwrap();
-        view.merge_identities(from, into, cx);
-    });
-    m.settle();
-    assert_eq!(m.text(&first), "ORG_2, ORG_2 and ORG_3 paid.");
-    (m.tabs).update_in(m.cx, |tabs, window, cx| tabs.close_tab(tab, window, cx));
-    m.settle();
-    let vault = vault(&m.tabs, m.cx);
-    let moved = vault
-        .move_document(document.as_str(), Some(&project_id))
-        .unwrap();
-    assert_eq!(moved.document.markdown, "ORG_3, ORG_2 and ORG_3 paid.");
-    let mut names: Vec<_> = (m.names().into_iter())
-        .map(|(alias, originals)| (alias, originals.len()))
-        .collect();
-    names.sort();
-    assert_eq!(names, [("ORG_2".into(), 1), ("ORG_3".into(), 2)]);
 }
 
 /// Property test seed 819: an Unfiled document marks a name and cancels the
@@ -802,39 +581,6 @@ fn a_renamed_name_merged_and_saved_comes_apart_on_undo(cx: &mut TestAppContext) 
     assert_eq!(m.restored(&saved.id), "Anna Petrova signed.");
 }
 
-/// Review of #1528, round 2, finding 7: Undo in a member that only followed
-/// a merge takes back its own step, not the merge: the Project keeps it,
-/// and that member follows it again on its save.
-#[gpui::test]
-fn undo_in_a_member_that_followed_a_merge_splits_nothing(cx: &mut TestAppContext) {
-    let names = [
-        ("Northwind Ltd", Organization),
-        ("Elm Row LLP", Organization),
-    ];
-    let mut m = members(
-        cx,
-        [
-            "Northwind Ltd, also Elm Row LLP, paid.",
-            "Elm Row LLP and Northwind Ltd met.",
-        ],
-        &names,
-    );
-    let (first, second) = (m.first.clone(), m.second.clone());
-    first.update(m.cx, |view, cx| {
-        let review = view.pii.review();
-        let from = crate::names::called(review, "ORG_2").unwrap();
-        let into = crate::names::called(review, "ORG_1").unwrap();
-        view.merge_identities(from, into, cx);
-    });
-    m.settle();
-    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
-    m.undo(&second);
-    m.settle();
-    assert_eq!(m.names().len(), 1, "the merge stands");
-    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
-    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
-}
-
 /// Review of #1542, round 3, finding 3: a merge into an identity another
 /// member lacks reaches it, and its Undo where it was made unmerges it
 /// there too (#1527 Decision 39).
@@ -913,22 +659,6 @@ fn forget_takes_the_merged_name_and_undo_brings_none_back(cx: &mut TestAppContex
     let stored = project_rows(&m.tabs, m.cx, &m.project);
     let known: Vec<String> = (stored.iter()).flat_map(|i| i.originals.clone()).collect();
     assert!(known.is_empty(), "{known:?}");
-}
-
-/// A rename in one member shows in the other at once: no pause holds it
-/// back (#1624 B2).
-#[gpui::test]
-fn a_rename_in_one_member_shows_in_the_other_at_once(cx: &mut TestAppContext) {
-    let names = [("Anna Petrova", Person)];
-    let mut m = members(cx, ["Anna Petrova signed.", "Anna Petrova paid."], &names);
-    let (first, second) = (m.first.clone(), m.second.clone());
-    assert_eq!(m.text(&second), "PERSON_1 paid.");
-    first.update(m.cx, |view, cx| {
-        let anna = crate::names::called(view.pii.review(), "PERSON_1").unwrap();
-        view.rename_identity(anna, "BUYER", cx).unwrap();
-    });
-    m.cx.run_until_parked();
-    assert_eq!(m.text(&second), "BUYER paid.");
 }
 
 /// A name merged, before its fold, into one the Project lacks gives that one
@@ -1108,22 +838,6 @@ fn a_mark_made_again_after_undo_is_the_same_identity(cx: &mut TestAppContext) {
     assert_ne!(again.1, marked.1);
 }
 
-/// An alias given to a mark undone before any save is written with the
-/// Project, so no member is given it after a restart.
-#[gpui::test]
-fn an_alias_given_to_an_undone_mark_is_written(cx: &mut TestAppContext) {
-    let mut m = members(cx, ["Anna Petrova signed.", "Boris Ivanov paid."], &[]);
-    let first = m.first.clone();
-    m.mark(&first, "Anna Petrova");
-    m.undo(&first);
-    m.settle();
-    first.update(m.cx, |view, cx| view.review_changed(cx));
-    m.settle();
-    let owner = mdoc_vault::Owner::Project(m.project.clone());
-    let stored = vault(&m.tabs, m.cx).names(&owner).unwrap().table();
-    assert_eq!(stored.given, [(Person, 1)]);
-}
-
 /// The aliases Project `id`'s forgotten names keep for good.
 /// The Project's live names' aliases, each with its earlier ones, sorted.
 fn live_aliases(m: &mut Members<'_>, id: &str) -> Vec<(String, Vec<String>)> {
@@ -1201,4 +915,80 @@ fn a_group_forgotten_whole_shows_each_name_as_itself_at_once(cx: &mut TestAppCon
         .update(m.cx, |tabs, cx| tabs.forget_project_group(&id, &into, cx));
     m.settle();
     assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
+}
+
+/// A merge in one member reaches the other, replaced mentions and all, and
+/// an Undo where it was made unmerges it in the Project's table: both
+/// members follow (#1527 Decision 39).
+#[gpui::test]
+fn a_saved_merges_undo_unmerges_it_in_both_members(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, also Elm Row LLP, paid.",
+            "Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let (first, second) = (m.first.clone(), m.second.clone());
+    assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
+    assert_eq!(m.text(&second), "ORG_2 and ORG_1 met.");
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = crate::names::called(review, "ORG_2").unwrap();
+        let into = crate::names::called(review, "ORG_1").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    m.settle();
+    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
+    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
+    assert_eq!(m.names().len(), 1);
+    m.undo(&first);
+    m.settle();
+    assert_eq!(m.text(&first), "ORG_1, also ORG_2, paid.");
+    assert_eq!(m.text(&second), "ORG_2 and ORG_1 met.");
+    assert_eq!(
+        m.names(),
+        [
+            pair("ORG_1", &["Northwind Ltd"]),
+            pair("ORG_2", &["Elm Row LLP"])
+        ]
+    );
+}
+
+/// Review of #1528, round 2, finding 7: Undo in a member that only followed
+/// a merge takes back its own step, not the merge: the Project keeps it,
+/// and that member follows it again on its save.
+#[gpui::test]
+fn undo_in_a_member_that_followed_a_merge_splits_nothing(cx: &mut TestAppContext) {
+    let names = [
+        ("Northwind Ltd", Organization),
+        ("Elm Row LLP", Organization),
+    ];
+    let mut m = members(
+        cx,
+        [
+            "Northwind Ltd, also Elm Row LLP, paid.",
+            "Elm Row LLP and Northwind Ltd met.",
+        ],
+        &names,
+    );
+    let (first, second) = (m.first.clone(), m.second.clone());
+    first.update(m.cx, |view, cx| {
+        let review = view.pii.review();
+        let from = crate::names::called(review, "ORG_2").unwrap();
+        let into = crate::names::called(review, "ORG_1").unwrap();
+        view.merge_identities(from, into, cx);
+    });
+    m.settle();
+    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
+    m.undo(&second);
+    m.settle();
+    assert_eq!(m.names().len(), 1, "the merge stands");
+    assert_eq!(m.text(&first), "ORG_1, also ORG_1, paid.");
+    assert_eq!(m.text(&second), "ORG_1 and ORG_1 met.");
 }

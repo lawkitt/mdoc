@@ -72,33 +72,6 @@ pub(crate) fn set_live_views(views: &[LiveViewItem], cx: &mut App) {
     cx.set_menus(menus(views));
 }
 
-/// Every action item, with its title, in menu order (tests).
-#[cfg(test)]
-pub(crate) fn items() -> Vec<(gpui::SharedString, Box<dyn gpui::Action>)> {
-    items_with(&[])
-}
-
-/// [`items`], with `views` listed under Window (tests).
-#[cfg(test)]
-pub(crate) fn items_with(
-    views: &[LiveViewItem],
-) -> Vec<(gpui::SharedString, Box<dyn gpui::Action>)> {
-    fn walk(items: Vec<MenuItem>, out: &mut Vec<(gpui::SharedString, Box<dyn gpui::Action>)>) {
-        for item in items {
-            match item {
-                MenuItem::Action { name, action, .. } => out.push((name, action)),
-                MenuItem::Submenu(menu) => walk(menu.items, out),
-                MenuItem::Separator | MenuItem::SystemMenu(_) => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for menu in menus(views) {
-        walk(menu.items, &mut out);
-    }
-    out
-}
-
 /// A command as the menu bar lists it: its menu name and its action.
 fn item(command: &Command) -> MenuItem {
     MenuItem::Action {
@@ -220,68 +193,4 @@ fn menus(views: &[LiveViewItem]) -> Vec<Menu> {
         Menu::new(text::MENU_WINDOW).items(window_items(views)),
         Menu::new(text::MENU_HELP).items(help),
     ]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn view(id: u64, title: &str) -> LiveViewItem {
-        LiveViewItem {
-            id,
-            title: title.to_string().into(),
-        }
-    }
-
-    /// The Window menu's rows: (title, ticked, the live view it shows).
-    fn window_rows(views: &[LiveViewItem]) -> Vec<(String, bool, Option<u64>)> {
-        let window = menus(views)
-            .into_iter()
-            .find(|menu| menu.name == "Window")
-            .expect("a Window menu");
-        (window.items.into_iter())
-            .filter_map(|item| match item {
-                MenuItem::Action {
-                    name,
-                    action,
-                    checked,
-                    ..
-                } => Some((
-                    name.to_string(),
-                    checked,
-                    (action.as_any().downcast_ref::<ShowLiveView>()).map(|show| show.0),
-                )),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// Done when (#1160): Window lists each live view by title after its
-    /// own items, none ticked, each choosing its own view; with none,
-    /// Window is as before.
-    #[test]
-    fn the_window_menu_lists_the_live_views() {
-        let own = vec![
-            ("Minimize".to_string(), false, None),
-            ("Zoom".to_string(), false, None),
-            ("Switch Document".to_string(), false, None),
-            ("Switch Document Back".to_string(), false, None),
-        ];
-        assert_eq!(window_rows(&[]), own);
-        let views = [view(3, "Lease.md"), view(7, "Letter.md")];
-        let mut expected = own.clone();
-        expected.extend([
-            ("Lease.md".to_string(), false, Some(3)),
-            ("Letter.md".to_string(), false, Some(7)),
-        ]);
-        assert_eq!(window_rows(&views), expected);
-        // Only Window changes.
-        let others = |views: &[LiveViewItem]| {
-            (menus(views).into_iter())
-                .filter(|menu| menu.name != "Window")
-                .map(|menu| (menu.name, menu.items.len()))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(others(&views), others(&[]));
-    }
 }

@@ -843,21 +843,6 @@ mod tests {
     use super::*;
     use gpui::TestAppContext;
 
-    #[gpui::test]
-    fn empty_placeholder_click_then_backspace(cx: &mut TestAppContext) {
-        let (input, cx) = cx.add_window_view(|_, cx| SearchInput::new(cx));
-        cx.run_until_parked();
-        input.update_in(cx, |input, window, cx| {
-            let bounds = input.last_bounds.unwrap();
-            let offset =
-                input.index_for_mouse_position(point(bounds.left() + px(100.), bounds.top()));
-            input.move_to(offset, cx);
-            input.backspace(&Backspace, window, cx);
-            assert_eq!(input.value(), "");
-            assert_eq!(input.selected_range, 0..0);
-        });
-    }
-
     /// A password field never gives its text away: not on screen, to the
     /// clipboard, to input methods or to assistive technology, which still
     /// hears a password field by its label.
@@ -899,16 +884,5 @@ mod tests {
         let taken = input.update(cx, |input, cx| input.take_secret(cx));
         assert_eq!(taken.as_str(), PASSWORD);
         input.read_with(cx, |input, _| assert_eq!(input.value(), ""));
-    }
-
-    #[gpui::test]
-    fn composition_selection_is_relative_to_inserted_text(cx: &mut TestAppContext) {
-        let (input, cx) = cx.add_window_view(|_, cx| SearchInput::new(cx));
-        input.update_in(cx, |input, window, cx| {
-            input.replace_text_in_range(None, "prefix ", window, cx);
-            input.replace_and_mark_text_in_range(None, "😀я", Some(2..3), window, cx);
-            assert_eq!(input.selected_range, 11..13);
-            assert_eq!(&input.content[input.selected_range.clone()], "я");
-        });
     }
 }

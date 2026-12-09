@@ -215,14 +215,11 @@ impl ShelfRows {
         self.copied
     }
 
-    /// The row whose Copy for AI was refused, for tests and renders.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    /// The row whose Copy for AI was refused, for headless renders.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn refused(&self) -> Option<usize> {
         self.refused
@@ -251,14 +248,6 @@ impl ShelfRows {
             .iter()
             .find(|(row, _)| *row == index)
             .map(|(_, bounds)| bounds.center())
-    }
-
-    /// Whether row `index`'s step button has focus, for tests.
-    #[cfg(test)]
-    pub(crate) fn step_focused(&self, index: usize, window: &Window) -> bool {
-        self.steps
-            .get(index)
-            .is_some_and(|step| step.is_focused(window))
     }
 
     /// The first row's focus handle: where focus starts.

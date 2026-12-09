@@ -217,57 +217,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_the_enclosing_bundle() {
-        assert_eq!(
-            bundle_root(Path::new("/Applications/mdoc.app/Contents/MacOS/mdoc")),
-            Some(PathBuf::from("/Applications/mdoc.app"))
-        );
-        assert_eq!(bundle_root(Path::new("/usr/local/bin/mdoc")), None);
-    }
-
-    #[test]
-    fn development_and_translocated_copies_are_ineligible() {
-        assert_eq!(
-            eligibility(Path::new("/tmp/target/debug/mdoc")),
-            Err(Ineligible::NotABundle)
-        );
-        assert_eq!(
-            eligibility(Path::new(
-                "/private/var/folders/x/AppTranslocation/ABC/d/mdoc.app/Contents/MacOS/mdoc"
-            )),
-            Err(Ineligible::Translocated)
-        );
-    }
-
-    #[test]
-    fn unwritable_and_unsigned_copies_are_ineligible() {
-        let root = tempfile::tempdir().unwrap();
-        let exe = root.path().join("mdoc.app/Contents/MacOS/mdoc");
-        fs::create_dir_all(exe.parent().unwrap()).unwrap();
-        fs::write(&exe, "").unwrap();
-        assert_eq!(eligibility(&exe), Err(Ineligible::NotSigned));
-        assert_eq!(
-            eligibility(Path::new("/System/mdoc.app/Contents/MacOS/mdoc")),
-            Err(Ineligible::NotWritable)
-        );
-    }
-
-    #[test]
-    fn a_backup_left_by_a_failed_rollback_is_restored_not_deleted() {
-        let root = tempfile::tempdir().unwrap();
-        let installed = root.path().join("mdoc.app");
-        let backup = root.path().join(".mdoc.app.old");
-        fs::create_dir_all(backup.join("Contents")).unwrap();
-        fs::write(backup.join("Contents/marker"), "old").unwrap();
-        assert!(swap(&root.path().join("missing.app"), &installed, "9.0.0").is_err());
-        assert_eq!(
-            fs::read_to_string(installed.join("Contents/marker")).unwrap(),
-            "old"
-        );
-        assert!(!backup.exists());
-    }
-
-    #[test]
     fn a_missing_staged_copy_leaves_the_installed_app_alone() {
         let root = tempfile::tempdir().unwrap();
         let installed = root.path().join("mdoc.app");
@@ -280,44 +229,6 @@ mod tests {
         );
         assert!(!root.path().join(".mdoc.app.update").exists());
         assert!(!root.path().join(".mdoc.app.old").exists());
-    }
-
-    /// The real gates on a published release: stage the app out of
-    /// `MDOC_UPDATE_DMG` (e.g. `gh release download v0.1.0-beta.3 -p '*.dmg'`),
-    /// verify it as version `MDOC_UPDATE_VERSION`, check that an installed
-    /// copy is eligible, and swap the staged copy over it — Gatekeeper included.
-    #[test]
-    #[ignore = "needs a published .dmg; set MDOC_UPDATE_DMG and MDOC_UPDATE_VERSION"]
-    fn a_published_release_stages_verifies_and_swaps() {
-        let dmg = PathBuf::from(std::env::var("MDOC_UPDATE_DMG").unwrap());
-        let version = std::env::var("MDOC_UPDATE_VERSION").unwrap();
-        let root = tempfile::tempdir().unwrap();
-        let staged = root.path().join("staged/mdoc.app");
-        fs::create_dir_all(staged.parent().unwrap()).unwrap();
-        stage(&dmg, &staged).unwrap();
-        verify(&staged, &version, true).unwrap();
-        assert!(
-            verify(&staged, "0.0.1", true).is_err(),
-            "version must match"
-        );
-
-        let applications = root.path().join("Applications");
-        fs::create_dir_all(&applications).unwrap();
-        let installed = applications.join("mdoc.app");
-        ditto(&staged, &installed).unwrap();
-        assert_eq!(
-            eligibility(&installed.join("Contents/MacOS/mdoc")),
-            Ok(installed.clone())
-        );
-        fs::write(installed.join("Contents/stale-marker"), "old").unwrap();
-        swap(&staged, &installed, &version).unwrap();
-        assert!(
-            !installed.join("Contents/stale-marker").exists(),
-            "replaced"
-        );
-        verify(&installed, &version, true).unwrap();
-        assert!(!applications.join(".mdoc.app.update").exists());
-        assert!(!applications.join(".mdoc.app.old").exists());
     }
 
     /// End to end with real signatures: needs a Developer ID

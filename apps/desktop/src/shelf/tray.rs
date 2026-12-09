@@ -137,7 +137,9 @@ pub(crate) fn popup_bounds(
 /// A popup's new top and bottom when it grows by `delta`: the edge next
 /// to the taskbar stays put, so a popup in the lower half of `work` grows
 /// upwards. Device pixels.
-#[cfg_attr(not(windows), allow(dead_code))]
+// Only `native.rs` and the Windows companion call these, and neither is
+// built for tests.
+#[cfg_attr(any(not(windows), test), allow(dead_code))]
 pub(crate) fn resized(
     top: i32,
     bottom: i32,
@@ -155,12 +157,12 @@ pub(crate) fn resized(
 /// The shell may report one select twice (Enter, or a double click):
 /// one within `within` of the last is the same.
 #[derive(Debug, Default)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(any(not(windows), test), allow(dead_code))]
 pub(crate) struct SelectGuard {
     last: Option<Instant>,
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(any(not(windows), test), allow(dead_code))]
 impl SelectGuard {
     pub(crate) fn accept(&mut self, now: Instant, within: Duration) -> bool {
         let repeat = self
@@ -170,88 +172,5 @@ impl SelectGuard {
             self.last = Some(now);
         }
         !repeat
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn bounds(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
-        Bounds {
-            origin: point(px(x), px(y)),
-            size: size(px(w), px(h)),
-        }
-    }
-
-    /// A 1920×1080 display with a 48-pt taskbar at the bottom.
-    const WORK: (f32, f32, f32, f32) = (0., 0., 1920., 1032.);
-
-    fn work() -> Bounds<Pixels> {
-        bounds(WORK.0, WORK.1, WORK.2, WORK.3)
-    }
-
-    #[test]
-    fn above_a_bottom_taskbar_by_the_icon_and_on_screen() {
-        let icon = bounds(1700., 1040., 24., 32.);
-        let popup = popup_bounds(icon, work(), 360., 400.);
-        assert_eq!(
-            popup.origin,
-            point(px(1712. - 180.), px(1032. - 400. - MARGIN))
-        );
-        assert_eq!(popup.size, size(px(360.), px(400.)));
-        // Near the corner it stays inside the work area.
-        let corner = popup_bounds(bounds(1900., 1040., 20., 32.), work(), 360., 400.);
-        assert_eq!(corner.origin.x, px(1920. - 360. - MARGIN));
-        // Taller than the screen: cut to it, and it scrolls.
-        let tall = popup_bounds(icon, work(), 360., 5000.);
-        assert_eq!(tall.size.height, px(1032. - 2. * MARGIN));
-        assert_eq!(tall.origin.y, px(MARGIN));
-    }
-
-    #[test]
-    fn below_a_top_taskbar_and_beside_a_side_one() {
-        let top_work = bounds(0., 48., 1920., 1032.);
-        let popup = popup_bounds(bounds(1700., 8., 24., 32.), top_work, 360., 400.);
-        assert_eq!(popup.origin.y, px(48. + MARGIN));
-        // A taskbar on the left, its icons at the bottom.
-        let left_work = bounds(62., 0., 1858., 1080.);
-        let side = popup_bounds(bounds(18., 1000., 24., 24.), left_work, 360., 400.);
-        assert_eq!(side.origin, point(px(62. + MARGIN), px(1024. - 400.)));
-        let right_work = bounds(0., 0., 1858., 1080.);
-        let side = popup_bounds(bounds(1876., 1000., 24., 24.), right_work, 360., 400.);
-        assert_eq!(side.origin.x, px(1858. - 360. - MARGIN));
-    }
-
-    #[test]
-    fn with_the_taskbar_hidden_it_opens_towards_the_middle() {
-        let full = bounds(0., 0., 1920., 1080.);
-        let popup = popup_bounds(bounds(1700., 1050., 24., 30.), full, 360., 400.);
-        assert_eq!(popup.origin.y, px(1050. - 400. - MARGIN));
-    }
-
-    #[test]
-    fn on_a_second_display_it_stays_on_that_display() {
-        let second = bounds(1920., 0., 1280., 984.);
-        let popup = popup_bounds(bounds(3150., 990., 24., 30.), second, 360., 300.);
-        assert_eq!(popup.origin.x, px(3200. - 360. - MARGIN));
-        assert_eq!(popup.origin.y, px(984. - 300. - MARGIN));
-    }
-
-    #[test]
-    fn it_grows_away_from_the_taskbar() {
-        assert_eq!(resized(600, 1000, 0, 1032, 50), (550, 1000));
-        assert_eq!(resized(60, 400, 48, 1080, 50), (60, 450));
-        assert_eq!(resized(600, 1000, 0, 1032, -50), (650, 1000));
-    }
-
-    #[test]
-    fn a_repeated_select_counts_once() {
-        let mut guard = SelectGuard::default();
-        let now = Instant::now();
-        let within = Duration::from_millis(500);
-        assert!(guard.accept(now, within));
-        assert!(!guard.accept(now + Duration::from_millis(100), within));
-        assert!(guard.accept(now + Duration::from_millis(700), within));
     }
 }

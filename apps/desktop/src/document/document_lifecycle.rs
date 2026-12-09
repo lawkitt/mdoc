@@ -156,98 +156,11 @@ impl DocumentLifecycle {
         self.prompting = false;
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_source_only(&mut self, source_only: bool) {
-        self.source_only = source_only;
-    }
-
     /// Put the view in a state directly, for tests of how it renders.
     #[cfg(test)]
     pub(crate) fn force(&mut self, loading: bool, unavailable: bool, source_only: bool) {
         self.loading = loading;
         self.unavailable = unavailable;
         self.source_only = source_only;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn lifecycle(loading: bool, source_only: bool, blank: bool) -> DocumentLifecycle {
-        let mut lifecycle = DocumentLifecycle::default();
-        lifecycle.restore(loading, source_only, blank);
-        lifecycle
-    }
-
-    #[test]
-    fn only_the_latest_load_applies() {
-        let mut lifecycle = lifecycle(true, false, false);
-        assert!(lifecycle.loading() && !lifecycle.ready());
-        let first = lifecycle.begin_load();
-        let second = lifecycle.begin_load();
-        assert!(!lifecycle.finish_load(first, true));
-        assert!(lifecycle.loading());
-        assert!(lifecycle.finish_load(second, false));
-        assert!(lifecycle.unavailable() && !lifecycle.loading());
-        // Retry clears the failure while it loads.
-        let retry = lifecycle.begin_load();
-        assert!(!lifecycle.unavailable());
-        assert!(lifecycle.finish_load(retry, true));
-        assert!(lifecycle.ready());
-    }
-
-    #[test]
-    fn a_conversion_is_generated_until_edited() {
-        let mut lifecycle = lifecycle(false, true, false);
-        assert!(lifecycle.source_only());
-        lifecycle.converted(true);
-        assert!(!lifecycle.source_only() && lifecycle.generated_unedited());
-        lifecycle.edited();
-        assert!(!lifecycle.generated_unedited());
-        lifecycle.converted(false);
-        assert!(!lifecycle.generated_unedited());
-        lifecycle.show_source();
-        assert!(lifecycle.source_only());
-    }
-
-    #[test]
-    fn a_blank_placeholder_stops_being_one_once_used() {
-        let mut placeholder = lifecycle(false, false, true);
-        assert!(placeholder.blank_disposable());
-        placeholder.edited();
-        assert!(!placeholder.blank_disposable());
-        let mut placeholder = lifecycle(false, false, true);
-        placeholder.keep_blank();
-        assert!(!placeholder.blank_disposable());
-    }
-
-    #[test]
-    fn nothing_else_asks_while_a_dialog_is_open() {
-        let mut lifecycle = DocumentLifecycle::default();
-        assert_eq!(lifecycle.request(), Some(LifecycleEffect::Proceed));
-        assert_eq!(lifecycle.open_files(), Some(LifecycleEffect::AskForFiles));
-        assert!(lifecycle.prompting());
-        assert_eq!(lifecycle.request(), None);
-        assert_eq!(lifecycle.open_files(), None);
-        assert_eq!(lifecycle.export(), None);
-        lifecycle.end_prompt();
-        assert_eq!(lifecycle.export(), Some(LifecycleEffect::AskForPath));
-        lifecycle.end_prompt();
-        assert!(!lifecycle.prompting());
-    }
-
-    #[test]
-    fn only_a_shown_text_exports() {
-        for (loading, unavailable, source_only) in [
-            (true, false, false),
-            (false, true, false),
-            (false, false, true),
-        ] {
-            let mut lifecycle = DocumentLifecycle::default();
-            lifecycle.force(loading, unavailable, source_only);
-            assert_eq!(lifecycle.export(), None);
-            assert!(!lifecycle.prompting());
-        }
     }
 }

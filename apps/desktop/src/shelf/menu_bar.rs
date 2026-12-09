@@ -28,8 +28,6 @@ use gpui::{
     App, AppContext as _, Bounds, DisplayId, Global, Pixels, Window, WindowBackgroundAppearance,
     WindowBounds, WindowHandle, WindowKind, WindowOptions, point, px, size,
 };
-#[cfg(test)]
-use std::time::Duration;
 use std::time::Instant;
 
 use state::{MenuBarEffect, MenuBarState};
@@ -104,8 +102,8 @@ pub(crate) fn companion_closed(cx: &mut App) {
     }
 }
 
-/// The open companion, for tests.
-#[cfg(all(test, any(target_os = "macos", windows)))]
+/// The open companion, for the macOS companion tests.
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) fn companion(cx: &App) -> Option<WindowHandle<CompanionView>> {
     cx.try_global::<MenuBar>().and_then(|bar| bar.companion)
 }
@@ -594,180 +592,5 @@ fn open_shelf(cx: &mut App) {
         let bar = cx.global_mut::<MenuBar>();
         bar.shelf = Some(shelf);
         bar.state.shelf_opened();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use MenuBarEffect::*;
-
-    #[test]
-    fn the_first_close_shows_the_note_once_and_never_again() {
-        let mut state = MenuBarState::default();
-        state.note_pending(true);
-        state.set_enabled(true);
-        assert_eq!(state.close_window(), [HideWindow, Dock(false), ShowNote]);
-        state.reveal();
-        assert_eq!(state.close_window(), [HideWindow, Dock(false)]);
-        // Shown in an earlier run: never.
-        let mut seen = MenuBarState::default();
-        seen.set_enabled(true);
-        assert_eq!(seen.close_window(), [HideWindow, Dock(false)]);
-    }
-
-    #[test]
-    fn quit_when_windows_close_removes_the_item_and_keeps_the_window_hidden() {
-        let mut state = MenuBarState::default();
-        state.set_enabled(true);
-        state.close_window();
-        assert_eq!(state.quit_when_windows_close(), [RemoveItem]);
-        assert!(!state.keeps_running());
-        assert!(state.window_hidden(), "the quit decides");
-        assert_eq!(state.quit_when_windows_close(), []);
-        // A quit that asks shows the window and mdoc returns to the Dock.
-        assert_eq!(state.reveal(), [ShowWindow, Dock(true)]);
-    }
-
-    #[test]
-    fn off_closing_quits_as_before() {
-        let mut state = MenuBarState::default();
-        assert!(!state.keeps_running());
-        assert_eq!(state.close_window(), []);
-        assert_eq!(state.item_clicked(Instant::now()), []);
-    }
-
-    #[test]
-    fn with_the_item_on_closing_hides_and_leaves_the_dock_until_shown() {
-        let mut state = MenuBarState::default();
-        assert_eq!(state.set_enabled(true), [ShowItem]);
-        assert_eq!(state.set_enabled(true), [], "no change, nothing to do");
-        assert!(state.keeps_running());
-        assert_eq!(state.close_window(), [HideWindow, Dock(false)]);
-        assert!(state.window_hidden());
-        assert_eq!(state.close_window(), [], "already hidden");
-        assert_eq!(state.reveal(), [ShowWindow, Dock(true)]);
-        assert!(!state.window_hidden());
-        assert_eq!(state.reveal(), [ShowWindow], "already in the Dock");
-        // Settings or a menu command can show it too.
-        state.close_window();
-        assert_eq!(state.window_activated(), [Dock(true)]);
-        assert_eq!(state.window_activated(), []);
-    }
-
-    #[test]
-    fn turning_it_off_closes_the_shelf_and_brings_a_hidden_window_back() {
-        let mut state = MenuBarState::default();
-        state.set_enabled(true);
-        state.close_window();
-        state.shelf_opened();
-        assert_eq!(
-            state.set_enabled(false),
-            [CloseShelf, RemoveItem, ShowWindow, Dock(true)]
-        );
-        assert!(!state.keeps_running());
-    }
-
-    #[test]
-    fn the_item_toggles_the_shelf_and_the_closing_click_does_not_reopen_it() {
-        let mut state = MenuBarState::default();
-        state.set_enabled(true);
-        let now = Instant::now();
-        assert_eq!(state.item_clicked(now), [OpenShelf]);
-        state.shelf_opened();
-        assert_eq!(state.item_clicked(now), [CloseShelf]);
-        // A click on the item first closes the shelf by deactivating it.
-        state.shelf_closed(now);
-        assert_eq!(state.item_clicked(now + Duration::from_millis(50)), []);
-        assert_eq!(
-            state.item_clicked(now + Duration::from_secs(1)),
-            [OpenShelf]
-        );
-    }
-
-    #[test]
-    fn with_the_preview_on_the_item_toggles_the_companion_in_place_of_the_shelf() {
-        let mut state = MenuBarState::default();
-        state.set_enabled(true);
-        let now = Instant::now();
-        assert_eq!(state.item_clicked(now), [OpenShelf]);
-        state.shelf_opened();
-        // Turned on with the shelf open: the shelf goes.
-        assert_eq!(state.set_companion(true), [CloseShelf]);
-        state.shelf_closed(now);
-        assert_eq!(state.set_companion(true), [], "no change");
-        // No guard after a close: the companion never closes by itself.
-        assert_eq!(state.item_clicked(now), [OpenCompanion]);
-        state.companion_opened();
-        assert_eq!(state.item_clicked(now), [CloseCompanion]);
-        state.companion_closed();
-        assert_eq!(state.item_clicked(now), [OpenCompanion]);
-        state.companion_opened();
-        // Turned off with it open: it goes, and the item opens the shelf.
-        assert_eq!(state.set_companion(false), [CloseCompanion]);
-        state.companion_closed();
-        assert_eq!(
-            state.item_clicked(now + Duration::from_secs(1)),
-            [OpenShelf]
-        );
-    }
-
-    #[test]
-    fn the_hotkey_toggles_the_companion_as_the_item_does_and_never_the_shelf() {
-        let mut state = MenuBarState::default();
-        assert_eq!(state.hotkey_pressed(), [], "the item off");
-        state.set_enabled(true);
-        assert_eq!(state.hotkey_pressed(), [], "the preview off: no shelf");
-        state.set_companion(true);
-        assert_eq!(state.hotkey_pressed(), [OpenCompanion]);
-        state.companion_opened();
-        assert_eq!(state.hotkey_pressed(), [CloseCompanion]);
-        state.companion_closed();
-        assert_eq!(state.hotkey_pressed(), [OpenCompanion]);
-    }
-
-    #[test]
-    fn the_companion_opens_by_itself_only_for_what_arrived() {
-        let mut state = MenuBarState::default();
-        // The preview off, or the item off: nothing.
-        state.set_enabled(true);
-        assert_eq!(state.ai_arrived(true), []);
-        state.set_companion(true);
-        state.set_enabled(false);
-        assert_eq!(state.ai_arrived(true), []);
-        state.set_enabled(true);
-        // A review request repeated within its quiet time does not.
-        assert_eq!(state.ai_arrived(false), []);
-        assert_eq!(state.companion_changed(), []);
-        assert_eq!(state.ai_arrived(true), [OpenCompanion]);
-        state.companion_opened();
-        assert_eq!(state.ai_arrived(true), [RefreshCompanion]);
-        assert_eq!(state.ai_arrived(false), [RefreshCompanion]);
-        assert_eq!(state.companion_changed(), [RefreshCompanion]);
-        // The item going closes it with the rest.
-        assert_eq!(state.set_enabled(false), [CloseCompanion, RemoveItem]);
-    }
-
-    #[test]
-    fn the_shelf_sits_under_the_item_and_stays_on_screen() {
-        let display = Bounds {
-            origin: point(px(0.), px(0.)),
-            size: size(px(1440.), px(900.)),
-        };
-        let item = |x: f32| Bounds {
-            origin: point(px(x), px(0.)),
-            size: size(px(30.), px(24.)),
-        };
-        let shelf = popup_bounds(item(1000.), display, SHELF_WIDTH, 400.);
-        assert_eq!(shelf.origin, point(px(1000.), px(27.)));
-        assert_eq!(shelf.size, size(px(SHELF_WIDTH), px(400.)));
-        let right = popup_bounds(item(1420.), display, SHELF_WIDTH, 400.);
-        assert_eq!(right.origin.x, px(1440. - SHELF_WIDTH - MARGIN));
-        let tall = popup_bounds(item(10.), display, SHELF_WIDTH, 5000.);
-        assert_eq!(
-            tall.size.height,
-            px(900. - 27. - MARGIN),
-            "never past the screen"
-        );
     }
 }

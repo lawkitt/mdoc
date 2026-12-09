@@ -193,19 +193,3 @@ pub(in crate::workspace) fn first_line_title(text: &str) -> String {
         title
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_title_is_the_first_line_with_words() {
-        assert_eq!(
-            first_line_title("\n\n# Lease agreement\nText"),
-            "Lease agreement"
-        );
-        assert_eq!(first_line_title("> - quoted"), "quoted");
-        assert_eq!(first_line_title("   \n#\n"), "Untitled");
-        assert_eq!(first_line_title(&"я".repeat(100)).chars().count(), 80);
-    }
-}

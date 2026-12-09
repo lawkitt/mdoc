@@ -257,9 +257,4 @@ impl FolderSheets {
     pub fn set_waiting(&mut self, waiting: bool) {
         self.key_wait = waiting;
     }
-    /// Folders still waiting for a sheet.
-    #[cfg(test)]
-    pub fn queued(&self) -> usize {
-        self.queue.len()
-    }
 }

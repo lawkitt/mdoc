@@ -104,11 +104,6 @@ impl Fit {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn asked(&self) -> f32 {
-        self.asked.get()
-    }
-
     /// The content measured `height` tall after a layout: resize to fit.
     pub(crate) fn measured(&self, height: f32, window: &mut Window, cx: &mut App) {
         let wanted = fitted_height(height, self.max);
@@ -360,20 +355,11 @@ impl ShelfView {
         self.fit = Some(Rc::new(Fit::new(height, max)));
     }
 
-    /// The popup's fitting, for tests.
-    #[cfg(test)]
-    pub(crate) fn fit(&self) -> Option<Rc<Fit>> {
-        self.fit.clone()
-    }
-
-    /// The row whose Copy for AI was refused, for tests and renders.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    /// The row whose Copy for AI was refused, for headless renders.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn refused(&self, cx: &App) -> Option<usize> {
         self.rows.read(cx).refused()

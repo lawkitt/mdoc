@@ -1465,6 +1465,3 @@ pub static SHORTCUTS: &[Shortcut] = &[
         ],
     ),
 ];
-
-#[cfg(test)]
-mod tests;

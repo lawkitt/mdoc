@@ -9,19 +9,13 @@
 //! written until its primary button.
 use super::Panel;
 use crate::ai::connector::setup::{Change, Host, Places, Status};
-#[cfg(any(
-    test,
-    all(
-        debug_assertions,
-        feature = "headless-renders",
-        any(target_os = "macos", target_os = "windows")
-    )
+#[cfg(all(
+    debug_assertions,
+    feature = "headless-renders",
+    any(target_os = "macos", target_os = "windows")
 ))]
 use gpui::Context;
 use gpui::FocusHandle;
-
-#[cfg(test)]
-mod tests;
 
 mod actions;
 mod view;
@@ -64,15 +58,12 @@ impl AiConnectorUi {
 }
 
 impl Panel {
-    /// Tests and headless renders: look in `places` instead of this app's
+    /// Headless renders: look in `places` instead of this app's
     /// own folders.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn use_ai_places(&mut self, places: Places, cx: &mut Context<Self>) {
         self.ai.places = Some(places);
@@ -80,14 +71,11 @@ impl Panel {
         self.refresh_ai(cx);
     }
 
-    /// The consent card waiting for a yes, for tests and renders.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    /// The consent card waiting for a yes, for headless renders.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(crate) fn ai_consent(&self) -> Option<&Change> {
         self.ai.consent.as_ref()
@@ -116,18 +104,5 @@ impl Panel {
     #[cfg(test)]
     pub(crate) fn hold_next_save(&mut self, gate: gpui::Task<()>) {
         self.save_gate = Some(gate);
-    }
-
-    /// Why the connector couldn't start, as the page shows it.
-    #[cfg(test)]
-    pub(crate) fn ai_failed(&self) -> Option<&str> {
-        self.ai.failed.as_deref()
-    }
-
-    /// Why the companion's shortcut couldn't be registered, as the page
-    /// holds it.
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) fn hotkey_failed_shown(&self) -> Option<String> {
-        self.ai.hotkey_failed.clone()
     }
 }

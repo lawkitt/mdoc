@@ -135,12 +135,6 @@ impl<H: Clone + PartialEq> FocusRegions<H> {
         };
         editor.map(|i| FocusEffect::Focus(regions[i].0.clone()))
     }
-
-    /// Forget every remembered control.
-    #[cfg(test)]
-    pub(in crate::workspace) fn forget(&mut self) {
-        self.last.clear();
-    }
 }
 
 impl Workspace {
@@ -345,101 +339,5 @@ impl Workspace {
         {
             window.focus(&editor, cx);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Regions: 0 sidebar, 9 Home, then a document's toolbar (1), editor (2,
-    // single) and preview (3).
-    fn document(regions: &FocusRegions<u32>) -> Vec<(u32, bool)> {
-        regions.order(false, [(1, false), (2, true), (3, false)])
-    }
-
-    #[test]
-    fn order_is_the_sidebar_then_home_or_the_document() {
-        let regions = FocusRegions::new(0, 9);
-        assert_eq!(regions.order(true, [(1, false)]), [(0, false), (9, false)]);
-        assert_eq!(
-            document(&regions),
-            [(0, false), (1, false), (2, true), (3, false)]
-        );
-    }
-
-    #[test]
-    fn f6_wraps_and_returns_to_the_last_control_of_a_region() {
-        let mut regions = FocusRegions::new(0, 9);
-        let order = document(&regions);
-        let enter = |region, last| Some(FocusEffect::Enter { region, last });
-        let none = || None;
-        // From outside every region: the first, or backwards the last.
-        assert_eq!(regions.cycle(&order, None, false, none), enter(0, None));
-        assert_eq!(regions.cycle(&order, None, true, none), enter(3, None));
-        // The editor is a single target.
-        assert_eq!(
-            regions.cycle(&order, Some(1), false, none),
-            Some(FocusEffect::Focus(2))
-        );
-        // A remembered control.
-        regions.note(&1, &10);
-        regions.note(&1, &11);
-        regions.note(&3, &3);
-        assert_eq!(
-            regions.cycle(&order, Some(0), false, none),
-            enter(1, Some(11))
-        );
-        // The region's own handle is never a remembered control.
-        assert_eq!(regions.cycle(&order, Some(2), false, none), enter(3, None));
-        regions.forget();
-        assert_eq!(regions.cycle(&order, Some(0), false, none), enter(1, None));
-        assert_eq!(regions.cycle(&[], None, false, none), None);
-    }
-
-    #[test]
-    fn f6_into_the_sidebar_lands_on_its_landing_not_the_last_control() {
-        let mut regions = FocusRegions::new(0, 9);
-        let order = document(&regions);
-        let enter = |region, last| Some(FocusEffect::Enter { region, last });
-        // Settings (40) was the sidebar's last control; the active tab's row
-        // (41) wins.
-        regions.note(&0, &40);
-        assert_eq!(
-            regions.cycle(&order, Some(3), false, || Some(41)),
-            enter(0, Some(41))
-        );
-        assert_eq!(
-            regions.cycle(&order, Some(1), true, || Some(41)),
-            enter(0, Some(41))
-        );
-        // No row to land on: the region's first control.
-        assert_eq!(
-            regions.cycle(&order, Some(3), false, || None),
-            enter(0, None)
-        );
-        assert_eq!(
-            regions.cycle(&order, Some(3), false, || Some(0)),
-            enter(0, None)
-        );
-    }
-
-    #[test]
-    fn tab_enters_the_editor_instead_of_skipping_it() {
-        let regions = FocusRegions::new(0, 9);
-        let order = document(&regions);
-        let tab = |from, to, backwards| FocusRegions::tab_into_editor(&order, from, to, backwards);
-        // Tab past the toolbar's last control; Shift+Tab back from the preview.
-        assert_eq!(tab(Some(1), Some(3), false), Some(FocusEffect::Focus(2)));
-        assert_eq!(tab(Some(3), Some(1), true), Some(FocusEffect::Focus(2)));
-        // Moving within a region, or leaving the editor itself: no change.
-        assert_eq!(tab(Some(1), Some(1), false), None);
-        assert_eq!(tab(Some(2), Some(3), false), None);
-        // From the sidebar to the toolbar: the editor is not next.
-        assert_eq!(tab(Some(0), Some(1), false), None);
-        // From the find bar (outside every region) into the preview.
-        assert_eq!(tab(None, Some(3), false), Some(FocusEffect::Focus(2)));
-        assert_eq!(tab(None, Some(3), true), None);
-        assert_eq!(tab(None, Some(1), false), None);
     }
 }

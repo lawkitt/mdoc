@@ -4699,7 +4699,6 @@ dependencies = [
  "qrcode",
  "raw-window-handle",
  "regex",
- "roxmltree 0.21.2",
  "rqrr",
  "semver",
  "serde",
@@ -4713,7 +4712,6 @@ dependencies = [
  "url",
  "windows-sys 0.61.2",
  "zeroize",
- "zip",
 ]
 
 [[package]]

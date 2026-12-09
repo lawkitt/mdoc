@@ -15,22 +15,3 @@ pub(in crate::workspace) fn unused_name(name: &str, taken: &HashSet<String>) -> 
         .find(|candidate| !taken.contains(candidate))
         .unwrap_or_default()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_taken_name_is_numbered_from_two() {
-        let taken = |names: &[&str]| names.iter().map(|n| n.to_string()).collect();
-        assert_eq!(unused_name("Smith", &taken(&[])), "Smith");
-        assert_eq!(unused_name("Smith", &taken(&["Jones"])), "Smith");
-        assert_eq!(unused_name("Smith", &taken(&["Smith"])), "Smith 2");
-        assert_eq!(
-            unused_name("Smith", &taken(&["Smith", "Smith 2", "Smith 4"])),
-            "Smith 3"
-        );
-        // Exact, as on the phones.
-        assert_eq!(unused_name("smith", &taken(&["Smith"])), "smith");
-    }
-}

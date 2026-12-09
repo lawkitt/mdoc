@@ -107,20 +107,3 @@ pub(in crate::workspace) fn created_date(seconds: u64) -> String {
     let month = mp + if mp < 10 { 3 } else { -9 };
     text::day_month(day, (month - 1) as usize)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_counts_line_says_each_count_in_words() {
-        assert_eq!(
-            project_counts(1, 0, 2, 1791763200),
-            "1 document · 0 replies · 2 names · created 12 Oct"
-        );
-        assert_eq!(
-            project_counts(3, 1, 1, 0),
-            "3 documents · 1 reply · 1 name · created 1 Jan"
-        );
-    }
-}

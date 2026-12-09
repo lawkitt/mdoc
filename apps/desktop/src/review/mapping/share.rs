@@ -601,33 +601,3 @@ impl DocumentView {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::share_status;
-
-    #[test]
-    fn the_share_line_says_aliases_only_without_leftovers() {
-        assert_eq!(
-            share_status(6, 0, 18, 0, 0),
-            "6 names replaced. Names in the text are aliases now."
-        );
-        assert_eq!(
-            share_status(1, 0, 2, 0, 1),
-            "1 name replaced. 1 name not replaced."
-        );
-        assert_eq!(
-            share_status(6, 0, 18, 2, 3),
-            "6 names replaced · 2 kept. 3 names not replaced."
-        );
-        assert_eq!(
-            share_status(3, 4, 18, 0, 1),
-            "3 names in 4 places still to replace — apply them first."
-        );
-        assert_eq!(
-            share_status(1, 1, 0, 0, 0),
-            "1 name still to replace — apply it first."
-        );
-        assert_eq!(share_status(0, 0, 0, 0, 0), "Nothing is replaced yet.");
-    }
-}

@@ -1,55 +1,8 @@
-//! The Undo offered after a move, once names changed since (#1527
-//! Decision 20): moving back then could give one alias two names.
+//! Moves between Projects that could give one alias two names: the Undo of
+//! a move that took a merge apart, and names a Project forgot arriving with
+//! a move.
 use crate::workspace::tests::*;
 use mdoc_pii::Category::Person;
-
-/// A name forgotten in the Project a document moved into doesn't hold its
-/// Undo back: the document goes back where it was
-/// (docs/specs/names-moves.md, Undo).
-#[gpui::test]
-fn a_move_is_undone_once_its_projects_names_changed(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let first = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "lease.md",
-        "Anna Petrova signed.",
-        &[("Anna Petrova", Person)],
-    );
-    let project = new_project(&tabs, cx, first);
-    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
-    let second = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "receipt.md",
-        "Boris Ivanov paid.",
-        &[("Boris Ivanov", Person)],
-    );
-    move_tab(&tabs, cx, second, Some(&project));
-    settle(cx);
-    let anna = project_rows(&tabs, cx, &project)
-        .into_iter()
-        .find(|i| i.originals.iter().any(|o| o == "Anna Petrova"))
-        .unwrap()
-        .id;
-    tabs.update(cx, |tabs, cx| {
-        tabs.forget_project_group(&project, &anna, cx)
-    });
-    cx.run_until_parked();
-    tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
-    cx.run_until_parked();
-    settle(cx);
-    assert_eq!(project_of_tab(&tabs, cx, second), None);
-    let document = cx.update(|_, cx| tabs.read(cx).tab_document(second, cx).unwrap());
-    let stored = vault(&tabs, cx).document(document.as_str()).unwrap();
-    assert_eq!(stored.project, None);
-    let notice = cx.update(|_, cx| tabs.read(cx).notices.message().map(str::to_owned));
-    assert_eq!(notice, None);
-}
 
 /// Let pending writes run.
 fn settle(cx: &mut VisualTestContext) {
@@ -57,26 +10,6 @@ fn settle(cx: &mut VisualTestContext) {
         cx.executor().advance_clock(Duration::from_millis(millis));
         cx.run_until_parked();
     }
-}
-
-/// The names of Project `id` that hold `wordings`: each one's alias and
-/// whether a link joins it to another.
-fn held(
-    tabs: &Entity<Workspace>,
-    cx: &mut VisualTestContext,
-    id: &str,
-    wordings: &[&str],
-) -> Vec<(String, bool)> {
-    let mapping = project_rows(tabs, cx, id);
-    (mapping.iter())
-        .filter(|i| i.originals.iter().any(|o| wordings.contains(&o.as_str())))
-        .map(|i| {
-            // A merge's link; `folded` is one name met in two documents.
-            let linked = i.merged_into.is_some()
-                || (mapping.iter()).any(|j| j.merged_into.as_ref() == Some(&i.id));
-            (i.alias.clone(), linked)
-        })
-        .collect()
 }
 
 /// The alias each of `wordings` shows in Project `id`: the root of the
@@ -131,63 +64,6 @@ const ORGS: [(&str, mdoc_pii::Category); 2] = [
     ("Elm Row LLP", mdoc_pii::Category::Organization),
 ];
 const WORDINGS: [&str; 2] = ["Northwind Ltd", "Elm Row LLP"];
-
-/// A merge made Unfiled arrives whole in a Project that holds none of its
-/// names, link and all (the move rule). Undoing that move never leaves the
-/// two names apart there: they go with the document, or stay linked.
-#[gpui::test]
-fn undoing_a_move_that_brought_a_whole_merge_never_splits_it(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let other = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "b.md",
-        "Clara Moss met them.",
-        &[("Clara Moss", mdoc_pii::Category::Person)],
-    );
-    let project = new_project(&tabs, cx, other);
-    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
-    let tab = open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "a.md",
-        "Northwind Ltd, also Elm Row LLP, paid.",
-        &ORGS,
-    );
-    merge(&tabs, cx, tab, "ORG_1", "ORG_2");
-    assert_eq!(text(&tabs, cx, tab), "ORG_2, also ORG_2, paid.");
-    move_tab(&tabs, cx, tab, Some(&project));
-    settle(cx);
-    let arrived = held(&tabs, cx, &project, &WORDINGS);
-    assert_eq!(arrived.len(), 2, "both arrived: {arrived:?}");
-    assert!(
-        arrived.iter().all(|(_, linked)| *linked),
-        "with their link: {arrived:?}"
-    );
-    let shown = text(&tabs, cx, tab);
-    assert!(
-        shown.starts_with("ORG_") && shown.contains(", also "),
-        "{shown}"
-    );
-    tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
-    settle(cx);
-    let after = held(&tabs, cx, &project, &WORDINGS);
-    assert!(
-        after.is_empty() || after.iter().all(|(_, linked)| *linked),
-        "never apart in the Project: {after:?}"
-    );
-    if project_of_tab(&tabs, cx, tab).is_none() {
-        assert_eq!(
-            text(&tabs, cx, tab),
-            "ORG_2, also ORG_2, paid.",
-            "still merged"
-        );
-    }
-}
 
 /// A merge made Unfiled meets a Project holding its names apart: the move
 /// takes the group apart there and says so, and its Undo moves the document
@@ -480,4 +356,129 @@ fn a_rewritten_forgotten_alias_never_takes_a_cancelled_marks(cx: &mut TestAppCon
     let marked = text(&tabs, cx, letter);
     let words: Vec<&str> = marked.trim_end_matches('.').split(" met ").collect();
     assert_ne!(words[0], words[1], "{moved:?}, then {marked:?}");
+}
+
+/// A name forgotten in the Project a document moved into doesn't hold its
+/// Undo back: the document goes back where it was
+/// (docs/specs/names-moves.md, Undo).
+#[gpui::test]
+fn a_move_is_undone_once_its_projects_names_changed(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let first = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "lease.md",
+        "Anna Petrova signed.",
+        &[("Anna Petrova", Person)],
+    );
+    let project = new_project(&tabs, cx, first);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let second = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "receipt.md",
+        "Boris Ivanov paid.",
+        &[("Boris Ivanov", Person)],
+    );
+    move_tab(&tabs, cx, second, Some(&project));
+    settle(cx);
+    let anna = project_rows(&tabs, cx, &project)
+        .into_iter()
+        .find(|i| i.originals.iter().any(|o| o == "Anna Petrova"))
+        .unwrap()
+        .id;
+    tabs.update(cx, |tabs, cx| {
+        tabs.forget_project_group(&project, &anna, cx)
+    });
+    cx.run_until_parked();
+    tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
+    cx.run_until_parked();
+    settle(cx);
+    assert_eq!(project_of_tab(&tabs, cx, second), None);
+    let document = cx.update(|_, cx| tabs.read(cx).tab_document(second, cx).unwrap());
+    let stored = vault(&tabs, cx).document(document.as_str()).unwrap();
+    assert_eq!(stored.project, None);
+    let notice = cx.update(|_, cx| tabs.read(cx).notices.message().map(str::to_owned));
+    assert_eq!(notice, None);
+}
+
+/// A merge made Unfiled arrives whole in a Project that holds none of its
+/// names, link and all (the move rule). Undoing that move never leaves the
+/// two names apart there: they go with the document, or stay linked.
+#[gpui::test]
+fn undoing_a_move_that_brought_a_whole_merge_never_splits_it(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
+    cx.simulate_resize(size(px(1400.), px(850.)));
+    let other = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "b.md",
+        "Clara Moss met them.",
+        &[("Clara Moss", mdoc_pii::Category::Person)],
+    );
+    let project = new_project(&tabs, cx, other);
+    tabs.update(cx, |tabs, cx| tabs.dismiss_toast(cx));
+    let tab = open_applied(
+        &tabs,
+        cx,
+        dir.path(),
+        "a.md",
+        "Northwind Ltd, also Elm Row LLP, paid.",
+        &ORGS,
+    );
+    merge(&tabs, cx, tab, "ORG_1", "ORG_2");
+    assert_eq!(text(&tabs, cx, tab), "ORG_2, also ORG_2, paid.");
+    move_tab(&tabs, cx, tab, Some(&project));
+    settle(cx);
+    let arrived = held(&tabs, cx, &project, &WORDINGS);
+    assert_eq!(arrived.len(), 2, "both arrived: {arrived:?}");
+    assert!(
+        arrived.iter().all(|(_, linked)| *linked),
+        "with their link: {arrived:?}"
+    );
+    let shown = text(&tabs, cx, tab);
+    assert!(
+        shown.starts_with("ORG_") && shown.contains(", also "),
+        "{shown}"
+    );
+    tabs.update_in(cx, |tabs, window, cx| tabs.undo_move(window, cx));
+    settle(cx);
+    let after = held(&tabs, cx, &project, &WORDINGS);
+    assert!(
+        after.is_empty() || after.iter().all(|(_, linked)| *linked),
+        "never apart in the Project: {after:?}"
+    );
+    if project_of_tab(&tabs, cx, tab).is_none() {
+        assert_eq!(
+            text(&tabs, cx, tab),
+            "ORG_2, also ORG_2, paid.",
+            "still merged"
+        );
+    }
+}
+
+/// The names of Project `id` that hold `wordings`: each one's alias and
+/// whether a link joins it to another.
+fn held(
+    tabs: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    id: &str,
+    wordings: &[&str],
+) -> Vec<(String, bool)> {
+    let mapping = project_rows(tabs, cx, id);
+    (mapping.iter())
+        .filter(|i| i.originals.iter().any(|o| wordings.contains(&o.as_str())))
+        .map(|i| {
+            // A merge's link; `folded` is one name met in two documents.
+            let linked = i.merged_into.is_some()
+                || (mapping.iter()).any(|j| j.merged_into.as_ref() == Some(&i.id));
+            (i.alias.clone(), linked)
+        })
+        .collect()
 }

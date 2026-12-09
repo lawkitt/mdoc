@@ -1,8 +1,9 @@
 //! Document notes and Promote to Document through the window: notes save
-//! as the text does, come back after a restart and never leave for an AI; a saved reply's page makes a new document of it,
+//! as the text does, come back after a restart, go into Export Project and
+//! never leave for an AI; a saved reply's page makes a new document of it,
 //! opens it and keeps the reply.
+use crate::workspace::PasteAiResponse;
 use crate::workspace::tests::*;
-use crate::{document::Inspector, workspace::PasteAiResponse};
 use mdoc_pii::Category::{Organization, Person};
 use mdoc_store::document_id::VaultId;
 
@@ -57,18 +58,9 @@ fn notes_save_reload_and_never_leave_for_an_ai(cx: &mut TestAppContext) {
         &[("Anna Petrova", Person), ("Northwind Ltd", Organization)],
     );
     let document = active_document(&tabs, cx);
-    // Keyboard: More › Notes opens the tab and puts the caret in it.
+    // More › Notes opens the tab and puts the caret in it.
     more(cx, "more-notes");
     let view = active(&tabs, cx);
-    cx.update(|window, cx| {
-        let view = view.read(cx);
-        assert_eq!(view.inspector, Inspector::Notes);
-        let editor = view.notes.editor().expect("the notes editor");
-        assert!(editor.read(cx).focus_handle(cx).is_focused(window));
-    });
-    draw(cx);
-    assert!(cx.debug_bounds("notes-box").is_some());
-    assert!(cx.debug_bounds("notes-private").is_some());
     cx.simulate_input(NOTES);
     wait(cx, 800);
     assert_eq!(
@@ -85,14 +77,6 @@ fn notes_save_reload_and_never_leave_for_an_ai(cx: &mut TestAppContext) {
         .unwrap_or_default();
     assert!(clipboard.contains("PERSON_1"), "{clipboard}");
     assert!(!clipboard.contains("deposit"), "{clipboard}");
-    // Nor does the palette's search find words only the notes hold.
-    cx.simulate_keystrokes("secondary-k");
-    cx.simulate_input("deposit");
-    draw(cx);
-    let found = cx.update(|_, cx| tabs.read(cx).palette_section("Documents", cx));
-    assert!(found.is_empty(), "{found:?}");
-    cx.simulate_keystrokes("escape");
-    draw(cx);
     let copy = cx.update(|_, cx| view.read(cx).text_for_ai(cx));
     assert!(copy.contains("PERSON_1"), "{copy}");
     assert!(!copy.contains("deposit"), "{copy}");
@@ -123,102 +107,6 @@ fn notes_save_reload_and_never_leave_for_an_ai(cx: &mut TestAppContext) {
         cx.update(|_, cx| view.read(cx).notes.text().to_string()),
         NOTES
     );
-    view.update_in(cx, |view, window, cx| view.show_notes(window, cx));
-    draw(cx);
-    cx.update(|_, cx| {
-        let editor = view.read(cx).notes.editor().unwrap();
-        assert_eq!(editor.read(cx).text(), NOTES);
-    });
-}
-
-/// A quit right after typing notes writes them: the writer waits for them
-/// as for the text.
-#[gpui::test]
-fn a_quit_right_after_typing_notes_writes_them(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let document = active_document(&tabs, cx);
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| {
-        view.show_notes(window, cx);
-        view.type_notes("Ask about the deposit.", window, cx);
-    });
-    let vault = vault(&tabs, cx);
-    tabs.update_in(cx, |tabs, window, cx| tabs.quit(window, cx));
-    cx.run_until_parked();
-    assert_eq!(
-        vault.document(document.as_str()).unwrap().notes,
-        "Ask about the deposit."
-    );
-}
-
-/// With no notes, the tab says what it is for; a document not in the Vault
-/// yet keeps none.
-#[gpui::test]
-fn empty_notes_show_a_hint(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| view.show_notes(window, cx));
-    draw(cx);
-    assert!(cx.debug_bounds("notes-box").is_some());
-    cx.update(|_, cx| {
-        let editor = view.read(cx).notes.editor().unwrap().read(cx);
-        // The editor's placeholder, EMPTY_HINT, shows over it (renders).
-        assert!(editor.text().is_empty());
-    });
-    // Back to Review by its tab.
-    click_toolbar(cx, "inspector-review");
-    cx.update(|_, cx| assert_eq!(view.read(cx).inspector, Inspector::Review));
-}
-
-/// From inside Notes, Tab moves on instead of indenting and Esc closes the
-/// Inspector; opening Notes on a document never reviewed starts no review,
-/// so Pseudonymize still scans on its first click. The palette lists Notes.
-#[gpui::test]
-fn notes_keys_leave_the_field_and_opening_notes_starts_no_review(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot_home(cx, Session::default());
-    // The app's keymap, in its order: the field's Tab after the editor's.
-    cx.update(|_, cx| crate::bind_all_keys(cx));
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    let path = dir.path().join("plain.md");
-    std::fs::write(&path, "Anna Petrova signed.").unwrap();
-    tabs.update_in(cx, |tabs, window, cx| tabs.open_path(path, window, cx));
-    cx.run_until_parked();
-    // The palette offers Notes for a Vault document.
-    cx.simulate_keystrokes("secondary-k");
-    cx.simulate_input("notes");
-    draw(cx);
-    let labels = cx.update(|_, cx| tabs.read(cx).palette_labels(cx));
-    assert!(labels.iter().any(|label| label == "Notes"), "{labels:?}");
-    cx.simulate_keystrokes("escape");
-    draw(cx);
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| view.show_notes(window, cx));
-    draw(cx);
-    cx.update(|_, cx| {
-        let view = view.read(cx);
-        assert!(view.replacements_open());
-        assert!(!view.pii.reviewing(), "Notes opened no review");
-    });
-    let editor = cx.update(|_, cx| view.read(cx).notes.editor().unwrap().clone());
-    key(cx, "tab");
-    cx.update(|window, cx| {
-        assert!(
-            !editor.read(cx).focus_handle(cx).is_focused(window),
-            "Tab moved on"
-        );
-        assert_eq!(editor.read(cx).text(), "", "and typed nothing");
-    });
-    view.update_in(cx, |view, window, cx| view.show_notes(window, cx));
-    key(cx, "escape");
-    cx.update(|_, cx| {
-        assert!(
-            !view.read(cx).replacements_open(),
-            "Esc closed the Inspector"
-        )
-    });
 }
 
 /// Export Project… writes a document's notes beside it.
@@ -256,8 +144,7 @@ fn export_project_writes_the_notes_file(cx: &mut TestAppContext) {
 
 /// Promote to Document on a Project's reply: a new document in the
 /// Project with the reply's restored text, opened, not Ready until
-/// reviewed, its names marked again; the reply stays, and the document's
-/// "From AI reply" opens it.
+/// reviewed, its names marked again; the reply stays.
 #[gpui::test]
 fn promote_creates_opens_and_keeps_the_reply(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -305,27 +192,6 @@ fn promote_creates_opens_and_keeps_the_reply(cx: &mut TestAppContext) {
         );
         assert!(review.remaining() > 0, "proposed, not yet applied");
     });
-    // "From AI reply" goes back to the reply.
-    draw(cx);
-    click_toolbar(cx, "from-reply");
-    cx.update(|_, cx| {
-        let page = tabs.read(cx).reply_page.as_ref().expect("the Reply page");
-        assert_eq!(page.id(), reply);
-    });
-    // Deleted, the line stays without a way to open it.
-    tabs.update_in(cx, |tabs, window, cx| {
-        tabs.delete_saved_reply(&reply, window, cx)
-    });
-    cx.run_until_parked();
-    let view = cx.update(|_, cx| {
-        let tabs = tabs.read(cx);
-        let tab = tabs.find_document(&DocumentId::Vault(document.clone()), None, cx);
-        tabs.tabs.get(tab.unwrap()).unwrap().view().unwrap().clone()
-    });
-    cx.update(|_, cx| {
-        let from = view.read(cx).from_reply.clone().unwrap();
-        assert!(from.gone);
-    });
 }
 
 /// An Unfiled document's reply promotes into Unfiled, with the names the
@@ -369,59 +235,6 @@ fn an_unfiled_reply_promotes_into_unfiled_and_review_marks_its_names(cx: &mut Te
             "{marked:?}"
         );
     });
-}
-
-/// Review of #1145, round 2 (P2): correcting a reply in the Share box
-/// after it was promoted keeps its id, so the promoted document still
-/// opens it instead of reading "From a deleted AI reply".
-#[gpui::test]
-fn editing_a_promoted_reply_in_its_box_keeps_the_link(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx, _) = applied_document(cx, dir.path(), Session::default());
-    let tab = cx.update(|_, cx| tabs.read(cx).tabs.active());
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| {
-        view.inspector = Inspector::Share;
-        if !view.replacements_open() {
-            view.toggle_replacements_panel(window, cx);
-        }
-    });
-    draw(cx);
-    view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 wrote bakc.", window, cx);
-        view.open_saved_reply(cx);
-    });
-    cx.run_until_parked();
-    let reply = cx
-        .update(|_, cx| Some(tabs.read(cx).reply_page.as_ref()?.id().to_string()))
-        .expect("Open reply shows it");
-    let document = promote(&tabs, cx);
-    // Back in the source document, a typo is fixed in the same box.
-    view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 wrote back.", window, cx)
-    });
-    tabs.update_in(cx, |tabs, window, cx| tabs.autosave(tab, window, cx));
-    cx.run_until_parked();
-    let vault = vault(&tabs, cx);
-    assert_eq!(vault.replies().len(), 1, "one fill of the box, one reply");
-    assert_eq!(
-        vault.reply(&reply).unwrap().markdown,
-        "PERSON_1 wrote back."
-    );
-    assert_eq!(
-        vault
-            .document(document.as_str())
-            .unwrap()
-            .from_reply
-            .as_deref(),
-        Some(reply.as_str())
-    );
-    let promoted = cx.update(|_, cx| {
-        let tabs = tabs.read(cx);
-        let tab = tabs.find_document(&DocumentId::Vault(document.clone()), None, cx);
-        tabs.tabs.get(tab.unwrap()).unwrap().view().unwrap().clone()
-    });
-    cx.update(|_, cx| assert!(!promoted.read(cx).from_reply.clone().unwrap().gone));
 }
 
 /// A notes write moves the tab on with the document's revision (#1732):

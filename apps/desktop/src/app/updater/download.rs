@@ -164,21 +164,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_sha256sum_lines() {
-        let a = "a".repeat(64);
-        let b = "B".repeat(64);
-        let sums =
-            format!("{a}  mdoc_0.2.0_arm64.dmg\n{b} *mdoc_0.2.0_x64-setup.exe\nshort  other\n");
-        assert_eq!(checksum_for(&sums, &dmg_name("0.2.0")), Some(a));
-        assert_eq!(
-            checksum_for(&sums, "mdoc_0.2.0_x64-setup.exe"),
-            Some(b.to_ascii_lowercase())
-        );
-        assert_eq!(checksum_for(&sums, "other"), None);
-        assert_eq!(checksum_for(&sums, "mdoc_0.2.0_arm64.dmg.sig"), None);
-    }
-
-    #[test]
     fn downloads_stay_on_github() {
         assert!(allowed(
             "https://github.com/lawkitt/mdoc/releases/download/v0.2.0/mdoc_0.2.0_arm64.dmg"

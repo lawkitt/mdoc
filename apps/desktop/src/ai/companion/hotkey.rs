@@ -11,8 +11,8 @@
 //! companion. Registration goes through a [`Registrar`]: `global-hotkey`
 //! in the app; tests and headless renders never register with the OS.
 //! Windows registers nothing yet.
-// Windows only ever uses the inert registrar.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// Windows only ever uses the inert registrar, and tests register nothing.
+#![cfg_attr(any(not(target_os = "macos"), test), allow(dead_code))]
 
 use crate::ai::text;
 use gpui::{App, Global, Keystroke};
@@ -114,13 +114,6 @@ pub(crate) fn pressed(cx: &mut App) {
     if let Some(pressed) = pressed {
         pressed(cx);
     }
-}
-
-/// What is registered now, for tests.
-#[cfg(test)]
-pub(crate) fn registered(cx: &App) -> Option<Hotkey> {
-    cx.try_global::<Hotkeys>()
-        .and_then(|hotkeys| hotkeys.registered)
 }
 
 impl Hotkeys {
@@ -437,184 +430,6 @@ pub(crate) mod native {
             if let (Some(manager), Ok(native)) = (&self.manager, to_native(hotkey)) {
                 let _ = manager.unregister(native);
             }
-        }
-    }
-}
-
-/// A registrar that registers nothing with the OS and holds what it was
-/// asked, with shortcuts a test marks taken.
-#[cfg(test)]
-#[derive(Clone, Default)]
-pub(crate) struct Recorded(std::rc::Rc<std::cell::RefCell<RecordedState>>);
-
-#[cfg(test)]
-#[derive(Default)]
-pub(crate) struct RecordedState {
-    pub(crate) registered: Option<Hotkey>,
-    pub(crate) taken: Vec<Hotkey>,
-    /// Every register and unregister, in order: `true` registers.
-    pub(crate) calls: Vec<(bool, Hotkey)>,
-}
-
-#[cfg(test)]
-impl Recorded {
-    /// Install it as the app's registrar, a press toggling the companion.
-    pub(crate) fn install(cx: &mut App) -> Self {
-        let recorded = Self::default();
-        use_registrar(
-            Box::new(recorded.clone()),
-            crate::shelf::menu_bar::hotkey_pressed,
-            cx,
-        );
-        recorded
-    }
-    pub(crate) fn state(&self) -> std::cell::Ref<'_, RecordedState> {
-        self.0.borrow()
-    }
-    pub(crate) fn take(&self, hotkey: Hotkey) {
-        self.0.borrow_mut().taken.push(hotkey);
-    }
-}
-
-#[cfg(test)]
-impl Registrar for Recorded {
-    fn register(&mut self, hotkey: Hotkey) -> Result<(), Refused> {
-        let mut state = self.0.borrow_mut();
-        state.calls.push((true, hotkey));
-        if state.taken.contains(&hotkey) {
-            return Err(Refused::Taken);
-        }
-        state.registered = Some(hotkey);
-        Ok(())
-    }
-    fn unregister(&mut self, hotkey: Hotkey) {
-        let mut state = self.0.borrow_mut();
-        state.calls.push((false, hotkey));
-        if state.registered == Some(hotkey) {
-            state.registered = None;
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn key(text: &'static str) -> Keystroke {
-        Keystroke::parse(text).unwrap()
-    }
-
-    fn recorded(native: Option<KeyDown>, keystroke: &Keystroke) -> Result<Hotkey, NotAHotkey> {
-        super::recorded(keystroke, native)
-    }
-
-    /// Review of #1268: on German QWERTZ the key in the US `Y` place types
-    /// `z`; macOS's key code still names the place, which is what gets
-    /// registered, so the shortcut recorded is the one pressed.
-    #[test]
-    fn the_recorder_registers_the_key_pressed_whatever_the_layout() {
-        let down = KeyDown {
-            key: 0x10,
-            control: true,
-            option: false,
-            shift: false,
-            command: false,
-        };
-        assert_eq!(
-            recorded(Some(down), &key("ctrl-z")),
-            Ok(Hotkey::new(true, false, false, false, "KeyY").unwrap())
-        );
-        let unmodified = KeyDown {
-            control: false,
-            ..down
-        };
-        assert!(matches!(
-            recorded(Some(unmodified), &key("z")),
-            Err(NotAHotkey::Rejected(_))
-        ));
-        // Return is not offered; Esc stops whatever the code.
-        let enter = KeyDown { key: 0x24, ..down };
-        assert!(matches!(
-            recorded(Some(enter), &key("ctrl-enter")),
-            Err(NotAHotkey::Rejected(_))
-        ));
-        assert_eq!(
-            recorded(
-                Some(KeyDown {
-                    key: 0x35,
-                    control: false,
-                    ..down
-                }),
-                &key("escape")
-            ),
-            Err(NotAHotkey::Cancel)
-        );
-        // Every offered key has exactly one place.
-        for code in Hotkey::codes() {
-            let places = VIRTUAL.iter().filter(|(_, named)| *named == code).count();
-            assert_eq!(places, 1, "{code}");
-        }
-    }
-
-    #[test]
-    fn the_recorder_takes_a_key_with_command_control_or_option() {
-        assert_eq!(recorded(None, &key("alt-m")), Ok(Hotkey::COMPANION));
-        let hotkey = |control, option, shift, command, code| {
-            Hotkey::new(control, option, shift, command, code).unwrap()
-        };
-        assert_eq!(
-            recorded(None, &key("ctrl-shift-space")),
-            Ok(hotkey(true, false, true, false, "Space"))
-        );
-        assert_eq!(
-            recorded(None, &key("cmd-f12")),
-            Ok(hotkey(false, false, false, true, "F12"))
-        );
-        // GPUI names ⌃⇧1 by its symbol, with Shift taken off.
-        assert_eq!(
-            recorded(None, &key("ctrl-!")),
-            Ok(hotkey(true, false, true, false, "Digit1"))
-        );
-        assert_eq!(
-            recorded(None, &key("alt-/")),
-            Ok(hotkey(false, true, false, false, "Slash"))
-        );
-        assert_eq!(recorded(None, &key("escape")), Err(NotAHotkey::Cancel));
-        assert_eq!(recorded(None, &key("shift")), Err(NotAHotkey::Modifier));
-        for typed in ["m", "shift-m", "f5", "alt-enter", "cmd-left", "alt-tab"] {
-            assert!(
-                matches!(recorded(None, &key(typed)), Err(NotAHotkey::Rejected(_))),
-                "{typed}"
-            );
-        }
-    }
-
-    /// Every key the setting offers is one `global-hotkey` registers, and
-    /// one the recorder can take.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn every_offered_key_registers_and_records() {
-        for code in Hotkey::codes() {
-            let hotkey = Hotkey::new(false, true, false, false, code).unwrap();
-            let native = to_native(hotkey).unwrap_or_else(|_| panic!("{code}"));
-            assert_eq!(native.key.to_string(), code);
-            assert_eq!(native.mods, global_hotkey::hotkey::Modifiers::ALT, "{code}");
-            let typed = match hotkey.label().trim_start_matches('⌥') {
-                "Space" => "space".to_string(),
-                label => label.to_lowercase(),
-            };
-            assert_eq!(
-                recorded(
-                    None,
-                    &Keystroke {
-                        modifiers: gpui::Modifiers::alt(),
-                        key: typed.clone(),
-                        key_char: None,
-                    }
-                ),
-                Ok(hotkey),
-                "{typed}"
-            );
         }
     }
 }

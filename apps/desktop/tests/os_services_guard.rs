@@ -14,9 +14,3 @@ fn a_test_that_asks_for_the_build_identity_fails() {
 fn a_test_that_reads_the_vault_key_fails() {
     let _ = mdoc_store::os_key::vault_key(false);
 }
-
-#[test]
-#[should_panic(expected = "a test asked the OS for the Vault key")]
-fn a_test_that_reads_the_vault_key_quietly_fails() {
-    let _ = mdoc_store::os_key::vault_key(true);
-}

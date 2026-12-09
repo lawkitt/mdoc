@@ -92,23 +92,6 @@ impl DocumentView {
             Selection::Kept { identity, .. } => Some(*identity),
         }
     }
-    #[cfg(test)]
-    pub(super) fn reveal_replacement(
-        &mut self,
-        id: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mentions = self.identity_occurrences(id);
-        let preferred = self.pii.mapping.remembered.get(&id).copied();
-        if let Some((annotation, range)) = mentions
-            .iter()
-            .find(|(_, r)| Some(r.start) == preferred)
-            .or_else(|| mentions.first())
-        {
-            self.navigate_identity_mention(*annotation, range.start, window, cx);
-        }
-    }
     pub(super) fn reveal_replacement_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.editor.update(cx, |e, cx| e.set_cursor(offset, cx));
         if self.compare.is_some() {
@@ -232,26 +215,6 @@ impl DocumentView {
     ) -> Result<(), String> {
         self.change_mapping(MappingAction::Rename(id, alias.to_string()), cx);
         self.pii.error.take().map_or(Ok(()), Err)
-    }
-    /// Rename `id` from the mapping panel's header to `alias` (tests); `Err`
-    /// with the message the panel shows when refused, the header still open.
-    #[cfg(test)]
-    pub(crate) fn rename_from_header(
-        &mut self,
-        id: u64,
-        alias: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        self.edit_header_alias(id, alias.to_string(), window, cx);
-        self.commit_header_alias(id, window, cx);
-        match self.pii.error.clone() {
-            Some(error) => {
-                assert_eq!(self.pii.mapping.header_edit, Some(id), "the header stays");
-                Err(error)
-            }
-            None => Ok(()),
-        }
     }
     pub(super) fn change_mapping(&mut self, action: MappingAction, cx: &mut Context<Self>) {
         self.change_mapping_with_apply(action, Applying::Nothing, cx);

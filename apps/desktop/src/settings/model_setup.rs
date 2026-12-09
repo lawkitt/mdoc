@@ -9,9 +9,6 @@ use std::sync::atomic::Ordering;
 mod actions;
 mod view;
 
-#[cfg(test)]
-pub(super) use actions::SetupCompletion;
-
 impl Panel {
     pub fn index(model: Model) -> usize {
         Model::ALL.iter().position(|m| *m == model).unwrap()
@@ -39,10 +36,6 @@ impl Panel {
     }
 
     fn model_files(&self) -> [Vec<std::path::PathBuf>; 4] {
-        #[cfg(test)]
-        if let Some(files) = &self.model_files {
-            return files.clone();
-        }
         Model::ALL.map(models::files)
     }
 

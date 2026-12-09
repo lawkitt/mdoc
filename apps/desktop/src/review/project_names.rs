@@ -51,14 +51,6 @@ impl DocumentView {
         let id = crate::names::called(review, alias).expect("an identity has the alias");
         review.identity(id).unwrap().key.clone()
     }
-    /// What a scan found, as the tab's review (the companion's tests,
-    /// macOS).
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) fn take_review(&mut self, review: mdoc_pii::Review, cx: &mut Context<Self>) {
-        self.pii.replace_review(review);
-        self.pii.reviewing = true;
-        self.review_changed(cx);
-    }
     /// Follow the table after an action on it: render the text, and
     /// propose the names it holds that this tab lacks where the text has
     /// their wordings, a left-off one too (names-saved.md, `left_off`).

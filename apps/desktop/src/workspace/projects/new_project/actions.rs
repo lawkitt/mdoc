@@ -145,14 +145,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Tests and renders: type `name` into the sheet's field.
-    #[cfg(any(
-        test,
-        all(
-            debug_assertions,
-            feature = "headless-renders",
-            any(target_os = "macos", target_os = "windows")
-        )
+    /// Headless renders: type `name` into the sheet's field.
+    #[cfg(all(
+        debug_assertions,
+        feature = "headless-renders",
+        any(target_os = "macos", target_os = "windows")
     ))]
     pub(in crate::workspace) fn type_new_project_name(
         &mut self,

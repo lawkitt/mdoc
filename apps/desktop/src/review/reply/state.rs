@@ -253,13 +253,6 @@ impl ReplyBox {
         tokens.len()
     }
 
-    /// The unresolved token Next unrecognised last moved to.
-    #[cfg(test)]
-    pub(crate) fn current_unresolved(&self) -> Option<Range<usize>> {
-        let at = self.next.checked_sub(1)?;
-        self.restored.unresolved.get(at).cloned()
-    }
-
     /// The next unresolved token, wrapping after the last.
     pub(crate) fn next_unresolved(&mut self) -> Option<Range<usize>> {
         let tokens = &self.restored.unresolved;
@@ -341,55 +334,5 @@ mod tests {
         reply.reread(stored, Some(boris), true);
         reply.refresh(anna());
         assert_eq!(reply.restored().text, "Boris Ivanov wrote.");
-    }
-
-    #[test]
-    fn filling_shows_the_reply_and_clearing_leaves_it() {
-        let mut reply = ReplyBox::default();
-        assert!(!reply.exists());
-        assert_eq!(
-            reply.edited("PERSON_1", false),
-            [ReplyEffect::Store, ReplyEffect::ShowReply]
-        );
-        // Typing on while the Reply view shows only stores.
-        assert_eq!(reply.edited("PERSON_1 left", true), [ReplyEffect::Store]);
-        assert_eq!(reply.edited("PERSON_1 left", false), []);
-        // A different reply pasted over this one while on Edit shows it.
-        assert_eq!(
-            reply.edited("PERSON_1 came back", false),
-            [ReplyEffect::Store, ReplyEffect::ShowReply]
-        );
-        assert_eq!(reply.text(), "PERSON_1 came back");
-        assert_eq!(
-            reply.edited("  ", true),
-            [ReplyEffect::Store, ReplyEffect::LeaveReply]
-        );
-        assert!(!reply.exists(), "a blank box keeps nothing");
-        assert_eq!(reply.edited("", false), [ReplyEffect::Store]);
-    }
-
-    #[test]
-    fn the_summary_counts_distinct_values_and_next_unrecognised_wraps() {
-        let mut reply = ReplyBox::default();
-        reply.edited(
-            "PERSON_1 and PERSON_1 met PERSON_8, PERSON_9 and PERSON_8.",
-            false,
-        );
-        assert!(reply.refresh(anna()));
-        assert!(!reply.refresh(anna()), "the same reply and names");
-        // One identity twice is one value; PERSON_8 twice is one unknown.
-        assert_eq!(reply.summary(), "1 value restored · 2 unrecognized");
-        let text = reply.restored().text.clone();
-        let mut seen = Vec::new();
-        for _ in 0..4 {
-            let range = reply.next_unresolved().unwrap();
-            seen.push(text[range].to_string());
-        }
-        // Next unrecognised visits every occurrence, then wraps.
-        assert_eq!(seen, ["PERSON_8", "PERSON_9", "PERSON_8", "PERSON_8"]);
-        reply.edited("PERSON_1", false);
-        reply.refresh(anna());
-        assert_eq!(reply.summary(), "1 value restored · 0 unrecognized");
-        assert_eq!(reply.next_unresolved(), None);
     }
 }

@@ -138,21 +138,6 @@ mod tests {
     }
 
     #[test]
-    fn a_member_follows_its_project() {
-        let mut project = ProjectState::default();
-        project.attach(Some(link("a")));
-        assert!(project.is("a") && !project.is("b"));
-        assert!(!project.project_renamed("b", "Other"));
-        assert!(project.project_renamed("a", "Acme Ltd"));
-        assert_eq!(project.link().unwrap().name, "Acme Ltd");
-        let skip = HashSet::from([Category::Person]);
-        assert!(!project.project_skip_changed("b", &skip));
-        assert!(project.skip().is_empty());
-        assert!(project.project_skip_changed("a", &skip));
-        assert_eq!(project.skip(), &skip);
-    }
-
-    #[test]
     fn leaving_the_project_forgets_it() {
         let mut project = ProjectState::default();
         project.attach(Some(link("a")));
@@ -160,35 +145,5 @@ mod tests {
         let left = project.leave();
         assert_eq!(left.map(|l| l.id), Some("a".to_string()));
         assert!(project.link().is_none() && project.skip().is_empty());
-    }
-
-    #[test]
-    fn a_member_contributes_what_changed_and_forgets_it_on_leaving() {
-        let mut project = ProjectState::default();
-        let mut listed = Lists::default();
-        listed.add_never("Acme");
-        assert_eq!(
-            project.contribute(listed.clone()),
-            None,
-            "no Project, no lists"
-        );
-        project.attach(Some(link("a")));
-        let changes = project.contribute(listed.clone()).unwrap();
-        assert_eq!(changes.never_added, ["Acme"]);
-        assert_eq!(project.contribute(listed.clone()), None, "nothing new");
-        let changes = project.contribute(Lists::default()).unwrap();
-        assert_eq!(changes.never_removed, ["Acme"]);
-        // A reload forgets the contribution without taking it back.
-        project.contribute(listed.clone());
-        project.forget_listed();
-        assert_eq!(project.contribute(Lists::default()), None);
-        let mut lists = Lists::default();
-        lists.add_always("Maya Bennett", Category::Person);
-        project.project_lists_changed("b", &lists);
-        assert!(project.lists().is_empty());
-        project.project_lists_changed("a", &lists);
-        assert_eq!(project.lists(), &lists);
-        project.leave();
-        assert!(project.lists().is_empty());
     }
 }

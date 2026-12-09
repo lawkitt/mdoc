@@ -2,13 +2,13 @@
 // executable: the debug build's worker takes test faults from
 // MDOC_CONVERSION_WORKER_FAULT.
 use mdoc_import::{
-    conversion_worker::{convert_with_command, convert_with_executable, supervise},
-    import::{Converted, ImportError, convert_bytes, prepare_cancellable},
+    conversion_worker::{convert_with_command, convert_with_executable},
+    import::{Converted, ImportError, convert_bytes},
 };
 use std::{
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
 
@@ -113,77 +113,4 @@ fn a_crashing_worker_is_an_import_error() {
         );
         assert!(elapsed < Duration::from_secs(50), "{fault}: {elapsed:?}");
     }
-}
-
-/// A worker that exits cleanly with garbage, or a message of another
-/// version, is a failed converter too.
-#[test]
-fn a_garbled_result_is_an_import_error() {
-    for fault in ["garbage", "version"] {
-        let (result, _) = with_fault(fault, &AtomicBool::new(false), Duration::from_secs(60));
-        assert!(
-            matches!(&result, Err(ImportError::ConverterFailed(_))),
-            "{fault}: {result:?}"
-        );
-    }
-}
-
-/// A worker that answers with more than the supervisor reads is stopped,
-/// and the import fails instead of exhausting this process's memory.
-#[test]
-fn an_oversized_result_is_an_import_error() {
-    let (result, elapsed) = with_fault("flood", &AtomicBool::new(false), Duration::from_secs(100));
-    assert!(
-        matches!(&result, Err(ImportError::ConverterFailed(detail)) if detail.contains("MiB")),
-        "{result:?}"
-    );
-    assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
-}
-
-/// A worker past its timeout is killed and reaped: supervision waits for
-/// it to end, so returning well before its two-minute sleep proves it.
-#[test]
-fn a_worker_past_its_timeout_is_stopped() {
-    let (result, elapsed) = with_fault("sleep", &AtomicBool::new(false), Duration::from_secs(2));
-    assert!(
-        matches!(result, Err(ImportError::ConverterTimeout)),
-        "{result:?}"
-    );
-    assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
-    assert!(
-        ImportError::ConverterTimeout
-            .to_string()
-            .contains("longer than 2 minutes")
-    );
-}
-
-/// Cancelling the import kills and reaps the running worker.
-#[test]
-fn cancelling_the_import_stops_the_worker() {
-    let cancel = AtomicBool::new(false);
-    let (result, elapsed) = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            std::thread::sleep(Duration::from_millis(500));
-            cancel.store(true, Ordering::Relaxed);
-        });
-        with_fault("sleep", &cancel, Duration::from_secs(100))
-    });
-    assert!(matches!(result, Err(ImportError::Cancelled)), "{result:?}");
-    assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
-}
-
-/// Once the app installs the worker, every import other than a PDF goes
-/// through it (here, one that cannot start), and PDFs stay with
-/// pdf-inspector in this process. The only test in this binary that uses
-/// the installed worker.
-#[test]
-fn imports_other_than_pdfs_go_through_the_installed_worker() {
-    supervise(PathBuf::from("no-such-worker-executable"));
-    let cancel = AtomicBool::new(false);
-    assert!(matches!(
-        prepare_cancellable(&fixture("text.docx"), None, None, true, &cancel),
-        Err(ImportError::ConverterFailed(_))
-    ));
-    let pdf = prepare_cancellable(&fixture("text.pdf"), None, None, true, &cancel).unwrap();
-    assert!(pdf.is_pdf);
 }

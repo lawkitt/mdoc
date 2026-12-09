@@ -217,8 +217,9 @@ impl ShelfRows {
 
     /// A drag ended; a drop somewhere retires "Drag a preview into any app"
     /// for good.
-    // Only the macOS drag reports its end; elsewhere there is no shelf.
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    // Only the macOS drag reports its end, outside tests; elsewhere there
+    // is no shelf.
+    #[cfg_attr(any(not(target_os = "macos"), test), allow(dead_code))]
     pub(crate) fn drag_ended(&mut self, dropped: bool, cx: &mut Context<Self>) {
         self.dragging = false;
         // A drop back on the host took nothing anywhere.

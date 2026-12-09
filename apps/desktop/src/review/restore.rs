@@ -266,15 +266,6 @@ impl DocumentView {
         self.activate_annotation(KEPT_ID | start as u64, window, cx);
         self.active_is_kept()
     }
-    /// A scan was asked for: running, waiting on its model's setup, failed,
-    /// or done. For tests.
-    #[cfg(test)]
-    pub(crate) fn scan_asked(&self) -> bool {
-        self.pii.scanning()
-            || self.pii.setup
-            || self.pii.error.is_some()
-            || !self.pii.review.variants().is_empty()
-    }
     /// The Inspector open on Review.
     fn show_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.inspector = Inspector::Review;

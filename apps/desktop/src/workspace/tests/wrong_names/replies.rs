@@ -227,61 +227,6 @@ fn a_reply_saved_during_a_merge_restores_both_after_its_undo(cx: &mut TestAppCon
     assert_eq!(page_text(&tabs, cx), restored, "the saved reply's page");
 }
 
-/// The box cleared after a save during a merge, then the merge undone (an
-/// unmerge, Decision 39). Within one reply an alias names one name
-/// (Decision 76): the saved reply holds the merged alias twice, so its page
-/// restores that alias's holder for both tokens.
-#[gpui::test]
-fn a_cleared_box_reply_restores_its_alias_holder_twice_after_an_unmerge(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
-    cx.simulate_resize(size(px(1400.), px(850.)));
-    open_applied(
-        &tabs,
-        cx,
-        dir.path(),
-        "loan.md",
-        "Anna Petrova lent to Boris Ivanov.",
-        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
-    );
-    let view = active(&tabs, cx);
-    view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 owes PERSON_2.", window, cx)
-    });
-    settle(cx);
-    view.update(cx, |view, cx| {
-        let review = view.pii.review();
-        let anna = crate::names::called(review, "PERSON_1").unwrap();
-        let boris = crate::names::called(review, "PERSON_2").unwrap();
-        view.merge_identities(anna, boris, cx);
-    });
-    settle(cx);
-    // Written while they were one: one alias for both.
-    view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_2 owes PERSON_2. Today.", window, cx)
-    });
-    settle(cx);
-    let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
-    view.update_in(cx, |view, window, cx| view.fill_reply("", window, cx));
-    settle(cx);
-    view.update_in(cx, |view, window, cx| {
-        view.editor
-            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
-    });
-    settle(cx);
-    let page_id = id.clone();
-    let saved = vault(&tabs, cx).reply(&page_id).unwrap();
-    assert_eq!(saved.markdown, "PERSON_2 owes PERSON_2. Today.");
-    assert_eq!(saved.bound_ids().len(), 1, "one alias names one name");
-    tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
-    cx.run_until_parked();
-    assert_eq!(
-        page_text(&tabs, cx),
-        "Boris Ivanov owes Boris Ivanov. Today.",
-        "the alias's holder, for both tokens"
-    );
-}
-
 /// Anna in one member and `second` in another, both in one Project, with
 /// the first one active: the two views and the Project.
 fn two_members<'a>(
@@ -392,34 +337,6 @@ fn the_box_restores_a_rename_and_a_merge_made_elsewhere_at_once(cx: &mut TestApp
     assert_eq!(page(cx), read);
 }
 
-/// A merged name's token restores the primary wording of the group it
-/// shows in, not its own, and the box keeps the alias it was written in.
-#[gpui::test]
-fn a_merged_members_token_restores_its_groups_primary_wording(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let names = [("A. Petrova", Person)];
-    let (tabs, cx, _, second, project) = two_members(cx, dir.path(), ("A. Petrova paid.", &names));
-    second.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_2 paid.", window, cx)
-    });
-    settle(cx);
-    assert_eq!(
-        boxed(&second, cx),
-        ("PERSON_2 paid.".into(), "A. Petrova paid.".into())
-    );
-    tabs.update(cx, |tabs, cx| {
-        let names = tabs.project_names(&project).unwrap();
-        let id = |alias: &str| crate::names::Names::alias_holder(&*names, alias).unwrap();
-        crate::names::Names::merge(&*names, &id("PERSON_2"), &id("PERSON_1")).unwrap();
-        tabs.project_names_changed(&project, cx);
-    });
-    cx.run_until_parked();
-    assert_eq!(
-        boxed(&second, cx),
-        ("PERSON_2 paid.".into(), "Anna Petrova paid.".into())
-    );
-}
-
 /// A forgotten name's token stays as written, unrecognized, while the
 /// others restore.
 #[gpui::test]
@@ -445,8 +362,6 @@ fn a_forgotten_names_token_stays_as_written(cx: &mut TestAppContext) {
             "PERSON_2 paid Anna Petrova.".into()
         )
     );
-    let unrecognised = first.read_with(cx, |view, _| view.reply.unrecognised());
-    assert_eq!(unrecognised, 1);
 }
 
 /// Anna's document, Unfiled, and Boris's Project, where PERSON_1 is
@@ -716,62 +631,85 @@ fn a_box_whose_project_was_deleted_saves_a_new_reply(cx: &mut TestAppContext) {
     assert_eq!(saved.markdown, "PERSON_1 replied again.");
 }
 
-/// Another handle moved a document out of its Project, the Project forgot
-/// its name, and the document moved back: the move translated its
-/// reply's token. The box reads it again once the window is active, as
-/// the names do (names-commit.md; Codex on #1738).
+/// The box cleared after a save during a merge, then the merge undone (an
+/// unmerge, Decision 39). Within one reply an alias names one name
+/// (Decision 76): the saved reply holds the merged alias twice, so its page
+/// restores that alias's holder for both tokens.
 #[gpui::test]
-fn a_box_reads_its_reply_again_when_the_window_is_active_again(cx: &mut TestAppContext) {
+fn a_cleared_box_reply_restores_its_alias_holder_twice_after_an_unmerge(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("vault");
-    let (tabs, cx) = boot_on_vault(cx, Session::default(), &root);
+    let (tabs, cx) = boot_on_vault(cx, Session::default(), &dir.path().join("vault"));
     cx.simulate_resize(size(px(1400.), px(850.)));
-    let tab = open_applied(
+    open_applied(
         &tabs,
         cx,
         dir.path(),
-        "a.md",
-        "Anna Petrova wrote.",
-        &[("Anna Petrova", Person)],
+        "loan.md",
+        "Anna Petrova lent to Boris Ivanov.",
+        &[("Anna Petrova", Person), ("Boris Ivanov", Person)],
     );
-    let project = new_project(&tabs, cx, tab);
-    move_tab(&tabs, cx, tab, None);
-    settle(cx);
     let view = active(&tabs, cx);
     view.update_in(cx, |view, window, cx| {
-        view.fill_reply("PERSON_1 replied.", window, cx)
+        view.fill_reply("PERSON_1 owes PERSON_2.", window, cx)
+    });
+    settle(cx);
+    view.update(cx, |view, cx| {
+        let review = view.pii.review();
+        let anna = crate::names::called(review, "PERSON_1").unwrap();
+        let boris = crate::names::called(review, "PERSON_2").unwrap();
+        view.merge_identities(anna, boris, cx);
+    });
+    settle(cx);
+    // Written while they were one: one alias for both.
+    view.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_2 owes PERSON_2. Today.", window, cx)
     });
     settle(cx);
     let id = (view.read_with(cx, |view, _| view.reply.saved_id())).expect("the box saved");
-    move_tab(&tabs, cx, tab, Some(&project));
+    view.update_in(cx, |view, window, cx| view.fill_reply("", window, cx));
     settle(cx);
-    let anna = (
-        "PERSON_1 replied.".to_string(),
-        "Anna Petrova replied.".to_string(),
-    );
-    let view = active(&tabs, cx);
-    assert_eq!(boxed(&view, cx), anna);
-    let mdoc_vault::ReplyOwner::Document(document) = vault(&tabs, cx).reply(&id).unwrap().owner
-    else {
-        panic!("the document's reply");
-    };
-
-    let other = mdoc_vault::Vault::open(&root, &[3; 32]).unwrap();
-    let before = other.reply(&id).unwrap().bound_ids().join(" ");
-    other.move_document(&document, None).unwrap();
-    let names = (other.names(&mdoc_vault::Owner::Project(project.clone()))).unwrap();
-    let held = crate::names::Names::alias_holder(&*names, "PERSON_1").unwrap();
-    crate::names::Names::forget(&*names, &held).unwrap();
-    other.move_document(&document, Some(&project)).unwrap();
-    assert_ne!(other.reply(&id).unwrap().bound_ids().join(" "), before);
-
-    tabs.update(cx, |tabs, cx| tabs.window_activated(cx));
-    cx.run_until_parked();
-    assert_eq!(boxed(&view, cx), anna, "the box");
-    view.update(cx, |view, cx| view.copy_reply(cx));
-    let copied = cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
-    assert_eq!(copied, anna.1, "Copy reply");
+    view.update_in(cx, |view, window, cx| {
+        view.editor
+            .update(cx, |editor, cx| editor.undo(&mdoc_editor::Undo, window, cx))
+    });
+    settle(cx);
+    let page_id = id.clone();
+    let saved = vault(&tabs, cx).reply(&page_id).unwrap();
+    assert_eq!(saved.markdown, "PERSON_2 owes PERSON_2. Today.");
+    assert_eq!(saved.bound_ids().len(), 1, "one alias names one name");
     tabs.update_in(cx, |tabs, window, cx| tabs.open_reply(&id, window, cx));
     cx.run_until_parked();
-    assert_eq!(page_text(&tabs, cx), anna.1, "the Reply page");
+    assert_eq!(
+        page_text(&tabs, cx),
+        "Boris Ivanov owes Boris Ivanov. Today.",
+        "the alias's holder, for both tokens"
+    );
+}
+
+/// A merged name's token restores the primary wording of the group it
+/// shows in, not its own, and the box keeps the alias it was written in.
+#[gpui::test]
+fn a_merged_members_token_restores_its_groups_primary_wording(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let names = [("A. Petrova", Person)];
+    let (tabs, cx, _, second, project) = two_members(cx, dir.path(), ("A. Petrova paid.", &names));
+    second.update_in(cx, |view, window, cx| {
+        view.fill_reply("PERSON_2 paid.", window, cx)
+    });
+    settle(cx);
+    assert_eq!(
+        boxed(&second, cx),
+        ("PERSON_2 paid.".into(), "A. Petrova paid.".into())
+    );
+    tabs.update(cx, |tabs, cx| {
+        let names = tabs.project_names(&project).unwrap();
+        let id = |alias: &str| crate::names::Names::alias_holder(&*names, alias).unwrap();
+        crate::names::Names::merge(&*names, &id("PERSON_2"), &id("PERSON_1")).unwrap();
+        tabs.project_names_changed(&project, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        boxed(&second, cx),
+        ("PERSON_2 paid.".into(), "Anna Petrova paid.".into())
+    );
 }

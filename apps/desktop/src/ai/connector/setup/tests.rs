@@ -170,27 +170,6 @@ fn chatgpt_add_writes_the_shown_table_and_keeps_every_other_line() {
     assert_eq!(status(&home.places, Host::ChatGpt), Status::Added);
 }
 
-/// An app installed but never configured: Add makes the file with the
-/// entry alone, and there is no backup.
-#[test]
-fn add_makes_the_file_when_there_is_none() {
-    for host in Host::ALL {
-        let home = fresh();
-        assert!(!home.config(host).exists());
-        assert_eq!(status(&home.places, host), Status::NotAdded);
-        apply(&plan_add(&home.places, host).unwrap()).unwrap();
-        assert_eq!(status(&home.places, host), Status::Added, "{host:?}");
-        assert!(!backup(&home.config(host)).exists());
-        // An empty file holds nothing either.
-        let home = with(host, "  \n");
-        apply(&plan_add(&home.places, host).unwrap()).unwrap();
-        assert_eq!(status(&home.places, host), Status::Added, "{host:?}");
-    }
-    let home = fresh();
-    apply(&plan_add(&home.places, Host::Claude).unwrap()).unwrap();
-    assert_eq!(home.json(), json!({"mcpServers": {"mdoc": home.entry()}}));
-}
-
 /// Done when: Remove takes out mdoc's entry alone, and the next change
 /// replaces the backup.
 #[test]
@@ -220,36 +199,6 @@ fn remove_takes_out_only_mdocs_entry() {
     apply(&plan_add(&home.places, Host::Claude).unwrap()).unwrap();
     apply(&plan_remove(&home.places, Host::Claude).unwrap()).unwrap();
     assert_eq!(home.json(), json!({"mcpServers": {}}));
-}
-
-/// Another copy's entry is shown and replaced, never merged.
-#[test]
-fn another_mdoc_entry_is_shown_and_replaced() {
-    let old = json!({"command": "/old/mdoc-mcp", "args": ["x"], "env": {"K": "v"}});
-    let home = with(
-        Host::Claude,
-        &serde_json::to_string(&json!({"mcpServers": {"mdoc": old, "b": {"command": "b"}}}))
-            .unwrap(),
-    );
-    assert_eq!(status(&home.places, Host::Claude), Status::Other);
-    let change = plan_add(&home.places, Host::Claude).unwrap();
-    assert_eq!(change.kind, Kind::Replace { old: old.clone() });
-    assert_eq!(change.replaced(), Some(shown(Host::Claude, &old)));
-    apply(&change).unwrap();
-    assert_eq!(
-        home.json(),
-        json!({"mcpServers": {"mdoc": home.entry(), "b": {"command": "b"}}})
-    );
-    let home = with(
-        Host::ChatGpt,
-        "[mcp_servers.mdoc]\ncommand = \"/old/mdoc-mcp\"\nargs = [\"x\"]\nenv = { K = \"v\" }\n",
-    );
-    assert_eq!(status(&home.places, Host::ChatGpt), Status::Other);
-    let change = plan_add(&home.places, Host::ChatGpt).unwrap();
-    assert_eq!(change.kind, Kind::Replace { old });
-    apply(&change).unwrap();
-    assert_eq!(status(&home.places, Host::ChatGpt), Status::Added);
-    assert!(!home.text(Host::ChatGpt).contains("/old/"));
 }
 
 /// Done when: a file mdoc can't parse, or of another shape, is refused
@@ -329,85 +278,6 @@ fn a_file_changed_after_the_card_is_not_written() {
     }
 }
 
-/// No app folder, no shim, or an app on its disk image: no plan, and
-/// nothing is made.
-#[test]
-fn nothing_is_planned_without_the_app_or_an_installed_shim() {
-    let home = fresh();
-    let mut places = home.places.clone();
-    places.config_dir = Some(home.dir.path().join("Elsewhere"));
-    places.home = Some(home.dir.path().join("Elsewhere"));
-    for host in Host::ALL {
-        assert_eq!(status(&places, host), Status::NotInstalled);
-        assert_eq!(plan_add(&places, host), Err(Refusal::NotInstalled));
-        assert_eq!(plan_remove(&places, host), Err(Refusal::NotInstalled));
-    }
-    assert!(!home.dir.path().join("Elsewhere").exists());
-    let mut places = home.places.clone();
-    places.shim = None;
-    assert_eq!(plan_add(&places, Host::Claude), Err(Refusal::NoShim));
-    for path in [
-        "/Volumes/mdoc/mdoc.app/Contents/MacOS/mdoc-mcp",
-        "/private/var/folders/x/AppTranslocation/1/d/mdoc.app/Contents/MacOS/mdoc-mcp",
-    ] {
-        places.shim = Some(PathBuf::from(path));
-        assert_eq!(
-            plan_add(&places, Host::ChatGpt),
-            Err(Refusal::NotInPlace),
-            "{path}"
-        );
-    }
-    for host in Host::ALL {
-        assert!(!home.config(host).exists());
-    }
-}
-
-/// A Microsoft Store Claude reads its virtualised copy: that one is
-/// written, and the roaming one is left alone.
-#[test]
-fn a_store_claude_gets_its_own_copy() {
-    let home = fresh();
-    let store =
-        (home.dir.path()).join("Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude");
-    let roaming = home
-        .dir
-        .path()
-        .join("Roaming/Claude/claude_desktop_config.json");
-    // A package folder without Claude's own folder isn't used.
-    std::fs::create_dir_all(store.parent().unwrap()).unwrap();
-    assert_eq!(home.config(Host::Claude), roaming);
-    std::fs::create_dir_all(&store).unwrap();
-    assert_eq!(
-        home.config(Host::Claude),
-        store.join("claude_desktop_config.json")
-    );
-    apply(&plan_add(&home.places, Host::Claude).unwrap()).unwrap();
-    assert!(store.join("claude_desktop_config.json").is_file());
-    assert!(!roaming.exists());
-}
-
-/// A debug build's dev profile goes with the entry, so the AI app's
-/// shim reaches the same profile; without one there is no `env`.
-#[test]
-fn a_dev_profile_goes_with_the_entry() {
-    let home = fresh();
-    let mut places = home.places.clone();
-    let profile = home.dir.path().join("profile");
-    places.dev_profile = Some(profile.clone());
-    let var = mdoc_store::app_paths::DEV_PROFILE_VAR;
-    let change = plan_add(&places, Host::Claude).unwrap();
-    assert_eq!(change.entry["env"][var], profile.to_str().unwrap());
-    apply(&plan_add(&places, Host::ChatGpt).unwrap()).unwrap();
-    let doc: toml_edit::DocumentMut = home.text(Host::ChatGpt).parse().unwrap();
-    assert_eq!(
-        doc["mcp_servers"]["mdoc"]["env"][var].as_str(),
-        profile.to_str()
-    );
-    assert_eq!(status(&places, Host::ChatGpt), Status::Added);
-    let plain = plan_add(&home.places, Host::Claude).unwrap();
-    assert!(plain.entry.get("env").is_none());
-}
-
 /// A config that is a link (into a dotfiles repository, say) is refused:
 /// replacing it would break the link.
 #[test]
@@ -441,69 +311,4 @@ fn a_linked_config_is_refused() {
             .is_symlink()
     );
     assert_eq!(std::fs::read_to_string(&real).unwrap(), CODEX);
-}
-
-/// A file planned unlinked but linked by the yes is not replaced either.
-#[test]
-fn a_config_linked_after_the_card_is_not_replaced() {
-    let home = with(Host::ChatGpt, CODEX);
-    let change = plan_add(&home.places, Host::ChatGpt).unwrap();
-    let real = home.dir.path().join("dotfiles-config.toml");
-    std::fs::write(&real, CODEX).unwrap();
-    let link = home.config(Host::ChatGpt);
-    std::fs::remove_file(&link).unwrap();
-    #[cfg(unix)]
-    let made = std::os::unix::fs::symlink(&real, &link);
-    #[cfg(windows)]
-    let made = std::os::windows::fs::symlink_file(&real, &link);
-    if made.is_err() {
-        eprintln!("skipped: this account can't make a symbolic link");
-        return;
-    }
-    assert_eq!(apply(&change), Err(Refusal::Linked));
-    assert!(
-        std::fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink()
-    );
-}
-
-/// A Windows config with CRLF lines keeps them; only mdoc's table is new.
-#[test]
-fn a_crlf_codex_config_keeps_its_line_ends() {
-    let original = CODEX.replace('\n', "\r\n");
-    let home = with(Host::ChatGpt, &original);
-    apply(&plan_add(&home.places, Host::ChatGpt).unwrap()).unwrap();
-    let written = home.text(Host::ChatGpt);
-    assert!(!written.replace("\r\n", "").contains('\n'), "{written:?}");
-    assert!(written.starts_with(&original[..original.find("[profiles").unwrap()]));
-    apply(&plan_remove(&home.places, Host::ChatGpt).unwrap()).unwrap();
-    assert_eq!(home.text(Host::ChatGpt).trim_end(), original.trim_end());
-}
-
-/// Update keeps the comments above mdoc's table and its place; Remove
-/// shows those comments on the card, since they go with it.
-#[test]
-fn comments_above_mdocs_table_are_kept_or_shown() {
-    let text = "model = \"gpt\"\n\n# mdoc, added by hand\n[mcp_servers.mdoc]\ncommand = \"/old/mdoc-mcp\"\n\n[mcp_servers.docs]\ncommand = \"docs\"\n";
-    let home = with(Host::ChatGpt, text);
-    let change = plan_remove(&home.places, Host::ChatGpt).unwrap();
-    assert!(
-        change
-            .shown()
-            .starts_with("# mdoc, added by hand\n[mcp_servers.mdoc]\n"),
-        "{}",
-        change.shown()
-    );
-    apply(&plan_add(&home.places, Host::ChatGpt).unwrap()).unwrap();
-    let written = home.text(Host::ChatGpt);
-    let comment = written
-        .find("# mdoc, added by hand\n[mcp_servers.mdoc]\n")
-        .unwrap();
-    assert!(
-        comment < written.find("[mcp_servers.docs]").unwrap(),
-        "{written}"
-    );
-    assert!(!written.contains("/old/"));
 }

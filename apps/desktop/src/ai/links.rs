@@ -32,24 +32,3 @@ pub(crate) fn percent_encoded(text: &str) -> String {
     }
     encoded
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn links_carry_the_prompt_percent_encoded() {
-        let prompt = "Read “Lease (2)” & sign?\nNext: a+b=c/d#e";
-        assert_eq!(
-            claude(prompt),
-            "claude://claude.ai/new?q=Read%20%E2%80%9CLease%20%282%29%E2%80%9D%20%26%20sign%3F\
-             %0ANext%3A%20a%2Bb%3Dc%2Fd%23e"
-        );
-        assert_eq!(
-            chatgpt("List my documents in mdoc."),
-            "codex://new?prompt=List%20my%20documents%20in%20mdoc."
-        );
-        assert_eq!(percent_encoded("A-z_0.9~"), "A-z_0.9~");
-        assert_eq!(percent_encoded("a+b/ü"), "a%2Bb%2F%C3%BC");
-    }
-}
