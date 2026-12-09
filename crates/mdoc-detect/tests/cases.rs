@@ -1,4 +1,4 @@
-//! The rule pack's detection cases: each `cases/*.toml` case's text, with
+//! mdoc-detect's detection cases: each `cases/*.toml` case's text, with
 //! the model's spans if any, through `recognition::proposals`, against what
 //! the user should be shown. Each file is one `case = [...]` array, a case
 //! per line, an inline table of:
@@ -57,7 +57,7 @@ fn nth(text: &str, needle: &str, n: &Value) -> Result<usize, String> {
         .ok_or_else(|| format!("{needle:?} #{n} not in the text"))
 }
 
-/// The model's labels, as the detector maps them, and the three the model
+/// The model's labels, as the detector maps them, and the four the model
 /// does not have that some cases carry (a date or a case number it tags is
 /// read by the rules alone).
 const LABELS: &[&str] = &[
@@ -76,6 +76,7 @@ const LABELS: &[&str] = &[
     "date",
     "case",
     "case number",
+    "case_number",
 ];
 
 /// A category's token, or an error for one no category has.

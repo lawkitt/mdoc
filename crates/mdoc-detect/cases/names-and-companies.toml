@@ -1,0 +1,401 @@
+# People and companies the model or the rules find: which one a span is,
+# and the titles, roles, public bodies and places that are neither.
+
+case = [
+  # #378, #478: through the whole correction stage, a company's inner name
+  # grows to its legal form before the public-body words could drop it, while
+  # courts, institutions and places go.
+  { text = "Именем Российской Федерации Арбитражный суд Северной области                       рассмотрел иск ООО «Северная область Строй» к ООО «Судак»                       с участием ГБУ Северной области «Центр снабжения»; платёж                       прошёл через Банк «Город».", model = [["organization", "Российской Федерации"], ["organization", "Северной области"], ["organization", "Северная область Строй"], ["organization", "Судак"], ["organization", "Центр снабжения"], ["organization", "Банк «Город»"]], stage = "correct", expect = [["ООО «Северная область Строй»", "ORG"], ["ООО «Судак»", "ORG"], ["Банк «Город»", "ORG"]] },
+
+  # #378, #478 in English: through the whole correction stage, public bodies,
+  # laws, their defined abbreviations and places go, as organizations or
+  # people, while companies with a public or place word in their name stay
+  # whole.
+  { text = "The Ashmoor County Probation Department, HMRC and the 9th Cir. applied the Gaming Act 2031 (“GA”) to Quillon Freight LLC of Boston. The State of Ashmoria and the Town of Brindle (Illinois) sued Georgia-Quillon Paper LLC, CMA CGM, Commission Junction and State Street Quillon Corp; GA binds them.", model = [["organization", "Ashmoor County Probation Department"], ["person", "HMRC"], ["organization", "9th Cir"], ["person", "Gaming Act 2031"], ["organization", "Quillon Freight LLC"], ["organization", "Boston"], ["organization", "State of Ashmoria"], ["organization", "Brindle"], ["organization", "Illinois"], ["organization", "Georgia-Quillon Paper LLC"], ["organization", "CMA CGM"], ["organization", "Commission Junction"], ["organization", "State Street Quillon Corp"], ["organization", "GA", 1]], stage = "correct", expect = [["Quillon Freight LLC", "ORG"], ["Georgia-Quillon Paper LLC", "ORG"], ["CMA CGM", "ORG"], ["Commission Junction", "ORG"], ["State Street Quillon Corp", "ORG"]] },
+
+  # #500 and #492's English reproductions: pronouns, "In", headings,
+  # religions, group nouns, nationalities and a place's second word are no
+  # one; a person named by such a word keeps it beside a title or their full
+  # name.
+  { text = "He appeals. In this case the Tribunal accepted his Christian faith, and Others agree. It relied on the Program Announcement. B. General Terms. The Maltese lawyer told all American drivers and United States Citizens. Mr Ossian Draycott lives in New York. Mr. General and Jane Federal met Dawn French; French signed.", model = [["person", "He"], ["person", "In"], ["person", "Christian"], ["person", "Others"], ["organization", "It"], ["person", "Program"], ["person", "B. General"], ["person", "Maltese lawyer"], ["person", "American"], ["person", "United States Citizens"], ["person", "Ossian Draycott"], ["person", "York"], ["person", "Mr. General"], ["person", "Jane Federal"], ["person", "Dawn French"], ["person", "French", 1]], stage = "correct", expect = [["B. General", "PERSON"], ["Ossian Draycott", "PERSON"], ["General", "PERSON", 1], ["Jane Federal", "PERSON"], ["Dawn French", "PERSON"], ["French", "PERSON", 1]] },
+
+  # Titles role and category words are never proposed.
+  { text = "Ms", model = [["person", "Ms"]], expect = [] },
+  { text = "Mr.", model = [["person", "Mr."]], expect = [] },
+  { text = "adviser", model = [["person", "adviser"]], expect = [] },
+  { text = "husband", model = [["person", "husband"]], expect = [] },
+  { text = "her husband", model = [["person", "her husband"]], expect = [] },
+  { text = "Husband", model = [["person", "Husband"]], expect = [] },
+  { text = "The Employer", model = [["person", "The Employer"]], expect = [] },
+  { text = "Parties", model = [["person", "Parties"]], expect = [] },
+  { text = "г-жа", model = [["person", "г-жа"]], expect = [] },
+  { text = "Заказчику", model = [["person", "Заказчику"]], expect = [] },
+  { text = "Исполнителя", model = [["person", "Исполнителя"]], expect = [] },
+  { text = "maya", model = [["person", "maya"]], expect = [] },
+  { text = "-", model = [["person", "-"]], expect = [] },
+  { text = "People", model = [["person", "People"]], expect = [] },
+  { text = "Ms Bennett", model = [["person", "Ms Bennett"]], expect = [["Bennett", "PERSON"]] },
+  { text = "Maya", model = [["person", "Maya"]], expect = [["Maya", "PERSON"]] },
+  { text = "A. Morgan", model = [["person", "A. Morgan"]], expect = [["A. Morgan", "PERSON"]] },
+  { text = "Daniel Bennett", model = [["person", "Daniel Bennett"]], expect = [["Daniel Bennett", "PERSON"]] },
+  { text = "Анна Ёлкина", model = [["person", "Анна Ёлкина"]], expect = [["Анна Ёлкина", "PERSON"]] },
+  { text = "Drew", model = [["person", "Drew"]], expect = [["Drew", "PERSON"]] },
+  { text = "Sonia", model = [["person", "Sonia"]], expect = [["Sonia", "PERSON"]] },
+  { text = "Peter Lord", model = [["person", "Peter Lord"]], expect = [["Peter", "PERSON"]] },
+  { text = "Employer", model = [["organization", "Employer"]], expect = [] },
+  { text = "the Employer", model = [["organization", "the Employer"]], expect = [] },
+  { text = "Company", model = [["organization", "Company"]], expect = [] },
+  { text = "Сторона", model = [["organization", "Сторона"]], expect = [] },
+  { text = "companies", model = [["organization", "companies"]], expect = [] },
+  { text = "Harrow & Finch Ltd", model = [["organization", "Harrow & Finch Ltd"]], expect = [["Harrow & Finch Ltd", "ORG"]] },
+  { text = "Elm Row Legal LLP", model = [["organization", "Elm Row Legal LLP"]], expect = [["Elm Row Legal LLP", "ORG"]] },
+  { text = "eBay", model = [["organization", "eBay"]], expect = [["eBay", "ORG"]] },
+  { text = "ООО «Ромашка»", model = [["organization", "ООО «Ромашка»"]], expect = [["ООО «Ромашка»", "ORG"]] },
+  { text = "email", model = [["email", "email"]], expect = [] },
+  { text = "example.com", model = [["email", "example.com"]], expect = [] },
+  { text = "maya.bennett@example.invalid", model = [["email", "maya.bennett@example.invalid"]], expect = [["maya.bennett@example.invalid", "EMAIL"]] },
+  { text = "phone number", model = [["phone_number", "phone number"]], expect = [] },
+  { text = "+1 (2O2) 555-Ol47", model = [["phone_number", "+1 (2O2) 555-Ol47"]], expect = [["+1 (2O2) 555-Ol47", "PHONE"]] },
+  { text = "addresses", model = [["address", "addresses"]], expect = [] },
+  { text = "Flat 3, 41 Larch Road", model = [["address", "Flat 3, 41 Larch Road"]], expect = [["Flat 3, 41 Larch Road", "ADDRESS"]] },
+  { text = "ул. Ленина", model = [["address", "ул. Ленина"]], expect = [["ул. Ленина", "ADDRESS"]] },
+  { text = "passport", model = [["passport_number", "passport"]], expect = [] },
+  { text = "QQ 12 34 56 C", model = [["passport_number", "QQ 12 34 56 C"]], expect = [["QQ 12 34 56 C", "IDENTITY"]] },
+  { text = "ИНН", model = [["tax_id", "ИНН"]], expect = [] },
+  { text = "account", model = [["bank_account", "account"]], expect = [] },
+  { text = "6001842/2026", model = [["bank_account", "6001842/2026"]], expect = [] },
+  { text = "GB29 NWBK 6016 1331 9268 19", model = [["bank_account", "GB29 NWBK 6016 1331 9268 19"]], expect = [["GB29 NWBK 6016 1331 9268 19", "BANK"]] },
+
+  # #397: a cell under a name part's header is a person without the model. The
+  # header establishes a name even for role-like surnames.
+  { text = "| Фамилия | Имя | Отчество | Паспорт |\n| --- | --- | --- | --- |\n| Кий | Ева | Оскаровна | 46 82 731609 |\n| Истец | Ответчик | Директор | 46 83 862710 |\n", stage = "correct", expect = [["Кий", "PERSON"], ["Ева", "PERSON"], ["Оскаровна", "PERSON"], ["Истец", "PERSON"], ["Ответчик", "PERSON"], ["Директор", "PERSON"], ["46 82 731609", "IDENTITY"], ["46 83 862710", "IDENTITY"]] },
+  { text = "| Full name | Role |\n| --- | --- |\n| Claimant | Witness |\n", stage = "correct", expect = [["Claimant", "PERSON"]] },
+  { text = "| Name | Type |\n| --- | --- |\n| Hearing Bundle | Bundle |\n", stage = "correct", expect = [] },
+  { text = "| First name | Surname |\n|---|---|\n| Edda | Trustee |\n| Ivo | Agent |", stage = "correct", expect = [["Edda", "PERSON"], ["Trustee", "PERSON"], ["Ivo", "PERSON"], ["Agent", "PERSON"]] },
+  { text = "| Имя | Фамилия |\n|---|---|\n| Лада | Должник |\n| Иво | Руководитель |", stage = "correct", expect = [["Лада", "PERSON"], ["Должник", "PERSON"], ["Иво", "PERSON"], ["Руководитель", "PERSON"]] },
+  { text = "Given name: Alvora        Given name: Nerian\nSurname: McVellin        Surname: O’Kell–Venn\n", stage = "correct", expect = [["Alvora", "PERSON"], ["Nerian", "PERSON"], ["McVellin", "PERSON"], ["O’Kell–Venn", "PERSON"]] },
+  { text = "Фамилия: Истец\n", stage = "correct", expect = [] },
+  # #601: a name part's label establishes a role-like surname too when a
+  # neighbouring name part's label holds a name.
+  { text = "Given name: Edda\nSurname: Trustee\n", stage = "correct", expect = [["Edda", "PERSON"], ["Trustee", "PERSON"]] },
+  { text = "Given name: Edda  Surname: Trustee\n", stage = "correct", expect = [["Edda", "PERSON"], ["Trustee", "PERSON"]] },
+  { text = "Имя: Лада\nФамилия: Должник\n", stage = "correct", expect = [["Лада", "PERSON"], ["Должник", "PERSON"]] },
+
+  # #601: a role word after a lone name part's label is a form's placeholder,
+  # and its other mentions are no names either.
+  { text = "Full name: Claimant\n\nThe Claimant seeks damages from the Defendant.\n", expect = [] },
+  { text = "CLAIM FORM\n\nFull name: Claimant\nAddress: ____\n\nFull name: Defendant\nAddress: ____\n\n1. The Claimant claims from the Defendant the sum due.\n", expect = [] },
+  { text = "Full name: Claimant\nFull name: Defendant\n", expect = [] },
+  { text = "Full name: Director\n\nThe Director signed.\n", expect = [] },
+  { text = "Фамилия: Истец\n\nИстец просит взыскать долг с ответчика.\n", expect = [] },
+  { text = "ЗАЯВЛЕНИЕ\n\nФамилия: Заявитель\nИмя: ________\n\nЗаявитель просит выдать справку.\n", expect = [] },
+  { text = "Full name: The Claimant\n", expect = [] },
+  { text = "Full name: Applicant Name\nDate: Date\n", expect = [] },
+
+  # #736: a labelled value with the punctuation that ends it, and one after
+  # «ФИО», is a person; a lone role after «ФИО» stays a form's placeholder
+  # (#601), and a label in prose or before a filler gives none.
+  { text = "Surname: Trustee, Given name: Edda.\nФ.И.О.: Ветлин Нил Олегович.\n", stage = "correct", expect = [["Trustee", "PERSON"], ["Edda", "PERSON"], ["Ветлин Нил Олегович", "PERSON"]] },
+  { text = "Surname: McVellin.\n", stage = "correct", expect = [["McVellin", "PERSON"]] },
+  { text = "Given name: Edda.\nSurname: Trustee.\n", stage = "correct", expect = [["Edda", "PERSON"], ["Trustee", "PERSON"]] },
+  { text = "ФИО: Ветлин Нил Олегович\n", stage = "correct", expect = [["Ветлин Нил Олегович", "PERSON"]] },
+  { text = "Ф. И. О.: Ветлин Нил Олегович;\n", stage = "correct", expect = [["Ветлин Нил Олегович", "PERSON"]] },
+  { text = "Имя: Лада;\nФамилия: Должник.\n", stage = "correct", expect = [["Лада", "PERSON"], ["Должник", "PERSON"]] },
+  # Two full names are two people: one backs no role beside it.
+  { text = "Ф.И.О.: Ветлин Нил Олегович\nФИО: Истец\n", stage = "correct", expect = [["Ветлин Нил Олегович", "PERSON"]] },
+  { text = "Full name: Edda Brannock\nFull name: Claimant\n", stage = "correct", expect = [["Edda Brannock", "PERSON"]] },
+  # A full name and a name part back each other, as in #601.
+  { text = "Full name: Edda Brannock\nSurname: Trustee\n", stage = "correct", expect = [["Edda Brannock", "PERSON"], ["Trustee", "PERSON"]] },
+  { text = "Full name: Edda Brannock    Surname: Trustee\n", stage = "correct", expect = [["Edda Brannock", "PERSON"], ["Trustee", "PERSON"]] },
+  { text = "Full name: Edda\nSurname: Trustee\n", stage = "correct", expect = [["Edda", "PERSON"], ["Trustee", "PERSON"]] },
+  { text = "ФИО: Истец\n", expect = [] },
+  { text = "Ф.И.О.: Истец.\n\nИстец просит взыскать долг с ответчика.\n", expect = [] },
+  { text = "ФИО: Истец\nФИО: Ответчик\n", expect = [] },
+  { text = "Surname: Trustee.\n", expect = [] },
+  { text = "Full name: Claimant.\n\nThe Claimant seeks damages.\n", expect = [] },
+  { text = "В графе ФИО: указать фамилию, имя и отчество полностью.\n", expect = [] },
+  { text = "In this form the surname: is required.\n", expect = [] },
+  { text = "ФИО: не указано.\n", expect = [] },
+  { text = "ФИО: ________\n", expect = [] },
+  { text = "Surname: N/A.\n", expect = [] },
+  { text = "`ФИО: Ветлин Нил Олегович`\n", expect = [] },
+  # A form's other fields after a blank label.
+  { text = "ФИО: Подпись\n", expect = [] },
+  { text = "ФИО: Дата\n", expect = [] },
+  { text = "ФИО: Должность\n", expect = [] },
+  { text = "ФИО: Полностью\n", expect = [] },
+  { text = "ФИО: Прочерк\n", expect = [] },
+  { text = "ФИО: Расшифровка\n", expect = [] },
+  { text = "Full name: Signature.\n", expect = [] },
+  { text = "Full name: Sign\n", expect = [] },
+  { text = "Full name: Print Name.\n", expect = [] },
+  { text = "Full name: Date.\n", expect = [] },
+  { text = "Full name: Title\n", expect = [] },
+  { text = "Full name: Position.\n", expect = [] },
+  # The dot of a last "Jr." or "Sr." is the name's own: no labelled value cuts
+  # it, and the model's span stays as it read it.
+  { text = "Full name: Orvel Lanmark Jr.\n", stage = "correct", expect = [] },
+  { text = "Full name: Orvel Lanmark Jr.\n", model = [["person", "Orvel Lanmark Jr."]], stage = "correct", expect = [["Orvel Lanmark Jr.", "PERSON"]] },
+  { text = "Full name: Orvel Lanmark Sr.\n", model = [["person", "Orvel Lanmark"]], stage = "correct", expect = [["Orvel Lanmark", "PERSON"]] },
+
+  # #377: a model organization that is a person's name OCR damaged, a digit
+  # between two letters of a word ("A1ice M0rgan"), is a person where the
+  # digits read back make a name: alone in a person's own form (a surname with
+  # initials or after a comma, a patronymic after a name), else with the
+  # document's evidence of a person (a title before it, an email of its words,
+  # the model's person of its wording or surname), in English and Russian; the
+  # model's person so damaged stays one.
+  { text = "Client: A1ice M0rgan\nE-mail: alice.morgan@example.invalid\n", model = [["organization", "A1ice M0rgan"]], expect = [["A1ice M0rgan", "PERSON"], ["alice.morgan@example.invalid", "EMAIL"]] },
+  { text = "Client: A1ice M0rgan\n", model = [["person", "A1ice M0rgan"]], expect = [["A1ice M0rgan", "PERSON"]] },
+  { text = "Tenant: Ms Alice Mary M0rgan.\n", model = [["organization", "Alice Mary M0rgan"]], expect = [["Alice Mary M0rgan", "PERSON"]] },
+  { text = "Witness: J. Sm1th\n", model = [["organization", "J. Sm1th"]], expect = [["J. Sm1th", "PERSON"]] },
+  { text = "Signed: M00re, Alice\n", model = [["organization", "M00re, Alice"]], expect = [["M00re, Alice", "PERSON"]] },
+  { text = "Tenant: Mrs 0lga Petr0va\n", model = [["organization", "0lga Petr0va"]], expect = [["0lga Petr0va", "PERSON"]] },
+  { text = "Tenant: Dr Eileen O'Br1en\n", model = [["organization", "Eileen O'Br1en"]], expect = [["Eileen O'Br1en", "PERSON"]] },
+  { text = "Tenant: Mr Ann Hart-W1lson\n", model = [["organization", "Ann Hart-W1lson"]], expect = [["Ann Hart-W1lson", "PERSON"]] },
+  { text = "Tenant: Eileen Morgan. Later E1leen M0rgan signed.\n", model = [["person", "Eileen Morgan"], ["organization", "E1leen M0rgan"]], expect = [["Eileen Morgan", "PERSON"], ["E1leen M0rgan", "PERSON"]] },
+  { text = "Ms Morgan paid. Later A1ice M0rgan signed.\n", model = [["person", "Morgan"], ["organization", "A1ice M0rgan"]], expect = [["Morgan", "PERSON"], ["A1ice M0rgan", "PERSON"]] },
+  { text = "Заявитель: Нина Ефим0вна Костель.\n", model = [["organization", "Нина Ефим0вна Костель"]], expect = [["Нина Ефим0вна Костель", "PERSON"]] },
+  { text = "Заявитель: Нина Ефим0вна Костель.\n", model = [["person", "Нина Ефим0вна Костель"]], expect = [["Нина Ефим0вна Костель", "PERSON"]] },
+  { text = "Истец: Иван Петр0вич.\n", model = [["organization", "Иван Петр0вич"]], expect = [["Иван Петр0вич", "PERSON"]] },
+  { text = "Ответчик: Ко3лов И. П.\n", model = [["organization", "Ко3лов И. П."]], expect = [["Ко3лов И. П.", "PERSON"]] },
+  { text = "Ответчик: Ко3лов И.П.\n", model = [["organization", "Ко3лов И.П."]], expect = [["Ко3лов И.П.", "PERSON"]] },
+  # A Latin look-alike in a Cyrillic word: the second "o" is Latin.
+  { text = "Истец: г-н Иван Ко3лoв\n", model = [["organization", "Иван Ко3лoв"]], expect = [["Иван Ко3лoв", "PERSON"]] },
+  { text = "Истец: г-жа Ольга Се6ова\n", model = [["organization", "Ольга Се6ова"]], expect = [["Ольга Се6ова", "PERSON"]] },
+
+  # #377's guards: companies with digits, codes, the names a legal form, a
+  # company's word or quotes make a company's, a company the document names
+  # that starts with it, the model's companies without OCR's damage, and
+  # companies, products and vessels whose damaged words read back as a name
+  # but that nothing in the document makes a person's (no title, email or
+  # person of the name), all stay organizations.
+  { text = "Party: 3M\n", model = [["organization", "3M"]], expect = [["3M", "ORG"]] },
+  { text = "Party: 3M Company\n", model = [["organization", "3M Company"]], expect = [["3M Company", "ORG"]] },
+  { text = "Party: 7-Eleven Stores\n", model = [["organization", "7-Eleven Stores"]], expect = [["7-Eleven Stores", "ORG"]] },
+  { text = "Party: Studio 54\n", model = [["organization", "Studio 54"]], expect = [["Studio 54", "ORG"]] },
+  { text = "Party: 1С Бухгалтерия\n", model = [["organization", "1С Бухгалтерия"]], expect = [["1С Бухгалтерия", "ORG"]] },
+  { text = "Party: A1 Group\n", model = [["organization", "A1 Group"]], expect = [["A1 Group", "ORG"]] },
+  { text = "Party: A1 Telekom\n", model = [["organization", "A1 Telekom"]], expect = [["A1 Telekom", "ORG"]] },
+  { text = "Party: M0rgan Stanley Ltd\n", model = [["organization", "M0rgan Stanley Ltd"]], expect = [["M0rgan Stanley Ltd", "ORG"]] },
+  { text = "Party: N0rthbridge Legal\n", model = [["organization", "N0rthbridge Legal"]], expect = [["N0rthbridge Legal", "ORG"]] },
+  { text = "Party: Gr0up Alpha\n", model = [["organization", "Gr0up Alpha"]], expect = [["Gr0up Alpha", "ORG"]] },
+  { text = "Party: A1B2 C3D4\n", model = [["organization", "A1B2 C3D4"]], expect = [["A1B2 C3D4", "ORG"]] },
+  { text = "Party: Blue Ocean\n", model = [["organization", "Blue Ocean"]], expect = [["Blue Ocean", "ORG"]] },
+  { text = "Party: Банк Ро3сия\n", model = [["organization", "Банк Ро3сия"]], expect = [["Банк Ро3сия", "ORG"]] },
+  { text = "Party: ООО Ко3лов\n", model = [["organization", "ООО Ко3лов"]], expect = [["ООО Ко3лов", "ORG"]] },
+  { text = "Party: М0сквич Авто\n", model = [["organization", "М0сквич Авто"]], expect = [["М0сквич Авто", "ORG"]] },
+  { text = "Party: Bo0ts Pharmacy\n", model = [["organization", "Bo0ts Pharmacy"]], expect = [["Bo0ts Pharmacy", "ORG"]] },
+  { text = "Party: Ca5h Converters\n", model = [["organization", "Ca5h Converters"]], expect = [["Ca5h Converters", "ORG"]] },
+  { text = "Party: Aston Mart1n\n", model = [["organization", "Aston Mart1n"]], expect = [["Aston Mart1n", "ORG"]] },
+  { text = "Party: Hew1ett Packard\n", model = [["organization", "Hew1ett Packard"]], expect = [["Hew1ett Packard", "ORG"]] },
+  { text = "Party: G0ldman Sachs\n", model = [["organization", "G0ldman Sachs"]], expect = [["G0ldman Sachs", "ORG"]] },
+  { text = "Party: Ernst Y0ung\n", model = [["organization", "Ernst Y0ung"]], expect = [["Ernst Y0ung", "ORG"]] },
+  { text = "Party: Morgan Stan1ey\n", model = [["organization", "Morgan Stan1ey"]], expect = [["Morgan Stan1ey", "ORG"]] },
+  { text = "Party: Rolls R0yce\n", model = [["organization", "Rolls R0yce"]], expect = [["Rolls R0yce", "ORG"]] },
+  { text = "Party: Ka1ser Permanente\n", model = [["organization", "Ka1ser Permanente"]], expect = [["Ka1ser Permanente", "ORG"]] },
+  { text = "Party: Barc1ays Wealth\n", model = [["organization", "Barc1ays Wealth"]], expect = [["Barc1ays Wealth", "ORG"]] },
+  { text = "Party: Xb0x Series\n", model = [["organization", "Xb0x Series"]], expect = [["Xb0x Series", "ORG"]] },
+  { text = "Party: Pa1m Pilot\n", model = [["organization", "Pa1m Pilot"]], expect = [["Pa1m Pilot", "ORG"]] },
+  { text = "Party: Ga1axy Note\n", model = [["organization", "Ga1axy Note"]], expect = [["Ga1axy Note", "ORG"]] },
+  { text = "Party: Sp0tify Premium\n", model = [["organization", "Sp0tify Premium"]], expect = [["Sp0tify Premium", "ORG"]] },
+  { text = "Party: Amazon Pr1me\n", model = [["organization", "Amazon Pr1me"]], expect = [["Amazon Pr1me", "ORG"]] },
+  { text = "Party: Pixar Ani1ation\n", model = [["organization", "Pixar Ani1ation"]], expect = [["Pixar Ani1ation", "ORG"]] },
+  { text = "Party: Ar1ana Star\n", model = [["organization", "Ar1ana Star"]], expect = [["Ar1ana Star", "ORG"]] },
+  { text = "Party: Queen Mar1a\n", model = [["organization", "Queen Mar1a"]], expect = [["Queen Mar1a", "ORG"]] },
+  { text = "Party: Wh1sper Chat\n", model = [["organization", "Wh1sper Chat"]], expect = [["Wh1sper Chat", "ORG"]] },
+  { text = "Party: Мега Ф0н\n", model = [["organization", "Мега Ф0н"]], expect = [["Мега Ф0н", "ORG"]] },
+  { text = "Party: Газ0ром Нефть\n", model = [["organization", "Газ0ром Нефть"]], expect = [["Газ0ром Нефть", "ORG"]] },
+  { text = "Party: Ро3сия Сегодня\n", model = [["organization", "Ро3сия Сегодня"]], expect = [["Ро3сия Сегодня", "ORG"]] },
+  { text = "Поставщик: ООО «Ко3лов Плюс». Ко3лов Плюс поставил товар.\n", model = [["organization", "Ко3лов Плюс"]], expect = [["ООО «Ко3лов Плюс»", "ORG"]] },
+  { text = "Поставщик «Ко3лов Плюс» отгрузил товар.\n", model = [["organization", "Ко3лов Плюс"]], expect = [["Ко3лов Плюс", "ORG"]] },
+  { text = "Broker: Morgan Stanley Ltd. Later M0rgan Stanley agreed.\n", model = [["organization", "Morgan Stanley Ltd"], ["organization", "M0rgan Stanley"]], expect = [["Morgan Stanley Ltd", "ORG"], ["M0rgan Stanley", "ORG"]] },
+  { text = "Broker: Morgan Stanley. Later M0rgan Stan1ey agreed.\n", model = [["organization", "Morgan Stanley"], ["organization", "M0rgan Stan1ey"]], expect = [["Morgan Stanley", "ORG"], ["M0rgan Stan1ey", "ORG"]] },
+  { text = "Client: A1ice M0rgan. Later Alice Morgan signed.\n", model = [["organization", "A1ice M0rgan"], ["organization", "Alice Morgan"]], expect = [["A1ice M0rgan", "ORG"], ["Alice Morgan", "ORG"]] },
+  # The model's company of the same name, clean, outweighs even a title: it is
+  # no person's.
+  { text = "Client: Alice Morgan. Later Ms A1ice M0rgan signed.\n", model = [["organization", "Alice Morgan"], ["organization", "A1ice M0rgan"]], expect = [["Alice Morgan", "ORG"], ["A1ice M0rgan", "ORG"]] },
+  { text = "Carrier: Pellam Airlines (Pe11am). Later Pe11am Air flew.\n", model = [["organization", "Pellam Airlines"], ["organization", "Pe11am"], ["organization", "Pe11am Air"]], expect = [["Pellam Airlines", "ORG"], ["Pe11am", "ORG"], ["Pe11am Air", "ORG"]] },
+
+  # #387: the model's organization "ЯВР" in a column of a known person's
+  # initials is that person; the same letters a company's own name, or outside
+  # a placed position, stay as the model read them.
+  { text = "Ответственный исполнитель: Яков Викторович Ростов.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | ЯВР |\n| 2 | ЯВР |\n", model = [["person", "Яков Викторович Ростов"], ["organization", "ЯВР"], ["organization", "ЯВР", 1]], expect = [["Яков Викторович Ростов", "PERSON"], ["ЯВР", "PERSON"], ["ЯВР", "PERSON", 1]] },
+  { text = "Ответственный исполнитель: Яков Викторович Ростов.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | ЯВР |\n| 2 | ЯВР |\n\nПодрядчик: ООО «ЯВР».\n", model = [["person", "Яков Викторович Ростов"], ["organization", "ЯВР"], ["organization", "ЯВР", 1], ["organization", "ООО «ЯВР»"]], expect = [["Яков Викторович Ростов", "PERSON"], ["ЯВР", "ORG"], ["ЯВР", "ORG", 1], ["ООО «ЯВР»", "ORG"]] },
+  # A company of that name in the document keeps the letters its own.
+  # Outside a placed position, or with no person they spell.
+  { text = "Исполнитель Яков Викторович Ростов передал отчёт ЯВР заказчику.", model = [["person", "Яков Викторович Ростов"], ["organization", "ЯВР"]], expect = [["Яков Викторович Ростов", "PERSON"], ["ЯВР", "ORG"]] },
+  { text = "Исполнитель: Ольга Ивановна Белова.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | ЯВР |\n", model = [["person", "Ольга Ивановна Белова"], ["organization", "ЯВР"]], expect = [["Ольга Ивановна Белова", "PERSON"], ["ЯВР", "ORG"]] },
+  # A column the model reads as companies keeps them: "СМУ" spells the person,
+  # "ПСК" no one.
+  { text = "Исполнитель работ: Сергей Михайлович Уваров.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | СМУ |\n| 2 | ПСК |\n", model = [["person", "Сергей Михайлович Уваров"], ["organization", "СМУ"], ["organization", "ПСК"]], expect = [["Сергей Михайлович Уваров", "PERSON"], ["СМУ", "ORG"], ["ПСК", "ORG"]] },
+  { text = "Signed off by Alice B. Carter.\n\n| Step | By |\n|---|---|\n| 1 | ABC |\n| 2 | DLA |\n", model = [["person", "Alice B. Carter"], ["organization", "ABC"], ["organization", "DLA"]], expect = [["Alice B. Carter", "PERSON"], ["ABC", "ORG"], ["DLA", "ORG"]] },
+  { text = "Ответственный исполнитель: Яков Викторович Ростов.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | ЯВР |\n| 2 | ЯВР |\n\nПодрядчик: ООО „ЯВР“.\n", model = [["person", "Яков Викторович Ростов"], ["organization", "ЯВР"], ["organization", "ЯВР", 1]], expect = [["Яков Викторович Ростов", "PERSON"], ["ЯВР", "ORG"], ["ЯВР", "ORG", 1], ["ЯВР", "ORG", 2]] },
+  { text = "Ответственный исполнитель: Яков Викторович Ростов.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | ЯВР |\n| 2 | ЯВР |\n\nПодрядчик: ООО ‘ЯВР’.\n", model = [["person", "Яков Викторович Ростов"], ["organization", "ЯВР"], ["organization", "ЯВР", 1]], expect = [["Яков Викторович Ростов", "PERSON"], ["ЯВР", "ORG"], ["ЯВР", "ORG", 1], ["ЯВР", "ORG", 2]] },
+  { text = "Ответственный исполнитель: Яков Викторович Ростов.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | ЯВР |\n| 2 | ЯВР |\n\nПодрядчик: ООО 'ЯВР'.\n", model = [["person", "Яков Викторович Ростов"], ["organization", "ЯВР"], ["organization", "ЯВР", 1]], expect = [["Яков Викторович Ростов", "PERSON"], ["ЯВР", "ORG"], ["ЯВР", "ORG", 1], ["ЯВР", "ORG", 2]] },
+
+  # #491: dotless initials after a person's role are that person, and so are
+  # their repeats, though the model took them for companies; letters the
+  # document also writes as a company's, abbreviations, headings and legal
+  # references stay as they were.
+  # The issue's synthetic reproduction, with the model's organizations on the
+  # initials alone and on «ИП ДРС».
+  { text = "Потерпевший КЛМ пояснил, что ИП ДРС передал ему товар; КЛМ подтвердил.", model = [["organization", "КЛМ"], ["organization", "ДРС"], ["organization", "КЛМ", 1]], expect = [["КЛМ", "PERSON"], ["ДРС", "PERSON"], ["КЛМ", "PERSON", 1]] },
+  { text = "Потерпевший КЛМ пояснил, что ИП ДРС передал ему товар; КЛМ подтвердил.", model = [["organization", "КЛМ"], ["organization", "ИП ДРС"], ["organization", "КЛМ", 1]], expect = [["КЛМ", "PERSON"], ["ДРС", "PERSON"], ["КЛМ", "PERSON", 1]] },
+  { text = "Потерпевший КЛМ пояснил, что ИП ДРС передал ему товар; КЛМ подтвердил.", expect = [["КЛМ", "PERSON"], ["ДРС", "PERSON"], ["КЛМ", "PERSON", 1]] },
+  # The model found no one: the role still names them.
+  # Other roles and case forms, emphasis between.
+  { text = "Гр. БАВ задержан, БАВ отказался от подписи.", model = [["organization", "БАВ"], ["organization", "БАВ", 1]], expect = [["БАВ", "PERSON"], ["БАВ", "PERSON", 1]] },
+  { text = "Иск гражданки ЛВГ удовлетворить; ЛВГ вправе обжаловать.", model = [["organization", "ЛВГ"], ["organization", "ЛВГ", 1]], expect = [["ЛВГ", "PERSON"], ["ЛВГ", "PERSON", 1]] },
+  { text = "**Осуждённому** БАВ назначено наказание. БАВ вину признал.", model = [["organization", "БАВ"], ["organization", "БАВ", 1]], expect = [["БАВ", "PERSON"], ["БАВ", "PERSON", 1]] },
+  { text = "Законный представитель ЛВГ возражал. Несовершеннолетний ЛВГ просил отложить.", model = [["organization", "ЛВГ"], ["organization", "ЛВГ", 1]], expect = [["ЛВГ", "PERSON"], ["ЛВГ", "PERSON", 1]] },
+  { text = "Взыскать с индивидуального предпринимателя ЛВГ долг. ЛВГ не явился.", model = [["organization", "ЛВГ"], ["organization", "ЛВГ", 1]], expect = [["ЛВГ", "PERSON"], ["ЛВГ", "PERSON", 1]] },
+  # A company of the letters keeps its name, and a person beside it stays a
+  # person.
+  { text = "ООО «КЛМ» и потерпевший Иванов заключили договор.", model = [["organization", "ООО «КЛМ»"], ["person", "Иванов"]], expect = [["ООО «КЛМ»", "ORG"], ["Иванов", "PERSON"]] },
+  # Where the document also writes them as a company's, only the model's
+  # organization on the mention after a person's own role is the person: «ИП
+  # ДРС» beside «ООО «ДРС»», and «гр. БАВ» beside «АО БАВ». The company keeps
+  # its name. The bare repeat the model also took for a company is the
+  # review's: it gives the wording one category, the person's here.
+  { text = "ИП ДРС передал товар ООО «ДРС», а ДРС оплатило его.", model = [["organization", "ИП ДРС"], ["organization", "ООО «ДРС»"], ["organization", "ДРС", 2]], expect = [["ДРС", "PERSON"], ["ООО «ДРС»", "ORG"], ["ДРС", "PERSON", 2]] },
+  { text = "Гр. БАВ работает в АО БАВ.", model = [["organization", "БАВ"], ["organization", "АО БАВ"]], expect = [["БАВ", "PERSON"], ["АО БАВ", "ORG"]] },
+  # Abbreviations after a role, a legal reference, public bodies, a heading in
+  # capitals, letters before a quote and a mask name no one.
+  { text = "Представитель ООО «Ромашка» и представитель УФК не явились.", expect = [] },
+  { text = "Истец ПАО «Ромашка» обратился в суд.", expect = [] },
+  { text = "Потерпевший Иванов обратился в ГИБДД МВД по ст. 158 УК РФ.", expect = [] },
+  { text = "ПОТЕРПЕВШИЙ КЛМ\n\nОбстоятельства дела.", expect = [] },
+  { text = "Свидетель КЛМ «Кедр» дал показания.", expect = [] },
+  { text = "Представитель СФР и гр. ХХХ не явились.", expect = [] },
+  # Letters no role introduces stay as the model read them.
+  { text = "Договор с КЛМ расторгнут.", model = [["organization", "КЛМ"]], expect = [["КЛМ", "ORG"]] },
+
+  # #491's review: what the role path must leave as it was, as main shows it,
+  # and what a party's role changes. Each case is a source, the model's spans
+  # and what the user is shown.
+  # A wider model organization over the letters keeps them, its own words
+  # included.
+  { text = "Ответчик КЛМ Групп иск не признал.", model = [["organization", "КЛМ Групп"]], expect = [["КЛМ Групп", "ORG"]] },
+  { text = "Истец КПК Касса взаимопомощи обратился в суд.", model = [["organization", "КПК Касса взаимопомощи"]], expect = [["КПК Касса взаимопомощи", "ORG"]] },
+  { text = "Должник НАО ПКБ долг не погасил.", model = [["organization", "НАО ПКБ"]], expect = [["НАО ПКБ", "ORG"]] },
+  { text = "Потерпевший КЛМ пояснил, а КЛМ Групп поставила товар. КЛМ подтвердил.", model = [["organization", "КЛМ Групп"]], expect = [["КЛМ Групп", "ORG"]] },
+  # #387's placed initials are as on main: «МТС» is no abbreviation there.
+  { text = "Ответственный исполнитель: Мария Тимофеевна Сергеева.\n\n| Этап | Исполнитель |\n|---|---|\n| 1 | МТС |\n| 2 | МТС |\n", model = [["person", "Мария Тимофеевна Сергеева"], ["organization", "МТС"], ["organization", "МТС", 1]], expect = [["Мария Тимофеевна Сергеева", "PERSON"], ["МТС", "PERSON"], ["МТС", "PERSON", 1]] },
+  # Public bodies after a role.
+  { text = "Ответчик МЧС России иск не признал. Представитель ФМС возражал.", expect = [] },
+  { text = "Ответчик ТУ Росимущества в Ольховской области иск не признал. ТУ Росимущества возражало.", expect = [] },
+  { text = "Представитель ДГИ г. Москвы возражал. ДГИ г. Москвы просил отказать.", expect = [] },
+  { text = "Представитель ФТС России и представитель ГСУ СК России не явились.", expect = [] },
+  { text = "Представитель КДН и ЗП администрации района поддержал иск.", expect = [] },
+  { text = "Представитель ОП № 5 УМВД пояснил. Представитель ЦЗН не явился.", expect = [] },
+  { text = "Свидетель ДПС пояснил.", expect = [] },
+  { text = "Представитель УУП пояснил.", expect = [] },
+  { text = "Ответчик ЦРБ иск не признал.", expect = [] },
+  { text = "Представитель АСВ поддержал заявление. Ответчик ГК АСВ возражал.", expect = [] },
+  # A party's role marks nothing of its own, and the model's organization
+  # exactly on the letters stays where nothing else says they are a person's.
+  { text = "Истец АБВ обратился в суд. АБВ просит взыскать.", expect = [] },
+  { text = "Истец АБВ обратился в суд. АБВ просит взыскать.", model = [["organization", "АБВ"], ["organization", "АБВ", 1]], expect = [["АБВ", "ORG"], ["АБВ", "ORG", 1]] },
+  { text = "Ответчик РСА компенсационную выплату не произвёл. РСА возражал против иска.", model = [["organization", "РСА"], ["organization", "РСА", 1]], expect = [["РСА", "ORG"], ["РСА", "ORG", 1]] },
+  { text = "Ответчик ВСК выплату не произвёл. ВСК возражало.", model = [["organization", "ВСК"], ["organization", "ВСК", 1]], expect = [["ВСК", "ORG"], ["ВСК", "ORG", 1]] },
+  { text = "Ответчик ФКР взносы начислил. Истец УК обслуживает дом. Ответчик ЕРЦ направил квитанцию.", model = [["organization", "ФКР"], ["organization", "УК"], ["organization", "ЕРЦ"]], expect = [["ФКР", "ORG"], ["ЕРЦ", "ORG"]] },
+  { text = "Ответчик ГУП иск не признал. Ответчик ДЕЗ возражал. Ответчик ФКУ возражал. Должник ЖЭК долг не погасил.", model = [["organization", "ГУП"], ["organization", "ДЕЗ"], ["organization", "ФКУ"], ["organization", "ЖЭК"]], expect = [["ДЕЗ", "ORG"], ["ЖЭК", "ORG"]] },
+  { text = "Представитель истца КЛМ пояснил. Представитель ответчика ДРС возражал.", model = [["organization", "КЛМ"], ["organization", "ДРС"]], expect = [["КЛМ", "ORG"], ["ДРС", "ORG"]] },
+  # With a person's evidence elsewhere, a person's own role or the model's
+  # person on the letters, it becomes the person.
+  { text = "Истец КЛМ обратился с иском. КЛМ просит взыскать. Потерпевший КЛМ пояснил.", model = [["organization", "КЛМ"], ["organization", "КЛМ", 1]], expect = [["КЛМ", "PERSON"], ["КЛМ", "PERSON", 1], ["КЛМ", "PERSON", 2]] },
+  { text = "Ответчик КЛМ иск не признал. Потерпевший КЛМ пояснил.", expect = [["КЛМ", "PERSON"], ["КЛМ", "PERSON", 1]] },
+  { text = "Истец КЛМ обратился с иском. КЛМ просит взыскать.", model = [["person", "КЛМ"]], expect = [["КЛМ", "PERSON"], ["КЛМ", "PERSON", 1]] },
+  # The model's person with «гр.» inside is the name alone.
+  { text = "Свидетель видела, как гр. БАВ вынес коробку.", model = [["person", "гр. БАВ"]], expect = [["БАВ", "PERSON"]] },
+  { text = "Протокол составлен в отношении гр. Иванов.", model = [["person", "гр. Иванов"]], expect = [["Иванов", "PERSON"]] },
+  # Two letters after a citizen's word are a country.
+  { text = "Гражданин РА, ранее не судимый, задержан. По законодательству РА он совершеннолетний.", expect = [] },
+  { text = "Гражданина РМ допросили. Гражданин США въехал. Гражданка ЧР пояснила. Гражданин РУ въехал.", expect = [] },
+  # An identifier's label, a date mask or «ИЗЪЯТО» after the letters qualifies
+  # nothing.
+  { text = "ИП ДРС ИНН 771234567890 передал товар. ДРС товар не вернул.", model = [["organization", "ИП ДРС"]], expect = [["ДРС", "PERSON"], ["771234567890", "TAX"], ["ДРС", "PERSON", 1]] },
+  { text = "ИП ДРС ИНН 771234567890 передал товар. ДРС товар не вернул.", expect = [["ДРС", "PERSON"], ["771234567890", "TAX"], ["ДРС", "PERSON", 1]] },
+  { text = "Подсудимый БАВ ДД.ММ.ГГГГ года рождения ранее не судим.", expect = [["БАВ", "PERSON"]] },
+  { text = "Подсудимый БАВ ХХ.ХХ.ХХХХ г.р. ранее не судим.", expect = [["БАВ", "PERSON"]] },
+  { text = "Подсудимый БАВ ИЗЪЯТО пояснил.", expect = [["БАВ", "PERSON"]] },
+  # A repeat before a word it qualifies is part of a longer name: nothing is
+  # spread to it.
+  { text = "Потерпевший КЛМ пояснил. КЛМ Групп поставила товар.", expect = [] },
+  { text = "Потерпевший НП пояснил. Председатель НП Содружество КЛМ возражал.", expect = [] },
+  # A definition after a person beside a company names no company.
+  { text = "Иванов Иван Иванович, работник ООО «Ромашка» (далее – ИИИ), обратился в полицию. Потерпевший ИИИ пояснил. ИИИ подтвердил.", expect = [["ИИИ", "PERSON"], ["ИИИ", "PERSON", 1], ["ИИИ", "PERSON", 2]] },
+  # Letters that qualify the next, capitalised word.
+  { text = "Иск гражданина РК БАВ удовлетворить. БАВ прибыл из РК, где действует УК РК.", expect = [] },
+  { text = "Гражданин КНР ЛВГ задержан. ЛВГ въехал из КНР по визе.", model = [["person", "ЛВГ"], ["person", "ЛВГ", 1]], expect = [["ЛВГ", "PERSON"], ["ЛВГ", "PERSON", 1]] },
+  { text = "Гражданка ДНР ЛВГ и гражданин ФРГ БАВ дали показания.", expect = [] },
+  { text = "Гражданина ОАЭ КЛМ и гражданина КР ДРС допросили.", expect = [] },
+  { text = "Истец КПК Касса взаимопомощи обратился в суд. Ответчик СПК Колос иск признал.", expect = [] },
+  { text = "Истец ДНТ Берёзка обратился в суд с иском. Ответчик НП Содружество возражал.", expect = [] },
+  { text = "Ответчик ЧОП Щит иск не признал.", expect = [] },
+  { text = "Ответчик АКБ Абсолют Банк (ПАО) иск не признал.", expect = [] },
+  { text = "Взыскатель НАО ПКО «Первое клиентское бюро» обратился с заявлением.", model = [["organization", "НАО ПКО «Первое клиентское бюро»"]], expect = [["НАО ПКО «Первое клиентское бюро»", "ORG"]] },
+  { text = "Взыскатель НАО ПКО «Первое клиентское бюро» обратился с заявлением.", expect = [] },
+  # A company's letters: a party's role yields to the company.
+  { text = "Ответчик АО «КЛМ» возражал. Ответчик КЛМ иск не признал. КЛМ просил отказать.", model = [["organization", "АО «КЛМ»"], ["organization", "КЛМ", 1], ["organization", "КЛМ", 2]], expect = [["АО «КЛМ»", "ORG"], ["КЛМ", "ORG", 1], ["КЛМ", "ORG", 2]] },
+  { text = "ООО «Кедр Строй Сервис» (далее – КСС) заключило договор. Ответчик КСС обязательство не исполнил; КСС долг не оплатило.", model = [["organization", "ООО «Кедр Строй Сервис»"], ["organization", "КСС"], ["organization", "КСС", 1], ["organization", "КСС", 2]], expect = [["ООО «Кедр Строй Сервис»", "ORG"], ["КСС", "ORG"], ["КСС", "ORG", 1], ["КСС", "ORG", 2]] },
+  { text = "ООО «Кедр Строй Сервис» (далее – КСС) заключило договор. Ответчик КСС обязательство не исполнил; КСС долг не оплатило.", model = [["organization", "ООО «Кедр Строй Сервис»"]], expect = [["ООО «Кедр Строй Сервис»", "ORG"]] },
+  { text = "ИП ДРС передал товар ООО «ДРС», а ДРС оплатило его.", expect = [] },
+  { text = "Истец ОАО КЛМ обратился. Ответчик КЛМ возражал.", expect = [] },
+  { text = "Потерпевший КЛМ пояснил. Ранее товар поставило КЛМ (ООО). КЛМ подтвердил.", expect = [] },
+  # Function words in capitals.
+  { text = "Ответчик НЕ явился, о причинах НЕ сообщил.", expect = [] },
+
+  # #548: a company's short name, a company with a common noun after it and a
+  # team are no people (guide rule 2, #506 items 10 and 11).
+  # The issue's synthetic reproductions.
+  { text = "Quillon Freight Corp. (“Quillon”) sued; Defendant Quillon replied. Pellam airlines and Pellam air fares; the team known as the Brindle Harriers (BRINDLE HARRIERS LLC).", model = [["organization", "Quillon Freight Corp"], ["person", "Quillon", 1], ["person", "Quillon", 2], ["person", "Pellam airlines"], ["person", "Pellam air fares"], ["person", "Brindle Harriers"], ["organization", "BRINDLE HARRIERS LLC"]], expect = [["Quillon Freight Corp", "ORG"], ["Quillon", "ORG", 1], ["Quillon", "ORG", 2], ["Pellam", "ORG"], ["Pellam", "ORG", 1], ["Brindle Harriers", "ORG"], ["BRINDLE HARRIERS LLC", "ORG"]] },
+  # The model may read the noun into a company's span instead; the name before
+  # it is a short name then too.
+  { text = "Pellam airlines and Pellam air fares; later Pellam flew.", model = [["organization", "Pellam airlines"], ["organization", "Pellam air fares"], ["person", "Pellam", 2]], expect = [["Pellam", "ORG"], ["Pellam", "ORG", 1], ["Pellam", "ORG", 2]] },
+  # Not "Ostrand Medicine" proposed as a person and as a company with no legal
+  # form or definition beside it: the model's label alone is no evidence, and
+  # the review's conflict rules choose.
+  { text = "Pellam Bank sued. The court awarded Pellam attorney’s fees and Pellam’s costs.", model = [["organization", "Pellam Bank"], ["person", "Pellam", 1], ["person", "Pellam’s"]], expect = [["Pellam Bank", "ORG"], ["Pellam", "ORG", 1], ["Pellam", "ORG", 2]] },
+  # A team's name in capitals elsewhere with its legal form beside it (the
+  # model leaves "LLC" out); a short name a firm's definition gives; a Russian
+  # one after «далее».
+  { text = "BRINDLE HARRIERS LLC sponsor the cup. Brindle Harriers fans attend. Stewarts Law LLP (“Stewarts”) acted; Stewarts wrote.", model = [["organization", "BRINDLE HARRIERS"], ["person", "Brindle Harriers"], ["organization", "Stewarts Law LLP"], ["person", "Stewarts", 2]], expect = [["BRINDLE HARRIERS", "ORG"], ["Brindle Harriers", "ORG"], ["Stewarts Law LLP", "ORG"], ["Stewarts", "ORG", 1], ["Stewarts", "ORG", 2]] },
+  { text = "ООО «Кедр» (далее — «Кедр») поставило товар. Счёт выставил Кедр.", model = [["organization", "ООО «Кедр»"], ["person", "Кедр", 2]], expect = [["ООО «Кедр»", "ORG"], ["Кедр", "ORG", 1], ["Кедр", "ORG", 2]] },
+
+  # #548 guards: people who share a company's word stay people.
+  # A title, or a given name, makes the word a person's here.
+  { text = "Frost Bank sued. Mr Frost replied, and Frost signed.", model = [["organization", "Frost Bank"], ["person", "Mr Frost"], ["person", "Frost", 2]], expect = [["Frost Bank", "ORG"], ["Frost", "PERSON", 1], ["Frost", "PERSON", 2]] },
+  { text = "Pellam Bank sued. Ada Pellam testified; Pellam said the bank erred.", model = [["organization", "Pellam Bank"], ["person", "Ada Pellam"], ["person", "Pellam", 2]], expect = [["Pellam Bank", "ORG"], ["Ada Pellam", "PERSON"], ["Pellam", "PERSON", 2]] },
+  # A firm named after a partner: "Stewart" is another word than "Stewarts"; a
+  # bare "Smith" beside "John Smith" stays as the model gave it.
+  { text = "Stewarts Law LLP (“Stewarts”) acted. Mr Stewart signed for Stewarts. Smith LLP acts for John Smith; later Smith signed.", model = [["organization", "Stewarts Law LLP"], ["person", "Stewarts", 1], ["person", "Mr Stewart"], ["organization", "Smith LLP"], ["person", "John Smith"], ["person", "Smith", 2]], expect = [["Stewarts Law LLP", "ORG"], ["Stewarts", "ORG", 1], ["Stewart", "PERSON", 2], ["Stewarts", "ORG", 2], ["Smith LLP", "ORG"], ["John Smith", "PERSON"], ["Smith", "PERSON", 2]] },
+  # A defined generic term is no short name; a titled person whose surname is
+  # an industry noun's sentence stays; initials stay.
+  { text = "Larkfield Supply LLC (the “Company”) hired Ivo Penrow. Ms Ada Bank and JB signed for JB Holdings Ltd.", model = [["organization", "Larkfield Supply LLC"], ["person", "Ivo Penrow"], ["person", "Ada Bank"], ["person", "JB"], ["organization", "JB Holdings Ltd"]], expect = [["Larkfield Supply LLC", "ORG"], ["Ivo Penrow", "PERSON"], ["Ada Bank", "PERSON"], ["JB", "PERSON"], ["JB Holdings Ltd", "ORG"]] },
+
+  # Proposals follow the review rules.
+  { text = "Ann Lee met Ann Lee at ann@example.invalid.", model = [["person", "Ann Lee", 0, 0.9], ["email", "ann@example.invalid", 0, 0.8]], expect = [["Ann Lee", "PERSON"], ["Ann Lee", "PERSON", 1], ["ann@example.invalid", "EMAIL"]] },
+
+  # #749: the model tags only a surname with initials; its later bare surname
+  # is shown, as a whole name's is, and the same guards hold: an ordinary word
+  # only mid-sentence, a role surname as after a whole name, initials alone
+  # and an organization's span unchanged.
+  { text = "References: Penrow, J. L. 1971.\n\nAs Penrow showed, the J. L. Penrow survey held.", model = [["person", "Penrow, J. L.", 0, 0.8]], expect = [["Penrow, J. L.", "PERSON"], ["Penrow", "PERSON", 1], ["J. L. Penrow", "PERSON"]] },
+  { text = "Employee: VALECROFT, Jorin P.\n\nVALECROFT agrees.", model = [["person", "VALECROFT, Jorin P.", 0, 0.8]], expect = [["VALECROFT, Jorin P.", "PERSON"], ["VALECROFT", "PERSON", 1]] },
+  { text = "Литература: Иванов, И. И. 1999.\n\nИванов показал.", model = [["person", "Иванов, И. И.", 0, 0.8]], expect = [["Иванов, И. И.", "PERSON"], ["Иванов", "PERSON", 1]] },
+  { text = "Подписал И. И. Иванов.\n\nИванову вручили, с Ивановым согласились.", model = [["person", "И. И. Иванов", 0, 0.8]], expect = [["И. И. Иванов", "PERSON"], ["Иванову", "PERSON"], ["Ивановым", "PERSON"]] },
+  # Initials alone are no form of it (#387).
+  { text = "Signed: J. L. Penrow\nJ. L. went home. Penrow left.", model = [["person", "J. L. Penrow", 0, 0.8]], expect = [["J. L. Penrow", "PERSON"], ["Penrow", "PERSON", 1]] },
+  # Two people with one surname: the bare one is still shown.
+  { text = "Авторы: Иванов И. И. и Иванов П. С.\n\nИванов показал.", model = [["person", "Иванов И. И.", 0, 0.8], ["person", "Иванов П. С.", 0, 0.8]], expect = [["Иванов И. И.", "PERSON"], ["Иванов П. С.", "PERSON"], ["Иванов", "PERSON", 2]] },
+  { text = "Smith, J. signed. Smith left. Then Smith agreed.", model = [["person", "Smith, J.", 0, 0.8]], expect = [["Smith, J.", "PERSON"], ["Smith", "PERSON", 2]] },
+  { text = "John Smith signed. Smith left. Then Smith agreed.", model = [["person", "John Smith", 0, 0.8]], expect = [["John Smith", "PERSON"], ["Smith", "PERSON", 2]] },
+  { text = "R. Masters signed. Masters met them.", model = [["person", "R. Masters", 0, 0.8]], expect = [["R. Masters", "PERSON"], ["Masters", "PERSON", 1]] },
+  # As after a whole name: an ordinary word starts no sentence as a name, a
+  # role surname spreads, and a company keeps its span.
+  { text = "Robert Masters signed. Masters met them.", model = [["person", "Robert Masters", 0, 0.8]], expect = [["Robert Masters", "PERSON"], ["Masters", "PERSON", 1]] },
+  { text = "Penrow, J. L. signed for Penrow Holdings. Penrow agreed.", model = [["person", "Penrow, J. L.", 0, 0.8], ["organization", "Penrow Holdings", 0, 0.8]], expect = [["Penrow, J. L.", "PERSON"], ["Penrow Holdings", "ORG"], ["Penrow", "PERSON", 2]] },
+  { text = "John Penrow signed for Penrow Holdings. Penrow agreed.", model = [["person", "John Penrow", 0, 0.8], ["organization", "Penrow Holdings", 0, 0.8]], expect = [["John Penrow", "PERSON"], ["Penrow Holdings", "ORG"], ["Penrow", "PERSON", 2]] },
+]

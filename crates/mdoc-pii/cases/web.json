@@ -1,0 +1,42 @@
+{
+  "about": "Web addresses: each of `end` is an address a scan from its start ends at its end (`web::end`); `whole` and `not_whole` are ranges `web::whole` takes, or not, for a whole address.",
+  "groups": [
+    {
+      "about": "An address ends where a scan ends it.",
+      "cases": [
+        {"text": "See https://a.invalid/doc.", "end": [["https://a.invalid/doc"]], "whole": [["https://a.invalid/doc"]]},
+        {"text": "[x](https://a.invalid/doc)", "end": [["https://a.invalid/doc"]], "whole": [["https://a.invalid/doc"]]},
+        {"text": "(https://a.invalid/Page_(x))", "end": [["https://a.invalid/Page_(x)"]], "whole": [["https://a.invalid/Page_(x)"]]},
+        {"text": "_https://a.invalid/Alice_", "end": [["https://a.invalid/Alice"]], "whole": [["https://a.invalid/Alice"]]},
+        {"text": "__https://a.invalid/Alice__ x", "end": [["https://a.invalid/Alice"]], "whole": [["https://a.invalid/Alice"]]},
+        {"text": "**www.a.invalid/u**", "end": [["www.a.invalid/u"]], "whole": [["www.a.invalid/u"]]},
+        {"text": "site.invalid:8080/x, then", "end": [["site.invalid:8080/x"]], "whole": [["site.invalid:8080/x"]]},
+        {"text": "сайт ivanov-law.ru—это", "end": [["ivanov-law.ru"]], "whole": [["ivanov-law.ru"]]},
+        {"text": "https://a.invalid/token_ x", "end": [["https://a.invalid/token_"]], "whole": [["https://a.invalid/token_"]]},
+        {"text": "~~https://a.invalid/x~~ gone", "end": [["https://a.invalid/x"]], "whole": [["https://a.invalid/x"]]},
+        {"text": "See https://a.invalid/it's here", "end": [["https://a.invalid/it's"]], "whole": [["https://a.invalid/it's"]]},
+        {"text": "'https://a.invalid/x' quoted", "end": [["https://a.invalid/x"]], "whole": [["https://a.invalid/x"]]},
+        {"text": "Visit https://a.invalid's page", "end": [["https://a.invalid"]], "whole": [["https://a.invalid"]]},
+        {"text": "[x](<https://a.invalid/My File.pdf>)", "end": [["https://a.invalid/My File.pdf"]], "whole": [["https://a.invalid/My File.pdf"]]},
+        {"text": "[ref]: <https://a.invalid/My File.pdf> \"T\"", "end": [["https://a.invalid/My File.pdf"]], "whole": [["https://a.invalid/My File.pdf"]]},
+        {"text": "<https://a.invalid/x y>", "end": [["https://a.invalid/x"]], "whole": [["https://a.invalid/x"]]}
+      ]
+    },
+    {
+      "about": "A known address is not part of a longer one or an email.",
+      "cases": [
+        {"text": "https://a.invalid/doc(SecretToken)", "not_whole": [["https://a.invalid/doc"]]},
+        {"text": "https://a.invalid/doc;token=Secret", "not_whole": [["https://a.invalid/doc"]]},
+        {"text": "https://a.invalid/doc/2", "not_whole": [["https://a.invalid/doc"]]},
+        {"text": "alice@www.a.invalid", "not_whole": [["www.a.invalid"]]},
+        {"text": "alice@a.invalid", "not_whole": [["a.invalid"]]},
+        {"text": "mail.a.invalid", "not_whole": [["a.invalid"]]},
+        {"text": "a.invalid:8080", "not_whole": [["a.invalid"]]},
+        {"text": "https://a.invalid", "not_whole": [["a.invalid"]]},
+        {"text": "xhttps://a.invalid", "not_whole": [["https://a.invalid"]]},
+        {"text": "Website:https://a.invalid/x", "whole": [["https://a.invalid/x"]]},
+        {"text": "<a href=https://a.invalid/x>", "whole": [["https://a.invalid/x"]]}
+      ]
+    }
+  ]
+}
