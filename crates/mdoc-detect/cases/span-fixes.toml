@@ -1,0 +1,358 @@
+# Span fixes: titles, legal forms, initials, nested quotes, list letters.
+
+case = [
+  # Span fixes trim titles keep legal forms and end before the period.
+  # Titles and post-nominals off a person (#382); initials keep theirs.
+  { text = "Ms Bennett met Dr. Ysolde Qhenn, KC and Jorin P.", model = [["person", "Ms Bennett"], ["person", "Dr. Ysolde Qhenn, KC"], ["person", "Jorin P."]], expect = [["Bennett", "PERSON"], ["Ysolde Qhenn", "PERSON"], ["Jorin P.", "PERSON"]] },
+  { text = "Г-жа Павлова пришла.", model = [["person", "Г-жа Павлова"]], expect = [["Павлова", "PERSON"]] },
+  # A title alone keeps no span.
+  { text = "Dear Ms,", model = [["person", "Ms"]], expect = [] },
+  # An organization's legal form and quotes (#374), not the period.
+  { text = "Истец: ООО «Северный Вектор», ответчик АО \"Ёлка\". Signed by Acme Ltd.", model = [["organization", "Северный Вектор"], ["organization", "Ёлка"], ["organization", "Acme Ltd."]], expect = [["ООО «Северный Вектор»", "ORG"], ["АО \"Ёлка\"", "ORG"], ["Acme Ltd", "ORG"]] },
+  # Quotes without a legal form, and a person, stay as they are.
+  { text = "Роман «Кедровый свет» и «Вера Снегирь»", model = [["person", "Вера Снегирь"]], expect = [["Вера Снегирь", "PERSON"]] },
+  { text = "журнал «Север»", model = [["organization", "Север"]], expect = [["Север", "ORG"]] },
+
+  # An initial keeps its period a sentence loses it.
+  { text = "Исполнитель: Студия Белявская О. М. Заказчик: ООО «Ромашка».", model = [["organization", "Студия Белявская О. М."], ["organization", "ООО «Ромашка»."]], expect = [["Студия Белявская О. М.", "ORG"], ["ООО «Ромашка»", "ORG"]] },
+  { text = "Исполнитель: Студия Белявская О.М.. Подрядчик: Альфа-Строй.", model = [["organization", "Студия Белявская О.М.."], ["organization", "Альфа-Строй."]], expect = [["Студия Белявская О.М.", "ORG"], ["Альфа-Строй", "ORG"]] },
+  { text = "Prepared by Smith J. for Northbridge Legal Ltd.", model = [["organization", "Smith J."], ["organization", "Northbridge Legal Ltd."]], expect = [["Smith J.", "ORG"], ["Northbridge Legal Ltd", "ORG"]] },
+
+  # A surname takes in two initials beside it (#391); a sentence's period, a
+  # comma, a line or one initial alone keeps them apart.
+  { text = "Ответчик Ветлин Н. О. возражал", model = [["person", "Ветлин"]], expect = [["Ветлин Н. О.", "PERSON"]] },
+  { text = "Заявитель: Ветлин Н. О.. Объяснения", model = [["person", "Ветлин"]], expect = [["Ветлин Н. О.", "PERSON"]] },
+  { text = "Подписал Ветлин Н.О., истец", model = [["person", "Ветлин"]], expect = [["Ветлин Н.О.", "PERSON"]] },
+  { text = "Нотариус Л. И. Брюн удостоверила", model = [["person", "Брюн"]], expect = [["Л. И. Брюн", "PERSON"]] },
+  { text = "Подпись: О’Шеннон А. П.", model = [["person", "О’Шеннон"]], expect = [["О’Шеннон А. П.", "PERSON"]] },
+  { text = "Истец Ли-Вельт Л. А. пришла", model = [["person", "Ли-Вельт"]], expect = [["Ли-Вельт Л. А.", "PERSON"]] },
+  { text = "Signed by J. R. Quill on Monday", model = [["person", "Quill"]], expect = [["J. R. Quill", "PERSON"]] },
+  { text = "Signed by J.R. O’Brien-Hale", model = [["person", "O’Brien-Hale"]], expect = [["J.R. O’Brien-Hale", "PERSON"]] },
+  # A sentence's period, a comma and a line end the name.
+  { text = "Ветлин. Н. О. Иванов", model = [["person", "Ветлин"]], expect = [["Ветлин", "PERSON"]] },
+  { text = "Ветлин, Н. О. Иванов", model = [["person", "Ветлин"]], expect = [["Ветлин", "PERSON"]] },
+  { text = "Ветлин\nН. О. Иванов", model = [["person", "Ветлин"]], expect = [["Ветлин", "PERSON"]] },
+  # One initial is not enough to join.
+  { text = "Ветлин Н. пришёл", model = [["person", "Ветлин"]], expect = [["Ветлин", "PERSON"]] },
+  { text = "under Part A. Smith said", model = [["person", "Smith"]], expect = [["Smith", "PERSON"]] },
+  # A judge's "J" after an English surname is a title.
+  { text = "Smith J. R. held", model = [["person", "Smith"]], expect = [["Smith", "PERSON"]] },
+  # A role word before the initials does not take them.
+  { text = "Ответчик Н. О. Ветлин", model = [["person", "Ветлин"]], expect = [["Н. О. Ветлин", "PERSON"]] },
+  # Two people side by side keep their own spans.
+  { text = "Ветлин Н. О. Брюн Л. И.", model = [["person", "Ветлин"], ["person", "Брюн"]], expect = [["Ветлин Н. О.", "PERSON"], ["Брюн Л. И.", "PERSON"]] },
+  # Initials the model gave apart join the surname after them, not a role word
+  # before them.
+  { text = "Ответчик Н. О. Ветлин", model = [["person", "Н. О."], ["person", "Ветлин"]], present = [["Н. О. Ветлин", "PERSON"]] },
+  { text = "Истец Н. О.", model = [["person", "Н. О."]], expect = [["Н. О.", "PERSON"]] },
+  # After the initials a role word is a surname.
+  { text = "Signed by J. R. Clerk.", model = [["person", "J. R."]], expect = [["J. R. Clerk", "PERSON"]] },
+  # An organization is not a person.
+  { text = "ИП Ветлин Н. О.", model = [["organization", "ИП Ветлин"]], expect = [["ИП Ветлин", "ORG"]] },
+
+  # A company's name in nested quotes is one span, from its legal form to its
+  # last closing quote, however the model cut it: split at the inner quote, on
+  # the inner name alone or short of the outer closing quote; straight quotes
+  # too, the legal form spelled out in any case form and letter case (guide
+  # rule 2, #557).
+  # The issue's synthetic reproduction, split at both inner quotes.
+  { text = "Иск ООО «Правовая группа «Кедровый щит»» к обществу с ограниченной ответственностью \"Группа компаний \"Северный мост\"\".", model = [["organization", "ООО «Правовая группа"], ["organization", "Кедровый щит"], ["organization", "обществу с ограниченной ответственностью"], ["organization", "Северный мост"]], expect = [["ООО «Правовая группа «Кедровый щит»»", "ORG"], ["обществу с ограниченной ответственностью \"Группа компаний \"Северный мост\"\"", "ORG"]] },
+  { text = "Иск ООО «Правовая группа «Кедровый щит»» к обществу с ограниченной ответственностью \"Группа компаний \"Северный мост\"\".", model = [["organization", "Кедровый щит"], ["organization", "Северный мост"]], expect = [["ООО «Правовая группа «Кедровый щит»»", "ORG"], ["обществу с ограниченной ответственностью \"Группа компаний \"Северный мост\"\"", "ORG"]] },
+  # The inner names alone.
+  # The legal form and the inner name, the middle words left out.
+  { text = "Иск Общества с ограниченной ответственностью «Правовая группа «Кедровый щит»» удовлетворить.", model = [["organization", "Общества с ограниченной ответственностью"], ["organization", "Кедровый щит"]], expect = [["Общества с ограниченной ответственностью «Правовая группа «Кедровый щит»»", "ORG"]] },
+  # Split at the inner straight quote.
+  { text = "Взыскать с общества с ограниченной ответственностью \"Группа компаний \"Северный мост\"\" долг.", model = [["organization", "Группа компаний"], ["organization", "Северный мост"]], expect = [["общества с ограниченной ответственностью \"Группа компаний \"Северный мост\"\"", "ORG"]] },
+  # All capitals, the inner name alone.
+  { text = "ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ \"ГРУППА КОМПАНИЙ \"СЕВЕРНЫЙ МОСТ\"\" обратилось в суд.", model = [["organization", "СЕВЕРНЫЙ МОСТ"]], expect = [["ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ \"ГРУППА КОМПАНИЙ \"СЕВЕРНЫЙ МОСТ\"\"", "ORG"]] },
+  # The outer closing quote left outside.
+  { text = "Истец ООО «Правовая группа «Кедровый щит»» обратился в суд.", model = [["organization", "ООО «Правовая группа «Кедровый щит»"]], expect = [["ООО «Правовая группа «Кедровый щит»»", "ORG"]] },
+  # A joint-stock company spelled out, and straight quotes inside guillemets.
+  { text = "Ответчик публичное акционерное общество «Лизинговая компания «Развитие»» и ООО «Группа \"Кедр\"».", model = [["organization", "Развитие"], ["organization", "Кедр"]], expect = [["публичное акционерное общество «Лизинговая компания «Развитие»»", "ORG"], ["ООО «Группа \"Кедр\"»", "ORG"]] },
+  # Without a legal form, a split name is one inside its quotes.
+  { text = "Лизингодатель «Лизинговая компания «Развитие»» передал предмет.", model = [["organization", "Лизинговая компания"], ["organization", "Развитие"]], expect = [["Лизинговая компания «Развитие»", "ORG"]] },
+  { text = "Лизингодатель «Лизинговая компания «Развитие»» передал предмет.", model = [["organization", "«Лизинговая компания «Развитие»"]], expect = [["«Лизинговая компания «Развитие»»", "ORG"]] },
+
+  # Nested quotes join no more than one name (#557): two companies, a defined
+  # term after one, a document's title, a quotation that mentions a company,
+  # an inner name without a legal form, a quote left open, a line between,
+  # quotes nested deeper and English prose stay as they were.
+  { text = "Истец ООО «Кедр» и АО «Север» заключили договор.", model = [["organization", "Кедр"], ["organization", "Север"]], expect = [["ООО «Кедр»", "ORG"], ["АО «Север»", "ORG"]] },
+  # The same companies in a quotation.
+  { text = "Суд указал: «ООО «Кедр» и АО «Север»» — стороны договора.", model = [["organization", "Кедр"], ["organization", "Север"]], expect = [["ООО «Кедр»", "ORG"], ["АО «Север»", "ORG"]] },
+  { text = "Суд указал: «ООО «Кедр» и АО «Север»» — стороны договора.", model = [["organization", "ООО «Кедр»"], ["organization", "АО «Север»"]], expect = [["ООО «Кедр»", "ORG"], ["АО «Север»", "ORG"]] },
+  { text = "Истец ООО «Кедр» (далее — «Общество») обратился в суд.", model = [["organization", "Кедр"]], expect = [["ООО «Кедр»", "ORG"]] },
+  { text = "ООО «Кедр» заключило договор «О поставке «Север»» с АО «Ель».", model = [["organization", "Кедр"], ["organization", "Ель"]], expect = [["ООО «Кедр»", "ORG"], ["АО «Ель»", "ORG"]] },
+  { text = "Суд указал: «долг ООО «Кедр»» погашен.", model = [["organization", "Кедр"]], expect = [["ООО «Кедр»", "ORG"]] },
+  { text = "Он работал в «Группе «Кедр»» три года.", model = [["organization", "Кедр"]], expect = [["Кедр", "ORG"]] },
+  { text = "Компания \"Кедр\" ответила \"нет\" на претензию.", model = [["organization", "Кедр"]], expect = [["Кедр", "ORG"]] },
+  # The outer quote never closes.
+  { text = "Истец ООО «Правовая группа «Кедровый щит» обратился в суд.", model = [["organization", "Кедровый щит"]], expect = [["Кедровый щит", "ORG"]] },
+  { text = "Истец ООО «Правовая группа\n«Кедровый щит»» обратился в суд.", model = [["organization", "Кедровый щит"]], expect = [["Кедровый щит", "ORG"]] },
+  # A line between the quotes.
+  # Three levels.
+  { text = "Истец ООО «Альфа «Бета «Кедр»»» обратился в суд.", model = [["organization", "Кедр"]], expect = [["Кедр", "ORG"]] },
+  { text = "He called it \"the \"Acme\" deal\" at Acme Ltd.", model = [["organization", "Acme"]], expect = [["Acme", "ORG"], ["Acme", "ORG"]] },
+
+  # Nested quotes that are prose, a generic legal form before a quotation,
+  # markup, a table's cells and over-long names are left as they were before
+  # #557 (the pre-gate review's P1 and P2 inputs): spans of quoted prose are
+  # no pieces of one name, a quotation opens in lowercase or holds a legal
+  # form, and a growth over markup, a cell border, a person outside the inner
+  # name or 1000 bytes would leave the review no span.
+  # Past the 1000 bytes a growth may take: the spans as they were.
+  { text = "Он сказал: «Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр Кедр «Север»» вчера.", model = [["organization", "Кедр"], ["organization", "Кедр", 1], ["organization", "Кедр", 2], ["organization", "Кедр", 3], ["organization", "Кедр", 4], ["organization", "Кедр", 5], ["organization", "Кедр", 6], ["organization", "Кедр", 7], ["organization", "Кедр", 8], ["organization", "Кедр", 9], ["organization", "Кедр", 10], ["organization", "Кедр", 11], ["organization", "Кедр", 12], ["organization", "Кедр", 13], ["organization", "Кедр", 14], ["organization", "Кедр", 15], ["organization", "Кедр", 16], ["organization", "Кедр", 17], ["organization", "Кедр", 18], ["organization", "Кедр", 19], ["organization", "Кедр", 20], ["organization", "Кедр", 21], ["organization", "Кедр", 22], ["organization", "Кедр", 23], ["organization", "Кедр", 24], ["organization", "Кедр", 25], ["organization", "Кедр", 26], ["organization", "Кедр", 27], ["organization", "Кедр", 28], ["organization", "Кедр", 29], ["organization", "Кедр", 30], ["organization", "Кедр", 31], ["organization", "Кедр", 32], ["organization", "Кедр", 33], ["organization", "Кедр", 34], ["organization", "Кедр", 35], ["organization", "Кедр", 36], ["organization", "Кедр", 37], ["organization", "Кедр", 38], ["organization", "Кедр", 39], ["organization", "Кедр", 40], ["organization", "Кедр", 41], ["organization", "Кедр", 42], ["organization", "Кедр", 43], ["organization", "Кедр", 44], ["organization", "Кедр", 45], ["organization", "Кедр", 46], ["organization", "Кедр", 47], ["organization", "Кедр", 48], ["organization", "Кедр", 49], ["organization", "Кедр", 50], ["organization", "Кедр", 51], ["organization", "Кедр", 52], ["organization", "Кедр", 53], ["organization", "Кедр", 54], ["organization", "Кедр", 55], ["organization", "Кедр", 56], ["organization", "Кедр", 57], ["organization", "Кедр", 58], ["organization", "Кедр", 59], ["organization", "Кедр", 60], ["organization", "Кедр", 61], ["organization", "Кедр", 62], ["organization", "Кедр", 63], ["organization", "Кедр", 64], ["organization", "Кедр", 65], ["organization", "Кедр", 66], ["organization", "Кедр", 67], ["organization", "Кедр", 68], ["organization", "Кедр", 69], ["organization", "Кедр", 70], ["organization", "Кедр", 71], ["organization", "Кедр", 72], ["organization", "Кедр", 73], ["organization", "Кедр", 74], ["organization", "Кедр", 75], ["organization", "Кедр", 76], ["organization", "Кедр", 77], ["organization", "Кедр", 78], ["organization", "Кедр", 79], ["organization", "Кедр", 80], ["organization", "Кедр", 81], ["organization", "Кедр", 82], ["organization", "Кедр", 83], ["organization", "Кедр", 84], ["organization", "Кедр", 85], ["organization", "Кедр", 86], ["organization", "Кедр", 87], ["organization", "Кедр", 88], ["organization", "Кедр", 89], ["organization", "Кедр", 90], ["organization", "Кедр", 91], ["organization", "Кедр", 92], ["organization", "Кедр", 93], ["organization", "Кедр", 94], ["organization", "Кедр", 95], ["organization", "Кедр", 96], ["organization", "Кедр", 97], ["organization", "Кедр", 98], ["organization", "Кедр", 99], ["organization", "Кедр", 100], ["organization", "Кедр", 101], ["organization", "Кедр", 102], ["organization", "Кедр", 103], ["organization", "Кедр", 104], ["organization", "Кедр", 105], ["organization", "Кедр", 106], ["organization", "Кедр", 107], ["organization", "Кедр", 108], ["organization", "Кедр", 109], ["organization", "Кедр", 110], ["organization", "Кедр", 111], ["organization", "Кедр", 112], ["organization", "Кедр", 113], ["organization", "Кедр", 114], ["organization", "Кедр", 115], ["organization", "Кедр", 116], ["organization", "Кедр", 117], ["organization", "Кедр", 118], ["organization", "Кедр", 119], ["organization", "Север"]], expect = [["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Кедр", "ORG"], ["Север", "ORG"]] },
+  { text = "Истец ООО «Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная Строительная компания «Кедр»» обратился.", model = [["organization", "Кедр"]], expect = [["Кедр", "ORG"]] },
+  # two-inner-noform
+  { text = "Свидетель показал: «деньги перевели «Кедру» и «Северу»» вчера.", model = [["organization", "Кедру"], ["organization", "Северу"]], expect = [["Кедру", "ORG"], ["Северу", "ORG"]] },
+  # two-inner-noform-p
+  { text = "Свидетель показал: «Иванов И. И. перевёл деньги «Кедру» и «Северу»» вчера.", model = [["person", "Иванов И. И."], ["organization", "Кедру"], ["organization", "Северу"]], expect = [["Иванов И. И.", "PERSON"], ["Кедру", "ORG"], ["Северу", "ORG"]] },
+  # isk-ip
+  { text = "Суд рассмотрел «иск ООО Кедр к ИП Петрову «Север»» и отказал.", model = [["organization", "ООО Кедр"], ["person", "ИП Петрову"], ["organization", "Север"]], expect = [["ООО Кедр", "ORG"], ["Петрову", "PERSON"], ["Север", "ORG"]] },
+  # short-quote-2orgs
+  { text = "Пункт 2.1 договора гласит: «Продавец Кедр передаёт товар, гарантом выступает «Север»». Суд согласился.", model = [["organization", "Кедр"], ["organization", "Север"]], expect = [["Кедр", "ORG"], ["Север", "ORG"]] },
+  { text = "Пункт 2.1 договора гласит: «Продавец Кедр поставщик обязуется передать товар в собственность покупателя в сроки, установленные спецификацией, а покупатель обязуется принять и оплатить товар поставщик обязуется передать товар в собственность покупателя в сроки, установленные спецификацией, а покупатель обязуется принять и оплатить товар поставщик обязуется передать товар в собственность покупателя в сроки, установленные спецификацией, а покупатель обязуется принять и оплатить товар, при этом гарантом выступает «Север»». Суд согласился.", model = [["organization", "Кедр"], ["organization", "Север"]], expect = [["Кедр", "ORG"], ["Север", "ORG"]] },
+  # long-quote-2orgs
+  # bold-inner
+  { text = "Истец ООО «Правовая группа «**Кедр**»» обратился.", model = [["organization", "Кедр"]], expect = [["Кедр", "ORG"]] },
+  # link-inner
+  { text = "Истец ООО «Правовая группа «[Кедр](https://kedr.example)»» обратился.", model = [["organization", "Кедр"]], expect = [["Кедр", "ORG"], ["https://kedr.example", "URL"]] },
+  # link-nourl
+  { text = "Истец ООО «Правовая группа «[Кедр](/company/123)»» обратился.", model = [["organization", "Кедр"]], expect = [["Кедр", "ORG"]] },
+  # html
+  { text = "Истец ООО «Правовая группа «<b>Кедр</b>»» обратился.", model = [["organization", "Кедр"]], expect = [["Кедр", "ORG"]] },
+  # cells-split
+  { text = "| Истец: ООО «Правовая группа | «Кедровый щит»» |", model = [["organization", "Правовая группа"], ["organization", "Кедровый щит"]], expect = [["Правовая группа", "ORG"], ["Кедровый щит", "ORG"]] },
+  # cells-split2
+  { text = "| ООО «Правовая группа | «Кедровый щит»» |", model = [["organization", "Кедровый щит"]], expect = [["Кедровый щит", "ORG"]] },
+  # t3-pipes-oneorg
+  { text = "| ООО \"Кедр | 2024 | \"Север\"\" |", model = [["organization", "Север"]], expect = [["Север", "ORG"]] },
+  # t3-pipes-noperson
+  { text = "| ООО \"Кедр | Иванов | \"Север\"\" |", model = [["organization", "Кедр"], ["organization", "Север"]], expect = [["Север", "ORG"]] },
+  # md-table
+  { text = "| ООО «Кедр «Юг» | Петров П. П. | АО «Север»» |", model = [["organization", "Кедр"], ["person", "Петров П. П."], ["organization", "Север"]], expect = [["Кедр", "ORG"], ["Петров П. П.", "PERSON"], ["АО «Север»", "ORG"]] },
+  # md-table2
+  { text = "| ООО \"Кедр | Петров П. П. | АО \"Север\"\" |", model = [["organization", "Кедр"], ["person", "Петров П. П."], ["organization", "Север"]], expect = [["Петров П. П.", "PERSON"], ["Север", "ORG"]] },
+  # md-table3
+  { text = "| ООО \"Кедр | Петров П. П. | \"Север\"\" |", model = [["organization", "Кедр"], ["person", "Петров П. П."], ["organization", "Север"]], expect = [["Петров П. П.", "PERSON"], ["Север", "ORG"]] },
+  # t3-nopipes
+  { text = "ООО \"Кедр, Петров П. П., \"Север\"\" и далее.", model = [["organization", "Кедр"], ["person", "Петров П. П."], ["organization", "Север"]], expect = [["ООО \"Кедр, Петров П. П., \"", "ORG"], ["Север", "ORG"]] },
+  # ao-generic
+  { text = "Ответчик полагает, что акционерное общество \"не вправе требовать оплаты по договору \"Север\"\".", model = [["organization", "Север"]], expect = [["Север", "ORG"]] },
+  # ao-generic-p
+  { text = "Суд отметил, что акционерное общество «обязано выплатить Иванову И. И. премию «Лучший работник»» в срок.", model = [["person", "Иванову И. И."], ["organization", "Лучший работник"]], expect = [["Иванову И. И.", "PERSON"], ["Лучший работник", "ORG"]] },
+  # ooo-generic-quote
+  { text = "Истец утверждает, что ООО «не исполнило обязательств перед ИП Петровым П. П. по договору «Кедр»».", model = [["person", "Петровым П. П."], ["organization", "Кедр"]], expect = [["Петровым П. П.", "PERSON"], ["Кедр", "ORG"]] },
+  # ao-form-generic2: the first company takes its spelled-out form (#374), the
+  # quotation stays apart.
+  { text = "Акционерное общество «Север» и акционерное общество «обязано, как сказано в «Положении»» платить.", model = [["organization", "Север"], ["organization", "Положении"]], expect = [["Акционерное общество «Север»", "ORG"], ["Положении", "ORG"]] },
+
+  # A long name in nested quotes is still one span, up to the 1000 bytes a
+  # growth may take; two quoted words with nothing between their quotes are
+  # one name without a legal form too, and a person in the last inner pair is
+  # part of the company's name (guide rule 2, #557, as «Фирма «Петров П.
+  # П.»»).
+  { text = "Истец Общество с ограниченной ответственностью «Научно-производственное предприятие «Специальные технологии и оборудование для нефтегазовой промышленности Западной Сибири»» обратился.", model = [["organization", "Специальные технологии и оборудование для нефтегазовой промышленности Западной Сибири"]], expect = [["Общество с ограниченной ответственностью «Научно-производственное предприятие «Специальные технологии и оборудование для нефтегазовой промышленности Западной Сибири»»", "ORG"]] },
+  { text = "ООО «Кедр» заключило договор «Север «Плюс»» с АО «Ель».", model = [["organization", "Кедр"], ["organization", "Север"], ["organization", "Плюс"], ["organization", "Ель"]], expect = [["ООО «Кедр»", "ORG"], ["Север «Плюс»", "ORG"], ["АО «Ель»", "ORG"]] },
+  { text = "Истец ООО «Кедр «ИП Петров»» обратился.", model = [["organization", "Кедр"], ["person", "Петров"]], expect = [["ООО «Кедр «ИП Петров»»", "ORG"]] },
+  { text = "Истец ООО «Кедр «ИП Петров»» обратился.", model = [["organization", "Кедр"], ["person", "ИП Петров"]], expect = [["ООО «Кедр «ИП Петров»»", "ORG"]] },
+
+  # List letters come off names only at list breaks.
+  { text = "a. Penrow represents and warrants; b. Brannock will attend; d. Quillon Media Inc agrees to defend.\n(c) Ostrand replied.\ni. Larkfield replied.", model = [["person", "a. Penrow"], ["person", "b. Brannock"], ["organization", "d. Quillon Media Inc"], ["person", "(c) Ostrand"], ["person", "i. Larkfield"]], expect = [["Penrow", "PERSON"], ["Brannock", "PERSON"], ["Quillon Media Inc", "ORG"], ["Ostrand", "PERSON"], ["Larkfield", "PERSON"]] },
+  { text = "A. Penrow met J. R. Ostrand and van Hoorn.", model = [["person", "A. Penrow"], ["person", "J. R. Ostrand"], ["person", "van Hoorn"]], expect = [["A. Penrow", "PERSON"], ["J. R. Ostrand", "PERSON"], ["van Hoorn", "PERSON"]] },
+  { text = "Met a. Penrow yesterday.", model = [["person", "a. Penrow"]], expect = [["a. Penrow", "PERSON"]] },
+  { text = "  a. Penrow  ", model = [["person", "  a. Penrow  "]], expect = [["Penrow", "PERSON"]] },
+  { text = "The deed was signed. j. Penrow witnessed it.", model = [["person", "j. Penrow"]], expect = [["j. Penrow", "PERSON"]] },
+  { text = "The deed was signed! j. Penrow witnessed it.", model = [["person", "j. Penrow"]], expect = [["j. Penrow", "PERSON"]] },
+  { text = "The deed was signed? j. Penrow witnessed it.", model = [["person", "j. Penrow"]], expect = [["j. Penrow", "PERSON"]] },
+  { text = "The deed was signed… j. Penrow witnessed it.", model = [["person", "j. Penrow"]], expect = [["j. Penrow", "PERSON"]] },
+  { text = "ii. Penrow replied.", model = [["person", "ii. Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "ii. Quillon Media Inc replied.", model = [["organization", "ii. Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "Attending: ii. Penrow replied.", model = [["person", "ii. Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "Attending: ii. Quillon Media Inc replied.", model = [["organization", "ii. Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "First; ii. Penrow replied.", model = [["person", "ii. Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "First; ii. Quillon Media Inc replied.", model = [["organization", "ii. Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "Signed.\nii. Penrow replied.", model = [["person", "ii. Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "Signed.\nii. Quillon Media Inc replied.", model = [["organization", "ii. Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "(iv) Penrow replied.", model = [["person", "(iv) Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "(iv) Quillon Media Inc replied.", model = [["organization", "(iv) Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "Attending: (iv) Penrow replied.", model = [["person", "(iv) Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "Attending: (iv) Quillon Media Inc replied.", model = [["organization", "(iv) Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "First; (iv) Penrow replied.", model = [["person", "(iv) Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "First; (iv) Quillon Media Inc replied.", model = [["organization", "(iv) Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "Signed.\n(iv) Penrow replied.", model = [["person", "(iv) Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "Signed.\n(iv) Quillon Media Inc replied.", model = [["organization", "(iv) Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "a) Penrow replied.", model = [["person", "a) Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "a) Quillon Media Inc replied.", model = [["organization", "a) Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "Attending: a) Penrow replied.", model = [["person", "a) Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "Attending: a) Quillon Media Inc replied.", model = [["organization", "a) Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "First; a) Penrow replied.", model = [["person", "a) Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "First; a) Quillon Media Inc replied.", model = [["organization", "a) Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "Signed.\na) Penrow replied.", model = [["person", "a) Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "Signed.\na) Quillon Media Inc replied.", model = [["organization", "a) Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "viii. Penrow replied.", model = [["person", "viii. Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "viii. Quillon Media Inc replied.", model = [["organization", "viii. Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "Attending: viii. Penrow replied.", model = [["person", "viii. Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "Attending: viii. Quillon Media Inc replied.", model = [["organization", "viii. Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "First; viii. Penrow replied.", model = [["person", "viii. Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "First; viii. Quillon Media Inc replied.", model = [["organization", "viii. Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+  { text = "Signed.\nviii. Penrow replied.", model = [["person", "viii. Penrow"]], expect = [["Penrow", "PERSON"]] },
+  { text = "Signed.\nviii. Quillon Media Inc replied.", model = [["organization", "viii. Quillon Media Inc"]], expect = [["Quillon Media Inc", "ORG"]] },
+
+  # Of inside an organization name does not separate a role.
+  { text = "Notary Public of America, Inc", model = [["organization", "Notary Public of America, Inc"]], expect = [["Notary Public of America, Inc", "ORG"]] },
+  { text = "Notary Public of Quillon Ltd", model = [["organization", "Notary Public of Quillon Ltd"]], expect = [["Notary Public of Quillon Ltd", "ORG"]] },
+
+  # Organization roles need separators and a name remainder.
+  { text = "Notary Public Underwriters, Inc", model = [["organization", "Notary Public Underwriters, Inc"]], expect = [["Notary Public Underwriters, Inc", "ORG"]] },
+  { text = "Team Leader Brannock Services Ltd", model = [["organization", "Team Leader Brannock Services Ltd"]], expect = [["Team Leader Brannock Services Ltd", "ORG"]] },
+  { text = "конкурсного управляющего ООО «Листолёт»", model = [["organization", "конкурсного управляющего ООО «Листолёт»"]], expect = [["конкурсного управляющего ООО «Листолёт»", "ORG"]] },
+  { text = "Notary Public, LLC", model = [["organization", "Notary Public, LLC"]], expect = [["Notary Public, LLC", "ORG"]] },
+  { text = "Notary Public Underwriters, LLC", model = [["organization", "Notary Public Underwriters, LLC"]], expect = [["Notary Public Underwriters, LLC", "ORG"]] },
+  { text = "Notary Public Underwriters, Ltd", model = [["organization", "Notary Public Underwriters, Ltd"]], expect = [["Notary Public Underwriters, Ltd", "ORG"]] },
+  { text = "Notary Public Underwriters, Corp", model = [["organization", "Notary Public Underwriters, Corp"]], expect = [["Notary Public Underwriters, Corp", "ORG"]] },
+  { text = "Notary Public Underwriters, Co.", model = [["organization", "Notary Public Underwriters, Co."]], expect = [["Notary Public Underwriters, Co", "ORG"]] },
+  { text = "Notary Public Underwriters, PLC", model = [["organization", "Notary Public Underwriters, PLC"]], expect = [["Notary Public Underwriters, PLC", "ORG"]] },
+  { text = "Notary Public Underwriters, LLP", model = [["organization", "Notary Public Underwriters, LLP"]], expect = [["Notary Public Underwriters, LLP", "ORG"]] },
+  { text = "Notary Public Underwriters, ООО", model = [["organization", "Notary Public Underwriters, ООО"]], expect = [["Notary Public Underwriters, ООО", "ORG"]] },
+  { text = "Notary Public Underwriters, АО", model = [["organization", "Notary Public Underwriters, АО"]], expect = [["Notary Public Underwriters, АО", "ORG"]] },
+  { text = "Trustee for Quillon Ltd", model = [["organization", "Trustee for Quillon Ltd"]], expect = [["Quillon Ltd", "ORG"]] },
+  { text = "Trustee for the Brannock Family Trust", model = [["organization", "Trustee for the Brannock Family Trust"]], expect = [["Brannock Family Trust", "ORG"]] },
+  { text = "Chief Investigator, Quillon Ltd", model = [["organization", "Chief Investigator, Quillon Ltd"]], expect = [["Quillon Ltd", "ORG"]] },
+  { text = "Notary Public — Quillon Ltd", model = [["organization", "Notary Public — Quillon Ltd"]], expect = [["Quillon Ltd", "ORG"]] },
+  { text = "Notary Public - Quillon Ltd", model = [["organization", "Notary Public - Quillon Ltd"]], expect = [["Quillon Ltd", "ORG"]] },
+  { text = "Notary Public: Quillon Ltd", model = [["organization", "Notary Public: Quillon Ltd"]], expect = [["Quillon Ltd", "ORG"]] },
+  { text = "Quillon Ltd, Notary Public", model = [["organization", "Quillon Ltd, Notary Public"]], expect = [["Quillon Ltd", "ORG"]] },
+  { text = "Quillon Ltd — Notary Public", model = [["organization", "Quillon Ltd — Notary Public"]], expect = [["Quillon Ltd", "ORG"]] },
+
+  # Comma after leading person role comes off with the role.
+  { text = "Chief Investigator, John Smith", model = [["person", "Chief Investigator, John Smith"]], expect = [["John Smith", "PERSON"]] },
+  { text = "Chief Investigator,John Smith", model = [["person", "Chief Investigator,John Smith"]], expect = [["John Smith", "PERSON"]] },
+  { text = "Team Leader, John Smith", model = [["person", "Team Leader, John Smith"]], expect = [["John Smith", "PERSON"]] },
+  { text = "Заместитель руководителя, Иван Петров", model = [["person", "Заместитель руководителя, Иван Петров"]], expect = [["Иван Петров", "PERSON"]] },
+
+  # A legal form spelled out opens the company's span like «ООО» does, in
+  # every case form and letter case, before straight or angle quotes (guide
+  # rule 2, #374): the model's quoted name grows to the whole of it.
+  { text = "Взыскать с общества с ограниченной ответственностью \"Ясеневый причал\" долг.", model = [["organization", "Ясеневый причал"]], expect = [["общества с ограниченной ответственностью \"Ясеневый причал\"", "ORG"]] },
+  { text = "Передать обществу с ограниченной ответственностью «Пихтовый берег» имущество.", model = [["organization", "Пихтовый берег"]], expect = [["обществу с ограниченной ответственностью «Пихтовый берег»", "ORG"]] },
+  { text = "Обществом с ограниченной ответственностью «Ольховая роща» заключён договор.", model = [["organization", "Ольховая роща"]], expect = [["Обществом с ограниченной ответственностью «Ольховая роща»", "ORG"]] },
+  { text = "Договор с Обществом с ограниченной ответственностью «Ольховая роща» расторгнут.", model = [["organization", "Ольховая роща"]], expect = [["Обществом с ограниченной ответственностью «Ольховая роща»", "ORG"]] },
+  { text = "Сведения об обществе с ограниченной ответственностью «Ракитник» внесены.", model = [["organization", "Ракитник"]], expect = [["обществе с ограниченной ответственностью «Ракитник»", "ORG"]] },
+  { text = "ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ «КЛЮКВЕННЫЙ ДОЛ»", model = [["organization", "КЛЮКВЕННЫЙ ДОЛ"]], expect = [["ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ «КЛЮКВЕННЫЙ ДОЛ»", "ORG"]] },
+  { text = "Иск акционерного общества «Тальвод сбыт» удовлетворить.", model = [["organization", "Тальвод сбыт"]], expect = [["акционерного общества «Тальвод сбыт»", "ORG"]] },
+  { text = "Ответчик: публичное акционерное общество «Брусничный энергосбыт».", model = [["organization", "Брусничный энергосбыт"]], expect = [["публичное акционерное общество «Брусничный энергосбыт»", "ORG"]] },
+  { text = "к непубличному акционерному обществу \"Кедрач Трейд\" о взыскании", model = [["organization", "Кедрач Трейд"]], expect = [["непубличному акционерному обществу \"Кедрач Трейд\"", "ORG"]] },
+  { text = "Закрытым акционерным обществом «Сосновый лог» и открытого акционерного общества «Рябинник»", model = [["organization", "Сосновый лог"]], expect = [["Закрытым акционерным обществом «Сосновый лог»", "ORG"]] },
+  { text = "Закрытым акционерным обществом «Сосновый лог» и открытого акционерного общества «Рябинник»", model = [["organization", "Рябинник"]], expect = [["открытого акционерного общества «Рябинник»", "ORG"]] },
+  # The form's closing quote shared with the name's inner one: one span.
+  { text = "Иск обществу с ограниченной ответственностью «Группа «Вересковый брод»» удовлетворить.", model = [["organization", "Вересковый брод"]], expect = [["обществу с ограниченной ответственностью «Группа «Вересковый брод»»", "ORG"]] },
+  # Two companies stay two, each with its own form.
+  { text = "Иск общества с ограниченной ответственностью «Ивняк» к акционерному обществу \"Лозняк\".", model = [["organization", "Ивняк"], ["organization", "Лозняк"]], expect = [["общества с ограниченной ответственностью «Ивняк»", "ORG"], ["акционерному обществу \"Лозняк\"", "ORG"]] },
+
+  # A spelled-out form grows nothing without a quoted name after it, and a
+  # state or municipal body's form is no company's (guide rule 8); an
+  # entrepreneur stays a person (#374).
+  # No quoted name: the model's other span stays as it is.
+  { text = "Общество с ограниченной ответственностью вправе заключить договор с Пихтовым берегом.", model = [["organization", "Пихтовым берегом"]], expect = [["Пихтовым берегом", "ORG"]] },
+  # A state body's or enterprise's spelled-out form takes its quoted name with
+  # it, and both go.
+  { text = "Иск федерального государственного бюджетного учреждения «Ольховский заповедник» удовлетворить.", model = [["organization", "Ольховский заповедник"]], expect = [] },
+  { text = "Иск муниципального унитарного предприятия «Ольховский водоканал» удовлетворить.", model = [["organization", "Ольховский водоканал"]], expect = [] },
+  # A form before a quotation is no company («…» opens with a small letter).
+  { text = "Суд указал, что акционерное общество «обязано вернуть» сумму.", model = [["organization", "обязано вернуть"]], only = ["ORG"], expect = [] },
+  # An entrepreneur's name stays a person, the form outside.
+  { text = "Иск индивидуального предпринимателя Ракитиной О. Л. удовлетворить.", model = [["person", "Ракитиной О. Л."]], expect = [["Ракитиной О. Л.", "PERSON"]] },
+
+  # A judge's surname on an appeal's header line takes its initials after it,
+  # «№» and the number outside (guide rule 1, #391, #364). The model's span
+  # with the role in front («Судья Чернолесова») waits for the role's trim
+  # (#795), which runs before this growth.
+  { text = "Судья Ракитина О.Л. № 33-5120/2031", model = [["person", "Ракитина"]], expect = [["Ракитина О.Л.", "PERSON"], ["33-5120/2031", "CASE"]] },
+  { text = "Судья Ракитина О. Л. № 33-5120/2031", model = [["person", "Ракитина"]], expect = [["Ракитина О. Л.", "PERSON"], ["33-5120/2031", "CASE"]] },
+
+  # #489: a no-break space read through a wrong Latin-1/UTF-8 round trip is
+  # "Â" glued to the word before it; it comes off a person's or a company's
+  # end, with a possessive and what follows. "Â" opening a word is a letter,
+  # and one before another name word is the space between names.
+  { text = "RosalindÂ came.", model = [["person", "RosalindÂ"]], expect = [["Rosalind", "PERSON"]] },
+  { text = "Dr. OstrovaÂ’s labÂ is open.", model = [["person", "OstrovaÂ"]], expect = [["Ostrova", "PERSON"]] },
+  { text = "Dr. OstrovaÂ’s labÂ is open.", model = [["person", "OstrovaÂ’s labÂ"]], expect = [["Ostrova", "PERSON"]] },
+  { text = "Quillon FreightÂ ships.", model = [["organization", "Quillon FreightÂ"]], expect = [["Quillon Freight", "ORG"]] },
+  { text = "Âgé Ostrova came.", model = [["person", "Âgé Ostrova"]], expect = [["Âgé Ostrova", "PERSON"]] },
+  { text = "RosalindÂ Ostrova came.", model = [["person", "RosalindÂ Ostrova"]], expect = [["RosalindÂ Ostrova", "PERSON"]] },
+
+  # #374, #502: a legal form after a comma or in brackets joins the company's
+  # name, its last dot outside (guide rule 2, #506 item 1); a role before the
+  # name stays out, "and" joins no two names, and a form already inside stays.
+  { text = "Defendant DARROWAY, INC filed.", model = [["organization", "DARROWAY"]], expect = [["DARROWAY, INC", "ORG"]] },
+  { text = "Counsel: PELLWICK LAW, APC for the claimant.", model = [["organization", "PELLWICK LAW"]], expect = [["PELLWICK LAW, APC", "ORG"]] },
+  { text = "Larkmoor Advisors, L.P. joined.", model = [["organization", "Larkmoor Advisors"]], expect = [["Larkmoor Advisors, L.P", "ORG"]] },
+  { text = "Larkmoor Advisors, L.P. joined.", model = [["organization", "Larkmoor Advisors, L.P."]], expect = [["Larkmoor Advisors, L.P", "ORG"]] },
+  { text = "Ostley Mutual, Inc., the insurer, paid.", model = [["organization", "Ostley Mutual"]], expect = [["Ostley Mutual, Inc", "ORG"]] },
+  { text = "Brindle Grain, LLC sold it.", model = [["organization", "Brindle Grain"]], expect = [["Brindle Grain, LLC", "ORG"]] },
+  { text = "Paid by Tarrow Bank USA, N.A. today.", model = [["organization", "Tarrow Bank USA, N.A."]], expect = [["Tarrow Bank USA, N.A", "ORG"]] },
+  { text = "Paid by Bank of Tarrow, N.A. today.", model = [["organization", "Bank of Tarrow"]], expect = [["Bank of Tarrow, N.A", "ORG"]] },
+  { text = "Ответчик Банк Ольховый (ПАО) возражал.", model = [["organization", "Банк Ольховый"]], expect = [["Банк Ольховый (ПАО)", "ORG"]] },
+  { text = "Ответчик Банк Ольховый (публичного акционерного общества) возражал.", model = [["organization", "Банк Ольховый"]], expect = [["Банк Ольховый (публичного акционерного общества)", "ORG"]] },
+  { text = "Третье лицо Банк «Ольховый» (АО) не явилось.", model = [["organization", "Банк «Ольховый»"]], expect = [["Банк «Ольховый» (АО)", "ORG"]] },
+  # A role before the name is no part of it, the model's or not.
+  { text = "Defendant DARROWAY, INC filed.", model = [["organization", "Defendant DARROWAY"]], expect = [["DARROWAY, INC", "ORG"]] },
+  # A form already inside, and none after the name, change nothing.
+  { text = "Brindle Grain LLC sold it.", model = [["organization", "Brindle Grain LLC"]], expect = [["Brindle Grain LLC", "ORG"]] },
+  { text = "Brindle Grain, the seller, sold it.", model = [["organization", "Brindle Grain"]], expect = [["Brindle Grain", "ORG"]] },
+  # A conjunction or another company's span ends the bracketed form's name:
+  # two companies stay two, the second with its form.
+  { text = "Ответчики ООО «Кедр» и Банк «Ольховый» (ПАО) возражали.", model = [["organization", "ООО «Кедр»"], ["organization", "Банк «Ольховый»"]], expect = [["ООО «Кедр»", "ORG"], ["Банк «Ольховый» (ПАО)", "ORG"]] },
+  { text = "Ответчики АО «Кедр» или Банк Ольховый (ПАО) возражали.", model = [["organization", "АО «Кедр»"]], expect = [["АО «Кедр»", "ORG"]] },
+  # The span fixes never grow one company's span over another's.
+  { text = "Ответчики АО «Кедр» Банк Ольховый (ПАО) возражали.", model = [["organization", "АО «Кедр»"], ["organization", "Банк Ольховый"]], expect = [["АО «Кедр»", "ORG"], ["Банк Ольховый (ПАО)", "ORG"]] },
+  # A company with its own legal form, by any of the pack's rules, is never a
+  # piece of the next one's name: «АНО» and ", APC" are no `guess_words` but
+  # forms the pack's extensions read.
+  { text = "Ответчики АНО «Кедр» Банк Ольховый (ПАО) возражали.", model = [["organization", "АНО «Кедр»"], ["organization", "Банк Ольховый"]], expect = [["АНО «Кедр»", "ORG"], ["Банк Ольховый (ПАО)", "ORG"]] },
+  { text = "Paid by Kestrel Partners, APC Harbor Lane Bank, N.A. today.", model = [["organization", "Kestrel Partners, APC"], ["organization", "Harbor Lane Bank"]], expect = [["Kestrel Partners, APC", "ORG"], ["Harbor Lane Bank, N.A", "ORG"]] },
+  # Pieces of one name the model split, only spaces between, grow to the whole
+  # name with its form, in English and Russian.
+  { text = "Pellam Quenby, Inc filed.", model = [["organization", "Pellam"], ["organization", "Quenby"]], expect = [["Pellam Quenby, Inc", "ORG"]] },
+  { text = "Ответчик Банк Ольховый Кедр (ПАО) возражал.", model = [["organization", "Банк Ольховый"], ["organization", "Кедр"]], expect = [["Банк Ольховый Кедр (ПАО)", "ORG"]] },
+  # "and" joins two companies, not one name.
+  { text = "Plaintiffs Corvane and Pellam, Inc sued.", model = [["organization", "Corvane"], ["organization", "Pellam, Inc"]], expect = [["Corvane", "ORG"], ["Pellam, Inc", "ORG"]] },
+
+  # #502: a seal or execution phrase, a party's role, a job title or a
+  # citation's abbreviation before a company's name come off it; a company
+  # named with such a word keeps it.
+  { text = "The Common Seal of Brannoch Quay Ltd was affixed.", model = [["organization", "Common Seal of Brannoch Quay Ltd"]], expect = [["Brannoch Quay Ltd", "ORG"]] },
+  { text = "the common seal of Brannoch Quay Ltd was affixed.", model = [["organization", "common seal of Brannoch Quay Ltd"]], expect = [["Brannoch Quay Ltd", "ORG"]] },
+  { text = "The Common Seal of*** ***Brannoch Quay Ltd was affixed.", model = [["organization", "Common Seal of*** ***Brannoch Quay Ltd"]], expect = [["Brannoch Quay Ltd", "ORG"]] },
+  { text = "Signed for and on behalf of Brannoch Quay Ltd by its director.", model = [["organization", "Signed for and on behalf of Brannoch Quay Ltd"]], expect = [["Brannoch Quay Ltd", "ORG"]] },
+  { text = "Defendant Quellmark Freight filed a motion.", model = [["organization", "Defendant Quellmark Freight"]], expect = [["Quellmark Freight", "ORG"]] },
+  { text = "PLAINTIFF: Quellmark Freight LLC", model = [["organization", "PLAINTIFF: Quellmark Freight LLC"]], expect = [["Quellmark Freight LLC", "ORG"]] },
+  { text = "Edda Varrow, Senior Vice Ostley Mutual Insurance Company, signed.", model = [["organization", "Senior Vice Ostley Mutual Insurance Company"]], expect = [["Ostley Mutual Insurance Company", "ORG"]] },
+  { text = "A letter from the Treasurer of Pellam Mutual confirms it.", model = [["organization", "Treasurer of Pellam Mutual"]], expect = [["Pellam Mutual", "ORG"]] },
+  { text = "It appeared in Ann. The Marrow Institute last spring.", model = [["organization", "Ann. The Marrow Institute"]], expect = [["The Marrow Institute", "ORG"]] },
+  # A company named with such a word keeps it.
+  { text = "Senior Living Ltd runs the home.", model = [["organization", "Senior Living Ltd"]], expect = [["Senior Living Ltd", "ORG"]] },
+  { text = "Director Holdings Ltd owns the lease.", model = [["organization", "Director Holdings Ltd"]], expect = [["Director Holdings Ltd", "ORG"]] },
+  { text = "The Common Seal of The Harbor Trust Ltd was affixed.", model = [["organization", "Common Seal of The Harbor Trust Ltd"]], expect = [["The Harbor Trust Ltd", "ORG"]] },
+  # An abbreviation before any other word may be the name's own.
+  { text = "See Quill. Recovery Sys. Ltd, at 4.", model = [["organization", "Quill. Recovery Sys. Ltd"]], expect = [["Quill. Recovery Sys. Ltd", "ORG"]] },
+
+  # #502: a year, a flight number or a pleading's line number after a
+  # company's name comes off it; a year inside the name and a number outside a
+  # pleading's run stay.
+  { text = "A gift to the Velling Party 2031 campaign.", model = [["organization", "Velling Party 2031"]], expect = [["Velling Party", "ORG"]] },
+  { text = "The cargo flew aboard Corran Air Flight 418 to Ostley.", model = [["organization", "Corran Air Flight 418"]], expect = [["Corran Air", "ORG"]] },
+  { text = "Filed by Brannoch Quay Ltd Case No. 31-4410 today.", model = [["organization", "Brannoch Quay Ltd Case No. 31-4410"]], only = ["ORG"], expect = [["Brannoch Quay Ltd", "ORG"]] },
+  # A year inside the name, and a number that is no year, stay.
+  { text = "The Class of 2019 Foundation gave a grant.", model = [["organization", "Class of 2019 Foundation"]], expect = [["Class of 2019 Foundation", "ORG"]] },
+  { text = "Studio 54 Ltd hosted it.", model = [["organization", "Studio 54 Ltd"]], expect = [["Studio 54 Ltd", "ORG"]] },
+  { text = "Studio 14 hosted it.", model = [["organization", "Studio 14"]], expect = [["Studio 14", "ORG"]] },
+  { text = "1 the claim goes on 2 the claim goes on 3 the claim goes on 4 the claim goes on 5 the claim goes on 6 against Defendant Quellmark Freight 7 and others 8 the claim goes on 9 Brannoch Quay Ltd claims 10 the claim goes on 11 the claim goes on 12 the claim goes on 13 the claim goes on 14 the claim goes on", model = [["organization", "Quellmark Freight 7"], ["organization", "9 Brannoch Quay Ltd"]], expect = [["Quellmark Freight", "ORG"], ["Brannoch Quay Ltd", "ORG"]] },
+
+  # #502: a person's "Estate of …" is the person, the phrase outside (guide
+  # rules 1 and 2); an estate without a person's name stays a company's.
+  { text = "We act for the Estate of Corwin Ashdale in this claim.", model = [["organization", "Estate of Corwin Ashdale"]], expect = [["Corwin Ashdale", "PERSON"]] },
+  { text = "In re Estate of Corwin Ashdale, Deceased", model = [["person", "Estate of Corwin Ashdale"]], expect = [["Corwin Ashdale", "PERSON"]] },
+  { text = "The Estate of Brannoch Quay Ltd was wound up.", model = [["organization", "Estate of Brannoch Quay Ltd"]], expect = [["Estate of Brannoch Quay Ltd", "ORG"]] },
+]

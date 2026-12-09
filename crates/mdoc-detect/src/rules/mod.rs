@@ -20,7 +20,7 @@
 //! - `spans`: span patterns' whole spans: addresses, machine-readable names;
 //! - `alternation`: a pattern of several regexes searched as one.
 //!
-//! Their tests are in `tests/<layer>.rs`, sharing `test_support`.
+//! Their detection cases are data: `cases/*.toml`, run by `tests/cases.rs`.
 
 mod alternation;
 mod companies;
@@ -35,10 +35,6 @@ mod public;
 mod references;
 mod shapes;
 mod spans;
-#[cfg(test)]
-mod test_support;
-#[cfg(test)]
-mod tests;
 
 use alternation::Alternation;
 pub(crate) use context::{identifier_field, label_words};
@@ -54,7 +50,7 @@ const FILES: [(&str, &str); 3] = [
     ("ru.toml", include_str!("../../rules/ru.toml")),
 ];
 
-/// The pack, read on first use. Every file is checked by a unit test, so a
+/// The pack, read on first use. Every test of a detection loads it, so a
 /// failure here is a build that skipped its tests.
 pub(crate) fn pack() -> &'static Pack {
     static PACK: OnceLock<Pack> = OnceLock::new();

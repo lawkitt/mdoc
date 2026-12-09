@@ -35,16 +35,6 @@ impl Pack {
         })
     }
 
-    /// Whole spans the `span` patterns find in `source`: an address from
-    /// its first element to its postcode or city.
-    #[cfg(test)]
-    pub(crate) fn spans(&self, source: &str) -> Vec<Detection> {
-        self.spans_beside(source, &[], &[])
-            .into_iter()
-            .map(|found| found.detection)
-            .collect()
-    }
-
     /// An address match `range` of `pattern` beside the `names`, or none
     /// (#362). One a name holds at its front edge ("ПЕТРОВ С. ИВАНОВИЧ, УЛ
     /// ЛЕСНАЯ, Д. 5" with the name found, "ООО КЕДРОВСКИЙ РАЙОН, УЛ …")

@@ -814,3 +814,16 @@ impl Pack {
             })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// A company's short name keeps the punctuation of its spelling
+    /// ("C.F.R." of "C.F.R. LLC"), whatever the category shape filters say.
+    /// The review shows nothing different here (it drops the lone "C.F.R."
+    /// either way), so the check stays on the rule.
+    #[test]
+    fn a_short_name_keeps_its_own_punctuation() {
+        let source = "C.F.R. LLC supplied the books. See C.F.R.";
+        assert!(crate::rules::pack().company_short_name(source, "C.F.R."));
+    }
+}

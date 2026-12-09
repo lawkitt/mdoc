@@ -92,7 +92,6 @@ impl<'r, 'h> Searcher<'r, 'h> {
     pub(super) fn captures_at(&mut self, start: usize) -> Option<Captures<'h>> {
         if let [regex] = self.forms {
             let found = regex.captures_at(self.haystack, start);
-            scanned(self.haystack, start, found.as_ref());
             return found;
         }
         let mut first: Option<(usize, usize)> = None;
@@ -105,7 +104,6 @@ impl<'r, 'h> Searcher<'r, 'h> {
             });
             if !still {
                 let found = regex.captures_at(self.haystack, start);
-                scanned(self.haystack, start, found.as_ref());
                 *last = Some((start, found));
             }
             if let Some((_, Some(found))) = last
@@ -125,25 +123,6 @@ impl<'r, 'h> Searcher<'r, 'h> {
 fn match_start(found: &Captures<'_>) -> usize {
     found.get(0).expect("group 0 is the match").start()
 }
-
-#[cfg(test)]
-thread_local! {
-    /// The bytes this thread's searches covered, each from its start to
-    /// its match's end or the haystack's: the work a test counts.
-    pub(super) static SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Counts a search's bytes in [`SCANNED`] in tests.
-#[cfg(test)]
-fn scanned(haystack: &str, start: usize, found: Option<&Captures<'_>>) {
-    let end = found.map_or(haystack.len(), |found| {
-        found.get(0).expect("group 0 is the match").end()
-    });
-    SCANNED.with(|scanned| scanned.set(scanned.get() + end.saturating_sub(start)));
-}
-
-#[cfg(not(test))]
-fn scanned(_: &str, _: usize, _: Option<&Captures<'_>>) {}
 
 /// What [`super::spans::span_ranges`] searches with: a regex, or an
 /// alternation of them.
@@ -170,5 +149,57 @@ impl Search for Alternation {
 
     fn capture_names(&self) -> impl Iterator<Item = Option<&str>> {
         Alternation::capture_names(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regexes searched one by one find what their alternation finds: the
+    /// leftmost match, the first regex's where two start together, and
+    /// each next match after the last. One searcher asked again and again,
+    /// from starts that go forward, stay or go back, finds the same as a
+    /// search from each start alone.
+    #[test]
+    fn an_alternation_finds_what_one_regex_would() {
+        let forms = [r"(?P<lead>a)b+", r"ab|b(?P<tail>c)", r"\bc\w*"];
+        let one = Regex::new(&forms.join("|")).unwrap();
+        let split = Alternation(forms.iter().map(|form| Regex::new(form).unwrap()).collect());
+        for haystack in ["", "abbc cab", "bc ab abb cc", "c bcab", "xyz", "ab ab bc"] {
+            let all = |found: Captures<'_>| {
+                ["lead", "tail"]
+                    .map(|name| found.name(name).map(|group| group.range()))
+                    .into_iter()
+                    .chain([found.get(0).map(|whole| whole.range())])
+                    .collect::<Vec<_>>()
+            };
+            let expected: Vec<_> = one.captures_iter(haystack).map(all).collect();
+            assert_eq!(
+                split.captures_iter(haystack).map(all).collect::<Vec<_>>(),
+                expected,
+                "{haystack:?}"
+            );
+            for start in 0..=haystack.len() {
+                assert_eq!(
+                    split.captures_at(haystack, start).map(all),
+                    one.captures_at(haystack, start).map(all),
+                    "{haystack:?} at {start}"
+                );
+            }
+            let mut searcher = split.searcher(haystack);
+            let starts = (0..=haystack.len())
+                .chain((0..=haystack.len()).rev())
+                .chain((0..=haystack.len()).flat_map(|start| [start, start, start / 2]));
+            for start in starts {
+                assert_eq!(
+                    searcher.captures_at(start).map(all),
+                    one.captures_at(haystack, start).map(all),
+                    "{haystack:?} at {start}, one searcher"
+                );
+            }
+        }
+        let names: Vec<_> = split.capture_names().flatten().collect();
+        assert_eq!(names, ["lead", "tail"]);
     }
 }
