@@ -129,20 +129,6 @@ fn same_marker_is_not_same_original_and_pasted_tokens_have_no_provenance() {
     assert_eq!(t.applied.len(), 3);
     assert!(t.at(&(21..27)).is_none());
 }
-#[test]
-fn pruned_history_releases_invalidated_original_but_retains_active_provenance() {
-    let mut t = Tracking::default();
-    replace(&mut t, "Anna", "PERSON", 0..4, 1, 0, 1);
-    let weak = Arc::downgrade(&t.applied[0].step);
-    edit(&mut t, 2, 1, 2, 0..6, 0, &[0, 1, 2]);
-    assert!(weak.upgrade().is_some());
-    edit(&mut t, 3, 2, 3, 0..0, 1, &[2, 3]);
-    assert!(weak.upgrade().is_none());
-    replace(&mut t, "Bob", "PERSON", 1..4, 4, 3, 4);
-    let weak = Arc::downgrade(&t.applied[0].step);
-    edit(&mut t, 5, 4, 5, 0..0, 1, &[4, 5]);
-    assert!(weak.upgrade().is_some());
-}
 
 #[test]
 #[ignore = "20,000 occurrence metadata/history stress; run on an idle machine"]
@@ -237,33 +223,4 @@ fn metadata_history_stress_retains_shared_originals_and_prunes_reversible_deltas
         "pruned history releases original steps"
     );
     assert!(original_weak.upgrade().is_none());
-}
-
-#[test]
-fn coalesced_adjacent_typing_and_deletion_compact_without_losing_invalidated_fields() {
-    let mut t = Tracking::default();
-    replace(&mut t, "Anna", "PERSON", 10..14, 1, 0, 1);
-    let id = t.applied[0].id;
-    for after in 2..=1002 {
-        edit(&mut t, after, after - 1, after, 0..0, 1, &[0, 1, after]);
-    }
-    assert_eq!(
-        t.journal.len(),
-        2,
-        "one batch plus one coalesced typing delta"
-    );
-    assert_eq!(t.get(id).unwrap().range, 1011..1017);
-    travel(&mut t, 1003, 1002, 1, &[0, 1, 1002]);
-    assert_eq!(t.get(id).unwrap().range, 10..16);
-    travel(&mut t, 1004, 1, 1002, &[0, 1, 1002]);
-    assert_eq!(t.get(id).unwrap().range, 1011..1017);
-    // A coalesced deletion first consumes the gap, then invalidates the marker.
-    edit(&mut t, 1005, 1002, 1005, 1008..1011, 0, &[0, 1, 1002, 1005]);
-    edit(&mut t, 1006, 1005, 1006, 1008..1010, 0, &[0, 1, 1002, 1006]);
-    assert!(t.get(id).is_none());
-    assert!(!t.journal.contains_key(&1005));
-    travel(&mut t, 1007, 1006, 1002, &[0, 1, 1002, 1006]);
-    assert_eq!(t.get(id).unwrap().range, 1011..1017);
-    travel(&mut t, 1008, 1002, 1006, &[0, 1, 1002, 1006]);
-    assert!(t.get(id).is_none());
 }

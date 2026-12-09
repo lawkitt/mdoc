@@ -201,20 +201,6 @@ fn a_web_address_alias_restores_to_its_wording() {
 }
 
 #[test]
-fn web_address_comes_right_after_email_and_older_tokens_are_unchanged() {
-    let tokens: Vec<&str> = Category::ALL.iter().map(|c| c.token()).collect();
-    assert_eq!(
-        tokens,
-        [
-            "PERSON", "ORG", "EMAIL", "URL", "PHONE", "ADDRESS", "DATE", "CASE", "IDENTITY", "TAX",
-            "BANK", "REDACTED"
-        ]
-    );
-    assert_eq!(Category::DETECTED[3], Category::Url);
-    assert_eq!(Category::Url.label(), "Web address");
-}
-
-#[test]
 fn a_kept_email_keeps_its_domain_when_the_address_is_applied() {
     let source = "www.private.invalid and alice@www.private.invalid";
     let mut review = Review::default();

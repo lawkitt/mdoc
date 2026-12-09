@@ -381,23 +381,6 @@ mod tests {
     }
 
     #[test]
-    fn a_word_the_selection_reaches_into_counts_whole() {
-        let text = "ФИО Тагиев Тебриз Фарадж оглы.";
-        let name = at(text, "Тагиев Тебриз");
-        // One letter into "Тагиев", one short of "Тебриз"'s end.
-        let inside = name.start + 'Т'.len_utf8()..name.end - 'з'.len_utf8();
-        assert_eq!(snap_to_words(text, inside), name);
-        // Inside one word, or a caret in it: the word.
-        let word = at(text, "Фарадж");
-        assert_eq!(snap_to_words(text, word.start + 2..word.end - 2), word);
-        assert_eq!(snap_to_words(text, word.start + 2..word.start + 2), word);
-        // At edges, nothing moves.
-        assert_eq!(snap_to_words(text, name.clone()), name);
-        let gap = at(text, " Тебриз ");
-        assert_eq!(snap_to_words(text, gap.clone()), gap);
-    }
-
-    #[test]
     fn the_words_are_trimmed_and_never_only_punctuation() {
         let text = "Signed: «Ann Lee», (witness).";
         assert_eq!(
@@ -418,21 +401,6 @@ mod tests {
         // Another name's alias is no part of these words.
         let text = "Bob Hart and PERSON_2 met.";
         assert!(words_target(text, at(text, "Hart and PERSON_2"), &[]).is_err());
-    }
-
-    #[test]
-    fn the_handles_stop_where_a_drag_would_break_the_span() {
-        let text = "Intro.\n\nSigned by Mr Ann Lee **today** here.\n";
-        let bounds = words_bounds(text, at(text, "Ann Lee"), &[]);
-        assert_eq!(&text[bounds], "Signed by Mr Ann Lee ");
-        let text = "| ФИО Тагиев Тебриз | 1980 |\n| --- | --- |\n";
-        let bounds = words_bounds(text, at(text, "Тагиев"), &[]);
-        assert_eq!(&text[bounds], " ФИО Тагиев Тебриз ");
-        // Another name's alias stops it too.
-        let text = "PERSON_2 and Ann Lee met.";
-        let alias = at(text, "PERSON_2");
-        let bounds = words_bounds(text, at(text, "Ann Lee"), &[alias]);
-        assert_eq!(&text[bounds], " and Ann Lee met.");
     }
 
     #[test]

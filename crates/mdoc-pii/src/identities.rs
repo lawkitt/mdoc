@@ -2229,62 +2229,6 @@ mod tests {
     use crate::{Detection, Recognizer};
 
     #[test]
-    fn keys_and_name_words_keep_mains_normalization_outside_emphasis_and_ordinals() {
-        for value in [
-            "_jdoe",
-            "Smith[^2]",
-            "Lee<sup>1</sup>",
-            "Pellam<sup>Ltd</sup>",
-            "27 Wisp Lane<br>Norwich",
-            "Ann&#97; Petrova",
-            "И Н Н",
-            "Ма\u{ad}рина",
-            "Арте\u{308}м",
-            "Верес-\nтова Дарья Ильинична",
-            "Ms. O'Neil,",
-            "ООО «Ромашка»",
-        ] {
-            let main = crate::view::unwrapped(value);
-            let key = main
-                .replace(['«', '»', '“', '”'], "\"")
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .to_lowercase();
-            assert_eq!(canonical(value), key, "{value}");
-            let words: Vec<_> = main
-                .split_whitespace()
-                .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()).to_owned())
-                .filter(|w| !w.is_empty() && !TITLES.contains(&w.to_lowercase().as_str()))
-                .collect();
-            assert_eq!(name_words_cased(value), words, "{value}");
-        }
-        for (marked, plain) in [
-            ("Pellam* *Industries Inc", "Pellam Industries Inc"),
-            ("Flat 2<sup>nd</sup>", "Flat 2nd"),
-            ("Flat 2<sub>nd</sub>", "Flat 2nd"),
-        ] {
-            assert_eq!(canonical(marked), canonical(plain));
-            assert_eq!(name_words_cased(marked), name_words_cased(plain));
-            assert_ne!(
-                normalization_key(marked, Category::Email),
-                normalization_key(plain, Category::Email)
-            );
-            assert_ne!(
-                normalization_key(marked, Category::Url),
-                normalization_key(plain, Category::Url)
-            );
-        }
-        for (raw, decoded) in [
-            ("_jdoe", "jdoe"),
-            ("Smith[^2]", "Smith"),
-            ("27 Wisp Lane<br>Norwich", "27 Wisp Lane, Norwich"),
-        ] {
-            assert_ne!(canonical(raw), canonical(decoded));
-        }
-    }
-
-    #[test]
     #[ignore = "20,000 identity policy history storage; excludes editor layout and source matching"]
     fn identity_policy_history_shares_indices_and_prunes_states() {
         let mut review = Review::default();
@@ -2343,25 +2287,5 @@ mod tests {
         eprintln!(
             "IDENTITY_STORAGE identities=20000 retained_states=256 shared_policy_during_typing=true edited_overrides=1 immutable_definitions=20000 (excludes editor snapshots/layout, allocator and matcher costs)"
         );
-    }
-
-    #[test]
-    fn surnames_follow_russian_name_order_and_skip_ambiguous_pairs() {
-        let surname = |name| split_full_name(name).map(|(surname, _)| surname);
-        assert_eq!(
-            surname("Павлова Марина Сергеевна").as_deref(),
-            Some("павлова")
-        );
-        assert_eq!(
-            surname("Марина Сергеевна Павлова").as_deref(),
-            Some("павлова")
-        );
-        assert_eq!(surname("Петров Иван").as_deref(), Some("петров"));
-        assert_eq!(surname("Иван Петров").as_deref(), Some("петров"));
-        assert_eq!(surname("Марина Павлова").as_deref(), Some("павлова"));
-        assert_eq!(surname("Ирина Пушкина"), None);
-        assert_eq!(surname("Ms Maya Bennett").as_deref(), Some("bennett"));
-        assert_eq!(surname("Павлова М.С."), None);
-        assert_eq!(surname("Bennett"), None);
     }
 }

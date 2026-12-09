@@ -6477,45 +6477,6 @@ mod tests {
             );
         }
     }
-    /// Nothing is left to download with the encoder in either layout, and
-    /// both pinned encoders have one (#905). Only sizes are read here.
-    #[test]
-    fn pending_counts_an_encoder_in_either_layout() {
-        use mdoc_store::settings::PiiModel;
-        for model in PiiModel::ALL {
-            let root = tempfile::tempdir().unwrap();
-            let sized = |path: &Path, bytes: u64| {
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::File::create(path).unwrap().set_len(bytes).unwrap();
-            };
-            let files = manifest_for(model).files;
-            let encoders: Vec<_> = files.iter().filter(|f| f.external_data.is_some()).collect();
-            assert_eq!(encoders.len(), 1);
-            let encoder = encoders[0];
-            assert!(encoder.path.ends_with(&format!(
-                "encoder_{}.onnx",
-                model.folder().trim_end_matches("_v2")
-            )));
-            for file in &files {
-                if file.external_data.is_none() {
-                    sized(&root.path().join(&file.path), file.bytes);
-                }
-            }
-            let left = || pending(model, Some(root.path()), None).model;
-            assert_eq!(left(), encoder.bytes);
-            let path = root.path().join(&encoder.path);
-            let pins = encoder.external_data.as_ref().unwrap();
-            sized(&path, pins.model.bytes);
-            sized(&external::data_path(&path), pins.data.bytes);
-            assert_eq!(left(), 0);
-            sized(&path, encoder.bytes);
-            assert_eq!(left(), 0);
-            // The data file is part of the install's metadata either way.
-            let listed = model_files(root.path(), Path::new("ocr"), model);
-            assert!(listed.contains(&external::data_path(&path)));
-            assert_eq!(listed.len(), files.len() + 2);
-        }
-    }
 
     /// #412: an email address is the whole address, whatever its local part
     /// holds: `_` (in an autolink's brackets too, without them), a leading

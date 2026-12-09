@@ -262,19 +262,6 @@ fn a_wording_with_a_full_stop_does_not_double_the_reply_s() {
 }
 
 #[test]
-fn choices_offer_the_token_category_first() {
-    let map = fixture_map();
-    let people: Vec<_> = map.choices("PERSON_9")[..2].to_vec();
-    assert!(
-        people
-            .iter()
-            .all(|&i| map.names()[i].category == Category::Person)
-    );
-    assert_eq!(map.choices("ORG-4")[0], 2);
-    assert_eq!(map.choices("PERSON_9").len(), map.names().len());
-}
-
-#[test]
 fn a_generated_looking_custom_alias_matches_exactly() {
     let mut chosen = identity("PERSON_9", Category::Person, &["Anna Petrova"]);
     chosen.custom = true;

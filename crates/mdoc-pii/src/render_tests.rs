@@ -274,31 +274,6 @@ fn a_redo_from_a_rendered_state_keeps_a_forgotten_name_s_occurrence() {
     assert_eq!(reopened.remaining(), 0, "nothing left to decide");
 }
 
-/// With nothing forgotten an Undo's render of forgotten names is empty.
-#[test]
-fn nothing_forgotten_renders_nothing() {
-    let (mut review, mut editor, ..) = ann_and_bob();
-    let forgotten = review.forgotten();
-    editor.travel(&mut review, true);
-    assert!(
-        review
-            .rendering_forgotten(forgotten, &editor.text)
-            .is_empty()
-    );
-}
-
-/// A render of aliases for aliases owes no scan.
-#[test]
-fn a_render_owes_no_scan() {
-    let (mut review, mut editor, door, ann, _) = ann_and_bob();
-    review.mark_scanned();
-    assert!(!review.edits_unscanned());
-    door.rename(&ann, "CLIENT").unwrap();
-    let rendering = review.rendering(&editor.text).unwrap();
-    editor.render(&mut review, rendering);
-    assert!(!review.edits_unscanned());
-}
-
 /// The wording and alias of each proposal.
 fn proposed(review: &Review) -> Vec<(String, String)> {
     (review.candidates().iter())

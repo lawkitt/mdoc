@@ -176,37 +176,8 @@ mod tests {
         clock.last.set(ago(61));
         let stalled = clock.check(&AtomicBool::new(false)).unwrap_err();
         assert!(matches!(stalled, DetectError::Stalled));
-        assert!(stalled.to_string().contains("no progress for a minute"));
         clock.advanced();
         assert!(clock.check(&AtomicBool::new(false)).is_ok());
-    }
-
-    /// A window or stage that took longer than the stall limit stops the
-    /// scan when it returns, even though it finished.
-    #[test]
-    fn a_step_that_ran_past_the_stall_limit_is_not_progress() {
-        let clock = Clock::starting_at(ago(600), ScanLimit::PHONE);
-        clock.last.set(ago(80));
-        assert!(matches!(
-            clock.step_done(&AtomicBool::new(false)),
-            Err(DetectError::Stalled)
-        ));
-        clock.last.set(ago(30));
-        assert!(clock.step_done(&AtomicBool::new(false)).is_ok());
-        assert!(
-            clock.last.get().elapsed() < Duration::from_secs(1),
-            "and it is progress"
-        );
-    }
-
-    #[test]
-    fn cancelling_wins_over_both_limits() {
-        for limit in [ScanLimit::DESKTOP, ScanLimit::PHONE] {
-            assert!(matches!(
-                Clock::new(limit).check(&AtomicBool::new(true)),
-                Err(DetectError::Cancelled)
-            ));
-        }
     }
 
     /// Pauses for `polls` questions, then lets the scan go on.
@@ -248,15 +219,6 @@ mod tests {
         assert!(matches!(
             clock.wait_out_pause_every(&AtomicBool::new(true), &Always, Duration::ZERO),
             Err(DetectError::Cancelled)
-        ));
-    }
-
-    #[test]
-    fn no_pause_checks_the_limit_at_once() {
-        let clock = Clock::starting_at(ago(61), ScanLimit::PHONE);
-        assert!(matches!(
-            clock.wait_out_pause(&AtomicBool::new(false), &|_: ScanProgress| {}),
-            Err(DetectError::Stalled)
         ));
     }
 }

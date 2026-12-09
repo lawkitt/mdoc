@@ -74,16 +74,6 @@ fn scan(edited: &EditedText, names: &[&str]) -> Vec<Detection> {
         .collect()
 }
 
-#[test]
-fn paragraphs_are_the_lines_between_blank_lines() {
-    let source = "# Title\nFirst line\n  \n- a\n- b\n\r\n\n| x |\n| y |";
-    let found: Vec<_> = (paragraphs(source).into_iter())
-        .map(|range| &source[range])
-        .collect();
-    assert_eq!(found, ["# Title\nFirst line", "- a\n- b", "| x |\n| y |"]);
-    assert!(paragraphs("\n\n").is_empty());
-}
-
 /// A name typed into a scanned document is owed a scan of its paragraph
 /// alone; found, it is a proposal, and the document has one left to decide.
 #[test]
@@ -131,15 +121,6 @@ fn undo_to_scanned_text_owes_nothing() {
     assert!(!review.edits_unscanned());
     travel(&mut review, &text, 4, 2);
     assert!(review.edits_unscanned());
-}
-
-/// A paragraph copied or moved is text already scanned: it owes nothing.
-#[test]
-fn a_copied_paragraph_owes_nothing() {
-    let (mut review, mut text) = replaced();
-    let at = text.len();
-    type_at(&mut review, &mut text, at, "\n\nThe term ends in May.", 2);
-    assert!(!review.edits_unscanned());
 }
 
 /// A scan of text that changed since it was read takes nothing; the

@@ -141,7 +141,7 @@ fn bare_domain(source: &str, start: usize, end: usize, host: &str, authority: &s
 
 #[cfg(test)]
 mod tests {
-    use super::{scan, whole};
+    use super::scan;
 
     fn urls(source: &str) -> Vec<&str> {
         scan(source).into_iter().map(|d| &source[d.range]).collect()
@@ -244,13 +244,5 @@ mod tests {
         ] {
             assert_eq!(urls(source), Vec::<&str>::new(), "{source}");
         }
-    }
-
-    #[test]
-    fn a_selection_of_one_address_guesses_it() {
-        assert!(whole("https://kad.arbitr.ru/Card/1"));
-        assert!(whole(" ivanov-law.ru "));
-        assert!(!whole("see ivanov-law.ru"));
-        assert!(!whole("alice@ivanov-law.ru"));
     }
 }

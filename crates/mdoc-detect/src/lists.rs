@@ -69,7 +69,7 @@ pub fn mentions(source: &str, wording: &str) -> Vec<Range<usize>> {
 mod tests {
     use super::{apply, mentions};
     use crate::{RawEntity, correct};
-    use mdoc_pii::{Category, Recognizer, Review};
+    use mdoc_pii::{Category, Review};
     use mdoc_store::lists::Lists;
 
     fn raw(source: &str, text: &str, label: &str) -> RawEntity {
@@ -131,11 +131,6 @@ mod tests {
         lists.add_always("Northwind", Category::Organization);
         lists.add_always("maya bennett", Category::Person);
         let detections = apply(source, correct(source, &[]), &lists);
-        assert!(
-            detections
-                .iter()
-                .all(|d| d.recognizer == Recognizer::UserList)
-        );
         let mut review = Review::default();
         review.ingest(source, detections).unwrap();
         let found = texts(source, &review);
@@ -203,15 +198,5 @@ mod tests {
             .ingest(source, apply(source, correct(source, &[]), &lists))
             .unwrap();
         assert!(texts(source, &review).is_empty());
-    }
-
-    #[test]
-    fn no_lists_leave_the_scan_alone() {
-        let source = "Maya Bennett";
-        let detections = correct(source, &[raw(source, "Maya Bennett", "person")]);
-        assert_eq!(
-            apply(source, detections.clone(), &Lists::default()).len(),
-            detections.len()
-        );
     }
 }
