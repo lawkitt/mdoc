@@ -1,0 +1,379 @@
+# The sequences wrong_names.rs's search found to break a rule, each run by
+# every_sequence_found_stays_fixed, from the first that failed without its
+# fix. One per line as a failure prints it: (seed, &[op(Kind, a, b, park), ...]).
+# A line starting `open <what its failure says>: ` still breaks a rule while
+# its issue is open: every_open_sequence_still_fails runs it, and the search
+# skips its seed. Lines starting with # are notes.
+
+# From OPEN: one alias for two ids (#1532), most by two members'
+# renames; their door gives an alias to one name for good (#1621).
+# #1532.
+(24, &[op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Scan, 1, 0, true), op(CopyOut, 2, 0, true), op(Rename, 2, 11, true), op(Rename, 0, 2, true), ])
+# #1532.
+(1110, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(CopyOut, 0, 0, true), op(Rename, 0, 10, true), op(Rename, 1, 4, true), ])
+# #1532.
+(574, &[op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Scan, 0, 0, true), op(Rename, 0, 0, true), op(UndoMove, 2, 0, true), op(Rename, 2, 5, true), op(Rename, 2, 3, true), ])
+# Class D from the sweep of 1-1620, for #1532.
+# #1532.
+(1299, &[op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Rename, 2, 11, true), op(Rename, 0, 2, true), ])
+# #1532.
+(1323, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Rename, 1, 1, true), op(Rename, 2, 4, true), ])
+# #1532.
+(1365, &[op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Rename, 2, 2, true), op(Rename, 0, 8, true), ])
+# Class D after the fold: the Project already gives COUNSEL to another
+# member's name, and a rename in this one still takes it.
+# #1532.
+(1348, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(Mark, 2, 0, true), op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Rename, 1, 2, true), op(PasteReply, 1, 0, true), op(Undo, 0, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Rename, 2, 2, true), ])
+# Class D from the sweep of 1-2024, for #1532.
+# #1532.
+(1932, &[op(Scan, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Rename, 1, 5, true), op(Rename, 2, 2, true), ])
+# #1532.
+(1966, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Save, 0, 0, true), op(Move, 2, 1, false), op(Forget, 0, 0, true), op(Rename, 0, 1, true), op(Rename, 2, 1, true), ])
+# #1532.
+(308, &[op(Mark, 1, 0, true), op(Mark, 2, 0, true), op(Mark, 2, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Rename, 0, 1, true), op(CopyOut, 0, 0, true), op(Rename, 0, 0, true), op(Rename, 0, 1, true), ])
+# #1532.
+(1343, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Mark, 1, 0, true), op(Rename, 0, 1, true), op(Rename, 1, 4, true), ])
+# #1532.
+(657, &[op(MoveNew, 0, 0, true), op(Scan, 0, 0, true), op(Rename, 0, 8, true), op(UndoMove, 1, 0, true), op(Undo, 0, 0, true), op(Rename, 0, 2, true), ])
+# Class D from the sweep on the #1556 review's checks (369 is 159's
+# sequence under its own seed).
+# #1532.
+(1096, &[op(Mark, 0, 1, true), op(Mark, 0, 3, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Rename, 1, 8, true), op(Rename, 2, 2, true), ])
+# #1532.
+(369, &[op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Rename, 0, 0, true), op(Rename, 1, 6, true), ])
+# Class D from the sweep of 2825-3624 (#1550's lane), for #1532: a
+# rename, a move's Undo and the rename again leave COUNSEL naming two
+# ids. It fails on main too.
+# #1532.
+(2872, &[op(Mark, 2, 1, true), op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Rename, 2, 5, true), op(CopyOut, 1, 0, true), op(Rename, 1, 0, true), op(UndoMove, 1, 0, true), op(Rename, 2, 5, true), ])
+# Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
+# #1532.
+(2904, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Rename, 1, 11, true), op(Rename, 0, 5, true), ])
+# Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
+# #1532.
+(2931, &[op(Scan, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Rename, 1, 1, true), op(Rename, 2, 4, true), ])
+# Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
+# #1532.
+(3051, &[op(Scan, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Rename, 1, 0, true), op(Rename, 0, 6, true), ])
+# Class D from the sweep of 2825-3624 (#1550's lane), for #1532. Fails
+# on main too.
+# #1532.
+(3168, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Rename, 0, 2, true), op(Forget, 2, 0, true), op(Undo, 2, 0, true), op(Rename, 2, 2, true), ])
+# From the sweep of 2825-3624 (#1550's lane): a Forget while document
+# 2 is closed, as seed 2937; likely #1547, for the hub to confirm.
+# Fails on main too.
+# #1547.
+(3485, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Close, 2, 0, true), op(Forget, 0, 0, true), op(Mark, 0, 0, true), op(Undo, 2, 0, true), op(Close, 2, 0, true), op(Mark, 2, 0, true), ])
+# Class D from the sweep of 2825-3624 (#1550's lane), for #1532.
+# #1532.
+(3660, &[op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Rename, 1, 11, true), op(Rename, 2, 5, true), ])
+# Two members rename two names to one custom alias: their door
+# refuses the second (#1621; rollup #1630, finding 1).
+(159, &[op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Rename, 1, 4, true), op(Rename, 0, 1, true), ])
+# #1453: without #1490, the box's reply followed the old review's ids.
+(7, &[op(Mark, 1, 3, true), op(Mark, 1, 4, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, false), op(FillBox, 1, 0, true), op(Move, 1, 3, true), ])
+# #1513: a move while the proposals wait to be found again, after a Redo,
+# loses them.
+(18100590, &[op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(Scan, 1, 0, true), op(Undo, 1, 0, true), op(Redo, 1, 0, false), op(MoveNew, 1, 0, true), op(ReplaceAndCopy, 1, 0, true), ])
+(19000223, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(Undo, 2, 0, false), op(MoveNew, 2, 0, true), op(Scan, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), ])
+(21300119, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(Undo, 0, 0, false), op(MoveNew, 0, 0, true), op(Mark, 0, 1, true), op(ReplaceAndCopy, 0, 0, true), ])
+# #1505 and #1506: another member's name took the alias of an undone one,
+# whose box lost it for a moment. Names found again fold at once (#1513).
+(8100340, &[op(MoveNew, 0, 0, true), op(Move, 1, 1, false), op(Move, 2, 1, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(FillBox, 2, 0, true), op(Undo, 2, 0, true), op(Mark, 1, 0, true), ])
+# #1505: two members' scans end together: each gave its next person
+# PERSON_2, and the Project made them one. Fixed by matching by id.
+(4200108, &[op(Mark, 0, 2, true), op(Apply, 0, 0, true), op(Mark, 2, 3, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), ])
+# #1468: Redo of a cancelled mark that was never saved gave its name
+# the alias another member's name took meanwhile. Fixed by matching by id.
+(2, &[op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), op(Mark, 1, 1, true), op(Apply, 1, 0, true), op(Move, 1, 1, true), op(Mark, 0, 4, true), op(Cancel, 0, 0, true), op(Mark, 1, 4, true), op(Apply, 1, 0, true), op(Save, 0, 0, true), op(Redo, 0, 0, true), op(Apply, 0, 0, true), op(Save, 0, 0, true), ])
+# #1505: a name marked again after its Cancel took back its alias, which
+# another member's name took meanwhile. Fixed by the Project numbering.
+(13000199, &[op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Mark, 2, 0, true), op(Cancel, 2, 0, true), op(Mark, 1, 0, true), op(Move, 1, 0, true), op(Apply, 2, 0, true), op(Mark, 2, 0, true), ])
+# #1506: a name's mark is undone and its document moved: the box's reply
+# still said PERSON_1, and the next name marked took it. Fixed by
+# binding the box by id.
+(2100221, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(FillBox, 2, 0, true), op(Undo, 2, 0, true), op(Undo, 2, 0, true), op(MoveNew, 2, 0, true), op(Mark, 2, 3, false), ])
+# A merge in a member that moved, then a move: one review gave ORG_1 to
+# two ids. Fixed by keeping a merge as a link (#1527 Decision 15).
+(103, &[op(Mark, 0, 3, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Scan, 0, 0, true), op(MoveNew, 0, 0, true), op(Merge, 2, 0, true), op(Apply, 0, 0, true), op(Move, 0, 1, true), ])
+# Three documents moved into one Project, whose links win: a reopened
+# review gave a linked name's occurrence its group's alias as the
+# name's own, so PERSON_1 named two ids. Fixed by reopening that edit
+# as a step on the group, as a merge leaves it (#1589, a1).
+(1, &[op(Mark, 0, 0, true), op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), ])
+(139, &[op(Mark, 0, 3, true), op(Apply, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(MoveNew, 1, 0, true), op(Rename, 1, 0, true), op(Move, 1, 0, true), op(UndoMove, 1, 0, true), op(Merge, 1, 2, true), op(MoveNew, 1, 0, true), op(Move, 0, 6, true), ])
+# A Forget in a member, then the Undo of an earlier move: the document
+# went back Unfiled with two names given ORG_1: the open review had
+# dropped the forgotten name's occurrence, so its alias came back
+# naming another. Fixed by keeping a forgotten name's replaced
+# occurrences, as a reopened review does (#1589, a1).
+(18, &[op(Mark, 1, 0, true), op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Mark, 2, 0, true), op(Forget, 2, 0, true), op(UndoMove, 0, 0, true), ])
+(33, &[op(Mark, 0, 3, true), op(Mark, 2, 4, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Forget, 2, 1, true), op(UndoMove, 2, 0, true), ])
+(309, &[op(Scan, 1, 0, true), op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Forget, 2, 0, true), op(UndoMove, 2, 0, true), ])
+(91, &[op(Mark, 1, 0, true), op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Apply, 2, 0, true), op(Forget, 2, 4, true), op(UndoMove, 1, 0, true), ])
+# A merge in one member, then another member's move undone: one
+# review gave PERSON_4 to two ids. Fixed by refusing a move's Undo once
+# names changed since (#1527 Decision 20).
+(63, &[op(Mark, 0, 3, true), op(Scan, 1, 0, true), op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 5, true), op(UndoMove, 1, 0, true), ])
+(246, &[op(Scan, 0, 0, true), op(Mark, 2, 2, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Forget, 1, 0, true), op(Merge, 0, 11, true), op(UndoMove, 0, 0, true), ])
+(153, &[op(Mark, 1, 0, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 2, true), op(UndoMove, 2, 0, true), ])
+# #1527 Decision 15: a name renamed to WITNESS was merged into another
+# and the merge undone: its earlier alias named the other in the
+# Project. Fixed by Decision 19: a merge the Project took stays.
+(3, &[op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Mark, 0, 0, true), op(Mark, 0, 1, true), op(Apply, 0, 0, true), op(Save, 0, 0, true), op(Rename, 0, 6, true), op(Save, 0, 0, true), op(Merge, 0, 1, true), op(Save, 0, 0, true), op(Undo, 0, 0, true), op(Save, 0, 0, true), ])
+# A merge made in the member that joined, and undone there: the first
+# member still gave ORG_1 to the merged name. Fixed by Decision 19.
+(177, &[op(Scan, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Merge, 1, 0, true), op(CopyOut, 1, 0, true), op(Undo, 1, 0, true), ])
+# A merge after its Project was deleted, then a mark: one review gave
+# PERSON_2 to two ids. Fixed by the review keeping a merged name's
+# earlier aliases taken.
+(277, &[op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(MoveNew, 1, 0, true), op(MoveNew, 1, 0, true), op(Redo, 1, 0, true), op(MoveNew, 1, 0, true), op(DeleteProject, 1, 3, true), op(DeleteProject, 2, 5, true), op(Merge, 2, 5, true), op(DeleteProject, 2, 0, true), op(Mark, 2, 0, true), ])
+# A Merge after two Forgets, one unsettled, never returned (#1533).
+(289, &[op(Mark, 1, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Close, 0, 0, true), op(Forget, 2, 3, false), op(Forget, 2, 0, true), op(Merge, 0, 1, true), ])
+# From the closing sweep. One Unfiled review renamed three names,
+# merged two, then renamed another to CLIENT: one alias, two ids in the
+# one review. Fixed by refusing a rename onto an alias a merged name
+# holds.
+(431, &[op(Mark, 1, 0, true), op(Mark, 1, 3, true), op(Mark, 1, 1, true), op(Rename, 1, 0, true), op(Rename, 1, 4, true), op(Merge, 1, 0, true), op(Rename, 1, 1, true), ])
+# A merge in a member, then its move to another Project: two members
+# gave PERSON_1 to two ids. Fixed by what the Project holds winning.
+(692, &[op(Mark, 1, 1, true), op(Mark, 2, 0, true), op(MoveNew, 1, 0, true), op(MoveNew, 1, 0, true), op(UndoMove, 1, 0, true), op(Mark, 2, 3, true), op(Merge, 2, 0, true), op(Move, 2, 3, true), ])
+# A mark cancelled, the document moved into a Project, then an Undo:
+# its review gave PERSON_1 to two ids. Fixed on #1542's last review.
+(819, &[op(MoveNew, 2, 0, true), op(Mark, 2, 2, true), op(Mark, 0, 4, true), op(Cancel, 0, 0, true), op(Move, 0, 1, true), op(CopyOut, 0, 0, true), op(Undo, 0, 0, true), ])
+# Class F the other way: names apart moved into a Project holding them
+# merged, and one took a new alias beside the group. Fixed likewise.
+(453, &[op(Scan, 0, 0, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(ReplaceAndCopy, 0, 0, true), op(Merge, 1, 0, true), op(MoveNew, 1, 0, true), op(MoveNew, 1, 0, true), op(DeleteProject, 0, 0, true), op(Move, 0, 3, true), ])
+# The move rule broken: a document carrying a merge moved into a
+# Project, and a name held there took the merged name's wording too.
+# Under the same seed as the class F 672 above (a later generator).
+# Fixed: a merge coming apart takes its own wordings.
+(672, &[op(Mark, 0, 0, true), op(Mark, 1, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(MoveNew, 0, 0, false), op(Move, 1, 11, true), op(Move, 1, 0, true), op(Merge, 1, 6, true), op(Move, 1, 2, true), ])
+# The same after a Forget. Fixed likewise; a forgotten group holds no
+# name.
+(882, &[op(Mark, 1, 0, true), op(Mark, 1, 2, true), op(Apply, 1, 0, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Merge, 0, 8, true), op(Move, 0, 0, true), op(Forget, 1, 2, true), op(Apply, 1, 0, true), op(Save, 1, 0, true), op(Move, 0, 3, true), ])
+# Class F again: merges in a member that left its Project, moved back,
+# left a name merged and apart in one Project. Fixed: a nested merge
+# comes apart innermost first.
+(684, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Merge, 1, 3, true), op(MoveNew, 1, 0, true), op(Merge, 1, 11, true), op(Move, 1, 1, true), ])
+# Seed 684 again, shrunk anew after the innermost-first fix: merges
+# made in a member that left for a new Project, with a Forget between,
+# moved back, left a name merged and apart there. Fixed with #1550 and
+# #1569 (review of #1576, finding 2): a merged group whose root the
+# Project forgot links its names into the id it arrives under, never
+# into the forgotten one. Pinned for #1551 until then.
+(684, &[op(Mark, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), op(MoveNew, 1, 0, false), op(Forget, 1, 8, true), op(Merge, 1, 5, true), op(Move, 1, 1, true), ])
+# #1550: a forgotten name's alias, left in a member's text, stayed
+# reserved only in the Project that forgot it; a move to a new
+# Project carried the text, and another name took the alias there.
+(1954, &[op(Mark, 1, 1, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 1, 0, true), op(Forget, 1, 5, true), op(MoveNew, 1, 0, false), op(Forget, 1, 0, true), ])
+(1752, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(Scan, 2, 0, true), op(MoveNew, 1, 0, true), op(Forget, 1, 0, true), op(Forget, 1, 0, true), op(MoveNew, 1, 0, true), op(Move, 2, 2, true), ])
+# #1569: a name whose id its new Project had forgotten kept that id
+# at the move, so the Project dropped it and could not restore the
+# alias the document showed.
+(267, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(UndoMove, 2, 0, true), op(CopyOut, 1, 0, true), op(Forget, 1, 0, true), op(Move, 2, 1, true), ])
+(883, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 5, true), op(MoveNew, 0, 0, true), op(Forget, 0, 0, true), op(Move, 1, 2, true), ])
+(1769, &[op(Mark, 0, 4, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(Undo, 2, 0, true), op(MoveNew, 2, 0, true), op(Mark, 2, 0, true), op(MoveNew, 2, 0, true), op(Forget, 0, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Move, 2, 9, true), ])
+(1772, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 1, true), op(MoveNew, 0, 0, true), op(Forget, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 2, 10, true), ])
+(1798, &[op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(MoveNew, 2, 0, true), op(Forget, 1, 0, true), op(Move, 2, 4, true), ])
+# #1549, class A, no move: a reply pasted during a merge, the merge
+# undone, another merge made. Its slots were judged against the merges
+# then or now as one; each slot is judged on its own now: the merged
+# alias names one of the two once the merge is undone (right by then),
+# and the later merge moves the other slots (right by now).
+(191, &[op(Mark, 2, 0, true), op(Mark, 2, 1, true), op(Mark, 2, 5, true), op(Mark, 2, 2, true), op(Apply, 2, 0, true), op(Merge, 2, 5, true), op(PasteReply, 2, 0, true), op(Undo, 2, 0, true), op(Merge, 2, 3, true), ])
+# #1549: the same in the reply box. Fixed likewise.
+(1032, &[op(Scan, 2, 0, true), op(Apply, 2, 0, true), op(Merge, 2, 0, true), op(FillBox, 2, 0, true), op(Undo, 2, 0, true), op(Merge, 2, 5, true), ])
+# #1549: a merge of names not applied yet, undone after it was
+# written: no text changed, so the step's check read the Vault before
+# the Undo's autosave wrote the split. A review waiting to be written
+# now counts as writing, as unsaved text does.
+(1137, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(FillBox, 1, 0, true), op(Undo, 1, 0, true), op(Save, 1, 0, true), op(Merge, 1, 0, true), op(Save, 0, 0, true), op(Undo, 1, 0, true), ])
+# A saved reply named Dmitry where Clara stood after a merge's Undo in
+# an Unfiled document, in some runs only. Moves had given Clara her
+# Project's key and taken it back, so she absorbed her own key: she
+# counted as merged into herself, the merge's link named her or Dmitry
+# by hash order, and its Undo was never split in the document's
+# mapping. Fixed: a name never absorbs its own key. Refs #1549.
+(4164, &[op(Scan, 0, 0, true), op(Apply, 0, 0, true), op(Mark, 2, 2, true), op(Mark, 2, 2, true), op(Mark, 2, 1, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, false), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(UndoMove, 1, 10, false), op(FillBox, 1, 9, true), op(Apply, 1, 4, true), op(Mark, 0, 0, true), op(CopyOut, 0, 1, false), op(PasteReply, 0, 11, false), op(MoveNew, 2, 6, false), op(UndoMove, 2, 0, true), op(Redo, 2, 10, true), op(Rename, 2, 11, true), op(Move, 1, 0, true), op(Merge, 2, 5, true), op(Save, 0, 0, true), op(Move, 1, 8, true), op(Merge, 2, 1, true), op(Undo, 1, 0, true), op(Cancel, 2, 4, false), op(Undo, 2, 10, true), op(Undo, 2, 4, true), op(CopyOut, 2, 8, true), ])
+# Found by #1572's sweep, pinned for #1569 there: after a Forget in
+# another member, a document moved in showed ORG_3, which its Project
+# could not restore. Fixed with #1569: a name whose id the Project
+# forgot arrives under a new id.
+(2127, &[op(Scan, 1, 0, true), op(Apply, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 0, true), op(Forget, 2, 0, true), op(Move, 1, 4, true), ])
+# Found by #1572's sweep, unpinned: after a Forget, a move to a new
+# Project and a merge, document 1's Project named Anna Petrova where
+# Boris Ivanov stood: the forgotten alias went to another name. Fixed
+# with #1550.
+(2280, &[op(Scan, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Apply, 1, 0, false), op(Forget, 1, 3, true), op(MoveNew, 1, 0, true), op(Merge, 0, 3, true), op(Move, 1, 4, true), op(Move, 1, 2, true), ])
+# Found by #1572's sweep, on main as well: two members each mark
+# Northwind, both move into one new Project and save it as two
+# identities; a merge then leaves it merged and apart.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(2025, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), ])
+# The same, the merge made in the other member.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(2085, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 0, 0, true), ])
+# #1568. Seed 672's class F sequence, out of FOUND: Dmitry arrives
+# linked into Anna's group (PERSON_3 into PERSON_1) while the Project
+# holds him apart as PERSON_5, one wording on two records. The wording
+# check now judges a group by its root.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(672, &[op(Mark, 1, 1, true), op(Mark, 2, 2, true), op(Apply, 2, 0, true), op(Save, 0, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 5, true), op(Merge, 2, 2, true), op(Move, 2, 5, true), ])
+# From the sweep of 1-2024 on the checks the #1556 review asked for:
+# one wording on two records, then a merge (#1568).
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(667, &[op(Mark, 0, 3, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Scan, 1, 0, true), op(Merge, 1, 5, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(924, &[op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Scan, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(UndoMove, 0, 0, true), op(Merge, 0, 4, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1000, &[op(Mark, 0, 1, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 0, 1, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1029, &[op(Mark, 0, 0, true), op(Mark, 1, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 0, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1098, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 0, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1188, &[op(Mark, 0, 2, true), op(Mark, 1, 3, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1279, &[op(Mark, 0, 0, true), op(Mark, 1, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Merge, 2, 0, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1338, &[op(Mark, 0, 2, true), op(Mark, 1, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Forget, 0, 0, true), op(Merge, 2, 9, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1357, &[op(Mark, 0, 4, true), op(Mark, 1, 4, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 0, 1, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1474, &[op(Mark, 0, 3, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 0, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1662, &[op(Mark, 0, 0, true), op(Mark, 1, 4, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), ])
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1833, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 0, 0, true), ])
+# No merge: two members follow a third into a new Project, and one
+# alias names two ids among them. Seed 672 once more, a third sequence
+# (the two above in FOUND are fixed).
+# #1553.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(672, &[op(Mark, 0, 0, true), op(Mark, 1, 1, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(MoveNew, 0, 0, true), op(Move, 1, 5, true), op(Move, 2, 5, true), ])
+# No move after the merge: a Forget in another member right after a
+# merge leaves a name merged and apart in one Project.
+# #1552.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(622, &[op(Mark, 0, 4, true), op(Mark, 1, 0, true), op(Mark, 1, 3, true), op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 11, true), op(Forget, 1, 5, true), ])
+# The same, the Forget in the member that merged.
+# #1552.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1518, &[op(Mark, 0, 0, true), op(Mark, 1, 2, true), op(Mark, 1, 3, true), op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 5, true), op(Forget, 2, 7, true), ])
+# The same, after the merging member moved back before its merge.
+# #1552.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(726, &[op(Mark, 0, 2, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(MoveNew, 2, 0, true), op(ReplaceAndCopy, 2, 0, true), op(Move, 2, 4, true), op(Merge, 2, 4, true), op(Forget, 1, 9, true), ])
+# Class C, no move: merges in two members, one right after the other,
+# and one alias names two ids among them. Since #1621 the door refuses
+# the second member's stale merge, and what is left is #1568's class.
+# #1553, #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(1581, &[op(Mark, 0, 0, true), op(Mark, 1, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), op(Merge, 0, 0, true), ])
+# From the sweep of 2825-3624 (#1550's lane), for #1568: two members
+# save one wording as two identities, and a merge leaves it merged and
+# apart, as seed 1833. It fails on main too.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(2875, &[op(Mark, 0, 1, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 1, 2, true), ])
+# Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(2928, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 0, 0, true), ])
+# From the sweep of 2825-3624 (#1550's lane): merged names meeting a
+# move, likely #1551, for the hub to confirm. Fails on main too.
+# #1551.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(3087, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(Mark, 2, 0, true), op(Apply, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 2, 0, true), op(Move, 2, 3, true), ])
+# Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(3147, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), ])
+# Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(3204, &[op(Mark, 0, 1, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Save, 0, 0, true), op(Merge, 2, 0, true), ])
+# Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(3291, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 0, 0, true), ])
+# From the sweep of 2825-3624 (#1550's lane): merged names meeting a
+# move, likely #1551, for the hub to confirm. Fails on main too.
+# #1551.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(3379, &[op(Mark, 0, 4, true), op(Mark, 0, 0, true), op(Mark, 0, 0, true), op(Apply, 0, 0, true), op(Mark, 1, 0, true), op(Apply, 1, 0, true), op(Mark, 2, 5, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Forget, 0, 0, true), op(Mark, 0, 0, true), op(MoveNew, 0, 0, true), op(Rename, 0, 2, true), op(DeleteProject, 0, 3, true), op(Merge, 0, 2, true), op(Move, 0, 5, true), ])
+# Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(3393, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Merge, 1, 0, true), ])
+# Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(3397, &[op(Mark, 0, 0, true), op(Mark, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Mark, 1, 2, true), op(Merge, 1, 0, true), ])
+# Merged and apart, as seed 1833 from the sweep of 2825-3624 (#1550's lane), for #1568.
+# #1568.
+# Fixed with #1633: a scan names its wording through the
+# Project's names, so two members marking one wording name one name.
+(3424, &[op(Mark, 0, 0, true), op(Mark, 1, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Merge, 2, 0, true), ])
+# Was open (#1551); passes since the desktop reads the
+# Project's names table (#1589).
+(2098, &[op(Mark, 1, 2, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Save, 0, 0, true), op(Move, 2, 1, true), op(Mark, 0, 1, true), op(MoveNew, 0, 0, true), op(Merge, 0, 9, true), op(Forget, 2, 5, true), op(Move, 1, 2, true), op(Move, 1, 1, true), ])
+# Was open (#1551); passes since the desktop reads the
+# Project's names table (#1589).
+(1947, &[op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Mark, 1, 0, true), op(MoveNew, 1, 0, true), op(Restart, 2, 0, true), op(CopyOut, 0, 0, true), op(Merge, 0, 9, true), op(Move, 1, 1, true), op(UndoMove, 1, 0, true), ])
+# Was open (#1551); passes since the desktop reads the
+# Project's names table (#1589).
+(1326, &[op(Scan, 2, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(MoveNew, 1, 0, true), op(Merge, 1, 0, true), op(Forget, 1, 0, true), op(DeleteProject, 1, 1, true), op(Move, 1, 3, true), op(UndoMove, 1, 0, true), op(Redo, 1, 0, true), op(Move, 1, 3, true), ])
+# Was open (#1547); passes since the desktop reads the
+# Project's names table (#1589).
+(2937, &[op(Mark, 0, 0, true), op(MoveNew, 1, 0, true), op(Close, 0, 0, true), op(Move, 0, 1, true), op(Forget, 1, 0, true), op(Scan, 1, 0, true), op(Apply, 0, 0, true), ])
+# Was open (#1568); passes since the desktop reads the
+# Project's names table (#1589).
+(3219, &[op(Scan, 1, 0, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Scan, 2, 0, true), op(UndoMove, 2, 0, true), op(Move, 2, 1, true), op(Merge, 0, 0, true), ])
+# Was open (#1553, Class C); passes since the desktop reads the
+# Project's names table (#1589).
+(1940, &[op(Mark, 1, 0, true), op(Mark, 1, 4, true), op(MoveNew, 0, 0, true), op(Move, 1, 1, true), op(Move, 2, 1, true), op(Move, 0, 0, true), op(Merge, 2, 0, true), op(Mark, 2, 0, true), op(Mark, 2, 4, true), op(Merge, 2, 1, true), ])
