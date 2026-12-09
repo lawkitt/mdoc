@@ -198,6 +198,32 @@ fn heading(line: &str) -> bool {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_pack_whole_paragraphs_and_cut_only_long_lines() {
+        let long = "word ".repeat(300);
+        let list: String = (0..30)
+            .map(|n| format!("{n}. Item {n} of the list.\n"))
+            .collect();
+        let source = format!(
+            "# Title\n\nShort one.\n\nTwo.\n\n{long}\n\n{list}\n## Last\n\n🙂 Анна конец\n\n## Trailing"
+        );
+        let ranges = planned_windows(&source).unwrap();
+        let windows: Vec<_> = ranges.iter().map(|r| &source[r.clone()]).collect();
+        assert_eq!(windows[0], "# Title\n\nShort one.\n\nTwo.");
+        // 300 words on one line: three overlapping windows that cover it.
+        let first = source.find("word").unwrap();
+        assert_eq!(ranges[1].start, first);
+        assert_eq!(ranges[3].end, first + long.trim_end().len());
+        assert!(ranges[1..4].windows(2).all(|w| w[1].start < w[0].end));
+        // A list longer than a window is packed by whole items.
+        assert!(windows[4].starts_with("0. Item 0") && windows[4].ends_with("list."));
+        assert!(windows[5].starts_with(char::is_numeric) && windows[5].ends_with("list."));
+        // Each heading starts a window.
+        assert_eq!(windows[6..], ["## Last\n\n🙂 Анна конец", "## Trailing"]);
+    }
+
     /// The qualification set's long settlement: one section's text, unmarked.
     pub(crate) fn settlement_section() -> String {
         let corpus: Vec<serde_json::Value> = serde_json::from_str(include_str!(

@@ -1539,4 +1539,52 @@ mod tests {
             assert_address_proposals(&source, &[(street, "address")], &[]);
         }
     }
+
+    #[test]
+    fn snapshots_round_trip_and_name_what_went_stale() {
+        let snapshot = Snapshot {
+            model: "m".into(),
+            threshold: 0.5,
+            entities: vec![RawEntity {
+                start: 0,
+                end: 3,
+                label: "person".into(),
+                score: 0.876_543_2,
+                text: "Ann".into(),
+            }],
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.model.json");
+        fs::write(&path, snapshot.to_json()).unwrap();
+        let read = Snapshot::read(&path).unwrap();
+        assert_eq!(read, snapshot);
+        assert_eq!(read.stale(&snapshot), None);
+        read.validate("Ann").unwrap();
+        assert!(read.validate("Bob").is_err());
+        // A score that moved past the tolerance names both scores to five
+        // decimals and the difference, not two equal-looking rounded ones.
+        let mut nudged = snapshot.clone();
+        nudged.entities[0].score += 0.000_3;
+        let why = snapshot.stale(&nudged).unwrap();
+        assert!(
+            why.contains("(0.87654)") && why.contains("(0.87684)"),
+            "{why}"
+        );
+        assert!(why.contains("the score moved 0.00030"), "{why}");
+        let mut moved = snapshot.clone();
+        moved.entities[0].end = 2;
+        let why = snapshot.stale(&moved).unwrap();
+        assert!(
+            why.contains("entity 1") && !why.contains("score moved"),
+            "{why}"
+        );
+        moved.entities.clear();
+        assert!(snapshot.stale(&moved).unwrap().contains("nothing"));
+        let empty = Snapshot {
+            entities: Vec::new(),
+            ..snapshot.clone()
+        };
+        fs::write(&path, empty.to_json()).unwrap();
+        assert_eq!(Snapshot::read(&path).unwrap(), empty);
+    }
 }
