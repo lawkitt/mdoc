@@ -30,7 +30,41 @@ final class ShortcutActionsTests: XCTestCase {
         return app
     }
 
+    /// Every file under the Vault folder, to see that nothing is written.
+    private func vaultFiles(_ seeded: Seeded) -> Set<String> {
+        let items = FileManager.default.enumerator(at: seeded.storage.vault, includingPropertiesForKeys: nil)
+        return Set((items?.allObjects as? [URL] ?? []).map(\.path))
+    }
+
     // MARK: Restore text
+
+    /// Done-when: an alias the Project knows comes back as its original,
+    /// with the place shared last by default and with the Project named,
+    /// and nothing is saved.
+    func testRestoreTextReturnsTheOriginalsOfKnownAliases() throws {
+        let (seeded, alias) = try seeded()
+        XCTAssertEqual(seeded.sharedLast, .project(seeded.ellison), "the quotation was shared last")
+        let before = vaultFiles(seeded)
+
+        let restored = try ShortcutActions.restore(
+            "\(alias) agrees.", project: nil, store: try seeded.replyStore(), sharedLast: seeded.sharedLast,
+            preferences: previewOn())
+        XCTAssertEqual(restored, "Maya Ellison agrees.")
+        let named = try ShortcutActions.restore(
+            "\(alias) agrees.", project: seeded.ellison, store: try seeded.replyStore(), sharedLast: nil,
+            preferences: previewOn())
+        XCTAssertEqual(named, "Maya Ellison agrees.")
+        XCTAssertEqual(vaultFiles(seeded), before, "Restore text saves nothing")
+    }
+
+    /// Another Project's names leave the alias as it came.
+    func testRestoreTextWithAnotherProjectKeepsTheAlias() throws {
+        let (seeded, alias) = try seeded()
+        let restored = try ShortcutActions.restore(
+            "\(alias) agrees.", project: seeded.harbour, store: try seeded.replyStore(),
+            sharedLast: seeded.sharedLast, preferences: previewOn())
+        XCTAssertEqual(restored, "\(alias) agrees.")
+    }
 
     func testRestoreTextRefusesAProjectNoLongerThere() throws {
         let (seeded, alias) = try seeded()

@@ -63,6 +63,39 @@ final class RestoreExtensionTests: XCTestCase {
         XCTAssertEqual(reopened.snapshot().reply?.restored.text, "Maya Ellison agrees.")
     }
 
+    func testPickingAnotherPlaceRestoresWithItsNamesOnly() throws {
+        let (seeded, alias) = try seeded()
+        let sheet = try extensionModel(seeded, reply: "\(alias) agrees.")
+        sheet.select(.project(seeded.harbour))
+        XCTAssertEqual(sheet.selected, .project(seeded.harbour))
+        XCTAssertEqual(sheet.selectedName, Letters.harbourProject)
+        XCTAssertEqual(sheet.result?.text, "\(alias) agrees.")
+        XCTAssertEqual(sheet.result?.unresolvedCount, 1)
+    }
+
+    /// Copied says the restored text shown was copied: another place's
+    /// restored text is not, so the button reads Copy again. Saved goes
+    /// too: the reply is not saved with the new place yet.
+    func testCopiedAndSavedGoWhenThePlaceChanges() throws {
+        let (seeded, alias) = try seeded()
+        let sheet = try extensionModel(seeded, reply: "\(alias) agrees.")
+        let pasteboard = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        sheet.copy(to: pasteboard)
+        XCTAssertTrue(sheet.copied)
+        XCTAssertEqual(pasteboard.string, "Maya Ellison agrees.")
+        sheet.save()
+        XCTAssertNotNil(sheet.saved)
+        XCTAssertTrue(sheet.copied, "saving copies nothing new")
+        sheet.select(.project(seeded.ellison))
+        XCTAssertTrue(sheet.copied, "the same place, the same text")
+        sheet.select(.project(seeded.harbour))
+        XCTAssertFalse(sheet.copied)
+        XCTAssertNil(sheet.saved)
+        sheet.copy(to: pasteboard)
+        XCTAssertEqual(pasteboard.string, "\(alias) agrees.")
+    }
+
     /// The extension never makes the Vault: before the app has, it says so
     /// and leaves no folder behind.
     func testAVaultNotMadeYetIsRefused() throws {
