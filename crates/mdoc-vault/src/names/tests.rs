@@ -109,6 +109,31 @@ fn rename_keeps_earlier_aliases_and_takes_one_back() {
 }
 
 #[test]
+fn set_category_moves_the_whole_group_and_back() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Ann");
+    let b = named(&*door, Category::Person, "Bo");
+    let c = named(&*door, Category::Person, "Cy");
+    door.merge(&b, &a).unwrap();
+    door.rename(&c, "Carrier").unwrap();
+    door.merge(&c, &a).unwrap();
+    // Asked of a member: the group it shows as.
+    door.set_category(&b, Category::Organization).unwrap();
+    for (id, expected) in [(&a, "ORG_1"), (&b, "ORG_2"), (&c, "Carrier")] {
+        let view = door.name(id).unwrap();
+        assert_eq!(
+            (view.category, view.alias.as_str()),
+            (Category::Organization, expected)
+        );
+    }
+    // Back: each generated alias takes its earlier one back.
+    door.set_category(&a, Category::Person).unwrap();
+    assert_eq!(alias(&*door, &a), "PERSON_1");
+    assert_eq!(alias(&*door, &b), "PERSON_2");
+    assert_eq!(alias(&*door, &c), "Carrier");
+}
+
+#[test]
 fn forget_erases_the_group_and_keeps_its_aliases() {
     let door = MemoryNames::new();
     let a = named(&*door, Category::Person, "Ann");
@@ -213,6 +238,45 @@ fn an_erased_wording_comes_back_by_undo_alone() {
     assert_eq!(door.undo(&mut erased.clone()), Err(NameError::Changed));
     door.forget(&a).unwrap();
     assert_eq!(door.undo(&mut erased), Err(NameError::Forgotten(a)));
+}
+
+#[test]
+fn undo_of_unmerge_and_category_puts_them_back() {
+    let door = MemoryNames::new();
+    let a = named(&*door, Category::Person, "Ann");
+    let b = named(&*door, Category::Person, "Bo");
+    door.merge(&b, &a).unwrap();
+    let mut unmerged = door.unmerge(&b).unwrap();
+    assert_eq!(
+        unmerged.kind,
+        NameStepKind::Unmerge {
+            name: b.clone(),
+            from: a.clone()
+        }
+    );
+    door.undo(&mut unmerged).unwrap();
+    assert_eq!(door.shown(&b).unwrap().id, a);
+    let before: Vec<_> = door
+        .names()
+        .into_iter()
+        .map(|view| (view.id, view.category))
+        .collect();
+    let mut recategorized = door.set_category(&a, Category::Organization).unwrap();
+    assert_eq!(
+        recategorized.kind,
+        NameStepKind::Category {
+            name: a.clone(),
+            from: before,
+            to: Category::Organization,
+        }
+    );
+    door.undo(&mut recategorized).unwrap();
+    assert_eq!(
+        (alias(&*door, &a), alias(&*door, &b)),
+        ("PERSON_1".into(), "PERSON_2".into())
+    );
+    door.redo(&mut recategorized).unwrap();
+    assert_eq!(door.name(&b).unwrap().category, Category::Organization);
 }
 
 #[test]
