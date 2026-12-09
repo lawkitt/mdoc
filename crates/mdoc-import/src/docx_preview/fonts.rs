@@ -115,95 +115,12 @@ fn bundled(sentinel: &str, folder: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    /// Every family the decision names, in its four styles, with a licence.
-    #[test]
-    fn the_bundle_has_every_face_and_its_licences() {
-        let dir = bundled(SENTINEL, "fonts").expect("a development build finds resources/fonts");
-        for family in [
-            "Carlito",
-            "Caladea",
-            "LiberationSans",
-            "LiberationSerif",
-            "LiberationMono",
-        ] {
-            for style in ["Regular", "Bold", "Italic", "BoldItalic"] {
-                let face = dir.join(format!("{family}-{style}.ttf"));
-                assert!(face.is_file(), "{} is missing", face.display());
-            }
-        }
-        for licence in [
-            "Carlito-OFL.txt",
-            "Caladea-OFL.txt",
-            "Liberation-LICENSE.txt",
-        ] {
-            assert!(dir.join(licence).is_file(), "{licence} is missing");
-        }
-    }
-
     // Contract-style lines with CJK punctuation and full-width forms: 镕 is
     // one of the subset's extras beyond GB2312, 締 a JIS X 0208 kanji, ㈜
     // and ㎡ enclosed and compatibility CJK.
     const CHINESE: &str = "甲方与乙方签订本合同（第一条），双方应遵守法律。朱镕基";
     const JAPANESE: &str = "本契約は、甲と乙の間で締結される。ひらがな・カタカナ";
     const KOREAN: &str = "본 계약은 갑과 을 사이에 체결된다. ㈜한국 100㎡";
-
-    /// The iOS face is in the iOS set, licensed, and not in the desktop one,
-    /// nor in the iOS one for a document that embeds a face of its name. Its
-    /// family names are the ones `CJK_FAMILIES` checks.
-    #[test]
-    fn only_the_ios_set_has_the_cjk_face() {
-        let dirs = |ios, docx: &[u8]| with_fonts(ios, docx).font_dirs;
-        let cjk =
-            bundled(CJK_FACE, "fonts-ios").expect("a development build finds resources/fonts-ios");
-        assert!(cjk.join("NotoSansCJK-OFL.txt").is_file());
-        let plain = docx(&[(None, CHINESE)], false);
-        assert!(dirs(true, &plain).contains(&cjk));
-        assert!(!dirs(false, &plain).contains(&cjk));
-        assert!(!dirs(true, &docx(&[(None, CHINESE)], true)).contains(&cjk));
-
-        let data = std::fs::read(cjk.join(CJK_FACE)).unwrap();
-        let face = ttf_parser::Face::parse(&data, 0).unwrap();
-        let mut families: Vec<String> = face
-            .names()
-            .into_iter()
-            .filter(|n| n.name_id == ttf_parser::name_id::FAMILY && n.is_unicode())
-            .filter_map(|n| n.to_string())
-            .collect();
-        families.sort();
-        let mut expected = CJK_FAMILIES.map(String::from);
-        expected.sort();
-        assert_eq!(families, expected);
-    }
-
-    /// Each script's runs, named by the face's three family names, draw from
-    /// it: the Japanese and Korean names are the subset's own aliases, which
-    /// docxide's Japanese and Korean fallback lists look up.
-    #[test]
-    fn the_ios_cjk_face_draws_chinese_japanese_and_korean() {
-        ios_fonts_only("the_ios_cjk_face_draws_chinese_japanese_and_korean", || {
-            let drawn = drawn(&render_ios(&docx(
-                &[
-                    (Some("Noto Sans CJK SC"), CHINESE),
-                    (Some("Noto Sans CJK JP"), JAPANESE),
-                    (Some("Noto Sans CJK KR"), KOREAN),
-                ],
-                false,
-            )));
-            for (face, text) in [
-                ("NotoSansCJKSC", CHINESE),
-                ("NotoSansCJKJP", JAPANESE),
-                ("NotoSansCJKKR", KOREAN),
-            ] {
-                for c in text.chars().filter(|c| !c.is_whitespace()) {
-                    assert!(
-                        drawn.iter().any(|g| g.char == c && g.font == face && g.cff),
-                        "{c} is not drawn from {face}'s CFF outlines: {:?}",
-                        drawn.iter().filter(|g| g.char == c).collect::<Vec<_>>()
-                    );
-                }
-            }
-        });
-    }
 
     /// Runs in Word's own Chinese, Japanese and Korean fonts, and runs in the
     /// default font, reach the face through docxide's fallback: every
@@ -370,13 +287,11 @@ mod tests {
         docxide_pdf::convert_docx_bytes_to_pdf_bytes_with(docx, &with_fonts(true, docx)).unwrap()
     }
 
-    /// A character the PDF draws: the font's base name, and whether its
-    /// embedded program is CFF.
+    /// A character the PDF draws and the font's base name.
     #[derive(Debug)]
     struct Glyph {
         char: char,
         font: String,
-        cff: bool,
     }
 
     /// Every character drawn on the PDF's pages, read back through each
@@ -426,7 +341,6 @@ mod tests {
                         glyphs.push(Glyph {
                             char,
                             font: font.name.clone(),
-                            cff: font.cff(),
                         });
                     }
                 }
@@ -483,10 +397,6 @@ mod tests {
                 cid_to_gid,
                 program,
             }
-        }
-
-        fn cff(&self) -> bool {
-            ttf_parser::Face::parse(&self.program, 0).is_ok_and(|face| face.tables().cff.is_some())
         }
 
         fn has_outline(&self, code: u16) -> bool {

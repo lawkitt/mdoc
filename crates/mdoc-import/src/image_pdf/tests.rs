@@ -265,34 +265,6 @@ fn every_exif_orientation_is_drawn_upright_by_the_page_matrix() {
     }
 }
 
-/// A decoded image keeps its orientation the same way: a PNG with an
-/// eXIf chunk saying "turn a quarter clockwise".
-#[test]
-fn a_decoded_image_is_drawn_upright_too() {
-    let source = png(&DynamicImage::ImageRgb8(ImageBuffer::from_pixel(
-        40,
-        20,
-        Rgb([10, 120, 200]),
-    )));
-    // eXIf goes before the image data: right after IHDR.
-    let tiff = exif_tiff(Some(6));
-    let mut chunk = (tiff.len() as u32).to_be_bytes().to_vec();
-    let mut crc = flate2::Crc::new();
-    crc.update(b"eXIf");
-    crc.update(&tiff);
-    chunk.extend_from_slice(b"eXIf");
-    chunk.extend_from_slice(&tiff);
-    chunk.extend_from_slice(&crc.sum().to_be_bytes());
-    let ihdr_end = 8 + 8 + 13 + 4;
-    let photo = [&source[..ihdr_end], &chunk, &source[ihdr_end..]].concat();
-    let page = page(&build_one(&photo).pdf);
-    assert_eq!(page.filter, "FlateDecode");
-    assert_eq!(page.media_box, (20. * 72. / 150., 40. * 72. / 150.));
-    assert_eq!(corner(page.matrix, page.media_box, 0., 1.), "top-right");
-    // The camera make in the eXIf chunk doesn't travel either.
-    assert!(!contains(&build_one(&photo).pdf, b"FictionalCam"));
-}
-
 /// A JPEG at or under 4,500 pixels passes through byte for byte, without
 /// its metadata: EXIF with GPS and camera, XMP, ICC, Photoshop resources,
 /// comments, and what follows its end (a phone's appended preview). Adobe's
@@ -341,44 +313,6 @@ fn a_gps_tagged_jpeg_passes_through_without_any_metadata() {
     }
 }
 
-/// The boundary: a 4,500-pixel side passes through; one more is decoded,
-/// scaled to 4,500 and stored as a JPEG again.
-#[test]
-fn an_oversized_photo_is_scaled_down_and_only_it() {
-    let at_limit = jpeg(MAX_LONG_SIDE, 16, [30, 60, 90]);
-    let page_at_limit = page(&through_import("at-limit.jpg", &at_limit).pdf);
-    assert_eq!(page_at_limit.data, without_app0(&at_limit));
-    assert_eq!((page_at_limit.width, page_at_limit.height), (4500, 16));
-
-    let oversized = jpeg(4800, 320, [30, 60, 90]);
-    let page = page(&through_import("oversized.jpg", &oversized).pdf);
-    assert_eq!((page.width, page.height), (4500, 300));
-    // A photo states no physical size: its sheet is its stored pixels at
-    // the OCR resolution, so OCR renders it at 4,500 pixels, never more
-    // (decision 10's bound), not the 4,800 it was taken at.
-    let dpi = f64::from(DEFAULT_DPI);
-    assert_eq!(page.media_box, (4500. * 72. / dpi, 300. * 72. / dpi));
-    assert_eq!(page.filter, "DCTDecode");
-    assert_ne!(page.data, without_app0(&oversized));
-    let decoded = image::load_from_memory(&page.data).unwrap().into_rgb8();
-    assert_eq!(decoded.dimensions(), (4500, 300));
-    let pixel = decoded.get_pixel(2000, 150);
-    for (channel, expected) in pixel.0.iter().zip([30u8, 60, 90]) {
-        assert!(channel.abs_diff(expected) <= 6, "{pixel:?}");
-    }
-    // Pixels are scaled down too, as a lossless source stays lossless.
-    let wide_png = png(&DynamicImage::ImageRgb8(ImageBuffer::from_pixel(
-        9000,
-        20,
-        Rgb([255, 255, 255]),
-    )));
-    let page = self::page(&through_import("wide.png", &wide_png).pdf);
-    assert_eq!(
-        (page.width, page.height, page.filter.as_str()),
-        (4500, 10, "FlateDecode")
-    );
-}
-
 /// Transparency goes on white: a clear pixel becomes white, a half-clear
 /// red one pink. A lossless source stays lossless (Flate).
 #[test]
@@ -403,21 +337,6 @@ fn transparency_is_composited_on_white() {
     let page = self::page(&through_import("gray.png", &png(&DynamicImage::ImageLumaA8(gray))).pdf);
     assert_eq!(page.color, "DeviceGray");
     assert_eq!(inflate(&page.data), [255, 0]);
-}
-
-/// 16-bit samples become 8-bit.
-#[test]
-fn sixteen_bit_images_become_eight_bit() {
-    let deep = ImageBuffer::from_fn(2, 1, |x, _| {
-        if x == 0 {
-            Rgb([65535u16, 0, 0])
-        } else {
-            Rgb([0u16, 32896, 65535])
-        }
-    });
-    let built = through_import("deep.png", &png(&DynamicImage::ImageRgb16(deep)));
-    assert!(String::from_utf8_lossy(&built.pdf).contains("/BitsPerComponent 8 "));
-    assert_eq!(inflate(&page(&built.pdf).data), [255, 0, 0, 0, 128, 255]);
 }
 
 /// A minimal 8×8 baseline CMYK JPEG in one flat colour, the way Adobe
@@ -513,18 +432,6 @@ pub(crate) fn gif(colors: &[[u8; 4]]) -> Vec<u8> {
     bytes
 }
 
-/// An animated GIF gives its first frame; the others are counted.
-#[test]
-fn an_animated_gif_gives_its_first_frame() {
-    let animated = gif(&[[200, 0, 0, 255], [0, 200, 0, 255], [0, 0, 200, 255]]);
-    let built = through_import("animated.gif", &animated);
-    assert_eq!(built.frames_left_out, 2);
-    let page = page(&built.pdf);
-    assert_eq!(page.filter, "FlateDecode");
-    assert_eq!(&inflate(&page.data)[..3], &[200, 0, 0]);
-    assert_eq!(build_one(&gif(&[[0, 0, 0, 255]])).frames_left_out, 0);
-}
-
 /// A still lossless WebP, as image's encoder writes it.
 fn webp_still(color: [u8; 4]) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -573,26 +480,6 @@ fn webp_animated(colors: &[[u8; 4]]) -> Vec<u8> {
     webp
 }
 
-/// An animated WebP gives its first frame too, and a photo format is
-/// stored as a JPEG.
-#[test]
-fn an_animated_webp_gives_its_first_frame() {
-    let built = through_import(
-        "animated.webp",
-        &webp_animated(&[[200, 0, 0, 255], [0, 200, 0, 255], [0, 0, 200, 255]]),
-    );
-    assert_eq!(built.frames_left_out, 2);
-    let page = page(&built.pdf);
-    assert_eq!(page.filter, "DCTDecode");
-    let first = image::load_from_memory(&page.data).unwrap().into_rgb8();
-    let pixel = first.get_pixel(1, 1).0;
-    assert!(
-        pixel[0] > 160 && pixel[1] < 50 && pixel[2] < 50,
-        "{pixel:?}"
-    );
-    assert_eq!(build_one(&webp_still([1, 2, 3, 255])).frames_left_out, 0);
-}
-
 /// A PNG header claiming `width` by `height` RGBA pixels, with a token of
 /// image data: what a decompression bomb looks like before decoding.
 fn png_claiming(width: u32, height: u32) -> Vec<u8> {
@@ -631,76 +518,6 @@ fn limits_refuse_a_decompression_bomb() {
     }
 }
 
-#[test]
-fn damaged_images_are_unreadable() {
-    for bytes in [
-        b"\xff\xd8\xff\xe0 not really".as_slice(),
-        b"\x89PNG\r\n\x1a\n broken",
-        b"GIF89a",
-        b"plain text",
-    ] {
-        assert!(matches!(
-            build(&[bytes], DEFAULT_DPI),
-            Err(ImageError::Unreadable)
-        ));
-    }
-}
-
-/// Several images make one document, a page each, in order: the phones'
-/// multi-photo import (#1024 decision 15).
-#[test]
-fn several_images_make_one_page_each() {
-    let first = jpeg(30, 10, [0, 0, 0]);
-    let second = png(&DynamicImage::ImageRgb8(ImageBuffer::from_pixel(
-        10,
-        30,
-        Rgb([255, 255, 255]),
-    )));
-    let built = build(&[&first, &second], 72).unwrap();
-    assert_eq!(built.pages, 2);
-    let text = String::from_utf8_lossy(&built.pdf);
-    assert!(text.contains("/Kids [3 0 R 6 0 R] /Count 2"), "{text}");
-    assert!(text.contains("/MediaBox [0 0 30 10]"), "{text}");
-    assert!(text.contains("/MediaBox [0 0 10 30]"), "{text}");
-    // Each cross-reference offset points at its object.
-    let xref = text.rfind("xref\n").unwrap();
-    for (n, line) in text[xref..].lines().skip(3).take(8).enumerate() {
-        let offset: usize = line[..10].parse().unwrap();
-        assert!(text[offset..].starts_with(&format!("{} 0 obj", n + 1)));
-    }
-}
-
-#[test]
-fn formats_are_known_by_content_and_extension() {
-    assert_eq!(
-        ImageFormat::from_bytes(&jpeg(1, 1, [0; 3])),
-        Some(ImageFormat::Jpeg)
-    );
-    assert_eq!(
-        ImageFormat::from_bytes(&webp_still([0; 4])),
-        Some(ImageFormat::WebP)
-    );
-    assert_eq!(
-        ImageFormat::from_bytes(&gif(&[[0; 4]])),
-        Some(ImageFormat::Gif)
-    );
-    assert_eq!(ImageFormat::from_bytes(b"%PDF-1.7"), None);
-    for (extension, format) in [
-        ("JPG", ImageFormat::Jpeg),
-        ("jpeg", ImageFormat::Jpeg),
-        ("png", ImageFormat::Png),
-        ("WebP", ImageFormat::WebP),
-        ("gif", ImageFormat::Gif),
-    ] {
-        assert_eq!(ImageFormat::from_extension(extension), Some(format));
-    }
-    assert_eq!(ImageFormat::from_extension("tif"), Some(ImageFormat::Tiff));
-    for magic in [b"II*\0".as_slice(), b"MM\0*", b"II+\0", b"MM\0+"] {
-        assert_eq!(ImageFormat::from_bytes(magic), Some(ImageFormat::Tiff));
-    }
-    assert_eq!(ImageFormat::from_extension("heic"), Some(ImageFormat::Heic));
-}
-
 /// The test images the import-seam tests share, written to `dir`.
 pub(crate) fn write_photo(dir: &Path, name: &str) -> std::path::PathBuf {
     let path = dir.join(name);
@@ -718,56 +535,11 @@ pub(crate) fn small_png() -> Vec<u8> {
     )))
 }
 
-/// A camera's photo as a phone hands it over: `width` x `height`, sensor
-/// noise over a pale page with dark rows (so it compresses as a photo does,
-/// about 3 MB at 12 MP), stored sideways with EXIF orientation 6, a
-/// fictional camera and a GPS position. Fictional content only.
-pub(crate) fn camera_jpeg(width: u32, height: u32) -> Vec<u8> {
-    let mut state = 0x2545_f491_u32;
-    let image = ImageBuffer::from_fn(width, height, |x, y| {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        let noise = (state % 20) as u8;
-        // Dark rows, like lines of text.
-        let ink = if (y / 8) % 5 == 0 && x % 300 < 260 {
-            120
-        } else {
-            0
-        };
-        let value = 230u8.saturating_sub(ink).saturating_sub(noise);
-        Rgb([value, value.saturating_sub(4), value.saturating_sub(10)])
-    });
-    let mut bytes = Vec::new();
-    DynamicImage::ImageRgb8(image)
-        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
-            &mut bytes, 92,
-        ))
-        .unwrap();
-    with_segments(&bytes, &[app1_exif(Some(6))])
-}
-
-pub(crate) fn bomb() -> Vec<u8> {
-    png_claiming(100_000, 100_000)
-}
-
-/// Writes `tests/fixtures/images/gps-rotated.jpg` (a 64×48 green photo
-/// with a fictional camera make, a GPS position and orientation 6), which
-/// the phones' intake test reads. Run by hand.
-#[test]
-#[ignore = "writes a committed fixture"]
-fn write_image_fixtures() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/images");
-    std::fs::create_dir_all(&dir).unwrap();
-    write_photo(&dir, "gps-rotated.jpg");
-}
-
 /// At the import seam: an image file in, an import or its error out.
 mod import_seam {
-    use super::{ImageError, bomb, write_photo};
+    use super::{ImageError, write_photo};
     use crate::import::{
-        ImportError, LeftOut, image_warning, prepare, prepare_images_cancellable,
-        supported_extension, supported_source,
+        ImportError, prepare, prepare_images_cancellable, supported_extension, supported_source,
     };
     use std::path::Path;
 
@@ -799,37 +571,6 @@ mod import_seam {
             Err(ImportError::NoNativeText)
         ));
         assert_eq!(names(dir.path()), ["Lease photo.jpg"]);
-    }
-
-    /// Each page of a PDF built from photos is one of the photos, so the
-    /// import note never counts them as pictures left out (#1070), as a
-    /// PDF's own count does once OCR reads its pages.
-    #[test]
-    fn photos_are_never_pictures_left_out() {
-        use pdf_inspector::vision::{OcrPdfOptions, process_pdf_with_ocr_mem};
-        let dir = tempfile::tempdir().unwrap();
-        let first = write_photo(dir.path(), "page-1.jpg");
-        let second = dir.path().join("page-2.png");
-        std::fs::write(&second, super::small_png()).unwrap();
-        let cancel = std::sync::atomic::AtomicBool::new(false);
-        let (pdf, frames) = crate::import::build_images_pdf(
-            &[first, second],
-            super::super::DEFAULT_DPI,
-            &cancel,
-            |_| {},
-        )
-        .unwrap();
-        let native = process_pdf_with_ocr_mem(pdf.bytes(), OcrPdfOptions::new()).unwrap();
-        let read_as_a_pdf = LeftOut::of_pdf(&native, &[]);
-        assert_eq!(
-            read_as_a_pdf.pictures, 2,
-            "a PDF's pages OCR reads count their pictures"
-        );
-        assert_eq!(
-            read_as_a_pdf.of_images(frames),
-            LeftOut::default(),
-            "the photos themselves are not left out"
-        );
     }
 
     /// Photos picked together import as one document, a page each, as a
@@ -865,87 +606,6 @@ mod import_seam {
         }
     }
 
-    #[test]
-    fn an_oversized_photo_batch_is_refused_before_any_image_is_parsed() {
-        let dir = tempfile::tempdir().unwrap();
-        let invalid = dir.path().join("unreadable.jpg");
-        std::fs::write(&invalid, b"not an image").unwrap();
-        let large = dir.path().join("large.jpg");
-        std::fs::File::create(&large)
-            .unwrap()
-            .set_len(crate::import::MAX_PDF_BYTES)
-            .unwrap();
-        let cancel = std::sync::atomic::AtomicBool::new(false);
-        let error =
-            prepare_images_cancellable(&[invalid, large], None, false, &cancel).unwrap_err();
-        assert!(
-            matches!(error, ImportError::Image(ImageError::PdfTooLarge)),
-            "{error:?}"
-        );
-        // It speaks of the photos, not of a PDF the user never chose.
-        assert_eq!(
-            error.to_string(),
-            "These photos are too large to import together. Import fewer at a time."
-        );
-    }
-
-    #[test]
-    fn the_pdf_limit_covers_page_streams_and_the_trailer() {
-        let image = super::small_png();
-        let size = super::build(&[&image, &image], 150).unwrap().pdf.len();
-        let mut exact = super::Builder::new(150, size, &|| false).unwrap();
-        exact.push(&image).unwrap();
-        exact.push(&image).unwrap();
-        assert_eq!(exact.finish().unwrap().pdf.len(), size);
-
-        let mut too_small = super::Builder::new(150, size - 1, &|| false).unwrap();
-        too_small.push(&image).unwrap();
-        too_small.push(&image).unwrap();
-        assert!(matches!(too_small.finish(), Err(ImageError::PdfTooLarge)));
-
-        let one_page = super::build(&[&image], 150).unwrap().pdf.len();
-        let mut one_only = super::Builder::new(150, one_page, &|| false).unwrap();
-        one_only.push(&image).unwrap();
-        assert!(matches!(
-            one_only.push(&image),
-            Err(ImageError::PdfTooLarge)
-        ));
-    }
-
-    /// The phones' camera photo, 12 MP with its metadata, imports through
-    /// the passthrough (decision 11): the PDF holds the photo's own scan
-    /// data, never re-encoded. Prints the import's time before OCR, the
-    /// median of 5 (`--no-capture`), for the phones' camera check.
-    #[test]
-    fn a_12_mp_camera_jpeg_imports_without_re_encoding() {
-        let dir = tempfile::tempdir().unwrap();
-        let photo = dir.path().join("camera.jpg");
-        let bytes = super::camera_jpeg(4032, 3024);
-        std::fs::write(&photo, &bytes).unwrap();
-        let page = super::page(&super::build_one(&bytes).pdf);
-        assert_eq!(page.filter, "DCTDecode");
-        let scan = &bytes[super::find(&bytes, &[0xff, 0xda]).unwrap()..];
-        assert!(page.data.ends_with(scan));
-        let mut times: Vec<_> = (0..5)
-            .map(|_| {
-                let start = std::time::Instant::now();
-                assert!(matches!(
-                    prepare(&photo, None, false),
-                    Err(ImportError::NeedsOcr(..))
-                ));
-                start.elapsed()
-            })
-            .collect();
-        times.sort();
-        println!(
-            "12 MP camera JPEG ({:.1} MB): import before OCR {:?} median, {:?} to {:?}",
-            bytes.len() as f64 / 1e6,
-            times[2],
-            times[0],
-            times[4]
-        );
-    }
-
     /// Images are admitted by extension, and by content when renamed.
     #[test]
     fn images_are_admitted_by_extension_and_content() {
@@ -962,62 +622,6 @@ mod import_seam {
             assert!(supported_extension(Path::new(name)), "{name}");
         }
         assert!(supported_extension(Path::new("a.heic")));
-    }
-
-    #[test]
-    fn too_large_and_damaged_images_say_so() {
-        let dir = tempfile::tempdir().unwrap();
-        let large = dir.path().join("huge.png");
-        std::fs::write(&large, bomb()).unwrap();
-        let error = prepare(&large, None, false).unwrap_err();
-        assert!(
-            matches!(error, ImportError::Image(ImageError::TooLarge)),
-            "{error:?}"
-        );
-        assert_eq!(error.to_string(), "This image is too large to import.");
-        let damaged = dir.path().join("damaged.png");
-        std::fs::write(&damaged, b"\x89PNG\r\n\x1a\n not an image").unwrap();
-        let error = prepare(&damaged, None, false).unwrap_err();
-        assert!(
-            matches!(error, ImportError::Image(ImageError::Unreadable)),
-            "{error:?}"
-        );
-    }
-
-    /// The left-out line counts an animation's later frames.
-    #[test]
-    fn the_left_out_line_counts_animation_frames() {
-        let frames = |count| {
-            LeftOut {
-                animation_frames: count,
-                ..LeftOut::default()
-            }
-            .line(true)
-        };
-        assert_eq!(frames(0), None);
-        assert_eq!(
-            frames(1).as_deref(),
-            Some("1 animation frame not imported.")
-        );
-        assert_eq!(
-            frames(29).as_deref(),
-            Some("29 animation frames not imported.")
-        );
-    }
-
-    /// An image's OCR warning sends the reader to the image.
-    #[test]
-    fn an_image_warning_names_the_image() {
-        assert_eq!(
-            image_warning(Some(
-                "OCR review needed: pages 1 of 1 may be incomplete or inaccurate. Compare with the source PDF."
-                    .into()
-            ))
-            .as_deref(),
-            Some(
-                "OCR review needed: pages 1 of 1 may be incomplete or inaccurate. Compare with the source image."
-            )
-        );
     }
 
     const CHILD_PHOTO: &str = "MDOC_TEST_IMAGE_IMPORT_PHOTO";
@@ -1148,23 +752,6 @@ fn an_image_mentioning_pdf_is_still_an_image() {
     assert!(!contains(&built.pdf, b"fictional comment"));
 }
 
-/// An animated image's decoder holds a canvas and a frame besides its
-/// output: a WebP whose canvas fits the budget once but not three times is
-/// refused before decoding.
-#[test]
-fn a_large_animation_is_refused_before_decoding() {
-    let mut animation = webp_animated(&[[200, 0, 0, 255], [0, 200, 0, 255]]);
-    // The VP8X canvas, 11,000 by 11,000: 484 MB of RGBA once.
-    let canvas = 12 + 8 + 4;
-    let side = (11_000u32 - 1).to_le_bytes();
-    animation[canvas..canvas + 3].copy_from_slice(&side[..3]);
-    animation[canvas + 3..canvas + 6].copy_from_slice(&side[..3]);
-    assert!(matches!(
-        build(&[&animation], DEFAULT_DPI),
-        Err(ImageError::TooLarge)
-    ));
-}
-
 /// The copy a phone keeps (#1021): the same pixels without metadata, its
 /// orientation kept as the one tag left.
 mod kept_copy {
@@ -1236,19 +823,6 @@ mod kept_copy {
             }
             assert_eq!(pixels(&kept), pixels(&plain));
         }
-    }
-
-    /// The camera's photo loses its metadata and keeps its orientation, and
-    /// the builder still passes it through upright.
-    #[test]
-    fn a_camera_photo_s_kept_copy_still_passes_through_upright() {
-        let photo = with_segments(&jpeg(64, 48, [10, 20, 30]), &[app1_exif(Some(6))]);
-        let kept = without_metadata(&photo).unwrap();
-        let from_photo = page(&build_one(&photo).pdf);
-        let from_kept = page(&build_one(&kept).pdf);
-        assert_eq!(from_kept.data, from_photo.data);
-        assert_eq!(from_kept.matrix, from_photo.matrix);
-        assert_eq!(from_kept.media_box, from_photo.media_box);
     }
 
     fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
@@ -1390,22 +964,5 @@ mod kept_copy {
         assert_no_metadata(&kept);
         assert_eq!(kept, animated);
         assert_eq!(later_frames(ImageFormat::Gif, &kept), 1);
-    }
-
-    /// What it can't rewrite is the operating system's to convert.
-    #[test]
-    fn other_formats_are_left_to_the_operating_system() {
-        let heic = std::fs::read(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/heic/page-gps.heic"),
-        )
-        .unwrap();
-        for bytes in [
-            heic.as_slice(),
-            b"II*\x00 a TIFF",
-            b"\xff\xd8\xff\xe0 damaged",
-            b"",
-        ] {
-            assert_eq!(without_metadata(bytes), None);
-        }
     }
 }

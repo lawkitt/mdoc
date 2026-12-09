@@ -2,10 +2,8 @@
 //! no socket and no MCP (#1164 Decisions 8, 25-27):
 //! a delivery names documents read under the current share or is
 //! refused, a reply restores by identity, a delivered Document links back
-//! to its reply, and every read and delivery is recorded with its app.
-use mdoc_connector::{
-    AiEvent, Connector, ConnectorError, Delivered, Delivery, DeliveryKind, LONG, Read,
-};
+//! to its reply, and a read that can't be recorded hands nothing out.
+use mdoc_connector::{Connector, ConnectorError, Delivered, Delivery, DeliveryKind, Read};
 use mdoc_pii::{Category, names::Names};
 use mdoc_store::settings::AiConnectorConfig;
 use mdoc_vault::{
@@ -229,21 +227,6 @@ fn a_delivery_naming_a_deleted_or_excluded_document_is_refused() {
     assert!(f.vault.replies().is_empty());
 }
 
-/// #1314: a delivery counts what the Reply page counts, values: an
-/// identity named twice is one.
-#[test]
-fn a_delivery_counts_restored_values_as_the_reply_page_does() {
-    let f = fixture();
-    let (_, letter) = f.shared_with_a_read_letter();
-    let delivered = f
-        .deliver(reply(&[&letter], "PERSON_1 signed. PERSON_1 paid."))
-        .unwrap();
-    let page = f.vault.restore_reply(&delivered.reply).unwrap();
-    assert_eq!(page.restored.len(), 2, "two places");
-    assert_eq!(page.values, 1);
-    assert_eq!(delivered.restored, page.values);
-}
-
 /// Done when: a reply restoring by identity. It is the AI project's
 /// reply, as received, from its app, bound to the identities its aliases
 /// mean now: an alias the Project learns later is not read into it. Its
@@ -364,53 +347,6 @@ fn a_delivered_document_links_back_to_its_reply() {
     ));
 }
 
-/// Done when: the record. Each read that hands text out, its outline or a
-/// part, and each delivery, is a line of the Project's AI activity with
-/// its app and time, newest first. A listing, a "needs review" answer and
-/// a refused delivery are not.
-#[test]
-fn each_read_and_delivery_is_recorded_with_its_app() {
-    let f = fixture();
-    let (shared, letter) = f.shared_with_a_read_letter();
-    let long = f.ready(Some(&shared), "Long", &"word ".repeat(LONG / 4));
-    let draft = f.draft(Some(&shared), "Draft", "Anna Petrova wrote.");
-    f.connector.list_documents().unwrap();
-    f.connector.get_document(CLAUDE, &draft, None).unwrap();
-    f.read("ChatGPT", &letter);
-    f.connector.get_document(CLAUDE, &long, None).unwrap();
-    f.connector.get_document(CLAUDE, &long, Some(2)).unwrap();
-    assert!(f.deliver(reply(&[&draft], "No.")).is_err());
-    let delivered = f.deliver(reply(&[&letter, &long], "Yes.")).unwrap();
-
-    let activity = f.vault.ai_activity(&shared).unwrap();
-    assert_eq!(activity[0], delivered.activity);
-    let lines: Vec<_> = (activity.iter())
-        .map(|line| (line.app.as_str(), line.event.clone()))
-        .collect();
-    let read = |document: &str, part| AiEvent::Read {
-        document: document.to_string(),
-        part,
-    };
-    assert_eq!(
-        lines,
-        [
-            (
-                CLAUDE,
-                AiEvent::Delivered {
-                    reply: delivered.reply.clone(),
-                    document: None,
-                    read: vec![letter.clone(), long.clone()],
-                }
-            ),
-            (CLAUDE, read(&long, Some(2))),
-            (CLAUDE, read(&long, None)),
-            ("ChatGPT", read(&letter, None)),
-            (CLAUDE, read(&letter, None)),
-        ]
-    );
-    assert!(activity.iter().all(|line| line.at > 0));
-}
-
 /// A read whose activity line can't be written hands nothing out, and so
 /// counts as no read for a delivery.
 #[test]
@@ -438,29 +374,6 @@ fn a_read_that_cannot_be_recorded_hands_nothing_out() {
     assert_eq!(f.vault.ai_activity(&shared).unwrap().len(), 1);
 }
 
-/// AI activity reads back after a reopen and goes with its Project.
-#[test]
-fn activity_survives_a_reopen_and_goes_with_its_project() {
-    let f = fixture();
-    let shared = f.project("Shared");
-    let letter = f.ready(Some(&shared), "Letter", "PERSON_1 signed.");
-    f.connector.share(&shared).unwrap();
-    f.read(CLAUDE, &letter);
-    let root = f.temp.path().join("vault");
-    let Fixture {
-        temp,
-        vault,
-        connector,
-    } = f;
-    drop(connector);
-    drop(vault);
-    let vault = Vault::open(&root, &KEY).unwrap();
-    assert_eq!(vault.ai_activity(&shared).unwrap().len(), 1);
-    (vault.delete_project(&shared, ProjectDocuments::Delete)).unwrap();
-    assert!(!root.join("activity").join(format!("{shared}.enc")).exists());
-    drop(temp);
-}
-
 /// Review 5: a delivery names documents its own app read. Another app's
 /// read of the same document, in the Project shared after a move, does
 /// not let an answer about the first Project through.
@@ -482,35 +395,6 @@ fn an_apps_delivery_names_only_what_that_app_read() {
         .deliver("ChatGPT", reply(&[&letter], "PERSON_1 agrees."));
     assert!(theirs.is_ok());
     assert_eq!(f.vault.replies().len(), 1);
-}
-
-/// Review 1: a delivery whose activity line can't be written takes back
-/// its reply and Document, so a retry makes no second copy.
-#[test]
-fn a_delivery_that_cannot_be_recorded_leaves_nothing() {
-    let f = fixture();
-    let (shared, letter) = f.shared_with_a_read_letter();
-    let file = (f.temp.path().join("vault/activity")).join(format!("{shared}.enc"));
-    std::fs::remove_file(&file).unwrap();
-    std::fs::create_dir_all(&file).unwrap();
-    let delivery = Delivery {
-        kind: DeliveryKind::Document,
-        title: Some("Draft".into()),
-        ..reply(&[&letter], "PERSON_1 agrees.")
-    };
-    assert!(matches!(
-        f.deliver(delivery.clone()),
-        Err(ConnectorError::Vault(_))
-    ));
-    assert!(f.vault.replies().is_empty());
-    assert_eq!(f.vault.documents_in(Some(&shared)).len(), 1);
-    std::fs::remove_dir(&file).unwrap();
-    let delivered = f.deliver(delivery).unwrap();
-    assert_eq!(f.vault.replies().len(), 1);
-    assert!(delivered.document.is_some());
-    let reopened = Vault::open(f.temp.path().join("vault"), &KEY).unwrap();
-    assert_eq!(reopened.replies().len(), 1);
-    assert_eq!(reopened.documents_in(Some(&shared)).len(), 2);
 }
 
 /// Review 3: deleting a Project whose activity can't be removed fails

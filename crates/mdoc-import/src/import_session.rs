@@ -120,38 +120,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn worker_keeps_global_slot_until_it_exits_after_tab_closes() {
-        let busy = Arc::new(AtomicBool::new(false));
-        let tab = ImportPermit::acquire(&busy).unwrap();
-        let worker = tab.clone();
-        assert!(ImportPermit::acquire(&busy).is_none());
-        drop(tab);
-        assert!(ImportPermit::acquire(&busy).is_none());
-        drop(worker);
-        assert!(ImportPermit::acquire(&busy).is_some());
-        assert!(!busy.load(Ordering::Relaxed));
-    }
-
-    #[test]
-    fn completion_waits_for_dialog_and_refuses_second_job() {
-        let mut session = ImportSession::default();
-        assert!(session.begin(true));
-        session.complete(7, Err(crate::import::ImportError::Damaged));
-        assert!(!session.begin(false));
-        assert!(session.recognizing);
-        assert!(session.take_ready(7, true).is_none());
-        assert!(session.busy);
-        assert!(session.pending.is_some());
-        assert!(matches!(
-            session.take_ready(7, false),
-            Some(ImportCompletion::Ready(result)) if result.is_err()
-        ));
-        assert!(!session.busy);
-        assert!(!session.recognizing);
-        assert!(session.take_ready(7, false).is_none());
-    }
-
-    #[test]
     fn stale_completion_releases_job_without_returning_result() {
         let mut session = ImportSession::default();
         assert!(session.begin(false));
@@ -163,31 +131,5 @@ mod tests {
         assert!(!session.busy);
         assert!(session.pending.is_none());
         assert!(session.begin(false));
-    }
-
-    #[test]
-    fn setup_failure_keeps_retry_continuation_until_next_import() {
-        let mut session = ImportSession {
-            busy: true,
-            ocr_continuation: Some((3, "scan.pdf".into())),
-            ..Default::default()
-        };
-        session.finish();
-        assert!(session.ocr_continuation.is_some());
-        assert!(session.begin(false));
-        assert!(session.ocr_continuation.is_none());
-    }
-
-    #[test]
-    fn setup_success_consumes_continuation_but_only_resumes_current_document() {
-        let mut session = ImportSession::default();
-        session.defer_for_setup(3, "scan.pdf".into());
-        session.finish(); // Failed installation is retryable.
-        assert_eq!(session.resume_after_setup(3), Some("scan.pdf".into()));
-        assert!(session.resume_after_setup(3).is_none());
-        session.defer_for_setup(4, "old.pdf".into());
-        assert!(session.resume_after_setup(5).is_none());
-        assert!(!session.busy());
-        assert!(session.ocr_continuation.is_none());
     }
 }

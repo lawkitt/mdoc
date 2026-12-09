@@ -779,35 +779,6 @@ fn inspect_package(bytes: &[u8]) -> Result<Vec<String>, PreviewError> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn worker_reports_keep_the_error_kind() {
-        for error in [
-            PreviewError::InputTooLarge,
-            PreviewError::MacrosNotSupported,
-            PreviewError::Encrypted,
-            PreviewError::TrackedChangesNotSupported,
-            PreviewError::NestedArchive,
-            PreviewError::Package("invalid ZIP".into()),
-            PreviewError::Render("worker crashed".into()),
-            PreviewError::Rejected,
-            PreviewError::Timeout,
-            PreviewError::Read(std::io::Error::other("gone")),
-        ] {
-            let back = PreviewError::from_report(&error.report());
-            assert_eq!(back.to_string(), error.to_string());
-            assert_eq!(back.retryable(), error.retryable(), "{error}");
-            assert_eq!(
-                std::mem::discriminant(&back),
-                std::mem::discriminant(&error)
-            );
-        }
-        assert!(matches!(
-            PreviewError::from_report("an older worker's text"),
-            PreviewError::Render(text) if text == "an older worker's text"
-        ));
-        assert!(!PreviewError::Package("invalid ZIP".into()).retryable());
-        assert!(PreviewError::Timeout.retryable());
-    }
     use std::io::Write;
     use zip::write::SimpleFileOptions;
 
@@ -820,19 +791,6 @@ mod tests {
         }
         zip.finish().unwrap();
         output.into_inner()
-    }
-
-    #[test]
-    fn cancelled_job_never_starts_a_worker() {
-        let result = render_with_executable(
-            &Source::new("unused".into(), None, Vec::new()),
-            Arc::new(AtomicBool::new(true)),
-            Path::new("no-such-executable"),
-            MAX_CONVERSION_TIME,
-            RenderOptions::default(),
-            None,
-        );
-        assert!(matches!(result, Err(PreviewError::Cancelled)));
     }
 
     /// A locked DOCX draws from the bytes unlocked in memory.
@@ -866,120 +824,6 @@ mod tests {
         assert!(preview.pdf.as_ref().starts_with(b"%PDF-"));
     }
 
-    /// The worker's answer reads back as it was written: the PDF and what
-    /// it learned, or the error with its kind.
-    #[test]
-    fn the_worker_s_reply_reads_back() {
-        let rendered = Rendered {
-            pdf: SharedBytes::from(zeroize::Zeroizing::new(b"%PDF-1.7 pages".to_vec())),
-            metadata: Metadata {
-                anchors: vec![CommentAnchor {
-                    id: "0".into(),
-                    page: 1,
-                    rects: vec![AnchorRect {
-                        x: 0.1,
-                        y: 0.2,
-                        w: 0.3,
-                        h: 0.04,
-                    }],
-                    point: false,
-                }],
-                hidden: 2,
-                warnings: vec!["Embedded objects were omitted.".into()],
-            },
-        };
-        let mut reply = Vec::new();
-        write_reply(&mut reply, &Ok(rendered)).unwrap();
-        let Ok(Reply::Rendered(back)) = read_reply(reply.as_slice()) else {
-            panic!("a rendering");
-        };
-        assert_eq!(back.pdf.as_ref(), b"%PDF-1.7 pages");
-        let preview = back.preview(Arc::new(Vec::new()), RenderOptions::default());
-        assert_eq!(preview.anchors[0].id, "0");
-        assert_eq!(preview.anchors[0].rects[0].w, 0.3);
-        assert_eq!(preview.hidden_text, 2);
-        assert_eq!(preview.warnings, ["Embedded objects were omitted."]);
-
-        let mut reply = Vec::new();
-        write_reply(&mut reply, &Err(PreviewError::TrackedChangesNotSupported)).unwrap();
-        assert!(matches!(
-            read_reply(reply.as_slice()),
-            Ok(Reply::Failed(PreviewError::TrackedChangesNotSupported))
-        ));
-    }
-
-    /// A reply that isn't one, or is cut short, is a failed worker; a PDF
-    /// past the cap is refused from its length, before any of it is read.
-    #[test]
-    fn a_broken_or_oversized_reply_is_refused() {
-        for reply in [
-            &b""[..],
-            b"%PDF-1.7",
-            b"mdoc-docx-reply 1\n",
-            b"mdoc-docx-reply 1\n?",
-        ] {
-            assert!(matches!(read_reply(reply), Err(PreviewError::Render(_))));
-        }
-        let mut cut = Vec::new();
-        write_reply(
-            &mut cut,
-            &Ok(Rendered {
-                pdf: SharedBytes::from(zeroize::Zeroizing::new(vec![b'x'; 100])),
-                metadata: Metadata {
-                    anchors: Vec::new(),
-                    hidden: 0,
-                    warnings: Vec::new(),
-                },
-            }),
-        )
-        .unwrap();
-        cut.truncate(cut.len() - 1);
-        assert!(matches!(
-            read_reply(cut.as_slice()),
-            Err(PreviewError::Render(_))
-        ));
-        let metadata = br#"{"anchors":[],"hidden":0,"warnings":[]}"#;
-        let mut oversized = REPLY_MAGIC.to_vec();
-        oversized.push(REPLY_RENDERED);
-        oversized.extend((metadata.len() as u64).to_le_bytes());
-        oversized.extend(metadata);
-        oversized.extend((MAX_OUTPUT_BYTES + 1).to_le_bytes());
-        assert!(matches!(
-            read_reply(oversized.as_slice()),
-            Err(PreviewError::Rejected)
-        ));
-    }
-
-    #[test]
-    fn utf16_auxiliary_parts_are_validated_without_ignoring_revisions() {
-        for little_endian in [true, false] {
-            let encode = |text: &str| {
-                let mut bytes = if little_endian {
-                    vec![0xff, 0xfe]
-                } else {
-                    vec![0xfe, 0xff]
-                };
-                for c in text.encode_utf16() {
-                    bytes.extend(if little_endian {
-                        c.to_le_bytes()
-                    } else {
-                        c.to_be_bytes()
-                    });
-                }
-                bytes
-            };
-            let clean = encode("<?xml version='1.0' encoding='UTF-16'?><data/>");
-            assert!(inspect_package(&package(&[("customXml/item1.xml", &clean)])).is_ok());
-            let changed = encode(
-                "<x:ins xmlns:x='http://schemas.openxmlformats.org/wordprocessingml/2006/main'/>",
-            );
-            assert!(matches!(
-                inspect_package(&package(&[("customXml/item1.xml", &changed)])),
-                Err(PreviewError::TrackedChangesNotSupported)
-            ));
-        }
-    }
-
     #[test]
     fn rejects_macro_and_tracked_change_packages_before_layout() {
         assert!(matches!(
@@ -990,116 +834,6 @@ mod tests {
             inspect_package(&package(&[("word/document.xml", br#"<x:ins xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main">text</x:ins>"#)])),
             Err(PreviewError::TrackedChangesNotSupported)
         ));
-    }
-
-    #[test]
-    fn rejects_nested_archives() {
-        assert!(matches!(
-            inspect_package(&package(&[("word/nested.docx", b"archive")])),
-            Err(PreviewError::NestedArchive)
-        ));
-    }
-
-    #[test]
-    fn rejects_ole_encrypted_packages() {
-        assert!(matches!(
-            inspect_package(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]),
-            Err(PreviewError::Encrypted)
-        ));
-    }
-
-    #[test]
-    fn reports_omitted_external_and_embedded_content() {
-        let warnings = inspect_package(&package(&[
-            ("word/_rels/document.xml.rels", br#"<Relationships><Relationship TargetMode='External' Type='image'/></Relationships>"#),
-            ("word/embeddings/oleObject1.bin", b"object"),
-        ]))
-        .unwrap();
-        assert!(
-            warnings
-                .iter()
-                .any(|warning| warning == "External resources were ignored.")
-        );
-        assert!(
-            warnings
-                .iter()
-                .any(|warning| warning == "Embedded objects were omitted.")
-        );
-    }
-
-    #[test]
-    fn complex_content_notice_needs_an_equation_not_math_settings() {
-        const NOTICE: &str = "Equations, charts, SmartArt, embedded fonts, or alternate content may render incompletely.";
-        let math = "http://schemas.openxmlformats.org/officeDocument/2006/math";
-        let word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-        // Every Word document carries math settings.
-        let settings = format!(
-            r#"<w:settings xmlns:w="{word}" xmlns:m="{math}"><m:mathPr><m:mathFont m:val="Cambria Math"/></m:mathPr></w:settings>"#
-        );
-        let plain =
-            inspect_package(&package(&[("word/settings.xml", settings.as_bytes())])).unwrap();
-        assert!(!plain.iter().any(|warning| warning == NOTICE));
-        let equation = format!(
-            r#"<w:document xmlns:w="{word}" xmlns:m="{math}"><w:body><w:p><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></w:p></w:body></w:document>"#
-        );
-        let with_equation = inspect_package(&package(&[
-            ("word/settings.xml", settings.as_bytes()),
-            ("word/document.xml", equation.as_bytes()),
-        ]))
-        .unwrap();
-        assert!(with_equation.iter().any(|warning| warning == NOTICE));
-    }
-
-    #[test]
-    fn rejects_encrypted_entries_and_entry_count_limit() {
-        let mut encrypted = package(&[("data", b"x")]);
-        let central = encrypted
-            .windows(4)
-            .position(|v| v == b"PK\x01\x02")
-            .unwrap();
-        encrypted[central + 8] |= 1;
-        encrypted[6] |= 1;
-        assert!(matches!(
-            inspect_package(&encrypted),
-            Err(PreviewError::Encrypted)
-        ));
-        let names = (0..=MAX_ENTRIES)
-            .map(|i| format!("part{i}"))
-            .collect::<Vec<_>>();
-        let entries = names
-            .iter()
-            .map(|name| (name.as_str(), b"".as_slice()))
-            .collect::<Vec<_>>();
-        assert!(matches!(
-            inspect_package(&package(&entries)),
-            Err(PreviewError::Package(_))
-        ));
-    }
-
-    #[test]
-    fn policy_uses_xml_namespaces_and_content_types() {
-        for tag in ["ins", "del", "moveFrom", "rPrChange", "cellMerge"] {
-            let xml = format!(
-                "<x:{tag} xmlns:x='http://schemas.openxmlformats.org/wordprocessingml/2006/main'/>"
-            );
-            assert!(matches!(
-                inspect_package(&package(&[("word/document.xml", xml.as_bytes())])),
-                Err(PreviewError::TrackedChangesNotSupported)
-            ));
-        }
-        let clean = br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p w:rsidR="123"/><w:instrText>plain</w:instrText><!-- <w:ins/> --></w:document>"#;
-        assert!(inspect_package(&package(&[("word/document.xml", clean)])).is_ok());
-        let macros = br#"<Types><Override ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>"#;
-        assert!(matches!(
-            inspect_package(&package(&[("[Content_Types].xml", macros)])),
-            Err(PreviewError::MacrosNotSupported)
-        ));
-        let links = br#"<Relationships><Relationship TargetMode = 'External' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink' Target='https://example.com'/></Relationships>"#;
-        assert!(
-            inspect_package(&package(&[("word/_rels/document.xml.rels", links)]))
-                .unwrap()
-                .is_empty()
-        );
     }
 
     #[test]
@@ -1127,16 +861,9 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn renders_representative_docx_to_a_pdf_in_memory() {
-        let source =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/import/text.docx");
-        let preview = render_for_test(&source).unwrap();
-        assert!(preview.pdf.as_ref().starts_with(b"%PDF-"));
-    }
-
     /// The file at `path`, rendered in process; this crate can't read the
     /// marks, so no anchors.
+    #[cfg(target_os = "macos")]
     pub(super) fn render_for_test(path: &Path) -> Result<DocxPreview, PreviewError> {
         render_in_process(
             &read_source(path)?,

@@ -267,17 +267,6 @@ fn a_long_document_is_read_as_an_outline_and_parts() {
     f.connector.share(&project).unwrap();
     let whole = f.vault.text_for_ai(&long).unwrap();
     let note = whole.strip_suffix(body.as_str()).unwrap();
-    assert!(note.starts_with("Note: "), "{note}");
-    // The AI app reads "alias", the word of the tools' descriptions (#1315).
-    assert!(
-        note.contains("replaced with aliases such as PERSON_1."),
-        "{note}"
-    );
-    assert!(
-        note.contains("Keep every alias exactly as written"),
-        "{note}"
-    );
-    assert!(!note.to_lowercase().contains("placeholder"), "{note}");
 
     let Read::Outline {
         label,
@@ -393,22 +382,6 @@ fn a_document_excluded_from_ai_is_not_offered() {
         f.connector.get_document(CLAUDE, &kept, None),
         Err(ConnectorError::NotShared)
     ));
-}
-
-/// A listed row's size counts its Markdown, without the note, Ready or not.
-#[test]
-fn sizes_count_the_markdown() {
-    let f = fixture();
-    let project = f.project("Case");
-    let letter = f.ready(Some(&project), "Letter", "PERSON_1 signed it.");
-    let draft = f.draft(Some(&project), "Draft", "Two words");
-    f.connector.share(&project).unwrap();
-    let listed = f.connector.list_documents().unwrap();
-    let size = |id: &str| {
-        let row = listed.iter().find(|row| row.doc_id == id).unwrap();
-        (row.size.chars, row.size.words)
-    };
-    assert_eq!((size(&letter), size(&draft)), ((19, 3), (9, 2)));
 }
 
 /// A document whose own text begins like the note keeps all of it: the

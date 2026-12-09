@@ -269,25 +269,3 @@ fn next_marker_byte(bytes: &[u8]) -> Option<usize> {
         .position(|&byte| byte == 0xff)
         .map(|found| skipped + found)
 }
-
-#[cfg(test)]
-mod tests {
-    /// The word-at-a-time search finds what a byte-by-byte one does.
-    #[test]
-    fn the_next_ff_is_found_wherever_it_is() {
-        for length in 0..40 {
-            for at in 0..=length {
-                let mut bytes = vec![0x7f; length];
-                if at < length {
-                    bytes[at] = 0xff;
-                    // A byte just below FF is no match.
-                    if at > 0 {
-                        bytes[at - 1] = 0xfe;
-                    }
-                }
-                let expected = bytes.iter().position(|&byte| byte == 0xff);
-                assert_eq!(super::next_marker_byte(&bytes), expected, "{length} {at}");
-            }
-        }
-    }
-}

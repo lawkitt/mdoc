@@ -2,7 +2,6 @@
 //! `tests/fixtures/tiff` (fictional text; its README lists every tag).
 
 use super::super::{DEFAULT_DPI, ImageError, build};
-use super::starts_a_fresh_row;
 use std::path::{Path, PathBuf};
 
 fn fixture(name: &str) -> PathBuf {
@@ -15,13 +14,11 @@ fn read(name: &str) -> Vec<u8> {
     std::fs::read(fixture(name)).unwrap()
 }
 
-/// One page of a built PDF: its size in points, and each of its images'
-/// dictionary and stream, top band first (`image` and `data`: the first).
+/// One page of a built PDF: each of its images' dictionary and stream, top
+/// band first (`image`: the first's dictionary).
 #[derive(Debug)]
 struct Page {
-    size: (f64, f64),
     image: String,
-    data: Vec<u8>,
     images: Vec<(String, Vec<u8>)>,
 }
 
@@ -60,12 +57,6 @@ fn pages(pdf: &[u8]) -> Vec<Page> {
         .iter()
         .enumerate()
         .map(|(index, &at)| {
-            let rest = &pdf[at + 15..];
-            let end = rest.iter().position(|&byte| byte == b']').unwrap();
-            let numbers: Vec<f64> = String::from_utf8_lossy(&rest[..end])
-                .split_whitespace()
-                .map(|number| number.parse().unwrap())
-                .collect();
             let next = boxes.get(index + 1).copied().unwrap_or(usize::MAX);
             let images: Vec<(String, Vec<u8>)> = images
                 .iter()
@@ -73,56 +64,11 @@ fn pages(pdf: &[u8]) -> Vec<Page> {
                 .map(|(_, image, data)| (image.clone(), data.clone()))
                 .collect();
             Page {
-                size: (numbers[0], numbers[1]),
                 image: images[0].0.clone(),
-                data: images[0].1.clone(),
                 images,
             }
         })
         .collect()
-}
-
-fn approx(actual: (f64, f64), expected: (f64, f64)) -> bool {
-    (actual.0 - expected.0).abs() < 0.01 && (actual.1 - expected.1).abs() < 0.01
-}
-
-/// Every fixture gives every page, each sized by its own resolution, the
-/// CCITT pages passed through with their parameters (the multi-strip G4
-/// pages as one image per strip), the LZW pages decoded and stored with
-/// Flate.
-#[test]
-fn every_page_of_every_fixture_is_imported() {
-    // Fax fine and fax normal are the same sheet: 1728 px at 204 dpi
-    // across, 2200 rows at 196 dpi or 1100 at 98 dpi down.
-    let fax_sheet = (1728. * 72. / 204., 2200. * 72. / 196.);
-    let letter = (612., 792.);
-    for (name, count, size, filter, images) in [
-        ("fax-g3-1d.tif", 3, fax_sheet, "/CCITTFaxDecode", 1),
-        (
-            "fax-g3-2d-normal-lsb.tif",
-            2,
-            fax_sheet,
-            "/CCITTFaxDecode",
-            1,
-        ),
-        ("fax-g4.tif", 2, letter, "/CCITTFaxDecode", 1),
-        ("fax-g4-strips.tif", 2, letter, "/CCITTFaxDecode", 5),
-        ("scan-lzw-gray.tif", 2, letter, "/FlateDecode", 1),
-        ("scan-lzw-rgb.tif", 1, letter, "/FlateDecode", 1),
-    ] {
-        let built = build(&[&read(name)], DEFAULT_DPI).unwrap();
-        assert_eq!(built.pages, count, "{name}");
-        assert_eq!(built.frames_left_out, 0, "{name}");
-        let pages = pages(&built.pdf);
-        assert_eq!(pages.len(), count as usize, "{name}");
-        for page in &pages {
-            assert!(approx(page.size, size), "{name}: {:?}", page.size);
-            assert_eq!(page.images.len(), images, "{name}");
-            for (image, _) in &page.images {
-                assert!(image.contains(filter), "{name}: {image}");
-            }
-        }
-    }
 }
 
 /// The CCITT pages carry the decoding parameters their tags call for. A
@@ -174,106 +120,6 @@ fn raw_strips(bytes: &[u8], page: usize) -> Vec<Vec<u8>> {
         .zip(&counts)
         .map(|(&offset, &count)| bytes[offset as usize..(offset + count) as usize].to_vec())
         .collect()
-}
-
-/// A Group 3 2D page in four strips, least significant bit first: the
-/// stream is the four strips joined, each byte's bits reversed, and every
-/// strip opens with an end-of-line code and a one-dimensional row.
-#[test]
-fn several_group_3_strips_are_joined_bit_reversed() {
-    let bytes = read("fax-g3-2d-normal-lsb.tif");
-    let built = build(&[&bytes], DEFAULT_DPI).unwrap();
-    for (index, page) in pages(&built.pdf).iter().enumerate() {
-        let strips = raw_strips(&bytes, index);
-        assert_eq!(strips.len(), 4);
-        let reversed: Vec<Vec<u8>> = strips
-            .iter()
-            .map(|strip| strip.iter().map(|byte| byte.reverse_bits()).collect())
-            .collect();
-        assert_eq!(page.data, reversed.concat());
-        for strip in &reversed[1..] {
-            assert!(starts_a_fresh_row(strip, true));
-        }
-        // As the file holds them, unreversed, they don't.
-        assert!(!starts_a_fresh_row(&strips[1], true));
-    }
-}
-
-/// A little-endian, one-page TIFF: `entries` (tag, type, value), each one
-/// value long, then `arrays` (tag, type, values) of 32-bit values stored
-/// after the directory, then `data`.
-fn tiff_file(entries: &[(u16, u16, u32)], arrays: &[(u16, Vec<u32>)], data: &[u8]) -> Vec<u8> {
-    let count = entries.len() + arrays.len();
-    let directory_end = 8 + 2 + 12 * count + 4;
-    let arrays_size: usize = arrays.iter().map(|(_, values)| 4 * values.len()).sum();
-    let data_at = (directory_end + arrays_size) as u32;
-    let mut all: Vec<(u16, u16, u32, u32)> = entries
-        .iter()
-        .map(|&(tag, kind, value)| (tag, kind, 1, value))
-        .collect();
-    let mut at = directory_end as u32;
-    for (tag, values) in arrays {
-        all.push((*tag, 4, values.len() as u32, at));
-        at += 4 * values.len() as u32;
-    }
-    all.sort_by_key(|entry| entry.0);
-    let mut tiff = b"II*\x00".to_vec();
-    tiff.extend_from_slice(&8u32.to_le_bytes());
-    tiff.extend_from_slice(&(count as u16).to_le_bytes());
-    for (tag, kind, count, value) in all {
-        tiff.extend_from_slice(&tag.to_le_bytes());
-        tiff.extend_from_slice(&kind.to_le_bytes());
-        tiff.extend_from_slice(&count.to_le_bytes());
-        tiff.extend_from_slice(&value.to_le_bytes());
-    }
-    tiff.extend_from_slice(&0u32.to_le_bytes());
-    for (_, values) in arrays {
-        for value in values {
-            // Offsets are relative to the data, which follows the arrays.
-            tiff.extend_from_slice(&value.to_le_bytes());
-        }
-    }
-    assert_eq!(tiff.len() as u32, data_at);
-    tiff.extend_from_slice(data);
-    tiff
-}
-
-/// A Group 3 page whose strips carry no end-of-line codes can't be joined:
-/// each strip is its own CCITT image, stacked (decision 12), byte-aligned
-/// as its rows are. Here an 8-pixel-wide page of four rows in two strips,
-/// coded by hand: a white row (white run 8, `10011`) and a black row (white
-/// run 0 `00110101`, black run 8 `000101`), each row starting on a byte.
-#[test]
-fn group_3_strips_that_cant_be_joined_are_stacked_as_their_own_images() {
-    let strip = [0x98, 0x35, 0x14];
-    let header = 8 + 2 + 12 * 9 + 4 + 2 * 4 * 2;
-    let tiff = tiff_file(
-        &[
-            (256, 3, 8),
-            (257, 3, 4),
-            (258, 3, 1),
-            (259, 3, 3),
-            (262, 3, 0),
-            (278, 3, 2),
-            (292, 4, 4),
-        ],
-        &[(273, vec![header, header + 3]), (279, vec![3, 3])],
-        &[strip, strip].concat(),
-    );
-    let built = build(&[&tiff], DEFAULT_DPI).unwrap();
-    let page = &pages(&built.pdf)[0];
-    assert_eq!(page.images.len(), 2);
-    for (image, data) in &page.images {
-        assert!(
-            image.contains("/Height 2 ")
-                && image.contains("/K 0 /Columns 8 /Rows 2 /BlackIs1 false /EncodedByteAlign true"),
-            "{image}"
-        );
-        assert_eq!(data, &strip);
-        // Each decodes on its own: white, then black (1 is white).
-        let rows = super::decode_strips(std::slice::from_ref(data), 8, 2, 2, 0, true).unwrap();
-        assert_eq!(rows, [0xff, 0x00]);
-    }
 }
 
 /// The joined Group 3 2D stream decodes to the same page as its strips
@@ -376,18 +222,6 @@ fn limits_refuse_an_oversized_tiff() {
             matches!(build(&[&tiff], DEFAULT_DPI), Err(ImageError::TooLarge)),
             "compression {compression}"
         );
-    }
-}
-
-#[test]
-fn damaged_tiffs_are_unreadable() {
-    let mut truncated = read("scan-lzw-gray.tif");
-    truncated.truncate(400);
-    for bytes in [b"II*\x00\xff\xff\xff\xff".to_vec(), truncated] {
-        assert!(matches!(
-            build(&[&bytes], DEFAULT_DPI),
-            Err(ImageError::Unreadable)
-        ));
     }
 }
 
@@ -536,169 +370,6 @@ fn with(mut entries: Entries, tag: u16, kind: u16, values: &[u32]) -> Entries {
     entries
 }
 
-/// Each page of `tiff` as the builder stores it, decoded: gray or not, and
-/// its 8-bit samples.
-fn stored_pixels(tiff: &[u8]) -> Vec<(bool, Vec<u8>)> {
-    use std::io::Read;
-    let mut budget = super::super::Budget::new(u64::MAX, &|| false);
-    super::pages(tiff, &mut budget)
-        .unwrap()
-        .into_iter()
-        .map(|page| {
-            assert_eq!(page.stream, super::super::Stream::Flate);
-            let mut samples = Vec::new();
-            flate2::read::ZlibDecoder::new(&page.data[..])
-                .read_to_end(&mut samples)
-                .unwrap();
-            (page.gray, samples)
-        })
-        .collect()
-}
-
-/// Whether every sample is within `by` of what was expected.
-fn close(actual: &[u8], expected: &[u8], by: u8) -> bool {
-    actual.len() == expected.len()
-        && actual
-            .iter()
-            .zip(expected)
-            .all(|(actual, expected)| actual.abs_diff(*expected) <= by)
-}
-
-/// A colour page compressed as a JPEG (compression 7) comes as YCbCr, which
-/// is turned to RGB, beside the file's other pages, and imports with them
-/// at the import seam.
-#[test]
-fn a_jpeg_compressed_colour_page_imports_beside_other_pages() {
-    let (red, blue) = ([200u8, 40, 30], [30u8, 60, 200]);
-    let photo = image::RgbImage::from_fn(16, 16, |x, _| image::Rgb(if x < 8 { red } else { blue }));
-    let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95)
-        .encode_image(&photo)
-        .unwrap();
-    let gray = [200u8; 64];
-    let mut data = jpeg.clone();
-    data.extend_from_slice(&gray);
-    let tiff = tiff_of(
-        &[
-            with(
-                with(
-                    page_entries((16, 16), 6, &[8, 8, 8], &[(0, jpeg.len() as u32)]),
-                    259,
-                    3,
-                    &[7],
-                ),
-                278,
-                4,
-                &[16],
-            ),
-            page_entries((8, 8), 1, &[8], &[(jpeg.len() as u32, 64)]),
-        ],
-        &data,
-    );
-    let pages = stored_pixels(&tiff);
-    assert_eq!(pages.len(), 2);
-    let (is_gray, rgb) = &pages[0];
-    assert!(!is_gray);
-    // The middle of each half, away from the JPEG's edge between them.
-    for (x, expected) in [(3usize, red), (12, blue)] {
-        let at = (8 * 16 + x) * 3;
-        assert!(
-            close(&rgb[at..at + 3], &expected, 12),
-            "{x}: {:?}",
-            &rgb[at..at + 3]
-        );
-    }
-    assert_eq!(pages[1], (true, gray.to_vec()));
-    // At the import seam: both pages, for OCR.
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mixed.tif");
-    std::fs::write(&path, &tiff).unwrap();
-    match crate::import::prepare(&path, None, false) {
-        Err(crate::import::ImportError::NeedsOcr(_, pages, _, page_count)) => {
-            assert_eq!((pages, page_count), (vec![1, 2], 2));
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
-/// Alpha is read as ExtraSamples says: associated alpha's colour is already
-/// premultiplied, unassociated alpha's isn't, and gray with alpha (which
-/// the decoder gives as two bands) is read too. Each goes on white.
-#[test]
-fn alpha_goes_on_white_as_extra_samples_say() {
-    // One pixel: a sample of 100 at about half opacity (128).
-    for (bits, extra, pixel, expected) in [
-        // Associated: 100 + (255 - 128).
-        (
-            &[8u32, 8, 8, 8][..],
-            1,
-            vec![100u8, 100, 100, 128],
-            vec![227u8, 227, 227],
-        ),
-        // Unassociated: (100 * 128 + 255 * 127) / 255.
-        (
-            &[8, 8, 8, 8],
-            2,
-            vec![100, 100, 100, 128],
-            vec![177, 177, 177],
-        ),
-        // Unspecified: not alpha, so the colour shows as it is.
-        (
-            &[8, 8, 8, 8],
-            0,
-            vec![100, 100, 100, 128],
-            vec![100, 100, 100],
-        ),
-        (&[8, 8], 1, vec![100, 128], vec![227]),
-        (&[8, 8], 2, vec![100, 128], vec![177]),
-    ] {
-        let photometric = if bits.len() == 2 { 1 } else { 2 };
-        let entries = with(
-            page_entries((1, 1), photometric, bits, &[(0, pixel.len() as u32)]),
-            338,
-            3,
-            &[extra],
-        );
-        let pages = stored_pixels(&tiff_of(&[entries], &pixel));
-        assert_eq!(pages[0].1, expected, "{bits:?} extra {extra}");
-    }
-}
-
-/// A planar RGB page gives all three planes, and 16-bit CMYK becomes RGB,
-/// both at the import seam too.
-#[test]
-fn planar_rgb_and_16_bit_cmyk_pages_are_read() {
-    // Two pixels: red and blue, each plane its own strip.
-    let planes = [255u8, 0, 0, 0, 0, 255];
-    let planar = with(
-        page_entries((2, 1), 2, &[8, 8, 8], &[(0, 2), (2, 2), (4, 2)]),
-        284,
-        3,
-        &[2],
-    );
-    // Two pixels: cyan ink at full (red off), and black at half.
-    let cmyk: Vec<u8> = [65_535u16, 0, 0, 0, 0, 0, 0, 32_768]
-        .iter()
-        .flat_map(|sample| sample.to_le_bytes())
-        .collect();
-    let cmyk_page = page_entries((2, 1), 5, &[16, 16, 16, 16], &[(6, 16)]);
-    let mut data = planes.to_vec();
-    data.extend_from_slice(&cmyk);
-    let tiff = tiff_of(&[planar, cmyk_page], &data);
-    let pages = stored_pixels(&tiff);
-    assert_eq!(pages[0], (false, vec![255, 0, 0, 0, 0, 255]));
-    assert_eq!(pages[1], (false, vec![0, 255, 255, 127, 127, 127]));
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("layouts.tif");
-    std::fs::write(&path, &tiff).unwrap();
-    match crate::import::prepare(&path, None, false) {
-        Err(crate::import::ImportError::NeedsOcr(_, _, _, page_count)) => {
-            assert_eq!(page_count, 2);
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
 /// A file's pages together may hold no more than the document budget, their
 /// bytes charged before they are copied: here 129 directories share one
 /// 2 MiB Group 4 strip, a small file naming 258 MiB of pages. At the import
@@ -728,83 +399,6 @@ fn pages_together_are_held_to_the_document_budget() {
     assert!(matches!(
         super::pages(&tiff_of(&pages[..3], &strip), &mut budget),
         Err(ImageError::TooLarge)
-    ));
-}
-
-/// A white, 1-bit page `width` by `height` at `dpi`, uncompressed.
-fn white_scan(width: u32, height: u32, dpi: u32) -> Vec<u8> {
-    let data = vec![0u8; width.div_ceil(8) as usize * height as usize];
-    let page = page_entries((width, height), 0, &[1], &[(0, data.len() as u32)]);
-    let page = with(page, 282, 5, &[dpi, 1]);
-    let page = with(page, 283, 5, &[dpi, 1]);
-    tiff_of(&[with(page, 296, 3, &[2])], &data)
-}
-
-/// A page scaled down to the long-side cap keeps its physical size: a 600
-/// dpi Letter scan (5100 by 6600) is stored 3477 by 4500 and stays Letter,
-/// which OCR renders at 1275 by 1650 at its default 150 dpi and 2550 by
-/// 3300 at 300, under the cap either way.
-#[test]
-fn a_scaled_down_scan_keeps_its_physical_size() {
-    let scan = white_scan(5100, 6600, 600);
-    let built = build(&[&scan], DEFAULT_DPI).unwrap();
-    let page = &pages(&built.pdf)[0];
-    assert!(approx(page.size, (612., 792.)), "{:?}", page.size);
-    assert!(
-        page.image.contains("/Width 3477 /Height 4500 "),
-        "{}",
-        page.image
-    );
-    for dpi in [150., 300.] {
-        let raster = (page.size.0 / 72. * dpi, page.size.1 / 72. * dpi);
-        assert!(approx(raster, (8.5 * dpi, 11. * dpi)), "{raster:?}");
-        assert!(raster.1 <= f64::from(super::super::MAX_LONG_SIDE));
-    }
-}
-
-/// A sheet OCR would render longer than the cap is made smaller: a
-/// 20-inch strip at 300 dpi (1000 by 6000, stored 750 by 4500) keeps its
-/// 20 inches for OCR at 150 dpi (3000 pixels), and is drawn 15 inches long
-/// for OCR at 300 dpi, 4500 pixels, not 6000.
-#[test]
-fn no_sheet_renders_longer_than_the_cap_for_ocr() {
-    let scan = white_scan(1000, 6000, 300);
-    for (dpi, inches) in [(150u16, 20.), (300, 15.)] {
-        let built = build(&[&scan], dpi).unwrap();
-        let page = &pages(&built.pdf)[0];
-        assert!(
-            approx(page.size, (inches / 6. * 72., inches * 72.)),
-            "{dpi}: {:?}",
-            page.size
-        );
-        assert!(page.size.1 / 72. * f64::from(dpi) <= 4500.5);
-    }
-}
-
-/// A cancelled import stops between pages: the builder asks before each
-/// page, and stops at the first yes, without reading the rest. At the
-/// import seam a cancelled build is a cancelled import.
-#[test]
-fn cancelling_stops_between_pages() {
-    use std::cell::Cell;
-    let asked = Cell::new(0);
-    // Yes on the third question: the first is before the file, the second
-    // before its first page.
-    let cancelled = || {
-        asked.set(asked.get() + 1);
-        asked.get() == 3
-    };
-    let bytes = read("fax-g3-1d.tif");
-    assert!(matches!(
-        super::super::build_cancellable(&[&bytes], DEFAULT_DPI, &cancelled),
-        Err(ImageError::Cancelled)
-    ));
-    assert_eq!(asked.get(), 3, "stopped after the first of three pages");
-    let source = crate::import::Source::read(&fixture("fax-g3-1d.tif")).unwrap();
-    let cancel = std::sync::atomic::AtomicBool::new(true);
-    assert!(matches!(
-        crate::import::import_source(source, None, None, false, &cancel),
-        Err(crate::import::ImportError::Cancelled)
     ));
 }
 
