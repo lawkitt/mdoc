@@ -30,7 +30,7 @@ too.
 
 **The repository gate.** Before a PR is ready, run `just lint` and the tests
 of what it changes (the profile's `gate` below). A slow test is a bug to
-fix, not a limit to raise; tests never retry.
+fix, not a limit to raise; tests never retry, except the iOS smoke set once.
 
 ## Docs
 
@@ -46,17 +46,17 @@ choices. [privacy.md](privacy.md) is for users.
   rejected option, or why code that looks wrong is right. A line that
   restates code, tests, lint, config or `just --list` is a *cache*: it goes
   stale, so delete it. History lives in git, PRs and issues.
-- **Specs: test or delete.** One rule per bullet, with at most one "because"
-  clause, paths only where an agent must go, and no narration. A rule about
-  privacy, document loss or detection quality that a test can pin becomes
-  that test and leaves the spec; no other rule becomes a test, and a
-  behaviour the code already shows leaves.
+- **Specs hold what the code can't show.** One rule per bullet, with at
+  most one "because" clause, paths only where an agent must go, and no
+  narration. A rule about privacy, document loss or detection quality that
+  a test can pin becomes that test and leaves the spec; no other rule
+  becomes a test, and a behaviour the code already shows leaves.
 - **ADRs** record a choice that is hard to reverse, surprising without
   context and the result of a real trade-off. Template: title;
   `Status: Accepted, YYYY-MM-DD.`; Why; Rejected; Revisit when. A change
   rewrites the ADR in place; numbering follows [adr/README.md](adr/README.md).
-- **Comments** give a non-obvious why in their own words. Decision numbers
-  and the story of how code got here belong in git.
+- **Comments** give a non-obvious why in their own words, without decision
+  numbers or history.
 - **CONTEXT.md** keeps a term only if it fixes a word users see, forbids a
   synonym, or names a domain idea with no type in the code.
 - Grills decide product questions only (what users see, data formats,
@@ -125,9 +125,8 @@ module's header says what it owns.
 - A refactor preserves behaviour; anything a user can observe needs its own
   decision. Judge it by clearer ownership, explicit effects and measured
   cost; file size alone never justifies a split.
-- UI tests boot through the real tab shell with production dependencies
-  and deterministic fixtures, never real downloads, and cover only what the
-  real UI shows.
+- Desktop flow tests boot through the real tab shell with production
+  dependencies and deterministic fixtures, never real downloads.
 - A closed tab or stale completion never changes another tab or frees a
   running worker's slot.
 
@@ -135,14 +134,15 @@ module's header says what it owns.
 `just lint` fails when `Cargo.lock` isn't what cargo resolves from it. An
 exact pin carries its reason in a comment. Bump `dirs`, `aes-gcm` and
 `docxide-pdf` deliberately, one PR each, checking their paths, Vault files
-and the preview corpus. Never change global Cargo configuration. Never
-distribute local user-provided fixtures.
+and the preview corpus. Leave global Cargo configuration alone (other
+projects share it), and never distribute local user-provided fixtures (they
+may hold real names).
 
 **Native checks.** Appearance, shortcuts, IME, accessibility, GPU
 presentation and installers need a native run by agents in the PR, on both
 platforms. A manual row covers only what no test, render or CI can, and is
-run, tested or dropped each release. A slow check is dropped or cheapened,
-never tests for leaked or wrongly restored names
+run, tested or dropped each release. A slow check is dropped or cheapened
+unless it guards leaked or wrongly restored names
 ([#1492](https://github.com/lawkitt/mdoc/issues/1492)).
 
 **Tests and OS services.** A test never asks the OS's security or identity
@@ -176,8 +176,8 @@ Bash 3.2 compatible for macOS's `/bin/bash`.
 - A change to a shared type, record format or core API has one owner on
   one branch and lands as a few large PRs, reviewed by area; other lanes
   take only independent work. A hub runs at most 3 lanes.
-- A test quarantined by [ci.md](specs/ci.md#quarantine) gets an issue. The
-  list is capped at 16: adding a test means fixing or deleting one
+- The [quarantine](specs/ci.md#quarantine) list is capped at 16: adding a
+  test means fixing or deleting one
   ([#1264](https://github.com/lawkitt/mdoc/issues/1264)).
 
 **Profile.** The maintainer's `fleet` tools read this block; change it
@@ -198,9 +198,9 @@ gate = ["just lint", "cargo nextest run -p <each changed crate>"]
 merge_queue = true
 checks = ["lint (ubuntu)", "merge-gate"]
 rules = [
-  "Write no test unless the change touches a name leak, document or Vault loss, detection quality on a fixture, or a bug a user could hit (failing-first). Go through a public surface (an exported FFI object, `Vault`, `recognition::proposals`, a fixture, the real tab shell); never assert private items, intermediate state, call order, counters, copy, sizes or old formats. A review finding gets a test only on those grounds.",
-  "No new UI test or snapshot. What users see goes in a headless scene (desktop) or the agent's GUI or simulator check; keyboard, IME, appearance and accessibility too. The iOS smoke set holds at most 8 UI tests: adding one removes one.",
-  "Never run the app against the real profile (`~/Library/Application Support/mdoc`, `%LOCALAPPDATA%\\mdoc`) or touch the real Keychain key; tests use injected stores, and a GUI row runs a debug build with `MDOC_DEV_PROFILE=<new scratch folder>`.",
+  "Write no test unless the change touches a name leak, document or Vault loss, detection quality on a fixture, or a bug a user could hit (failing-first). Go through a public surface (an exported FFI object, `Vault`, `recognition::proposals`, a fixture, the real tab shell); never assert private items, intermediate state, call order, counters, copy, sizes or old formats. A review finding gets a test only on those grounds. Why: tests of internals broke on every refactor and caught no bug.",
+  "No new UI test or snapshot. What users see goes in a headless scene (desktop) or the agent's GUI or simulator check; keyboard, IME, appearance and accessibility too. The iOS smoke set holds at most 8 UI tests: adding one removes one. Why: UI tests and snapshots froze layouts and took most of the CI time.",
+  "Never run the app against the real profile (`~/Library/Application Support/mdoc`, `%LOCALAPPDATA%\\mdoc`) or touch the real Keychain key; tests use injected stores, and a GUI row runs a debug build with `MDOC_DEV_PROFILE=<new scratch folder>`. Why: that profile holds the maintainer's real documents and names.",
   "Stop and report to the hub before adding a dependency, vendoring code, patching `vendor/` or a GPUI platform crate, or editing outside the item's area.",
   "Android code is frozen while its CI is paused (#1610): stop and report to the hub before editing `apps/android/**` or `scripts/android/**`.",
 ]
@@ -224,7 +224,7 @@ fragment = "only for a change users can see: add `changes/{slug}.md`, or `change
 [ci]
 scarce = { macos = { slots = 5, labels = ["macos-26", "xcode-27"] } }
 shadow = "they pass a shadow run on `ci-shadow/main/<name>` before the hub enqueues them (`docs/specs/ci.md`, Changing CI). A change that adds or alters a red path also needs a deliberately broken twin that must fail. Delete both branches afterwards."
-targets = "Since the rollout (#1611 merged, 2026-12-06T08:06:48Z): `scripts/ci/ci-stats.sh --since 2026-12-06T08:06:48Z` gives a core change's queue median of 30 minutes or less, and no failed `merge-gate` status on a queue commit in that window names `no macOS runner` (read every one, not only the script's drop summary, which leaves out drops the PR also caused); missing either at the 2026-12-20 check narrows the iOS UI shards a core change runs (#1609)."
+targets = "Since the rollout (#1611 merged, 2026-12-06T08:06:48Z): `scripts/ci/ci-stats.sh --since 2026-12-06T08:06:48Z` gives a core change's queue median of 30 minutes or less, and no failed `merge-gate` status on a queue commit in that window names `no macOS runner` (read every one, not only the script's drop summary, which leaves out drops the PR also caused); the maintainer reviews both at the 2026-12-20 check."
 runners = { windows = '`fleet run windows -- powershell -NoProfile -Command "Get-Content E:\ci\out\queue-windows\status.txt"`: its `heartbeat:` line is from the last 5 minutes and it has no `offline:` line' }
 notes = [
   "`docs/specs/ci.md` has a 500-word ceiling (docs-lint; count with `LC_ALL=en_US.UTF-8`): make room by tightening lines that restate the code, never by raising it.",
