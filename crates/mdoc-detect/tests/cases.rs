@@ -1,6 +1,7 @@
 //! The rule pack's detection cases: each `cases/*.toml` case's text, with
 //! the model's spans if any, through `recognition::proposals`, against what
-//! the user should be shown. One `[[case]]` per check:
+//! the user should be shown. Each file is one `case = [...]` array, a case
+//! per line, an inline table of:
 //!
 //! - `text`: the source;
 //! - `model`: the model's spans, `[label, text]`, the text found at its
@@ -159,7 +160,7 @@ fn read(path: &Path) -> Result<Vec<Case>, String> {
     table
         .get("case")
         .and_then(Value::as_array)
-        .ok_or(format!("{file}: no [[case]]"))?
+        .ok_or(format!("{file}: no case array"))?
         .iter()
         .enumerate()
         .map(|(index, value)| {

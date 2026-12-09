@@ -1,479 +1,165 @@
 # A person's surname or titled name proposed as an organization, words
 # glued onto a name, and Russian initials' forms (#503, #489, #793, #387).
 
-# #503: a surname the model proposes as an organization is the person where
-# the document gives a person that surname: a person span, a title before it
-# there or anywhere, or a full name; and a full name proposed as an
-# organization is the person too. Every mention follows the wording.
-
-[[case]]
-text = "Talwen Ostrander said the plan failed. Later Ostrander confirmed it, and Ostrander left."
-model = [["person", "Talwen Ostrander"], ["organization", "Ostrander", 1]]
-expect = [["Talwen Ostrander", "PERSON"], ["Ostrander", "PERSON"], ["Ostrander", "PERSON"]]
-
-# The full name itself as an organization, later.
-[[case]]
-text = "Talwen Ostrander said the plan failed. The memo of Talwen Ostrander was late."
-model = [["person", "Talwen Ostrander"], ["organization", "Talwen Ostrander", 1]]
-expect = [["Talwen Ostrander", "PERSON"], ["Talwen Ostrander", "PERSON"]]
-
-# A signature in capitals.
-[[case]]
-text = "Dear Congressman Iver Stroud: we write again.\n\nSTROUD, Chair"
-model = [["person", "Iver Stroud"], ["organization", "STROUD"]]
-expect = [["Iver Stroud", "PERSON"], ["STROUD", "PERSON"]]
-
-# A title before the surname, here or elsewhere.
-[[case]]
-text = "Senator Quillfeather spoke first. Then Quillfeather sat down."
-model = [["organization", "Quillfeather"]]
-expect = [["Quillfeather", "PERSON"], ["Quillfeather", "PERSON"]]
-
-[[case]]
-text = "The bill passed. Sen. Quillfeather voted for it."
-model = [["organization", "Quillfeather"]]
-expect = [["Quillfeather", "PERSON"]]
-
-# The title inside the model's span.
-[[case]]
-text = "Dr. Pellow examined the claimant on 3 May."
-model = [["organization", "Dr. Pellow"]]
-expect = [["Pellow", "PERSON"]]
-
-[[case]]
-text = "Dr Pellow examined the claimant on 3 May."
-model = [["organization", "Dr Pellow"]]
-expect = [["Pellow", "PERSON"]]
-
-[[case]]
-text = "The hearing before Judge Marrow was short."
-model = [["organization", "Judge Marrow"]]
-expect = [["Marrow", "PERSON"]]
-
-[[case]]
-text = "One report came from HHJ Penrow in March."
-model = [["organization", "HHJ Penrow"]]
-expect = [["Penrow", "PERSON"]]
-
-# A defined short name right after the full name.
-[[case]]
-text = "The trustee, Petra Vandermeer (“Vandermeer”), will reply."
-model = [["person", "Petra Vandermeer"], ["organization", "Vandermeer", 1]]
-expect = [["Petra Vandermeer", "PERSON"], ["Vandermeer", "PERSON"]]
-
-# An address is no company: a state's code after a town's comma reads as "Co"
-# no more, so the titled surname is the person, and its mentions follow; the
-# town stays in the address.
-[[case]]
-text = "Senator Hartrow testified.\nMail: Hartrow, CO 80501.\nHartrow objected."
-model = [["organization", "Hartrow"]]
-expect = [["Hartrow", "PERSON"], ["Hartrow, CO 80501", "ADDRESS"], ["Hartrow", "PERSON"]]
-
-# So is a state's code in brackets.
-[[case]]
-text = "Senator Hartrow testified.\nMailing location: (Hartrow, CO)\nHartrow objected."
-model = [["organization", "Hartrow"]]
-expect = [["Hartrow", "PERSON"], ["Hartrow", "PERSON"], ["Hartrow", "PERSON"]]
-
-# #503: surnames listed after a plural title are each a person, whether the
-# model gave each one or one span over the list.
-
-[[case]]
-text = "Senators Quillfeather, Brannock and Ostley voted against it."
-model = [["organization", "Quillfeather"], ["organization", "Brannock"], ["organization", "Ostley"]]
-expect = [["Quillfeather", "PERSON"], ["Brannock", "PERSON"], ["Ostley", "PERSON"]]
-
-[[case]]
-text = "Senators Quillfeather, Brannock and Ostley voted against it."
-model = [["organization", "Quillfeather, Brannock and Ostley"]]
-expect = [["Quillfeather", "PERSON"], ["Brannock", "PERSON"], ["Ostley", "PERSON"]]
-
-[[case]]
-text = "Signatories: Quillfeather, Brannock, Ostley."
-model = [["organization", "Brannock"]]
-expect = [["Brannock", "PERSON"]]
-
-[[case]]
-text = "The bill passed. Senators Quillfeather and Brannock objected."
-model = [["person", "Senators Quillfeather and Brannock"]]
-expect = [["Quillfeather", "PERSON"], ["Brannock", "PERSON"]]
-
-# A person's span with a comma alone may be surname first.
-[[case]]
-text = "Witnesses: Brannock, Ivo gave evidence on oath."
-model = [["person", "Brannock, Ivo"]]
-expect = [["Brannock, Ivo", "PERSON"]]
-
-# A list heading over a company's short name: the firm signs, so the model's
-# organization stays whole, as a lone surname would.
-[[case]]
-text = "Hartrow and Vensel LLP signed below.\nSignatories: Hartrow and Vensel"
-model = [["organization", "Hartrow and Vensel LLP"], ["organization", "Hartrow and Vensel", 1]]
-expect = [["Hartrow and Vensel LLP", "ORG"], ["Hartrow and Vensel", "ORG"]]
-
-# A comma before the legal form: the list is still the firm's short name, with
-# no model span over the firm's whole name; the wording spreads to the firm's
-# name too.
-[[case]]
-text = "Hartrow and Vensel, LLP signed.\nSignatories: Hartrow and Vensel"
-model = [["organization", "Hartrow and Vensel"]]
-expect = [["Hartrow and Vensel", "ORG"], ["Hartrow and Vensel", "ORG"]]
-
-# The firm's address after its form's own comma leaves the form.
-[[case]]
-text = "Hartrow and Vensel, LLP, 18 Alder Road\nSignatories: Hartrow and Vensel"
-model = [["organization", "Hartrow and Vensel"]]
-expect = [["Hartrow and Vensel", "ORG"], ["Hartrow and Vensel", "ORG"]]
-
-# The model's span over the heading too: the firm's short name stays one
-# organization, the heading outside.
-[[case]]
-text = "Hartrow and Vensel LLP signed.\nSignatories: Hartrow and Vensel"
-model = [["organization", "Hartrow and Vensel LLP"], ["organization", "Signatories: Hartrow and Vensel"]]
-expect = [["Hartrow and Vensel LLP", "ORG"], ["Hartrow and Vensel", "ORG"]]
-
-# A comma and "Co." still make a company's short name: that name alone stays
-# an organization.
-[[case]]
-text = "Hartrow, Co. signed.\nSignatories: Hartrow and Vensel"
-model = [["organization", "Hartrow and Vensel"]]
-expect = [["Hartrow", "ORG"], ["Hartrow", "ORG"], ["Vensel", "PERSON"]]
-
-# A company holding one surname of a people list keeps only that name an
-# organization: the rest of the list are people.
-[[case]]
-text = "Hartrow Holdings Ltd appealed.\nSenators Hartrow and Vensel opposed it."
-model = [["organization", "Hartrow Holdings Ltd"], ["organization", "Hartrow and Vensel"]]
-expect = [["Hartrow Holdings Ltd", "ORG"], ["Hartrow", "ORG"], ["Vensel", "PERSON"]]
-
-# No plural title: a company's list stays.
-[[case]]
-text = "Clients: Kestrel, Pellam and Quenby renewed."
-model = [["organization", "Kestrel"]]
-expect = [["Kestrel", "ORG"]]
-
-# #503: the guards. A company named after a person, with a legal form or a
-# body word, stays a company, and so does a bare surname such a company of the
-# document holds (its short name); a prize or an act named after a person is
-# no surname; a title alone and a party code stay unmarked; an unknown
-# one-word organization stays.
-
-[[case]]
-text = "Talwen Ostrander founded Ostrander Holdings Ltd in 2001."
-model = [["person", "Talwen Ostrander"], ["organization", "Ostrander Holdings Ltd"]]
-expect = [["Talwen Ostrander", "PERSON"], ["Ostrander Holdings Ltd", "ORG"]]
-
-[[case]]
-text = "Talwen Ostrander chairs the Ostrander Foundation board."
-model = [["person", "Talwen Ostrander"], ["organization", "Ostrander Foundation"]]
-expect = [["Talwen Ostrander", "PERSON"], ["Ostrander Foundation", "ORG"]]
-
-[[case]]
-text = "Talwen Ostrander left Ostrander Holdings Ltd. Ostrander then sold its shares."
-model = [["person", "Talwen Ostrander"], ["organization", "Ostrander Holdings Ltd"], ["organization", "Ostrander", 2]]
-expect = [["Talwen Ostrander", "PERSON"], ["Ostrander Holdings Ltd", "ORG"], ["Ostrander", "ORG"]]
-
-[[case]]
-text = "Talwen Pellow won the Pellow Prize twice."
-model = [["person", "Talwen Pellow"], ["organization", "Pellow Prize"]]
-expect = [["Talwen Pellow", "PERSON"], ["Pellow Prize", "ORG"]]
-
-[[case]]
-text = "The Kestrel board met. Kestrel then issued shares."
-model = [["organization", "Kestrel"]]
-expect = [["Kestrel", "ORG"], ["Kestrel", "ORG"]]
-
-[[case]]
-text = "Mrs Edda Brannock (C2) gave evidence, and C2 was cross-examined."
-model = [["person", "Edda Brannock"], ["organization", "C2"]]
-expect = [["Edda Brannock", "PERSON"]]
-
-# A surname the document writes with a legal form after it is the company's
-# short name.
-[[case]]
-text = "Edda Ostley wrote. Later Ostley paid, as Ostley Ltd must."
-model = [["person", "Edda Ostley"], ["organization", "Ostley", 1]]
-expect = [["Edda Ostley", "PERSON"], ["Ostley", "ORG"], ["Ostley", "ORG"]]
-
-# #503: a cited case's party stays as a citation leaves it, whichever category
-# the model gave the surname (#561 is separate).
-
-[[case]]
-text = "Talwen Pellow wrote to us. See Ostrand v. Pellow, 12 F.4th 345 (9th Cir. 2031)."
-model = [["person", "Talwen Pellow"], ["person", "Pellow", 1]]
-expect = [["Talwen Pellow", "PERSON"], ["Pellow", "PERSON"]]
-
-[[case]]
-text = "Talwen Pellow wrote to us. See Ostrand v. Pellow, 12 F.4th 345 (9th Cir. 2031)."
-model = [["person", "Talwen Pellow"], ["organization", "Pellow", 1]]
-expect = [["Talwen Pellow", "PERSON"], ["Pellow", "PERSON"]]
-
-# #503: a title alone is no person's name, whatever follows it elsewhere.
-
-[[case]]
-text = "The Senator spoke, and Senator Quillfeather answered."
-model = [["organization", "Senator"]]
-expect = [["Senator", "ORG"], ["Senator", "ORG"]]
-
-# #503: a noun glued after a person's name stays outside it, and a
-# post-nominal does too; as an organization, only where the document names the
-# person. A company's own name with a legal form stays.
-
-[[case]]
-text = "Talwen Pellow spoke. The Pellow family agreed."
-model = [["person", "Talwen Pellow"], ["organization", "Pellow family"]]
-expect = [["Talwen Pellow", "PERSON"], ["Pellow", "PERSON"]]
-
-[[case]]
-text = "Talwen Pellow spoke. The Pellow family agreed."
-model = [["person", "Talwen Pellow"], ["person", "Pellow family"]]
-expect = [["Talwen Pellow", "PERSON"], ["Pellow", "PERSON"]]
-
-[[case]]
-text = "Iver Ostrander ran, and the Ostrander campaign spent little."
-model = [["person", "Iver Ostrander"], ["organization", "the Ostrander campaign"]]
-expect = [["Iver Ostrander", "PERSON"], ["Ostrander", "PERSON"]]
-
-[[case]]
-text = "Dr. Pellow keeps the samples in the Pellow laboratory."
-model = [["person", "Pellow"], ["organization", "Pellow laboratory"]]
-expect = [["Pellow", "PERSON"], ["Pellow", "PERSON"]]
-
-[[case]]
-text = "Professor Ostrander moved the Ostrander Lab to the north wing."
-model = [["person", "Ostrander"], ["organization", "Ostrander Lab"]]
-expect = [["Ostrander", "PERSON"], ["Ostrander", "PERSON"]]
-
-[[case]]
-text = "The samples went to Ashby Kestrel Site for testing."
-model = [["person", "Ashby Kestrel Site"]]
-expect = [["Ashby Kestrel", "PERSON"]]
-
-[[case]]
-text = "Report signed by Darren Holt M.D. on Friday."
-model = [["person", "Darren Holt M.D."]]
-expect = [["Darren Holt", "PERSON"]]
-
-[[case]]
-text = "Report signed by Darren Holt, Ph.D. on Friday."
-model = [["person", "Darren Holt, Ph.D."]]
-expect = [["Darren Holt", "PERSON"]]
-
-# No person of that name: no person is made of it.
-[[case]]
-text = "The Kestrel campaign spent little."
-model = [["organization", "Kestrel campaign"]]
-expect = []
-
-[[case]]
-text = "Ivo Kestrel joined Kestrel Labs Inc in May."
-model = [["person", "Ivo Kestrel"], ["organization", "Kestrel Labs Inc"]]
-expect = [["Ivo Kestrel", "PERSON"], ["Kestrel Labs Inc", "ORG"]]
-
-# #503: junk before a name and a caption's given name: a title with a pleading
-# line number between, and an all-capitals given name the model left out; a
-# role there stays outside.
-
-[[case]]
-text = "the statement of former President 21 Quillfeather was read"
-model = [["person", "former President 21 Quillfeather"]]
-expect = [["Quillfeather", "PERSON"]]
-
-[[case]]
-text = "PLAINTIFF SIGNE ODEGAARD\nv.\nKESTREL HOLDINGS LLC"
-model = [["person", "ODEGAARD"], ["organization", "KESTREL HOLDINGS LLC"]]
-expect = [["SIGNE ODEGAARD", "PERSON"], ["KESTREL HOLDINGS LLC", "ORG"]]
-
-[[case]]
-text = "JOEL VANCE, Defendant."
-model = [["person", "VANCE"]]
-expect = [["JOEL VANCE", "PERSON"]]
-
-[[case]]
-text = "PLAINTIFF ODEGAARD\nDEPUTY VANCE"
-model = [["person", "ODEGAARD"], ["person", "VANCE"]]
-expect = [["ODEGAARD", "PERSON"], ["VANCE", "PERSON"]]
-
-# #503, #793: Russian initials' forms: glued to the surname, after a double
-# surname, after a role, and a verb or preposition glued before them outside,
-# as a person or an organization.
-
-[[case]]
-text = "Расписку составила Т.Т.Колобова в тот же день."
-model = [["person", "Т.Т."]]
-expect = [["Т.Т.Колобова", "PERSON"]]
-
-[[case]]
-text = "Расписка: Ростов-Кедров Т.Т., подпись."
-expect = [["Ростов-Кедров Т.Т.", "PERSON"]]
-
-[[case]]
-text = "Дело рассмотрела судья Л. Н. Кедрина единолично."
-expect = [["Л. Н. Кедрина", "PERSON"]]
-
-[[case]]
-text = "Обязать Е. Р. вернуть ключи до 1 мая."
-model = [["person", "Обязать Е. Р."]]
-expect = [["Е. Р.", "PERSON"]]
-
-# The initials left grow to the surname after them.
-[[case]]
-text = "Обязать Е. Р. Тулину вернуть ключи."
-model = [["person", "Обязать Е. Р."]]
-expect = [["Е. Р. Тулину", "PERSON"]]
-
-[[case]]
-text = "Иск к Е. Р. удовлетворить полностью."
-model = [["organization", "к Е. Р."]]
-expect = [["Е. Р.", "PERSON"]]
-
-[[case]]
-text = "Иск к Е. Р. Тулиной удовлетворить."
-model = [["organization", "к Е. Р."]]
-expect = [["Е. Р. Тулиной", "PERSON"]]
-
-# A surname in -ть before initials is no verb: it stays after a role, surname
-# first and mid-sentence, and the model's organization is never cut to the
-# initials.
-[[case]]
-text = "Свидетель Белоть Е. Р. подписал."
-model = [["person", "Белоть Е. Р."]]
-expect = [["Белоть Е. Р.", "PERSON"]]
-
-[[case]]
-text = "Белоть Е. Р. подписал расписку."
-model = [["person", "Белоть Е. Р."]]
-expect = [["Белоть Е. Р.", "PERSON"]]
-
-[[case]]
-text = "Расписку вчера подписал Дремоть Е. Р. при свидетелях."
-model = [["person", "Е. Р."]]
-expect = [["Дремоть Е. Р.", "PERSON"]]
-
-[[case]]
-text = "Иск к Белоть Е. Р. удовлетворить."
-model = [["organization", "Белоть Е. Р."]]
-expect = [["Белоть Е. Р.", "ORG"]]
-
-# Any operative verb of a court order stays outside, whether the model gave
-# the initials alone, the verb with them as a person, or as an organization.
-[[case]]
-text = "Выдать Е. Р. копию решения."
-model = [["person", "Е. Р."]]
-expect = [["Е. Р.", "PERSON"]]
-
-[[case]]
-text = "Выплатить Е. Р. Тулиной компенсацию."
-model = [["person", "Е. Р."]]
-expect = [["Е. Р. Тулиной", "PERSON"]]
-
-[[case]]
-text = "Возместить Е. Р. расходы."
-model = [["person", "Возместить Е. Р."]]
-expect = [["Е. Р.", "PERSON"]]
-
-[[case]]
-text = "Зачесть Е. Р. срок содержания."
-model = [["organization", "Зачесть Е. Р."]]
-expect = [["Е. Р.", "PERSON"]]
-
-# A place before initials is no double surname.
-[[case]]
-text = "г. Санкт-Петербург Т.Т. Колобова"
-expect = []
-
-# #503: a Russian surname with initials the model gave as a person and an
-# organization at once is the person (initials are a person's, guide rule 1),
-# before or after the surname, glued or spaced, a hyphenated surname too. A
-# company's name with initials-like letters stays a company, and an
-# organization alone stays as the model gave it (an entrepreneur's rule
-# decides that, `people.rs`).
-
-[[case]]
-text = "Акт подписал Корнев-Ясный Д.Д., а затем ушёл."
-model = [["person", "Корнев-Ясный Д.Д.", 0, 0.5], ["organization", "Корнев-Ясный Д.Д.", 0, 0.8]]
-expect = [["Корнев-Ясный Д.Д.", "PERSON"]]
-
-[[case]]
-text = "Акт подписала Д. А. Мирошина в тот же день."
-model = [["person", "Д. А. Мирошина", 0, 0.5], ["organization", "Д. А. Мирошина", 0, 0.8]]
-expect = [["Д. А. Мирошина", "PERSON"]]
-
-[[case]]
-text = "Акт подписала Д.А.Мирошина в тот же день."
-model = [["person", "Д.А.Мирошина", 0, 0.5], ["organization", "Д.А.Мирошина", 0, 0.8]]
-expect = [["Д.А.Мирошина", "PERSON"]]
-
-# A company: its legal form and quotes keep it an organization, spaces inside
-# the quotes too.
-[[case]]
-text = "Поставщик ООО «Р.Р. Групп» отгрузил товар."
-model = [["person", "Р.Р. Групп", 0, 0.5], ["organization", "Р.Р. Групп", 0, 0.8]]
-expect = [["ООО «Р.Р. Групп»", "ORG"]]
-
-[[case]]
-text = "Поставщик ООО « Д.А. Сухов » отгрузил товар."
-model = [["person", "Д.А. Сухов", 0, 0.5], ["organization", "Д.А. Сухов", 0, 0.8]]
-expect = [["ООО « Д.А. Сухов »", "ORG"]]
-
-[[case]]
-text = "Акт подписал Корнев-Ясный Д.Д., а затем ушёл."
-model = [["organization", "Корнев-Ясный Д.Д."]]
-expect = [["Корнев-Ясный Д.Д.", "ORG"]]
-
-[[case]]
-text = "Поставщик ООО «Р.Р. Групп» отгрузил товар."
-model = [["organization", "ООО «Р.Р. Групп»"]]
-expect = [["ООО «Р.Р. Групп»", "ORG"]]
-
-[[case]]
-text = "Поставщик ООО «Р.Р. Групп» отгрузил товар."
-model = [["organization", "Р.Р. Групп"]]
-expect = [["ООО «Р.Р. Групп»", "ORG"]]
-
-# #503: bare initials the model left unmarked are the person the document
-# names with those initials and a surname; initials no person of the document
-# has stay unmarked.
-
-[[case]]
-text = "Обязать Д. А. Сухову вернуть ключи. Требования к Д. А. в остальной части оставить."
-model = [["person", "Д. А. Сухову"]]
-expect = [["Д. А. Сухову", "PERSON"], ["Д. А.", "PERSON"]]
-
-[[case]]
-text = "Расписку дал Сухов Д.А., а позже к Д.А. претензий не было."
-model = [["person", "Сухов Д.А."]]
-expect = [["Сухов Д.А.", "PERSON"], ["Д.А.", "PERSON"]]
-
-# Other initials: no person of the document has them.
-[[case]]
-text = "Обязать Д. А. Сухову вернуть ключи. Требования к В. Г. оставить."
-model = [["person", "Д. А. Сухову"]]
-expect = [["Д. А. Сухову", "PERSON"]]
-
-# A company's quoted initials, a country's abbreviation after a label's colon
-# and a list of letters are no person.
-[[case]]
-text = "Сухов Д.А. подписал. Поставщик ООО «Д.А.» оплатил счёт."
-model = [["person", "Сухов Д.А."]]
-expect = [["Сухов Д.А.", "PERSON"]]
-
-[[case]]
-text = "Морозов Р.Ф. подписал.\nкод страны: Р.Ф."
-model = [["person", "Морозов Р.Ф."]]
-expect = [["Морозов Р.Ф.", "PERSON"]]
-
-[[case]]
-text = "Сухов А.Б. подписал.\nперечень букв: А.Б., В.Г."
-model = [["person", "Сухов А.Б."]]
-expect = [["Сухов А.Б.", "PERSON"]]
-
-[[case]]
-text = "Сухов А.Б. подписал.\nперечень букв к А.Б. и В.Г. приложен."
-model = [["person", "Сухов А.Б."]]
-expect = [["Сухов А.Б.", "PERSON"]]
-
-# No known person with initials: nothing is added.
-[[case]]
-text = "Требования к Д. А. оставить без рассмотрения."
-expect = []
+case = [
+  # #503: a surname the model proposes as an organization is the person where
+  # the document gives a person that surname: a person span, a title before it
+  # there or anywhere, or a full name; and a full name proposed as an
+  # organization is the person too. Every mention follows the wording.
+  { text = "Talwen Ostrander said the plan failed. Later Ostrander confirmed it, and Ostrander left.", model = [["person", "Talwen Ostrander"], ["organization", "Ostrander", 1]], expect = [["Talwen Ostrander", "PERSON"], ["Ostrander", "PERSON"], ["Ostrander", "PERSON"]] },
+  # The full name itself as an organization, later.
+  { text = "Talwen Ostrander said the plan failed. The memo of Talwen Ostrander was late.", model = [["person", "Talwen Ostrander"], ["organization", "Talwen Ostrander", 1]], expect = [["Talwen Ostrander", "PERSON"], ["Talwen Ostrander", "PERSON"]] },
+  # A signature in capitals.
+  { text = "Dear Congressman Iver Stroud: we write again.\n\nSTROUD, Chair", model = [["person", "Iver Stroud"], ["organization", "STROUD"]], expect = [["Iver Stroud", "PERSON"], ["STROUD", "PERSON"]] },
+  # A title before the surname, here or elsewhere.
+  { text = "Senator Quillfeather spoke first. Then Quillfeather sat down.", model = [["organization", "Quillfeather"]], expect = [["Quillfeather", "PERSON"], ["Quillfeather", "PERSON"]] },
+  { text = "The bill passed. Sen. Quillfeather voted for it.", model = [["organization", "Quillfeather"]], expect = [["Quillfeather", "PERSON"]] },
+  # The title inside the model's span.
+  { text = "Dr. Pellow examined the claimant on 3 May.", model = [["organization", "Dr. Pellow"]], expect = [["Pellow", "PERSON"]] },
+  { text = "Dr Pellow examined the claimant on 3 May.", model = [["organization", "Dr Pellow"]], expect = [["Pellow", "PERSON"]] },
+  { text = "The hearing before Judge Marrow was short.", model = [["organization", "Judge Marrow"]], expect = [["Marrow", "PERSON"]] },
+  { text = "One report came from HHJ Penrow in March.", model = [["organization", "HHJ Penrow"]], expect = [["Penrow", "PERSON"]] },
+  # A defined short name right after the full name.
+  { text = "The trustee, Petra Vandermeer (“Vandermeer”), will reply.", model = [["person", "Petra Vandermeer"], ["organization", "Vandermeer", 1]], expect = [["Petra Vandermeer", "PERSON"], ["Vandermeer", "PERSON"]] },
+  # An address is no company: a state's code after a town's comma reads as
+  # "Co" no more, so the titled surname is the person, and its mentions
+  # follow; the town stays in the address.
+  { text = "Senator Hartrow testified.\nMail: Hartrow, CO 80501.\nHartrow objected.", model = [["organization", "Hartrow"]], expect = [["Hartrow", "PERSON"], ["Hartrow, CO 80501", "ADDRESS"], ["Hartrow", "PERSON"]] },
+  # So is a state's code in brackets.
+  { text = "Senator Hartrow testified.\nMailing location: (Hartrow, CO)\nHartrow objected.", model = [["organization", "Hartrow"]], expect = [["Hartrow", "PERSON"], ["Hartrow", "PERSON"], ["Hartrow", "PERSON"]] },
+
+  # #503: surnames listed after a plural title are each a person, whether the
+  # model gave each one or one span over the list.
+  { text = "Senators Quillfeather, Brannock and Ostley voted against it.", model = [["organization", "Quillfeather"], ["organization", "Brannock"], ["organization", "Ostley"]], expect = [["Quillfeather", "PERSON"], ["Brannock", "PERSON"], ["Ostley", "PERSON"]] },
+  { text = "Senators Quillfeather, Brannock and Ostley voted against it.", model = [["organization", "Quillfeather, Brannock and Ostley"]], expect = [["Quillfeather", "PERSON"], ["Brannock", "PERSON"], ["Ostley", "PERSON"]] },
+  { text = "Signatories: Quillfeather, Brannock, Ostley.", model = [["organization", "Brannock"]], expect = [["Brannock", "PERSON"]] },
+  { text = "The bill passed. Senators Quillfeather and Brannock objected.", model = [["person", "Senators Quillfeather and Brannock"]], expect = [["Quillfeather", "PERSON"], ["Brannock", "PERSON"]] },
+  # A person's span with a comma alone may be surname first.
+  { text = "Witnesses: Brannock, Ivo gave evidence on oath.", model = [["person", "Brannock, Ivo"]], expect = [["Brannock, Ivo", "PERSON"]] },
+  # A list heading over a company's short name: the firm signs, so the model's
+  # organization stays whole, as a lone surname would.
+  { text = "Hartrow and Vensel LLP signed below.\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel LLP"], ["organization", "Hartrow and Vensel", 1]], expect = [["Hartrow and Vensel LLP", "ORG"], ["Hartrow and Vensel", "ORG"]] },
+  # A comma before the legal form: the list is still the firm's short name,
+  # with no model span over the firm's whole name; the wording spreads to the
+  # firm's name too.
+  { text = "Hartrow and Vensel, LLP signed.\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel"]], expect = [["Hartrow and Vensel", "ORG"], ["Hartrow and Vensel", "ORG"]] },
+  # The firm's address after its form's own comma leaves the form.
+  { text = "Hartrow and Vensel, LLP, 18 Alder Road\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel"]], expect = [["Hartrow and Vensel", "ORG"], ["Hartrow and Vensel", "ORG"]] },
+  # The model's span over the heading too: the firm's short name stays one
+  # organization, the heading outside.
+  { text = "Hartrow and Vensel LLP signed.\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel LLP"], ["organization", "Signatories: Hartrow and Vensel"]], expect = [["Hartrow and Vensel LLP", "ORG"], ["Hartrow and Vensel", "ORG"]] },
+  # A comma and "Co." still make a company's short name: that name alone stays
+  # an organization.
+  { text = "Hartrow, Co. signed.\nSignatories: Hartrow and Vensel", model = [["organization", "Hartrow and Vensel"]], expect = [["Hartrow", "ORG"], ["Hartrow", "ORG"], ["Vensel", "PERSON"]] },
+  # A company holding one surname of a people list keeps only that name an
+  # organization: the rest of the list are people.
+  { text = "Hartrow Holdings Ltd appealed.\nSenators Hartrow and Vensel opposed it.", model = [["organization", "Hartrow Holdings Ltd"], ["organization", "Hartrow and Vensel"]], expect = [["Hartrow Holdings Ltd", "ORG"], ["Hartrow", "ORG"], ["Vensel", "PERSON"]] },
+  # No plural title: a company's list stays.
+  { text = "Clients: Kestrel, Pellam and Quenby renewed.", model = [["organization", "Kestrel"]], expect = [["Kestrel", "ORG"]] },
+
+  # #503: the guards. A company named after a person, with a legal form or a
+  # body word, stays a company, and so does a bare surname such a company of
+  # the document holds (its short name); a prize or an act named after a
+  # person is no surname; a title alone and a party code stay unmarked; an
+  # unknown one-word organization stays.
+  { text = "Talwen Ostrander founded Ostrander Holdings Ltd in 2001.", model = [["person", "Talwen Ostrander"], ["organization", "Ostrander Holdings Ltd"]], expect = [["Talwen Ostrander", "PERSON"], ["Ostrander Holdings Ltd", "ORG"]] },
+  { text = "Talwen Ostrander chairs the Ostrander Foundation board.", model = [["person", "Talwen Ostrander"], ["organization", "Ostrander Foundation"]], expect = [["Talwen Ostrander", "PERSON"], ["Ostrander Foundation", "ORG"]] },
+  { text = "Talwen Ostrander left Ostrander Holdings Ltd. Ostrander then sold its shares.", model = [["person", "Talwen Ostrander"], ["organization", "Ostrander Holdings Ltd"], ["organization", "Ostrander", 2]], expect = [["Talwen Ostrander", "PERSON"], ["Ostrander Holdings Ltd", "ORG"], ["Ostrander", "ORG"]] },
+  { text = "Talwen Pellow won the Pellow Prize twice.", model = [["person", "Talwen Pellow"], ["organization", "Pellow Prize"]], expect = [["Talwen Pellow", "PERSON"], ["Pellow Prize", "ORG"]] },
+  { text = "The Kestrel board met. Kestrel then issued shares.", model = [["organization", "Kestrel"]], expect = [["Kestrel", "ORG"], ["Kestrel", "ORG"]] },
+  { text = "Mrs Edda Brannock (C2) gave evidence, and C2 was cross-examined.", model = [["person", "Edda Brannock"], ["organization", "C2"]], expect = [["Edda Brannock", "PERSON"]] },
+  # A surname the document writes with a legal form after it is the company's
+  # short name.
+  { text = "Edda Ostley wrote. Later Ostley paid, as Ostley Ltd must.", model = [["person", "Edda Ostley"], ["organization", "Ostley", 1]], expect = [["Edda Ostley", "PERSON"], ["Ostley", "ORG"], ["Ostley", "ORG"]] },
+
+  # #503: a cited case's party stays as a citation leaves it, whichever
+  # category the model gave the surname (#561 is separate).
+  { text = "Talwen Pellow wrote to us. See Ostrand v. Pellow, 12 F.4th 345 (9th Cir. 2031).", model = [["person", "Talwen Pellow"], ["person", "Pellow", 1]], expect = [["Talwen Pellow", "PERSON"], ["Pellow", "PERSON"]] },
+  { text = "Talwen Pellow wrote to us. See Ostrand v. Pellow, 12 F.4th 345 (9th Cir. 2031).", model = [["person", "Talwen Pellow"], ["organization", "Pellow", 1]], expect = [["Talwen Pellow", "PERSON"], ["Pellow", "PERSON"]] },
+
+  # #503: a title alone is no person's name, whatever follows it elsewhere.
+  { text = "The Senator spoke, and Senator Quillfeather answered.", model = [["organization", "Senator"]], expect = [["Senator", "ORG"], ["Senator", "ORG"]] },
+
+  # #503: a noun glued after a person's name stays outside it, and a
+  # post-nominal does too; as an organization, only where the document names
+  # the person. A company's own name with a legal form stays.
+  { text = "Talwen Pellow spoke. The Pellow family agreed.", model = [["person", "Talwen Pellow"], ["organization", "Pellow family"]], expect = [["Talwen Pellow", "PERSON"], ["Pellow", "PERSON"]] },
+  { text = "Talwen Pellow spoke. The Pellow family agreed.", model = [["person", "Talwen Pellow"], ["person", "Pellow family"]], expect = [["Talwen Pellow", "PERSON"], ["Pellow", "PERSON"]] },
+  { text = "Iver Ostrander ran, and the Ostrander campaign spent little.", model = [["person", "Iver Ostrander"], ["organization", "the Ostrander campaign"]], expect = [["Iver Ostrander", "PERSON"], ["Ostrander", "PERSON"]] },
+  { text = "Dr. Pellow keeps the samples in the Pellow laboratory.", model = [["person", "Pellow"], ["organization", "Pellow laboratory"]], expect = [["Pellow", "PERSON"], ["Pellow", "PERSON"]] },
+  { text = "Professor Ostrander moved the Ostrander Lab to the north wing.", model = [["person", "Ostrander"], ["organization", "Ostrander Lab"]], expect = [["Ostrander", "PERSON"], ["Ostrander", "PERSON"]] },
+  { text = "The samples went to Ashby Kestrel Site for testing.", model = [["person", "Ashby Kestrel Site"]], expect = [["Ashby Kestrel", "PERSON"]] },
+  { text = "Report signed by Darren Holt M.D. on Friday.", model = [["person", "Darren Holt M.D."]], expect = [["Darren Holt", "PERSON"]] },
+  { text = "Report signed by Darren Holt, Ph.D. on Friday.", model = [["person", "Darren Holt, Ph.D."]], expect = [["Darren Holt", "PERSON"]] },
+  # No person of that name: no person is made of it.
+  { text = "The Kestrel campaign spent little.", model = [["organization", "Kestrel campaign"]], expect = [] },
+  { text = "Ivo Kestrel joined Kestrel Labs Inc in May.", model = [["person", "Ivo Kestrel"], ["organization", "Kestrel Labs Inc"]], expect = [["Ivo Kestrel", "PERSON"], ["Kestrel Labs Inc", "ORG"]] },
+
+  # #503: junk before a name and a caption's given name: a title with a
+  # pleading line number between, and an all-capitals given name the model
+  # left out; a role there stays outside.
+  { text = "the statement of former President 21 Quillfeather was read", model = [["person", "former President 21 Quillfeather"]], expect = [["Quillfeather", "PERSON"]] },
+  { text = "PLAINTIFF SIGNE ODEGAARD\nv.\nKESTREL HOLDINGS LLC", model = [["person", "ODEGAARD"], ["organization", "KESTREL HOLDINGS LLC"]], expect = [["SIGNE ODEGAARD", "PERSON"], ["KESTREL HOLDINGS LLC", "ORG"]] },
+  { text = "JOEL VANCE, Defendant.", model = [["person", "VANCE"]], expect = [["JOEL VANCE", "PERSON"]] },
+  { text = "PLAINTIFF ODEGAARD\nDEPUTY VANCE", model = [["person", "ODEGAARD"], ["person", "VANCE"]], expect = [["ODEGAARD", "PERSON"], ["VANCE", "PERSON"]] },
+
+  # #503, #793: Russian initials' forms: glued to the surname, after a double
+  # surname, after a role, and a verb or preposition glued before them
+  # outside, as a person or an organization.
+  { text = "Расписку составила Т.Т.Колобова в тот же день.", model = [["person", "Т.Т."]], expect = [["Т.Т.Колобова", "PERSON"]] },
+  { text = "Расписка: Ростов-Кедров Т.Т., подпись.", expect = [["Ростов-Кедров Т.Т.", "PERSON"]] },
+  { text = "Дело рассмотрела судья Л. Н. Кедрина единолично.", expect = [["Л. Н. Кедрина", "PERSON"]] },
+  { text = "Обязать Е. Р. вернуть ключи до 1 мая.", model = [["person", "Обязать Е. Р."]], expect = [["Е. Р.", "PERSON"]] },
+  # The initials left grow to the surname after them.
+  { text = "Обязать Е. Р. Тулину вернуть ключи.", model = [["person", "Обязать Е. Р."]], expect = [["Е. Р. Тулину", "PERSON"]] },
+  { text = "Иск к Е. Р. удовлетворить полностью.", model = [["organization", "к Е. Р."]], expect = [["Е. Р.", "PERSON"]] },
+  { text = "Иск к Е. Р. Тулиной удовлетворить.", model = [["organization", "к Е. Р."]], expect = [["Е. Р. Тулиной", "PERSON"]] },
+  # A surname in -ть before initials is no verb: it stays after a role,
+  # surname first and mid-sentence, and the model's organization is never cut
+  # to the initials.
+  { text = "Свидетель Белоть Е. Р. подписал.", model = [["person", "Белоть Е. Р."]], expect = [["Белоть Е. Р.", "PERSON"]] },
+  { text = "Белоть Е. Р. подписал расписку.", model = [["person", "Белоть Е. Р."]], expect = [["Белоть Е. Р.", "PERSON"]] },
+  { text = "Расписку вчера подписал Дремоть Е. Р. при свидетелях.", model = [["person", "Е. Р."]], expect = [["Дремоть Е. Р.", "PERSON"]] },
+  { text = "Иск к Белоть Е. Р. удовлетворить.", model = [["organization", "Белоть Е. Р."]], expect = [["Белоть Е. Р.", "ORG"]] },
+  # Any operative verb of a court order stays outside, whether the model gave
+  # the initials alone, the verb with them as a person, or as an organization.
+  { text = "Выдать Е. Р. копию решения.", model = [["person", "Е. Р."]], expect = [["Е. Р.", "PERSON"]] },
+  { text = "Выплатить Е. Р. Тулиной компенсацию.", model = [["person", "Е. Р."]], expect = [["Е. Р. Тулиной", "PERSON"]] },
+  { text = "Возместить Е. Р. расходы.", model = [["person", "Возместить Е. Р."]], expect = [["Е. Р.", "PERSON"]] },
+  { text = "Зачесть Е. Р. срок содержания.", model = [["organization", "Зачесть Е. Р."]], expect = [["Е. Р.", "PERSON"]] },
+  # A place before initials is no double surname.
+  { text = "г. Санкт-Петербург Т.Т. Колобова", expect = [] },
+
+  # #503: a Russian surname with initials the model gave as a person and an
+  # organization at once is the person (initials are a person's, guide rule
+  # 1), before or after the surname, glued or spaced, a hyphenated surname
+  # too. A company's name with initials-like letters stays a company, and an
+  # organization alone stays as the model gave it (an entrepreneur's rule
+  # decides that, `people.rs`).
+  { text = "Акт подписал Корнев-Ясный Д.Д., а затем ушёл.", model = [["person", "Корнев-Ясный Д.Д.", 0, 0.5], ["organization", "Корнев-Ясный Д.Д.", 0, 0.8]], expect = [["Корнев-Ясный Д.Д.", "PERSON"]] },
+  { text = "Акт подписала Д. А. Мирошина в тот же день.", model = [["person", "Д. А. Мирошина", 0, 0.5], ["organization", "Д. А. Мирошина", 0, 0.8]], expect = [["Д. А. Мирошина", "PERSON"]] },
+  { text = "Акт подписала Д.А.Мирошина в тот же день.", model = [["person", "Д.А.Мирошина", 0, 0.5], ["organization", "Д.А.Мирошина", 0, 0.8]], expect = [["Д.А.Мирошина", "PERSON"]] },
+  # A company: its legal form and quotes keep it an organization, spaces
+  # inside the quotes too.
+  { text = "Поставщик ООО «Р.Р. Групп» отгрузил товар.", model = [["person", "Р.Р. Групп", 0, 0.5], ["organization", "Р.Р. Групп", 0, 0.8]], expect = [["ООО «Р.Р. Групп»", "ORG"]] },
+  { text = "Поставщик ООО « Д.А. Сухов » отгрузил товар.", model = [["person", "Д.А. Сухов", 0, 0.5], ["organization", "Д.А. Сухов", 0, 0.8]], expect = [["ООО « Д.А. Сухов »", "ORG"]] },
+  { text = "Акт подписал Корнев-Ясный Д.Д., а затем ушёл.", model = [["organization", "Корнев-Ясный Д.Д."]], expect = [["Корнев-Ясный Д.Д.", "ORG"]] },
+  { text = "Поставщик ООО «Р.Р. Групп» отгрузил товар.", model = [["organization", "ООО «Р.Р. Групп»"]], expect = [["ООО «Р.Р. Групп»", "ORG"]] },
+  { text = "Поставщик ООО «Р.Р. Групп» отгрузил товар.", model = [["organization", "Р.Р. Групп"]], expect = [["ООО «Р.Р. Групп»", "ORG"]] },
+
+  # #503: bare initials the model left unmarked are the person the document
+  # names with those initials and a surname; initials no person of the
+  # document has stay unmarked.
+  { text = "Обязать Д. А. Сухову вернуть ключи. Требования к Д. А. в остальной части оставить.", model = [["person", "Д. А. Сухову"]], expect = [["Д. А. Сухову", "PERSON"], ["Д. А.", "PERSON"]] },
+  { text = "Расписку дал Сухов Д.А., а позже к Д.А. претензий не было.", model = [["person", "Сухов Д.А."]], expect = [["Сухов Д.А.", "PERSON"], ["Д.А.", "PERSON"]] },
+  # Other initials: no person of the document has them.
+  { text = "Обязать Д. А. Сухову вернуть ключи. Требования к В. Г. оставить.", model = [["person", "Д. А. Сухову"]], expect = [["Д. А. Сухову", "PERSON"]] },
+  # A company's quoted initials, a country's abbreviation after a label's
+  # colon and a list of letters are no person.
+  { text = "Сухов Д.А. подписал. Поставщик ООО «Д.А.» оплатил счёт.", model = [["person", "Сухов Д.А."]], expect = [["Сухов Д.А.", "PERSON"]] },
+  { text = "Морозов Р.Ф. подписал.\nкод страны: Р.Ф.", model = [["person", "Морозов Р.Ф."]], expect = [["Морозов Р.Ф.", "PERSON"]] },
+  { text = "Сухов А.Б. подписал.\nперечень букв: А.Б., В.Г.", model = [["person", "Сухов А.Б."]], expect = [["Сухов А.Б.", "PERSON"]] },
+  { text = "Сухов А.Б. подписал.\nперечень букв к А.Б. и В.Г. приложен.", model = [["person", "Сухов А.Б."]], expect = [["Сухов А.Б.", "PERSON"]] },
+  # No known person with initials: nothing is added.
+  { text = "Требования к Д. А. оставить без рассмотрения.", expect = [] },
+]
