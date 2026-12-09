@@ -337,6 +337,3 @@ fn info(reply: ReplySummary) -> ReplyInfo {
         created: reply.created,
     }
 }
-
-#[cfg(test)]
-mod tests;

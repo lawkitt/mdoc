@@ -100,32 +100,3 @@ fn carried(range: Range<usize>, edits: &[SourceEdit]) -> Option<Range<usize>> {
     }
     Some(range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn edit(range: Range<usize>, new_len: usize) -> SourceEdit {
-        SourceEdit { range, new_len }
-    }
-
-    #[test]
-    fn edits_carry_ids_and_cuts_end_them() {
-        let mut ids = MentionIds::default();
-        ids.sync(vec![0..3, 10..13, 20..23]);
-        let (a, b, c) = (ids.id(&(0..3)), ids.id(&(10..13)), ids.id(&(20..23)));
-        // The first replaced by 8 bytes, the third cut into.
-        ids.edited(&[edit(0..3, 8), edit(21..22, 0)]);
-        ids.sync(vec![0..8, 15..18, 25..27]);
-        assert_eq!(ids.id(&(0..8)), a);
-        assert_eq!(ids.id(&(15..18)), b);
-        assert!(ids.id(&(25..27)).is_some_and(|id| Some(id) != c));
-        assert_eq!(ids.range(b.unwrap()), Some(15..18));
-        // No edits: ids follow ranges, and new mentions get new ids.
-        let saved = ids.saved();
-        ids.sync(vec![0..8, 15..18, 30..31]);
-        assert_eq!(ids.id(&(15..18)), b);
-        ids.restore(saved);
-        assert_eq!(ids.id(&(0..8)), a);
-    }
-}

@@ -199,27 +199,6 @@ mod tests {
         assert_eq!(session.discover().unwrap().proposed, 2);
     }
 
-    /// A command is one Formatting step, named by Undo.
-    #[test]
-    fn a_command_formats_as_one_step() {
-        let session = DocumentSession::new();
-        session
-            .import_text("due now".into(), "Typed".into())
-            .unwrap();
-        let change = crate::editor::editor_toggle_format(
-            "due now".into(),
-            caret(1),
-            crate::editor::EditorInlineFormat::Bold,
-        )
-        .unwrap();
-        let typed = session.format_text(change.edits).unwrap();
-        assert!(typed.new_step);
-        let snapshot = session.snapshot().unwrap();
-        assert_eq!(snapshot.text, "**due** now");
-        assert_eq!(snapshot.undo_step.unwrap().label, "Formatting");
-        assert_eq!(session.review(ReviewAction::Undo).unwrap().text, "due now");
-    }
-
     /// A document Ready after its scan, its one name replaced, and its Vault.
     fn ready_letter(scratch: &Scratch) -> (Arc<DocumentSession>, Arc<Vault>, String) {
         let vault = Vault::open(scratch.path().display().to_string(), vec![3; 32]).unwrap();

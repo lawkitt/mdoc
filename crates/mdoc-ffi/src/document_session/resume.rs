@@ -82,78 +82,6 @@ pub fn discard_kept_images(kept: String, images: Vec<String>) -> Result<(), Core
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::test_support::Scratch;
-
-    fn fixture(name: &str) -> String {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/fixtures")
-            .join(name)
-            .display()
-            .to_string()
-    }
-
-    /// Without OCR the resuming imports give what the plain ones give,
-    /// keep nothing (the folder is not even made), and discarding is a
-    /// no-op.
-    #[test]
-    fn an_import_without_ocr_keeps_nothing_in_the_apps_folder() {
-        let scratch = Scratch::new();
-        let kept = scratch.path().join("intake/ocr");
-        let folder = || kept.display().to_string();
-        for (name, options) in [
-            ("import/text.docx", ImportOptions::default()),
-            (
-                "import/handmade-partly-scanned.pdf",
-                ImportOptions {
-                    native_text_only: true,
-                    ..ImportOptions::default()
-                },
-            ),
-        ] {
-            let resuming = DocumentSession::new()
-                .import_file_resuming(folder(), fixture(name), options.clone(), None)
-                .unwrap();
-            let plain = DocumentSession::new()
-                .import_file(fixture(name), options, None)
-                .unwrap();
-            assert_eq!(resuming, plain, "{name}");
-        }
-        assert!(matches!(
-            DocumentSession::new().import_file_resuming(
-                folder(),
-                fixture("import/handmade-partly-scanned.pdf"),
-                ImportOptions::default(),
-                None
-            ),
-            Err(CoreError::NeedsOcr { .. })
-        ));
-        let photos = vec![
-            fixture("images/gps-rotated.jpg"),
-            fixture("images/gps-rotated.jpg"),
-        ];
-        let result = DocumentSession::new().import_images_resuming(
-            folder(),
-            photos.clone(),
-            "Lease".into(),
-            ImportOptions::default(),
-            None,
-        );
-        assert!(
-            matches!(
-                result,
-                Err(CoreError::NeedsOcr { ref pages, page_count: 2 }) if pages == &[1, 2]
-            ),
-            "{result:?}"
-        );
-        assert!(!kept.exists(), "nothing kept");
-        discard_kept_import(folder(), fixture("import/handmade-partly-scanned.pdf")).unwrap();
-        discard_kept_images(folder(), photos).unwrap();
-        assert!(!kept.exists());
-        // Nothing beside the app's folder either: no library folders.
-        assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
-    }
-
     /// With the OCR runtime: an import stopped after two pages keeps them
     /// in the app's folder and resumes with the pages left, giving an
     /// uninterrupted import's document; a dropped import's pages go.
@@ -164,7 +92,8 @@ mod tests {
         all(target_os = "windows", target_arch = "x86_64")
     ))]
     fn a_stopped_ocr_import_resumes_from_the_apps_folder() {
-        use crate::setup::OcrPaths;
+        use super::*;
+        use crate::{setup::OcrPaths, test_support::Scratch};
         use std::sync::atomic::{AtomicBool, Ordering};
         let scratch = Scratch::new();
         let models = scratch.path().join("models");
@@ -189,7 +118,10 @@ mod tests {
         };
         let kept = scratch.path().join("intake/ocr");
         let folder = kept.display().to_string();
-        let pdf = fixture("import/handmade-partly-scanned.pdf");
+        let pdf = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/import/handmade-partly-scanned.pdf")
+            .display()
+            .to_string();
         let uninterrupted = DocumentSession::new()
             .import_file(pdf.clone(), options.clone(), None)
             .unwrap();

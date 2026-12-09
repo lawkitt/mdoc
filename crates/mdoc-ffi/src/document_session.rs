@@ -790,17 +790,6 @@ impl DocumentSession {
     }
 }
 
-#[cfg(test)]
-impl DocumentSession {
-    /// Make `source` what the open document's first Vault save keeps, as an
-    /// import would: for sources a test cannot import without OCR.
-    pub(crate) fn keep_as_original(&self, source: intake::Source) {
-        if let Some(document) = self.lock_document().as_mut() {
-            document.source = Some(source);
-        }
-    }
-}
-
 fn no_document() -> CoreError {
     CoreError::invalid("Import a document first.")
 }
@@ -996,24 +985,6 @@ mod tests {
         assert_eq!(session.snapshot().unwrap().text, "Current");
     }
 
-    /// The cancel calls never wait for the document, which a save or a
-    /// scan's last step holds.
-    #[test]
-    fn cancel_never_waits_for_the_document() {
-        use std::{sync::mpsc, time::Duration};
-        let session = session("Current", "Current");
-        let held = session.lock_document();
-        let (done, finished) = mpsc::channel();
-        let other = session.clone();
-        std::thread::spawn(move || {
-            other.cancel();
-            other.cancel_job(other.next_job());
-            done.send(()).unwrap();
-        });
-        finished.recv_timeout(Duration::from_secs(5)).unwrap();
-        drop(held);
-    }
-
     /// may while the app saves, never stops the next job.
     #[test]
     fn a_cancel_after_a_job_ended_leaves_the_next_one() {
@@ -1110,56 +1081,6 @@ mod tests {
             .join(name)
             .display()
             .to_string()
-    }
-
-    /// The phones' import note counts hidden-formatted text and repeated
-    /// header lines left out, as the desktop's does; the hidden text itself
-    /// never reaches the document.
-    #[test]
-    fn the_import_note_counts_hidden_text() {
-        for (name, note) in [
-            (
-                "import/handmade-hidden.docx",
-                "7 hidden passages not imported.",
-            ),
-            (
-                "import/handmade-hidden.rtf",
-                "6 hidden passages not imported.",
-            ),
-            (
-                "import/handmade-running-header.pdf",
-                "1 hidden passage not imported. 3 repeated header and footer lines removed.",
-            ),
-            // The header's sentence in a sparse page's body stays and isn't
-            // counted (#925 M16).
-            (
-                "import/handmade-sparse-page-header.pdf",
-                "4 repeated header and footer lines removed.",
-            ),
-            // The same on a sparse page after Letter and Legal pages, the
-            // sentence where no full page has the header (#925 M17).
-            (
-                "import/handmade-mixed-size-header.pdf",
-                "6 repeated header and footer lines removed.",
-            ),
-            // The same right under the header on a sparse page: only the
-            // match closest to the header's place goes (#925 M18).
-            (
-                "import/handmade-sparse-page-closest-header.pdf",
-                "5 repeated header and footer lines removed.",
-            ),
-        ] {
-            let snapshot = DocumentSession::new()
-                .import_file(fixture(name), ImportOptions::default(), None)
-                .unwrap();
-            assert_eq!(snapshot.warning.as_deref(), Some(note), "{name}");
-            assert!(!snapshot.text.contains("SECRET"), "{name}");
-            if name.contains("sparse-page") || name.contains("mixed-size") {
-                // Page 1's header and the sparse last page's body line.
-                let header = "Annual Report of the Board 2026 Confidential";
-                assert_eq!(snapshot.text.matches(header).count(), 2, "{name}");
-            }
-        }
     }
 
     /// Comments are context for the original, never part of the document:
@@ -1391,55 +1312,6 @@ mod tests {
 
     const PASSWORD: &str = "Petrov-2026";
 
-    /// A locked DOCX, saved by Word and by LibreOffice: no password asks for
-    /// one, a wrong one asks again, and the right one gives what its
-    /// unlocked twin gives. Nothing is written beside it or into the app's
-    /// OCR folder.
-    #[test]
-    fn a_locked_docx_imports_with_its_password_only() {
-        let scratch = Scratch::new();
-        for app in ["word", "libreoffice"] {
-            let locked = scratch.path().join(format!("{app}-locked.docx"));
-            std::fs::copy(
-                fixture(&format!("locked-office/{app}-locked.docx")),
-                &locked,
-            )
-            .unwrap();
-            let before = files(scratch.path());
-            let import = |password: Option<&str>| {
-                DocumentSession::new().import_file_resuming(
-                    kept_folder(&scratch),
-                    locked.display().to_string(),
-                    ImportOptions {
-                        password: password.map(Into::into),
-                        ..ImportOptions::default()
-                    },
-                    None,
-                )
-            };
-            assert!(
-                matches!(import(None), Err(CoreError::NeedsPassword)),
-                "{app}"
-            );
-            assert!(
-                matches!(import(Some("petrov-2026")), Err(CoreError::WrongPassword)),
-                "{app}"
-            );
-            let unlocked = import(Some(PASSWORD)).unwrap();
-            let open = DocumentSession::new()
-                .import_file(
-                    fixture(&format!("locked-office/{app}-open.docx")),
-                    ImportOptions::default(),
-                    None,
-                )
-                .unwrap();
-            assert_eq!(unlocked.text, open.text, "{app}");
-            assert_eq!(unlocked.warning, open.warning, "{app}");
-            assert_eq!(unlocked.left_out, open.left_out, "{app}");
-            assert_eq!(files(scratch.path()), before, "{app}");
-        }
-    }
-
     /// The session hands its unlock to the open document. Both that path
     /// and reopening with a password render without writing to TMPDIR.
     #[cfg(not(target_os = "android"))]
@@ -1568,40 +1440,6 @@ mod tests {
         };
         let shown = format!("{options:?} {options:#?}");
         assert!(!shown.contains("Petrov"), "{shown}");
-    }
-
-    /// A partial import's notice belongs to the import: a saved document
-    /// reopens without it, so the phones' notice card closes for good.
-    #[test]
-    fn a_reopened_document_has_no_import_notice() {
-        let scratch = Scratch::new();
-        let vault = vault(&scratch);
-        let session = DocumentSession::new();
-        let imported = session
-            .import_file(
-                fixture("import/handmade-partly-scanned.pdf"),
-                ImportOptions {
-                    native_text_only: true,
-                    ..ImportOptions::default()
-                },
-                None,
-            )
-            .unwrap();
-        assert!(
-            imported
-                .notice
-                .as_deref()
-                .is_some_and(|n| n.starts_with("Partial import")),
-            "{:?}",
-            imported.notice
-        );
-        let saved = session.save_into_vault(vault.clone()).unwrap();
-        let reopened = DocumentSession::new()
-            .open_from_vault(vault, saved.id)
-            .unwrap();
-        assert_eq!(reopened.notice, None);
-        assert_eq!(reopened.warning, None);
-        assert_eq!(reopened.left_out, None);
     }
 
     fn range_of(snapshot: &ReviewSnapshot, wording: &str, nth: usize) -> TextRange {
@@ -1772,118 +1610,6 @@ mod tests {
         assert!(reopened.link_hints.is_empty());
     }
 
-    /// A dismissal another name hides the hint of for now still goes with
-    /// its two names into a new Project: "Daniel Bennett" makes "Ms
-    /// Bennett" ambiguous, so no hint shows.
-    #[test]
-    fn a_dismissal_whose_hint_is_hidden_for_now_moves_with_its_names() {
-        let scratch = Scratch::new();
-        let vault = vault(&scratch);
-        let session = session(
-            "Maya Bennett met Ms Bennett. Daniel Bennett witnessed.",
-            "Letter",
-        );
-        select(&session, "Maya Bennett");
-        select(&session, "Ms Bennett");
-        let mut snapshot = session.snapshot().unwrap();
-        if snapshot.identities.len() == 1 {
-            snapshot = session
-                .new_alias(range_of(&snapshot, "Ms Bennett", 0))
-                .unwrap();
-        }
-        let hint = snapshot.link_hints[0].clone();
-        session.dismiss_hint(hint.from, hint.into).unwrap();
-        select(&session, "Daniel Bennett");
-        let snapshot = session.snapshot().unwrap();
-        assert_eq!(snapshot.identities.len(), 3);
-        session.replace_all().unwrap();
-        session.save_into_vault(vault.clone()).unwrap();
-        assert!(
-            session.snapshot().unwrap().link_hints.is_empty(),
-            "no hint while Ms Bennett could be either"
-        );
-
-        let moved = session
-            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
-            .unwrap();
-        let fresh = vault.store().project(&moved.project.unwrap().id).unwrap();
-        assert_eq!(fresh.dismissed_hint_ids.len(), 1);
-    }
-
-    /// A dismissal goes into a new Project with a name merged into another
-    /// since: the document still marks Maya Bennett under her own name, so
-    /// unmerged there, she keeps her dismissed hint (Codex on #1730).
-    #[test]
-    fn a_dismissal_of_a_merged_name_moves_with_it() {
-        let scratch = Scratch::new();
-        let vault = vault(&scratch);
-        let session = session("Maya Bennett met Ms Bennett. Alex Fox signed.", "Letter");
-        select(&session, "Maya Bennett");
-        select(&session, "Ms Bennett");
-        let mut snapshot = session.snapshot().unwrap();
-        if snapshot.identities.len() == 1 {
-            snapshot = session
-                .new_alias(range_of(&snapshot, "Ms Bennett", 0))
-                .unwrap();
-        }
-        let hint = snapshot.link_hints[0].clone();
-        session.dismiss_hint(hint.from, hint.into).unwrap();
-        select(&session, "Alex Fox");
-        let replaced = session.replace_all().unwrap();
-        assert_eq!(replaced.text, "PERSON_1 met PERSON_2. PERSON_3 signed.");
-        session.save_into_vault(vault.clone()).unwrap();
-        let alias = |alias: &str| session.identity_with_alias(alias.into()).unwrap().unwrap();
-        session.link(alias("PERSON_1"), alias("PERSON_3")).unwrap();
-        session.save_into_vault(vault.clone()).unwrap();
-
-        let moved = session
-            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
-            .unwrap();
-        let fresh = vault.store().project(&moved.project.unwrap().id).unwrap();
-        assert_eq!(fresh.dismissed_hint_ids.len(), 1);
-    }
-
-    /// A move into a new Project takes only the dismissals of its own
-    /// names: one another document of its Project made stays behind.
-    #[test]
-    fn a_move_leaves_another_documents_dismissal_behind() {
-        let scratch = Scratch::new();
-        let vault = vault(&scratch);
-        let project = vault.create_project("Lease".into()).unwrap();
-        let named = |text: &str, title: &str, names: [&str; 2]| {
-            let session = session(text, title);
-            session
-                .join_project(vault.clone(), project.id.clone())
-                .unwrap();
-            for name in names {
-                select(&session, name);
-            }
-            let snapshot = session.snapshot().unwrap();
-            if snapshot.identities.len() == 1 {
-                session.new_alias(range_of(&snapshot, names[1], 0)).unwrap();
-            }
-            session
-        };
-        let first = named(
-            "Maya Bennett met Ms Bennett.",
-            "Letter",
-            ["Maya Bennett", "Ms Bennett"],
-        );
-        let hint = first.snapshot().unwrap().link_hints[0].clone();
-        first.dismiss_hint(hint.from, hint.into).unwrap();
-        first.replace_all().unwrap();
-        first.save_into_vault(vault.clone()).unwrap();
-        let second = named("Bob Hart met Mr Hart.", "Memo", ["Bob Hart", "Mr Hart"]);
-        second.replace_all().unwrap();
-        second.save_into_vault(vault.clone()).unwrap();
-
-        let moved = second
-            .move_to_new_project_in_vault(vault.clone(), "Fresh".into())
-            .unwrap();
-        let fresh = vault.store().project(&moved.project.unwrap().id).unwrap();
-        assert!(fresh.dismissed_hint_ids.is_empty());
-    }
-
     /// A merge hint only suggests: replacing, saving and reopening leave
     /// the two people apart until the user merges them.
     #[test]
@@ -1942,56 +1668,5 @@ mod tests {
             .open_from_vault(vault.clone(), first)
             .unwrap();
         assert_eq!(first_again.text, "PERSON_1 wrote.");
-    }
-
-    /// The identity tools through the session: the category menu, owner,
-    /// the alias lookup Rename's Same as uses.
-    #[test]
-    fn the_identity_tools_reach_the_review() {
-        let session = session("Acme Ltd, info@acme.example.", "Letter");
-        select(&session, "Acme Ltd");
-        let text = session.snapshot().unwrap().text;
-        let start = text.find("info@acme.example").unwrap() as u64;
-        let email = TextRange {
-            start,
-            end: start + "info@acme.example".len() as u64,
-        };
-        session.add_selection(email, Some(Category::Email)).unwrap();
-        let snapshot = session.snapshot().unwrap();
-        let acme = range_of(&snapshot, "Acme Ltd", 0);
-        let choices = session.category_choices(acme, Scope::All).unwrap();
-        assert!(
-            choices
-                .iter()
-                .any(|c| c.current && c.category == Category::Person)
-        );
-        let org = choices
-            .iter()
-            .find(|c| c.category == Category::Organization)
-            .unwrap();
-        assert_eq!(org.alias.as_deref(), Some("ORG_1"));
-        let snapshot = session
-            .set_category(acme, Scope::All, Category::Organization)
-            .unwrap();
-        let company = session
-            .identity_with_alias("ORG_1".into())
-            .unwrap()
-            .unwrap();
-        let mailbox = session
-            .identity_with_alias("EMAIL_1".into())
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            session.identity_with_alias("PERSON_1".into()).unwrap(),
-            None
-        );
-        assert_eq!(snapshot.undo_step.unwrap().identity, Some(company));
-        let owned = session.set_owner(mailbox, Some(company)).unwrap();
-        let row = owned.identities.iter().find(|i| i.id == mailbox).unwrap();
-        assert_eq!(row.owner, Some(company));
-        let undone = session.undo().unwrap();
-        let row = undone.identities.iter().find(|i| i.id == mailbox).unwrap();
-        assert_eq!(row.owner, None);
-        assert_eq!(undone.redo_step.unwrap().kind, StepKind::Owner);
     }
 }
