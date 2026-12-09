@@ -5,7 +5,7 @@ use crate::{
         Category, MentionState, ProposedName, ReviewAction, ReviewSnapshot, SavedVaultChange, Scope,
     },
     test_support::Scratch,
-    vault::{SharedFrom, Vault},
+    vault::Vault,
 };
 use std::sync::Arc;
 
@@ -97,8 +97,9 @@ fn save(vault: &Arc<Vault>, session: &DocumentSession) -> SavedVaultChange {
         .unwrap()
 }
 
+#[cfg(unix)]
 fn restored(vault: &Vault, id: &str, reply: &str) -> String {
-    let from = SharedFrom::Document { id: id.into() };
+    let from = crate::vault::SharedFrom::Document { id: id.into() };
     vault.restore_text(from, reply.into()).unwrap().text
 }
 
