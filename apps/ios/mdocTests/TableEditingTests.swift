@@ -4,8 +4,9 @@ import XCTest
 @testable import mdoc
 
 /// Table editing in live preview (ADR 0109, slice 5), on the real core:
-/// typing, ⌫ and paste in a cell change only that cell's bytes, and the
-/// core's text stays the view's.
+/// typing, ⌫ and paste in a cell change only that cell's bytes; a
+/// selection deleted or replaced across a table, or inside a cell, keeps
+/// the grids and the core's text the view's.
 @MainActor
 final class TableEditingTests: XCTestCase, TextViewHarnessTests {
     static let text = """
@@ -45,6 +46,46 @@ final class TableEditingTests: XCTestCase, TextViewHarnessTests {
         XCTAssertEqual(
             new.substring(from: NSMaxRange(span) + grown), old.substring(from: NSMaxRange(span)), "after the cell",
             file: file, line: line)
+    }
+
+    /// A selection from the text above into a cell, deleted: the text
+    /// restyles whole, its grids as the core reads the tables.
+    func testADeleteAcrossATablesEdgeRestylesTheWholeText() throws {
+        let harness = try harness()
+        let start = harness.string.range(of: "Rent\n").location
+        let end = harness.string.range(of: "| Item").location + 3
+        let range = NSRange(location: start, length: end - start)
+        harness.view.selectedRange = range
+        change(harness, range, "")
+        XCTAssertTrue(harness.shown.hasPrefix("# tem |"), harness.shown)
+        XCTAssertEqual(coreText(harness), harness.shown)
+        XCTAssertEqual(harness.view.tableViews.count, MarkdownStyling(markdown: harness.shown).tables.count)
+    }
+
+    /// A selection in a cell deleted: the core deletes it, so a backslash
+    /// left before the cell's border is doubled and the border stays one.
+    func testDeletingASelectionKeepsTheCellsBorder() throws {
+        let harness = try harness(text: "| A | B |\n| - | - |\n| \\word| b |")
+        let word = harness.string.range(of: "word")
+        harness.view.selectedRange = word
+        harness.coordinator.textViewDidChangeSelection(harness.view)
+        XCTAssertEqual(harness.view.selectedRange, word, "a selection in one cell is kept")
+        XCTAssertFalse(change(harness, word, ""))
+        XCTAssertTrue(harness.shown.hasSuffix("| \\\\| b |"), harness.shown)
+        XCTAssertEqual(MarkdownStyling(markdown: harness.shown).tables.first?.rows.map(\.cells.count), [2, 2])
+        XCTAssertEqual(coreText(harness), harness.shown)
+    }
+
+    /// Text holding a whole table replaced (Select All, typing): the grid
+    /// goes with it.
+    func testReplacingTextHoldingATableTakesItsGrid() throws {
+        let harness = try harness()
+        let all = NSRange(location: 0, length: harness.string.length)
+        harness.view.selectedRange = all
+        change(harness, all, "x")
+        XCTAssertEqual(harness.shown, "x")
+        XCTAssertTrue(harness.view.tableViews.isEmpty, "the old grid is gone")
+        XCTAssertEqual(coreText(harness), harness.shown)
     }
 
     /// Random typing, deletes, pastes and moves in random cells: after each
