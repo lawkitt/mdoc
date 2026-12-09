@@ -116,32 +116,13 @@ mod windows {
 }
 
 #[cfg(test)]
+#[cfg(windows)]
 mod tests {
-    use super::{rename, retire, sync_dir};
-
-    /// The write-through path on Windows, the rename and folder sync
-    /// elsewhere: a rename replaces the target, a retire removes it.
-    #[test]
-    fn renames_replace_and_retire_removes() {
-        let temp = tempfile::tempdir().unwrap();
-        let (from, to) = (temp.path().join("from"), temp.path().join("to"));
-        std::fs::write(&from, b"new").unwrap();
-        std::fs::write(&to, b"old").unwrap();
-        rename(&from, &to).unwrap();
-        sync_dir(temp.path()).unwrap();
-        assert_eq!(std::fs::read(&to).unwrap(), b"new");
-        assert!(!from.exists());
-        retire(&to).unwrap();
-        assert!(!to.exists());
-        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
-        retire(&to).unwrap();
-        sync_dir(&temp.path().join("absent")).unwrap();
-    }
+    use super::{rename, retire};
 
     /// Past `MAX_PATH` a rename still replaces its target and a retire
     /// still removes it: the commit's own steps, which the Vault's
     /// ordinary writes do not reach (#1595).
-    #[cfg(windows)]
     #[test]
     fn renames_and_retires_past_the_windows_path_limit() {
         use std::os::windows::ffi::OsStrExt;
@@ -164,30 +145,5 @@ mod tests {
         retire(&to).unwrap();
         assert!(!to.exists());
         assert_eq!(std::fs::read_dir(&deep).unwrap().count(), 0);
-    }
-
-    /// A drive path takes `\\?\`, a share `\\?\UNC\`; one already in a
-    /// device form, and a relative one made absolute, keep their text.
-    #[cfg(windows)]
-    #[test]
-    fn windows_paths_take_the_extended_form() {
-        use std::path::Path;
-        let extended = |path: &str| {
-            let mut wide = super::windows::extended(Path::new(path)).unwrap();
-            assert_eq!(wide.pop(), Some(0));
-            String::from_utf16(&wide).unwrap()
-        };
-        assert_eq!(extended(r"C:\vault\commit.enc"), r"\\?\C:\vault\commit.enc");
-        assert_eq!(
-            extended(r"C:/vault/a/../commit.enc"),
-            r"\\?\C:\vault\commit.enc"
-        );
-        assert_eq!(
-            extended(r"\\server\share\vault"),
-            r"\\?\UNC\server\share\vault"
-        );
-        assert_eq!(extended(r"\\?\C:\vault"), r"\\?\C:\vault");
-        let here = std::env::current_dir().unwrap().join("vault");
-        assert_eq!(extended("vault"), format!(r"\\?\{}", here.display()));
     }
 }

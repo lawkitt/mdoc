@@ -1137,15 +1137,6 @@ impl Vault {
         self.access.held_lock()
     }
 
-    /// Gives a document's summary the names its review refers to, as a
-    /// saved review will (#1622).
-    #[cfg(test)]
-    pub(crate) fn set_names_in_use(&self, document: &str, names: &[&str]) {
-        let mut state = self.state();
-        let entry = (state.manifest.documents.ok.get_mut(document)).expect("a document");
-        entry.summary.names = names.iter().map(|name| name.to_string()).collect();
-    }
-
     fn state(&self) -> MutexGuard<'_, State> {
         self.access.state()
     }

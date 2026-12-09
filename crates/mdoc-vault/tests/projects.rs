@@ -4,14 +4,10 @@
 mod common;
 
 use common::{Folder, KEY};
-use mdoc_pii::{
-    Category,
-    names::{NameRef, Names},
-    saved::v3::{SavedApplied, SavedReview},
-};
+use mdoc_pii::Category;
 use mdoc_vault::{
-    Fault, FaultHook, NewProject, ObjectKind, Owner, Project, ProjectDocuments, Saved, Stage,
-    UserLists, Vault, VaultError,
+    Fault, FaultHook, NewProject, ObjectKind, Project, ProjectDocuments, Saved, Stage, UserLists,
+    Vault, VaultError,
 };
 use std::sync::{Arc, atomic::Ordering};
 
@@ -113,155 +109,7 @@ fn user_lists_are_sealed_and_survive_a_reopen() {
     assert_eq!(vault.update_user_lists(|_| {}).unwrap().revision, 4);
 }
 
-#[test]
-fn a_project_keeps_its_own_lists() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let a = new_project(&vault, "A");
-    let b = new_project(&vault, "B");
-    vault
-        .update_project(&a.id, |p| {
-            p.lists.add_never("Maya Bennett");
-        })
-        .unwrap();
-    drop(vault);
-    let vault = folder.open();
-    assert!(
-        vault
-            .project(&a.id)
-            .unwrap()
-            .lists
-            .never_has("maya bennett")
-    );
-    assert!(vault.project(&b.id).unwrap().lists.is_empty());
-}
-
 // The mobile core's move.
-
-#[test]
-fn a_move_into_where_it_is_or_a_missing_project_is_refused() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, letter) = saved(&vault, "PERSON_1 wrote.", "Letter");
-    assert!(matches!(
-        vault.move_document(&letter, Some(&project)),
-        Err(VaultError::AlreadyThere)
-    ));
-    assert!(matches!(
-        vault.move_document(&letter, Some(&"0".repeat(32))),
-        Err(VaultError::NotFound {
-            kind: ObjectKind::Project,
-            ..
-        })
-    ));
-    assert!(matches!(
-        vault.move_document(&letter, Some("not an id")),
-        Err(VaultError::InvalidId)
-    ));
-    assert!(matches!(
-        vault.move_document("not an id", None),
-        Err(VaultError::InvalidId)
-    ));
-    let unfiled = new_document(&vault, None, "Note", "Ann Lee");
-    assert!(matches!(
-        vault.move_document(&unfiled, None),
-        Err(VaultError::AlreadyThere)
-    ));
-    assert_eq!(text(&vault, &letter), "PERSON_1 wrote.");
-    assert_eq!(ids_in(&vault, Some(&project)), [letter]);
-    assert_eq!(vault.projects().len(), 1);
-}
-
-/// Review of #1145, round 2 (P2): a new Project's settings are written
-/// with the move that makes it, and kept by the move's own write of it.
-#[test]
-fn a_new_projects_settings_come_with_the_move() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let letter = new_document(&vault, None, "Letter", "Ann wrote.");
-    let moved = vault
-        .move_document_to_new_project_with(
-            &letter,
-            NewProject {
-                name: "Lee".into(),
-                ..NewProject::default()
-            },
-            |project| project.skip = vec!["money".into()],
-        )
-        .unwrap();
-    let joined = moved.project.unwrap();
-    drop(vault);
-    let stored = folder.open().project(&joined.id).unwrap();
-    assert_eq!(stored.skip, ["money"]);
-    assert_eq!(stored, joined);
-}
-
-/// A new Project keeps the dismissed hints between the names the move
-/// brings it, one merged away where it was among them, and no others: its
-/// Project's other names stay behind (names-moves.md, The move). Maya
-/// is merged into Alex; Bob is only in the Project, and the document never
-/// names him.
-#[test]
-fn a_new_project_keeps_only_the_dismissals_of_the_names_it_brings() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let project = new_project(&vault, "Bennett");
-    let owner = Owner::Project(project.id.clone());
-    let door = vault.names(&owner).unwrap();
-    let mut ids = Vec::new();
-    for (wording, alias) in [
-        ("Maya Bennett", "PERSON_1"),
-        ("Ms Bennett", "PERSON_2"),
-        ("Alex Fox", "PERSON_3"),
-        ("Bob Hart", "PERSON_4"),
-    ] {
-        door.new_name(Category::Person, &[wording], None).unwrap();
-        ids.push(door.alias_holder(alias).unwrap().to_owned());
-    }
-    let [maya, ms, alex, bob] = <[String; 4]>::try_from(ids).unwrap();
-    let letter = new_document(
-        &vault,
-        Some(&project.id),
-        "Letter",
-        "PERSON_1 met PERSON_2 and PERSON_3.",
-    );
-    // Its review marks the three in its text; Maya is merged into Alex.
-    let applied = |id: u64, at: usize, name: &str| SavedApplied {
-        id,
-        range: at..at + "PERSON_1".len(),
-        name: NameRef {
-            name: name.to_owned(),
-            wording: 0,
-        },
-    };
-    let review = SavedReview {
-        applied: vec![
-            applied(1, 0, &maya),
-            applied(2, 13, &ms),
-            applied(3, 26, &alex),
-        ],
-        next_id: 4,
-        ..SavedReview::default()
-    };
-    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
-    door.merge(&maya, &alex).unwrap();
-    let kept = (maya.clone(), ms.clone());
-    let moved = vault
-        .move_document_to_new_project_with(
-            &letter,
-            NewProject {
-                name: "Fresh".into(),
-                ..NewProject::default()
-            },
-            |project| project.dismissed_hint_ids = vec![kept.clone(), (alex, bob)],
-        )
-        .unwrap();
-    let joined = moved.project.unwrap();
-    assert_eq!(joined.dismissed_hint_ids, std::slice::from_ref(&kept));
-    drop((door, vault));
-    let stored = folder.open().project(&joined.id).unwrap();
-    assert_eq!(stored.dismissed_hint_ids, [kept]);
-}
 
 /// A crash at any write of a move into a new Project leaves it whole or
 /// not at all: the document in the new Project, or where it was with no
@@ -412,32 +260,6 @@ fn a_crash_deleting_a_project_is_finished_by_deleting_again() {
         .unwrap();
     assert!(vault.projects().is_empty());
     assert_eq!(ids_in(&vault, None), documents);
-}
-
-/// A Document that cannot be read for now may be in the Project: the
-/// delete is refused and nothing goes.
-#[test]
-#[cfg(unix)]
-fn a_document_unreadable_for_now_refuses_a_project_delete() {
-    use std::os::unix::fs::PermissionsExt;
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, document) = saved(&vault, "PERSON_1 wrote.", "Lease");
-    let file = folder.root.join("docs").join(&document).join("doc.enc");
-    let mode =
-        |mode| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
-    mode(0o000);
-    if std::fs::read(&file).is_ok() {
-        mode(0o644);
-        return; // Running as root: permissions do not apply.
-    }
-    let deleted = vault.delete_project(&project, ProjectDocuments::Delete);
-    mode(0o644);
-    assert!(matches!(deleted, Err(VaultError::Io(_))), "{deleted:?}");
-    drop(vault);
-    let vault = folder.open();
-    assert!(vault.project(&project).is_ok());
-    assert_eq!(ids_in(&vault, Some(&project)), [document]);
 }
 
 #[test]

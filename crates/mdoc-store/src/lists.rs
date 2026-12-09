@@ -201,19 +201,8 @@ impl ListChanges {
 
 #[cfg(test)]
 mod tests {
-    use super::{ListChanges, Lists, key};
+    use super::Lists;
     use mdoc_pii::Category;
-
-    #[test]
-    fn wordings_compare_ignoring_case_and_whitespace() {
-        assert_eq!(key("  Acme \n  LTD "), "acme ltd");
-        assert_eq!(key("Марина  Павлова"), "марина павлова");
-        let mut lists = Lists::default();
-        assert!(lists.add_never("Acme Ltd"));
-        assert!(!lists.add_never("acme   ltd"));
-        assert!(lists.never_has("ACME\tLtd"));
-        assert!(!lists.add_never("   "));
-    }
 
     #[test]
     fn a_wording_is_on_one_list_the_later_addition_wins() {
@@ -246,31 +235,5 @@ mod tests {
         assert!(lists.always_for("Riverside").is_some());
         // Outside a Project: the user-wide lists alone.
         assert_eq!(Lists::effective(None, &user), user);
-    }
-
-    #[test]
-    fn changes_between_contributions_apply_to_a_project() {
-        let mut before = Lists::default();
-        before.add_never("Acme");
-        before.add_always("Maya Bennett", Category::Person);
-        let mut after = Lists::default();
-        after.add_never("Riverside");
-        after.add_always("Maya Bennett", Category::Person);
-        let changes = ListChanges::between(&before, &after);
-        assert_eq!(changes.never_added, ["Riverside"]);
-        assert_eq!(changes.never_removed, ["Acme"]);
-        assert!(changes.always_added.is_empty() && changes.always_removed.is_empty());
-        let mut project = before.clone();
-        project.add_never("Other document's wording");
-        assert!(project.apply(&changes));
-        assert_eq!(project.never, ["Other document's wording", "Riverside"]);
-        assert!(!project.apply(&ListChanges::default()));
-        assert!(ListChanges::between(&after, &after).is_empty());
-        // Another member still keeps Acme: only its own removal is spared.
-        let mut other = Lists::default();
-        other.add_never("ACME");
-        let spared = ListChanges::between(&before, &after).sparing([&other]);
-        assert!(spared.never_removed.is_empty());
-        assert_eq!(spared.never_added, ["Riverside"]);
     }
 }

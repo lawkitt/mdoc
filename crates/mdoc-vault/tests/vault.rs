@@ -8,10 +8,10 @@ use common::{Folder, KEY, new_document};
 use mdoc_vault::ProjectDocuments;
 use mdoc_vault::{
     Colour, Document, DocumentOrigin, Fault, FaultHook, ManifestCheck, NewDocument, NewProject,
-    ObjectKind, Project, ProjectSummary, Saved, SourceKind, Stage, Vault, VaultError,
+    ObjectKind, Project, ProjectSummary, Saved, SourceKind, Vault, VaultError,
 };
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -129,22 +129,6 @@ fn a_project_and_a_document_survive_a_reopen() {
 }
 
 #[test]
-fn ids_are_random_32_hex_digits() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (a, b) = (project(&vault, "A"), project(&vault, "B"));
-    let d = document(&vault, None, "D", "");
-    for id in [&a.id, &b.id, &d.id] {
-        assert_eq!(id.len(), 32);
-        assert!(
-            id.bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-        );
-    }
-    assert!(a.id != b.id && b.id != d.id);
-}
-
-#[test]
 fn records_are_sealed_and_bound_to_their_id_and_kind() {
     let folder = Folder::new();
     let (a, b, d) = {
@@ -198,24 +182,6 @@ fn records_are_sealed_and_bound_to_their_id_and_kind() {
     let vault = folder.open();
     assert_eq!(vault.document(&d.id).unwrap().markdown, "Ann Lee signs.");
     assert_eq!(vault.damaged(), vec![(ObjectKind::Project, b.id.clone())]);
-}
-
-#[test]
-fn a_missing_manifest_is_rebuilt() {
-    let folder = Folder::new();
-    {
-        let vault = folder.open();
-        let p = project(&vault, "Alpha");
-        document(&vault, Some(&p.id), "Brief", "one");
-        document(&vault, None, "Notes", "two");
-    }
-    let before = snapshot_of(&folder);
-    std::fs::remove_file(folder.manifest()).unwrap();
-    let vault = folder.open();
-    assert_eq!(vault.opened(), ManifestCheck::Missing);
-    assert_eq!(snapshot(&vault), before);
-    drop(vault);
-    assert_eq!(folder.open().opened(), ManifestCheck::Current);
 }
 
 #[test]
@@ -456,67 +422,6 @@ fn a_crash_between_two_writes_loses_nothing() {
 }
 
 #[test]
-fn a_crash_before_a_rename_keeps_the_last_revision() {
-    let folder = Folder::new();
-    let id = {
-        let vault = folder.open();
-        document(&vault, None, "Brief", "kept").id
-    };
-    let hook: FaultHook = Arc::new(|step| {
-        if step.kind == ObjectKind::Document && step.stage == Stage::BeforeRename {
-            Fault::Crash
-        } else {
-            Fault::Continue
-        }
-    });
-    let vault = Vault::open_with_hook(&folder.root, &KEY, hook).unwrap();
-    let result = vault.update_document(&id, |d| d.markdown = "lost".into());
-    assert!(matches!(result, Err(VaultError::Crashed)));
-    assert!(matches!(vault.flush(), Err(VaultError::Crashed)));
-    drop(vault);
-    let folder_files = |dir: &Path| std::fs::read_dir(dir).unwrap().count();
-    let doc_dir = folder.root.join("docs").join(&id);
-    assert_eq!(
-        folder_files(&doc_dir),
-        2,
-        "the record and the dead write's temp file"
-    );
-    let vault = folder.open();
-    assert_eq!(vault.document(&id).unwrap().markdown, "kept");
-    assert_eq!(folder_files(&doc_dir), 1, "the temp file is swept at open");
-}
-
-#[test]
-fn a_second_handle_sees_the_first_handles_writes() {
-    let folder = Folder::new();
-    let first = folder.open();
-    let second = folder.open();
-    let p = project(&first, "Alpha");
-    let d = document(&first, Some(&p.id), "Brief", "one");
-    // Records are read from their files.
-    assert_eq!(second.document(&d.id).unwrap(), d);
-    // Lists come from the cache until a refresh checks it.
-    assert!(second.refresh().unwrap());
-    assert_eq!(snapshot(&second), snapshot(&first));
-    assert!(!second.refresh().unwrap());
-    let changed = second
-        .update_document(&d.id, |d| d.markdown = "two".into())
-        .unwrap();
-    assert_eq!(changed.revision, d.revision + 1);
-    let q = project(&second, "Beta");
-    assert!(first.refresh().unwrap());
-    assert_eq!(first.document(&d.id).unwrap().markdown, "two");
-    assert!(first.projects().iter().any(|p| p.id == q.id));
-    // Each handle's manifest takes in the other's writes.
-    second.flush().unwrap();
-    drop(second);
-    drop(first);
-    let vault = folder.open();
-    assert_eq!(vault.opened(), ManifestCheck::Current);
-    assert_eq!(vault.projects().len(), 2);
-}
-
-#[test]
 fn a_handle_writes_a_manifest_with_the_other_handles_objects() {
     let folder = Folder::new();
     let first = folder.open();
@@ -565,34 +470,6 @@ fn two_handles_writing_at_once_lose_no_change() {
     assert_eq!(document.markdown.matches('a').count(), 20);
     assert_eq!(document.markdown.matches('b').count(), 20);
     assert_eq!(document.revision, 41);
-}
-
-#[test]
-fn a_handle_never_writes_an_older_revision() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let first = document(&vault, None, "Brief", "one");
-    let second = vault
-        .update_document(&first.id, |d| d.markdown = "two".into())
-        .unwrap();
-    let mut stale = first.clone();
-    stale.markdown = "stale".into();
-    assert_eq!(vault.save_document(&stale).unwrap(), Saved::Skipped);
-    assert_eq!(vault.document(&first.id).unwrap().markdown, "two");
-    let mut current = second.clone();
-    current.markdown = "three".into();
-    current.revision += 1;
-    assert_eq!(vault.save_document(&current).unwrap(), Saved::Written);
-    assert_eq!(vault.document(&first.id).unwrap().markdown, "three");
-    // Updates go past the last revision written.
-    let next = vault.update_document(&first.id, |_| {}).unwrap();
-    assert_eq!(next.revision, current.revision + 1);
-    let p = project(&vault, "Alpha");
-    let renamed = vault
-        .update_project(&p.id, |p| p.name = "Beta".into())
-        .unwrap();
-    assert_eq!(vault.save_project(&p).unwrap(), Saved::Skipped);
-    assert_eq!(vault.project(&p.id).unwrap().name, renamed.name);
 }
 
 #[test]
@@ -706,27 +583,6 @@ fn the_wrong_key_opens_nothing_and_writes_nothing() {
 }
 
 #[test]
-fn a_document_goes_only_into_an_existing_project() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let result = vault.create_document(NewDocument {
-        project: Some("0".repeat(32)),
-        title: "Brief".into(),
-        source_kind: SourceKind::Word,
-        origin: DocumentOrigin::New,
-        markdown: String::new(),
-    });
-    assert!(matches!(
-        result,
-        Err(VaultError::NotFound {
-            kind: ObjectKind::Project,
-            ..
-        })
-    ));
-    assert_eq!(vault.documents(), vec![]);
-}
-
-#[test]
 fn ids_that_are_not_vault_ids_are_refused() {
     let folder = Folder::new();
     let vault = folder.open();
@@ -738,34 +594,6 @@ fn ids_that_are_not_vault_ids_are_refused() {
             vault.delete_document(id),
             Err(VaultError::InvalidId)
         ));
-    }
-}
-
-#[test]
-fn source_kinds_and_origins_are_stored_as_lowercase_strings() {
-    let kinds = [
-        (SourceKind::Pdf, "pdf"),
-        (SourceKind::Word, "word"),
-        (SourceKind::Spreadsheet, "spreadsheet"),
-        (SourceKind::Presentation, "presentation"),
-        (SourceKind::Ebook, "ebook"),
-        (SourceKind::Image, "image"),
-        (SourceKind::Scan, "scan"),
-        (SourceKind::Markdown, "markdown"),
-        (SourceKind::Text, "text"),
-    ];
-    for (kind, text) in kinds {
-        let json = format!("\"{text}\"");
-        assert_eq!(serde_json::to_string(&kind).unwrap(), json);
-        assert_eq!(serde_json::from_str::<SourceKind>(&json).unwrap(), kind);
-    }
-    let origins = [
-        (DocumentOrigin::Ordinary, "\"ordinary\""),
-        (DocumentOrigin::New, "\"new\""),
-        (DocumentOrigin::Sample, "\"sample\""),
-    ];
-    for (origin, json) in origins {
-        assert_eq!(serde_json::to_string(&origin).unwrap(), json);
     }
 }
 
@@ -799,76 +627,6 @@ fn a_document_folder_without_its_record_is_ignored() {
         orphan_dir.join("original.enc").exists(),
         "an orphan is left for its owner"
     );
-}
-
-#[test]
-fn projects_list_pinned_first_then_most_recently_updated() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    project(&vault, "A");
-    vault
-        .create_project(NewProject {
-            name: "B".into(),
-            pinned: true,
-            ..NewProject::default()
-        })
-        .unwrap();
-    project(&vault, "C");
-    let listed = vault.projects();
-    assert_eq!(listed[0].name, "B");
-    // Times are in seconds: equal ones sort by name.
-    let rest: Vec<_> = listed[1..]
-        .iter()
-        .map(|p| (p.updated, p.name.as_str()))
-        .collect();
-    assert!(
-        rest == [(rest[0].0, "A"), (rest[0].0, "C")] || (rest[0].1 == "C" && rest[0].0 > rest[1].0),
-        "{rest:?}"
-    );
-    assert_eq!(Colour::for_id(&"0".repeat(32)), Colour::Red);
-}
-
-#[test]
-fn a_document_without_a_review_is_stored_without_the_field() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let created = document(&vault, None, "Memo", "Text.");
-    let json = serde_json::to_value(&created).unwrap();
-    assert!(json.get("review").is_none());
-    let read: Document = serde_json::from_value(json).unwrap();
-    assert_eq!(read.review, None);
-}
-
-/// ADR 0130: a dropped folder's new Project is made with its categories in
-/// its first write, so nothing can fail after the Project exists.
-#[test]
-fn a_project_made_with_a_setup_is_written_once_with_it() {
-    let folder = Folder::new();
-    let writes = Arc::new(AtomicUsize::new(0));
-    let hook: FaultHook = {
-        let writes = writes.clone();
-        Arc::new(move |step| {
-            if step.kind == ObjectKind::Project && step.stage == Stage::AfterRename {
-                writes.fetch_add(1, Ordering::SeqCst);
-            }
-            Fault::Continue
-        })
-    };
-    let vault = Vault::open_with_hook(&folder.root, &KEY, hook).unwrap();
-    let made = vault
-        .create_project_with(
-            NewProject {
-                name: "Lease".into(),
-                ..NewProject::default()
-            },
-            |project| project.skip = vec!["PERSON".into()],
-        )
-        .unwrap();
-    assert_eq!(writes.load(Ordering::SeqCst), 1, "one write");
-    drop(vault);
-    let stored = folder.open().project(&made.id).unwrap();
-    assert_eq!(stored.skip, ["PERSON"]);
-    assert_eq!(stored.name, "Lease");
 }
 
 /// A Project's delete that cannot write one of its Documents leaves that

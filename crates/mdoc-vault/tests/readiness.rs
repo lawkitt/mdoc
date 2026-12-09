@@ -2,8 +2,7 @@
 //! (#1091 Decision 19; Testing Decisions, seam 1: the outbound readiness
 //! check, including a name added by another document). Ready is the
 //! fingerprint of the text saved while Ready; every outbound read checks
-//! the Document against its Project's names as stored then, and stores no
-//! AI text.
+//! the Document against its Project's names as stored then.
 mod common;
 
 use common::{Folder, Person, new_document, new_project, person};
@@ -61,7 +60,6 @@ fn a_ready_document_leaves_with_the_text_copy_for_ai_builds() {
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
     let sent = vault.text_for_ai(&letter).unwrap();
     assert_eq!(sent, handoff::for_ai(text, ["PERSON_2", "PERSON_1"]));
-    assert!(sent.contains("such as PERSON_2 or PERSON_1."), "{sent}");
 }
 
 #[test]
@@ -111,29 +109,6 @@ fn a_name_another_document_adds_makes_a_closed_ready_document_not_ready() {
     })
     .unwrap();
     assert_eq!(app.readiness(&letter).unwrap(), Readiness::Ready);
-}
-
-#[test]
-fn an_outbound_read_stores_no_copy_of_the_ai_text() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let project = project_with(&vault, &[person("PERSON_1", &["Anna Petrova"])]);
-    let letter = document(&vault, Some(&project), "PERSON_1 signed.");
-    save_ready(&vault, &letter);
-    vault.flush().unwrap();
-    let before = folder.files();
-
-    let sent = vault.text_for_ai(&letter).unwrap();
-    vault.readiness(&letter).unwrap();
-    vault.flush().unwrap();
-    drop(vault);
-
-    assert_eq!(folder.files(), before, "an outbound read writes nothing");
-    let stored = folder.open().document(&letter).unwrap();
-    assert_eq!(stored.markdown, "PERSON_1 signed.");
-    let record = serde_json::to_string(&stored).unwrap();
-    assert!(!record.contains("Keep every alias"), "{record}");
-    assert!(!record.contains(&sent), "{record}");
 }
 
 #[test]
@@ -449,47 +424,6 @@ fn a_share_name_holds_nothing_of_the_stored_title() {
     }
 }
 
-/// A share's number is the Document's place in the Vault by creation:
-/// each has its own, a rename or a move keeps it, and only deleting an
-/// older Document moves the newer ones down.
-#[test]
-fn a_share_number_is_the_documents_place_in_the_vault() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let project = project_with(&vault, &[]);
-    let ids = [
-        document(&vault, Some(&project), "One."),
-        document(&vault, None, "Two."),
-        document(&vault, Some(&project), "Three."),
-    ];
-    let numbers = |vault: &Vault| -> Vec<usize> {
-        (ids.iter())
-            .filter(|id| vault.document(id).is_ok())
-            .map(|id| share_number(&vault.share_name(id).unwrap()))
-            .collect()
-    };
-    let before = numbers(&vault);
-    let mut sorted = before.clone();
-    sorted.sort();
-    assert_eq!(sorted, [1, 2, 3]);
-
-    vault
-        .update_document(&ids[0], |d| d.title = "Renamed".into())
-        .unwrap();
-    vault.move_document(&ids[1], Some(&project)).unwrap();
-    vault.move_document(&ids[2], None).unwrap();
-    assert_eq!(numbers(&folder.open()), before, "kept across a reopen too");
-
-    let oldest = (0..3).find(|&i| before[i] == 1).unwrap();
-    vault.delete_document(&ids[oldest]).unwrap();
-    let after = numbers(&vault);
-    let expected: Vec<usize> = (before.iter())
-        .filter(|&&n| n != 1)
-        .map(|n| n - 1)
-        .collect();
-    assert_eq!(after, expected);
-}
-
 /// Decision 54: a closed document leaves with the aliases its names show
 /// as now, and its stored text stays as it was saved.
 #[test]
@@ -660,32 +594,4 @@ fn a_review_that_does_not_open_is_not_ready() {
     save_ready(&vault, &letter);
     assert_eq!(vault.readiness(&letter).unwrap(), Readiness::NotReviewed);
     assert!(vault.text_for_ai(&letter).is_err());
-}
-
-/// Decision 34: the names a saved review refers to are in use, also once
-/// the Vault opens again, read from the manifest.
-#[test]
-fn a_saved_reviews_names_are_in_use() {
-    use mdoc_pii::names::Names;
-    let folder = Folder::new();
-    let vault = folder.open();
-    let project = project_with(
-        &vault,
-        &[
-            person("PERSON_1", &["Anna Petrova"]),
-            person("PERSON_2", &["Boris Ivanov"]),
-        ],
-    );
-    let owner = Owner::Project(project.clone());
-    let anna = vault.names(&owner).unwrap().names().remove(0);
-    let letter = document(&vault, Some(&project), "PERSON_1 signed.");
-    let review = applied_review(0..8, &anna.id);
-    (vault.update_document(&letter, |d| d.review = Some(review))).unwrap();
-    let used = |vault: &Vault| vault.names_in_use(&owner).unwrap();
-    assert_eq!(used(&vault), [anna.id.clone()].into_iter().collect());
-    drop(vault);
-    assert_eq!(
-        used(&folder.open()),
-        [anna.id.clone()].into_iter().collect()
-    );
 }

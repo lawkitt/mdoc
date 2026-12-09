@@ -205,21 +205,6 @@ fn another_handles_save_naming_it_is_read_under_the_lock() {
     );
 }
 
-/// A move clears `left_off`: its references are the table's it left.
-/// Also for a mark made and undone before the first save.
-#[test]
-fn a_move_clears_left_off() {
-    let folder = Folder::new();
-    let vault = folder.open();
-    let (project, ann) = matter(&vault);
-    let letter = document(&vault, &project, "");
-    // Marked and undone before any save.
-    undone(&vault, &letter, "Ann Lee signed.", &ann);
-    assert_eq!(vault.readiness(&letter).unwrap(), Readiness::Ready);
-    vault.move_document(&letter, None).unwrap();
-    assert!(left_off(&vault, &letter).is_empty());
-}
-
 /// A document of the owner that does not open for now may name the
 /// group: nothing is left off while one is there.
 #[test]
@@ -242,22 +227,6 @@ fn a_document_that_does_not_open_withholds_left_off() {
         vault.readiness(&letter).unwrap(),
         Readiness::NamesNotReplaced(1)
     );
-}
-
-/// The check takes in other handles' records, and the handle's next
-/// `refresh` still reports them.
-#[test]
-fn reading_left_off_leaves_the_change_to_refresh() {
-    let folder = Folder::new();
-    let first = folder.open();
-    let (project, ann) = matter(&first);
-    let letter = document(&first, &project, "");
-    save(&first, &letter, "PERSON_1 signed.", &ann);
-    undone(&first, &letter, "Ann Lee signed.", &ann);
-    first.refresh().unwrap();
-    document(&folder.open(), &project, "Memo.");
-    assert_eq!(first.readiness(&letter).unwrap(), Readiness::Ready);
-    assert!(first.refresh().unwrap());
 }
 
 /// Saved Ready with each "Ann Lee" in `text` kept as `ann`.

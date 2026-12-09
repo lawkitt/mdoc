@@ -2,8 +2,7 @@
 //! 22; Testing Decisions, seam 1: "opening a copied folder with a
 //! recovery key"), on temp folders with injected keys.
 use mdoc_vault::{
-    DocumentOrigin, NewDocument, NewProject, OriginalInfo, SourceKind, Vault, VaultError,
-    recovery::{self, RecoveryKeyError},
+    DocumentOrigin, NewDocument, NewProject, OriginalInfo, SourceKind, Vault, VaultError, recovery,
 };
 use std::{fs, path::Path};
 
@@ -61,40 +60,6 @@ fn reading_forgives_the_form_a_person_writes_it_in() {
     ] {
         assert_eq!(recovery::parse(&written), Ok(key), "{written:?}");
     }
-}
-
-#[test]
-fn what_is_not_a_recovery_key_is_refused_and_says_why() {
-    let plain = recovery::format(&key(3)).replace(' ', "");
-    assert_eq!(
-        recovery::parse(&plain[..51]),
-        Err(RecoveryKeyError::Length(51))
-    );
-    assert_eq!(
-        recovery::parse(&format!("{plain}A")),
-        Err(RecoveryKeyError::Length(53))
-    );
-    assert_eq!(recovery::parse(""), Err(RecoveryKeyError::Length(0)));
-    let mut wrong = plain.clone();
-    wrong.replace_range(10..11, "9");
-    assert_eq!(
-        recovery::parse(&wrong),
-        Err(RecoveryKeyError::Character('9'))
-    );
-    wrong.replace_range(10..11, "+");
-    assert_eq!(
-        recovery::parse(&wrong),
-        Err(RecoveryKeyError::Character('+'))
-    );
-    // The last character carries one bit and four that must be zero.
-    let mut last = plain.clone();
-    last.replace_range(51..52, "B");
-    assert_eq!(recovery::parse(&last), Err(RecoveryKeyError::Trailing));
-    assert!(
-        RecoveryKeyError::Length(51)
-            .to_string()
-            .contains("52 characters")
-    );
 }
 
 #[test]

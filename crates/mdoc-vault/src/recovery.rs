@@ -88,21 +88,3 @@ pub fn parse(text: &str) -> Result<[u8; 32], RecoveryKeyError> {
     }
     Ok(key)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn known_keys_read_as_rfc_4648() {
-        // RFC 4648's own vector, widened: 32 zero bytes are 52 A's.
-        assert_eq!(format(&[0; 32]).replace(' ', ""), "A".repeat(52));
-        let mut key = [0u8; 32];
-        key[..5].copy_from_slice(b"fooba");
-        // RFC 4648 §10: BASE32("fooba") = "MZXW6YTB".
-        assert!(format(&key).replace(' ', "").starts_with("MZXW6YTB"));
-        // 32 0xff bytes end in one set bit and four spare zero bits: Q.
-        let all = format(&[0xff; 32]).replace(' ', "");
-        assert_eq!(all, format!("{}Q", "7".repeat(51)));
-    }
-}

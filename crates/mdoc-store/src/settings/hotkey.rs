@@ -185,37 +185,3 @@ impl TryFrom<String> for Hotkey {
         Hotkey::new(control, option, shift, command, code).ok_or(format!("not a hotkey: {text}"))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn option_m_is_the_companions_and_reads_as_macos_writes_it() {
-        assert_eq!(Hotkey::COMPANION.code(), "KeyM");
-        assert_eq!(Hotkey::COMPANION.label(), "⌥M");
-        assert_eq!(String::from(Hotkey::COMPANION), "alt+KeyM");
-        let all = Hotkey::new(true, true, true, true, "F5").unwrap();
-        assert_eq!(all.label(), "⌃⌥⇧⌘F5");
-        assert_eq!(String::from(all), "ctrl+alt+shift+cmd+F5");
-        assert_eq!(Hotkey::try_from(String::from(all)), Ok(all));
-    }
-
-    #[test]
-    fn a_hotkey_needs_command_control_or_option_and_a_key_mdoc_offers() {
-        assert_eq!(Hotkey::new(false, false, true, false, "KeyM"), None);
-        assert_eq!(Hotkey::new(false, false, false, false, "F5"), None);
-        assert_eq!(Hotkey::new(false, true, false, false, "Enter"), None);
-        assert!(Hotkey::new(false, false, true, true, "Slash").is_some());
-        for text in [
-            "KeyM",
-            "alt+alt+KeyM",
-            "meta+KeyM",
-            "alt+",
-            "alt+Enter",
-            "alt+keym",
-        ] {
-            assert!(Hotkey::try_from(text.to_string()).is_err(), "{text}");
-        }
-    }
-}

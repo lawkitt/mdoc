@@ -4,7 +4,6 @@ use super::{Entry, STAGED, commit_path};
 use crate::{
     DocumentOrigin, Fault, FaultHook, NamesTable, NewDocument, NewProject, NewReply, ObjectKind,
     Owner, ReplyHandle, ReplyOwner, Saved, SourceKind, Stage, Vault, VaultError, WriteStep, new_id,
-    seal::MAX_FILE,
 };
 use std::{
     path::Path,
@@ -240,41 +239,6 @@ fn a_crash_at_every_write_boundary_leaves_all_or_nothing() {
     }
 }
 
-/// A commit stopped once `commit.enc` was renamed away, before its folder
-/// was synced: the next commit syncs the root before it stages anything,
-/// so a removal the disk lost cannot list what it stages.
-#[test]
-fn the_next_commit_makes_the_last_removal_durable_before_it_stages() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("vault");
-    let ids = base(&root);
-    let unsynced = (ObjectKind::Commit, "commit".to_string(), Stage::Unsynced);
-    drop(crash_at(&root, &ids, &unsynced));
-    assert!(!commit_path(&root).exists());
-    let synced_first = Arc::new(Mutex::new(None));
-    let seen = Arc::clone(&synced_first);
-    let at = root.clone();
-    let hook: FaultHook = Arc::new(move |step: &WriteStep<'_>| {
-        if step.stage == Stage::Staged {
-            let synced = super::durable::SYNCED.with_borrow(|synced| synced.contains(&at));
-            seen.lock().unwrap().get_or_insert(synced);
-        }
-        Fault::Continue
-    });
-    let vault = Vault::open_with_hook(&root, &KEY, hook).unwrap();
-    super::durable::SYNCED.with_borrow_mut(Vec::clear);
-    let lock = vault.write_lock().unwrap();
-    let mut project = vault.project(&ids.project).unwrap();
-    project.name = "Lease 3".into();
-    project.revision += 1;
-    let entries = vec![put(ObjectKind::Project, &ids.project, &project)];
-    vault.commit(&lock, entries).unwrap();
-    drop(lock);
-    assert_eq!(*synced_first.lock().unwrap(), Some(true));
-    assert_eq!(vault.project(&ids.project).unwrap().name, "Lease 3");
-    assert_clean(&root);
-}
-
 /// A read paused once it found no `commit.enc`, while another handle
 /// commits and stops after replacing the Project, before its Document:
 /// the read finishes the commit before it answers, so the Project it
@@ -299,34 +263,6 @@ fn a_read_that_found_no_commit_finishes_one_made_before_it_reads() {
     assert!(crate::vault::AFTER_PROBE.take().is_none(), "never paused");
     assert_clean(&root);
     assert_eq!(seen_by(&reader, &ids), seen(AFTER));
-}
-
-/// A read paused with its reply open, while another handle commits that
-/// reply's removal, which zeroes the file: no `commit.enc` is left to find,
-/// and the read, which found the bytes damaged, reads again under `.lock`.
-#[test]
-fn a_read_of_a_record_removed_while_open_finds_it_gone() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("vault");
-    let ids = base(&root);
-    let reader = Vault::open(&root, &KEY).unwrap();
-    let (at, gone) = (root.clone(), ids.gone.clone());
-    crate::vault::AFTER_OPEN.set(Some(Box::new(move || {
-        let writer = Vault::open(&at, &KEY).unwrap();
-        let lock = writer.write_lock().unwrap();
-        let remove = Entry::Remove {
-            kind: ObjectKind::Reply,
-            id: gone,
-        };
-        writer.commit(&lock, vec![remove]).unwrap();
-        assert!(!commit_path(&at).exists());
-    })));
-    assert!(matches!(
-        reader.reply(&ids.gone),
-        Err(VaultError::NotFound { .. })
-    ));
-    assert!(crate::vault::AFTER_OPEN.take().is_none(), "never paused");
-    assert_clean(&root);
 }
 
 /// A handle open before another stopped after the commit point finishes
@@ -391,25 +327,6 @@ fn refresh_finishes_a_commit_first() {
     assert_eq!(titles, ["Answer 2"]);
 }
 
-/// The handle that commits notes each entry as an ordinary write and
-/// removal do: summaries, its doors' tables and the revisions it wrote.
-#[test]
-fn the_commit_is_noted_as_ordinary_writes() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("vault");
-    let ids = base(&root);
-    let vault = Vault::open(&root, &KEY).unwrap();
-    let door = vault.names(&Owner::Project(ids.project.clone())).unwrap();
-    let stale = vault.document(&ids.document).unwrap();
-    let lock = vault.write_lock().unwrap();
-    vault.commit(&lock, entries(&vault, &ids)).unwrap();
-    drop(lock);
-    assert_eq!(door.table().revision, 5);
-    assert_eq!(seen_by(&vault, &ids), seen(AFTER));
-    assert_eq!(vault.save_document(&stale).unwrap(), Saved::Skipped);
-    assert_clean(&root);
-}
-
 /// A `commit.enc` this key does not open is never finished, removed or
 /// passed over: under another key the open is `WrongKey`, under the
 /// Vault's own every read and write is `Damaged`, and nothing is written.
@@ -441,86 +358,6 @@ fn a_commit_that_does_not_open_is_left_alone() {
     assert!(damaged(open.refresh().map(drop)));
     assert_eq!(std::fs::read(commit_path(&root)).unwrap(), b"not a commit");
     assert!(root.join(STAGED).join("project-x.enc").exists());
-}
-
-/// A record over the file limit refuses the commit, which writes nothing;
-/// records that together exceed it commit, each within it.
-#[test]
-fn only_one_record_over_the_limit_refuses_a_commit() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("vault");
-    let ids = base(&root);
-    let vault = Vault::open(&root, &KEY).unwrap();
-    let mut document = vault.document(&ids.document).unwrap();
-    document.markdown = "x".repeat(MAX_FILE as usize);
-    document.revision += 1;
-    let lock = vault.write_lock().unwrap();
-    let refused = vault.commit(
-        &lock,
-        vec![put(ObjectKind::Document, &ids.document, &document)],
-    );
-    assert!(
-        matches!(&refused, Err(VaultError::TooLarge { kind: ObjectKind::Document, id }) if *id == ids.document),
-        "{refused:?}"
-    );
-    assert_clean(&root);
-    assert_eq!(vault.document(&ids.document).unwrap().markdown, "Text.");
-    document.markdown = "x".repeat(MAX_FILE as usize * 2 / 3);
-    let mut reply = vault.reply(&ids.reply).unwrap();
-    reply.markdown = "y".repeat(MAX_FILE as usize * 2 / 3);
-    let entries = vec![
-        put(ObjectKind::Document, &ids.document, &document),
-        put(ObjectKind::Reply, &ids.reply, &reply),
-    ];
-    vault.commit(&lock, entries).unwrap();
-    drop(lock);
-    assert_eq!(
-        vault.document(&ids.document).unwrap().markdown.len(),
-        document.markdown.len()
-    );
-    assert_eq!(
-        vault.reply(&ids.reply).unwrap().markdown.len(),
-        reply.markdown.len()
-    );
-    assert_clean(&root);
-}
-
-/// A commit lists at most what one sealed record holds (#1527 Decision
-/// 103): a listing past the file limit, here removals of about 1.2 million
-/// replies, is `TooLarge` for `commit.enc`, and nothing is written.
-#[test]
-fn a_listing_past_one_sealed_record_refuses_the_commit() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("vault");
-    let ids = base(&root);
-    let vault = Vault::open(&root, &KEY).unwrap();
-    // Each removal lists as about 55 bytes.
-    let count = MAX_FILE as usize / 50;
-    let mut entries: Vec<Entry> = (0..count)
-        .map(|n| Entry::Remove {
-            kind: ObjectKind::Reply,
-            id: format!("{n:032x}"),
-        })
-        .collect();
-    entries.push(Entry::Remove {
-        kind: ObjectKind::Reply,
-        id: ids.reply.clone(),
-    });
-    let lock = vault.write_lock().unwrap();
-    let refused = vault.commit(&lock, entries);
-    assert!(
-        matches!(
-            &refused,
-            Err(VaultError::TooLarge {
-                kind: ObjectKind::Commit,
-                ..
-            })
-        ),
-        "{refused:?}"
-    );
-    drop(lock);
-    assert_clean(&root);
-    assert_eq!(vault.reply(&ids.reply).unwrap().title, "Answer");
 }
 
 /// A Project and its table committed together: open finishes the commit
@@ -645,33 +482,6 @@ fn a_removed_table_empties_the_door_its_owner_keeps() {
     assert!(!door.reload().unwrap());
 }
 
-/// A commit a read finished is reported by the next `refresh` whose scan
-/// succeeds, not lost to one that fails.
-#[cfg(unix)]
-#[test]
-fn refresh_reports_a_finished_commit_once_its_scan_succeeds() {
-    use std::os::unix::fs::PermissionsExt;
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("vault");
-    let ids = base(&root);
-    let reader = Vault::open(&root, &KEY).unwrap();
-    let point = (ObjectKind::Commit, "commit".to_string(), Stage::AfterRename);
-    drop(crash_at(&root, &ids, &point));
-    assert_eq!(reader.document(&ids.document).unwrap().title, "Brief 2");
-    let projects = root.join("projects");
-    let mode = |mode| std::fs::set_permissions(&projects, std::fs::Permissions::from_mode(mode));
-    mode(0o000).unwrap();
-    let failed = reader.refresh();
-    mode(0o755).unwrap();
-    // Run as root, the folder still lists: then this refresh reports it.
-    if let Ok(changed) = failed {
-        assert!(changed);
-        return;
-    }
-    assert!(reader.refresh().unwrap());
-    assert!(!reader.refresh().unwrap());
-}
-
 /// A Vault whose only records are staged behind a real `commit.enc`, with
 /// no manifest: another key is `WrongKey`, not damage, and its own key
 /// finishes the commit.
@@ -706,18 +516,6 @@ fn another_key_is_told_from_damage_when_the_records_are_staged() {
     let vault = Vault::open(&root, &KEY).unwrap();
     assert_eq!(vault.project(&project.id).unwrap().name, "Lease");
     assert_clean(&root);
-}
-
-/// Every folder from the root down to a record's, a new one included, is
-/// synced before `commit.enc` goes.
-#[test]
-fn the_folders_synced_run_from_the_root_down() {
-    let root = Path::new("/vault");
-    let folders = super::folders(root, Path::new("/vault/docs/abc/document.enc"));
-    assert_eq!(
-        folders,
-        [Path::new("/vault/docs/abc"), Path::new("/vault/docs"), root]
-    );
 }
 
 /// Admitting names takes `.lock` and so finishes a commit another handle

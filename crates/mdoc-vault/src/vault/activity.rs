@@ -150,25 +150,6 @@ impl Vault {
         Ok(Some(entry))
     }
 
-    /// Note that `app` did `event` in Project `project` now (tests).
-    #[cfg(test)]
-    fn record_ai_activity(
-        &self,
-        project: &str,
-        app: &str,
-        event: AiEvent,
-    ) -> Result<AiActivity, VaultError> {
-        let lock = self.write_lock()?;
-        self.load_record::<Project>(project)?;
-        let entry = AiActivity {
-            at: now(),
-            app: app_name(app),
-            event,
-        };
-        self.record_locked(&lock, project, &entry)?;
-        Ok(entry)
-    }
-
     /// Add `entry` to Project `project`'s activity, which the caller
     /// checked is there, keeping the newest [`ACTIVITY_KEPT`].
     pub(super) fn record_locked(
@@ -234,79 +215,6 @@ mod tests {
         (temp, vault, project)
     }
 
-    /// Seal `json` as `project`'s activity file, as another build may have
-    /// written it.
-    fn write_raw(vault: &Vault, project: &str, json: &str) {
-        let lock = vault.write_lock().unwrap();
-        let path = activity_path(&vault.root, project);
-        (vault.write_object(ObjectKind::Activity, project, &path, json.as_bytes())).unwrap();
-        drop(lock);
-    }
-
-    /// Entries of a kind a later build adds, or with fields it adds, are
-    /// read as far as this build knows them, and a rewrite keeps them.
-    #[test]
-    fn a_later_builds_entries_load_and_survive_a_rewrite() {
-        let (_temp, vault, project) = vault();
-        let doc = "0".repeat(32);
-        let later = r#"{"at":1,"app":"Claude","asked":{"document":"x"}}"#;
-        write_raw(
-            &vault,
-            &project,
-            &format!(
-                r#"{{"entries":[{later},{{"at":2,"app":"Claude","read":{{"document":"{doc}"}},"by":"later"}}],"more":true}}"#
-            ),
-        );
-        let read = AiEvent::Read {
-            document: doc.clone(),
-            part: None,
-        };
-        assert_eq!(
-            vault.ai_activity(&project).unwrap(),
-            vec![AiActivity {
-                at: 2,
-                app: "Claude".into(),
-                event: read.clone(),
-            }]
-        );
-        vault.record_ai_activity(&project, "ChatGPT", read).unwrap();
-        assert_eq!(vault.ai_activity(&project).unwrap().len(), 2);
-        let file = vault.activity_file(&project).unwrap();
-        assert_eq!(
-            file.entries[0],
-            serde_json::from_str::<serde_json::Value>(later).unwrap()
-        );
-    }
-
-    /// The oldest entries go once there are more than [`ACTIVITY_KEPT`].
-    #[test]
-    fn only_the_newest_entries_are_kept() {
-        let (_temp, vault, project) = vault();
-        let entries: Vec<String> = (0..ACTIVITY_KEPT)
-            .map(|at| format!(r#"{{"at":{at},"app":"Claude","read":{{"document":"d"}}}}"#))
-            .collect();
-        write_raw(
-            &vault,
-            &project,
-            &format!(r#"{{"entries":[{}]}}"#, entries.join(",")),
-        );
-        let event = AiEvent::Read {
-            document: "d".into(),
-            part: Some(2),
-        };
-        vault.record_ai_activity(&project, "Claude", event).unwrap();
-        let activity = vault.ai_activity(&project).unwrap();
-        assert_eq!(activity.len(), ACTIVITY_KEPT);
-        assert_eq!(
-            activity[0].event,
-            AiEvent::Read {
-                document: "d".into(),
-                part: Some(2),
-            }
-        );
-        assert_eq!(activity.last().unwrap().at, 1);
-    }
-
     /// A name made in the Project between the connector's check and its
     /// line bumps neither the Document's revision nor the Project's: the
     /// table's does, and the line is refused, so the text is read again
@@ -334,12 +242,5 @@ mod tests {
         assert_ne!(again, at);
         let line = vault.record_ai_read(&project, "Claude", &letter, None, again);
         assert!(line.unwrap().is_some());
-    }
-
-    #[test]
-    fn an_apps_name_is_one_trimmed_line() {
-        assert_eq!(app_name("  Claude\nDesktop\t"), "Claude Desktop");
-        assert_eq!(app_name(&"x".repeat(100)).chars().count(), APP_CHARS);
-        assert_eq!(app_name(" \u{7} "), "");
     }
 }

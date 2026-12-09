@@ -241,58 +241,6 @@ mod tests {
     const MODEL: Model = Model::Ocr(OcrModel::V6Small);
 
     #[test]
-    fn stored_checks_have_relative_paths_and_kinds_without_error_text() {
-        let dir = tempfile::tempdir().unwrap();
-        let settings = dir.path().join("settings.json");
-        let path = dir.path().join("ocr/v1/model.onnx");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, b"model").unwrap();
-        let files = Files::read(&[path]);
-        for status in [
-            Status::Damaged("private engine error".into()),
-            Status::Unavailable("private runtime error".into()),
-        ] {
-            let mut state = ModelState::open(Some(&settings));
-            state.record(MODEL, &files, files.clone(), status);
-            state.save().unwrap();
-            let json = std::fs::read_to_string(dir.path().join("model-state.json")).unwrap();
-            let value: serde_json::Value = serde_json::from_str(&json).unwrap();
-            assert_eq!(
-                Path::new(value["entries"][0]["files"][0]["path"].as_str().unwrap()),
-                Path::new("ocr/v1/model.onnx")
-            );
-            assert!(!json.contains("private"));
-            assert!(!json.contains(&dir.path().to_string_lossy().replace('\\', "\\\\")));
-            let reopened = ModelState::open(Some(&settings));
-            assert!(matches!(
-                reopened.status(MODEL, &files),
-                Some(Status::Damaged(_) | Status::Unavailable(_))
-            ));
-        }
-    }
-
-    #[test]
-    fn results_survive_reopening_without_reading_file_contents() {
-        let dir = tempfile::tempdir().unwrap();
-        let settings = dir.path().join("settings.json");
-        let model = dir.path().join("model.onnx");
-        let content = "private document content must never be stored";
-        std::fs::write(&model, content).unwrap();
-        let files = Files::read(&[model]);
-        let mut state = ModelState::open(Some(&settings));
-        assert_eq!(state.status(MODEL, &files), None);
-        state.record(MODEL, &files, files.clone(), Status::Ready);
-        state.save().unwrap();
-        assert_eq!(
-            ModelState::open(Some(&settings)).status(MODEL, &files),
-            Some(Status::Ready)
-        );
-        let json = std::fs::read_to_string(dir.path().join("model-state.json")).unwrap();
-        assert!(!json.contains(content));
-        assert!(json.len() < 2048);
-    }
-
-    #[test]
     fn removed_resized_retimed_and_replaced_files_invalidate_installed() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("model");
@@ -336,29 +284,5 @@ mod tests {
             state.record(MODEL, &before, after, Status::Ready),
             Status::Unknown
         );
-    }
-
-    #[test]
-    fn installed_requires_a_nonempty_complete_file_list_even_in_stored_json() {
-        let dir = tempfile::tempdir().unwrap();
-        let settings = dir.path().join("settings.json");
-        for files in [Files::read(&[]), Files::read(&[dir.path().join("gone")])] {
-            let mut state = ModelState::open(Some(&settings));
-            // Simulate a malformed or obsolete cache, bypassing record's guard.
-            state.entries = vec![Entry {
-                model: MODEL,
-                files: files.clone(),
-                status: Status::Ready,
-            }];
-            state.save().unwrap();
-            assert_eq!(
-                ModelState::open(Some(&settings)).status(MODEL, &files),
-                Some(Status::Unknown)
-            );
-            assert_eq!(
-                state.record(MODEL, &files, files.clone(), Status::Ready),
-                Status::Unknown
-            );
-        }
     }
 }

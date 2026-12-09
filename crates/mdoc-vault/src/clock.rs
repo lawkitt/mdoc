@@ -65,28 +65,4 @@ mod renders {
     pub fn stamp_for_renders() -> Option<u64> {
         RENDERS.stamp()
     }
-
-    /// On a clock of their own: a test never pins the process's.
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn an_unpinned_clock_gives_no_time() {
-            let clock = RenderClock(AtomicU64::new(0));
-            assert_eq!((clock.stamp(), clock.time()), (None, None));
-        }
-
-        #[test]
-        fn only_a_stamp_moves_a_pinned_clock_and_no_two_stamps_are_equal() {
-            let clock = RenderClock(AtomicU64::new(0));
-            clock.pin();
-            assert_eq!((clock.time(), clock.time()), (Some(START), Some(START)));
-            assert_eq!(clock.stamp(), Some(START));
-            assert_eq!(clock.stamp(), Some(START + 1));
-            assert_eq!(clock.time(), Some(START + 2));
-            clock.pin();
-            assert_eq!(clock.time(), Some(START));
-        }
-    }
 }

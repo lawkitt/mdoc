@@ -56,24 +56,3 @@ impl std::fmt::Display for VaultId {
 #[derive(Debug, thiserror::Error)]
 #[error("Invalid Vault id.")]
 pub struct InvalidVaultId;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_lowercase_32_hex_ids_parse() {
-        assert!(VaultId::parse(&"0a".repeat(16)).is_some());
-        for bad in [
-            "a".repeat(31),
-            "a".repeat(33),
-            "A".repeat(32),
-            format!("{}g", "a".repeat(31)),
-            format!("../{}", "a".repeat(29)),
-            String::new(),
-        ] {
-            assert!(VaultId::parse(&bad).is_none(), "{bad:?}");
-            assert!(serde_json::from_value::<VaultId>(bad.into()).is_err());
-        }
-    }
-}

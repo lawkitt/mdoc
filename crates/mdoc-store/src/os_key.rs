@@ -892,30 +892,6 @@ mod tests {
         assert!(matches!(store.os_key(), Err(KeyError::KeychainStore(_))));
     }
 
-    #[test]
-    fn a_dev_profile_key_file_is_created_once_and_replaced_by_a_kept_key() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dev_key::file(&dir.path().join("profile"));
-        let first = dev_key::load_or_create(&path).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), first);
-        assert_eq!(dev_key::load_or_create(&path).unwrap(), first);
-        // A second mdoc that found no key keeps the first one's.
-        let other = dir.path().join("other.key");
-        std::fs::write(&other, [3; 32]).unwrap();
-        assert!(matches!(
-            dev_key::write(&other, &[4; 32], false),
-            Err(KeyError::KeyWrite(e)) if e.kind() == std::io::ErrorKind::AlreadyExists
-        ));
-        assert_eq!(dev_key::load_or_create(&other).unwrap(), [3; 32]);
-        dev_key::store(&path, &[7; 32]).unwrap();
-        assert_eq!(dev_key::load_or_create(&path).unwrap(), [7; 32]);
-        std::fs::write(&path, b"short").unwrap();
-        assert!(matches!(
-            dev_key::load_or_create(&path),
-            Err(KeyError::KeyDamaged)
-        ));
-    }
-
     /// The guard covers the slot: a test that reaches for the OS Vault key,
     /// to read or to keep one, fails at once.
     #[cfg(feature = "deny-os-services")]

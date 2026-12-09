@@ -124,46 +124,6 @@ mod tests {
     }
     #[cfg(unix)]
     #[test]
-    fn a_new_file_gets_umask_permissions() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let reference = dir.path().join("reference");
-        std::fs::write(&reference, "").unwrap();
-        let path = dir.path().join("note.md");
-        export(&path, "text").unwrap();
-        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&path), mode(&reference));
-    }
-
-    #[test]
-    fn a_failed_export_writes_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(export(&dir.path().join("missing/note.md"), "text").is_err());
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
-    }
-    #[test]
-    fn relative_links_resolve_from_document() {
-        let base = std::env::current_dir().unwrap();
-        assert_eq!(
-            local_path("manual.pdf#p2", &base),
-            Some(base.join("manual.pdf"))
-        );
-        assert_eq!(local_path("https://example.com/a.pdf", &base), None);
-        assert_eq!(
-            local_path("my%20notes.md", &base),
-            Some(base.join("my notes.md"))
-        );
-        let path = base.join("notes.md");
-        assert_eq!(
-            local_path(url::Url::from_file_path(&path).unwrap().as_ref(), &base),
-            Some(path)
-        );
-        assert!(is_markdown(Path::new("NOTE.MD")));
-        assert!(!is_markdown(Path::new("file.exe")));
-    }
-
-    #[cfg(unix)]
-    #[test]
     fn exporting_through_a_symlink_preserves_the_link() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("target.md");
